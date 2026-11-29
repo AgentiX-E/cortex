@@ -188,5 +188,37 @@ real-corpus gold coverage is cat4 841/841 (100%), cat2 320/321 (99.7%), cat1
 is unresolvable, already reported transparently by the earlier skip-and-report
 fix. Red test → implementation → reverse mutation (field removed) confirmed the
 test fails. The cat1 run `46234631581` was dispatched on the pre-fix master, so it
-is a no-gold control; a post-fix cat1 dispatch is required for the first real LoCoMo
-MR reading.
+was cancelled as a no-gold control.
+
+## First real LoCoMo MR reading (gold wired)
+
+Run `46235836667` (master `290c64ee`, the gold fix) completed `success` with a
+`locomo-report` artifact. On all 282 LoCoMo category-1 (multi-hop → MR) questions
+over 4 runs, with gold evidence actually resolved:
+
+| Field | Value |
+|---|---|
+| `cortex-memory` accuracy | 36.17% first run; 35.02% mean over 4 runs (min 32.98 / max 36.17) |
+| `reference-pipeline` baseline | 0.00% (0/282) |
+| Δ / paired McNemar | +35.02 points, p = 3.944e-31, significant |
+| Abstention rate | 22.70% first run |
+| Prompt tokens / correct answer | 37,806 (13,239/question ÷ 35.02%) |
+| Prefix cache share | 97.10% (14,724,548 / 15,161,515) |
+| Retries / 429s | 0 / 0 |
+
+Gold wiring is proven in the artifact, not assumed: 282/282 questions carry
+`evidenceTurns`, 282/282 carry `goldOverlap`, 9,504 of 17,235 gold turns were
+carried into the prompt (55% — the multi-hop retrieval gap), and 102 questions
+were `grounded=true`, matching the 102 feature-correct answers. The report header
+reads `dataset: locomo` (the identity fix), not `longmemeval`.
+
+This is a **different instrument** from LongMemEval and its 93.40%; it is not an
+SOTA claim on the main board. LoCoMo does have an authoritative leaderboard
+(OmniMemEval: MemOS 88.83 / Cognee 83.48 / Hindsight 81.99 / Mem0 77.68, all with
+GPT-4.1-mini reader + GPT-4o-mini judge), and a third-party harness (korely
+0.1.36, 86.9% on categories 1–4) uses the **same** `locomo10.json` digest. Our
+35.02% is measured with a DeepSeek reader and cortex-judge, so it is not yet a
+like-for-like rank; the comparability gate (note 14/18) needs a Runner run of a
+competitor harness with our pinned LLM before it can be placed on that board.
+Evidence: `cortex-docs/evidence/locomo/readout-46235836667-mr.json` and
+`corpus-population-46235836667.json`.
