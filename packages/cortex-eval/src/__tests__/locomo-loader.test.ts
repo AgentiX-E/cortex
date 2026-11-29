@@ -96,6 +96,21 @@ describe('sampleToInstances', () => {
     expect(instances[2]!.question_type).toBe('locomo-cat2');
   });
 
+  it('anchors question_id to the original qa index across category filters', () => {
+    // question_id is the pairing join key (paired-test.ts, sampling.ts). When
+    // the id was built from the FILTERED ordinal, one question changed identity
+    // depending on which categories the dispatch selected: a cat1 row was
+    // `s#1` unfiltered but `s#0` under categories=[1]. Two runs with different
+    // selections then failed to pair, and the two public entry points
+    // disagreed on the identity of the same question. The id must be stable.
+    const unfiltered = sampleToInstances(sample());
+    const cat1Row = unfiltered.find((i) => i.question_type === 'locomo-cat1')!;
+    const filtered = sampleToInstances(sample(), [1]);
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]!.question).toBe(cat1Row.question);
+    expect(filtered[0]!.question_id).toBe(cat1Row.question_id);
+  });
+
   it('keeps the gold answer text and marks evidence sessions', () => {
     const instances = sampleToInstances(sample());
     expect(instances[0]!.answer).toBe('birds');
@@ -212,6 +227,45 @@ describe('loadLoCoMo', () => {
     expect(dataset.questions).toHaveLength(1);
     expect(dataset.questions[0]!.capability).toBe('IE');
     expect(() => loadLoCoMo([sample()], { categories: [5] })).toThrow(LoCoMoCategoryError);
+  });
+
+  it('filters an unmapped category before conversion instead of throwing (parity with selectDatasetInstances)', () => {
+    // `selectDatasetInstances` passes categories into the converter so an
+    // unselected cat3/5 never reaches categoryToCapability. `loadLoCoMo` used
+    // to convert every qa first and filter the emitted rows afterwards, so the
+    // same corpus aborted here but worked through the other public entry point.
+    // Both entry points must agree: filter before conversion.
+    const withCat3 = sample({
+      qa: [
+        { question: 'single hop', answer: 'birds', evidence: ['D1:3'], category: 4 },
+        { question: 'counterfactual', answer: 'x', evidence: ['D1:1'], category: 3 },
+      ],
+    });
+    const dataset = loadLoCoMo([withCat3], { categories: [4] });
+    expect(dataset.questions).toHaveLength(1);
+    expect(dataset.questions[0]!.capability).toBe('IE');
+    expect(dataset.questions[0]!.question).toBe('single hop');
+  });
+
+  it('reports unresolvable gold ids through loadLoCoMo instead of dropping them silently', () => {
+    // The converter's onUnresolved hook was threaded through selectDatasetInstances
+    // but not loadLoCoMo, so the latter lost the same 9 bad ids with no log line.
+    const withOddEvidence = sample({
+      qa: [{ question: 'odd', answer: 'birds', evidence: ['D1:999'], category: 4 }],
+    });
+    const logs: string[] = [];
+    const original = console.log;
+    console.log = (...args: unknown[]) => {
+      logs.push(args.map(String).join(' '));
+    };
+    try {
+      loadLoCoMo([withOddEvidence]);
+      expect(
+        logs.some((line) => line.includes('unresolvable evidence id') && line.includes('D1:999')),
+      ).toBe(true);
+    } finally {
+      console.log = original;
+    }
   });
 
   it('caps questions at a limit without splitting a dialogue corpus', () => {

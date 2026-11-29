@@ -162,11 +162,17 @@ export function sampleToInstances(
   const haystack_session_ids = bodies.map((s) => String(s.number));
   const byDia = diaIdToSession(bodies);
 
+  // Anchor question_id to the ORIGINAL qa index, not the index after filtering.
+  // question_id is the pairing join key (paired-test.ts, sampling.ts): if it
+  // shifted with the category selection, the same question would change identity
+  // between runs with different selections and paired n would silently shrink.
+  // Keep the ordinal from before the filter so the id is selection-invariant.
+  const indexedQa = sample.qa.map((qa, ordinal) => ({ qa, ordinal }));
   const selectedQa =
     categories === undefined
-      ? sample.qa
-      : sample.qa.filter((qa) => categories.includes(qa.category));
-  return selectedQa.map((qa, ordinal) => {
+      ? indexedQa
+      : indexedQa.filter(({ qa }) => categories.includes(qa.category));
+  return selectedQa.map(({ qa, ordinal }) => {
     const questionId = `${sample.sample_id}#${ordinal}`;
     // The published corpus carries 9 unresolvable evidence ids out of 2,815
     // (e.g. "D", "D8:6; D9:17", "D:11:26", session numbers past the dialogue's
@@ -221,16 +227,26 @@ export function loadLoCoMo(
   }
 
   const instances: LongMemEvalInstance[] = [];
+  const unresolved: string[] = [];
   for (const sample of samples) {
-    const rows = sampleToInstances(sample).filter(
-      (row) =>
-        options.categories === undefined ||
-        options.categories.includes(Number(row.question_type.replace('locomo-cat', ''))),
-    );
+    // Pass `categories` into the converter (filter BEFORE conversion) so an
+    // unselected cat3/5 never reaches categoryToCapability -- the same contract
+    // selectDatasetInstances already honours. Threading onUnresolved here too
+    // keeps the two public entry points identical: without it this path dropped
+    // the corpus's 9 bad gold ids with no log while the other reported them.
+    const rows = sampleToInstances(sample, options.categories, (id, qid) => {
+      unresolved.push(`${qid}:${id}`);
+    });
     instances.push(...rows);
     if (options.limit !== undefined && instances.length >= options.limit) {
       break;
     }
+  }
+  if (unresolved.length > 0) {
+    console.log(
+      `LoCoMo: ${unresolved.length} unresolvable evidence id(s) skipped from gold: ` +
+        unresolved.join(', '),
+    );
   }
   const capped = options.limit === undefined ? instances : instances.slice(0, options.limit);
   const dataset = loadLongMemEval(capped);
