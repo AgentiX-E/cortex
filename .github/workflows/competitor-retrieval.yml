@@ -148,9 +148,13 @@ jobs:
     # service container with letta's default credentials is the smallest thing that makes the
     # server startable without changing what the SUT measures; the health check makes readiness
     # a declared condition rather than something the first INSERT discovers by failing.
+    #
+    # Run 46251153670 connected but died with `relation "organizations" does not exist`: the
+    # metadata tables need an alembic migration, and a passage table needs the `vector` type.
+    # pgvector's image ships the extension; the migration step creates it in the letta database.
     services:
       postgres:
-        image: postgres:16
+        image: pgvector/pgvector:pg16
         env:
           POSTGRES_USER: letta
           POSTGRES_PASSWORD: letta
@@ -282,6 +286,28 @@ jobs:
           python3 -c 'import letta.server.rest_api.app; print("letta V1 server present")'
           python3 -c 'import uvicorn, fastapi, aiosqlite; print("letta server + sqlite deps present")'
 
+      # The archived V1 server keeps metadata in Postgres but ships no migration runner in its
+      # wheel. Run 46251153670 reached Postgres and died with `relation "organizations" does not
+      # exist`. Reproduced end to end locally: the alembic tree is in the source tag (not the
+      # wheel), it imports pgvector.sqlalchemy and pg8000 (both in the `postgres` extra, not in
+      # `[server,sqlite]`), the `vector` type needs the extension created in THIS database even
+      # on the pgvector image, and alembic/env.py selects Postgres only when LETTA_PG_URI is set.
+      # Setting it also makes the server's db.py and the migration agree on one target.
+      - name: Migrate the letta metadata database
+        if: inputs.sut == 'letta'
+        env:
+          LETTA_PG_URI: postgresql+pg8000://letta:letta@localhost:5432/letta
+        run: |
+          set -o pipefail
+          set -e
+          python3 -m pip install --quiet "pgvector>=0.2.3" "pg8000>=1.30.3"
+          git clone --quiet --depth 1 --branch 0.16.8 https://github.com/letta-ai/letta.git "$RUNNER_TEMP/letta-src"
+          # The extension's files are in the image; the type must be enabled in the database.
+          python3 -c 'import pg8000.dbapi as d; c=d.connect(user="letta",password="letta",host="localhost",database="letta"); c.cursor().execute("CREATE EXTENSION IF NOT EXISTS vector"); c.commit()'
+          cd "$RUNNER_TEMP/letta-src"
+          alembic upgrade head
+          echo "letta metadata schema migrated"
+
       # The server, then a health check that fails the job rather than the measurement.
       #
       # `build: embedding` is only true if the arm never routes a request through an agent: the driver uses
@@ -293,6 +319,11 @@ jobs:
         if: inputs.sut == 'letta'
         env:
           OPENAI_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+          # db.py builds its engine from letta_pg_uri at import; without this the server would
+          # use the same default URI but alembic would have targeted sqlite (database_engine
+          # would be SQLITE). Setting it makes both the migration and the server use Postgres,
+          # so the passages the driver searches live in the same database that was migrated.
+          LETTA_PG_URI: postgresql+pg8000://letta:letta@localhost:5432/letta
         run: |
           set -o pipefail
           letta server --port 8283 > letta-server.log 2>&1 &

@@ -313,3 +313,31 @@ measures. The repo-gates test requires any workflow installing the letta tag
 to declare that service with those credentials; red → fix → reverse mutation
 (credential changed, test fails) → restored. The race must be re-dispatched a
 fifth time; no competitor number exists from the four failed attempts.
+
+### Note-18 race, attempt 5: the Postgres schema was never migrated
+
+Re-dispatched with the Postgres service (run `46251153670`): the service came up
+and the server connected, but died in its lifespan with
+`relation "organizations" does not exist`. The container gives letta a database;
+it does not create the tables. The wheel ships no alembic tree, and the passage
+table needs the `vector` type.
+
+Rather than dispatch again to discover the next blocker, the full deployment
+chain was reproduced locally against a `pgvector/pgvector:pg16` container and
+the pinned install. Three further facts were established by running it, not by
+guessing: the alembic scripts live in the source tag (not the wheel) and import
+`pgvector.sqlalchemy` + `pg8000` from the `postgres` extra; the `vector` type
+must be created with `CREATE EXTENSION` in the letta database even on the
+pgvector image; and `alembic/env.py` targets Postgres only when `LETTA_PG_URI`
+is set — the same variable `db.py` uses for the server engine, so both must be
+set to one URI. With those in place `alembic upgrade head` completed and the
+server entered its lifespan (only NLTK data download remains, which the runner
+can reach but this sandbox cannot).
+
+The workflow now uses the pgvector image, adds a migration step (clone the
+pinned tag, install `pgvector`+`pg8000`, create the extension, `alembic upgrade
+head` with `LETTA_PG_URI`), and sets the same URI on the server step. The
+repo-gates test requires the pgvector image, the migration and two URI
+declarations; red → fix → reverse mutation (migration removed, test fails) →
+restored. The race must be re-dispatched a sixth time; no competitor number
+exists from the five failed attempts.

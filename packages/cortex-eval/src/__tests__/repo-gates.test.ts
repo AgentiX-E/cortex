@@ -790,10 +790,24 @@ describe('a competitor SUT installs on a Python its own wheel supports', () => {
       // only the vector stores; the metadata store needs Postgres. A workflow
       // that starts this SUT must declare a matching Postgres service or the
       // server can never answer /v1/health.
-      const hasPostgres = /services:[\s\S]*postgres:[\s\S]*image:\s*postgres:/.test(text);
+      const hasPostgres = /services:[\s\S]*postgres:[\s\S]*image:\s*pgvector\/pgvector:pg16/.test(
+        text,
+      );
       const hasLettaCreds =
         /POSTGRES_USER:\s*letta/.test(text) && /POSTGRES_DB:\s*letta/.test(text);
       if (!hasPostgres || !hasLettaCreds) guilty.push(`${file} (postgres)`);
+      // Run 46251153670 connected to Postgres but died with `relation "organizations"
+      // does not exist`: the metadata tables need an alembic migration and the
+      // passage table needs the vector extension. The wheel ships no alembic tree,
+      // so the workflow must clone the pinned source, enable the extension, and run
+      // `alembic upgrade head` with LETTA_PG_URI set (env.py selects Postgres only
+      // then). The server step must set the same URI or it would target a different
+      // engine than the one that was migrated.
+      const hasMigration =
+        /alembic upgrade head/.test(text) && /CREATE EXTENSION IF NOT EXISTS vector/.test(text);
+      const hasPgUri = (text.match(/LETTA_PG_URI:/g) ?? []).length >= 2;
+      if (!hasMigration) guilty.push(`${file} (migration)`);
+      if (!hasPgUri) guilty.push(`${file} (letta_pg_uri)`);
     }
     expect(guilty).toEqual([]);
   });
