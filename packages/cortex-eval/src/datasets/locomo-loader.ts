@@ -146,6 +146,7 @@ function diaIdToSession(sessions: readonly NumberedSession[]): Map<string, strin
 export function sampleToInstances(
   sample: LoCoMoSample,
   categories?: readonly number[],
+  onUnresolved?: (id: string, questionId: string) => void,
 ): LongMemEvalInstance[] {
   const bodies = sessionBodies(sample.conversation);
   const dates = bodies.map((s) =>
@@ -160,21 +161,24 @@ export function sampleToInstances(
       ? sample.qa
       : sample.qa.filter((qa) => categories.includes(qa.category));
   return selectedQa.map((qa, ordinal) => {
-    // Refuse rather than drop an unresolvable evidence id: dropping it would
-    // report every question as fully evidenced and hide a broken denominator.
-    for (const id of qa.evidence) {
-      if (!byDia.has(id)) {
-        throw new Error(
-          `LoCoMo question ${sample.sample_id}#${ordinal} has unresolvable evidence ${JSON.stringify(id)}`,
-        );
-      }
-    }
+    const questionId = `${sample.sample_id}#${ordinal}`;
+    // The published corpus carries 9 unresolvable evidence ids out of 2,815
+    // (e.g. "D", "D8:6; D9:17", "D:11:26", session numbers past the dialogue's
+    // range). Refusing the batch aborts before any question is answered, and
+    // silently dropping the id would hide a broken denominator. Keep the
+    // question -- it is still answerable and gradeable -- drop only the gold
+    // session it cannot name, and report every dropped id through the hook.
+    const resolvable = qa.evidence.filter((id) => {
+      if (byDia.has(id)) return true;
+      onUnresolved?.(id, questionId);
+      return false;
+    });
     // Refuse an unmapped category before emitting the row. The capability
     // itself is carried by the `question_type` tag below, so the shared
     // loader's single mapping table remains the only place capability is read.
     categoryToCapability(qa.category);
     return {
-      question_id: `${sample.sample_id}#${ordinal}`,
+      question_id: questionId,
       // Tag the raw integer category so the single capability table in
       // longmemeval-loader resolves it; the mapping stays in one place.
       question_type: `locomo-cat${qa.category}`,
@@ -182,8 +186,11 @@ export function sampleToInstances(
       answer: qa.answer,
       haystack_dates: dates,
       haystack_sessions,
-      // Evidence session numbers, deduplicated, in corpus order.
-      answer_session_ids: [...new Set(qa.evidence.map((id) => byDia.get(id)!))],
+      // Evidence session numbers, deduplicated, in corpus order. Unresolvable
+      // ids were reported via onUnresolved and are absent here; when none
+      // resolve the array is empty, so the shared loader records no goldTurns
+      // rather than inventing evidence.
+      answer_session_ids: [...new Set(resolvable.map((id) => byDia.get(id)!))],
       // One dialogue, one corpus: several questions read the same history.
       corpus: sample.sample_id,
     };

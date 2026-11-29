@@ -60,8 +60,60 @@ in `cortex-docs`; this design does not relabel M to fake it.
 - `toCapability`, `sampleInstances`, the judge and the cost paths are unchanged
   for every archived artifact.
 - A malformed LoCoMo turn (missing `dia_id`/`text`) is skipped without shifting
-  session indices; an unresolvable evidence id is refused, not dropped.
+  session indices; an unresolvable gold evidence id is skipped from the gold set
+  and reported transparently, never silently counted as complete evidence.
 - The category mapping refuses rather than guesses, so no silent population
   substitution is possible.
 - Public surface additions that are consumed outside the runner are recorded in
   the export-census debt ledger with their rationale, not hidden by a default.
+
+## Four defects the first dispatches found (and their fixes)
+
+Static checks and green unit tests did not catch four defects that only a real
+dispatch exposed. Each is recorded because the pattern matters more than the fix.
+
+1. **Digest path** (run `46219796473`): the LoCoMo corpus was downloaded to
+   `data/locomo10.json` and its digest was correct, but `sha256sum --check` was
+   given the bare basename. It reported "No such file or directory" and failed a
+   correctly downloaded corpus. Fixed by naming `data/locomo10.json` in the check.
+2. **Silent arm skip** (runs `46219796473`/`46219803794`): `bench/run-ablation.ts`
+   returns before parsing the dataset unless `CORTEX_MEMORY` is the literal `'1'`,
+   and the job stayed green with no report. Neither new workflow set the toggle,
+   because the arm workflow passes it as a dispatch input that the copy-paste did
+   not carry over. Fixed by setting `CORTEX_MEMORY: '1'` in both, and by a new
+   `repo-gates` test that fails any workflow which runs `cortex-memory bench`
+   without naming `CORTEX_MEMORY`. Mutation-checked: removing the line fails the test.
+3. **Filter applied after conversion** (run `46220957371`): `categories=4` was
+   dispatched, but the converter ran `categoryToCapability` over every qa before
+   the emitted rows were filtered, so an unselected cat3 question aborted the run
+   before any question started. Fixed by filtering qa inside `sampleToInstances`
+   before conversion; a red test reproduces the exact dispatch and a mutation
+   (filtering rows after conversion again) fails it.
+4. **Unresolvable gold evidence** (run `46222120944`): the published corpus has
+   9 unresolvable evidence ids out of 2,815 (e.g. `"D"`, `"D8:6; D9:17"`,
+   `"D:11:26"`, session indices past the dialogue's range). Refusing the batch
+   aborted before any question was answered. Fixed by keeping the question,
+   dropping only the gold session it cannot name, and reporting every dropped id
+   through `onUnresolved` to the dispatch log; the same run is reproduced as a
+   red test and a mutation (throwing again) fails it. Verified on the real corpus:
+   `RESULT rows= 300 corpora= 4` with `1 unresolvable evidence id ... skipped`.
+
+## LongMemEval-M is a measured hard blocker
+
+Run `46219803794`, once the arm was enabled, failed at dataset read: the
+downloaded `longmemeval_m_cleaned.json` is 2,737,100,077 bytes, above Node's
+2 GiB single-buffer ceiling for `readFileSync`, and a full `JSON.parse` of 2.7 GB
+would still exceed a runner's memory. Beyond I/O, ingesting ~500 sessions at
+~1.5M tokens per question × 121 questions is an unbounded embedding bill on a
+provider already known to rate-limit. This is an empirical infrastructure and
+cost blocker, not an unimplemented feature; it is recorded as such rather than
+hidden behind a smaller-file proxy that would mislabel S as M.
+
+## Invariants preserved after the fixes
+
+- The category filter now runs before any capability refusal, so selecting a
+  subset can never be aborted by an unselected member.
+- The arm toggle is statically enforced: a green bench job always ran the arm.
+- The corpus digest is asserted against the path actually downloaded.
+- Unresolvable gold evidence ids are reported in the run log rather than
+  silently dropped or aborting the batch, so the denominator stays honest.

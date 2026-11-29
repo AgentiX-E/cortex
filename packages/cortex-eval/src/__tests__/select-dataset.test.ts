@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DatasetKindError, selectDatasetInstances } from '../datasets/select-dataset.js';
 import type { LongMemEvalInstance } from '../datasets/longmemeval-loader.js';
 
@@ -68,6 +68,30 @@ describe('selectDatasetInstances', () => {
     const rows = selectDatasetInstances('locomo', [withCat3], { categories: [4] });
     expect(rows).toHaveLength(1);
     expect(rows[0]!.question_type).toBe('locomo-cat4');
+  });
+
+  it('reports unresolvable gold ids instead of aborting the whole corpus', () => {
+    // The published corpus has 9 unresolvable evidence ids (9/2815). A single
+    // one used to abort before any question started (run 46222120944). The
+    // question must survive, and the skipped ids must be printed, not hidden.
+    const withOddEvidence = {
+      ...locomoSample,
+      qa: [{ question: 'odd', answer: 'a', evidence: ['D1:999'], category: 4 }, ...locomoSample.qa],
+    };
+    const logs: string[] = [];
+    const spy = vi.spyOn(console, 'log').mockImplementation((...args) => {
+      logs.push(args.map(String).join(' '));
+    });
+    try {
+      const rows = selectDatasetInstances('locomo', [withOddEvidence]);
+      expect(rows).toHaveLength(3);
+      expect(rows[0]!.answer_session_ids).toEqual([]);
+      expect(
+        logs.some((line) => line.includes('unresolvable evidence id') && line.includes('D1:999')),
+      ).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('caps LoCoMo rows with a limit', () => {

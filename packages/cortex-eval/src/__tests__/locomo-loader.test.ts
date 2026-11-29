@@ -103,18 +103,40 @@ describe('sampleToInstances', () => {
     expect(instances[0]!.answer_session_ids).toEqual(['2']);
   });
 
-  it('refuses a question whose evidence id does not resolve in the dialogue', () => {
+  it('keeps a question with an unresolvable evidence id but reports it, never silently', () => {
+    // The published corpus has 9 unresolvable evidence ids out of 2,815 (9 of
+    // them like "D", "D8:6; D9:17", "D:11:26"). Refusing the whole batch on the
+    // first one aborted runs 46222120944/46220957371 before any question
+    // started. The question is still answerable and gradeable; only its gold
+    // annotation is incomplete, so keep it and report the id through the hook.
     const bad = sample({
       qa: [
         {
           question: 'unresolvable',
           answer: 'x',
-          evidence: ['D1:999'],
+          evidence: ['D1:999', 'D1:1'],
           category: 4,
         },
       ],
     });
-    expect(() => sampleToInstances(bad)).toThrow(/unresolvable evidence/);
+    const unresolved: string[] = [];
+    const rows = sampleToInstances(bad, undefined, (id) => unresolved.push(id));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.question).toBe('unresolvable');
+    // The resolvable id is kept; the unresolvable one is dropped from gold.
+    expect(rows[0]!.answer_session_ids).toEqual(['1']);
+    expect(unresolved).toEqual(['D1:999']);
+  });
+
+  it('keeps a question whose every evidence id is unresolvable', () => {
+    // conv-42's favorite-movie question has evidence ["D"] -- nothing resolves.
+    // It must still be answered and graded, with no gold turns attached.
+    const bad = sample({
+      qa: [{ question: 'movie', answer: 'x', evidence: ['D'], category: 4 }],
+    });
+    const rows = sampleToInstances(bad);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.answer_session_ids).toEqual([]);
   });
 
   it('skips malformed turns and tolerates missing date/speaker annotations', () => {

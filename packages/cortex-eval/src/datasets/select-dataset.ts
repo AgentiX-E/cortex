@@ -51,6 +51,7 @@ export function selectDatasetInstances(
   }
 
   const rows: LongMemEvalInstance[] = [];
+  const unresolved: string[] = [];
   for (const [index, raw] of parsed.entries()) {
     if (raw === null || typeof raw !== 'object' || !('qa' in raw) || !('conversation' in raw)) {
       throw new Error(`LoCoMo sample ${index} is missing qa/conversation`);
@@ -59,9 +60,22 @@ export function selectDatasetInstances(
     // Filter inside the converter, before categoryToCapability sees any qa.
     // Filtering the emitted rows here instead would still throw on an unmapped
     // category that the dispatch did not select (run 46220957371).
-    const converted = sampleToInstances(sample, options.categories);
+    // Unresolvable gold ids are collected and reported below: the published
+    // corpus has 9 of them, and hiding them would report a broken denominator
+    // as complete evidence.
+    const converted = sampleToInstances(sample, options.categories, (id, qid) => {
+      unresolved.push(`${qid}:${id}`);
+    });
     rows.push(...converted);
     if (options.limit !== undefined && rows.length >= options.limit) break;
+  }
+  if (unresolved.length > 0) {
+    // Transparent, not silent: the artifact's log says how many gold ids the
+    // corpus itself could not resolve and which questions lost them.
+    console.log(
+      `LoCoMo: ${unresolved.length} unresolvable evidence id(s) skipped from gold: ` +
+        unresolved.join(', '),
+    );
   }
   const capped = options.limit === undefined ? rows : rows.slice(0, options.limit);
   return capped;
