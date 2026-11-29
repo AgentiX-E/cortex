@@ -110,6 +110,12 @@ class Store:
 # competitor, and the point of this one is that its output can be predicted from its input by hand.
 ANSWERS = os.environ.get("STUB_ANSWERS", "0") not in ("", "0", "false", "False")
 
+# A refused answer still spends a model call. Real self-answering drivers (Mem0/MemCog/Mastra) carry
+# usage on their `ok: false` response, so the parent must price a failed question too. This switch lets
+# the reference driver reproduce that shape without a vendor key or a bill: it returns a refusal that
+# still reports usage, so the parent-side cost column can be tested for the case it used to drop.
+REFUSE_ANSWERS = os.environ.get("STUB_REFUSE_ANSWERS", "0") not in ("", "0", "false", "False")
+
 
 def handle(store: Store, request: dict[str, Any]) -> dict[str, Any]:
     op = request.get("op")
@@ -141,11 +147,18 @@ def handle(store: Store, request: dict[str, Any]) -> dict[str, Any]:
         # Deliberately *not* the gold answer: this driver must be able to be wrong, or the judge path it exercises
         # would only ever be seen accepting.
         query = str(request.get("query") or "")
+        usage = {
+            "calls": 1,
+            "prompt_tokens": len(query) // 4 + len(store.entries),
+            "completion_tokens": 12,
+        }
+        if REFUSE_ANSWERS:
+            return {"ok": False, "error": "the reference driver refused this question", "usage": usage}
         return {
             "ok": True,
             "answer": f"the reference driver read {len(store.entries)} turns and answers {query!r} with nothing",
             # A counter that moves with the work, so the parent's usage passthrough has something real to carry.
-            "usage": {"calls": 1, "prompt_tokens": len(query) // 4 + len(store.entries), "completion_tokens": 12},
+            "usage": usage,
         }
     if op == "shutdown":
         return {"ok": True}

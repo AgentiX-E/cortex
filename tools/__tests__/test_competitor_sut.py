@@ -748,3 +748,40 @@ def test_mem0_normalise_hits_filters_before_truncating(monkeypatch: pytest.Monke
     payload = {"results": [{"score": 0.5}, {"memory": "a"}, {"memory": "b"}]}
     hits = driver.normalise_hits(payload, 2)
     assert [hit["text"] for hit in hits] == ["a", "b"]
+
+
+def test_a_refused_answer_still_reports_the_calls_it_spent() -> None:
+    """A driver that refuses a question still spent a model call to decide to refuse it.
+
+    Mem0/MemCog/Mastra carry `usage` on their `ok: false` answer response. The parent's `answer()`
+    used to push the refusal and return an empty string without calling `noteUsage`, so a run whose
+    answers were all refused printed a cost of zero for work that was actually billed. The reference
+    driver can reproduce that response shape with STUB_REFUSE_ANSWERS, so this is a real channel round
+    trip with no vendor key and no bill.
+    """
+    completed = subprocess.run(
+        [
+            "node",
+            "-e",
+            "import('./tools/competitor-sut.mjs')"
+            ".then(async (m) => {"
+            " const p = await m.createSutProvider({ driver: 'reference',"
+            "   env: { STUB_ANSWERS: '1', STUB_REFUSE_ANSWERS: '1' } });"
+            " await p.ingest([{ id: 's1', at: 1, turns: [{ role: 'user', content: 'I live in London.' }] }]);"
+            " const answer = await p.answer('where does the user live');"
+            " console.log(JSON.stringify({ answer, usage: p.usage, refusals: p.refusals.length }));"
+            " await p.close();"
+            "})",
+        ],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert completed.returncode == 0, completed.stderr
+    result = json.loads(completed.stdout.strip().splitlines()[-1])
+    assert result["answer"] == ""
+    assert result["refusals"] == 1
+    # The refusal still carried usage; the parent must attribute those calls, not report a free arm.
+    assert result["usage"] is not None, "a refused answer that spent calls was priced as free"
+    assert result["usage"]["calls"] >= 1

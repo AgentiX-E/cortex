@@ -552,6 +552,11 @@ export async function createSutProvider({
               Math.max(budget, 1_800_000),
             );
             if (!response.ok) {
+              // A refusal is not a free question: self-answering drivers spend a model call to decide
+              // to decline, and they carry that usage on the refusal itself. Price it before returning
+              // or the cost column reports a free arm for work that was billed. `noteUsage` is a no-op
+              // when the response carries no usage, so retrieval-only drivers stay unaffected.
+              noteUsage(response);
               refusals.push({ query, error: String(response.error) });
               return '';
             }

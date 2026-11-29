@@ -513,3 +513,68 @@ describe('§13.312 the judge identity can be pinned, and pins the provider too',
     );
   });
 });
+
+/**
+ * Run `44575952564` died at q22/121 with `attempts=9 retried=8 rateLimited=8 ... attempts-exhausted`:
+ * eight retries, all throttled, and a retry budget that still had wall-clock left. The ladder ran out
+ * of rungs, not time. `DEFAULT_MAX_RETRIES` is eight and no variable could raise it, so a dispatch
+ * whose provider throttles at a rate pacing alone cannot avoid had no lever left but a longer wait
+ * that could never be spent. The count becomes a declared variable for the same reason the deadline
+ * and budget already are: the right number depends on the provider's window, which a run knows and
+ * this module cannot infer.
+ */
+describe('CORTEX_LLM_MAX_RETRIES is the third transport lever', () => {
+  it('reads an explicit retry count', () => {
+    expect(readReaderPacing({ CORTEX_LLM_MAX_RETRIES: '16' }).maxRetries).toBe(16);
+  });
+
+  it('leaves the field absent when the variable is unset, so existing arms keep the default', () => {
+    // A field that is always present with a number would send `maxRetries: undefined` where archived
+    // readings sent nothing, the same distinction `resolveReaderTransport` keeps for the other two.
+    expect('maxRetries' in readReaderPacing({})).toBe(false);
+  });
+
+  it('treats a blank as unset, matching every other reader variable', () => {
+    expect(readReaderPacing({ CORTEX_LLM_MAX_RETRIES: '  ' }).maxRetries).toBeUndefined();
+  });
+
+  it('reads zero as zero, which is "no retries" rather than "unset"', () => {
+    expect(readReaderPacing({ CORTEX_LLM_MAX_RETRIES: '0' }).maxRetries).toBe(0);
+  });
+
+  it('refuses a value it cannot parse, naming the variable', () => {
+    expect(() => readReaderPacing({ CORTEX_LLM_MAX_RETRIES: 'abc' })).toThrow(
+      /CORTEX_LLM_MAX_RETRIES.*abc/,
+    );
+    expect(() => readReaderPacing({ CORTEX_LLM_MAX_RETRIES: '-1' })).toThrow(
+      /CORTEX_LLM_MAX_RETRIES/,
+    );
+    expect(() => readReaderPacing({ CORTEX_LLM_MAX_RETRIES: '1.5' })).toThrow(
+      /CORTEX_LLM_MAX_RETRIES/,
+    );
+  });
+
+  it('threads the count into the transport the reader is built with', () => {
+    const transport = resolveReaderTransport(
+      { type: 'disabled' },
+      { minIntervalMs: undefined, retryBudgetMs: undefined, timeoutMs: undefined, maxRetries: 16 },
+    );
+    expect(transport.maxRetries).toBe(16);
+  });
+
+  it('leaves the transport field absent when nothing declared it', () => {
+    const transport = resolveReaderTransport(
+      { type: 'disabled' },
+      { minIntervalMs: undefined, retryBudgetMs: undefined, timeoutMs: undefined },
+    );
+    expect('maxRetries' in transport).toBe(false);
+  });
+
+  it('prints the count on the line a run logs, so the artifact names what the ladder ran with', () => {
+    const line = describeReaderTransport(
+      { type: 'disabled' },
+      { minIntervalMs: undefined, retryBudgetMs: undefined, timeoutMs: undefined, maxRetries: 16 },
+    );
+    expect(line).toContain('maxRetries=16');
+  });
+});

@@ -64,6 +64,9 @@ const MIN_INTERVAL_VARIABLE = 'CORTEX_LLM_MIN_INTERVAL_MS';
 /** The variable the per-call retry allowance arrives in. */
 const RETRY_BUDGET_VARIABLE = 'CORTEX_LLM_RETRY_BUDGET_MS';
 
+/** The variable the number of retries per call arrives in. */
+const MAX_RETRIES_VARIABLE = 'CORTEX_LLM_MAX_RETRIES';
+
 /**
  * The variable the reader's per-attempt deadline arrives in.
  *
@@ -102,6 +105,16 @@ export type ReaderPacing = {
    * why `resolveReaderTransport` refuses that pair instead of accepting it.
    */
   readonly timeoutMs: number | undefined;
+  /**
+   * Retries per call, replacing the adapter's default count.
+   *
+   * Run `44575952564` spent eight retries, all throttled, and stopped on `attempts-exhausted` while
+   * its wall-clock budget still had room -- the ladder ran out of rungs, not time. A provider whose
+   * throttle cannot be fully avoided by pacing needs more rungs, and the right count is a property of
+   * that provider's window, which a dispatch knows and this module cannot infer. Absent keeps the
+   * adapter default so every archived reading keeps the ladder it actually ran with.
+   */
+  readonly maxRetries?: number;
 };
 
 /**
@@ -133,12 +146,34 @@ function readMilliseconds(env: LlmEnv, name: string): number | undefined {
   return Number(text);
 }
 
+/**
+ * Read the retry count as a whole number. The same strict grammar as milliseconds -- blank is unset,
+ * only digits are accepted -- because the failure it prevents is the same: `NaN` reaching the adapter
+ * and a throttled run silently making one attempt. `0` is a real decision (no retries) and passes.
+ */
+function readRetryCount(env: LlmEnv, name: string): number | undefined {
+  const raw = env[name];
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const text = raw.trim();
+  if (!/^\d+$/.test(text)) {
+    throw new Error(
+      `${name}=${JSON.stringify(text)} is not a whole number of retries. Give a run of ` +
+        'digits, or leave the variable unset to keep the default.',
+    );
+  }
+  return Number(text);
+}
+
 /** Read both transport variables. Absent is absent; `0` is a decision and is passed through. */
 export function readReaderPacing(env: LlmEnv): ReaderPacing {
+  const maxRetries = readRetryCount(env, MAX_RETRIES_VARIABLE);
   return {
     minIntervalMs: readMilliseconds(env, MIN_INTERVAL_VARIABLE),
     retryBudgetMs: readMilliseconds(env, RETRY_BUDGET_VARIABLE),
     timeoutMs: readDeadline(env),
+    // Spread in only when declared: an arm that never set it must read exactly the object the
+    // archived runs did, not one carrying an always-present `maxRetries: undefined`.
+    ...(maxRetries === undefined ? {} : { maxRetries }),
   };
 }
 
@@ -213,6 +248,7 @@ type ReaderTransport = {
   readonly timeoutMs?: number;
   readonly retryBudgetMs?: number;
   readonly minIntervalMs?: number;
+  readonly maxRetries?: number;
 };
 
 /**
@@ -264,6 +300,7 @@ export function resolveReaderTransport(
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     ...(budgetMs !== undefined ? { retryBudgetMs: budgetMs } : {}),
     ...(pacing.minIntervalMs !== undefined ? { minIntervalMs: pacing.minIntervalMs } : {}),
+    ...(pacing.maxRetries !== undefined ? { maxRetries: pacing.maxRetries } : {}),
   };
 }
 
@@ -310,6 +347,7 @@ export function describeReaderTransport(thinking: ThinkingMode, pacing: ReaderPa
     `reader transport: deadlineMs=${transport.timeoutMs ?? `${DEFAULT_RETRY_TIMEOUT_MS} (adapter)`}` +
     ` retryBudgetMs=${transport.retryBudgetMs ?? 'default'}` +
     ` minIntervalMs=${transport.minIntervalMs ?? 'none'}` +
+    ` maxRetries=${transport.maxRetries ?? 'default'}` +
     ` deadlineSource=${pacing.timeoutMs === undefined ? (derived === undefined ? 'adapter' : 'thinking') : READER_TIMEOUT_VARIABLE}` +
     ` thinking=${thinking.type}`
   );

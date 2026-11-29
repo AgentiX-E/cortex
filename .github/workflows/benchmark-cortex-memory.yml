@@ -232,6 +232,12 @@ env:
   # passes, and this line must stay conditional.
   CORTEX_LLM_MIN_INTERVAL_MS: ${{ startsWith(inputs.model, 'zhipu:') && vars.CORTEX_LLM_MIN_INTERVAL_MS || '' }}
   CORTEX_LLM_RETRY_BUDGET_MS: ${{ vars.CORTEX_LLM_RETRY_BUDGET_MS }}
+  # Run `44575952564` spent all eight default retries on throttled attempts and stopped on
+  # `attempts-exhausted` with wall-clock still left: the ladder ran out of rungs, not time. A longer
+  # budget cannot add rungs, so the count becomes a declared variable beside the other two transport
+  # levers. Through `vars` for the same reason as the budget -- unset renders as `''`, which the
+  # strict parser reads as "unset" rather than zero, so archived arms keep their default ladder.
+  CORTEX_LLM_MAX_RETRIES: ${{ vars.CORTEX_LLM_MAX_RETRIES }}
   # §13.306. The third transport number, and the only one whose absence used to be invisible.
   # `42381840503` (`deepseek-v4-pro`) answered 291 of 500 and died on
   # `attemptsMs=[299999,300001], timeoutMs=300000`: the thinking routes carried a 300 s bound that was
