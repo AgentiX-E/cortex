@@ -154,6 +154,12 @@ export function sampleToInstances(
   );
   const speakerA = String(sample.speaker_a ?? '');
   const haystack_sessions = bodies.map((s) => s.turns.map((turn) => renderTurn(turn, speakerA)));
+  // `answer_session_ids` names sessions by number; `goldTurnsOf` in the shared
+  // loader can only intersect them against `haystack_session_ids`, which must be
+  // index-aligned with `haystack_sessions`. Omitting it made every LoCoMo gold
+  // annotation empty (0 of 841 cat4 rows on the real corpus, runs 46225363204/
+  // 46234631581). Emit both arrays from the same `bodies` so they cannot drift.
+  const haystack_session_ids = bodies.map((s) => String(s.number));
   const byDia = diaIdToSession(bodies);
 
   const selectedQa =
@@ -186,6 +192,9 @@ export function sampleToInstances(
       answer: qa.answer,
       haystack_dates: dates,
       haystack_sessions,
+      // Index-aligned with haystack_sessions so the shared loader can resolve
+      // answer_session_ids into gold turns. Both come from `bodies` above.
+      haystack_session_ids,
       // Evidence session numbers, deduplicated, in corpus order. Unresolvable
       // ids were reported via onUnresolved and are absent here; when none
       // resolve the array is empty, so the shared loader records no goldTurns

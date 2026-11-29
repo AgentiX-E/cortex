@@ -177,6 +177,24 @@ describe('sampleToInstances', () => {
 });
 
 describe('loadLoCoMo', () => {
+  it('attaches gold turns through the shared loader, not just an answer session id', () => {
+    // Runs 46225363204/46234631581 graded LoCoMo with `answer_session_ids` set
+    // but `haystack_session_ids` absent, so `goldTurnsOf` returned [] for every
+    // question (verified on the real corpus: 0 of 841 cat4 rows had gold). The
+    // adapter must emit both id arrays, aligned with haystack_sessions by index,
+    // or the evidence-rendering arm silently measures an unannotated corpus.
+    const instances = sampleToInstances(sample());
+    expect(instances[0]!.haystack_session_ids).toEqual(['1', '2']);
+    const dataset = loadLoCoMo([sample()]);
+    const first = dataset.questions[0]!;
+    expect(first.goldTurns).toEqual([
+      '[2023/05/22 (Mon) 08:15] user: Caroline: The charity race raised 500 for birds.',
+    ]);
+    // The multi-hop row names two sessions; both must be in gold.
+    const multiHop = dataset.questions[1]!;
+    expect(multiHop.goldTurns).toHaveLength(3); // session 1 has 2 turns, session 2 has 1
+  });
+
   it('produces a BenchmarkDataset that the shared runner can consume', () => {
     const dataset = loadLoCoMo([sample()]);
     expect(dataset.name).toBe('locomo');

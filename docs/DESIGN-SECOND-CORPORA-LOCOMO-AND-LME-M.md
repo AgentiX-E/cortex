@@ -149,3 +149,44 @@ implementation → reverse mutation (hardcode restored) confirmed the test fails
 This run's published artifact predates the fix and is retained as-is with the
 caveat recorded in `cortex-docs/evidence/locomo/readout-46225363204.json`; the fix
 applies to subsequent dispatches.
+
+## The 431-question population is public, not an external dependency
+
+The "431 held-out population" was mischaracterised in an earlier round as a corpus
+the user had to supply. It is neither a corpus nor an external dependency: it is a
+**sample size**. LongMemEval-S carries only 121 `MR` questions; its paired McNemar
+floor at zero losses is 6 correct conversions = 4.96 points, while the unpaired
+two-proportion floor at n=121 is 9.37 points. Certifying a 4.96-point mechanism
+under the unpaired lens needs `121 × (9.37/4.96)² ≈ 432` questions — that is 431.
+`tools/queue-floor.mjs` further records that the unpaired floor is the wrong
+instrument for a paired dispatch (where 6 conversions already certify 4.96), so
+431 is a size, not a dataset to be requested from anyone.
+
+The public LoCoMo corpus supplies exactly this kind of question: category 1
+(multi-hop) maps to `MR` and has **282 questions**; category 2 (temporal) maps to
+`TR` and has **321**. Combining LoCoMo cat1 (282) with LongMemEval's 121 gives 403
+MR questions, and adding cat2 exceeds 431. All of it was downloaded through the
+same pinned public URL the Runner uses (SHA-256 `79fa87e9…`, digest-matched). The
+population is acquired by dispatching, not by asking a human.
+
+## LoCoMo gold evidence was empty until the session-id seam was wired
+
+Preparing the cat1 dispatch exposed a sixth defect, more serious than the fifth:
+`sampleToInstances` emitted `answer_session_ids` but never `haystack_session_ids`.
+`goldTurnsOf` in the shared loader intersects those two id arrays, so with one
+absent it returned `[]` for **every** LoCoMo question. Verified on the real corpus
+before the fix: 0 of 841 cat4 rows, 0 of 321 cat2, 0 of 282 cat1 had gold turns.
+The cat4 run `46225363204` therefore graded a corpus with no gold annotation at
+all — its A/B contrast (feature vs baseline on identical input) is still a real
+measurement, but it is **not** a reading of LoCoMo single-hop accuracy against
+evidence, and the report's `evidence rendering reached: none` said so.
+
+Fixed by emitting `haystack_session_ids` from the same sorted `bodies` as
+`haystack_sessions`, so the two stay index-aligned by construction. After the fix,
+real-corpus gold coverage is cat4 841/841 (100%), cat2 320/321 (99.7%), cat1
+281/282 (99.6%); the single remaining gap is the question whose every evidence id
+is unresolvable, already reported transparently by the earlier skip-and-report
+fix. Red test → implementation → reverse mutation (field removed) confirmed the
+test fails. The cat1 run `46234631581` was dispatched on the pre-fix master, so it
+is a no-gold control; a post-fix cat1 dispatch is required for the first real LoCoMo
+MR reading.
