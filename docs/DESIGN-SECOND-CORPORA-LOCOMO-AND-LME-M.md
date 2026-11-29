@@ -287,3 +287,29 @@ server app and its sqlite/server dependencies import. The repo-gates test
 requires the pin alongside the extras and asyncpg; red → fix → reverse
 mutation (pin removed, test fails) → restored. The race must be re-dispatched
 a fourth time; no competitor number exists from the three failed attempts.
+
+### Note-18 race, attempt 4: the server's metadata store is Postgres, not sqlite
+
+Re-dispatched on the pydantic pin (run `46249583961`): the install and both
+import checks passed for the first time, and the failure advanced to the
+"Start the archived Letta server" step. The lifespan died in
+`create_default_organization_async` with
+`OSError: Connect call failed ('::1', 5432), ('127.0.0.1', 5432)`.
+
+Reading the installed source explains it. `letta/server/db.py` builds its
+async engine at module import from `settings.letta_pg_uri`, which defaults to
+`postgresql+asyncpg://letta:letta@localhost:5432/letta`; it ignores
+`database_engine`. The sqlite settings in `config.py` cover only the archival
+and recall vector stores — the metadata store (organizations, users, tools)
+is hard-wired to Postgres. Verified locally: `settings.letta_pg_uri` resolves
+to that exact URI and `get_database_uri_for_context(..., "async")` keeps the
+host, port and credentials. No `LETTA_PG_*` variable was set in the job, so the
+server had nothing to connect to.
+
+The workflow now declares a `postgres:16` service container with the matching
+`letta`/`letta`/`letta` credentials and a `pg_isready` health check, so the
+server's default engine has a real target without changing what the SUT
+measures. The repo-gates test requires any workflow installing the letta tag
+to declare that service with those credentials; red → fix → reverse mutation
+(credential changed, test fails) → restored. The race must be re-dispatched a
+fifth time; no competitor number exists from the four failed attempts.

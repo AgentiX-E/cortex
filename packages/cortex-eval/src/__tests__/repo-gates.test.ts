@@ -783,6 +783,17 @@ describe('a competitor SUT installs on a Python its own wheel supports', () => {
       // Pin below 2.14 so a green import check reflects a startable server.
       const pinsPydantic = /pip install[^\n]*pydantic<2\.14/.test(text);
       if (!pinsPydantic) guilty.push(`${file} (pydantic)`);
+      // Run 46249583961 installed and imported cleanly, then died in the server
+      // lifespan at create_default_organization_async: letta/server/db.py builds
+      // its engine at module load from settings.letta_pg_uri (default
+      // letta:letta@localhost:5432/letta), ignoring database_engine. sqlite backs
+      // only the vector stores; the metadata store needs Postgres. A workflow
+      // that starts this SUT must declare a matching Postgres service or the
+      // server can never answer /v1/health.
+      const hasPostgres = /services:[\s\S]*postgres:[\s\S]*image:\s*postgres:/.test(text);
+      const hasLettaCreds =
+        /POSTGRES_USER:\s*letta/.test(text) && /POSTGRES_DB:\s*letta/.test(text);
+      if (!hasPostgres || !hasLettaCreds) guilty.push(`${file} (postgres)`);
     }
     expect(guilty).toEqual([]);
   });

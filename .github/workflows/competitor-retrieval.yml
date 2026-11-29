@@ -140,6 +140,28 @@ concurrency:
 jobs:
   retrieval:
     runs-on: ubuntu-22.04
+    # The archived letta V1 server keeps its metadata store (organizations, users, tools) in
+    # Postgres, not sqlite. Run 46249583961 installed cleanly and then died in its lifespan at
+    # `create_default_organization_async`: letta/server/db.py builds the engine at import time
+    # from `settings.letta_pg_uri`, which defaults to postgresql://letta:letta@localhost:5432/letta
+    # and ignores `database_engine`. sqlite only backs the archival/recall vector stores. A
+    # service container with letta's default credentials is the smallest thing that makes the
+    # server startable without changing what the SUT measures; the health check makes readiness
+    # a declared condition rather than something the first INSERT discovers by failing.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: letta
+          POSTGRES_PASSWORD: letta
+          POSTGRES_DB: letta
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U letta -d letta"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     # Dispatch inputs enter through the environment, never through the script text.
     #
     # `§13.161`'s eleventh recurrence was the other spelling, one file over: an input interpolated
