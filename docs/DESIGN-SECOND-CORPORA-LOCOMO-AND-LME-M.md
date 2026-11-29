@@ -341,3 +341,27 @@ repo-gates test requires the pgvector image, the migration and two URI
 declarations; red → fix → reverse mutation (migration removed, test fails) →
 restored. The race must be re-dispatched a sixth time; no competitor number
 exists from the five failed attempts.
+
+### Note-18 race, attempt 6: everything letta needs worked; the proxy condition missed it
+
+Re-dispatched on the fully migrated deployment (run `46255243644`): install,
+alembic migration, server start, corpus download and the retrieval-only
+comparison against the SUT all succeeded for the first time. The failure moved
+past letta entirely, to the "Read and grade (2.8k budget)" step:
+`SutFailure: the metering proxy at http://127.0.0.1:8399/stats could not be read
+before letta started`. The reading harness reads a per-SUT counter baseline
+before starting each competitor arm; the "Start the metering proxy" step's
+condition listed mem0, memcog, mastra and `product`, but not letta, so with
+`sut=letta` and no product arm the proxy never started. This is a dispatch-
+condition omission in our workflow, not a competitor defect. The install,
+migration and server-start steps all passing is the evidence the SUT is
+startable; the artifact confirms letta produced no reading row this run
+(`competitor-sut-letta.txt: skipped`, `competitor-read.txt: empty`), so no
+number is claimed from this attempt.
+
+The proxy condition now includes letta, with a comment recording why the
+baseline read is deliberate rather than skippable. The repo-gates test requires
+the proxy step to cover letta whenever the letta tag is installed; red → fix →
+reverse mutation (condition removed, test fails) → restored. The race must be
+re-dispatched a seventh time; no competitor number exists from six attempts,
+but every infrastructure step up to the reading stage now passes.

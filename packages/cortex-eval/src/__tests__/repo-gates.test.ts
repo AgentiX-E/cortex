@@ -808,6 +808,14 @@ describe('a competitor SUT installs on a Python its own wheel supports', () => {
       const hasPgUri = (text.match(/LETTA_PG_URI:/g) ?? []).length >= 2;
       if (!hasMigration) guilty.push(`${file} (migration)`);
       if (!hasPgUri) guilty.push(`${file} (letta_pg_uri)`);
+      // Run 46255243644 installed, migrated and started letta, completed the retrieval arm, then
+      // died in the reading stage: the metering proxy step's condition omitted letta, so the
+      // per-SUT baseline the harness reads before starting the arm could not be fetched. Any
+      // workflow that can install letta must start the proxy for it as it does for mem0/memcog.
+      const proxyStartsForLetta = /inputs\.sut == 'letta'/.test(
+        /Start the metering proxy[\s\S]{0,400}/.exec(text)?.[0] ?? '',
+      );
+      if (!proxyStartsForLetta) guilty.push(`${file} (proxy)`);
     }
     expect(guilty).toEqual([]);
   });

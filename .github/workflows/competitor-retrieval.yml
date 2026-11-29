@@ -464,8 +464,14 @@ jobs:
       # 45089801550 is what happens without it: the step was skipped, `SUT_LLM_BASE_URL` still named this port, and
       # the reading stage failed on its first model call. The proxy is not a competitor's convenience; it is the
       # product row's cost column.
+      #
+      # letta belongs in this condition too. Run 46255243644 installed, migrated, started the server and
+      # completed the retrieval arm, then died in the reading stage with `SutFailure: the metering proxy at
+      # http://127.0.0.1:8399/stats could not be read before letta started`. The reading harness reads a
+      # per-SUT counter baseline before it starts each competitor arm; with no proxy there is no baseline,
+      # and the refusal is deliberate rather than a skipped measurement.
       - name: Start the metering proxy
-        if: inputs.sut == 'memcog' || inputs.sut == 'mastra' || inputs.sut == 'mem0' || inputs.product != ''
+        if: inputs.sut == 'memcog' || inputs.sut == 'mastra' || inputs.sut == 'mem0' || inputs.sut == 'letta' || inputs.product != ''
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
