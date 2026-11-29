@@ -265,3 +265,25 @@ installing that tag; red (workflow without extras) → fix → reverse mutation
 (extras removed, test fails) → restored. The race must be re-dispatched once
 more on the fully fixed workflow; no competitor number exists from either
 failed attempt.
+
+### Note-18 race, attempt 3: unpinned transitive pydantic breaks mcp's import
+
+Re-dispatched on the `server,sqlite` + asyncpg fix (run `46246148310`); the
+install step failed again, now with
+`ImportError: cannot import name 'eval_type_backport' from
+pydantic._internal._typing_extra` on the import chain through
+`mcp.server.fastmcp.utilities.func_metadata`. Tag 0.16.8 declares
+`pydantic>=2.10.6` and `mcp[cli]>=1.9.4` with no upper bound, so on today's
+index pip resolves mcp 1.12.4 against pydantic 2.14.4, and mcp 1.12.4 still
+imports a pydantic internal that 2.14 removed. This is dependency rot in a
+2025 archived tag, not a defect in our code or the driver.
+
+The fix was established by measurement, not by guessing a version: the exact
+install (`letta[server,sqlite] @ .../0.16.8` + `asyncpg`) was reproduced in a
+local venv and the import chain tested at pydantic 2.10.6, 2.11.0, 2.12.0,
+2.13.0 and 2.14.4. Green through 2.13.5, red at 2.14.4 — so the install now
+adds `"pydantic<2.14"` to the same resolution, and the import check asserts the
+server app and its sqlite/server dependencies import. The repo-gates test
+requires the pin alongside the extras and asyncpg; red → fix → reverse
+mutation (pin removed, test fails) → restored. The race must be re-dispatched
+a fourth time; no competitor number exists from the three failed attempts.

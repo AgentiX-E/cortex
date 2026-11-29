@@ -774,6 +774,15 @@ describe('a competitor SUT installs on a Python its own wheel supports', () => {
       const installsWithExtras =
         /letta\[server,sqlite\] @ git\+https:\/\/github\.com\/letta-ai\/letta@/.test(text);
       if (!installsWithExtras) guilty.push(`${file} (extras)`);
+      // Run 46246148310 then died at the import check with ImportError: cannot
+      // import name 'eval_type_backport' from pydantic._internal._typing_extra.
+      // Tag 0.16.8 declares `pydantic>=2.10.6` and `mcp[cli]>=1.9.4` without
+      // upper bounds; pip resolves to mcp 1.12.4 + pydantic 2.14.4, and mcp's
+      // func_metadata.py imports a pydantic internal removed in 2.14. Measured
+      // locally: the import chain is green on pydantic 2.13.5 and red on 2.14.4.
+      // Pin below 2.14 so a green import check reflects a startable server.
+      const pinsPydantic = /pip install[^\n]*pydantic<2\.14/.test(text);
+      if (!pinsPydantic) guilty.push(`${file} (pydantic)`);
     }
     expect(guilty).toEqual([]);
   });

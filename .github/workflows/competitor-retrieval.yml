@@ -232,7 +232,7 @@ jobs:
         if: inputs.sut == 'letta'
         run: |
           python3 -m pip install --upgrade pip
-          # Two separate dependency holes, both found by dispatching rather than reading.
+          # Three separate dependency holes, each found by dispatching rather than reading.
           #
           # 1. Run 46242301244 died at the import check with ModuleNotFoundError:
           #    asyncpg. Tag 0.16.8 imports asyncpg at module top level in
@@ -245,9 +245,18 @@ jobs:
           #    (aiosqlite/sqlite-vec in the `sqlite` extra). A bare install would
           #    pass the import below and then die before /v1/health answers.
           #
-          # Install both extras in the pinned tree, plus asyncpg explicitly, so
-          # that a green import check means a server that can actually start.
-          python3 -m pip install "letta[server,sqlite] @ git+https://github.com/letta-ai/letta@0.16.8" asyncpg
+          # 3. Run 46246148310 then died at the import check with ImportError:
+          #    cannot import name 'eval_type_backport' from
+          #    pydantic._internal._typing_extra. Tag 0.16.8 declares
+          #    `pydantic>=2.10.6` and `mcp[cli]>=1.9.4` with no upper bound, so
+          #    pip resolves to mcp 1.12.4 + pydantic 2.14.4, and mcp's
+          #    func_metadata.py imports a pydantic internal that 2.14 removed.
+          #    Verified locally: the full import chain is green on pydantic
+          #    2.13.5 and red on 2.14.4. Pin below 2.14.
+          #
+          # Install both extras, asyncpg explicitly, and the pydantic pin in the
+          # same resolution so a green import check means a startable server.
+          python3 -m pip install "letta[server,sqlite] @ git+https://github.com/letta-ai/letta@0.16.8" asyncpg "pydantic<2.14"
           python3 -c 'import letta.server.rest_api.app; print("letta V1 server present")'
           python3 -c 'import uvicorn, fastapi, aiosqlite; print("letta server + sqlite deps present")'
 
