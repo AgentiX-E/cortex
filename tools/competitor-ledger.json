@@ -829,6 +829,36 @@
       "kind": "third",
       "source": "Quoted by contextstream.io/benchmarks as 'agentmemory's self-reported 96.2%, the highest published score we know of'",
       "note": "`third` rather than `self`, and the distinction is the only thing this row has to say: no primary publication by the system's authors was located, so every field past the score is `unknown` -- including the answer model, which is the field that decides whether a score is comparable at all. It is in the ledger because another system's confidence interval was computed against it ('agentmemory sits within our 95% confidence interval'), and a ledger that omitted the number an interval is anchored on could not be checked against that claim. It is not evidence that anything beats this project; it is the anchor of somebody else's claim, recorded as such."
+    },
+    {
+      "system": "cortex-session",
+      "score": 65.0,
+      "correct": 65,
+      "total": 100,
+      "dataset": "LongMemEval",
+      "variant": "S",
+      "scoring": "single",
+      "answerModel": "deepseek-chat",
+      "judge": "deepseek-chat",
+      "harness": "cortex-competitor-retrieval-46257207068-dsreader-dsjudge",
+      "kind": "ours",
+      "source": "run 46257207068 note-18 same-reader race, 100 stratified LongMemEval-S questions, deepseek-chat reader + deepseek-chat judge, temp=0, top-k=10; artifact competitor-read.json",
+      "note": "The note-18 matched-reader control. 65/100 with deepseek-chat reader and deepseek-chat judge on the same 100 questions as letta; paired McNemar vs letta is 0.0 points, p=1.0. Recall@10 87% / all-gold 73% / MRR 0.746. A 100-question sample on a different reader+judge tuple from the 500-question cortex-ablation rows, so it is not sorted against them."
+    },
+    {
+      "system": "Letta",
+      "score": 65.0,
+      "correct": 65,
+      "total": 100,
+      "dataset": "LongMemEval",
+      "variant": "S",
+      "scoring": "single",
+      "answerModel": "deepseek-chat",
+      "judge": "deepseek-chat",
+      "harness": "cortex-competitor-retrieval-46257207068-dsreader-dsjudge",
+      "kind": "ours",
+      "source": "run 46257207068 note-18 same-reader race, 100 stratified LongMemEval-S questions, deepseek-chat reader + deepseek-chat judge, temp=0, top-k=10; artifact competitor-read.json",
+      "note": "The first archived-V1 letta number read on OUR harness with OUR pinned reader and judge, which is what note 18 required before a comparison could be claimed. 65/100, identical to cortex-session on the same questions (11 up / 11 down, McNemar p=1.0). Recall@10 98% but all-gold only 5%: single-gold hits, not full-evidence coverage; ingest refused 18 passages. At 1,594 prompt tokens/question it is 21x cheaper than cortex-session at 33,310 for the same accuracy. Distinct five-tuple from the OmniMemEval letta rows, so not sorted against them."
     }
   ]
 }
