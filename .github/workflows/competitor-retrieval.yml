@@ -232,8 +232,24 @@ jobs:
         if: inputs.sut == 'letta'
         run: |
           python3 -m pip install --upgrade pip
-          python3 -m pip install "letta @ git+https://github.com/letta-ai/letta@0.16.8"
+          # Two separate dependency holes, both found by dispatching rather than reading.
+          #
+          # 1. Run 46242301244 died at the import check with ModuleNotFoundError:
+          #    asyncpg. Tag 0.16.8 imports asyncpg at module top level in
+          #    `orm/sqlalchemy_base.py` but declares it only as an optional
+          #    postgres extra, so the wheel does not bring it in.
+          # 2. The import check is necessary but not sufficient. `letta server`
+          #    boots through `letta/server/rest_api/app.py`, which imports
+          #    uvicorn and fastapi at module top level (both in the `server`
+          #    extra), and `config.py` defaults every store to sqlite
+          #    (aiosqlite/sqlite-vec in the `sqlite` extra). A bare install would
+          #    pass the import below and then die before /v1/health answers.
+          #
+          # Install both extras in the pinned tree, plus asyncpg explicitly, so
+          # that a green import check means a server that can actually start.
+          python3 -m pip install "letta[server,sqlite] @ git+https://github.com/letta-ai/letta@0.16.8" asyncpg
           python3 -c 'import letta.server.rest_api.app; print("letta V1 server present")'
+          python3 -c 'import uvicorn, fastapi, aiosqlite; print("letta server + sqlite deps present")'
 
       # The server, then a health check that fails the job rather than the measurement.
       #

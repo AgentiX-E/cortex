@@ -751,11 +751,29 @@ describe('a competitor SUT installs on a Python its own wheel supports', () => {
     const guilty: string[] = [];
     for (const file of workflows) {
       const text = readFileSync(resolve(dir, file), 'utf8');
-      const installsLetta = /letta @ git\+https:\/\/github\.com\/letta-ai\/letta@/.test(text);
+      const installsLetta =
+        /letta(\[[^\]]*\])? @ git\+https:\/\/github\.com\/letta-ai\/letta@/.test(text);
       if (!installsLetta) continue;
       const setup = /actions\/setup-python@v\d+/.test(text);
       const version = /python-version:\s*['"]?(3\.(1[1-9]|[2-9]\d))/.exec(text);
-      if (!setup || version === null) guilty.push(file);
+      if (!setup || version === null) guilty.push(`${file} (python)`);
+      // Run 46242301244 then died at `import letta.server.rest_api.app` with
+      // ModuleNotFoundError: asyncpg. Tag 0.16.8 imports asyncpg at module top
+      // level in orm/sqlalchemy_base.py while declaring it only as an optional
+      // postgres extra, so the wheel does not bring it in. The import check in
+      // the install step cannot pass unless the workflow adds it explicitly.
+      const installsAsyncpg = /pip install[^\n]*asyncpg/.test(text);
+      if (!installsAsyncpg) guilty.push(`${file} (asyncpg)`);
+      // The import check is necessary but not sufficient: `letta server` boots
+      // through letta/server/rest_api/app.py, which imports uvicorn and fastapi
+      // at module top level (both in the `server` extra), and config.py defaults
+      // every store to sqlite (aiosqlite/sqlite-vec in the `sqlite` extra). A
+      // bare install passes `import letta.server.rest_api.app` yet the server
+      // dies before /v1/health answers. Require both extras in the pinned
+      // install so a green import check means a startable server.
+      const installsWithExtras =
+        /letta\[server,sqlite\] @ git\+https:\/\/github\.com\/letta-ai\/letta@/.test(text);
+      if (!installsWithExtras) guilty.push(`${file} (extras)`);
     }
     expect(guilty).toEqual([]);
   });

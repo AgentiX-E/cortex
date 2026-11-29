@@ -239,3 +239,29 @@ that fails any workflow installing the letta tag without setup-python ≥ 3.11.
 Red test → fix → reverse mutation (line removed) confirmed the test fails. The
 race must be re-dispatched on the fixed workflow; no competitor number exists
 yet from this attempt.
+
+### Note-18 race, attempt 2: asyncpg and the `server,sqlite` extras
+
+Re-dispatched on the Python-3.11 fix (run `46242301244`); it again failed before
+any read arm, this time at `import letta.server.rest_api.app` with
+`ModuleNotFoundError: asyncpg`. Reading tag 0.16.8's `pyproject.toml` explains
+both failures without guessing:
+
+- `asyncpg` is imported at module top level in `orm/sqlalchemy_base.py` but is
+  declared only in the optional `postgres` extra, so the wheel never installs it.
+- `letta server` boots through `letta/server/rest_api/app.py`, which imports
+  `uvicorn` and `fastapi` at module top level — both live in the optional
+  `server` extra — and `config.py` defaults every store (`archival`, `recall`,
+  `metadata`, agent state) to `sqlite`, whose `aiosqlite`/`sqlite-vec` drivers
+  live in the optional `sqlite` extra. The bare wheel therefore cannot start a
+  server even after the asyncpg import is satisfied; it would die before
+  `/v1/health` answers, producing another green-looking no-result.
+
+The install now pins `letta[server,sqlite] @ git+.../letta@0.16.8` plus an
+explicit `asyncpg`, and the import check was extended to assert `uvicorn`,
+`fastapi` and `aiosqlite` are present, so a green install step means a startable
+server. The repo-gates test requires both the extras and asyncpg in any workflow
+installing that tag; red (workflow without extras) → fix → reverse mutation
+(extras removed, test fails) → restored. The race must be re-dispatched once
+more on the fully fixed workflow; no competitor number exists from either
+failed attempt.
