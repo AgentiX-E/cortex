@@ -90,12 +90,20 @@ jobs:
           # may override it to measure a revised corpus, but then the reading is a
           # different population and the artifact says so via the printed digest.
           EXPECTED="${EXPECTED_SHA:-79fa87e90f04081343b8c8debecb80a9a6842b76a7aa537dc9fdf651ea698ff4}"
-          printf '%s  locomo10.json\n' "$EXPECTED" | sha256sum --check --strict -
+          # sha256sum resolves the path relative to the working directory, and
+          # the corpus was written under data/. Naming the bare basename here
+          # makes `sha256sum --check` fail to open the file even when its digest
+          # matches -- a green download reported as a failed job.
+          printf '%s  data/locomo10.json\n' "$EXPECTED" | sha256sum --check --strict -
           printf '%s  locomo10.json\n' "$ACTUAL_SHA" > "${{ github.workspace }}/data/dataset.sha256"
 
       - name: Run cortex-memory A/B on LoCoMo
         env:
           LONGMEMEVAL_PATH: ${{ github.workspace }}/data/locomo10.json
+          # `bench/run-ablation.ts` skips the whole arm unless this literal '1'
+          # is set. Without it the run is green and uploads nothing -- which is
+          # exactly the silent no-op run 46219796473 produced.
+          CORTEX_MEMORY: '1'
           CORTEX_DATASET: 'locomo'
           CORTEX_DATASET_CATEGORIES: ${{ inputs.categories }}
           LIMIT: ${{ inputs.limit }}

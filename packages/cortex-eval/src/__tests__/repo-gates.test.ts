@@ -673,6 +673,30 @@ describe('a workflow cannot call a package script that does not exist', () => {
     }
     expect(calls.length).toBeGreaterThan(0);
   });
+
+  it('enables the cortex-memory arm wherever a workflow runs its bench', () => {
+    // run-ablation.ts returns before parsing the dataset when `CORTEX_MEMORY`
+    // is not the literal '1', and the job is GREEN with no report artifact.
+    // Runs 46219796473 and 46219803794 were exactly that silent no-op: every
+    // step passed, the corpus was downloaded, and nothing was measured. A
+    // workflow that runs the arm's bench must therefore name the toggle.
+    const workflowDir = resolve(REPO_ROOT, '.github/workflows');
+    const checked: string[] = [];
+    for (const name of readdirSync(workflowDir).filter((entry) => entry.endsWith('.yml'))) {
+      const body = readFileSync(resolve(workflowDir, name), 'utf8');
+      if (!/run:\s*pnpm --filter @agentix-e\/cortex-memory bench\b/.test(body)) continue;
+      checked.push(name);
+      // The value may be the literal '1' or a dispatch input that the paired
+      // dispatch script defaults to '1'; what is forbidden is no declaration
+      // at all, which is what makes the arm skip silently.
+      expect(
+        /CORTEX_MEMORY:\s*\S+/m.test(body),
+        `${name} runs the cortex-memory bench but never sets CORTEX_MEMORY; ` +
+          'the arm skips and the job is a green no-op',
+      ).toBe(true);
+    }
+    expect(checked.length).toBeGreaterThan(0);
+  });
 });
 
 describe('the specification ceiling is measured without a model, and says so in the file', () => {

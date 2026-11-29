@@ -98,6 +98,9 @@ jobs:
       - name: Run cortex-memory A/B on LongMemEval-M
         env:
           LONGMEMEVAL_PATH: ${{ github.workspace }}/data/longmemeval_m_cleaned.json
+          # The arm reads this literal '1'; absent it skips the entire A/B and
+          # the job is green with no report -- run 46219803794's silent no-op.
+          CORTEX_MEMORY: '1'
           CORTEX_CAPABILITY: ${{ inputs.capability }}
           LIMIT: ${{ inputs.limit }}
           EMBEDDING_CACHE_PATH: ${{ github.workspace }}/data/longmemeval-m-embedding-cache.bin
