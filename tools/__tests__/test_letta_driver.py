@@ -234,6 +234,27 @@ def test_a_partial_ingest_is_reported_with_the_count_it_actually_stored() -> Non
     assert len(transport.calls) == 3
 
 
+def test_a_refused_batch_is_reported_even_when_an_earlier_session_was_skipped() -> None:
+    # The failure line used to be guarded by `if not skipped`. When an empty session had
+    # already appended a skip, a later refused batch was swallowed entirely: its turns
+    # vanished from both `turns` and `skipped`, so the parent's kept+refused==offered
+    # check could not see them either. A refusal must be reported regardless of what an
+    # earlier session skipped -- every turn the store could not insert is accounted for.
+    store, _ = store_with(
+        [{"id": "a"}, [{"id": "p0"}], driver.HttpFailure(400, "second batch refused")], batch=2
+    )
+    report = store.ingest(
+        [
+            {"id": "s-empty", "turns": []},
+            {"id": "s1", "turns": [{"role": "user", "content": f"turn {index}"} for index in range(3)]},
+        ]
+    )
+    assert report["ok"] is True
+    assert report["turns"] == 1
+    assert any("refused" in line for line in report["skipped"]), report["skipped"]
+    assert any("s-empty" in line for line in report["skipped"]), report["skipped"]
+
+
 def test_a_batch_that_returns_no_list_is_counted_by_what_was_sent() -> None:
     """A server that answers 200 with an empty body still stored the passages; the count must not become zero."""
     store, _ = store_with([{"id": "a"}, None])

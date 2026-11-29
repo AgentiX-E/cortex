@@ -352,9 +352,17 @@ export function compareRuns(
   for (const score of baseline) {
     const other = byName.get(score.provider);
     if (other === undefined) continue;
-    // A provider that was not read in either run has nothing to pair: `correct` is `false` throughout, and a
+    // A provider not read on EITHER side has nothing to pair: `correct` is `false` throughout, and a
     // comparison of two columns of `false` would report perfect stability as if it had been measured.
-    if (!score.records.some((record) => record.read)) continue;
+    // The gate must be symmetric, exactly as compareArmsInRun's is. Checking only the baseline let a
+    // provider read in the baseline but unread in the treatment score `false` on every treatment
+    // question and surface as a total regression (delta -1) -- an unmeasured arm laundered into a finding.
+    if (
+      !score.records.some((record) => record.read) ||
+      !other.records.some((record) => record.read)
+    ) {
+      continue;
+    }
     out.push(compareRecords(score, other));
   }
   return out;

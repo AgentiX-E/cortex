@@ -249,6 +249,13 @@ class Store:
                     passage["created_at"] = datetime.fromtimestamp(at / 1000.0, tz=timezone.utc).isoformat()
                 passages.append(passage)
         inserted = 0
+        # De-duplicate batch refusals with their own flag, not with `skipped`: an empty session
+        # legitimately appends a skip above, and using `if not skipped` then swallowed every
+        # later batch refusal, dropping its turns from both `turns` and `skipped` so the
+        # parent's kept+refused==offered check could not see them. The first refused batch
+        # still names itself (5,000 identical lines would bury which call was refused), but it
+        # is now reported regardless of what an earlier session skipped.
+        refusal_reported = False
         for start in range(0, len(passages), self.batch):
             chunk = passages[start : start + self.batch]
             try:
@@ -256,10 +263,9 @@ class Store:
                     "POST", f"/v1/archives/{archive_id}/passages/batch", {"passages": chunk}
                 )
             except HttpFailure as error:
-                # The first failure names itself and the rest are counted: 5,000 identical lines would bury the
-                # one thing a reader needs, which is which call the server refused.
-                if not skipped:
+                if not refusal_reported:
                     skipped.append(f"passages {start}-{start + len(chunk) - 1} refused: {error.detail[:200]}")
+                    refusal_reported = True
                 continue
             inserted += len(created) if isinstance(created, list) else len(chunk)
         if sessions and inserted == 0:

@@ -736,3 +736,15 @@ class TestManifestNamesTheConfigThatWasBuilt:
         assert config["embedder"]["config"]["model"] == "custom-embed-v9"
         assert config["embedder"]["config"]["embedding_dims"] == 777
         assert config["vector_store"]["config"]["embedding_model_dims"] == 777
+
+
+def test_mem0_normalise_hits_filters_before_truncating(monkeypatch: pytest.MonkeyPatch) -> None:
+    # `normalise_hits` used to slice `[:limit]` first and filter non-memory items afterwards.
+    # A wrapper envelope with a metadata item ahead of the real memories let that item eat
+    # the budget: a limit of 2 over [score-only, memory a, memory b] returned just [a],
+    # silently losing a legitimate hit. Filtering is compatibility with envelope renames,
+    # so it must happen before truncation, or the budget is spent on items that are not hits.
+    driver = load_mem0_driver(monkeypatch)
+    payload = {"results": [{"score": 0.5}, {"memory": "a"}, {"memory": "b"}]}
+    hits = driver.normalise_hits(payload, 2)
+    assert [hit["text"] for hit in hits] == ["a", "b"]

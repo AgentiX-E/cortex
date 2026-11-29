@@ -188,6 +188,16 @@ describe('compareRuns', () => {
     const unread = [record('a', false, { read: false })];
     expect(compareRuns([score('arm', unread)], [score('arm', unread)])).toEqual([]);
   });
+
+  it('skips an arm that was read only in the baseline, not a false regression', () => {
+    // The read gate must be symmetric like compareArmsInRun's. It used to check only the
+    // baseline side: a provider read in the baseline run but not read at all in the
+    // treatment run scored `false` on every treatment question and was reported as a
+    // total regression (delta -1), i.e. an unmeasured arm laundered into a finding.
+    const read = [record('a', true), record('b', true)];
+    const unread = [record('a', false, { read: false }), record('b', false, { read: false })];
+    expect(compareRuns([score('arm', read)], [score('arm', unread)])).toEqual([]);
+  });
 });
 
 describe('compareArmsInRun', () => {

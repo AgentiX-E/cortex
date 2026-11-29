@@ -322,12 +322,19 @@ def normalise_hits(payload: Any, limit: int) -> list[dict[str, Any]]:
     else:
         raw = payload
     hits: list[dict[str, Any]] = []
-    for item in list(raw or [])[:limit]:
+    # Filter BEFORE truncating. The old `list(raw or [])[:limit]` sliced first, so a wrapper
+    # envelope item (a score-only metadata row, a status object) ahead of the real memories
+    # consumed the budget and legitimate hits were silently dropped. `limit` is the number of
+    # protocol hits the reader may see, not the number of raw envelope entries; count only
+    # items that actually became hits.
+    for item in list(raw or []):
         if not isinstance(item, dict):
             continue
         text = item.get("memory") or item.get("text") or item.get("content")
         if not isinstance(text, str) or not text:
             continue
+        if len(hits) >= limit:
+            break
         hit: dict[str, Any] = {"text": text}
         score = item.get("score")
         if isinstance(score, (int, float)):
