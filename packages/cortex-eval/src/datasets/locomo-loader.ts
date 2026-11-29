@@ -134,8 +134,19 @@ function diaIdToSession(sessions: readonly NumberedSession[]): Map<string, strin
   return index;
 }
 
-/** Convert one LoCoMo sample into shared-loader rows. */
-export function sampleToInstances(sample: LoCoMoSample): LongMemEvalInstance[] {
+/**
+ * Convert one LoCoMo sample into shared-loader rows.
+ *
+ * `categories`, when given, filters the qa BEFORE conversion. This ordering is
+ * load-bearing: an unselected category (3/5) is deliberately unmapped, and
+ * running the converter over it first would throw even though the dispatch
+ * never asked for it. Run 46220957371 dispatched `categories=4` and aborted on
+ * a cat3 question because the filter used to be applied after conversion.
+ */
+export function sampleToInstances(
+  sample: LoCoMoSample,
+  categories?: readonly number[],
+): LongMemEvalInstance[] {
   const bodies = sessionBodies(sample.conversation);
   const dates = bodies.map((s) =>
     String(sample.conversation[`session_${s.number}_date_time`] ?? ''),
@@ -144,7 +155,11 @@ export function sampleToInstances(sample: LoCoMoSample): LongMemEvalInstance[] {
   const haystack_sessions = bodies.map((s) => s.turns.map((turn) => renderTurn(turn, speakerA)));
   const byDia = diaIdToSession(bodies);
 
-  return sample.qa.map((qa, ordinal) => {
+  const selectedQa =
+    categories === undefined
+      ? sample.qa
+      : sample.qa.filter((qa) => categories.includes(qa.category));
+  return selectedQa.map((qa, ordinal) => {
     // Refuse rather than drop an unresolvable evidence id: dropping it would
     // report every question as fully evidenced and hide a broken denominator.
     for (const id of qa.evidence) {

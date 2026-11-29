@@ -54,6 +54,22 @@ describe('selectDatasetInstances', () => {
     expect(() => selectDatasetInstances('locomo', [locomoSample], { categories: [5] })).toThrow();
   });
 
+  it('drops unselected categories before converting, so an unmapped one never throws', () => {
+    // Run 46220957371 dispatched categories=4 but the corpus also carries cat3.
+    // Filtering AFTER conversion still ran categoryToCapability on cat3 and
+    // aborted before any question started. Filtering must happen first.
+    const withCat3 = {
+      ...locomoSample,
+      qa: [
+        ...locomoSample.qa,
+        { question: 'counterfactual', answer: 'x', evidence: ['D1:1'], category: 3 },
+      ],
+    };
+    const rows = selectDatasetInstances('locomo', [withCat3], { categories: [4] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.question_type).toBe('locomo-cat4');
+  });
+
   it('caps LoCoMo rows with a limit', () => {
     const rows = selectDatasetInstances('locomo', [locomoSample], { limit: 1 });
     expect(rows).toHaveLength(1);

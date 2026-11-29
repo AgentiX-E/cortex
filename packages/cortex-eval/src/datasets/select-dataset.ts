@@ -56,12 +56,10 @@ export function selectDatasetInstances(
       throw new Error(`LoCoMo sample ${index} is missing qa/conversation`);
     }
     const sample = raw as LoCoMoSample;
-    let converted = sampleToInstances(sample);
-    if (options.categories !== undefined) {
-      converted = converted.filter((row) =>
-        options.categories!.includes(Number(row.question_type.replace('locomo-cat', ''))),
-      );
-    }
+    // Filter inside the converter, before categoryToCapability sees any qa.
+    // Filtering the emitted rows here instead would still throw on an unmapped
+    // category that the dispatch did not select (run 46220957371).
+    const converted = sampleToInstances(sample, options.categories);
     rows.push(...converted);
     if (options.limit !== undefined && rows.length >= options.limit) break;
   }
