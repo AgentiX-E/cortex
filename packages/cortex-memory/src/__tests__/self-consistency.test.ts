@@ -107,6 +107,19 @@ describe('voteAnswers', () => {
     const vote = voteAnswers(['2', '2', '3', '4', '5']);
     expect(vote.chosen).toBe('2');
     expect(vote.split).toBe(true);
+    // `agreement` is the largest share that agreed, not 1/n. Two of five answers
+    // are '2'; reporting 1/5 understated the self-consistency reading.
+    expect(vote.agreement).toBeCloseTo(2 / 5, 10);
+  });
+
+  it('reports the largest share even when the first pass is not that answer', () => {
+    // On a split the fallback `chosen` is the FIRST pass, but `agreement` is defined as
+    // the largest share that agreed. With '2' twice and '3' first, chosen='3' while the
+    // largest share is 2/5 -- the reading must not silently become chosen's 1/5.
+    const vote = voteAnswers(['3', '2', '2', '4', '5']);
+    expect(vote.chosen).toBe('3');
+    expect(vote.split).toBe(true);
+    expect(vote.agreement).toBeCloseTo(2 / 5, 10);
   });
 
   it('does not let a later answer win a tie', () => {

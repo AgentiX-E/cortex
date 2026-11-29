@@ -174,6 +174,23 @@ describe('parseListwiseScores', () => {
     expect(parseListwiseScores('[[0.9, 0.1], [0.2, 0.8]]', 2)).toBeNull();
   });
 
+  it('accepts the conclusion array when reasoning closed an object earlier', () => {
+    // A reasoning model may emit an object-shaped example while thinking, close it, and
+    // then give the ordered vector as its conclusion. The brace guard must ask whether
+    // the array is *inside* an open object (unclosed `{` before / unmatched `}` after),
+    // not whether any brace appears anywhere in the reply — otherwise a correct ranking
+    // is discarded and the A/B reads it as "reranking does not help" when rerank never ran.
+    expect(parseListwiseScores('Reasoning: {"scores": [0.5, 0.5]}. Final: [0.9, 0.1]', 2)).toEqual([
+      0.9, 0.1,
+    ]);
+  });
+
+  it('still rejects an array inside a genuinely open object', () => {
+    // Keeps the object-member contract: a *balanced* earlier object is decoration, but
+    // an array whose own braces are still open is a keyed payload, not the ordered vector.
+    expect(parseListwiseScores('{"scores": [0.9, 0.1]', 2)).toBeNull();
+  });
+
   it('ignores a stray closing bracket at depth zero', () => {
     // A `]` with no matching `[` cannot take the depth negative; the valid array
     // before it is still read.

@@ -257,6 +257,14 @@ export class EmbeddingMemo implements VectorEraser {
   #storeHits = 0;
   #batchRepeats = 0;
   #embedderCalls = 0;
+  /**
+   * Misses currently in flight, keyed by the same cache key the store uses. A
+   * second caller that arrives before the first miss is written back joins the
+   * pending request instead of paying the upstream again. Values settle to the
+   * exact vector the batch produced; on failure they reject so every waiter
+   * observes the same error rather than one waiter hanging on a lost promise.
+   */
+  readonly #inFlight = new Map<string, Promise<Float64Array>>();
 
   constructor(inner: EmbedFn, options: EmbeddingMemoOptions = {}) {
     this.#inner = inner;
@@ -274,6 +282,8 @@ export class EmbeddingMemo implements VectorEraser {
     // One pass to decide, one call for the distinct misses, one assembly pass by index.
     const positions = new Map<string, number[]>();
     const resolved = new Map<string, Float64Array>();
+    /** Texts waiting on a miss another caller already started this tick. */
+    const joined: { text: string; promise: Promise<Float64Array> }[] = [];
     const pending: string[] = [];
     for (const [index, text] of texts.entries()) {
       const at = positions.get(text);
@@ -283,31 +293,84 @@ export class EmbeddingMemo implements VectorEraser {
         continue;
       }
       positions.set(text, [index]);
-      const stored = this.#store.get(this.#keyOf(this.#fingerprint, text));
-      if (stored === undefined) {
-        pending.push(text);
-      } else {
+      const key = this.#keyOf(this.#fingerprint, text);
+      const stored = this.#store.get(key);
+      if (stored !== undefined) {
         resolved.set(text, stored);
         this.#storeHits += 1;
+        continue;
       }
+      const flying = this.#inFlight.get(key);
+      if (flying !== undefined) {
+        // A concurrent caller already paid for this text; the vector is not in the
+        // store yet, so join its in-flight request rather than starting a second one.
+        joined.push({ text, promise: flying });
+        this.#batchRepeats += 1;
+        continue;
+      }
+      pending.push(text);
     }
 
     if (pending.length > 0) {
-      const fetched = await this.#inner(pending);
-      if (fetched.length !== pending.length) {
-        throw new Error(
-          `EmbeddingMemo: the wrapped embedder returned ${String(fetched.length)} vector(s) for ` +
-            `${String(pending.length)} text(s). A short reply cannot be mapped back to the batch, and guessing ` +
-            "which text lost its vector would attribute one text's embedding to another.",
-        );
+      // Register every miss BEFORE awaiting the upstream call. A concurrent embed
+      // that arrives during the await sees these entries and joins instead of paying
+      // again — that is the whole point of the table and the reason registration
+      // cannot move below the fetch.
+      const keys = pending.map((text) => this.#keyOf(this.#fingerprint, text));
+      // One batch promise, shared by every in-flight entry derived from it. The
+      // owner awaits it (so a failure is handled here); a joiner awaits a derived
+      // per-text promise. A rejected batch with no joiner therefore has no orphan
+      // rejection, which a per-text promise per miss would have produced.
+      let settleBatch: (vectors: readonly Float64Array[]) => void;
+      let failBatch: (error: unknown) => void;
+      const batch = new Promise<readonly Float64Array[]>((resolve, reject) => {
+        settleBatch = resolve;
+        failBatch = reject;
+      });
+      for (const index of pending.keys()) {
+        const key = keys[index]!;
+        const derived = batch.then((vectors) => Float64Array.from(vectors[index] as Float64Array));
+        // If nobody joins this miss, a rejected batch would leave `derived` as an
+        // unhandled rejection. Attaching a noop handler marks it as observed while
+        // leaving the original promise's rejection intact for any real joiner that
+        // awaits it — the owner's `throw` below still fails the whole call.
+        void derived.catch(() => undefined);
+        this.#inFlight.set(key, derived);
       }
-      this.#embedderCalls += pending.length;
-      for (const [offset, text] of pending.entries()) {
-        const vector = fetched[offset] as EmbeddingVector;
-        // Stored as a `Float64Array` copy so a caller that mutates the vector it was handed cannot reach the
-        // store, and so a store implementation only ever has one type to hold.
-        this.#store.set(this.#keyOf(this.#fingerprint, text), Float64Array.from(vector));
-        resolved.set(text, Float64Array.from(vector));
+      try {
+        const fetched = await this.#inner(pending);
+        if (fetched.length !== pending.length) {
+          throw new Error(
+            `EmbeddingMemo: the wrapped embedder returned ${String(fetched.length)} vector(s) for ` +
+              `${String(pending.length)} text(s). A short reply cannot be mapped back to the batch, and guessing ` +
+              "which text lost its vector would attribute one text's embedding to another.",
+          );
+        }
+        this.#embedderCalls += pending.length;
+        const vectors = fetched.map((entry) => Float64Array.from(entry as EmbeddingVector));
+        for (const [offset, text] of pending.entries()) {
+          // Stored as a `Float64Array` copy so a caller that mutates the vector it was handed cannot reach the
+          // store, and so a store implementation only ever has one type to hold.
+          this.#store.set(keys[offset]!, vectors[offset]!);
+          resolved.set(text, Float64Array.from(vectors[offset]!));
+        }
+        settleBatch!(vectors);
+      } catch (error) {
+        failBatch!(error);
+        throw error;
+      } finally {
+        for (const key of keys) {
+          this.#inFlight.delete(key);
+        }
+      }
+    }
+
+    // Wait for any in-flight vector we joined; it was produced by a concurrent
+    // caller's batch, already written to the store, and is safe to copy from.
+    if (joined.length > 0) {
+      const vectors = await Promise.all(joined.map((entry) => entry.promise));
+      for (const [offset, entry] of joined.entries()) {
+        resolved.set(entry.text, Float64Array.from(vectors[offset]!));
       }
     }
 

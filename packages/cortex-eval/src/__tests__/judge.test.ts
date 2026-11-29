@@ -66,6 +66,26 @@ describe('createLlmJudge', () => {
     await judge('q', 'a', 'a');
     expect(calls).toBe(1);
   });
+
+  it('does not carry a verdict from one judge LLM into another', async () => {
+    // A re-grade binds a *different* LLM than the grading run (CORTEX_JUDGE_MODEL), and the
+    // whole point is to read that model's own verdicts. A prompt-only cache makes the
+    // second judge a memoised copy of the first: it never calls its own LLM and the
+    // judge-sensitivity reading reports a gap that was never measured. Reuse is kept
+    // *within* one LLM; isolation is required *across* LLMs.
+    clearJudgeCache();
+    let zhipuCalls = 0;
+    const deepseek = scriptedLlm(() => 'YES');
+    const zhipu = scriptedLlm(() => {
+      zhipuCalls++;
+      return 'NO';
+    });
+    const judgeA = createLlmJudge(deepseek);
+    const judgeB = createLlmJudge(zhipu);
+    expect(await judgeA('q', 'a', 'a')).toBe(true);
+    expect(await judgeB('q', 'a', 'a')).toBe(false);
+    expect(zhipuCalls).toBe(1);
+  });
 });
 
 /**

@@ -158,6 +158,27 @@ describe('costPerCapability — the join', () => {
     expect(reading.rows.find((row) => row.capability === 'IE')?.correctPerRun).toBe(141);
   });
 
+  it('scales char density by the declared runs when only flat correctness was kept', () => {
+    // An artifact with flat correctness and a declared runs>1 (but no per-run mask)
+    // still prompts the model `runs` times per question. `totalQuestionRuns` already
+    // multiplies by `runs`; char density must use the same count. It used a hardcoded
+    // 1, reporting a quarter of the true density and making prompt efficiency look
+    // four times better than the measured population.
+    const full = artifact();
+    const flatFourRuns: CostArtifactShape = {
+      ...full,
+      ablation: {
+        runs: RUNS,
+        featureCorrect: full.ablation?.featureCorrect,
+        featurePromptTexts: full.ablation?.featurePromptTexts,
+      },
+    };
+    const reading = costPerCapability(flatFourRuns);
+    expect(reading.runs).toBe(RUNS);
+    expect(reading.repetitionsMeasured).toBe(false);
+    expect(reading.charsPerToken).toBeCloseTo(70_894_000 / 18_401_041, 3);
+  });
+
   it('reads runs from the measured mask when the report omitted the declared count', () => {
     // `runAblationReport` writes `runs` only when a caller configured one, but the mask is written
     // unconditionally at runs > 1. A four-run artifact with no top-level count must still price one

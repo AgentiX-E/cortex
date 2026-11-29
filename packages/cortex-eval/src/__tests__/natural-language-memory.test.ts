@@ -1951,6 +1951,35 @@ describe('NaturalLanguageMemorySystem', () => {
     expect(called).toBe(false);
   });
 
+  it('reports a negative best score instead of a fabricated zero', async () => {
+    // With every retrieved turn anti-parallel to the question, the strongest cosine
+    // is negative. `maxHitScore` seeded its max at 0, so it reported 0 and a
+    // threshold of 0 (the real dispatch setting) failed to abstain: the system
+    // answered a question for which it had only contradictory evidence, and the
+    // decision trace recorded a confidence it never measured. The trace must carry
+    // the true negative score and the system must abstain at threshold 0.
+    const query = 'anti-parallel question';
+    const turn = 'opposite turn';
+    const antiEmbedding = tableEmbedding({ [query]: [1, 0], [turn]: [-1, 0] }, 2);
+    let called = false;
+    const llm = scriptedLlm(() => {
+      called = true;
+      return 'blue';
+    });
+    const traces: DecisionTrace[] = [];
+    const system = new NaturalLanguageMemorySystem('s', {
+      embedding: antiEmbedding,
+      llm,
+      abstainThreshold: 0,
+      enableQueryExpansion: false,
+      onDecision: (t) => traces.push(t),
+    });
+    const answer = await system.answer(query, [turn]);
+    expect(answer).toBeNull();
+    expect(called).toBe(false);
+    expect(traces[0]?.top1Score).toBeCloseTo(-1, 10);
+  });
+
   it('returns null when the LLM abstains', async () => {
     const llm = scriptedLlm(() => 'UNANSWERABLE');
     const system = new NaturalLanguageMemorySystem('s', { embedding, llm });

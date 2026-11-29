@@ -384,7 +384,15 @@ export function voteAnswers(answers: readonly Answer[]): Vote {
   }
   let winner: Answer = answers[0] as Answer;
   let best = 0;
+  let maxCount = 0;
   for (const [answer, count] of counts) {
+    // The largest share is tracked independently of the majority: `best` is only set
+    // when a strict majority exists, but `agreement` is defined as the largest share
+    // that agreed even on a split. Collapsing that to 1/n on a split understated a
+    // 2-of-5 plurality as 1/5 and made the self-consistency reading a constant.
+    if (count > maxCount) {
+      maxCount = count;
+    }
     // Strict majority rather than a plurality: with three samples the two are the same
     // thing, and with any larger odd count the difference is whether a 2-of-5 answer wins.
     // A mechanism whose rule changes shape with the sample count is one whose readings
@@ -396,7 +404,9 @@ export function voteAnswers(answers: readonly Answer[]): Vote {
   }
   const split = best === 0;
   const chosen = split ? (answers[0] as Answer) : winner;
-  const agreed = split ? 1 : best;
+  // On a strict majority `agreement` is that majority's share; on a split it is the
+  // largest share that agreed, which need not be the fallback `chosen` (the first pass).
+  const agreed = best > 0 ? best : maxCount;
   return {
     chosen,
     agreement: agreed / answers.length,

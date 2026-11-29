@@ -380,6 +380,50 @@ describe('the memo a bare batched embedder gets', () => {
     expect(second.stats().embedderCalls).toBe(1);
   });
 
+  it('merges two concurrent misses for the same text into one upstream call', async () => {
+    // Two turn-indexing tasks that start together and both ask for a freshly-seen
+    // text must not each pay for it. The store is still empty when the second call
+    // arrives, so without an in-flight table both calls miss and the model is billed
+    // twice. A deferred embedder opens the window deterministically, without a mock.
+    const calls: string[][] = [];
+    const deferred = (texts: string[]): Promise<number[][]> => {
+      calls.push([...texts]);
+      return new Promise((resolve) =>
+        setTimeout(() => resolve(texts.map((text) => [text.length, text.charCodeAt(0)])), 10),
+      );
+    };
+    const memo = new EmbeddingMemo(deferred, { store: new MemoryEmbeddingCacheStore() });
+    const [a, b] = await Promise.all([memo.embed(['shared']), memo.embed(['shared'])]);
+    expect(calls).toEqual([['shared']]);
+    expect(a[0]).toEqual(b[0]);
+  });
+
+  it('propagates an upstream failure to a caller that joined the in-flight miss', async () => {
+    // A joiner must not hang or receive a fabricated vector when the owner's batch
+    // fails. Both callers observe the same error, and no in-flight entry survives
+    // the failure to poison a later retry.
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const failing = (_texts: string[]): Promise<number[][]> => {
+      calls += 1;
+      return gate.then(() => {
+        throw new Error('upstream rejected');
+      });
+    };
+    const memo = new EmbeddingMemo(failing, { store: new MemoryEmbeddingCacheStore() });
+    const first = memo.embed(['shared']);
+    const second = memo.embed(['shared']);
+    release!();
+    const results = await Promise.allSettled([first, second]);
+    expect(calls).toBe(1);
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+    expect((results[0] as PromiseRejectedResult).reason.message).toBe('upstream rejected');
+    expect((results[1] as PromiseRejectedResult).reason.message).toBe('upstream rejected');
+  });
+
   it('accepts a plain array and a typed array from the same shape of embedder', async () => {
     // The vector type is `ArrayLike<number>` on purpose: a client that returns `Float64Array` and a test double
     // that returns `number[]` are both honest, and a signature that admits only one of them makes every caller

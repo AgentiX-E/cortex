@@ -310,7 +310,12 @@ export function costPerCapability(
   }
 
   const cacheHitShare = cacheHitPromptTokens / promptTokens;
-  const repeats = mask !== undefined ? mask.length : 1;
+  // `runs` is already the authoritative repetition count: the mask when present,
+  // otherwise the declared count. Using a hardcoded 1 for the flat case divided the
+  // density by one run while `totalQuestionRuns` below multiplied by all of them —
+  // the two numerators disagreed, and a four-run artifact read as 0.96 instead of
+  // 3.85 chars/token. Keep the density on the same run count as the apportionment.
+  const repeats = runs;
   const charsPerToken = (totalChars * repeats) / promptTokens;
   const prices = options.prices;
   const totalQuestionRuns = questions.length * runs;

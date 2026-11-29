@@ -104,6 +104,31 @@ function arraySlices(text: string): { text: string; start: number; end: number }
 }
 
 /**
+ * Net object nesting depth at `position`: how many `{` opened before it are still
+ * unclosed. A depth above zero means the text at `position` sits *inside* a JSON
+ * object, so a `[` there begins an object member rather than the ordered vector
+ * the prompt asked for. Braces that were already closed are decoration, not
+ * containment — a reasoning model routinely echoes `{"scores": [...]}` while
+ * thinking and then emits the real vector once the object is closed.
+ *
+ * An unmatched `}` (depth already zero) is left at zero rather than going
+ * negative: the closing-side guard below handles a stray trailing brace on its
+ * own terms, and a negative depth would only hide it.
+ */
+function objectDepthAt(text: string, position: number): number {
+  let depth = 0;
+  for (let i = 0; i < position; i += 1) {
+    const ch = text[i]!;
+    if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}' && depth > 0) {
+      depth -= 1;
+    }
+  }
+  return depth;
+}
+
+/**
  * Extract a numeric array of exactly `expected` entries from a model reply.
  *
  * The tolerant part is *locating* the array: models wrap JSON in prose or a code
@@ -128,10 +153,12 @@ export function parseListwiseScores(reply: string, expected: number): number[] |
   // example earlier in the reply is superseded by the vector the model settled on.
   for (let i = candidates.length - 1; i >= 0; i -= 1) {
     const candidate = candidates[i]!;
-    // Text before the opening bracket may only be decoration. A `{` in that
-    // prefix means this array is a value inside an object, whose positional
-    // meaning is not the one the prompt asked for.
-    if (reply.slice(0, candidate.start).includes('{')) {
+    // The array must not be a value inside an open object: a keyed payload carries
+    // no positional guarantee. What matters is *containment* — an unclosed `{` before
+    // this `[` — not the mere presence of a brace anywhere in the prefix. A reasoning
+    // model closes its example object before emitting the conclusion; treating that
+    // closed brace as containment discarded the real vector and read as a rerank no-op.
+    if (objectDepthAt(reply, candidate.start) > 0) {
       continue;
     }
     // Same argument for the closing side: a trailing `}` means the array was an

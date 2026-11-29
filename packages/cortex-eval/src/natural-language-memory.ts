@@ -1404,10 +1404,20 @@ export class NaturalLanguageMemorySystem implements SessionAwareMemorySystem {
    * trigger a spurious threshold abstention.
    */
   private maxHitScore(hits: readonly { score: number }[]): number {
-    let max = 0;
-    for (const hit of hits) {
-      if (hit.score > max) {
-        max = hit.score;
+    // Seed from the first hit, not from 0. All-negative similarity is a real
+    // reading (the query is anti-parallel to every retrieved turn), and reporting
+    // 0 for it makes a threshold of 0 fail to abstain on contradictory-only
+    // evidence while writing a confidence into the trace that was never measured.
+    // The empty case keeps returning 0: `respondWith` handles empty `retrieved`
+    // separately, and no caller compares this value when there was no evidence.
+    if (hits.length === 0) {
+      return 0;
+    }
+    let max = hits[0]!.score;
+    for (let index = 1; index < hits.length; index += 1) {
+      const score = hits[index]!.score;
+      if (score > max) {
+        max = score;
       }
     }
     return max;

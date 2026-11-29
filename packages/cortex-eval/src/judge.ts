@@ -30,7 +30,17 @@ export type AnswerJudge = (
   questionType?: JudgeQuestionType,
 ) => Promise<boolean>;
 
-const judgeCache = new Map<string, boolean>();
+/**
+ * Verdicts are cached per *judge LLM*, not per prompt alone. A prompt-only cache
+ * silently makes the second judge of a re-grade a memoised copy of the first: the
+ * model named by `CORTEX_JUDGE_MODEL` never gets called, and a judge-sensitivity
+ * reading reports a difference that was never measured. A `WeakMap` keys each
+ * verdict table by the LLM instance, so reuse survives within one judge (the
+ * repeated (question, prediction, gold) triples across ablation runs) while two
+ * judges bound to different LLMs cannot read each other's verdicts. The value is
+ * held weakly so a discarded judge does not pin its model in memory.
+ */
+let judgeCache = new WeakMap<object, Map<string, boolean>>();
 
 /**
  * Clear the shared judge-verdict cache.
@@ -44,7 +54,10 @@ const judgeCache = new Map<string, boolean>();
  * corrected because an unverified consumer claim is what made the other two survive.
  */
 export function clearJudgeCache(): void {
-  judgeCache.clear();
+  // Rebind rather than mutate: every judge closure reads `judgeCache` through the
+  // module binding at call time, so a fresh WeakMap clears all LLM-scoped tables
+  // without walking (a WeakMap cannot be enumerated).
+  judgeCache = new WeakMap<object, Map<string, boolean>>();
 }
 
 /**
@@ -257,14 +270,16 @@ export function createLlmJudge(
 ): AnswerJudge {
   return async (question, predicted, expected, type = 'default') => {
     const prompt = buildJudgePrompt(question, predicted, expected, type);
-    const cached = judgeCache.get(prompt);
+    const cache = judgeCache.get(llm) ?? new Map<string, boolean>();
+    const cached = cache.get(prompt);
     if (cached !== undefined) {
       return cached;
     }
     const raw = await llm.complete(prompt, { temperature: 0 });
     const { verdict, recognised } = parseJudgeVerdict(raw);
     if (!recognised) hooks.onUnrecognised?.(raw);
-    judgeCache.set(prompt, verdict);
+    cache.set(prompt, verdict);
+    judgeCache.set(llm, cache);
     return verdict;
   };
 }
