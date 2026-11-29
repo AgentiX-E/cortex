@@ -222,3 +222,20 @@ like-for-like rank; the comparability gate (note 14/18) needs a Runner run of a
 competitor harness with our pinned LLM before it can be placed on that board.
 Evidence: `cortex-docs/evidence/locomo/readout-46235836667-mr.json` and
 `corpus-population-46235836667.json`.
+
+## Note-18 competitor race: letta could not install on the default Python
+
+The first note-18 race dispatched `competitor-retrieval.yml` with `sut=letta`
+(run `46240967914`, 100 questions, `read_arms=cortex-session,letta`, DeepSeek
+reader). It failed in 34 seconds, before any read arm: the workflow has no
+`actions/setup-python` step, so `pip install "letta @ git+.../letta@0.16.8"`
+resolved against the runner's default Python 3.10.12 and refused with
+`requires a different Python: 3.10.12 not in '<3.14,>=3.11'`. Every later step
+was skipped and the artifact was 555 bytes of "the reading stage wrote no json"
+— a no-result that looks like a measurement only if nobody reads the install
+step. Fixed by pinning `actions/setup-python@v5` to `3.11` in that workflow
+(matching `verify.yml` and `benchmark-cortex-memory.yml`), with a repo-gates test
+that fails any workflow installing the letta tag without setup-python ≥ 3.11.
+Red test → fix → reverse mutation (line removed) confirmed the test fails. The
+race must be re-dispatched on the fixed workflow; no competitor number exists
+yet from this attempt.

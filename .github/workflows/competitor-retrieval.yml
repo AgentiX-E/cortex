@@ -186,6 +186,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # `pip install letta` at tag 0.16.8 requires `<3.14,>=3.11`, but the runner's
+      # default Python was 3.10.12 -- run 46240967914 died in dependency
+      # resolution before any read arm ran, and its artifact was a 555-byte
+      # 'the reading stage wrote no json'. Pin the same 3.11 the other
+      # workflows use so a competitor SUT installs on a Python it supports.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
       - uses: pnpm/action-setup@v4
         with:
           version: 9.15.0

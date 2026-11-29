@@ -737,3 +737,26 @@ describe('the specification ceiling is measured without a model, and says so in 
     expect(body).toContain('--max-keywords 200');
   });
 });
+
+describe('a competitor SUT installs on a Python its own wheel supports', () => {
+  it('pins setup-python >= 3.11 wherever the letta 0.16.8 server is installed', () => {
+    // Run 46240967914 installed letta 0.16.8 on the runner's default Python
+    // 3.10.12 and died at dependency resolution: "requires a different Python:
+    // 3.10.12 not in '<3.14,>=3.11'". The install step failed, every read arm
+    // was skipped, and the artifact was a 555-byte 'the reading stage wrote
+    // no json' -- a green-looking no result, not a measurement. A workflow that
+    // pins a SUT by tag must pin the interpreter that tag can install on.
+    const dir = resolve(REPO_ROOT, '.github/workflows');
+    const workflows = readdirSync(dir).filter((f) => f.endsWith('.yml'));
+    const guilty: string[] = [];
+    for (const file of workflows) {
+      const text = readFileSync(resolve(dir, file), 'utf8');
+      const installsLetta = /letta @ git\+https:\/\/github\.com\/letta-ai\/letta@/.test(text);
+      if (!installsLetta) continue;
+      const setup = /actions\/setup-python@v\d+/.test(text);
+      const version = /python-version:\s*['"]?(3\.(1[1-9]|[2-9]\d))/.exec(text);
+      if (!setup || version === null) guilty.push(file);
+    }
+    expect(guilty).toEqual([]);
+  });
+});
