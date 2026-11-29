@@ -117,6 +117,7 @@ import {
   runCortexMemoryArm,
   sampleInstances,
   selectDatasetInstances,
+  datasetName,
   readWholeNumberLimit,
   toMemoryArmConfig,
   toRerankRecord,
@@ -534,7 +535,10 @@ async function main(): Promise<void> {
     ...(categories !== undefined ? { categories } : {}),
   });
   const sampled = sampleInstances(datasetInstances as never, limit);
-  const fullDataset = loadLongMemEval(sampled as never);
+  // The report header must name the corpus that was actually graded. Passing
+  // the selector's own name keeps `dataset` consistent with the fingerprint
+  // (run 46225363204 printed longmemeval beside a LoCoMo sha256).
+  const fullDataset = loadLongMemEval(sampled as never, datasetName(datasetKind));
   // §13.345. The population selector, applied after the sample and before everything that reads the
   // dataset. Order against the restore plan below is deliberate rather than incidental: the plan
   // names question ids from a previous artifact, and if a filter ran second it would silently drop

@@ -245,6 +245,7 @@ export {
 } from './datasets/locomo-loader.js';
 export {
   selectDatasetInstances,
+  datasetName,
   DatasetKindError,
   type SelectDatasetOptions,
 } from './datasets/select-dataset.js';

@@ -151,6 +151,22 @@ describe('loadLongMemEval', () => {
     },
   ];
 
+  it('keeps the archived identity when no name is passed', () => {
+    expect(loadLongMemEval(sample).name).toBe('longmemeval');
+  });
+
+  it('carries an explicit dataset name so a foreign corpus is not relabelled', () => {
+    // A LoCoMo corpus adapted into shared-loader rows must report its own name
+    // in the benchmark header. Hardcoding 'longmemeval' here made run 46225363204
+    // print `dataset: longmemeval` next to a LoCoMo sha256 and 300 IE questions,
+    // which reads as a LongMemEval score of 41% -- a silent identity substitution.
+    const ds = loadLongMemEval(sample, 'locomo');
+    expect(ds.name).toBe('locomo');
+    // The name must not leak into question identity: capability still comes from
+    // question_type through the single mapping table.
+    expect(ds.questions[0]!.capability).toBe('IE');
+  });
+
   it('loads instances into a benchmark dataset', () => {
     const ds = loadLongMemEval(sample);
     expect(ds.name).toBe('longmemeval');

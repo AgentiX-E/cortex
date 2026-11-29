@@ -52,6 +52,7 @@ import {
   serializeAblationSkips,
   sampleInstances,
   selectDatasetInstances,
+  datasetName,
   readWholeNumberLimit,
   toCapability,
   turnText,
@@ -514,6 +515,9 @@ async function main(): Promise<void> {
   const oracleEvidence = readOracleEvidence(process.env['ORACLE_EVIDENCE'], 'ORACLE_EVIDENCE');
 
   const { report, markdown } = await runNaturalLanguageBenchmark(sampled as never, embedding, llm, {
+    // Report the corpus that was actually graded, not a hardcoded LongMemEval
+    // name beside a foreign fingerprint (run 46225363204).
+    datasetName: datasetName(datasetKind),
     abstainThreshold: threshold,
     entityIdentityClause,
     runs,

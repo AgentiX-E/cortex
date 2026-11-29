@@ -165,7 +165,10 @@ function goldTurnsOf(inst: LongMemEvalInstance, sessions: readonly string[][]): 
   return out;
 }
 
-export function loadLongMemEval(instances: readonly LongMemEvalInstance[]): BenchmarkDataset {
+export function loadLongMemEval(
+  instances: readonly LongMemEvalInstance[],
+  name: string = 'longmemeval',
+): BenchmarkDataset {
   const questions: Question[] = instances.map((inst) => {
     const sessions = sessionsToContext(inst.haystack_sessions, inst.haystack_dates);
     const goldTurns = goldTurnsOf(inst, sessions);
@@ -187,5 +190,9 @@ export function loadLongMemEval(instances: readonly LongMemEvalInstance[]): Benc
       ...(goldTurns.length === 0 ? {} : { goldTurns }),
     };
   });
-  return { name: 'longmemeval', questions };
+  // `datasetFingerprint` names the file and `name` names the corpus; both are
+  // caller-supplied so a foreign corpus adapted into these rows is not silently
+  // relabelled as LongMemEval in the report header (run 46225363204). The default
+  // preserves the identity of every archived LongMemEval artifact.
+  return { name, questions };
 }

@@ -30,6 +30,18 @@ export class DatasetKindError extends Error {
   }
 }
 
+/**
+ * The corpus name written into the benchmark report header, derived from the
+ * same kind that selected the rows. Kept beside the selector so a kind can
+ * never be accepted for conversion yet mislabelled in the report (run
+ * 46225363204 printed `dataset: longmemeval` beside a LoCoMo fingerprint).
+ */
+export function datasetName(kind: string | undefined): string {
+  if (kind === undefined || kind === '' || kind === 'longmemeval') return 'longmemeval';
+  if (kind !== 'locomo') throw new DatasetKindError(kind);
+  return 'locomo';
+}
+
 /** Convert a parsed JSON body into shared-loader instances for the named kind. */
 export function selectDatasetInstances(
   kind: string | undefined,

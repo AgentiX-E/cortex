@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DatasetKindError, selectDatasetInstances } from '../datasets/select-dataset.js';
+import {
+  DatasetKindError,
+  datasetName,
+  selectDatasetInstances,
+} from '../datasets/select-dataset.js';
 import type { LongMemEvalInstance } from '../datasets/longmemeval-loader.js';
 
 const lmeRow: LongMemEvalInstance = {
@@ -21,6 +25,22 @@ const locomoSample = {
     { question: 'q2', answer: 'a2', evidence: ['D1:1'], category: 1 },
   ],
 };
+
+describe('datasetName', () => {
+  it('names the report after the actual corpus, not a hardcoded LongMemEval', () => {
+    // Run 46225363204 adapted a LoCoMo corpus into shared rows but the report
+    // header said `dataset: longmemeval` beside a LoCoMo sha256. The name shown
+    // to a reader must come from the same kind that selected the rows.
+    expect(datasetName(undefined)).toBe('longmemeval');
+    expect(datasetName('')).toBe('longmemeval');
+    expect(datasetName('longmemeval')).toBe('longmemeval');
+    expect(datasetName('locomo')).toBe('locomo');
+  });
+
+  it('refuses an unknown kind rather than labelling it LongMemEval', () => {
+    expect(() => datasetName('locomoo')).toThrow(DatasetKindError);
+  });
+});
 
 describe('selectDatasetInstances', () => {
   it('treats an unset or longmemeval kind as the archived identity path', () => {

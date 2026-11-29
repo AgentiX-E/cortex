@@ -282,6 +282,14 @@ export type BenchmarkRunnerOptions = {
    * is still reported, never hidden.
    */
   requireCohortCoverage?: boolean | undefined;
+  /**
+   * Corpus name written to the report header. Defaults to 'longmemeval' so every
+   * archived artifact keeps its identity. A foreign corpus adapted into shared
+   * rows must pass its own name, or the report claims LongMemEval next to a
+   * foreign fingerprint (run 46225363204). The `+oracle` suffix is still applied
+   * by `oracleEvidenceDataset` on top of whatever base name is given here.
+   */
+  datasetName?: string | undefined;
   /** Optional callback for per-question decision tracing (diagnostic). */
   onDecision?: (trace: DecisionTrace) => void;
 };
@@ -377,7 +385,7 @@ export async function runNaturalLanguageBenchmark(
   // then be compared against a report that says `+oracle`. Loaded once and transformed once: calling the loader a
   // second time for the off branch would make the two configurations read the file twice as often, which is a bill
   // and a fingerprint risk rather than a style point.
-  const loaded = loadLongMemEval(instances);
+  const loaded = loadLongMemEval(instances, options.datasetName ?? 'longmemeval');
   const oracle = options.oracleEvidence === true ? oracleEvidenceDataset(loaded) : undefined;
   const dataset = oracle === undefined ? loaded : oracle.dataset;
   const threshold = options.abstainThreshold ?? 0.5;

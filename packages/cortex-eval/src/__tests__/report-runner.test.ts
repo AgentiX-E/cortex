@@ -59,6 +59,26 @@ describe('runAblationReport', () => {
     expect(report.feature.metrics.perCapability['ABS']).toBeDefined();
   });
 
+  it('names the report after the corpus passed via datasetName', async () => {
+    // The LoCoMo dispatch printed a LongMemEval header beside a LoCoMo sha256
+    // (run 46225363204). The runner must carry the caller's corpus name into the
+    // report rather than loading it back as 'longmemeval'.
+    const localLlm: LLM = {
+      complete: async (prompt) => (prompt.includes('color') ? 'blue' : 'UNANSWERABLE'),
+      completeStructured: async <T>() => ({}) as T,
+    };
+    const { report } = await runNaturalLanguageBenchmark(
+      instances,
+      new HashEmbedding(64),
+      localLlm,
+      {
+        datasetName: 'locomo',
+        runs: 1,
+      },
+    );
+    expect(report.dataset).toBe('locomo');
+  });
+
   it('forwards all ablation options when provided', async () => {
     const ds = createLongMemEvalMini();
     const baseline = new FactMemorySystem('naive', { fallback: 'unknown' });

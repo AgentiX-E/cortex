@@ -117,3 +117,35 @@ hidden behind a smaller-file proxy that would mislabel S as M.
 - The corpus digest is asserted against the path actually downloaded.
 - Unresolvable gold evidence ids are reported in the run log rather than
   silently dropped or aborting the batch, so the denominator stays honest.
+
+## LoCoMo first readout and the dataset-identity defect it exposed
+
+Run `46225363204` (master `ff179f82`) completed `success` with a `locomo-report`
+artifact. On 300 LoCoMo single-hop (category 4 → IE) questions over 4 runs:
+
+| Field | Value |
+|---|---|
+| `cortex-memory` accuracy | 40.33% first run; 41.33% mean over 4 runs (min 40.33 / max 41.67) |
+| `reference-pipeline` baseline | 3.33% (10/300) |
+| Δ (feature − baseline) | +38.00 points, McNemar p = 7.704e-34, significant |
+| Feature abstention rate | 48.00%; abstention-correct rate 0.00% |
+| Feature prompt tokens / correct answer | 31,516 (13,027/question ÷ 41.33%) |
+| Prefix-cache share | 96.02% (15,619,182 / 16,267,385 prompt tokens) |
+| Transport retries / 429s | 0 / 0 across 3,669 calls |
+
+The 41% figure is **LoCoMo single-hop, a different instrument from LongMemEval's
+93.40%**; the two are not comparable and the LoCoMo number is reported on its own
+axis only. It is not a claimed SOTA point.
+
+The run also exposed a fifth defect: the report header printed
+`dataset: longmemeval` beside a LoCoMo sha256 and 300 IE questions. `loadLongMemEval`
+hardcoded `name: 'longmemeval'` for every adapted corpus, so an unwary reader would
+have read the 41% as a LongMemEval score — a silent identity substitution of the
+same class as §234. Fixed by threading an explicit corpus name: `loadLongMemEval(instances, name?)`
+(defaults to `longmemeval` so archived artifacts are byte-identical), a
+`datasetName(kind)` pure function as the single source of truth, a `datasetName`
+runner option, and both bench entry points passing the selector's name. Red test →
+implementation → reverse mutation (hardcode restored) confirmed the test fails.
+This run's published artifact predates the fix and is retained as-is with the
+caveat recorded in `cortex-docs/evidence/locomo/readout-46225363204.json`; the fix
+applies to subsequent dispatches.
