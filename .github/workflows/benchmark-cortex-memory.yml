@@ -238,6 +238,12 @@ env:
   # levers. Through `vars` for the same reason as the budget -- unset renders as `''`, which the
   # strict parser reads as "unset" rather than zero, so archived arms keep their default ladder.
   CORTEX_LLM_MAX_RETRIES: ${{ vars.CORTEX_LLM_MAX_RETRIES }}
+  # Run `46276146752` raised the count to 16 yet died at attempt 11 on `budget-exhausted`: the
+  # default 1000 ms base doubles to `1+2+4+...+512 = 1023 s`, spending a 20-minute budget before
+  # the extra rungs could be walked. A ceiling on each computed wait makes the count reachable;
+  # like the count it belongs to the provider's window, so it travels through `vars` and an unset
+  # value renders as `''`, which the strict parser reads as "uncapped" for archived arms.
+  CORTEX_LLM_MAX_BACKOFF_MS: ${{ vars.CORTEX_LLM_MAX_BACKOFF_MS }}
   # §13.306. The third transport number, and the only one whose absence used to be invisible.
   # `42381840503` (`deepseek-v4-pro`) answered 291 of 500 and died on
   # `attemptsMs=[299999,300001], timeoutMs=300000`: the thinking routes carried a 300 s bound that was

@@ -238,6 +238,29 @@ export type RetryOptions = {
   maxRetries?: number | undefined;
   /** Initial backoff delay in milliseconds; doubles on each retry. */
   baseDelayMs?: number | undefined;
+  /**
+   * Ceiling on each COMPUTED backoff wait, in milliseconds.
+   *
+   * Absent means uncapped, which is what every archived reading was taken at and
+   * is therefore the default -- a cap turned on by default would silently change
+   * runs whose artifacts name no ceiling. `0` is a real decision (retry at once),
+   * not "uncapped".
+   *
+   * ## Why this exists alongside the budget
+   *
+   * Run `46276146752` declared `maxRetries=16` and a 20-minute budget against a
+   * provider throttling on a minute-scale window. With the default 1000 ms base,
+   * waits `1+2+4+...+512 = 1023 s` spent the budget by attempt 11, so the ladder
+   * never reached its declared count: the count had been raised but the budget,
+   * eaten by runaway backoff, bound first. A ceiling on each wait lets the ladder
+   * walk all its rungs inside the budget -- the two knobs finally agree.
+   *
+   * Only the computed backoff is clamped. A server-supplied `Retry-After` is the
+   * provider naming its own window and is never shortened by this ceiling;
+   * retrying inside a window the server just said was closed is the defect the
+   * header-reading path exists to prevent.
+   */
+  maxBackoffMs?: number | undefined;
   /** Per-attempt deadline in milliseconds. `0` installs no deadline. */
   timeoutMs?: number | undefined;
   /**
@@ -821,7 +844,12 @@ export async function retryableFetchWithStats(
   for (;;) {
     if (pending !== undefined) {
       const fromHeader = retryAfterMs(pending.kind === 'answered' ? pending.response : undefined);
-      const computed = baseDelayMs * 2 ** (attempt - 1);
+      // Clamp only the computed backoff, never the server's own `Retry-After`.
+      // `undefined` keeps the uncapped geometric wait archived runs used; `0`
+      // lands the next attempt immediately, which is a decision, not absence.
+      const uncapped = baseDelayMs * 2 ** (attempt - 1);
+      const computed =
+        options.maxBackoffMs === undefined ? uncapped : Math.min(uncapped, options.maxBackoffMs);
       // What is left of the budget, read fresh at every retry: the ceiling is measured
       // from the first attempt, and every attempt before this one has spent some of it.
       //

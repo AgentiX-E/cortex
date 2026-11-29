@@ -54,3 +54,32 @@ def test_the_input_surface_stays_below_the_ceiling() -> None:
     # Why the count travels as a variable rather than an input.
     inputs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))[True]["workflow_dispatch"]["inputs"]
     assert len(inputs) < 25
+
+
+# ── The backoff ceiling: fourth lever, same two-end discipline ─────────────────
+#
+# Run `46276146752` raised CORTEX_LLM_MAX_RETRIES to 16 and still died at attempt
+# 11, because a 1000 ms base that doubles spends a 20-minute budget by retry 10.
+# The ceiling makes the count reachable, but only if the workflow forwards the
+# same name the resolver reads -- otherwise it is a lever nobody can pull.
+
+
+def test_the_job_environment_forwards_the_backoff_ceiling() -> None:
+    assert "CORTEX_LLM_MAX_BACKOFF_MS" in job_environment()
+
+
+def test_the_backoff_ceiling_comes_from_a_repository_variable() -> None:
+    value = str(job_environment()["CORTEX_LLM_MAX_BACKOFF_MS"]).strip()
+    assert value == "${{ vars.CORTEX_LLM_MAX_BACKOFF_MS }}"
+    assert "secrets." not in value
+    assert "inputs." not in value
+
+
+def test_the_reader_resolver_reads_the_same_backoff_variable_name() -> None:
+    assert "CORTEX_LLM_MAX_BACKOFF_MS" in transport_source()
+
+
+def test_input_surface_still_below_ceiling_after_backoff_lever() -> None:
+    # The ceiling is a `var`, not an input, so the input count must be unchanged.
+    inputs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))[True]["workflow_dispatch"]["inputs"]
+    assert len(inputs) < 25

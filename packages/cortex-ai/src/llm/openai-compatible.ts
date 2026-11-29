@@ -28,6 +28,12 @@ export type OpenAICompatibleLLMOptions = {
   /** Initial backoff in milliseconds; doubles each retry. */
   retryBaseDelayMs?: number;
   /**
+   * Ceiling on each computed backoff wait. Absent keeps the uncapped geometric ladder every
+   * archived reading used; `0` means retry at once. Forwarded unchanged to the retry ladder so the
+   * transport layer owns the value and this adapter stays a pass-through.
+   */
+  maxBackoffMs?: number;
+  /**
    * Wall-clock allowance for the retry sequence; default `DEFAULT_RETRY_BUDGET_MS` (120 s).
    *
    * Exposed because the budget and `timeoutMs` have to be chosen together: the budget is
@@ -156,6 +162,7 @@ export class OpenAICompatibleLLM implements LLM {
       {
         maxRetries: this.options.maxRetries,
         baseDelayMs: this.options.retryBaseDelayMs,
+        maxBackoffMs: this.options.maxBackoffMs,
         timeoutMs: this.options.timeoutMs,
         retryBudgetMs: this.options.retryBudgetMs,
         pacer: this.pacer,

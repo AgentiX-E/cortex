@@ -829,3 +829,48 @@ describe('a paced reader spaces consecutive requests', () => {
     ).toThrow(/positive/);
   });
 });
+
+/**
+ * The backoff ceiling has to survive the adapter, not only the retry primitive.
+ * Run `46276146752` set a long ladder through the transport, but a ceiling that
+ * stopped at `retry.ts` would leave the reader's constructor unable to declare
+ * it; this test observes the ceiling through the adapter's own `fetchFn` seam.
+ */
+describe('the adapter forwards the backoff ceiling to the retry ladder', () => {
+  it('caps each computed wait so all declared retries land inside the budget', async () => {
+    const offsets: number[] = [];
+    let first: number | undefined;
+    vi.useFakeTimers();
+    try {
+      const llm = new OpenAICompatibleLLM({
+        baseUrl: 'http://x',
+        apiKey: 'k',
+        model: 'm',
+        maxRetries: 4,
+        retryBaseDelayMs: 1000,
+        maxBackoffMs: 2000,
+        retryBudgetMs: 60_000,
+        fetchFn: (async () => {
+          const now = Date.now();
+          first ??= now;
+          offsets.push(now - first);
+          return new Response('', { status: 429 });
+        }) as unknown as typeof fetch,
+      });
+      // Attach the rejection handler BEFORE the timers run: the final 429 makes
+      // `complete` throw on a later tick, and an unhandled rejection at that tick
+      // would fail the test for a reason unrelated to the ceiling.
+      const settled = llm.complete('q').then(
+        () => undefined,
+        () => undefined,
+      );
+      await vi.advanceTimersByTimeAsync(120_000);
+      await settled;
+      // Uncapped waits would be 1,3,7,15 s (4 retries, last at 15 s); capped at
+      // 2 s they are 1,3,5,7 -- a shorter ladder that reached the same count.
+      expect(offsets).toEqual([0, 1_000, 3_000, 5_000, 7_000]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

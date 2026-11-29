@@ -988,6 +988,153 @@ describe('the retry ladder can spend the budget it is given', () => {
 });
 
 /**
+ * A per-retry ceiling on the COMPUTED exponential backoff. Run `46276146752` set
+ * `maxRetries=16` and a 20-minute budget against a provider that throttles on a
+ * minute-scale window: with the default 1000 ms base, retries 1..10 sleep
+ * `1+2+4+...+512 = 1023 s`, so the budget expired at attempt 11 and the ladder
+ * never reached its declared count. Raising the count did nothing because the
+ * budget, not the count, bound first. A ceiling on each wait lets the ladder
+ * walk all its rungs inside the budget, which is what a caller who raises BOTH
+ * knobs is asking for.
+ *
+ * The ceiling is opt-in and caps only the client's own computed backoff. A
+ * server-supplied `Retry-After` is the provider naming its own window and is
+ * never clamped -- doing so would retry inside a window the server just said
+ * was closed, the exact defect the header-reading feature exists to prevent.
+ */
+describe('the backoff ceiling lets the ladder reach its declared count', () => {
+  /** A fetch that answers 429 forever and records when each attempt was issued. */
+  function timedRateLimitedFetch(): { fetchFn: typeof fetch; at: () => number[] } {
+    const offsets: number[] = [];
+    let first: number | undefined;
+    const fetchFn = (async () => {
+      const now = Date.now();
+      first ??= now;
+      offsets.push(now - first);
+      return new Response('{}', { status: 429 });
+    }) as unknown as typeof fetch;
+    return { fetchFn, at: () => offsets };
+  }
+
+  it('clamps each computed wait so all declared retries land inside the budget', async () => {
+    // base 1000, cap 10_000, 10 retries, budget 100_000. Uncapped, the waits
+    // 1+2+4+8+16+32+64k truncate at the 100 s budget on attempt 8 -- the R2
+    // shape. Capped, every wait after the fourth is 10 s and all 11 attempts
+    // fit under 75 s, so the count (not the budget) is what stops the ladder.
+    vi.useFakeTimers();
+    try {
+      const { fetchFn, at } = timedRateLimitedFetch();
+      const promise = retryableFetch(
+        fetchFn,
+        'http://x',
+        {},
+        {
+          maxRetries: 10,
+          baseDelayMs: 1_000,
+          maxBackoffMs: 10_000,
+          retryBudgetMs: 100_000,
+        },
+      );
+      await vi.advanceTimersByTimeAsync(200_000);
+      const res = await promise;
+      expect(res.status).toBe(429);
+      expect(at()).toEqual([
+        0, 1_000, 3_000, 7_000, 15_000, 25_000, 35_000, 45_000, 55_000, 65_000, 75_000,
+      ]);
+      expect(at().at(-1)).toBeLessThan(100_000);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the geometric ladder byte-for-byte when no ceiling is declared', async () => {
+    // Absent is load-bearing: every archived reading was taken without a cap, so
+    // an implementation that capped by default would silently change runs whose
+    // artifacts say nothing about a ceiling.
+    vi.useFakeTimers();
+    try {
+      const { fetchFn, at } = timedRateLimitedFetch();
+      const promise = retryableFetch(
+        fetchFn,
+        'http://x',
+        {},
+        {
+          maxRetries: 10,
+          baseDelayMs: 1_000,
+          retryBudgetMs: 100_000,
+        },
+      );
+      await vi.advanceTimersByTimeAsync(200_000);
+      const res = await promise;
+      expect(res.status).toBe(429);
+      // 0,1,3,7,15,31,63k then a 64k wait truncated to the remaining 37k.
+      expect(at()).toEqual([0, 1_000, 3_000, 7_000, 15_000, 31_000, 63_000, 100_000]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('never clamps a server Retry-After to the ceiling', async () => {
+    // The header is the provider's own window. A 20 s hint with a 1 s ceiling
+    // must still wait 20 s; clamping it would retry inside a closed window.
+    vi.useFakeTimers();
+    try {
+      const offsets: number[] = [];
+      let first: number | undefined;
+      const fetchFn = (async () => {
+        const now = Date.now();
+        first ??= now;
+        offsets.push(now - first);
+        return new Response('{}', { status: 429, headers: { 'Retry-After': '20' } });
+      }) as unknown as typeof fetch;
+      const promise = retryableFetch(
+        fetchFn,
+        'http://x',
+        {},
+        {
+          maxRetries: 2,
+          baseDelayMs: 1_000,
+          maxBackoffMs: 1_000,
+          retryBudgetMs: 200_000,
+        },
+      );
+      await vi.advanceTimersByTimeAsync(100_000);
+      await promise;
+      expect(offsets).toEqual([0, 20_000, 40_000]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('treats a zero ceiling as immediate retries, not as no ceiling', async () => {
+    vi.useFakeTimers();
+    try {
+      const { fetchFn, at } = timedRateLimitedFetch();
+      const promise = retryableFetch(
+        fetchFn,
+        'http://x',
+        {},
+        {
+          maxRetries: 3,
+          baseDelayMs: 1_000,
+          maxBackoffMs: 0,
+          retryBudgetMs: 10_000,
+        },
+      );
+      await vi.advanceTimersByTimeAsync(20_000);
+      await promise;
+      // Four attempts, all effectively immediate: a `sleep(0)` under fake timers
+      // can advance the clock by a millisecond per microtask flush, so assert the
+      // semantic (no wait worth naming) rather than an exact-zero tick.
+      expect(at()).toHaveLength(4);
+      expect(at().every((offset) => offset < 10)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+/**
  * The retry layer used to be silent: it retried internally and returned only the
  * final response, so a request that was rejected twice and then served was
  * indistinguishable in every artifact from one served first time. Two A/B arms

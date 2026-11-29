@@ -578,3 +578,75 @@ describe('CORTEX_LLM_MAX_RETRIES is the third transport lever', () => {
     expect(line).toContain('maxRetries=16');
   });
 });
+
+/**
+ * Run `46276146752` declared `maxRetries=16` and a 20-minute budget yet died at
+ * attempt 11 on `budget-exhausted`: with a 1000 ms base the waits
+ * `1+2+4+...+512 = 1023 s` consumed the budget before the count could be reached.
+ * The ceiling on each computed wait is the fourth transport lever; like the count,
+ * it is a property of the provider's window that a run knows and this module cannot
+ * infer, so it travels as a repository variable the same way `maxRetries` does.
+ */
+describe('CORTEX_LLM_MAX_BACKOFF_MS is the fourth transport lever', () => {
+  it('reads an explicit backoff ceiling', () => {
+    expect(readReaderPacing({ CORTEX_LLM_MAX_BACKOFF_MS: '10000' }).maxBackoffMs).toBe(10_000);
+  });
+
+  it('leaves the field absent when the variable is unset, so existing arms keep the uncapped ladder', () => {
+    expect('maxBackoffMs' in readReaderPacing({})).toBe(false);
+  });
+
+  it('treats a blank as unset, matching every other reader variable', () => {
+    expect(readReaderPacing({ CORTEX_LLM_MAX_BACKOFF_MS: '  ' }).maxBackoffMs).toBeUndefined();
+  });
+
+  it('reads zero as zero, which is "retry at once" rather than "unset"', () => {
+    expect(readReaderPacing({ CORTEX_LLM_MAX_BACKOFF_MS: '0' }).maxBackoffMs).toBe(0);
+  });
+
+  it('refuses a value it cannot parse, naming the variable', () => {
+    expect(() => readReaderPacing({ CORTEX_LLM_MAX_BACKOFF_MS: 'abc' })).toThrow(
+      /CORTEX_LLM_MAX_BACKOFF_MS.*abc/,
+    );
+    expect(() => readReaderPacing({ CORTEX_LLM_MAX_BACKOFF_MS: '-1' })).toThrow(
+      /CORTEX_LLM_MAX_BACKOFF_MS/,
+    );
+    expect(() => readReaderPacing({ CORTEX_LLM_MAX_BACKOFF_MS: '1.5' })).toThrow(
+      /CORTEX_LLM_MAX_BACKOFF_MS/,
+    );
+  });
+
+  it('threads the ceiling into the transport the reader is built with', () => {
+    const transport = resolveReaderTransport(
+      { type: 'disabled' },
+      {
+        minIntervalMs: undefined,
+        retryBudgetMs: undefined,
+        timeoutMs: undefined,
+        maxBackoffMs: 10_000,
+      },
+    );
+    expect(transport.maxBackoffMs).toBe(10_000);
+  });
+
+  it('leaves the transport field absent when nothing declared it', () => {
+    const transport = resolveReaderTransport(
+      { type: 'disabled' },
+      { minIntervalMs: undefined, retryBudgetMs: undefined, timeoutMs: undefined },
+    );
+    expect('maxBackoffMs' in transport).toBe(false);
+  });
+
+  it('prints the ceiling on the line a run logs, so the artifact names what the ladder ran with', () => {
+    const line = describeReaderTransport(
+      { type: 'disabled' },
+      {
+        minIntervalMs: undefined,
+        retryBudgetMs: undefined,
+        timeoutMs: undefined,
+        maxBackoffMs: 10_000,
+      },
+    );
+    expect(line).toContain('maxBackoffMs=10000');
+  });
+});

@@ -68,6 +68,19 @@ const RETRY_BUDGET_VARIABLE = 'CORTEX_LLM_RETRY_BUDGET_MS';
 const MAX_RETRIES_VARIABLE = 'CORTEX_LLM_MAX_RETRIES';
 
 /**
+ * The variable the per-retry backoff ceiling arrives in.
+ *
+ * Run `46276146752` raised `CORTEX_LLM_MAX_RETRIES` to 16 against a provider that
+ * throttles on a minute-scale window, yet died at attempt 11 on `budget-exhausted`:
+ * the default 1000 ms base doubles to `1+2+4+...+512 = 1023 s` over ten retries,
+ * so the 20-minute budget was spent before the extra rungs could be walked. A
+ * count alone cannot fix a ladder whose waits run away; the ceiling is the fourth
+ * lever, declared by the run because the right value is a property of the
+ * provider's window that this module cannot infer.
+ */
+const MAX_BACKOFF_VARIABLE = 'CORTEX_LLM_MAX_BACKOFF_MS';
+
+/**
  * The variable the reader's per-attempt deadline arrives in.
  *
  * ## The run this exists for
@@ -115,6 +128,14 @@ export type ReaderPacing = {
    * adapter default so every archived reading keeps the ladder it actually ran with.
    */
   readonly maxRetries?: number;
+  /**
+   * Per-retry ceiling on the computed exponential backoff, replacing the adapter's uncapped wait.
+   *
+   * Run `46276146752` raised the count to 16 yet died at attempt 11 on `budget-exhausted`: the
+   * default base doubles to `1+2+4+...+512 = 1023 s`, spending the budget before the extra rungs
+   * could be walked. Absent keeps every archived ladder unchanged; `0` means retry at once.
+   */
+  readonly maxBackoffMs?: number;
 };
 
 /**
@@ -167,6 +188,7 @@ function readRetryCount(env: LlmEnv, name: string): number | undefined {
 /** Read both transport variables. Absent is absent; `0` is a decision and is passed through. */
 export function readReaderPacing(env: LlmEnv): ReaderPacing {
   const maxRetries = readRetryCount(env, MAX_RETRIES_VARIABLE);
+  const maxBackoffMs = readMilliseconds(env, MAX_BACKOFF_VARIABLE);
   return {
     minIntervalMs: readMilliseconds(env, MIN_INTERVAL_VARIABLE),
     retryBudgetMs: readMilliseconds(env, RETRY_BUDGET_VARIABLE),
@@ -174,6 +196,7 @@ export function readReaderPacing(env: LlmEnv): ReaderPacing {
     // Spread in only when declared: an arm that never set it must read exactly the object the
     // archived runs did, not one carrying an always-present `maxRetries: undefined`.
     ...(maxRetries === undefined ? {} : { maxRetries }),
+    ...(maxBackoffMs === undefined ? {} : { maxBackoffMs }),
   };
 }
 
@@ -249,6 +272,7 @@ type ReaderTransport = {
   readonly retryBudgetMs?: number;
   readonly minIntervalMs?: number;
   readonly maxRetries?: number;
+  readonly maxBackoffMs?: number;
 };
 
 /**
@@ -301,6 +325,7 @@ export function resolveReaderTransport(
     ...(budgetMs !== undefined ? { retryBudgetMs: budgetMs } : {}),
     ...(pacing.minIntervalMs !== undefined ? { minIntervalMs: pacing.minIntervalMs } : {}),
     ...(pacing.maxRetries !== undefined ? { maxRetries: pacing.maxRetries } : {}),
+    ...(pacing.maxBackoffMs !== undefined ? { maxBackoffMs: pacing.maxBackoffMs } : {}),
   };
 }
 
@@ -348,6 +373,7 @@ export function describeReaderTransport(thinking: ThinkingMode, pacing: ReaderPa
     ` retryBudgetMs=${transport.retryBudgetMs ?? 'default'}` +
     ` minIntervalMs=${transport.minIntervalMs ?? 'none'}` +
     ` maxRetries=${transport.maxRetries ?? 'default'}` +
+    ` maxBackoffMs=${transport.maxBackoffMs ?? 'default'}` +
     ` deadlineSource=${pacing.timeoutMs === undefined ? (derived === undefined ? 'adapter' : 'thinking') : READER_TIMEOUT_VARIABLE}` +
     ` thinking=${thinking.type}`
   );
