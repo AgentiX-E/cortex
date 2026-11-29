@@ -365,3 +365,34 @@ describe('armVerdict — the six refusals', () => {
     expect(verdict.refusals).toEqual(['question-sets-differ', 'repetitions-differ']);
   });
 });
+
+describe('armVerdict — a measurement that never happened is not a verdict', () => {
+  it('refuses an empty mask instead of certifying zero repetitions as a perfect pass', () => {
+    // An empty correctByRun passes the binary check (/[^01]/.test('') is false) and the
+    // length check, so repetitions=0, cells=0 and every rate is NaN. controlPerfect=0
+    // makes the falsifier vacuously false and a bar with conversions:0 is vacuously met:
+    // zero measurements were being certified as an accepted, comparable result.
+    const empty = reading([['ce6d2d27', '']]);
+    const verdict = armVerdict(empty, empty, { bar: { conversions: 0, falsifierLoss: 1 } });
+    expect(verdict.comparable).toBe(false);
+    expect(verdict.refusals).toContain('no-repetitions');
+    expect(verdict.bar).toBeNull();
+  });
+
+  it('refuses duplicate question ids instead of silently pairing the last one', () => {
+    // armById is a Map keyed by id, so a repeated id keeps only the arm's last row.
+    // `shared` is filtered from control and still equals both sides' lengths, so
+    // question-sets-differ never fired: two different questions were being paired as one.
+    const dupControl = reading([
+      ['q', '1111'],
+      ['q', '0000'],
+    ]);
+    const dupArm = reading([
+      ['q', '0000'],
+      ['q', '1111'],
+    ]);
+    const verdict = armVerdict(dupControl, dupArm);
+    expect(verdict.comparable).toBe(false);
+    expect(verdict.refusals).toContain('duplicate-question-id');
+  });
+});

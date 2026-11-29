@@ -345,13 +345,23 @@ export function fitCacheCreditModels(
   const content = fitModel('content', samples, texts, indexOf);
   const winner = position.meanAbsoluteResidual <= content.meanAbsoluteResidual ? position : content;
   const closest = winner.meanAbsoluteResidual;
+  // The `repeat` variant is byte-identical to `reference` and sent second, so a real
+  // cache counter MUST credit ~100% there. This is the probe's control, declared in
+  // this file's header: a counter that fails it is not a cache counter at all,
+  // whatever the other four rows do. Without this gate, a counter crediting 35% on
+  // repeat but matching position on the other four rows leaves a mean residual of
+  // ~0.13 -- under CLOSE_ENOUGH -- and is named `position`, licensing a price the
+  // same probe had already disproved. Two wrong models agreeing on four rows is not
+  // evidence of reuse; the control decides whether there is reuse to model at all.
+  const repeat = samples.find((sample) => sample.variant === 'repeat');
+  const controlHolds = repeat !== undefined && creditedShare(repeat) >= 1 - CLOSE_ENOUGH;
   return {
     position,
     content,
     // A model that cannot predict the control is not the explanation, however it compares with the
     // other one: two wrong models still have a smaller residual, and picking it would be a choice
     // about which error to display rather than a finding.
-    verdict: closest <= CLOSE_ENOUGH ? winner.model : 'neither',
+    verdict: controlHolds && closest <= CLOSE_ENOUGH ? winner.model : 'neither',
     closest,
   };
 }

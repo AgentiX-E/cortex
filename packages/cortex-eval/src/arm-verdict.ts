@@ -116,8 +116,10 @@ type ArmBar = {
 
 type ArmRefusal =
   | 'empty-population'
+  | 'no-repetitions'
   | 'mask-not-binary'
   | 'mask-length-mismatch'
+  | 'duplicate-question-id'
   | 'question-sets-differ'
   | 'repetitions-differ'
   | 'dataset-differs'
@@ -193,8 +195,10 @@ type ArmVerdictOptions = {
 
 const REFUSAL_ORDER: readonly ArmRefusal[] = [
   'empty-population',
+  'no-repetitions',
   'mask-not-binary',
   'mask-length-mismatch',
+  'duplicate-question-id',
   'question-sets-differ',
   'repetitions-differ',
   'dataset-differs',
@@ -256,6 +260,19 @@ export function armVerdict(
   for (const side of sides) {
     const lengths = new Set(side.questions.map((question) => question.correctByRun.length));
     if (lengths.size > 1) refusals.add('mask-length-mismatch');
+    // An empty mask is not a question with zero passes: it is zero measurements.
+    // `/[^01]/.test('')` is false and a length-0 set has size 1, so without this
+    // check repetitions=0, cells=0, every rate is NaN, and a bar with conversions:0
+    // is vacuously met -- zero measurements certified as an accepted perfect run.
+    if (side.questions.some((question) => question.correctByRun.length === 0)) {
+      refusals.add('no-repetitions');
+    }
+    // A repeated id makes the Map below keep only the last row of that id on the
+    // arm side, silently pairing two different questions as one. `shared` is
+    // filtered from control and still matches both lengths, so question-sets-differ
+    // cannot catch it; refuse the duplicate at its source instead.
+    const ids = side.questions.map((question) => question.id);
+    if (new Set(ids).size !== ids.length) refusals.add('duplicate-question-id');
   }
 
   const armById = new Map(arm.questions.map((question) => [question.id, question]));

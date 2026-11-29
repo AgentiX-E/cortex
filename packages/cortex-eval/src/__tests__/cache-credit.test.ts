@@ -274,3 +274,20 @@ describe('renderCacheCreditReport', () => {
     expect(report).toContain('cannot be a bill');
   });
 });
+
+describe('fitCacheCreditModels — the control row gates the verdict', () => {
+  it('refuses a model when the repeat control is not credited, however well the other rows fit', () => {
+    // `repeat` is byte-identical to `reference` and sent second: a real cache counter
+    // must credit 100% there. A counter that credits only 35% on the control is not a
+    // cache counter at all. But if the other four rows match the position model exactly,
+    // the mean residual is ~0.13 (one bad row / five), under CLOSE_ENOUGH=0.15, so the
+    // old verdict said `position` and licensed a price the probe had disproved.
+    const prompts = buildCacheCreditPrompts();
+    const samples = samplesFor(prompts, 'position').map((entry, index) =>
+      index === 1 ? sample('repeat', THOUSAND, Math.round(0.35 * THOUSAND)) : entry,
+    );
+    const fit = fitCacheCreditModels(samples, prompts);
+    expect(fit.position.meanAbsoluteResidual).toBeLessThan(0.15);
+    expect(fit.verdict).toBe('neither');
+  });
+});
