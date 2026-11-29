@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest';
+import {
+  categoryToCapability,
+  loadLoCoMo,
+  LoCoMoCategoryError,
+  sampleToInstances,
+  type LoCoMoSample,
+} from '../datasets/locomo-loader.js';
+import { loadLongMemEval } from '../datasets/longmemeval-loader.js';
+
+/** A representative LoCoMo sample: one dialogue, two speakers, two sessions, four qa rows. */
+function sample(overrides: Partial<LoCoMoSample> = {}): LoCoMoSample {
+  return {
+    sample_id: 'sample-0',
+    speaker_a: 'Caroline',
+    speaker_b: 'Melanie',
+    conversation: {
+      session_1: [
+        { speaker: 'Caroline', dia_id: 'D1:1', text: 'I started researching birds.' },
+        { speaker: 'Melanie', dia_id: 'D1:2', text: 'What did you find?' },
+      ],
+      session_1_date_time: '2023/05/20 (Sat) 21:03',
+      session_2: [
+        { speaker: 'Caroline', dia_id: 'D1:3', text: 'The charity race raised 500 for birds.' },
+      ],
+      session_2_date_time: '2023/05/22 (Mon) 08:15',
+    },
+    qa: [
+      {
+        question: 'What did the charity race raise awareness for?',
+        answer: 'birds',
+        evidence: ['D1:3'],
+        category: 4,
+      },
+      {
+        question: 'What did Caroline research?',
+        answer: 'birds',
+        evidence: ['D1:1', 'D1:3'],
+        category: 1,
+      },
+      {
+        question: 'When did Melanie paint a sunrise?',
+        answer: 'last summer',
+        evidence: ['D1:2'],
+        category: 2,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe('categoryToCapability', () => {
+  it('maps the published integer categories to cortex capabilities', () => {
+    expect(categoryToCapability(1)).toBe('MR'); // multi-hop
+    expect(categoryToCapability(2)).toBe('TR'); // temporal
+    expect(categoryToCapability(4)).toBe('IE'); // single-hop
+  });
+
+  it('refuses a category it cannot map rather than defaulting to IE', () => {
+    // A silent IE default would grade counterfactual/adversarial rows as extraction
+    // and publish a number whose population was not the one asked for.
+    expect(() => categoryToCapability(3)).toThrow(LoCoMoCategoryError);
+    expect(() => categoryToCapability(5)).toThrow(LoCoMoCategoryError);
+    expect(() => categoryToCapability(99)).toThrow(LoCoMoCategoryError);
+  });
+});
+
+describe('sampleToInstances', () => {
+  it('renders session turns into an ordered haystack with dates', () => {
+    const instances = sampleToInstances(sample());
+    expect(instances).toHaveLength(3);
+    const first = instances[0]!;
+    expect(first.haystack_sessions).toEqual([
+      [
+        { role: 'user', content: 'Caroline: I started researching birds.' },
+        { role: 'assistant', content: 'Melanie: What did you find?' },
+      ],
+      [{ role: 'user', content: 'Caroline: The charity race raised 500 for birds.' }],
+    ]);
+    expect(first.haystack_dates).toEqual(['2023/05/20 (Sat) 21:03', '2023/05/22 (Mon) 08:15']);
+  });
+
+  it('gives every question of one dialogue the same corpus id', () => {
+    const instances = sampleToInstances(sample());
+    const corpora = new Set(instances.map((i) => i.corpus));
+    expect(corpora.size).toBe(1);
+    expect([...corpora][0]).toBe('sample-0');
+  });
+
+  it('maps category to capability through the question id prefix', () => {
+    const instances = sampleToInstances(sample());
+    // toCapability reads the id/type; the loader tags the raw type so the shared
+    // LongMemEval mapper resolves it. cat4 -> IE, cat1 -> MR, cat2 -> TR.
+    expect(instances[0]!.question_type).toBe('locomo-cat4');
+    expect(instances[1]!.question_type).toBe('locomo-cat1');
+    expect(instances[2]!.question_type).toBe('locomo-cat2');
+  });
+
+  it('keeps the gold answer text and marks evidence sessions', () => {
+    const instances = sampleToInstances(sample());
+    expect(instances[0]!.answer).toBe('birds');
+    // D1:3 is in session 2, so the answer session id is that haystack index.
+    expect(instances[0]!.answer_session_ids).toEqual(['2']);
+  });
+
+  it('refuses a question whose evidence id does not resolve in the dialogue', () => {
+    const bad = sample({
+      qa: [
+        {
+          question: 'unresolvable',
+          answer: 'x',
+          evidence: ['D1:999'],
+          category: 4,
+        },
+      ],
+    });
+    expect(() => sampleToInstances(bad)).toThrow(/unresolvable evidence/);
+  });
+
+  it('skips malformed turns and tolerates missing date/speaker annotations', () => {
+    // A turn without a dia_id/text cannot be mapped to evidence; skipping it
+    // keeps the session index stable. Missing date or speaker_a degrade to ''
+    // rather than throwing, so a lightly annotated sample still converts.
+    const base = sample({
+      conversation: {
+        session_1: [
+          { speaker: 'Caroline', dia_id: 'D1:1', text: 'x' },
+          { speaker: 'Caroline', dia_id: 'D1:2' } as never, // missing text -> skipped
+          null as never,
+        ],
+      },
+      qa: [{ question: 'q', answer: 'x', evidence: ['D1:1'], category: 4 }],
+    });
+    const { speaker_a: _speakerA, ...rough } = base; // absent speaker_a, not explicit undefined
+    const instances = sampleToInstances(rough);
+    expect(instances[0]!.haystack_sessions).toEqual([
+      [{ role: 'assistant', content: 'Caroline: x' }],
+    ]);
+    expect(instances[0]!.haystack_dates).toEqual(['']);
+  });
+
+  it('does not confuse date-only session keys with session bodies', () => {
+    const withDateOnly = sample({
+      conversation: {
+        session_1: [{ speaker: 'Caroline', dia_id: 'D1:1', text: 'x' }],
+        session_1_date_time: '2023/05/20 (Sat) 21:03',
+        session_2_date_time: '2023/05/21 (Sun) 21:03', // no body
+      },
+      qa: [{ question: 'q', answer: 'x', evidence: ['D1:1'], category: 4 }],
+    });
+    const instances = sampleToInstances(withDateOnly);
+    expect(instances[0]!.haystack_sessions).toHaveLength(1);
+    expect(instances[0]!.haystack_dates).toHaveLength(1);
+  });
+});
+
+describe('loadLoCoMo', () => {
+  it('produces a BenchmarkDataset that the shared runner can consume', () => {
+    const dataset = loadLoCoMo([sample()]);
+    expect(dataset.name).toBe('locomo');
+    expect(dataset.questions).toHaveLength(3);
+    expect(dataset.questions[0]!.capability).toBe('IE');
+    expect(dataset.questions[0]!.corpus).toBe('sample-0');
+    // It produces LongMemEvalInstance[] under the hood, so the shared loader's
+    // rendering (turnText, goldTurns) applies unchanged.
+    const viaShared = loadLongMemEval(sampleToInstances(sample()));
+    expect(viaShared.questions[0]!.context).toEqual(dataset.questions[0]!.context);
+  });
+
+  it('respects a category filter and refuses an unsupported one', () => {
+    const dataset = loadLoCoMo([sample()], { categories: [4] });
+    expect(dataset.questions).toHaveLength(1);
+    expect(dataset.questions[0]!.capability).toBe('IE');
+    expect(() => loadLoCoMo([sample()], { categories: [5] })).toThrow(LoCoMoCategoryError);
+  });
+
+  it('caps questions at a limit without splitting a dialogue corpus', () => {
+    const dataset = loadLoCoMo([sample()], { limit: 2 });
+    expect(dataset.questions).toHaveLength(2);
+    expect(new Set(dataset.questions.map((q) => q.corpus)).size).toBe(1);
+  });
+
+  it('refuses a non-finite or negative limit instead of publishing an empty score', () => {
+    expect(() => loadLoCoMo([sample()], { limit: NaN })).toThrow(/non-negative finite/);
+    expect(() => loadLoCoMo([sample()], { limit: -1 })).toThrow(/non-negative finite/);
+  });
+});

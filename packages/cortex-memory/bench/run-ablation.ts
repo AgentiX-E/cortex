@@ -116,6 +116,7 @@ import {
   createAblationPool,
   runCortexMemoryArm,
   sampleInstances,
+  selectDatasetInstances,
   readWholeNumberLimit,
   toMemoryArmConfig,
   toRerankRecord,
@@ -518,7 +519,21 @@ async function main(): Promise<void> {
     throw new Error(`LONGMEMEVAL_PATH must contain a JSON array, got ${typeof parsed}`);
   }
   const limit = readWholeNumberLimit(process.env['LIMIT'], 'LIMIT', 0);
-  const sampled = sampleInstances(parsed as never, limit);
+  // Dataset selection happens at this one boundary. `CORTEX_DATASET` names the
+  // kind (unset = the archived LongMemEval identity), and `CORTEX_DATASET_CATEGORIES`
+  // scopes LoCoMo to the integer categories whose reading is agreed. The choice
+  // lives in a unit-tested src module so no LLM or corpus is needed to verify it;
+  // everything after this line still consumes `LongMemEvalInstance[]` unchanged.
+  const datasetKind = process.env['CORTEX_DATASET'];
+  const categoryRaw = process.env['CORTEX_DATASET_CATEGORIES'];
+  const categories =
+    categoryRaw === undefined || categoryRaw.trim() === ''
+      ? undefined
+      : categoryRaw.split(',').map((s) => Number(s.trim()));
+  const datasetInstances = selectDatasetInstances(datasetKind, parsed, {
+    ...(categories !== undefined ? { categories } : {}),
+  });
+  const sampled = sampleInstances(datasetInstances as never, limit);
   const fullDataset = loadLongMemEval(sampled as never);
   // §13.345. The population selector, applied after the sample and before everything that reads the
   // dataset. Order against the restore plan below is deliberate rather than incidental: the plan

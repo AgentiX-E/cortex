@@ -1,0 +1,68 @@
+import { describe, expect, it } from 'vitest';
+import { DatasetKindError, selectDatasetInstances } from '../datasets/select-dataset.js';
+import type { LongMemEvalInstance } from '../datasets/longmemeval-loader.js';
+
+const lmeRow: LongMemEvalInstance = {
+  question_id: 'gpt4_1',
+  question_type: 'multi-session',
+  question: 'q',
+  answer: 'a',
+};
+
+const locomoSample = {
+  sample_id: 'sample-0',
+  speaker_a: 'Caroline',
+  conversation: {
+    session_1: [{ speaker: 'Caroline', dia_id: 'D1:1', text: 'x' }],
+    session_1_date_time: '2023/05/20 (Sat) 21:03',
+  },
+  qa: [
+    { question: 'q1', answer: 'a1', evidence: ['D1:1'], category: 4 },
+    { question: 'q2', answer: 'a2', evidence: ['D1:1'], category: 1 },
+  ],
+};
+
+describe('selectDatasetInstances', () => {
+  it('treats an unset or longmemeval kind as the archived identity path', () => {
+    const parsed = [lmeRow];
+    expect(selectDatasetInstances(undefined, parsed)).toEqual(parsed);
+    expect(selectDatasetInstances('longmemeval', parsed)).toEqual(parsed);
+  });
+
+  it('refuses a non-array body before any loader runs', () => {
+    expect(() => selectDatasetInstances(undefined, { nope: true })).toThrow(/JSON array/);
+    expect(() => selectDatasetInstances('locomo', null)).toThrow(/JSON array/);
+  });
+
+  it('refuses an unknown dataset kind rather than defaulting to LongMemEval', () => {
+    // A typo in CORTEX_DATASET must not silently benchmark the wrong corpus.
+    expect(() => selectDatasetInstances('locomoo', [])).toThrow(DatasetKindError);
+  });
+
+  it('converts LoCoMo samples into shared-loader rows', () => {
+    const rows = selectDatasetInstances('locomo', [locomoSample]);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.question_type).toBe('locomo-cat4');
+    expect(rows[0]!.corpus).toBe('sample-0');
+    expect(rows[1]!.question_type).toBe('locomo-cat1');
+  });
+
+  it('applies a category filter to LoCoMo rows', () => {
+    const rows = selectDatasetInstances('locomo', [locomoSample], { categories: [4] });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.question_type).toBe('locomo-cat4');
+    expect(() => selectDatasetInstances('locomo', [locomoSample], { categories: [5] })).toThrow();
+  });
+
+  it('caps LoCoMo rows with a limit', () => {
+    const rows = selectDatasetInstances('locomo', [locomoSample], { limit: 1 });
+    expect(rows).toHaveLength(1);
+  });
+
+  it('rejects a malformed LoCoMo sample with a named position', () => {
+    expect(() =>
+      selectDatasetInstances('locomo', [{ sample_id: 'bad', qa: [], conversation: {} }]),
+    ).not.toThrow();
+    expect(() => selectDatasetInstances('locomo', [null])).toThrow(/sample 0/);
+  });
+});

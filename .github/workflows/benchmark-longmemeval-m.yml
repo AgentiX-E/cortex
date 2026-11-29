@@ -1,0 +1,119 @@
+# LongMemEval-M benchmark, dispatched by hand and never by a commit.
+#
+# LongMemEval-M is the long-context sibling of LongMemEval-S: the SAME 500
+# questions and the SAME 121 multi-session questions, but each question's
+# haystack grows from ~48 sessions (~115K tokens) to ~500 sessions (~1.5M
+# tokens). It is served by the same HuggingFace dataset (MIT license) and is the
+# population a runner can genuinely fetch.
+#
+# ## What this measures, and what it does not
+#
+# It prices long-context retrieval reach: whether a mechanism still finds its
+# gold turns when the haystack is 10x larger. It is NOT the 431-question wider
+# population in the queue -- M has the same multi-session count as S (121 in
+# this cleaned release), so it cannot resolve the 4.96-point under-count
+# ceiling, which needs n~431 multi-session questions. That wider population is
+# a held-out dataset decision, recorded as a blocker in cortex-docs; this
+# workflow does not fake it by relabelling M.
+#
+# Separate from `benchmark-cortex-memory.yml` because that workflow sits at 24
+# of GitHub's 25 dispatch-input ceiling and hardcodes the S file.
+name: LongMemEval-M benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      capability:
+        description: 'LongMemEval capability to run (MR = multi-session, the population that grows in context here)'
+        required: false
+        default: 'MR'
+        type: string
+      limit:
+        description: 'Questions to run (0 = whole capability population)'
+        required: false
+        default: '121'
+        type: string
+      ablation_runs:
+        description: 'Repetitions per ablation (4 is the registered scale)'
+        required: false
+        default: '4'
+        type: string
+      corpus_sha256:
+        description: 'Expected SHA-256 of longmemeval_m_cleaned.json (empty = print and proceed)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+  ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+  HF_TOKEN: ${{ secrets.HF_TOKEN }}
+
+jobs:
+  benchmark:
+    name: Cortex-memory A/B on LongMemEval-M
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Download LongMemEval-M and report its digest
+        env:
+          EXPECTED_SHA: ${{ inputs.corpus_sha256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${{ github.workspace }}/data"
+          curl -fL --retry 3 --retry-delay 5 \
+            -H "Authorization: Bearer ${HF_TOKEN}" \
+            -o "${{ github.workspace }}/data/longmemeval_m_cleaned.json" \
+            "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_m_cleaned.json"
+          ACTUAL_SHA="$(sha256sum "${{ github.workspace }}/data/longmemeval_m_cleaned.json" | cut -d' ' -f1)"
+          echo "corpus sha256: $ACTUAL_SHA"
+          echo "corpus bytes : $(stat -c%s "${{ github.workspace }}/data/longmemeval_m_cleaned.json")"
+          if [ -n "$EXPECTED_SHA" ]; then
+            printf '%s  longmemeval_m_cleaned.json\n' "$EXPECTED_SHA" | sha256sum --check --strict -
+          fi
+          printf '%s  longmemeval_m_cleaned.json\n' "$ACTUAL_SHA" > "${{ github.workspace }}/data/dataset.sha256"
+
+      - name: Run cortex-memory A/B on LongMemEval-M
+        env:
+          LONGMEMEVAL_PATH: ${{ github.workspace }}/data/longmemeval_m_cleaned.json
+          CORTEX_CAPABILITY: ${{ inputs.capability }}
+          LIMIT: ${{ inputs.limit }}
+          EMBEDDING_CACHE_PATH: ${{ github.workspace }}/data/longmemeval-m-embedding-cache.bin
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+          DEEPSEEK_MODEL: 'deepseek-chat'
+          EMBEDDING_BATCH_INTERVAL_MS: '0'
+        run: pnpm --filter @agentix-e/cortex-memory bench
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: longmemeval-m-report
+          path: |
+            packages/cortex-memory/benchmark-*.md
+            packages/cortex-memory/benchmark-*.json
+            packages/cortex-memory/benchmark-error.log
+          retention-days: 30

@@ -30,6 +30,14 @@ export type LongMemEvalInstance = {
   haystack_dates?: string[];
   haystack_sessions?: LongMemEvalTurn[][];
   answer_session_ids?: string[];
+  /**
+   * The corpus this instance reads, when several questions share one history.
+   * LongMemEval-S gives every question its own haystack and carries no `corpus`,
+   * so this is absent for every archived run. A LoCoMo dialogue, by contrast, is
+   * read by many questions and must name one corpus so `runBenchmark` claims the
+   * whole run atomically (see `Question.corpus`).
+   */
+  corpus?: string;
 };
 
 const TYPE_TO_CAPABILITY: Record<string, Capability> = {
@@ -41,12 +49,27 @@ const TYPE_TO_CAPABILITY: Record<string, Capability> = {
   'multi-session': 'MR',
 };
 
-/** Map a LongMemEval `question_type` to a Cortex capability. */
+/**
+ * Capabilities for non-LongMemEval datasets that render through this loader.
+ *
+ * Kept here, in the single mapping module, so the capability table has one home:
+ * a caller that added these elsewhere would leave `toCapability` as the place a
+ * future reader checks and find no trace of them. The `locomo-catN` type tag is
+ * written by `locomo-loader.ts` and intentionally names the integer category the
+ * corpus carries, not an inferred English label (see `DATASET-LOCOMO.md` §3).
+ */
+const EXTERNAL_TYPE_TO_CAPABILITY: Record<string, Capability> = {
+  'locomo-cat1': 'MR', // multi-hop
+  'locomo-cat2': 'TR', // temporal
+  'locomo-cat4': 'IE', // single-hop
+};
+
+/** Map a dataset `question_type` to a Cortex capability. */
 export function toCapability(questionId: string, questionType: string): Capability {
   if (questionId.endsWith('_abs')) {
     return 'ABS';
   }
-  return TYPE_TO_CAPABILITY[questionType] ?? 'IE';
+  return EXTERNAL_TYPE_TO_CAPABILITY[questionType] ?? TYPE_TO_CAPABILITY[questionType] ?? 'IE';
 }
 
 /**
@@ -157,6 +180,7 @@ export function loadLongMemEval(instances: readonly LongMemEvalInstance[]): Benc
       expected: inst.question_id.endsWith('_abs') ? null : String(inst.answer),
       context: sessions.flat(),
       sessions,
+      ...(inst.corpus !== undefined ? { corpus: inst.corpus } : {}),
       ...(inst.question_date !== undefined ? { questionDate: inst.question_date } : {}),
       // Absent rather than empty when the dataset names no evidence: see
       // `Question.goldTurns` for why the two are different claims.

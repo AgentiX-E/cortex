@@ -234,6 +234,21 @@ export {
   type LongMemEvalInstance,
 } from './datasets/longmemeval-loader.js';
 export {
+  loadLoCoMo,
+  sampleToInstances,
+  categoryToCapability,
+  LoCoMoCategoryError,
+  type LoCoMoSample,
+  type LoCoMoQA,
+  type LoCoMoTurn,
+  type LoadLoCoMoOptions,
+} from './datasets/locomo-loader.js';
+export {
+  selectDatasetInstances,
+  DatasetKindError,
+  type SelectDatasetOptions,
+} from './datasets/select-dataset.js';
+export {
   sampleInstances,
   readWholeNumberLimit,
   cohortCoverage,

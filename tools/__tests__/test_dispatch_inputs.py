@@ -81,6 +81,13 @@ SCRIPT_WORKFLOW = {
     # different reader and a different pool and cannot be transferred. The condition itself is armed through
     # `vars.ORACLE_EVIDENCE` rather than an input, so this entry pins the workflow and not a 19th input.
     "dispatch-oracle-ceiling.py": "benchmark.yml",
+    # LoCoMo is a separate corpus, not a capability of LongMemEval, so it has its
+    # own workflow (the arm workflow sits at 24 of GitHub's 25 input ceiling).
+    "dispatch-locomo.py": "benchmark-locomo.yml",
+    # LongMemEval-M is the long-context sibling, dispatched separately from the
+    # S workflow (which is at the 24-of-25 input ceiling). It prices retrieval
+    # reach; it is not the 431-question held-out population.
+    "dispatch-longmemeval-m.py": "benchmark-longmemeval-m.yml",
 }
 
 

@@ -51,6 +51,7 @@ import {
   buildAblationSkipRecord,
   serializeAblationSkips,
   sampleInstances,
+  selectDatasetInstances,
   readWholeNumberLimit,
   toCapability,
   turnText,
@@ -177,7 +178,21 @@ async function main(): Promise<void> {
   if (!Array.isArray(parsed)) {
     throw new Error(`LONGMEMEVAL_PATH must contain a JSON array, got ${typeof parsed}`);
   }
-  const instances = parsed as never[];
+  // CORTEX_DATASET selects how the parsed file becomes shared-loader rows.
+  // Unset keeps the archived LongMemEval identity; 'locomo' converts dialogue
+  // samples. The choice lives in a src module so it is unit-tested without a
+  // downloaded corpus or an LLM; this entry point is only the thin wiring.
+  const datasetKind = process.env['CORTEX_DATASET'];
+  const categoryRaw = process.env['CORTEX_DATASET_CATEGORIES'];
+  const categories =
+    categoryRaw === undefined || categoryRaw.trim() === ''
+      ? undefined
+      : categoryRaw.split(',').map((s) => Number(s.trim()));
+  // LIMIT below owns the question count for every dataset, so dataset selection
+  // only scopes LoCoMo by category; it does not take a second, conflicting limit.
+  const instances = selectDatasetInstances(datasetKind, parsed, {
+    ...(categories !== undefined ? { categories } : {}),
+  }) as never[];
 
   // A small LIMIT keeps first-run smoke tests cheap and fast; omit for the full set.
   // Stratified sampling keeps every capability (including abstention) represented.

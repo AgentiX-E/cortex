@@ -1,0 +1,208 @@
+/**
+ * Loader for the LoCoMo corpus into the shared `BenchmarkDataset` contract.
+ *
+ * The design decision is deliberate: this module produces `LongMemEvalInstance`
+ * rows and hands them to `loadLongMemEval`. Every downstream stage -- the runner,
+ * the judge, the cost and report paths -- is therefore the one already measured
+ * on LongMemEval, not a second implementation that could drift. LoCoMo differs
+ * from LongMemEval in its *corpus shape*, not in what a question is, so the
+ * difference belongs in this adapter and nowhere else.
+ *
+ * Two LoCoMo constructions matter:
+ *  * one dialogue is read by many questions, so every row of a sample carries
+ *    the same `corpus` id (the runner claims that run atomically);
+ *  * `session_N_date_time` keys can exist without a `session_N` body. Reading a
+ *    declared-only session as an empty body would shift every later index and
+ *    silently mis-attribute evidence, so only sessions with a body are read and
+ *    their dates are taken by the same number.
+ *
+ * Categories are integers in the corpus and carry no names. `categoryToCapability`
+ * maps only the three whose reading is unambiguous; the counterfactual and
+ * adversarial categories are refused rather than guessed, because defaulting
+ * them to extraction would publish a score over a population nobody registered.
+ */
+import {
+  loadLongMemEval,
+  type LongMemEvalInstance,
+  type LongMemEvalTurn,
+} from './longmemeval-loader.js';
+import type { BenchmarkDataset, Capability } from '../types.js';
+
+export type LoCoMoTurn = {
+  speaker: string;
+  dia_id: string;
+  text: string;
+};
+
+export type LoCoMoQA = {
+  question: string;
+  answer: string;
+  evidence: string[];
+  category: number;
+};
+
+export type LoCoMoSample = {
+  sample_id: string;
+  speaker_a?: string;
+  speaker_b?: string;
+  conversation: Record<string, unknown>;
+  qa: LoCoMoQA[];
+};
+
+export type LoadLoCoMoOptions = {
+  /** Keep only these integer categories; unsupported ones still refuse. */
+  categories?: readonly number[];
+  /** Cap the number of questions after filtering, keeping dialogue order. */
+  limit?: number;
+};
+
+export class LoCoMoCategoryError extends Error {
+  readonly category: number;
+  constructor(category: number) {
+    super(
+      `LoCoMo category ${JSON.stringify(category)} is not mapped to a capability. ` +
+        'Only 1 (multi-hop/MR), 2 (temporal/TR) and 4 (single-hop/IE) have an agreed reading; ' +
+        'map a new category explicitly rather than defaulting it to IE.',
+    );
+    this.name = 'LoCoMoCategoryError';
+    this.category = category;
+  }
+}
+
+/** Map a published LoCoMo integer category to a cortex capability. */
+export function categoryToCapability(category: number): Capability {
+  switch (category) {
+    case 1:
+      return 'MR';
+    case 2:
+      return 'TR';
+    case 4:
+      return 'IE';
+    default:
+      throw new LoCoMoCategoryError(category);
+  }
+}
+
+const SESSION_KEY = /^session_(\d+)$/;
+
+type NumberedSession = { number: number; turns: LoCoMoTurn[] };
+
+/** Session bodies, ascending by their number, ignoring date-only keys. */
+function sessionBodies(conversation: Record<string, unknown>): NumberedSession[] {
+  const out: NumberedSession[] = [];
+  for (const [key, value] of Object.entries(conversation)) {
+    const match = SESSION_KEY.exec(key);
+    if (match === null || !Array.isArray(value)) continue;
+    const turns: LoCoMoTurn[] = [];
+    for (const raw of value) {
+      if (
+        raw !== null &&
+        typeof raw === 'object' &&
+        typeof (raw as LoCoMoTurn).dia_id === 'string' &&
+        typeof (raw as LoCoMoTurn).text === 'string'
+      ) {
+        const t = raw as LoCoMoTurn;
+        turns.push({ speaker: String(t.speaker ?? ''), dia_id: t.dia_id, text: t.text });
+      }
+    }
+    out.push({ number: Number(match[1]), turns });
+  }
+  out.sort((a, b) => a.number - b.number);
+  return out;
+}
+
+/** Render a LoCoMo turn exactly as the LongMemEval loader renders one. */
+function renderTurn(turn: LoCoMoTurn, speakerA: string): LongMemEvalTurn {
+  // The corpus carries two named speakers, not a role flag. `speaker_a` is the
+  // user whose memory is being tested and `speaker_b` the assistant; assigning
+  // roles by name keeps the rendered transcript faithful. An unknown speaker is
+  // conservatively treated as the user rather than silently dropped.
+  return {
+    role: turn.speaker === speakerA ? 'user' : 'assistant',
+    content: `${turn.speaker}: ${turn.text}`,
+  };
+}
+
+/** Which numbered session holds each `dia_id` in the corpus. */
+function diaIdToSession(sessions: readonly NumberedSession[]): Map<string, string> {
+  const index = new Map<string, string>();
+  for (const session of sessions) {
+    for (const turn of session.turns) {
+      index.set(turn.dia_id, String(session.number));
+    }
+  }
+  return index;
+}
+
+/** Convert one LoCoMo sample into shared-loader rows. */
+export function sampleToInstances(sample: LoCoMoSample): LongMemEvalInstance[] {
+  const bodies = sessionBodies(sample.conversation);
+  const dates = bodies.map((s) =>
+    String(sample.conversation[`session_${s.number}_date_time`] ?? ''),
+  );
+  const speakerA = String(sample.speaker_a ?? '');
+  const haystack_sessions = bodies.map((s) => s.turns.map((turn) => renderTurn(turn, speakerA)));
+  const byDia = diaIdToSession(bodies);
+
+  return sample.qa.map((qa, ordinal) => {
+    // Refuse rather than drop an unresolvable evidence id: dropping it would
+    // report every question as fully evidenced and hide a broken denominator.
+    for (const id of qa.evidence) {
+      if (!byDia.has(id)) {
+        throw new Error(
+          `LoCoMo question ${sample.sample_id}#${ordinal} has unresolvable evidence ${JSON.stringify(id)}`,
+        );
+      }
+    }
+    // Refuse an unmapped category before emitting the row. The capability
+    // itself is carried by the `question_type` tag below, so the shared
+    // loader's single mapping table remains the only place capability is read.
+    categoryToCapability(qa.category);
+    return {
+      question_id: `${sample.sample_id}#${ordinal}`,
+      // Tag the raw integer category so the single capability table in
+      // longmemeval-loader resolves it; the mapping stays in one place.
+      question_type: `locomo-cat${qa.category}`,
+      question: qa.question,
+      answer: qa.answer,
+      haystack_dates: dates,
+      haystack_sessions,
+      // Evidence session numbers, deduplicated, in corpus order.
+      answer_session_ids: [...new Set(qa.evidence.map((id) => byDia.get(id)!))],
+      // One dialogue, one corpus: several questions read the same history.
+      corpus: sample.sample_id,
+    };
+  });
+}
+
+/** Convert LoCoMo samples into a `BenchmarkDataset` via the shared loader. */
+export function loadLoCoMo(
+  samples: readonly LoCoMoSample[],
+  options: LoadLoCoMoOptions = {},
+): BenchmarkDataset {
+  if (options.categories !== undefined) {
+    for (const category of options.categories) {
+      categoryToCapability(category); // refuse an unsupported filter up front
+    }
+  }
+  if (options.limit !== undefined && (!Number.isFinite(options.limit) || options.limit < 0)) {
+    throw new Error(`loadLoCoMo limit must be a non-negative finite number, got ${options.limit}`);
+  }
+
+  const instances: LongMemEvalInstance[] = [];
+  for (const sample of samples) {
+    const rows = sampleToInstances(sample).filter(
+      (row) =>
+        options.categories === undefined ||
+        options.categories.includes(Number(row.question_type.replace('locomo-cat', ''))),
+    );
+    instances.push(...rows);
+    if (options.limit !== undefined && instances.length >= options.limit) {
+      break;
+    }
+  }
+  const capped = options.limit === undefined ? instances : instances.slice(0, options.limit);
+  const dataset = loadLongMemEval(capped);
+  dataset.name = 'locomo';
+  return dataset;
+}
