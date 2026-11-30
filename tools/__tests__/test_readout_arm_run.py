@@ -4444,3 +4444,20 @@ class TestSummaryProjection:
         assert r.returncode == 0, r.stderr
         assert out.stat().st_size < 120_000
         assert len(json.loads(out.read_text(encoding='utf-8'))['roster']) == 500
+
+
+def test_a_non_finite_numeric_token_is_not_a_number():
+    """`1e999` and `inf` parse as float infinity but cannot become an int.
+
+    The decline classifier hands `_as_int` the first token `numbers_in` extracted. A gold or an answer
+    that reads `1e999` is a number token, and `float('1e999')` is infinity -- `int()` then raises
+    `OverflowError`, which was not caught, so a single malformed answer crashed the whole readout
+    where the honest result is `None` (no integer difference to compute).
+    """
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('_readout_arm_run', TOOL)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules['_readout_arm_run'] = module
+    spec.loader.exec_module(module)
+    assert module._as_int('1e999') is None
+    assert module._as_int('inf') is None

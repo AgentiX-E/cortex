@@ -731,8 +731,11 @@ def _as_int(token: str) -> int | None:
     is the honest answer for it rather than a zero that would read as "off by the gold".
     """
     try:
-        return int(float(token))
-    except (TypeError, ValueError):
+        value = float(token)
+        if not math.isfinite(value):
+            return None
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
         return None
 
 

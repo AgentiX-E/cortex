@@ -253,6 +253,12 @@ describe('fitCacheCreditModels', () => {
       fitCacheCreditModels([sample('reference', 10, 11)], buildCacheCreditPrompts()),
     ).toThrow(/more than the prompt/);
   });
+
+  it('refuses a negative credit, which no cache counter can report', () => {
+    expect(() =>
+      fitCacheCreditModels([sample('reference', 10, -1)], buildCacheCreditPrompts()),
+    ).toThrow(/which is negative/);
+  });
 });
 
 describe('renderCacheCreditReport', () => {

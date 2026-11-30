@@ -295,6 +295,12 @@ function creditedShare(sample: CacheCreditSample): number {
         `${sample.promptTokens} prompt tokens, which is more than the prompt`,
     );
   }
+  if (sample.cacheHitPromptTokens < 0) {
+    throw new Error(
+      `cache credit: ${sample.variant} credited ${sample.cacheHitPromptTokens} of ` +
+        `${sample.promptTokens} prompt tokens, which is negative`,
+    );
+  }
   return sample.cacheHitPromptTokens / sample.promptTokens;
 }
 
