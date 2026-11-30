@@ -353,6 +353,28 @@ describe('costPerCapability — the refusals', () => {
     });
     expect(() => costPerCapability(report)).toThrow(COST_REFUSALS.noCorrectness);
   });
+
+  it('refuses a cache share above one instead of pricing a negative miss', () => {
+    const full = artifact();
+    const feature = full.usageBySide?.feature;
+    const report = artifact({
+      usageBySide: {
+        feature: { ...feature, cacheHitPromptTokens: (feature?.promptTokens ?? 0) + 1 },
+      },
+    });
+    expect(() => costPerCapability(report)).toThrow(COST_REFUSALS.cacheShareOutOfRange);
+  });
+
+  it('refuses an empty repetition mask rather than dividing by zero runs', () => {
+    const full = artifact();
+    const report = artifact({
+      ablation: {
+        ...full.ablation,
+        featureCorrectByRun: [],
+      },
+    });
+    expect(() => costPerCapability(report)).toThrow(COST_REFUSALS.emptyRepetitionMask);
+  });
 });
 
 describe('costPerCapability — populations it does not know', () => {

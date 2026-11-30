@@ -172,6 +172,10 @@ export const COST_REFUSALS = Object.freeze({
   noCorrectness:
     'the artifact carries neither a correctness mask nor a per-question correctness list',
   lengthMismatch: 'the prompt texts and the question list describe different populations',
+  cacheShareOutOfRange:
+    'the cache-hit tokens exceed the prompt tokens, so the missed share would price negative',
+  emptyRepetitionMask:
+    'the correctness mask carries no repetitions, so every per-question-run denominator is zero',
 });
 
 /** The structural subset of an ablation report this module reads. */
@@ -254,6 +258,12 @@ export function costPerCapability(
   // present divided the whole four-run ledger by one run's correct answers, charging four times the
   // honest per-correct cost (and the same factor on tokens per question-run).
   const runs = mask !== undefined ? mask.length : (report.ablation?.runs ?? report.runs ?? 1);
+  // An empty mask is zero measurements, not one question graded zero times. Without this guard
+  // `totalQuestionRuns` below is zero and every apportioned token/second is NaN or Infinity.
+  // `arm-verdict.ts` refuses the same condition with `no-repetitions` for the same reason.
+  if (mask !== undefined && mask.length === 0) {
+    throw new Error(`cost-per-capability: ${COST_REFUSALS.emptyRepetitionMask}`);
+  }
   const flat = ablation?.featureCorrect;
   if (mask === undefined && flat === undefined) {
     throw new Error(`cost-per-capability: ${COST_REFUSALS.noCorrectness}`);
@@ -310,6 +320,12 @@ export function costPerCapability(
   }
 
   const cacheHitShare = cacheHitPromptTokens / promptTokens;
+  // A cache-hit count cannot exceed the prompt it is part of. Without this guard the missed share
+  // `(1 - cacheHitShare)` goes negative and the prompt line is priced below zero -- a negative cost.
+  // `cache-credit.ts` and `efficiency-frontier.ts` refuse the same condition on the same field.
+  if (!Number.isFinite(cacheHitShare) || cacheHitShare < 0 || cacheHitShare > 1) {
+    throw new Error(`cost-per-capability: ${COST_REFUSALS.cacheShareOutOfRange}`);
+  }
   // `runs` is already the authoritative repetition count: the mask when present,
   // otherwise the declared count. Using a hardcoded 1 for the flat case divided the
   // density by one run while `totalQuestionRuns` below multiplied by all of them —
