@@ -276,6 +276,17 @@ describe('armVerdict — the six refusals', () => {
     expect(verdict.conversions).toEqual([]);
   });
 
+  it('does not claim evidence was compared when the question sets already differ', () => {
+    // `evidence-not-identical` says the two arms' evidence was read and found
+    // different. When the question sets differ, no evidence was compared at all,
+    // so printing that refusal alongside `question-sets-differ` is a fabricated
+    // claim: it names a check the verdict never ran.
+    const verdict = armVerdict(control, reading(ARM.slice(1)), {
+      requireIdenticalEvidence: true,
+    });
+    expect(verdict.refusals).toEqual(['question-sets-differ']);
+  });
+
   it('refuses two artifacts measured over different corpora, whether or not it was asked', () => {
     const sameQuestions = (fingerprint: string | undefined): ArmReading => ({
       ...reading(CONTROL),

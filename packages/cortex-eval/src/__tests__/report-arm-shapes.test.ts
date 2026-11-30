@@ -220,6 +220,21 @@ describe('the JSON round-trip changes exactly the fields that cannot survive it'
     expect(md).not.toContain("Cohen's d: **0.000**");
   });
 
+  it('renders a missing p-value field as a label, not a crash', () => {
+    // An early artifact can lack the field entirely (undefined), which is as
+    // unrenderable as `null` but is NOT caught by `Number.isNaN`. The renderer
+    // must take the same fallback for both, or a late reread of an old archive
+    // throws where it should print `exact`.
+    const report = liveReport();
+    const ablation = { ...report.ablation } as Record<string, unknown>;
+    delete ablation.mcnemarPValue;
+    delete ablation.pValue;
+    delete ablation.effectSize;
+    const md = formatAblationReport({ ...report, ablation } as AblationReport);
+    expect(md).toContain('McNemar p-value: **exact**');
+    expect(md).toContain("Cohen's d: **n/a**");
+  });
+
   it('still labels a surviving infinity', () => {
     // A live (unpersisted) report holds the real infinities, so both the
     // persisted and the live path have to render. Covering only the persisted

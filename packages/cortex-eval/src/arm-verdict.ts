@@ -295,17 +295,20 @@ export function armVerdict(
     refusals.add('dataset-differs');
   }
 
-  if (options.requireIdenticalEvidence === true) {
-    const identical =
-      refusals.size === 0 &&
-      shared.every((question) => {
-        const other = armById.get(question.id);
-        return (
-          question.evidenceChars !== undefined &&
-          other?.evidenceChars !== undefined &&
-          question.evidenceChars === other.evidenceChars
-        );
-      });
+  if (options.requireIdenticalEvidence === true && refusals.size === 0) {
+    // Only claim "evidence not identical" when the two arms could actually be
+    // compared. If a prior refusal already fired (different question sets,
+    // corpora, or repetition counts) no evidence was paired at all, so adding
+    // this refusal would name a check the verdict never ran -- a fabricated
+    // claim beside the real one.
+    const identical = shared.every((question) => {
+      const other = armById.get(question.id);
+      return (
+        question.evidenceChars !== undefined &&
+        other?.evidenceChars !== undefined &&
+        question.evidenceChars === other.evidenceChars
+      );
+    });
     if (!identical) refusals.add('evidence-not-identical');
   }
 

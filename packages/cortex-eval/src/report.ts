@@ -3707,7 +3707,7 @@ function transportRetryLines(transport: TransportRetryReport): string[] {
  * the check reads as one condition.
  */
 function formatPValue(p: number | null, fallback: string): string {
-  if (p === null || Number.isNaN(p)) {
+  if (p === null || p === undefined || Number.isNaN(p)) {
     return fallback;
   }
   return p.toExponential(3);
@@ -3721,7 +3721,7 @@ function formatPValue(p: number | null, fallback: string): string {
  * and never as `0.000`, which would read as "no effect" and invert the finding.
  */
 function formatEffectSize(d: number | null): string {
-  if (d === null) {
+  if (d === null || d === undefined) {
     return 'n/a';
   }
   if (d === Infinity) {
