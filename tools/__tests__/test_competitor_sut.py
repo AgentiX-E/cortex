@@ -785,3 +785,41 @@ def test_a_refused_answer_still_reports_the_calls_it_spent() -> None:
     # The refusal still carried usage; the parent must attribute those calls, not report a free arm.
     assert result["usage"] is not None, "a refused answer that spent calls was priced as free"
     assert result["usage"]["calls"] >= 1
+
+
+def test_a_refused_search_still_reports_the_calls_it_spent() -> None:
+    """A driver that refuses a retrieval still spent a model call to decide to refuse it.
+
+    Query-rewriting retrievers carry `usage` on their `ok: false` search response. The parent's
+    `search()` used to push the refusal and return an empty list without calling `noteUsage`, while
+    the sibling `answer()` was fixed to price its refusal — so the cost column charged the answer arm
+    for its refusal but reported the search arm's identical refusal as free. The reference driver
+    reproduces the shape with STUB_REFUSE_SEARCH, so this is a real channel round trip with no key
+    and no bill.
+    """
+    completed = subprocess.run(
+        [
+            "node",
+            "-e",
+            "import('./tools/competitor-sut.mjs')"
+            ".then(async (m) => {"
+            " const p = await m.createSutProvider({ driver: 'reference',"
+            "   env: { STUB_REFUSE_SEARCH: '1' } });"
+            " await p.ingest([{ id: 's1', at: 1, turns: [{ role: 'user', content: 'I live in London.' }] }]);"
+            " const hits = await p.search('where does the user live', { limit: 2 });"
+            " console.log(JSON.stringify({ hits, usage: p.usage, refusals: p.refusals.length }));"
+            " await p.close();"
+            "})",
+        ],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+    assert completed.returncode == 0, completed.stderr
+    result = json.loads(completed.stdout.strip().splitlines()[-1])
+    assert result["hits"] == []
+    assert result["refusals"] == 1
+    # The refusal still carried usage; the parent must attribute those calls, not report a free arm.
+    assert result["usage"] is not None, "a refused search that spent calls was priced as free"
+    assert result["usage"]["calls"] >= 1

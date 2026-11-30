@@ -510,6 +510,11 @@ export async function createSutProvider({
       if (!response.ok) {
         // A refusal is a claim about the system, not about the run. Recorded and returned empty so the question
         // is scored as a miss with a reason rather than aborting a 500-question run at question 12.
+        // A refusal is still billed work: a query-rewriting retriever spends a model call to decline, and it
+        // carries that usage on the refusal itself. Price it exactly as the `answer()` arm does, or the cost
+        // column reports a free search arm for calls the provider charged. No-op when the driver reports no
+        // usage, so pure retrieval drivers stay unaffected.
+        noteUsage(response);
         refusals.push({ query, error: String(response.error) });
         return [];
       }

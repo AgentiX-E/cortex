@@ -116,6 +116,12 @@ ANSWERS = os.environ.get("STUB_ANSWERS", "0") not in ("", "0", "false", "False")
 # still reports usage, so the parent-side cost column can be tested for the case it used to drop.
 REFUSE_ANSWERS = os.environ.get("STUB_REFUSE_ANSWERS", "0") not in ("", "0", "false", "False")
 
+# The same fact for `search`: a retrieval system can spend a model call to rewrite a query and then refuse it,
+# and it carries that usage on its `ok: false` response. The parent's `search()` used to push the refusal and
+# return an empty list without calling `noteUsage`, so a run whose searches were all refused printed a free
+# arm for billed work. This switch reproduces that response shape with no vendor key or bill.
+REFUSE_SEARCH = os.environ.get("STUB_REFUSE_SEARCH", "0") not in ("", "0", "false", "False")
+
 
 def handle(store: Store, request: dict[str, Any]) -> dict[str, Any]:
     op = request.get("op")
@@ -142,6 +148,14 @@ def handle(store: Store, request: dict[str, Any]) -> dict[str, Any]:
         limit = int(request.get("limit") or 0)
         if limit <= 0:
             return {"ok": False, "error": "search needs a positive limit"}
+        if REFUSE_SEARCH:
+            query = str(request.get("query") or "")
+            usage = {
+                "calls": 1,
+                "prompt_tokens": len(query) // 4,
+                "completion_tokens": 8,
+            }
+            return {"ok": False, "error": "the reference driver refused this search", "usage": usage}
         return {"ok": True, **store.search(str(request.get("query") or ""), limit)}
     if op == "answer":
         # Deliberately *not* the gold answer: this driver must be able to be wrong, or the judge path it exercises
