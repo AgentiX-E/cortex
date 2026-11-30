@@ -394,7 +394,14 @@ function statedNumbers(value: string | number): number[] {
   // established that this string leads with a number, which makes a null result
   // impossible and an `?? []` branch unreachable. A dead arm is a coverage hole that
   // reads like safety.
-  return [...value.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map(([token]) =>
+  //
+  // The optional minus is the same grammar `extractLeadingNumber` uses to decide
+  // the gate at all. Without it, `-5` was read as the set `[5]`, so a signed answer
+  // was never a member of its own stated numbers and an answer identical to a
+  // negative gold was scored wrong while `5` against `5` was scored right. The
+  // minus is adjacent-only (`-5`), so a subtraction written with spaces
+  // (`10 - 5`) still yields the operand `5`, not a phantom `-5`.
+  return [...value.matchAll(/-?\d[\d,]*(?:\.\d+)?/g)].map(([token]) =>
     Number(token.replace(/,/g, '')),
   );
 }

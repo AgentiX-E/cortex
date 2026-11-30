@@ -190,6 +190,14 @@ export function problems(entries) {
       );
     }
   }
+  // An empty ledger is not a ledger that agrees with itself: it is a vacuous truth. `--check`
+  // used to print "0 entries, every group agrees with itself" and exit 0, handing a green light
+  // to an artifact that carries no evidence at all. A table of numbers nobody checked is only
+  // half the problem; a table with no numbers reads as checked.
+  if (entries.length === 0) {
+    found.push('the ledger is empty; there is no reading to agree with itself');
+  }
+
   // The scoring rule is deliberately NOT in the list above. A harness that prints both a
   // single-answer and an any-of-k column for every system it ran is the most honest table in the
   // literature, and refusing it would refuse the evidence. The harm is not the coexistence, it is

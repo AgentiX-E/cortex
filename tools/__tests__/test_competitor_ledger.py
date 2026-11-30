@@ -506,5 +506,31 @@ class TestTheGap:
         assert "needs a number" in r.stderr
 
 
+class TestAnEmptyLedgerIsNotValid:
+    """A vacuous green light is still a green light; refuse a ledger with no evidence."""
+
+    def test_an_empty_ledger_is_not_declared_valid(self, tmp_path: Path) -> None:
+        # "0 entries, every group agrees with itself" is a vacuous truth. An empty ledger
+        # prints no tables at all, and a reader who runs --check used to get a green light for
+        # an artifact that carries no evidence.
+        path = write_ledger(tmp_path, [])
+        r = run("--check", "--ledger", str(path))
+        assert r.returncode == 1
+        assert "empty" in r.stdout.lower()
+
+    def test_two_scores_for_one_system_are_a_legitimate_version_difference(self, tmp_path: Path) -> None:
+        # PINNED AS LEGAL, against a false-positive audit: reading the same system twice under
+        # the same harness with different scores is how the ledger models a version/release
+        # difference (mem0 93.4 -> 94.4, the drifty fixture). A guard on (group, system) would
+        # reject these and break the spread ranking, so this case keeps that "fix" out. Two
+        # scores under one group are NOT a duplicate by anything the ledger records.
+        path = write_ledger(
+            tmp_path,
+            [entry(system="X", score=80.0), entry(system="X", score=90.0)],
+        )
+        r = run("--check", "--ledger", str(path))
+        assert r.returncode == 0
+
+
 if __name__ == "__main__":  # pragma: no cover
     sys.exit(subprocess.call([sys.executable, "-m", "pytest", __file__, "-q"]))

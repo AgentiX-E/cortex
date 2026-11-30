@@ -65,6 +65,10 @@ const REFUSALS = Object.freeze({
   badReps: '--reps takes a positive integer',
   badArms: '--arms takes 1 or 2 (the A/B is two sides by construction)',
   noJudge: 'the artifact states no judge share, so the judge line cannot be apportioned',
+  noObservedRuns:
+    'the artifact reports zero observed repetitions, so the per-repetition rate has no denominator',
+  noQuestions:
+    'the artifact reports zero questions, so the judge share has no question-run denominator',
 });
 
 /**
@@ -141,6 +145,16 @@ export function scopedSpend(reading, design) {
   if (arms !== 1 && arms !== 2) throw new Error(`scoped-spend: ${REFUSALS.badArms}`);
   if (capabilities.length === 0) throw new Error(`scoped-spend: ${REFUSALS.emptySelection}`);
   if (rows.length === 0) throw new Error(`scoped-spend: ${REFUSALS.noRows}`);
+  // Both denominators below must be positive before any division. An artifact with no observed
+  // runs makes `reps / observedRuns` an Infinity; a bill whose rows all carry zero questions
+  // makes `questionRuns / allQuestionRuns` a NaN. Neither was refused before, so the projected
+  // figure reached the budget gate as a number it could not price.
+  if (!Number.isFinite(observedRuns) || observedRuns <= 0) {
+    throw new Error(`scoped-spend: ${REFUSALS.noObservedRuns}`);
+  }
+  if (rows.reduce((sum, row) => sum + row.questions, 0) <= 0) {
+    throw new Error(`scoped-spend: ${REFUSALS.noQuestions}`);
+  }
 
   const byCapability = new Map(rows.map((row) => [row.capability, row]));
   for (const capability of capabilities) {
@@ -364,6 +378,23 @@ function selfTest() {
   refuses(
     () => scopedSpend({ ...reading, rows: [] }, { capabilities: ['MR'], reps: 1, arms: 2 }),
     'no per-capability rows',
+  );
+  // An artifact with zero observed repetitions has no denominator for the per-repetition
+  // rate. Before this guard `reps / observedRuns` was `Infinity`, and a confident money figure was
+  // returned as a number instead of a refusal. Same for a bill whose question counts are all
+  // zero: `questionRuns / allQuestionRuns` was `NaN`, serialized as null, and the caller's
+  // `cost === null` check could not tell it from a missing price.
+  refuses(
+    () => scopedSpend({ ...reading, observedRuns: 0 }, { capabilities: ['MR'], reps: 1, arms: 2 }),
+    'observed',
+  );
+  refuses(
+    () =>
+      scopedSpend(
+        { ...reading, rows: reading.rows.map((row) => ({ ...row, questions: 0 })) },
+        { capabilities: ['MR'], reps: 1, arms: 2 },
+      ),
+    'question',
   );
 
   process.stdout.write(`scoped-spend self-test: ${checks} checks passed\n`);

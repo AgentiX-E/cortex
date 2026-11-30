@@ -409,6 +409,47 @@ describe('numeric answer helpers', () => {
     }
   });
 
+  it('grades a negative answer by the number it states, sign included', () => {
+    // `extractLeadingNumber` reads a leading minus (`-5` -> -5), so its contract
+    // is that the gate decides numeric questions for signed values too. The gate
+    // compared by `statedNumbers`, whose old token pattern had no minus: it read
+    // `-5` as the set `[5]`, so `-5` was never a member of its own stated numbers
+    // and an answer identical to the gold was scored WRONG while `5` against `5`
+    // was scored right. The invariant above -- verdict equals the leading-number
+    // comparison for a single-number answer -- was violated for every negative.
+    // No published dataset carries a negative gold, so this changes 0 archived
+    // verdicts; it fixes the gate for the next counting question that does.
+    expect(numericAnswerVerdict('How much below zero?', '-5', '-5')).toBe(true);
+    expect(numericAnswerVerdict('How much below zero?', '-5', '-3')).toBe(false);
+    expect(numericAnswerVerdict('How much did the temperature change?', '-8 C', '-8 C')).toBe(true);
+    // The widening still works for a signed ledger: the total is among the stated
+    // values, sign and all.
+    expect(numericAnswerVerdict('How much?', '-2 + -3 = -5', '-5')).toBe(true);
+    // A wrong signed total stays wrong.
+    expect(numericAnswerVerdict('How much?', '-2 + -3 = -5', '-8')).toBe(false);
+    // The minus is adjacent-only: a subtraction written with spaces is still an
+    // operand, not a phantom negative. This is the archived ledger from run
+    // `38985220145` and must keep its verdict under the widened token grammar.
+    expect(
+      numericAnswerVerdict(
+        'How many pages left?',
+        '440 total pages - 250 pages read = 190 pages left.',
+        '190',
+      ),
+    ).toBe(true);
+    expect(
+      numericAnswerVerdict(
+        'How many pages left?',
+        '440 total pages - 250 pages read = 190 pages left.',
+        '690',
+      ),
+    ).toBe(false);
+    // The no-op invariant, now including negatives.
+    expect(numericAnswerVerdict('How much?', '-5', '-5')).toBe(
+      extractLeadingNumber('-5') === extractLeadingNumber('-5'),
+    );
+  });
+
   it('handles a gold that carries no number at all', () => {
     // A gold with no digits leaves the numeric comparison undefined, so the
     // question reaches the judge instead of being rejected by the gate.
