@@ -246,18 +246,25 @@ def row_of(name: str) -> Row:
     return row
 
 
-def accuracy(report: dict) -> dict:
-    """The mean of the per-repetition accuracies, and the numbers it was computed from."""
-    questions = [row['questionId'] for row in report.get('questions') or []]
-    # `.get` at both levels, because this tool is also pointed at partial artifacts -- a smoke report, a
-    # hand-built fixture -- and a `KeyError` there is a crash where the honest answer is a refusal. The
-    # distinction matters: a traceback reads as "the tool is broken", a refusal reads as "this artifact
-    # cannot answer this row", and only one of those is true.
+def _aligned_vectors(report: dict) -> tuple[list[str], list[str]]:
+    """The roster and the repetition vectors, after the checks both readers need.
+
+    `accuracy()` and `majority()`` index one character per question, so both must refuse an empty
+    roster and a vector that is shorter than the roster. Keeping the check in one place is what makes
+    `paired()` safe: it calls `majority()` directly, and used to reach `accuracy()`'s equivalent guard
+    only by accident -- a misaligned vector there raised `IndexError` instead of a refusal.
+    """
+    questions = [str(row['questionId']) for row in report.get('questions') or []]
     vectors = (report.get('ablation') or {}).get('featureCorrectByRun')
     if not isinstance(vectors, list) or not vectors:
         raise SystemExit(
             'refusing: the artifact carries no `ablation.featureCorrectByRun`, so the accuracy cannot be '
             'recomputed and `questions[].correct` would be a one-repetition reading of a four-repetition run'
+        )
+    if len(questions) == 0:
+        raise SystemExit(
+            'refusing: the artifact carries no questions, so there is no population to read accuracy '
+            'over and every per-question denominator would be zero'
         )
     for index, bits in enumerate(vectors):
         if not isinstance(bits, str) or len(bits) != len(questions):
@@ -265,6 +272,12 @@ def accuracy(report: dict) -> dict:
                 f'refusing: repetition {index} carries {len(bits) if isinstance(bits, str) else "no"} '
                 f'verdicts for {len(questions)} questions, so the vector is not aligned with the roster'
             )
+    return questions, list(vectors)
+
+
+def accuracy(report: dict) -> dict:
+    """The mean of the per-repetition accuracies, and the numbers it was computed from."""
+    questions, vectors = _aligned_vectors(report)
     per_run = [sum(1 for bit in bits if bit == '1') / len(questions) for bits in vectors]
     return {
         'accuracy': sum(per_run) / len(per_run),
@@ -283,12 +296,11 @@ def majority(report: dict) -> dict[str, bool]:
     as a treatment effect. A tie is a loss, which is the conservative direction -- a question answered
     correctly in half the passes cannot be quoted as correct.
     """
-    questions = report.get('questions') or []
-    vectors = (report.get('ablation') or {}).get('featureCorrectByRun') or []
+    questions, vectors = _aligned_vectors(report)
     verdicts: dict[str, bool] = {}
-    for index, entry in enumerate(questions):
+    for index, question_id in enumerate(questions):
         yes = sum(1 for bits in vectors if bits[index] == '1')
-        verdicts[str(entry['questionId'])] = yes * 2 > len(vectors)
+        verdicts[question_id] = yes * 2 > len(vectors)
     return verdicts
 
 

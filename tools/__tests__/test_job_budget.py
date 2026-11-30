@@ -14,6 +14,7 @@ defect visible: how many passes complete before a kill, and what budget would ac
 
 from __future__ import annotations
 
+import json
 import pathlib
 import sys
 
@@ -469,6 +470,16 @@ class TestTheCapabilityIsThePopulation:
         # `MR` is the workflow's spelling and `mr` is what a hand-typed dispatch produces; resolving
         # them differently would make one of the two pre-flights grade a different run.
         assert budget.graded_questions(500, "mr", budget.DEFAULT_CENSUS)[0] == 121
+
+    def test_the_census_keys_are_matched_case_insensitively_too(self, tmp_path):
+        # The promise is symmetric: a hand-written census with lowercase keys must still answer an
+        # upper-case workflow spelling. `missing` upper-cases the query but the census kept `str(name)`
+        # verbatim, so this direction was refused while the reverse passed.
+        path = tmp_path / "census.json"
+        path.write_text(json.dumps({"ablation": {"questionsByCapability": {"mr": 121}}}), encoding="utf-8")
+        graded, population = budget.graded_questions(500, "MR", path)
+        assert graded == 121, graded
+        assert "MR" in population, population
 
     def test_an_unknown_capability_is_refused_rather_than_counted_as_zero(self):
         with pytest.raises(ValueError, match="carries no XX"):

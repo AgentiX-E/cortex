@@ -152,7 +152,11 @@ def capability_census(path: pathlib.Path) -> dict[str, int]:
     for name, total in census.items():
         if not isinstance(total, int) or isinstance(total, bool) or total < 0:
             raise ValueError(f"{path}: `{name}` is {total!r}, which is not a question count")
-        counted[str(name)] = total
+        # Upper-case the key on the way in, because the lookup below is upper-cased and the workflow
+        # spells capabilities `MR` while a hand-written census may say `mr`. Normalising only the
+        # query made the match one-directional: `mr` against a `MR` census worked, `MR` against a
+        # `mr` census was refused even though the doc promises case-insensitive matching.
+        counted[str(name).upper()] = total
     return counted
 
 

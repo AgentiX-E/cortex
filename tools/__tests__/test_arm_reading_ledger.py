@@ -504,6 +504,9 @@ def test_a_pair_across_two_rosters_is_refused(tmp_path):
     """The same fingerprint with a different question list is a broken artifact, not a population."""
     control = lexical_artifact()
     control["questions"] = control["questions"][:499]
+    # Keep the verdict vectors aligned with the truncated roster: this fixture is meant to test a
+    # roster mismatch, not an alignment mismatch (which the shared guard now refuses earlier).
+    control["ablation"]["featureCorrectByRun"] = [bits[:499] for bits in control["ablation"]["featureCorrectByRun"]]
     done = run(
         tmp_path,
         lexical_artifact(),
@@ -980,3 +983,29 @@ def test_rendering_a_count_row_without_a_pair_reports_it_unread(tmp_path):
     assert done.returncode == 0, done.stderr
     assert "verdict: unread" in done.stdout
     assert "no pair" in done.stdout
+
+
+def test_a_pair_with_a_misaligned_vector_is_refused_not_crashed():
+    """A repetition vector shorter than the roster must be refused, not raise `IndexError`.
+
+    `accuracy()` validates vector alignment, but `paired()` calls `majority()` first, which indexes
+    `bits[index]` directly. A hand-built or partial artifact that carries one verdict for two
+    questions reached `IndexError` -- a traceback reads as a broken tool where the honest answer is
+    the same refusal `accuracy()` already gives.
+    """
+    module = _tool()
+    report = artifact(questions=2, bits=["1"])  # one verdict for two questions
+    with pytest.raises(SystemExit, match="not aligned"):
+        module.paired(report, report)
+
+
+def test_accuracy_with_an_empty_roster_is_refused_not_divided_by_zero():
+    """A zero-question roster with a vector is refused, not `ZeroDivisionError`.
+
+    `accuracy()` checks the vector is a non-empty list and each row's length, but an empty vector of
+    length zero against an empty roster passes the length check and divides by `len(questions) == 0`.
+    """
+    module = _tool()
+    report = artifact(questions=0, bits=[""])
+    with pytest.raises(SystemExit, match="no questions"):
+        module.accuracy(report)
