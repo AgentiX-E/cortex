@@ -286,6 +286,22 @@ function sentencesOf(text: string): string[] {
 
 /** The reading for one sample: credited share of the prompt, refusing a value that cannot be true. */
 function creditedShare(sample: CacheCreditSample): number {
+  // The three range guards below are all comparisons, and every comparison against NaN is false.
+  // Without these finiteness checks a malformed number passed as a valid sample: a NaN credit made
+  // the residual NaN and the verdict silently `neither` (a price decision made on a broken ledger),
+  // and infinite prompt tokens credited zero and read as a legitimate no-hit.
+  if (!Number.isFinite(sample.promptTokens)) {
+    throw new Error(
+      `cache credit: ${sample.variant} billed a non-finite number of prompt tokens: ` +
+        `${sample.promptTokens}`,
+    );
+  }
+  if (!Number.isFinite(sample.cacheHitPromptTokens)) {
+    throw new Error(
+      `cache credit: ${sample.variant} billed a non-finite number of credited tokens: ` +
+        `${sample.cacheHitPromptTokens}`,
+    );
+  }
   if (sample.promptTokens <= 0) {
     throw new Error(`cache credit: ${sample.variant} billed ${sample.promptTokens} prompt tokens`);
   }

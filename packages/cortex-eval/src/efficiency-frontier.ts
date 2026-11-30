@@ -510,6 +510,18 @@ export function compareEfficiency(
   if (!Number.isFinite(policy.alpha) || policy.alpha <= 0 || policy.alpha >= 1) {
     throw new Error(`the paired alpha must sit strictly inside (0, 1), got ${policy.alpha}`);
   }
+  // The noise floor is a spread between two dispatches of one configuration — a share of the
+  // population, so non-negative and finite like `margin` and `tokenTolerance`. Left unvalidated it
+  // moved the verdict in both directions: a negative delta makes `delta > noiseFloor` true for every
+  // lead (promoting arms the measured runner noise does not support), and NaN/Infinity make it false
+  // for every lead (burying certified wins). Guard it where the other three policy fields are guarded.
+  if (policy.noiseFloor !== undefined) {
+    if (!Number.isFinite(policy.noiseFloor.delta) || policy.noiseFloor.delta < 0) {
+      throw new Error(
+        `the noise floor delta must be a non-negative finite number, got ${policy.noiseFloor.delta}`,
+      );
+    }
+  }
 
   const pairedReadings: PairedReading[] = [];
   const pairedByLabel = new Map<ReadingLabel, PairedReading>();

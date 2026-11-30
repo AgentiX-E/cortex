@@ -259,6 +259,29 @@ describe('fitCacheCreditModels', () => {
       fitCacheCreditModels([sample('reference', 10, -1)], buildCacheCreditPrompts()),
     ).toThrow(/which is negative/);
   });
+
+  // The three guards above are all comparisons, and every comparison against NaN is false. A
+  // non-finite token count therefore slipped through as a valid sample: `NaN` credited made the
+  // residual NaN and the verdict silently `neither`, which reads as "the probe disproved reuse"
+  // when in fact the ledger carried a malformed number. `Infinity` prompt tokens credited 0 and
+  // passed as a legitimate no-hit. Both poison the price decision this probe exists to license.
+  it('refuses a non-finite prompt token count instead of pricing a phantom credit', () => {
+    const prompts = buildCacheCreditPrompts();
+    for (const promptTokens of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => fitCacheCreditModels([sample('reference', promptTokens, 500)], prompts)).toThrow(
+        /non-finite number of prompt tokens/,
+      );
+    }
+  });
+
+  it('refuses a non-finite credit instead of letting NaN survive into the verdict', () => {
+    const prompts = buildCacheCreditPrompts();
+    for (const cacheHitPromptTokens of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() =>
+        fitCacheCreditModels([sample('reference', THOUSAND, cacheHitPromptTokens)], prompts),
+      ).toThrow(/non-finite number of credited tokens/);
+    }
+  });
 });
 
 describe('renderCacheCreditReport', () => {

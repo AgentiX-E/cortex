@@ -807,4 +807,52 @@ describe('compareEfficiency over a repetition series', () => {
       ),
     ).toThrow(/has no repetition count/);
   });
+
+  // The noise floor is a spread between two dispatches of one configuration: a share of the
+  // population, so it is physically non-negative and finite. `margin`, `tokenTolerance` and `alpha`
+  // are all validated at the top of compareEfficiency; `noiseFloor.delta` was the one field left out,
+  // and its two bad shapes move the verdict in opposite but equally wrong directions: a negative
+  // delta makes `delta > noiseFloor` true for every lead, promoting arms the measured runner noise
+  // does not support, while NaN/Infinity make it false for every lead, burying certified wins.
+  it('refuses a noise-floor delta that is not a non-negative finite number', () => {
+    for (const delta of [-0.01, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const policy: EfficiencyPolicy = {
+        margin: 0.02,
+        tokenTolerance: 0.05,
+        alpha: 0.05,
+        noiseFloor: { delta, source: 'test' },
+      };
+      expect(() =>
+        compareEfficiency(profileOf(cheaperTwin()), profileOf(windowArm()), policy),
+      ).toThrow(/noise floor delta/);
+    }
+  });
+
+  it('a negative noise floor cannot manufacture a promotion the measured floor blocks', () => {
+    // +3.2 points at p = 0.026 is a certified win in the pairs, but it sits under a 5-point floor
+    // and must land in `belowNoise`. A negative floor would let it through as `leading` — the unsafe
+    // direction, certifying an arm the runner's own spread does not support. The guard must refuse
+    // the malformed policy rather than silently promoting on it.
+    const policy: EfficiencyPolicy = {
+      margin: 0.02,
+      tokenTolerance: 0.05,
+      alpha: 0.05,
+      noiseFloor: { delta: 0.05, source: 'test' },
+    };
+    const evidence: PairedEvidence = [
+      { kind: 'discordant', label: 'overall', wonByA: 33, wonByB: 17 },
+    ];
+    const under = windowArm({ arm: 'under', overall: { correct: 476, total: 500 } });
+    const gated = compareEfficiency(profileOf(under), profileOf(windowArm()), policy, evidence);
+    expect(gated.belowNoise).toContain('overall');
+    expect(gated.leading).not.toContain('overall');
+    expect(() =>
+      compareEfficiency(
+        profileOf(under),
+        profileOf(windowArm()),
+        { ...policy, noiseFloor: { delta: -0.05, source: 'test' } },
+        evidence,
+      ),
+    ).toThrow(/noise floor delta/);
+  });
 });
