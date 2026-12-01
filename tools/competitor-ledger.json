@@ -888,7 +888,7 @@
       "harness": "cortex-competitor-retrieval-46529321244-dsreader-dsjudge",
       "kind": "ours",
       "source": "run 46529321244 note-18 matched-reader pilot, 20 stratified LongMemEval-S questions (round-robin across 5 capabilities), deepseek-chat reader + deepseek-chat judge, temp=0, top-k=10; artifact competitor-read.json",
-      "note": "SELF-answering arm: cortex-product's own reader generates the answer, unlike the shared-reader arms in this pilot, so 18/20 is reader+memory, NOT memory alone -- not a pure-memory win over mem0. Paired McNemar vs mem0: +6/-0, delta +30pp, exact two-tailed p=0.0313. 6,682 own prompt tokens/question at ¥0.014/q -> 136.24 pts/1M; cannot reach mem0's 339.37 without 224% accuracy, so the cost axis of this pilot still belongs to mem0. 20-question sample; not sorted against 500-question rows."
+      "note": "SELF-answering arm: cortex-product's own reader generates the answer, unlike the shared-reader arms in this pilot, so 18/20 is reader+memory, NOT memory alone -- not a pure-memory win over mem0. Paired McNemar vs mem0: +6/-0, delta +30pp, exact two-tailed p=0.0313. 6,606 own prompt tokens/question (6,682 incl. completion) at ¥0.014/q -> 136.24 pts/1M; cannot reach mem0's 339.37 without 224% accuracy, so the cost axis of this pilot still belongs to mem0. 20-question sample; not sorted against 500-question rows."
     }
   ]
 }

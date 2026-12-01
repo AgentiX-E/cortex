@@ -288,6 +288,36 @@ class TestTheRefusals:
         assert r.returncode == 1
         assert "kind" in r.stdout
 
+    def test_a_note_whose_points_per_million_disagree_with_its_own_numbers_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        """A note that quotes both `N prompt tokens/question` and `M pts/1M` states a derived
+        claim: `M` must equal `score/100 / N * 1e6`. The cortex-product note in the real ledger
+        claimed 6,682 prompt tokens/q and 136.24 pts/1M at 90% -- but 136.24 comes from 6,606
+        prompt-only tokens; over the stated 6,682 it is 134.69. Two numbers in one sentence
+        disagreed, and no check read them against each other. Refuse that shape."""
+        bad = entry(
+            score=90.0,
+            note="6,682 prompt tokens/question at ¥0.014/q -> 136.24 pts/1M",
+        )
+        path = write_ledger(tmp_path, [bad])
+        r = run("--check", "--ledger", str(path))
+        assert r.returncode == 1
+        assert "pts/1M" in r.stdout
+
+    def test_a_note_whose_points_per_million_reconcile_is_accepted(
+        self, tmp_path: Path
+    ) -> None:
+        """The same shape with numbers that agree passes: 60% over 1,768 prompt tokens/q is
+        339.37 pts/1M. The check is on the arithmetic, not on the presence of the phrase."""
+        good = entry(
+            score=60.0,
+            note="1,768 prompt tokens/question -> 339.37 pts/1M, the cost-efficiency leader",
+        )
+        path = write_ledger(tmp_path, [good])
+        r = run("--check", "--ledger", str(path))
+        assert r.returncode == 0, r.stdout + r.stderr
+
     def test_a_harness_whose_members_disagree_about_the_answer_model_is_refused(
         self, tmp_path: Path
     ) -> None:

@@ -132,6 +132,31 @@ export function byHarness(entries) {
 }
 
 /**
+ * The derived cost claim a note makes about itself, if it makes one: `N prompt tokens/question`
+ * paired with `M pts/1M`. Both numbers appear in the published pilot notes beside an accuracy, so
+ * the pair is a claim that can be checked -- `M` is `score/100 / N * 1e6` by the definition the
+ * cost table prints. A note that quotes total tokens (prompt + completion) next to a points figure
+ * computed from prompt-only tokens contradicts itself inside one sentence, and a reader who trusts
+ * the labelled token count gets a different efficiency than the one advertised. Return null when
+ * the note makes no such claim: absence is not a broken claim.
+ *
+ * The match is deliberately narrow -- `prompt tokens/question` must be followed, before the next
+ * semicolon, by `-> M pts/1M` -- because the check is on a specific arithmetic shape, not on prose.
+ * A future note that states its cost differently is simply not checked here, which is the honest
+ * scope of a regex over a free-text field.
+ */
+export function noteCostClaim(note) {
+  if (typeof note !== 'string') return null;
+  const match =
+    /([\d,]+)\s+(?:own\s+)?prompt tokens\/question[^;]*?->\s*([\d.]+)\s*pts\/1M/.exec(note);
+  if (match === null) return null;
+  const tokens = Number(match[1].replaceAll(',', ''));
+  const points = Number(match[2]);
+  if (!Number.isFinite(tokens) || tokens <= 0 || !Number.isFinite(points)) return null;
+  return { tokens, points };
+}
+
+/**
  * The validation rules, returned rather than thrown so `--check` can report every problem at once.
  *
  * A tool that stops at the first bad entry makes the author fix them one restart at a time, and an
@@ -165,6 +190,23 @@ export function problems(entries) {
       // A percentage outside the range is a decimal in percent's clothing, which is the one
       // transcription error that looks like a plausible number.
       found.push(`${where}: score ${entry.score} is outside 0-100`);
+    }
+    // A note that states both a token denominator and a points-per-million figure has made a
+    // derived claim. Read the two against each other: the points figure is defined as the score
+    // over those tokens scaled to a million. A mismatch here is a contradiction inside one
+    // published sentence, and no other rule in this tool looks at `note`.
+    const claim = noteCostClaim(entry.note);
+    if (claim !== null && typeof entry.score === 'number' && Number.isFinite(entry.score)) {
+      const expected = (entry.score / 100 / claim.tokens) * 1e6;
+      // A half-point tolerance absorbs the rounding of the printed figures (tokens to an integer,
+      // points to two decimals) without admitting the 1.55-point contradiction that motivated this.
+      if (Math.abs(expected - claim.points) > 0.5) {
+        found.push(
+          `${where}: note claims ${claim.tokens} prompt tokens/question -> ${claim.points} pts/1M, ` +
+            `but ${entry.score}% over ${claim.tokens} tokens is ${expected.toFixed(2)} pts/1M; ` +
+            'the note contradicts itself',
+        );
+      }
     }
   });
 
