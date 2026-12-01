@@ -630,7 +630,21 @@ function parseArgs(argv) {
     else if (argument === '--limit') options.limit = Number(next());
     else if (argument === '--runs') options.runs = Number(next());
     else if (argument === '--windows') options.windows = Number(next());
-    else if (argument === '--budget') options.budget = Number(next());
+    else if (argument === '--budget') {
+      const raw = next();
+      const value = Number(raw);
+      // A budget is a finite, strictly positive CNY ceiling. `Number('abc')` is NaN and
+      // `total > NaN` is always false, so a malformed ceiling used to disable the gate while
+      // the log still printed "BUDGET" as if it had been enforced. Refuse it at parse time and
+      // name the value, the same way `mcnemarExact` validates counts and the paired-test CLI
+      // validates alpha: a broken gate must never look like a permissive one.
+      if (!Number.isFinite(value) || value <= 0) {
+        throw new Error(
+          `--budget must be a finite number greater than 0, got ${JSON.stringify(String(raw))}`,
+        );
+      }
+      options.budget = value;
+    }
     else if (argument === '--thinking') options.thinking = next();
     else if (argument === '--capability') options.capability = next().split(',').map((name) => name.trim().toUpperCase()).filter((name) => name !== '');
     else if (argument === '--side') options.side = next();

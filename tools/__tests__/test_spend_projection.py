@@ -255,6 +255,49 @@ class TestCli:
         assert result.returncode == 1
         assert "BUDGET EXCEEDED" in result.stderr
 
+    @pytest.mark.parametrize("bad", ["abc", "NaN", "Infinity", "-1", "0"])
+    def test_a_malformed_budget_is_refused_not_silently_ignored(self, tmp_path, bad):
+        # `Number('abc')` is NaN and `total > NaN` is always false, so a malformed ceiling used
+        # to disable the gate silently: the tool printed a price, exited 0, and the operator
+        # believed a budget had been enforced. A budget is a finite, strictly positive CNY
+        # amount; anything else is a broken gate, not a permissive one. The rejection must name
+        # the bad value at parse time -- a negative or zero that happens to trip BUDGET EXCEEDED
+        # is the right exit code for the wrong reason and would still let NaN through.
+        report = tmp_path / "report.json"
+        report.write_text(
+            json.dumps(
+                {
+                    "questionCount": OBSERVED_QUESTIONS,
+                    "runs": OBSERVED_RUNS,
+                    "llmUsage": OBSERVED,
+                    "ablation": {"questionsByCapability": {"IE": 60, "MR": 40}},
+                    "memoryArmConfig": {"reader": {"thinkingRoutes": ["multi-session", "temporal"]}},
+                }
+            )
+        )
+        result = _cli("--report", str(report), "--limit", "100", "--runs", "2", "--budget", bad)
+        assert result.returncode == 1
+        assert "budget" in result.stderr.lower()
+        assert "BUDGET EXCEEDED" not in result.stderr
+        assert bad in result.stderr
+
+    def test_a_finite_positive_budget_stays_legal(self, tmp_path):
+        # The guard must not over-reach: a plain finite ceiling still enforces normally.
+        report = tmp_path / "report.json"
+        report.write_text(
+            json.dumps(
+                {
+                    "questionCount": OBSERVED_QUESTIONS,
+                    "runs": OBSERVED_RUNS,
+                    "llmUsage": OBSERVED,
+                    "ablation": {"questionsByCapability": {"IE": 60, "MR": 40}},
+                    "memoryArmConfig": {"reader": {"thinkingRoutes": ["multi-session", "temporal"]}},
+                }
+            )
+        )
+        result = _cli("--report", str(report), "--limit", "100", "--runs", "2", "--budget", "1000")
+        assert result.returncode == 0, result.stderr
+
     def test_a_report_without_a_billed_block_is_refused_not_defaulted(self, tmp_path):
         report = tmp_path / "report.json"
         report.write_text(json.dumps({"questionCount": 10, "runs": 1}))
