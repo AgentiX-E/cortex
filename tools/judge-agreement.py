@@ -136,6 +136,13 @@ def main() -> int:
         sys.exit('--write needs --run-a and --run-b: an evidence file has to state where it came from')
 
     reading = compare(load(args.a), load(args.b))
+    if not reading['judged']:
+        # Two empty vectors are the same (empty) population, so `compare` lets them through and
+        # `overlap` honestly reports `judgeAgreementRate: None`. There is no table to render: the
+        # per-cell shares below divide by `judged`, and the rate line formats `None` as a percentage.
+        # Refuse cleanly rather than crash -- an empty comparison is not evidence, and a traceback
+        # is not a refusal. This is the rendering half of the empty-vector guard.
+        sys.exit('no questions to compare: both verdict vectors are empty, so there is no agreement rate to render')
     percent = lambda value: f'{value * 100:.2f}%'  # noqa: E731 - one expression, used twice
 
     print(f'judged            {reading["judged"]} questions, {reading["recordedCorrect"]} recorded correct')

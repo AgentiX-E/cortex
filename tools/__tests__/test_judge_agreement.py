@@ -153,3 +153,20 @@ def test_an_empty_vector_is_not_a_table(tmp_path: Path) -> None:
     result = run('--a', str(a), '--b', str(b))
     assert result.returncode == 1
     assert 'not over the same population' in result.stderr
+
+
+def test_two_empty_vectors_refuse_instead_of_dividing_by_zero(tmp_path: Path) -> None:
+    """Two empty vectors are the same (empty) population: `compare` allows them through, and
+    `overlap` honestly reports `judgeAgreementRate: None`. The renderer must not then divide the
+    per-cell counts by `judged=0` or format `None` as a percentage -- an empty comparison has no
+    table to print, and a traceback is not a refusal. This is the rendering half of the guard that
+    `test_an_empty_vector_is_not_a_table` checks on the population half."""
+    a = tmp_path / 'a.json'
+    b = tmp_path / 'b.json'
+    a.write_text('[]', encoding='utf-8')
+    b.write_text('[]', encoding='utf-8')
+    result = run('--a', str(a), '--b', str(b))
+    assert result.returncode == 1
+    assert 'Traceback' not in result.stderr
+    assert 'ZeroDivisionError' not in result.stderr
+    assert 'no questions' in result.stderr.lower()
