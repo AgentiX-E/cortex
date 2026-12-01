@@ -61,7 +61,19 @@ for (let index = 0; index < argv.length; index += 1) {
     positional.push(arg);
   }
 }
-const alpha = Number(flags.get('--alpha') ?? 0.05);
+const alphaInput = flags.get('--alpha') ?? 0.05;
+const alpha = Number(alphaInput);
+// A significance threshold that is not a finite number strictly between 0 and 1 cannot mean what it says.
+// `Number('abc')` is NaN and `p >= NaN` is always false, so an unchecked alpha makes `verdictOf` fall through
+// to a significance verdict for every comparison -- the p-value stays right while the conclusion beside it
+// becomes a lie. Refuse the run rather than print a table whose verdict the reader cannot trust.
+// (This is the CLI-side twin of `mcnemarExact`'s "validated rather than assumed" guard in cortex-eval.)
+if (!Number.isFinite(alpha) || alpha <= 0 || alpha >= 1) {
+  process.stderr.write(
+    `alpha must be a finite number strictly between 0 and 1, got ${JSON.stringify(String(alphaInput))}\n`,
+  );
+  process.exit(2);
+}
 const within = flags.has('--within');
 
 if (within ? positional.length !== 1 : positional.length !== 2) {

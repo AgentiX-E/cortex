@@ -185,5 +185,33 @@ def test_reads_the_dataset_from_either_shape(tmp_path: Path) -> None:
     assert "different datasets" in out
 
 
+def test_rejects_a_malformed_alpha_instead_of_mislabeling_a_result(tmp_path: Path) -> None:
+    """Four improved and none regressed is p=0.125 -- 'not significant' at every valid alpha.
+
+    `alpha` is a documented option, but `Number('abc')` is NaN and `NaN >= alpha` is always false, so an
+    unvalidated alpha makes `verdictOf` fall through to 'improved' for a result that is not significant.
+    An out-of-range alpha (2, 0, -1) does the same. A significance threshold that silently flips the
+    verdict is worse than no threshold at all: the p-value is right and the conclusion next to it is a lie.
+    """
+    before = [score("arm", [record(f"q{i}", i < 11) for i in range(20)])]
+    after = [score("arm", [record(f"q{i}", i < 15) for i in range(20)])]
+    a = tmp_path / "baseline.json"
+    b = tmp_path / "treatment.json"
+    a.write_text(json.dumps(payload("d", before)), encoding="utf-8")
+    b.write_text(json.dumps(payload("d", after)), encoding="utf-8")
+    for bad in ("abc", "2", "0", "-1", "NaN", "Infinity"):
+        completed = subprocess.run(
+            ["node", str(TOOL), str(a), str(b), "--alpha", bad],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            timeout=180,
+            check=False,
+        )
+        assert completed.returncode != 0, f"alpha={bad!r} was accepted: {completed.stdout}"
+        assert "alpha" in completed.stderr.lower(), f"alpha={bad!r}: no reason in stderr"
+        assert "improved" not in completed.stdout, f"alpha={bad!r} still mislabeled a verdict"
+
+
 if __name__ == "__main__":
     sys.exit(subprocess.call(["pytest", "-q", __file__]))
