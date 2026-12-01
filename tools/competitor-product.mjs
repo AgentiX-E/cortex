@@ -38,11 +38,27 @@ import { SqliteStorage } from '../packages/cortex-storage/dist/storage/sqlite.js
  * for JSON in the prompt and parsing the reply, which is what the product's own OpenAI-compatible client does
  * — the same behaviour, reached without a dependency that cannot carry a header.
  */
+/**
+ * A provider-reported token count, or `null` when the field is not one.
+ *
+ * Mirrors `parseUsage` in cortex-ai: a token count is a non-negative integer
+ * NUMBER. `Number()` used to coerce `"abc"` to `NaN` (which `JSON.stringify`
+ * writes as `null`, the same bytes the harness prints for "not measured") and to
+ * leave a negative count as a negative bill -- so the most expensive arm in a
+ * comparison table could look like it earned credit. Refusing the field here,
+ * where the value enters the meter, keeps a poisoned total from ever reaching a
+ * reader who would have to guess that it was not a measurement.
+ */
+function tokenCount(value) {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return null;
+  return value;
+}
+
 function chatClient({ baseUrl, apiKey, model, label, temperature }) {
   // The arm's own spend, as the provider reported it. Counted here rather than requested from the proxy
   // because the two are different numbers: the proxy counts a job, this counts an arm, and a row that read
   // the job's total would attribute every other arm's calls to this one.
-  const meter = { calls: 0, promptTokens: 0, completionTokens: 0 };
+  const meter = { calls: 0, unpricedCalls: 0, promptTokens: 0, completionTokens: 0 };
 
   const call = async (prompt, options = {}) => {
     const body = {
@@ -81,8 +97,17 @@ function chatClient({ baseUrl, apiKey, model, label, temperature }) {
     const usage = payload?.usage;
     if (usage !== undefined && usage !== null) {
       meter.calls += 1;
-      meter.promptTokens += Number(usage.prompt_tokens ?? 0);
-      meter.completionTokens += Number(usage.completion_tokens ?? 0);
+      const promptTokens = tokenCount(usage.prompt_tokens);
+      const completionTokens = tokenCount(usage.completion_tokens);
+      if (promptTokens === null || completionTokens === null) {
+        // A `usage` block that names no countable spend is an unpriced call, not a free
+        // one and not a poisoned total. Count it separately so a reader can see the
+        // bill is incomplete rather than inheriting a NaN or a negative number.
+        meter.unpricedCalls += 1;
+      } else {
+        meter.promptTokens += promptTokens;
+        meter.completionTokens += completionTokens;
+      }
     }
     return content;
   };
