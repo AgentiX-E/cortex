@@ -1522,6 +1522,26 @@ def _rates_cover(baseline: dict, capability: str) -> bool:
     return all(name in {key.upper() for key in measured} for name in names)
 
 
+def bare_model(value: str) -> str:
+    """Fold a provider-qualified model id to its bare name for a price-coverage comparison.
+
+    The dispatcher spellings `deepseek-chat`, `deepseek:deepseek-chat` and `zhipu:glm-4.6` all
+    carry a provider prefix only on some of them; the priced model in the baseline is bare. A
+    comparison that did not fold would call the same reader two different models.
+    """
+    return str(value or "").rsplit(":", 1)[-1].strip().lower()
+
+
+def pricing_model_of(baseline: dict) -> str:
+    """The model whose bill produced this baseline's measured rates.
+
+    An empty string means the baseline does not say, in which case the coupling check has nothing
+    to compare against and the historical behaviour stands.
+    """
+    reader = (baseline.get("memoryArmConfig") or {}).get("reader") or {}
+    return str(reader.get("model") or "")
+
+
 def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = True) -> float | None:
     """Print this dispatch's projected bill and refuse when it breaches `budget`.
 
@@ -1541,6 +1561,30 @@ def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = 
     except (OSError, ValueError) as error:
         print(f"spend: baseline is unreadable ({error}), this dispatch is not priced")
         return None
+    # The baseline's measured rate is a bill rendered at ONE model (`deepseek-chat`). Applying it
+    # to a dispatch that runs a different model is not a projection of that run's cost -- it is
+    # another model's price wearing this run's label. Run `46652319719` is the case: a
+    # `zhipu:glm-4.6` treatment priced at the deepseek rate printed 5.87 CNY and `prices:
+    # deepseek-chat ... which is the price the bill was rendered at`, against a real bill near
+    # 24 CNY. A budget gate built to stop an unaffordable run must not certify a 4x-low one.
+    priced_model = pricing_model_of(baseline)
+    dispatch_model = str(inputs.get("model", "") or "")
+    if priced_model and bare_model(dispatch_model) != bare_model(priced_model):
+        # `--no-budget` is the honest escape hatch: the operator takes responsibility for the
+        # spend, so the gate does not block -- but the log must not claim a foreign price belongs
+        # to this dispatch. Print the mismatch explicitly and price nothing.
+        if budget is None:
+            print(
+                f"spend: dispatch model {dispatch_model!r} is not the priced model "
+                f"{priced_model!r}; this run is unpriced (--no-budget), no bill is claimed for it"
+            )
+            return None
+        raise SystemExit(
+            f"the spend baseline was billed at model {priced_model!r}, but this dispatch runs "
+            f"model {dispatch_model!r}; that bill cannot price this run. Pass --no-budget to "
+            f"dispatch it unpriced, or record a billed rate for {dispatch_model!r} in "
+            f"{SPEND_BASELINE.name} first."
+        )
     raw_limit = str(inputs.get("limit", "0") or "0")
     limit = baseline.get("questionCount") if raw_limit == "0" else raw_limit
     arguments = [

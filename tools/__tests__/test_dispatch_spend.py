@@ -274,6 +274,71 @@ class TestCapabilityScopedPricing:
         assert "capability" not in printed
 
 
+class TestPricingModelCoupling:
+    """A bill rendered at model A cannot price a dispatch that runs model B.
+
+    The baseline's measured rate comes from a `deepseek-chat` dispatch -- its own `armConfig`
+    says so. `projected_spend` used to ignore `model` entirely: a `--set model=zhipu:glm-4.6`
+    dispatch was priced at 5.87 CNY with a log line claiming `prices: deepseek-chat ... which is
+    the price the bill was rendered at`. The real zhipu bill is ~4x that, so the gate built to
+    stop an unaffordable run was certifying an understated one instead.
+    """
+
+    def _zhipu_inputs(self, dispatch):
+        inputs = dict(dispatch.INPUTS)
+        inputs["model"] = "zhipu:glm-4.6"
+        inputs["limit"] = "0"
+        inputs["ablation_runs"] = "2"
+        inputs["capability"] = "MR"
+        return inputs
+
+    def test_a_named_budget_cannot_price_a_dispatch_on_another_model(self, dispatch):
+        # `deepseek-chat`'s 5.87 CNY bill is not glm-4.6's price. Naming a ceiling does not make
+        # a foreign rate apply to this model, so the gate must refuse rather than certify it.
+        with pytest.raises(SystemExit) as raised:
+            dispatch.projected_spend(self._zhipu_inputs(dispatch), 20.0, named=True)
+        message = str(raised.value)
+        assert "zhipu:glm-4.6" in message
+        assert "deepseek-chat" in message
+        assert "--no-budget" in message
+
+    def test_the_refusal_does_not_print_a_false_price(self, dispatch, capsys):
+        with pytest.raises(SystemExit):
+            dispatch.projected_spend(self._zhipu_inputs(dispatch), 20.0, named=True)
+        printed = capsys.readouterr().out
+        assert "which is the price the bill was rendered at" not in printed
+        assert "5.87" not in printed
+
+    def test_no_budget_dispatches_but_says_the_run_is_unpriced(self, dispatch, capsys):
+        # `--no-budget` is the honest escape hatch: it dispatches, but the log must not claim a
+        # deepseek price belongs to a zhipu run.
+        assert dispatch.projected_spend(self._zhipu_inputs(dispatch), None, named=True) is None
+        printed = capsys.readouterr().out
+        assert "unpriced" in printed.lower()
+        assert "zhipu:glm-4.6" in printed
+        assert "which is the price the bill was rendered at" not in printed
+
+    def test_the_priced_model_still_passes_unchanged(self, dispatch, capsys):
+        inputs = dict(dispatch.INPUTS)
+        inputs["limit"] = "0"
+        inputs["ablation_runs"] = "2"
+        inputs["capability"] = "MR"
+        assert dispatch.projected_spend(inputs, 8.0, named=True) is None
+        printed = capsys.readouterr().out
+        assert "Measured spend for capability MR" in printed
+        assert "which is the price the bill was rendered at" in printed
+
+    def test_a_prefixed_spelling_of_the_priced_model_is_not_a_mismatch(self, dispatch, capsys):
+        # `deepseek:deepseek-chat` names the same reader as the bare id; normalising on the
+        # suffix keeps a provider-qualified spelling from being refused as a different model.
+        inputs = dict(dispatch.INPUTS)
+        inputs["model"] = "deepseek:deepseek-chat"
+        inputs["limit"] = "0"
+        inputs["ablation_runs"] = "2"
+        inputs["capability"] = "MR"
+        assert dispatch.projected_spend(inputs, 8.0, named=True) is None
+
+
 class TestBaselineIsTheArchivedRun:
     def test_the_baseline_names_the_run_it_is_read_from(self):
         baseline = json.loads((REPO / "tools" / "spend-baseline.json").read_text())
