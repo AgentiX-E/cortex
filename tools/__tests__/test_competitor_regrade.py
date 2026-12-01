@@ -26,6 +26,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import pytest
+
 REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / 'tools' / 'competitor-regrade.mjs'
 
@@ -131,6 +133,32 @@ def test_the_call_budget_is_checked_before_the_first_call(tmp_path: Path) -> Non
     result = run('--answers', str(path), '--out-dir', str(tmp_path / 'out'), '--plan-only', '--max-calls', '4')
     assert result.returncode != 0
     assert 'budget is 4' in result.stderr
+
+
+@pytest.mark.parametrize('bad', ['abc', 'NaN', 'Infinity', '-1', '0', '2.5'])
+def test_a_malformed_call_ceiling_is_refused_not_silently_disabled(tmp_path: Path, bad: str) -> None:
+    # `Number('abc')` is NaN, and `population.length > NaN` is always false: a malformed ceiling
+    # silently turned the 600-call guard off while the run still looked budgeted. A ceiling is a
+    # positive integer; anything else is a broken guard, not a permissive one.
+    path = answers_file(tmp_path, [question(index) for index in range(3)])
+    result = run('--answers', str(path), '--out-dir', str(tmp_path / 'out'), '--plan-only', '--max-calls', bad)
+    assert result.returncode != 0
+    assert '--max-calls' in result.stderr
+    assert 'budget is' not in result.stderr  # it never reaches the comparison -- the ceiling itself is bad
+    assert not (tmp_path / 'out' / 'regrade-plan.json').exists()
+
+
+@pytest.mark.parametrize('bad', ['abc', 'NaN', 'Infinity', '-1'])
+def test_a_malformed_price_is_refused_not_written_as_null(tmp_path: Path, bad: str) -> None:
+    # `Number('abc')` is NaN, and JSON.stringify renders NaN as null: a bad price silently produced a
+    # cost line with `estimatedCny: null`, which reads like "not priced" rather than "invalid price".
+    # Zero is deliberately legal (a free/internal model priced at 0 CNY/Mtok); only non-finite or
+    # negative prices are broken.
+    path = answers_file(tmp_path, [question(index) for index in range(2)])
+    result = run('--answers', str(path), '--out-dir', str(tmp_path / 'out'), '--plan-only', '--price-cny-per-mtok', bad)
+    assert result.returncode != 0
+    assert '--price-cny-per-mtok' in result.stderr
+    assert not (tmp_path / 'out' / 'regrade-plan.json').exists()
 
 
 def test_an_empty_answer_is_skipped_by_cause_not_folded_into_the_total(tmp_path: Path) -> None:

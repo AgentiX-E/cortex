@@ -80,6 +80,25 @@ function has(name) {
   return process.argv.includes(name);
 }
 
+/** A CLI ceiling is a positive integer; NaN/0/negatives/fractions silently void a budget guard. */
+function requireCeiling(name, raw, fallback) {
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    throw new TypeError(`${name} must be a positive integer, got ${JSON.stringify(raw)}`);
+  }
+  return value;
+}
+
+/** A price is finite and non-negative; zero is a legal free/internal model rate. */
+function requirePrice(name, raw) {
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) {
+    throw new TypeError(`${name} must be a finite number >= 0, got ${JSON.stringify(raw)}`);
+  }
+  return value;
+}
+
 /**
  * The questions this can re-grade, and the ones it has to skip with a reason.
  *
@@ -182,7 +201,7 @@ async function main() {
   const { taken, skipped } = gradable(file.questions ?? []);
   const limit = Number(flag('--limit') ?? 0);
   const population = limit > 0 ? taken.slice(0, limit) : taken;
-  const maxCalls = Number(flag('--max-calls') ?? 600);
+  const maxCalls = requireCeiling('--max-calls', flag('--max-calls'), 600);
   if (population.length > maxCalls) {
     throw new TypeError(
       `${population.length} calls requested, budget is ${maxCalls}; raise --max-calls deliberately`,
@@ -206,15 +225,16 @@ async function main() {
   }
   const estimatedPromptTokens = Math.round(promptChars / CHARS_PER_TOKEN);
 
-  const price = flag('--price-cny-per-mtok');
+  const priceRaw = flag('--price-cny-per-mtok');
+  const price = priceRaw === undefined || priceRaw === '' ? undefined : requirePrice('--price-cny-per-mtok', priceRaw);
   const cost = {
     calls: population.length,
     promptChars,
     estimatedPromptTokens,
     charsPerToken: CHARS_PER_TOKEN,
-    ...(price === undefined || price === ''
+    ...(price === undefined
       ? {}
-      : { estimatedCny: (estimatedPromptTokens / 1_000_000) * Number(price), priceCnyPerMtok: Number(price) }),
+      : { estimatedCny: (estimatedPromptTokens / 1_000_000) * price, priceCnyPerMtok: price }),
   };
 
   const run = {
@@ -240,7 +260,7 @@ async function main() {
         `no verdict       ${withoutVerdict}`,
         `calls            ${cost.calls}`,
         `promptTokens     ~${estimatedPromptTokens}`,
-        price === undefined || price === ''
+        price === undefined
           ? 'cost             tokens only: pass --price-cny-per-mtok to price them'
           : `cost             ~${cost.estimatedCny.toFixed(4)} CNY at ${price}/Mtok`,
       ].join('\n') + '\n',
