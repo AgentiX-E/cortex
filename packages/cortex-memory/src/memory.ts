@@ -116,6 +116,7 @@ import { authoriseSpecSubstitution } from './aggregation/authorization.js';
 import type { SpecAuthorization } from './aggregation/authorization.js';
 import { parseAnswer, voteAnswers, type Vote } from './parse.js';
 import type { CortexMemoryOptions, RoleCensus, TurnCapRoute } from './types.js';
+import type { MemoryLearningLoop } from './learning-loop.js';
 
 /**
  * How many semantic updates one instance holds before it evicts the oldest.
@@ -1124,6 +1125,21 @@ export class CortexMemory implements SessionAwareMemorySystem {
    */
   lastRawOutput(): string | null {
     return this.#lastRawOutput;
+  }
+
+  /**
+   * The optional product-side learning loop (issue #1's feedback -> credit ->
+   * calibration chain), or `undefined` when the host did not inject one.
+   *
+   * Returned from the option rather than copied into a field: the loop owns
+   * its own verdicts, windows and settled ids, and the host that injected it
+   * may also hold the same reference to report feedback and settle credit.
+   * Reading it here is what makes the capability reachable from the product
+   * entry (`CortexMemory`) while leaving every answer path byte-identical for
+   * hosts that never opt in.
+   */
+  learning(): MemoryLearningLoop | undefined {
+    return this.#options.learning;
   }
 
   /**

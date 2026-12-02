@@ -320,3 +320,14 @@ export {
 // actually ships. Kept beside `CortexSessionProvider` because the difference between the two is the whole
 // point — one is a bare route, the other is `assembleMemory` with every registered default.
 export { CortexProductProvider, type CortexProductProviderOptions } from './product-provider.js';
+
+// product-side learning loop (issue #1's feedback -> credit -> calibration chain).
+// Injected through CortexMemoryOptions.learning and reachable via CortexMemory.learning();
+// exported so a host can construct one with its own lambda/gamma/clamp before injecting.
+export {
+  MemoryLearningLoop,
+  type LearningOptions,
+  type ReadWindow,
+  type SettlementReport,
+  type LearningCensus,
+} from './learning-loop.js';

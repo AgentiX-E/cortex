@@ -22,7 +22,7 @@ as a literal against the product source: a gate removed from the code and a gate
 never there are the same defect. `D3` is **declared, not derived** — see the note below the
 table.
 
-## The ledger (28 rows)
+## The ledger (29 rows)
 
 | # | capability | claim | state | D1 | D2 | D3 (declared) | D4 | product callers | site |
 | ---: | --- | --- | --- | :---: | :---: | --- | :---: | --- | --- |
@@ -54,19 +54,20 @@ table.
 | 26 | competitor adapters | instrument | **instrument** | — | — | declared: wraps the product behind a MemorySystem and drives the competitor's harness against it | — | — | `tools/competitor-sut.mjs` |
 | 27 | session boundary clock | product | **product (gated)** | ✓ | ✓ | declared: dates every rendered session boundary with the range its own block states, read from the block rather than from the selection | ✓ | `packages/cortex-memory/src/memory.ts` | `packages/cortex-memory/src/turn-clock.ts` |
 | 28 | multi-step retrieval | product | **product** | ✓ | ✓ | declared: the reader's queries are matched by the product's own index through `CortexMemory.search`, which ranks with the same `rankedCandidates` comparator the prompt spends its room on, and the answer prompt is composed by the product's own renderer, so every token it prints is state the product holds | ✓ | `packages/cortex-ai/src/agent/probe.ts` | `packages/cortex-ai/src/agent/loop.ts` |
+| 29 | post-hoc learning loop | product | **product** | ✓ | ✓ | declared: once a host injects a loop through CortexMemoryOptions.learning and reports a verdict, the windows, verdicts and settled-id set are held by the loop itself, and settle() attributes credit from that held state into the value store -- no argument is re-supplied at settle time | ✓ | 2, e.g. `packages/cortex-memory/src/memory.ts` | `packages/cortex-memory/src/learning-loop.ts` |
 
 ## Summary
 
 | | rows |
 | --- | ---: |
-| product | 19 |
+| product | 20 |
 | blocked | 0 |
 | instrument | 9 |
 | gap | 0 |
 | of the product rows, behind a configuration switch | 7 |
-| **total** | **28** |
+| **total** | **29** |
 
-Product completeness by this measure: **19/28** capabilities are reachable by a customer. The rest are 0 blocked, 9 owned by the instrument and 0 absent.
+Product completeness by this measure: **20/29** capabilities are reachable by a customer. The rest are 0 blocked, 9 owned by the instrument and 0 absent.
 
 ## Why `D3` is declared and not derived
 

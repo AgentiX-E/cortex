@@ -16,6 +16,7 @@ import type { SupersededRendering } from './superseded.js';
 import type { WidthPlanOptions } from './width.js';
 import type { TurnWindow } from './excerpt.js';
 import type { ResolutionMode } from './resolution.js';
+import type { MemoryLearningLoop } from './learning-loop.js';
 
 /** The knobs the admission gates expose. */
 export type GateOptions = {
@@ -1024,6 +1025,14 @@ export type CortexMemoryOptions = {
    * in stays in one place. A `Storage` field here would put that order in this class and in `assemble.ts`.
    */
   corpus?: Corpus;
+
+  /**
+   * Optional product-side learning loop (issue #1's feedback -> credit ->
+   * calibration chain). Injected rather than constructed so the host owns the
+   * verdicts and clocks; absent is the historical contract and keeps every
+   * published answer byte-identical. Reach it through `CortexMemory.learning()`.
+   */
+  learning?: MemoryLearningLoop;
 };
 
 /**

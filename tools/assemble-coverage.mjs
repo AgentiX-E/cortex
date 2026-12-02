@@ -52,6 +52,11 @@ const EXPLAINED = {
   relevanceFor:
     'the product ranks with its own SearchIndex; the callback is the harness escape hatch, and forwarding ' +
     'it beside `index` would let a caller set two rankers while the artifact names one',
+  learning:
+    'the post-hoc learning loop is a stateful object a host injects directly into CortexMemory ' +
+    '(CortexMemoryOptions.learning, read back through CortexMemory.learning()); assemble.ts builds a ' +
+    'stateless, reproducible configuration from a profile name, and forwarding a loop that already ' +
+    'holds verdicts and settled ids would make one assembled config depend on another question\'s history',
 };
 
 /**

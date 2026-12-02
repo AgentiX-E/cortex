@@ -598,6 +598,7 @@ Three fields are required and each is required for a reason:
 | `corpus` | `Corpus` | absent | The transcript this instance holds. Present, `remember()` and `askStored()` work and the memory stops being a function of its arguments; absent, every route is byte-identical to before this option existed. §5.3. |
 | `semanticCarry` | `boolean` | absent (off) | Whether a prompt may carry a value change the store has already authorised. When a `knowledge-update` answer is replaced by a later dated span, the pair becomes a typed fact with a `supersedes` edge, and a later question whose window still carries the record the change was read from is told which value is current. Off by default: absent reproduces every archived prompt byte for byte. §6.5. |
 | `factTimeline` | `boolean` | absent (off) | Appends the interval each served fact held — `timeline: 30 dozen [2023/03/12 -> now]` — built from the two record instants the authorisation already returned. No model call. Renders only for facts the exit served, and only when `semanticCarry` is on. Off by default: absent reproduces every archived prompt byte for byte. §6.1.2. |
+| `learning` | `MemoryLearningLoop` | absent (off) | The post-hoc feedback -> credit -> calibration loop, injected and read back through `CortexMemory.learning()`. Absent keeps every answer byte-identical and makes no extra model call. §6.1.3. |
 <!-- /contract-table -->
 
 ### 6.1.1 Turning on the semantic carry, and what it cannot do
@@ -689,6 +690,51 @@ There is **no accuracy claim** beside this switch yet. The instrument's arm read
 is under the resolution floor for a population that size; the capability is reachable, tested, and off until a
 registered run measures it. `docs/PRODUCT-CAPABILITY-LEDGER.md` row 19 counts reachability and says nothing
 about effect.
+
+### 6.1.3 Closing the loop: post-hoc feedback, credit and abstention calibration
+
+`CortexMemoryOptions.learning` lets a host close the feedback loop without
+changing any answer path. The capability is **off by default**: with no loop
+injected, every prompt is byte-identical to the published baseline and no extra
+token or model call is made. When a host wants the memory to learn from the
+outcome of its own answers, it constructs a `MemoryLearningLoop` and injects it:
+
+```ts
+import { CortexMemory, MemoryLearningLoop } from '@agentix-e/cortex-memory';
+import type { LLM, MemoryValue } from '@agentix-e/cortex-core';
+
+declare const llm: LLM;
+declare const gate: { threshold: number; retrievalThreshold: number; sessionBudget: number };
+declare const values: Map<string, MemoryValue>;
+const t0 = 1_000;
+const t1 = 2_000;
+
+const learning = new MemoryLearningLoop({ lambda: 0.5 }); // trace decay in [0, 1]
+const memory = new CortexMemory({ llm, now: 3_000, gate, learning });
+
+const loop = memory.learning()!; // the same instance the host injected
+loop.observeRead('q1', [{ memoryId: 'm1', at: t0, score: 0.8 }]); // what answered
+loop.recordFeedback({ id: 'f1', memoryId: 'm1', signal: 'helpful', score: 0.8, at: t1 });
+loop.settle(values); // writes clamped credit into your Map<string, MemoryValue>
+const calibrator = loop.calibrator(); // undefined until a helpful/misled label exists
+```
+
+Three properties are guaranteed by the loop, not left to the caller:
+
+- **Idempotent settlement** — a verdict is applied once even if `settle` is
+  called again; a second call reports `alreadySettled` and leaves values intact.
+- **Temporal scoping** — a verdict is attributed only to the most recent read
+  window whose reads precede the verdict and actually contain the target memory.
+  A verdict that arrives before a window cannot retroactively capture it.
+- **Honest calibration** — with no labelled verdict, `calibrator()` returns
+  `undefined` instead of a fabricated constant; a fitted calibrator is monotonic
+  and can be used with `decideRetrievalCalibrated` from `cortex-core`.
+
+`loop.census()` reports how many windows, verdicts, settled attributions and
+usable calibration labels the loop holds. There is **no accuracy claim** attached
+to this switch yet: the mechanism is reachable, tested and enabled only by hosts
+that opt in; see `docs/AUDIT-LEARNING-LOOP.md` for the method and the ledger
+consequences.
 
 ### 6.2 `GateOptions`
 
