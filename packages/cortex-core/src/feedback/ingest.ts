@@ -86,6 +86,35 @@ function normalise(raw: FeedbackEvent): StoredFeedback {
   return Object.freeze({ ...raw, weight }) as StoredFeedback;
 }
 
+/**
+ * Validate a single event for the host-facing projections. `normalise` already
+ * guards every event entering the ledger, but `aggregateCredit` and
+ * `feedbackToCalibrationSamples` are barrel-exported pure functions that accept
+ * a public `FeedbackEvent[]` directly. A host can build such an array from JSON
+ * or deserialisation, bypassing the ledger; TypeScript cannot exclude NaN at
+ * runtime, so an unvalidated weight would silently become a NaN credit that
+ * sticks through every later value update -- the exact failure this module
+ * exists to prevent (see the defect-class section above), already guarded in
+ * gap 2's `feedbackDelta`. These projections must agree with that discipline.
+ */
+function validateProjectionEvent(raw: FeedbackEvent): void {
+  requireNonEmpty(raw.id, 'id');
+  requireNonEmpty(raw.memoryId, 'memoryId');
+  if (raw.signal !== 'helpful' && raw.signal !== 'misled' && raw.signal !== 'neutral') {
+    throw new Error(`feedback: signal must be helpful | misled | neutral`);
+  }
+  if (!Number.isFinite(raw.score) || raw.score < 0 || raw.score > 1) {
+    throw new Error(`feedback: score must be a finite number in [0, 1]`);
+  }
+  const weight = raw.weight === undefined ? 1 : raw.weight;
+  if (!Number.isFinite(weight) || weight < 0 || weight > 1) {
+    throw new Error(`feedback: weight must be a finite number in [0, 1]`);
+  }
+  if (!Number.isFinite(raw.at)) {
+    throw new Error(`feedback: at must be a finite epoch millisecond`);
+  }
+}
+
 export type AppendOutcome =
   | { readonly ok: true; readonly event: StoredFeedback }
   | {
@@ -189,6 +218,7 @@ export class FeedbackLedger {
 export function aggregateCredit(events: readonly FeedbackEvent[]): Map<string, number> {
   const credit = new Map<string, number>();
   for (const event of events) {
+    validateProjectionEvent(event);
     const weight = event.weight ?? 1;
     const signed = event.signal === 'helpful' ? weight : event.signal === 'misled' ? -weight : 0;
     credit.set(event.memoryId, (credit.get(event.memoryId) ?? 0) + signed);
@@ -202,6 +232,7 @@ export function feedbackToCalibrationSamples(
 ): CalibrationSample[] {
   const samples: CalibrationSample[] = [];
   for (const event of events) {
+    validateProjectionEvent(event);
     if (event.signal === 'neutral') continue;
     samples.push({ score: event.score, label: event.signal === 'helpful' });
   }

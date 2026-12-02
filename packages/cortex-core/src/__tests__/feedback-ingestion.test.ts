@@ -202,3 +202,38 @@ describe('credit and calibration projection (gap 1 -> gap 3)', () => {
     expect(() => fitFeedbackCalibrator([event({ signal: 'neutral' })])).toThrow(/non-empty/);
   });
 });
+
+describe('host-facing projections validate untrusted events (defence in depth)', () => {
+  // The ledger validates at the door, but these are barrel-exported pure
+  // functions that accept a public FeedbackEvent[] directly. A host can build
+  // such an array from JSON/deserialisation, bypassing the ledger. TypeScript
+  // cannot exclude NaN at runtime, and the module's own defect-class section
+  // names "NaN weight -> NaN credit that sticks" as the failure to prevent.
+  // gap 2's feedbackDelta already validates these fields; the projections must
+  // agree rather than silently mis-crediting.
+  it('aggregateCredit refuses a NaN weight instead of emitting NaN credit', () => {
+    expect(() => aggregateCredit([event({ weight: Number.NaN })])).toThrow(/weight/);
+  });
+
+  it('aggregateCredit refuses an out-of-range weight', () => {
+    expect(() => aggregateCredit([event({ weight: 1.5 })])).toThrow(/weight/);
+  });
+
+  it('aggregateCredit refuses an unknown signal instead of treating it as neutral', () => {
+    expect(() => aggregateCredit([event({ signal: 'bogus' as never })])).toThrow(/signal/);
+  });
+
+  it('aggregateCredit refuses an out-of-range score', () => {
+    expect(() => aggregateCredit([event({ score: 2 })])).toThrow(/score/);
+  });
+
+  it('feedbackToCalibrationSamples refuses a NaN score', () => {
+    expect(() => feedbackToCalibrationSamples([event({ score: Number.NaN })])).toThrow(/score/);
+  });
+
+  it('feedbackToCalibrationSamples refuses an unknown signal', () => {
+    expect(() => feedbackToCalibrationSamples([event({ signal: 'bogus' as never })])).toThrow(
+      /signal/,
+    );
+  });
+});

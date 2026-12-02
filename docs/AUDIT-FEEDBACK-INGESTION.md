@@ -101,3 +101,41 @@ group.
 
 No published accuracy, cost or chart number moves. This is an additive
 capability; nothing on an existing benchmark path changes behaviour.
+
+## Root-cause fix: host-facing projections must validate untrusted events
+
+A strict audit found a defence-in-depth gap. `FeedbackLedger.append` validates
+every event at the door, but `aggregateCredit` and
+`feedbackToCalibrationSamples` are barrel-exported pure functions that accept a
+public `FeedbackEvent[]` directly. A host can construct such an array by JSON
+deserialisation without ever passing through the ledger; TypeScript cannot
+exclude NaN at runtime. An unvalidated NaN weight then becomes a NaN credit that
+sticks through every later value update — the exact failure this module's
+defect-class section names as the thing to prevent, and one already guarded in
+gap 2's `feedbackDelta`. An unknown signal was silently treated as `neutral`,
+mislabelling a bad verdict as "no opinion".
+
+Fix: a shared `validateProjectionEvent` now runs at the top of both projection
+loops, applying the same field checks as `normalise` (id, memoryId, signal,
+score, weight, at) and throwing with the offending field named. The two
+projections now agree with the ledger and with gap 2, so a host cannot bypass
+validation by calling a projection directly.
+
+Verification (strict TDD): six RED tests failed before the fix (`expected
+[Function] to throw`) — four on `aggregateCredit` (NaN weight, out-of-range
+weight, unknown signal, out-of-range score) and two on
+`feedbackToCalibrationSamples` (NaN score, unknown signal). After the fix 37
+tests pass; `ingest.ts` is 98.78/98.57/100/98.71 (each dimension above the 95%
+gate). Two reverse mutations — removing the guard from each projection — fail
+exactly 4 and 2 tests respectively; GREEN restored after each. The fix is
+additive: no baseline accuracy, cost or chart figure moved; cost ¥0.
+
+## Documentation consistency: Newton iteration budget
+
+While auditing the calibration fit, a doc/code mismatch was found in
+`math/platt.ts`: `FitOptions.maxIterations` documented "default 100" while the
+implementation has always used `?? 5000`. The comment was corrected to 5000 to
+match the behaviour (pure comment change, no runtime effect). It matters because
+a host reading the type comment would plan its convergence budget against the
+wrong number; the fit's `converged` flag remains the honest signal of whether
+the budget was enough.

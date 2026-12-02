@@ -35,7 +35,7 @@ export type PlattModel = {
 export type FitOptions = {
   /** L2 penalty on A and B; default 1e-3. Larger = smoother (less extreme) slope. */
   l2?: number;
-  /** Maximum Newton steps; default 100. Newton converges quadratically, so this is ample. */
+  /** Maximum Newton steps; default 5000. Newton converges quadratically, so this is ample. */
   maxIterations?: number;
   /** Convergence threshold on the largest gradient component; default 1e-9. */
   tolerance?: number;
