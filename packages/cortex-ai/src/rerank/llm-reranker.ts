@@ -104,6 +104,30 @@ function arraySlices(text: string): { text: string; start: number; end: number }
 }
 
 /**
+ * Whether `text` contains a `}` that closes no `{` opened in that same text.
+ *
+ * An unmatched closing brace is the signature of a keyed payload whose opening
+ * brace was lost to truncation (`{"scores": [...]}` arriving as `[...]}`). A
+ * *matched* brace, by contrast, belongs to a complete object in the prose — a
+ * reasoning model that states the vector and then explains its choice with
+ * `{"draft": 1}` must not have its correct ranking discarded as a fallback.
+ * Scanning the balance separates the two; a plain `includes('}')` cannot.
+ */
+function hasUnmatchedClosingBrace(text: string): boolean {
+  let depth = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === '{') {
+      depth += 1;
+    } else if (ch === '}') {
+      if (depth === 0) return true;
+      depth -= 1;
+    }
+  }
+  return false;
+}
+
+/**
  * Net object nesting depth at `position`: how many `{` opened before it are still
  * unclosed. A depth above zero means the text at `position` sits *inside* a JSON
  * object, so a `[` there begins an object member rather than the ordered vector
@@ -161,9 +185,14 @@ export function parseListwiseScores(reply: string, expected: number): number[] |
     if (objectDepthAt(reply, candidate.start) > 0) {
       continue;
     }
-    // Same argument for the closing side: a trailing `}` means the array was an
-    // object member, and the object may not have ended where the array did.
-    if (reply.slice(candidate.end + 1).includes('}')) {
+    // Same argument for the closing side, but scoped to an UNMATCHED `}`: a
+    // complete object in the trailing prose (`... {"draft": 1}`) closes its own
+    // opening brace and is decoration, not evidence this array is a keyed payload.
+    // Only a `}` that closes nothing — the opening brace lost to truncation —
+    // makes the array a suspected object member. A plain `includes('}')` here
+    // discarded a correct conclusion vector whenever the explanation mentioned
+    // any JSON object, and the A/B read that fallback as "reranking does not help".
+    if (hasUnmatchedClosingBrace(reply.slice(candidate.end + 1))) {
       continue;
     }
     let parsed: unknown;

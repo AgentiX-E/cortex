@@ -73,18 +73,105 @@ function objectSlices(raw: string): string[] {
   return slices;
 }
 
+/**
+ * Whether `raw` ends with an UNCLOSED object that is itself a decision attempt.
+ *
+ * `objectSlices` drops an object whose brace never closes — correctly, since it cannot be parsed.
+ * But a reasoning model that echoes the example shapes and then starts its real decision can run
+ * out of `max_tokens` mid-object, leaving the one object that matters as the truncated tail. Taking
+ * the last CLOSED decision then returns an earlier example: the loop is told "answer / evidence is
+ * sufficient" when the reader never finished deciding, so it stops without dispatching the search
+ * the reader was about to ask for. A truncated decision is a contract failure, and the policy is to
+ * record that as `not-json` rather than disguise it as a stop.
+ *
+ * Only an unclosed object that names `action` qualifies. Prose ending in `{"note":` or a stray `{
+ * must not erase a complete decision the reader did make.
+ */
+function endsWithTruncatedDecision(raw: string): boolean {
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escape = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i]!;
+    if (inString) {
+      if (escape) escape = false;
+      else if (ch === '\\') escape = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === '}' && depth > 0) {
+      depth -= 1;
+      if (depth === 0) start = -1;
+    }
+  }
+  // An unclosed object (depth > 0) whose opening brace is still tracked means the scan ended
+  // inside it. It is a decision attempt only if it names `action`.
+  return depth > 0 && start >= 0 && /"?action"?\s*:/.test(raw.slice(start));
+}
+
+/**
+ * Repair the two unambiguous spelling defects — a trailing comma before a closing brace/bracket,
+ * and typographic quotes used as string delimiters — by rewriting ONLY structure outside strings.
+ *
+ * The first version used two global `replace` calls: `,\s*([}\]])` and `[“”]`. Both are
+ * string-blind, so a `,}` or a curly quote inside a QUERY VALUE was rewritten along with the real
+ * defects. `{"action":"search","query":"a,} b",}` had its term changed to `a} b`, and a query with
+ * a typographic quote inside it became unparseable and lost the decision entirely — the repair
+ * meant to rescue the reply corrupted the one field that carried the reader's intent. This scan
+ * tracks double-quoted strings (with escapes), drops a comma only when the next significant
+ * character outside a string is `}` or `]`, and normalises curly quotes only when they open or
+ * close a string. Byte content inside a string is copied verbatim.
+ */
+function repairJson(slice: string): string {
+  let out = '';
+  // Which character opened the current string: `"` (straight) or `“` (typographic). Knowing it is
+  // essential — a typographic quote inside a straight-quoted value is CONTENT, not a delimiter.
+  // A string-blind `replace(/[“”]/g, '"')` could not tell the two apart and corrupted the value.
+  let openQuote = '';
+  let escape = false;
+  for (let i = 0; i < slice.length; i += 1) {
+    const ch = slice[i]!;
+    if (openQuote !== '') {
+      const closes = openQuote === '"' ? ch === '"' : ch === '”';
+      if (!escape && closes) {
+        out += '"'; // normalise the closing quote to straight
+        openQuote = '';
+      } else {
+        out += ch; // content — copied verbatim, including any quote of the other kind
+        if (escape) escape = false;
+        else if (ch === '\\') escape = true;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === '“') {
+      out += '"'; // normalise the opening quote to straight
+      openQuote = ch;
+      continue;
+    }
+    if (ch === ',') {
+      // A trailing comma is one followed, ignoring whitespace, by a closing brace/bracket. Look
+      // ahead without consuming; if it is not trailing, keep the comma as-is.
+      let j = i + 1;
+      while (j < slice.length && /\s/.test(slice[j]!)) j += 1;
+      if (slice[j] === '}' || slice[j] === ']') continue; // drop the comma; whitespace is copied next
+    }
+    out += ch;
+  }
+  return out;
+}
+
 /** One sliced object, as a record, or `undefined` when neither parse nor repair succeeded. */
 function parseObject(slice: string): Record<string, unknown> | undefined {
   try {
     return JSON.parse(slice) as Record<string, unknown>;
   } catch {
-    // The two repairs that are unambiguous: a trailing comma before a closing brace, and the
-    // typographic quotes a model produces when it has been trained on prose.
     try {
-      return JSON.parse(slice.replace(/,\s*([}\]])/g, '$1').replace(/[“”]/g, '"')) as Record<
-        string,
-        unknown
-      >;
+      return JSON.parse(repairJson(slice)) as Record<string, unknown>;
     } catch {
       return undefined;
     }
@@ -131,9 +218,16 @@ function decisionFromRecord(record: Record<string, unknown>): Decision {
   if (action === 'session') {
     const turn = record['turn'];
     // `Number(...)` on a digit string: a model that quotes the id has still named the id, and
-    // refusing it would penalise it for JSON that carries the same information.
+    // refusing it would penalise it for JSON that carries the same information. But `Number("")`
+    // and `Number("   ")` are both 0, which would open session 0 and silently absorb evidence the
+    // reader never named — an empty or whitespace-only field is an ABSENT id, not id zero. Trim
+    // first and refuse the empty case before letting `Number` interpret it.
     const id =
-      typeof turn === 'number' ? turn : typeof turn === 'string' ? Number(turn) : Number.NaN;
+      typeof turn === 'number'
+        ? turn
+        : typeof turn === 'string' && turn.trim() !== ''
+          ? Number(turn.trim())
+          : Number.NaN;
     if (!Number.isInteger(id)) return { action: 'unparsed', reason: 'session-without-turn' };
     return { action: 'session', turn: id };
   }
@@ -141,6 +235,11 @@ function decisionFromRecord(record: Record<string, unknown>): Decision {
 }
 
 export function parseDecision(raw: string): Decision {
+  // A truncated decision in the tail is the reader's uncompleted conclusion, not an echo. Report
+  // the contract failure rather than returning an earlier, closed example as if it were the answer.
+  if (endsWithTruncatedDecision(raw)) {
+    return { action: 'unparsed', reason: 'not-json' };
+  }
   let lastDecision: Decision | undefined;
   let lastUnknown: Decision | undefined;
   for (const slice of objectSlices(raw)) {

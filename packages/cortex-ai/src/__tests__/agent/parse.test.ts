@@ -34,6 +34,8 @@ describe('parseDecision', () => {
     });
     // A trailing comma before the brace is the most common single-character defect in the wild.
     expect(parseDecision('{"action":"answer",}')).toEqual({ action: 'answer' });
+    // Whitespace between the comma and the brace is the same defect with spacing added.
+    expect(parseDecision('{"action":"answer",  }')).toEqual({ action: 'answer' });
     expect(parseDecision('{"action":"search","query":"beach trip",}')).toEqual({
       action: 'search',
       query: 'beach trip',
@@ -135,5 +137,53 @@ describe('parseDecision', () => {
     ).toEqual({ action: 'answer' });
     // A stray `}` before any object is not a close; the real object is still read.
     expect(parseDecision('stray } then {"action":"answer"}')).toEqual({ action: 'answer' });
+  });
+
+  it('reports a truncated final decision rather than falling back to an earlier echoed example', () => {
+    // A reasoning model echoes the example shapes, then starts its REAL decision and runs out of
+    // max_tokens mid-object. The truncated object is the conclusion, not the echo: returning the
+    // earlier complete "answer" tells the loop the evidence is sufficient when the reader never
+    // finished deciding, so the loop stops and never dispatches the retrieval the reader wanted.
+    expect(
+      parseDecision(
+        'Thinking: {"action":"search","query":"x"} is only an example. Final: {"action":"sea',
+      ),
+    ).toEqual({ action: 'unparsed', reason: 'not-json' });
+    // A truncated object that is NOT a decision attempt must not displace a real decision —
+    // otherwise prose like `Final: {"note":` would erase a conclusion the reader did make.
+    expect(parseDecision('{"action":"answer"}. Final: {"note":')).toEqual({ action: 'answer' });
+  });
+
+  it('refuses an empty or whitespace-only session turn instead of reading it as id zero', () => {
+    // Number("") === 0 and Number("   ") === 0, which used to open session 0 and silently absorb
+    // evidence the reader never named. An absent id is session-without-turn, whatever its spelling.
+    expect(parseDecision('{"action":"session","turn":""}')).toEqual({
+      action: 'unparsed',
+      reason: 'session-without-turn',
+    });
+    expect(parseDecision('{"action":"session","turn":"   "}')).toEqual({
+      action: 'unparsed',
+      reason: 'session-without-turn',
+    });
+  });
+
+  it('repairs trailing commas and curly quotes without rewriting string contents', () => {
+    // The repair runs only when a strict parse fails. When it does, it must touch only structure
+    // outside strings: a `,}` or a curly quote inside a query value is legitimate content, and
+    // rewriting it either changes the search term or destroys the decision entirely.
+    expect(parseDecision('{"action":"search","query":"a,} b",}')).toEqual({
+      action: 'search',
+      query: 'a,} b',
+    });
+    expect(parseDecision('{"action":"search","query":"say “hi”",}')).toEqual({
+      action: 'search',
+      query: 'say “hi”',
+    });
+    // An escaped quote inside a value that ALSO needs trailing-comma repair: the scanner must
+    // keep the escaped quote as content and not treat the backslash-quote as a string boundary.
+    expect(parseDecision('{"action":"search","query":"a \\"b\\" c",}')).toEqual({
+      action: 'search',
+      query: 'a "b" c',
+    });
   });
 });

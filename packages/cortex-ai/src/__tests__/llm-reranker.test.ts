@@ -191,6 +191,17 @@ describe('parseListwiseScores', () => {
     expect(parseListwiseScores('{"scores": [0.9, 0.1]', 2)).toBeNull();
   });
 
+  it('keeps the conclusion array when later prose closes an unrelated object', () => {
+    // A reasoning model may state the ordered vector first and then explain its choice,
+    // mentioning a JSON object in that explanation. The trailing `}` then belongs to the
+    // prose, NOT to the array: the array has no unclosed `{` before it. Rejecting it here
+    // silently turns a correct ranking into a fallback, which the A/B reads as "reranking
+    // does not help" when in fact rerank never ran.
+    expect(
+      parseListwiseScores('Final scores: [0.9, 0.1]. I discarded the {"draft": 1} guess.', 2),
+    ).toEqual([0.9, 0.1]);
+  });
+
   it('ignores a stray closing bracket at depth zero', () => {
     // A `]` with no matching `[` cannot take the depth negative; the valid array
     // before it is still read.
