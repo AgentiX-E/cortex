@@ -167,9 +167,14 @@ export class MemoryLearningLoop {
       const window = this.#eligibleWindow(event);
       if (window === undefined) {
         unattributable++;
-        // Consumed, not left pending: a verdict that arrived before its window
-        // must never capture a window observed later (temporal inversion).
-        this.#settled.add(event.id);
+        // Leave the verdict pending, NOT permanently consumed. Arrival order is
+        // not time order: a host may report the verdict before its read window
+        // is flushed. #eligibleWindow already refuses any window whose latestAt
+        // is after the verdict, so keeping this pending can never retroactively
+        // capture a future window -- it only lets a time-valid window that is
+        // registered later be attributed on a subsequent settle. Permanently
+        // settling here would silently drop that credit (the root cause fixed
+        // by the arrival-order regression test).
         continue;
       }
       // `#eligibleWindow` already required the target memory to be in the

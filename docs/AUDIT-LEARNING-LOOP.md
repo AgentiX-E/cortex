@@ -94,3 +94,33 @@ and the default path still emits the same prompt bytes. The loop makes no LLM or
 embedding call — all arithmetic is on values the host holds — so the iteration
 costs ¥0. Product maturity and SOTA standing are reported separately in the
 execution tracking report.
+
+## Root-cause fix: arrival order must not destroy time-valid attribution
+
+A strict audit found a real orchestration defect in `settle()`: a verdict with
+no eligible read window was marked permanently settled on that call. The
+temporal-inversion guard that actually matters already lives in
+`#eligibleWindow` (`window.latestAt > event.at` is refused). Marking the verdict
+settled here confused **arrival order with time order**, contradicting the
+"time order, not arrival order" discipline established for the gap-2 trace.
+
+Consequence: a host that reports a verdict before its read window is flushed
+(async delivery, batched window writes) would have that verdict's credit
+**silently and permanently dropped** — even when a later-registered window is
+time-valid (`latestAt <= verdict.at`). The value function would never learn from
+that feedback, and `census().settled` would count it as done.
+
+Fix: an unattributable verdict is now left pending, not consumed. It is retried
+on the next `settle()`, so a time-valid window registered later is attributed;
+a genuinely future window is still refused by `#eligibleWindow`, so keeping the
+verdict pending cannot retroactively capture it.
+
+Verification (strict TDD): two RED tests were written first — (1) a verdict
+whose valid window is registered after it must be attributed on a later settle;
+(2) a pending verdict must still never capture a future window. GREEN restored
+both (23 tests in `learning-loop.test.ts`, 100/97.5/100/100 coverage on the
+file). Two reverse mutations confirmed guard strength: re-inserting the
+permanent `settled.add` fails exactly the two new tests; deleting the temporal
+guard fails exactly the temporal tests. GREEN restored after each. The fix is
+additive: default path, prompt bytes and every published accuracy/cost/chart
+figure are unchanged; cost ¥0.

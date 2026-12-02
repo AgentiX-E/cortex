@@ -215,6 +215,44 @@ describe('calibration bridge (gap 3) and honest reporting', () => {
   });
 });
 
+describe('arrival order must not destroy time-valid attribution (root-cause regression)', () => {
+  it('still attributes a verdict whose valid window is registered after the verdict', () => {
+    // A verdict can arrive before its read window is registered (async hosts,
+    // batched flush). When settle() runs with no window yet, the verdict must
+    // stay pending -- not be permanently consumed -- so a later-registered
+    // window whose latestAt <= verdict.at can still be attributed. The temporal
+    // guard lives in #eligibleWindow (window.latestAt > event.at), NOT here.
+    const loop = new MemoryLearningLoop({ lambda: 0.5 });
+    loop.recordFeedback(verdict({ id: 'f1', at: 200 }));
+    const s = store();
+    const first = loop.settle(s);
+    expect(first.unattributable).toBe(1);
+    expect(s.get('m1')!.value).toBe(0.4); // nothing attributed yet
+
+    // Register the window AFTER the verdict and after the first settle. Its
+    // clock (150) is <= verdict.at (200), so it is a time-valid window.
+    loop.observeRead('late-window', [read('m1', 150, 0.8)]);
+    const second = loop.settle(s);
+    // RED today: the verdict was permanently settled on the first call, so
+    // processed=0 and value stays 0.4. Expected after fix: attributed now.
+    expect(second.processed).toBe(1);
+    expect(s.get('m1')!.value).toBeCloseTo(0.6, 10);
+  });
+
+  it('never lets a pending verdict retroactively capture a future window', () => {
+    // Keeping an unattributable verdict pending must NOT weaken the temporal
+    // inversion guard: a window whose latestAt > verdict.at is still refused.
+    const loop = new MemoryLearningLoop({ lambda: 0.5 });
+    loop.recordFeedback(verdict({ id: 'f1', at: 50 }));
+    const s = store();
+    loop.settle(s); // no window yet -> verdict stays pending
+    loop.observeRead('future-window', [read('m1', 100, 0.8)]);
+    const report = loop.settle(s);
+    expect(report.unattributable).toBe(1);
+    expect(s.get('m1')!.value).toBe(0.4);
+  });
+});
+
 describe('option validation fails loudly at construction', () => {
   const bad: Array<[string, LearningOptions, RegExp]> = [
     ['NaN lambda', { lambda: Number.NaN }, /lambda/],
