@@ -8,5 +8,8 @@
     "@mastra/core": "1.85.0",
     "@mastra/libsql": "1.31.1",
     "@mastra/memory": "1.41.2"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.2"
   }
 }
