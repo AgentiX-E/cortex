@@ -75,6 +75,22 @@ const flag = (name) => {
   const at = argv.indexOf(name);
   return at === -1 ? undefined : argv[at + 1];
 };
+
+/**
+ * A numeric CLI option is a promise about the size of a reading. A bare Number() parses 'abc' and
+ * 'NaN' into NaN, and every comparison and arithmetic against NaN is false: a budget that bounds
+ * nothing, a sample that silently changes size. Validate at parse time, naming the offending flag.
+ * `min` is 0 for offsets (which may select the first block) and 1 for counts and budgets.
+ */
+function requireCount(name, raw, fallback, min = 1) {
+  if (raw === undefined) return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min) {
+    throw new TypeError(`${name} must be an integer >= ${min}, got ${JSON.stringify(raw)}`);
+  }
+  return value;
+}
+
 const asJson = argv.includes('--json');
 /**
  * Also write the machine-readable payload to this path, while still printing the table.
@@ -94,9 +110,9 @@ const asJson = argv.includes('--json');
  * One invocation, two outputs, and the file is what was printed.
  */
 const jsonOut = flag('--json-out');
-const limit = Number(flag('--limit') ?? 10);
-const people = Number(flag('--people') ?? 8);
-const wanted = Number(flag('--questions') ?? 100);
+const limit = requireCount('--limit', flag('--limit'), 10);
+const people = requireCount('--people', flag('--people'), 8);
+const wanted = requireCount('--questions', flag('--questions'), 100);
 /**
  * Skip this many questions of the stratified order before measuring.
  *
@@ -109,10 +125,10 @@ const wanted = Number(flag('--questions') ?? 100);
  * not depend on `count` and `stratify(all, n).slice(offset)` is the same list however the sample is cut up. A
  * shard taken this way is disjoint from its neighbours and reproducible from `(path, count, offset)` alone.
  */
-const offset = Number(flag('--offset') ?? 0);
+const offset = requireCount('--offset', flag('--offset'), 0, 0);
 // Overrides the token budget of the priced row, so a test (or a reader) can force the budget below one session
 // and watch the trim happen. 2,800 is the default because that is Contextier's mean context on this benchmark.
-const budgetTokens = Number(flag('--budget-tokens') ?? 2800);
+const budgetTokens = requireCount('--budget-tokens', flag('--budget-tokens'), 2800);
 /**
  * Run the reading stage as well as the retrieval stage.
  *

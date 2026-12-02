@@ -382,5 +382,29 @@ def test_a_retrieving_system_is_still_ingested_there() -> None:
     assert "reference/lexical" in by_provider(payload["scores"]), payload["scores"]
 
 
+@pytest.mark.parametrize(
+    "flag_name",
+    ["--limit", "--people", "--questions", "--offset", "--budget-tokens"],
+)
+@pytest.mark.parametrize("bad", ["abc", "NaN", "Infinity", "-1", "2.5"])
+def test_a_malformed_numeric_flag_is_refused_not_silently_ignored(flag_name: str, bad: str) -> None:
+    """A bare Number() turns 'abc' into NaN, and every comparison/arithmetic against NaN is false.
+
+    `--budget-tokens abc` used to trim to NaN chars (no bound) and print `cortex/trim-NaNk`;
+    `--questions abc` silently changed what the number is about. A malformed count is a broken
+    reading, not a permissive one, so the tool must name the offending flag and stop.
+    """
+    completed = subprocess.run(
+        ["node", str(TOOL), "--json", "--data", str(FIXTURE), flag_name, bad],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert completed.returncode != 0, completed.stdout
+    assert flag_name in completed.stderr, completed.stderr
+
+
 if __name__ == "__main__":
     sys.exit(subprocess.call(["pytest", "-q", __file__]))
