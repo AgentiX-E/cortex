@@ -1,0 +1,172 @@
+import { describe, it, expect } from 'vitest';
+import { fitPlatt, applyPlatt, type CalibrationSample, type PlattModel } from '../math/platt.js';
+
+/** Identity calibration: applyPlatt(model, z) === sigmoid(z), so stability is observable through the public fit/apply API. */
+const identity: PlattModel = { a: 1, b: 0, samples: 1, converged: true };
+import { createMemory } from '../domain/memory.js';
+import { defaultValueFunction } from '../value/value.js';
+import {
+  fitAbstentionCalibrator,
+  fitAbstentionModel,
+  decideRetrievalCalibrated,
+} from '../value/calibration.js';
+
+/** Deterministic labelled scores: a low-score population that is mostly wrong and a high-score one mostly right. */
+const separable = (): CalibrationSample[] => [
+  { score: 0.1, label: false },
+  { score: 0.2, label: false },
+  { score: 0.3, label: false },
+  { score: 0.7, label: true },
+  { score: 0.8, label: true },
+  { score: 0.9, label: true },
+];
+
+describe('sigmoid (through the identity calibration applyPlatt)', () => {
+  it('maps zero to one half and is monotonic', () => {
+    expect(applyPlatt(identity, 0)).toBeCloseTo(0.5, 12);
+    expect(applyPlatt(identity, -10)).toBeLessThan(applyPlatt(identity, 0));
+    expect(applyPlatt(identity, 10)).toBeGreaterThan(applyPlatt(identity, 0));
+  });
+
+  it('stays finite and in range at extreme arguments (no overflow)', () => {
+    expect(Number.isFinite(applyPlatt(identity, 1e6))).toBe(true);
+    expect(applyPlatt(identity, 1e6)).toBeLessThanOrEqual(1);
+    expect(applyPlatt(identity, -1e6)).toBeGreaterThanOrEqual(0);
+    expect(applyPlatt(identity, 1e6)).toBeCloseTo(1, 12);
+    expect(applyPlatt(identity, -1e6)).toBeCloseTo(0, 12);
+  });
+});
+
+describe('fitPlatt', () => {
+  it('fits a positive slope for separable data and returns converged parameters', () => {
+    const model = fitPlatt(separable());
+    expect(model.a).toBeGreaterThan(0);
+    expect(Number.isFinite(model.a)).toBe(true);
+    expect(Number.isFinite(model.b)).toBe(true);
+    expect(model.converged).toBe(true);
+    expect(model.samples).toBe(6);
+  });
+
+  it('maps low scores lower and high scores higher than the uncalibrated score', () => {
+    const model = fitPlatt(separable());
+    const low = applyPlatt(model, 0.1);
+    const high = applyPlatt(model, 0.9);
+    expect(low).toBeLessThan(0.1);
+    expect(high).toBeGreaterThan(0.9);
+    expect(high).toBeGreaterThan(low);
+  });
+
+  it('reduces log loss relative to the uncalibrated score on its training samples', () => {
+    const model = fitPlatt(separable());
+    const logLoss = (p: number, y: boolean): number => -(y ? Math.log(p) : Math.log(1 - p));
+    let before = 0;
+    let after = 0;
+    for (const { score, label } of separable()) {
+      before += logLoss(Math.min(1 - 1e-12, Math.max(1e-12, score)), label);
+      after += logLoss(Math.min(1 - 1e-12, Math.max(1e-12, applyPlatt(model, score))), label);
+    }
+    expect(after).toBeLessThan(before);
+  });
+
+  it('handles a single-class population by returning a constant calibrator with zero slope', () => {
+    const model = fitPlatt([
+      { score: 0.2, label: true },
+      { score: 0.4, label: true },
+      { score: 0.6, label: true },
+    ]);
+    expect(model.a).toBeCloseTo(0, 6);
+    expect(applyPlatt(model, 0.2)).toBeCloseTo(applyPlatt(model, 0.6), 6);
+    expect(applyPlatt(model, 0.5)).toBeGreaterThan(0.5);
+  });
+
+  it('refuses an empty sample set', () => {
+    expect(() => fitPlatt([])).toThrow(/non-empty/);
+  });
+
+  it('refuses scores outside [0, 1]', () => {
+    expect(() => fitPlatt([{ score: 1.5, label: true }])).toThrow(/score/);
+    expect(() => fitPlatt([{ score: -0.1, label: false }])).toThrow(/score/);
+  });
+
+  it('refuses non-finite scores', () => {
+    expect(() => fitPlatt([{ score: Number.NaN, label: true }])).toThrow(/score/);
+    expect(() => fitPlatt([{ score: Number.POSITIVE_INFINITY, label: false }])).toThrow(/score/);
+  });
+
+  it('refuses a non-boolean label rather than coercing it', () => {
+    expect(() => fitPlatt([{ score: 0.5, label: 1 } as unknown as CalibrationSample])).toThrow(
+      /label/,
+    );
+  });
+
+  it('uses a finite gradient fallback when the Hessian is degenerate', () => {
+    // Two contradictory labels at saturated scores give p*(1-p) near zero, so
+    // the Hessian determinant underflows and Newton must fall back to a gradient
+    // step instead of dividing by ~0 and producing an infinite parameter.
+    const model = fitPlatt([
+      { score: 0, label: true },
+      { score: 1, label: false },
+    ]);
+    expect(Number.isFinite(model.a)).toBe(true);
+    expect(Number.isFinite(model.b)).toBe(true);
+    expect(model.a).toBeGreaterThanOrEqual(0);
+    expect(model.a).toBeLessThanOrEqual(30);
+  });
+
+  it('refuses a sample with no labels of both classes when strict mode is requested', () => {
+    expect(() =>
+      fitPlatt(
+        [
+          { score: 0.2, label: true },
+          { score: 0.4, label: true },
+        ],
+        { requireBothClasses: true },
+      ),
+    ).toThrow(/both classes/);
+  });
+});
+
+describe('abstention calibration (issue #1 gap 3)', () => {
+  it('fits a calibrator that turns a fixed threshold into a host-adaptive decision', () => {
+    const calibrator = fitAbstentionCalibrator(separable());
+    // The uncalibrated best score 0.3 would be retrieved at threshold 0.25, but its
+    // calibrated probability is far lower, so the calibrated decision abstains.
+    expect(calibrator(0.3)).toBeLessThan(0.25);
+    expect(calibrator(0.9)).toBeGreaterThan(0.75);
+  });
+
+  it('decides retrieval on the calibrated probability, not the raw utility', () => {
+    const memory = createMemory({ content: 'x', confidence: 0.3, sourceTrust: 1 });
+    const calibrator = fitAbstentionCalibrator(separable());
+    const decision = decideRetrievalCalibrated([memory], defaultValueFunction, calibrator, 0.25);
+    expect(decision.retrieve).toBe(false);
+    expect(decision.calibratedProbability).toBeLessThan(0.25);
+    expect(decision.rawConfidence).toBeGreaterThan(0);
+  });
+
+  it('retrieves when the calibrated probability clears the threshold', () => {
+    const memory = createMemory({ content: 'x', confidence: 0.9, sourceTrust: 1 });
+    const calibrator = fitAbstentionCalibrator(separable());
+    const decision = decideRetrievalCalibrated([memory], defaultValueFunction, calibrator, 0.5);
+    expect(decision.retrieve).toBe(true);
+    expect(decision.calibratedProbability).toBeGreaterThanOrEqual(0.5);
+  });
+
+  it('abstains on an empty candidate set with zero confidence', () => {
+    const calibrator = fitAbstentionCalibrator(separable());
+    const decision = decideRetrievalCalibrated([], defaultValueFunction, calibrator, 0.5);
+    expect(decision.retrieve).toBe(false);
+    expect(decision.rawConfidence).toBe(0);
+    expect(decision.calibratedProbability).toBe(calibrator(0));
+  });
+
+  it('exposes the fitted parameters for auditing, not just the calibrator', () => {
+    const model = fitAbstentionModel(separable());
+    expect(model.a).toBeGreaterThan(0);
+    expect(model.samples).toBe(6);
+  });
+
+  it('propagates calibration input validation to the fitter', () => {
+    expect(() => fitAbstentionCalibrator([{ score: 2, label: true }])).toThrow(/score/);
+  });
+});

@@ -94,6 +94,16 @@ export {
   type RetrievalDecision,
 } from './value/value.js';
 
+// abstention calibration (issue #1, gap 3). The Platt numerics in math/platt.ts
+// stay internal to value/calibration.ts; only the host-facing API is public.
+export {
+  fitAbstentionCalibrator,
+  fitAbstentionModel,
+  decideRetrievalCalibrated,
+  type Calibrator,
+  type CalibratedRetrievalDecision,
+} from './value/calibration.js';
+
 // temporal
 export { currentFacts, currentValue, findContradictions } from './temporal/bitemporal.js';
 

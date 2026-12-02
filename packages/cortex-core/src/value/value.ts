@@ -38,7 +38,13 @@ export type RetrievalDecision =
 
 /**
  * Decide whether to retrieve/answer. Returns `retrieve: false` (abstention) when
- * the best candidate utility is below the calibrated threshold.
+ * the best candidate utility is below `threshold`.
+ *
+ * `threshold` here is caller-supplied and applied to the RAW utility; it is not
+ * calibrated. Hosts that need a threshold adaptive to their own usefulness base
+ * rate should fit a calibrator and use `decideRetrievalCalibrated` instead, which
+ * compares the same best utility after a Platt calibration. The word "calibrated"
+ * used to appear here without an implementation behind it (issue #1, gap 3).
  */
 export function decideRetrieval(
   candidates: MemoryValue[],
