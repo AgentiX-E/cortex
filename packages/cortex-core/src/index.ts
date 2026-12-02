@@ -117,6 +117,25 @@ export {
   type FeedbackCensus,
 } from './feedback/ingest.js';
 
+// delayed credit assignment (issue #1, gap 2). Eligibility traces attribute a
+// post-hoc verdict from gap 1 back to the memories in the read window, and the
+// attributed credit feeds gap 3's calibrator -- closing feedback -> credit ->
+// calibration.
+export {
+  eligibilityTrace,
+  feedbackDelta,
+  assignCredit,
+  applyCredit,
+  attributedCalibrationSamples,
+  fitAttributedCalibrator,
+  type ReadEvent,
+  type TraceMode,
+  type TraceOptions,
+  type Credit,
+  type CreditOptions,
+  type CreditApplication,
+} from './credit/eligibility.js';
+
 // temporal
 export { currentFacts, currentValue, findContradictions } from './temporal/bitemporal.js';
 
