@@ -305,6 +305,77 @@ describe('PlatformLanguageModelAdapter', () => {
     expect((await adapter.availability()).available).toBe(true);
   });
 
+  it('a failing prompt does not destroy a session a concurrent call has replaced it with', async () => {
+    // Bug: complete() discarded whatever #session currently held, even when a concurrent call
+    // with a different sampling config had already replaced the failing call's session. One
+    // call's transient error must not become another call's destroyed session.
+    let created = 0;
+    const destroyed: number[] = [];
+    let failA!: (reason: Error) => void;
+    const aPrompt = new Promise<string>((_resolve, reject) => {
+      failA = reject;
+    });
+    let aStarted!: () => void;
+    const aGate = new Promise<void>((resolve) => {
+      aStarted = resolve;
+    });
+    let bStarted!: () => void;
+    const bGate = new Promise<void>((resolve) => {
+      bStarted = resolve;
+    });
+
+    const fake: PlatformLanguageModel = {
+      availability: async () => 'available',
+      create: async () => {
+        created += 1;
+        const which = created;
+        return {
+          prompt: async (text: string) => {
+            if (which === 1) {
+              aStarted();
+              return aPrompt;
+            }
+            bStarted();
+            return `b:${text}`;
+          },
+          destroy: () => {
+            destroyed.push(which);
+          },
+        };
+      },
+    };
+    const adapter = new PlatformLanguageModelAdapter({ platform: fake });
+    const a = adapter.complete('a');
+    await aGate; // A is running on session 1
+    const b = adapter.complete('b', { temperature: 0.9 }); // replaces session 1 with session 2
+    await bGate; // B is now running on session 2
+    failA(new Error('session 1 broke'));
+    await expect(a).rejects.toThrow('session 1 broke');
+    expect(await b).toBe('b:b');
+    // Session 1 was destroyed on replacement. Session 2 must survive A's failure.
+    expect(destroyed).toEqual([1]);
+  });
+
+  it('coalesces concurrent acquires with identical options into one session', async () => {
+    // Bug: two prompts issued in the same tick both observed #session === null and each minted a
+    // session; the second discarded the first, so one create (with its side effects) was leaked and
+    // the first caller held a reference to an already-destroyed session.
+    let created = 0;
+    const fake: PlatformLanguageModel = {
+      availability: async () => 'available',
+      create: async () => {
+        created += 1;
+        await Promise.resolve(); // widen the race window between the availability check and create
+        return { prompt: async (text: string) => `v:${text}` };
+      },
+    };
+    const adapter = new PlatformLanguageModelAdapter({ platform: fake });
+    const [a, b] = await Promise.all([adapter.complete('a'), adapter.complete('b')]);
+    expect(a).toBe('v:a');
+    expect(b).toBe('v:b');
+    expect(created).toBe(1);
+  });
+
   it('is reachable from the ./web entry', () => {
     expect(webEntry.PlatformLanguageModelAdapter).toBe(PlatformLanguageModelAdapter);
     expect(typeof webEntry.checkAvailability).toBe('function');

@@ -60,6 +60,17 @@ export type AvailabilityReport = {
   reason: string;
 };
 
+/**
+ * A live session together with the options it was built for and a monotonic token. The token is what
+ * lets a call discard *its own* session on failure without destroying a session a concurrent call
+ * has since installed in the same slot.
+ */
+type Lease = {
+  session: PlatformSession;
+  key: string;
+  generation: number;
+};
+
 export type PlatformLanguageModelOptions = {
   /** Injected platform object; defaults to `globalThis.LanguageModel`. */
   platform?: PlatformLanguageModel;
@@ -138,6 +149,12 @@ export class PlatformLanguageModelAdapter implements LLM {
   readonly #options: PlatformLanguageModelOptions;
   #session: PlatformSession | null = null;
   #sessionKey = '';
+  /** Monotonic token: increment every time the live session changes, so a call can tell whether
+   *  the lease it holds is still the one installed in the slot. */
+  #generation = 0;
+  /** An in-flight session creation. Concurrent callers await it before inspecting the slot, so
+   *  two calls in the same tick cannot both observe an empty slot and each mint a session. */
+  #creating: Promise<Lease> | null = null;
 
   constructor(options: PlatformLanguageModelOptions = {}) {
     this.#options = options;
@@ -149,13 +166,17 @@ export class PlatformLanguageModelAdapter implements LLM {
   }
 
   async complete(prompt: string, opts: CompleteOptions = {}): Promise<string> {
-    const session = await this.#acquire(opts);
+    const lease = await this.#acquire(opts);
     try {
-      return await session.prompt(prompt);
+      return await lease.session.prompt(prompt);
     } catch (error) {
-      // A session that threw may hold partial state; the next call starts clean rather than
-      // inheriting whatever it was left in.
-      this.#discard();
+      // A session that threw may hold partial state, so the next call starts clean. But discard
+      // *only* if this call's lease is still the live one: a concurrent call with a different
+      // sampling config may have replaced it, and destroying that replacement would turn one
+      // call's transient error into another call's destroyed session.
+      if (this.#session === lease.session && this.#sessionKey === lease.key) {
+        this.#discard();
+      }
       throw error;
     }
   }
@@ -181,9 +202,19 @@ export class PlatformLanguageModelAdapter implements LLM {
     this.#session?.destroy?.();
     this.#session = null;
     this.#sessionKey = '';
+    this.#generation += 1;
   }
 
-  async #acquire(opts: CompleteOptions): Promise<PlatformSession> {
+  /**
+   * Resolve the session for a call's options.
+   *
+   * Two hazards are handled here. First, `availability()` and `create()` are both async, so two
+   * calls issued in the same tick can interleave at the await and both see an empty slot; awaiting
+   * `#creating` first makes the second caller wait and then reuse the session the first installed.
+   * Second, callers hold a generation-stamped lease rather than a bare session, so a late failure
+   * can only discard the lease it actually used.
+   */
+  async #acquire(opts: CompleteOptions): Promise<Lease> {
     const report = await this.availability();
     const status = report.status;
     const mayDownload = this.#options.allowDownload === true;
@@ -198,11 +229,6 @@ export class PlatformLanguageModelAdapter implements LLM {
       throw new Error(`the built-in model is not usable here: ${report.reason}`);
     }
 
-    const platform = readPlatform(this.#options.platform);
-    if (platform === undefined || typeof platform.create !== 'function') {
-      throw new Error('the platform object has no create(), so no session can be started');
-    }
-
     const temperature = opts.temperature ?? this.#options.temperature;
     // The platform fixes the token cap when a session is created, so a caller asking for a different
     // cap must get a new session. Reading only the construction-time value would silently ignore the
@@ -215,20 +241,60 @@ export class PlatformLanguageModelAdapter implements LLM {
       this.#options.systemPrompt,
     ]);
 
-    if (this.#session !== null && key === this.#sessionKey) return this.#session;
+    // Let any in-flight creation settle before deciding. Two calls in the same tick both pass
+    // availability(); without this await they would both see an empty slot and each mint a session,
+    // leaking one and leaving one caller holding a session the other immediately destroys. After
+    // the wait, the session-reuse check below reuses whatever the first caller installed.
+    if (this.#creating !== null) {
+      try {
+        await this.#creating;
+      } catch {
+        // The original caller observes its own error; this caller only needs the slot to settle.
+      }
+    }
 
-    this.#discard();
+    if (this.#session !== null && key === this.#sessionKey) {
+      return { session: this.#session, key, generation: this.#generation };
+    }
+
+    const creation = this.#create(key, temperature, maxOutputTokens);
+    this.#creating = creation;
+    try {
+      const lease = await creation;
+      this.#session = lease.session;
+      this.#sessionKey = lease.key;
+      this.#generation = lease.generation;
+      return lease;
+    } finally {
+      // The in-flight await above guarantees no second creation can start while this one is
+      // pending, so this is the sole owner and always clears the slot.
+      this.#creating = null;
+    }
+  }
+
+  /** Build a fresh session for a resolved key; bump the generation exactly once on success. */
+  async #create(
+    key: string,
+    temperature: number | undefined,
+    maxOutputTokens: number | undefined,
+  ): Promise<Lease> {
+    const platform = readPlatform(this.#options.platform);
+    if (platform === undefined || typeof platform.create !== 'function') {
+      throw new Error('the platform object has no create(), so no session can be started');
+    }
     const initialPrompts =
       this.#options.systemPrompt === undefined
         ? undefined
         : [{ role: 'system', content: this.#options.systemPrompt }];
-    this.#session = await platform.create({
+    const session = await platform.create({
       ...(initialPrompts === undefined ? {} : { initialPrompts }),
       ...(temperature === undefined ? {} : { temperature }),
       ...(this.#options.topK === undefined ? {} : { topK: this.#options.topK }),
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     });
-    this.#sessionKey = key;
-    return this.#session;
+    // The session being replaced belongs to a different resolved key (same-key callers returned
+    // the shared lease above), so it is safe to release it here.
+    this.#session?.destroy?.();
+    return { session, key, generation: this.#generation + 1 };
   }
 }
