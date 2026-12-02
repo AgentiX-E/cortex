@@ -104,6 +104,19 @@ export {
   type CalibratedRetrievalDecision,
 } from './value/calibration.js';
 
+// downstream feedback ingestion (issue #1, gap 1). The append-only event that
+// supplies the post-hoc signal gap 2 attributes and gap 3 calibrates against.
+export {
+  FeedbackLedger,
+  feedbackToCalibrationSamples,
+  aggregateCredit,
+  fitFeedbackCalibrator,
+  type FeedbackEvent,
+  type FeedbackSignal,
+  type AppendOutcome,
+  type FeedbackCensus,
+} from './feedback/ingest.js';
+
 // temporal
 export { currentFacts, currentValue, findContradictions } from './temporal/bitemporal.js';
 
