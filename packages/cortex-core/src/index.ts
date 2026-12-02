@@ -104,6 +104,21 @@ export {
   type CalibratedRetrievalDecision,
 } from './value/calibration.js';
 
+// strategic forgetting (SF-AMS, arXiv:2607.22562): the provider-agnostic
+// arithmetic core that evolves a memory's utility from usage, redundancy and
+// entity-consistent structure. Pure functions; every signal is caller-supplied.
+export {
+  compositeImportance,
+  diversityFactor,
+  survivalPotential,
+  strategicEvict,
+  type ImportanceInput,
+  type CisOptions,
+  type DiversityOptions,
+  type SurvivalOptions,
+  type EvictionResult,
+} from './value/utility-survival.js';
+
 // downstream feedback ingestion (issue #1, gap 1). The append-only event that
 // supplies the post-hoc signal gap 2 attributes and gap 3 calibrates against.
 export {
