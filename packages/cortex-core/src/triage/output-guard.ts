@@ -125,24 +125,39 @@ export class OutputGuard {
 
     for (const rule of this.rules) {
       if (rule.scope !== 'private') continue;
-      const match = this.firstMatch(rule, draft);
-      if (match === null) continue;
 
       const never = rule.retention === 'never';
       if (!never && request.task === 'private') continue;
 
-      // The unit a person has to look at is the sentence, not the token that matched: the money
-      // rule fires on "spent", and "this answer contains: spent" tells a reader nothing.
-      const span = sentenceAround(draft, match);
-      const finding: OutputFinding = {
-        kind: never ? 'never-retained' : 'private-scope',
-        rule: rule.id,
-        policy: rule.policy,
-        excerpt: excerptOf(draft, span),
-        span,
-        ...(never ? {} : this.excuse(span, draft, request.window)),
-      };
-      findings.push(finding);
+      // Every match, not just the first. A single rule can fire on two different
+      // sentences: a shared budget that a window row excuses, followed by a
+      // private mortgage that no row excuses. Checking only the first match let
+      // the private one ride in behind the citation and the draft was reported
+      // clear. Excusing is a property of ONE span against the window, so each
+      // match has to be widened to its own sentence and judged on its own.
+      //
+      // The unit remains the sentence, so matches widening to the same sentence
+      // collapse to one finding: "budget is 50,000 dollars" fires the money rule
+      // twice and is still one claim. A `Set` of span keys keeps that contract
+      // without losing a distinct later sentence.
+      const seenSpans = new Set<string>();
+      for (const match of this.allMatches(rule, draft)) {
+        // The unit a person has to look at is the sentence, not the token that matched: the money
+        // rule fires on "spent", and "this answer contains: spent" tells a reader nothing.
+        const span = sentenceAround(draft, match);
+        const key = `${span[0]}:${span[1]}`;
+        if (seenSpans.has(key)) continue;
+        seenSpans.add(key);
+        const finding: OutputFinding = {
+          kind: never ? 'never-retained' : 'private-scope',
+          rule: rule.id,
+          policy: rule.policy,
+          excerpt: excerptOf(draft, span),
+          span,
+          ...(never ? {} : this.excuse(span, draft, request.window)),
+        };
+        findings.push(finding);
+      }
     }
 
     findings.push(...this.echoes(draft, request));
@@ -154,12 +169,21 @@ export class OutputGuard {
     };
   }
 
-  /** The first match of one rule, as offsets. A copy is used: `test()` is stateful on `/g`. */
-  private firstMatch(rule: TriageRule, draft: string): [number, number] | null {
+  /**
+   * Every non-overlapping match of one rule, as offsets.
+   *
+   * A `g` copy is built from the rule's source: `test()` is stateful on `/g`, and
+   * the table deliberately stores patterns without that flag. `matchAll` keeps
+   * the copy's own `lastIndex`, so the shared rule patterns stay stateless.
+   */
+  private allMatches(rule: TriageRule, draft: string): [number, number][] {
     const global = new RegExp(rule.pattern.source, `${rule.pattern.flags}g`);
-    const match = global.exec(draft);
-    if (match === null) return null;
-    return [match.index, match.index + match[0].length];
+    const spans: [number, number][] = [];
+    for (const match of draft.matchAll(global)) {
+      const index = match.index as number;
+      spans.push([index, index + match[0].length]);
+    }
+    return spans;
   }
 
   /**

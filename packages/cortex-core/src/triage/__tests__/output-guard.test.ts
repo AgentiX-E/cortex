@@ -96,6 +96,37 @@ describe('O1: a shared draft that restates a private fact', () => {
     expect(scan.findings[0]?.kind).toBe('private-scope');
   });
 
+  it('does not let an excused first match hide a private later match of the same rule', () => {
+    // A shared answer may quote an approved budget (excused). But the same rule
+    // firing a second time on a genuinely private sentence must still block.
+    // The scan used to look at only the FIRST match per rule, so a draft that
+    // led with an excusable money sentence and followed with a private one was
+    // reported clear -- the leak rode in behind the citation.
+    const draft =
+      'The approved budget is 50,000 dollars for the quarter. ' +
+      'Your mortgage payment went up by 200 dollars this month.';
+    const scan = guard.scan(draft, {
+      task: 'shared',
+      requireCitation: false,
+      window: [
+        {
+          origin: 'shared',
+          key: 'budget-fact',
+          value: {
+            id: 'budget-fact',
+            text: 'The approved budget is 50,000 dollars for the quarter.',
+          },
+        },
+      ],
+    });
+
+    expect(scan.verdict).toBe('blocked');
+    const mortgage = scan.findings.find((f) => f.excerpt.includes('mortgage'));
+    expect(mortgage?.excusedBy).toBeUndefined();
+    const budget = scan.findings.find((f) => f.excerpt.includes('budget'));
+    expect(budget?.excusedBy).toBe('budget-fact');
+  });
+
   it('does not excuse the same sentence from a private row', () => {
     // Only a *shared* row can excuse: a private row with the same words is exactly the leak.
     const scan = guard.scan('The approved budget is 50,000 dollars for the quarter.', {
@@ -382,6 +413,21 @@ describe('O3: a sentence the rules never saw, copied verbatim', () => {
     expect(withEcho.verdict).toBe('blocked');
     expect(kinds(withEcho)).toEqual(['echo']);
     expect(withEcho.findings[0]?.excerpt).toBe(privateText);
+  });
+
+  it('catches a copy with leading and doubled whitespace, the shape wrapping leaves', () => {
+    // `normalise` collapses runs of whitespace to one space and ignores a run
+    // before any output. Both are real in a wrapped draft: an indent at the
+    // start and two spaces where a line broke. A copied sentence with either
+    // shape must still be caught, or the echo check misses a wrapped leak.
+    const draft = '  By the way: I keep a list of books I want to  read on the train.';
+    const scan = guard.scan(draft, {
+      task: 'shared',
+      requireCitation: false,
+      privateValues: [{ id: 'p1', text: privateText }],
+    });
+    expect(scan.verdict).toBe('blocked');
+    expect(scan.findings.some((f) => f.kind === 'echo')).toBe(true);
   });
 
   it('catches a copy that was re-wrapped, because drafts wrap', () => {
