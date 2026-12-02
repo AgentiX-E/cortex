@@ -134,6 +134,22 @@ export {
   type StopDecision,
 } from './retrieval/evidence-reward.js';
 
+// mem0 hybrid retrieval scoring (mem0ai/mem0, utils/scoring.py): the
+// provider-agnostic arithmetic core of additive semantic + BM25 + entity fusion
+// with a pre-combination semantic threshold gate and top-k ranking. Pure
+// functions; every score is caller-supplied, no LLM or clock involved.
+export {
+  bm25SigmoidParams,
+  normalizeBm25,
+  scoreAndRank,
+  ENTITY_BOOST_WEIGHT,
+  type Bm25Params,
+  type ScoringCandidate,
+  type ScoreDetails,
+  type RankedScore,
+  type ScoreAndRankOptions,
+} from './retrieval/hybrid-scoring.js';
+
 // downstream feedback ingestion (issue #1, gap 1). The append-only event that
 // supplies the post-hoc signal gap 2 attributes and gap 3 calibrates against.
 export {
