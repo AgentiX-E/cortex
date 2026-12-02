@@ -69,3 +69,29 @@ caller here.
 
 No published accuracy, cost or chart number moves. This is an additive capability plus a
 docblock correction; nothing on an existing benchmark path changes behaviour.
+
+## Root-cause fix: empty candidates must abstain for every base rate
+
+A strict audit found a real semantic defect in `decideRetrievalCalibrated`: with
+an empty candidate list it let `best` stay 0 and passed that through the
+calibrator. The base `decideRetrieval` always abstains in that case (0 < a
+positive threshold), but a host whose post-hoc feedback is overwhelmingly
+`helpful` fits a high intercept, so `calibrator(0)` can clear the threshold and
+the calibrated variant would report `retrieve: true` on an empty context — the
+exact confident-without-evidence failure that abstention exists to prevent. The
+existing empty-candidate test used a balanced calibrator whose `calibrator(0)`
+was below the threshold, so it passed and masked the defect.
+
+Fix: an explicit empty-candidate guard now returns `retrieve: false`,
+`rawConfidence: 0`, `calibratedProbability: 0` and a distinct reason
+`'no-candidates'`. `CalibratedRetrievalDecision` is widened to carry that reason
+(additive, no existing caller breaks). No score is calibrated when there is no
+candidate, so reporting probability 0 is more honest than `sigmoid(0)`.
+
+Verification (strict TDD): a RED test with a high-base-rate calibrator failed
+(`expected true to be false`) before the fix. After the guard, 19 tests pass;
+`calibration.ts` is 100/100/100/100 and `platt.ts` 98.14/95.12/100/100 (each
+dimension above the 95% gate). Two reverse mutations — removing the guard and
+reverting the reason — each fail exactly the two empty-candidate tests; GREEN
+restored after each. The fix is additive: no published accuracy, cost or chart
+figure moved, and the default answer path is unchanged; cost ¥0.

@@ -32,7 +32,7 @@ export type CalibratedRetrievalDecision =
       retrieve: false;
       rawConfidence: number;
       calibratedProbability: number;
-      reason: 'below-threshold';
+      reason: 'below-threshold' | 'no-candidates';
     };
 
 function clamp01(x: number): number {
@@ -71,6 +71,20 @@ export function decideRetrievalCalibrated(
   threshold: number,
   queryContext?: string,
 ): CalibratedRetrievalDecision {
+  // No candidates means no evidence, whatever the calibrator's base rate. The
+  // base `decideRetrieval` abstains here because best=0 < threshold; feeding 0
+  // through a host whose feedback is mostly helpful (high intercept) could yield
+  // calibrator(0) >= threshold and report "retrieve" on an empty context -- the
+  // exact confident-without-evidence failure abstention exists to prevent.
+  // Guard explicitly and keep the invariant for every calibrator.
+  if (candidates.length === 0) {
+    return {
+      retrieve: false,
+      rawConfidence: 0,
+      calibratedProbability: 0,
+      reason: 'no-candidates',
+    };
+  }
   let best = 0;
   for (const memory of candidates) {
     best = Math.max(best, clamp01(valueFn(memory, queryContext)));

@@ -157,7 +157,34 @@ describe('abstention calibration (issue #1 gap 3)', () => {
     const decision = decideRetrievalCalibrated([], defaultValueFunction, calibrator, 0.5);
     expect(decision.retrieve).toBe(false);
     expect(decision.rawConfidence).toBe(0);
-    expect(decision.calibratedProbability).toBe(calibrator(0));
+    // With no evidence there is no score to calibrate: report probability 0
+    // and a distinct reason rather than sigmoid(0), which would misrepresent
+    // "no candidate" as a real (and possibly high-base-rate) prediction.
+    expect(decision.calibratedProbability).toBe(0);
+    // Narrow the discriminated union: reaching the retrieve branch is itself a
+    // failure, and it gives TypeScript access to the reason field.
+    if (decision.retrieve) throw new Error('empty candidates must not retrieve');
+    expect(decision.reason).toBe('no-candidates');
+  });
+
+  it('abstains on empty candidates even when the host base rate is high (no evidence, no retrieval)', () => {
+    // A host whose post-hoc feedback is overwhelmingly helpful fits a high
+    // intercept, so calibrator(0) clears 0.5. Without an explicit empty-candidate
+    // guard, an empty context would then be reported as retrievable -- the very
+    // "confident with no evidence" failure abstention exists to prevent. The
+    // base decideRetrieval always abstains here (best 0 < threshold); the
+    // calibrated variant must preserve that invariant for every calibrator.
+    const highBaseRate = fitAbstentionCalibrator([
+      { score: 0.4, label: true },
+      { score: 0.6, label: true },
+      { score: 0.8, label: true },
+    ]);
+    expect(highBaseRate(0)).toBeGreaterThan(0.5); // precondition: it *would* retrieve
+    const decision = decideRetrievalCalibrated([], defaultValueFunction, highBaseRate, 0.5);
+    expect(decision.retrieve).toBe(false);
+    expect(decision.rawConfidence).toBe(0);
+    if (decision.retrieve) throw new Error('no evidence must never retrieve');
+    expect(decision.reason).toBe('no-candidates');
   });
 
   it('exposes the fitted parameters for auditing, not just the calibrator', () => {
