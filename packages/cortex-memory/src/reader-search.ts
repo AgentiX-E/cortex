@@ -251,7 +251,11 @@ export function parseSecondLookQuery(
       .split('\n')
       .map((part) => part.trim())
       .find((part) => part !== '') ?? '';
-  let text = line.replace(/^[-*>\d.)\s]+/, '').trim();
+  // Strip list markers, not leading digits that belong to the query. A marker is `-`, `*`, `>` or a
+  // number followed by `.`/`)` and whitespace (`1. boots`). A bare character class containing `\d`
+  // ate the number in `5k run` and `2023 half marathon`, searching for a different activity.
+  // The group repeats so stacked markers (`- 1. boots`) are all consumed.
+  let text = line.replace(/^(?:(?:[-*>]|\d+[.)])\s+)+/, '').trim();
   const label = LABELS.find((candidate) => text.toLowerCase().startsWith(candidate));
   if (label !== undefined) text = text.slice(label.length).trim();
   text = text.replace(/^["'`\u201c\u2018]+|["'`\u201d\u2019]+$/g, '').trim();

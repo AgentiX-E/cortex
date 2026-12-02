@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { assumptionOf, deriveAssumptions } from '../assumption.js';
+import { assumptionOf, deriveAssumptions, isAnswerable } from '../assumption.js';
 import type { KnowledgeFact, KnowledgeFrame } from '../frame.js';
 import { reviseLedger } from '../revision.js';
 
@@ -107,6 +107,43 @@ describe('reviseLedger: agreement is evidence, and costs nothing', () => {
       expect(persistence.support).toBe(1);
     }
     expect(result.revisions.filter((entry) => entry.verdict === 'refuted')).toEqual([]);
+  });
+
+  it('never revives a refuted persistence: agreement is support, not a state change', () => {
+    // The agreement pass runs after declared invalidations on purpose. A second observation that
+    // merely agrees with an already-refuted fact must add evidence (support) without restoring the
+    // fact's right to answer -- otherwise a superseded/invalidated belief is silently resurrected.
+    const rent = factOf({
+      id: 'r1',
+      frameId: 'f1',
+      text: 'The flat costs 900 a month.',
+      subject: 'flat',
+      predicate: 'rent',
+      at: T0,
+    });
+    const repeat = factOf({
+      id: 'r2',
+      frameId: 'f2',
+      text: 'The flat costs 900 a month.',
+      subject: 'flat',
+      predicate: 'rent',
+      at: T0 + 10 * DAY,
+    });
+    const city = factOf({
+      id: 'c1',
+      frameId: 'f3',
+      text: 'I live in Berlin.',
+      subject: 'user',
+      predicate: 'city',
+      at: T0 + 90 * DAY,
+    });
+    const result = reviseLedger([rent, repeat, city], { invalidations: [['c1', 'r1']] });
+    const retired = result.facts.find((fact) => fact.id === 'r1')!;
+    const persistence = assumptionOf(retired, 'persistence')!;
+    expect(persistence.status).toBe('refuted');
+    // Agreement still leaves its evidence behind; it just cannot undo the verdict.
+    expect(persistence.support).toBe(1);
+    expect(isAnswerable(retired)).toBe(false);
   });
 });
 

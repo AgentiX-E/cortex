@@ -160,6 +160,29 @@ describe('one predicate, three backends', () => {
     }
   });
 
+  it('defines a prefix in Unicode characters, not UTF-16 code units, on every backend', async () => {
+    // `sql.ts` bound `prefix.length` (UTF-16 code units) into `substr(key, 1, n)`, but SQLite counts
+    // Unicode characters: for an astral prefix such as an emoji the two disagree, and the prefix
+    // query silently returned nothing on the two SQLite paths while PostgreSQL's `startsWith` found
+    // the row. Prefix means the same thing on every backend.
+    const arms = await buildArms();
+    try {
+      for (const arm of arms) {
+        await arm.storage.put('facts', '😀start', { key: '😀start' });
+        await arm.storage.put('facts', '😀other', { key: '😀other' });
+        await arm.storage.put('facts', 'plain', { key: 'plain' });
+      }
+      for (const arm of arms) {
+        expect(await keysOf(arm.storage, { keyPrefix: '😀' }), arm.name).toEqual([
+          '😀other',
+          '😀start',
+        ]);
+      }
+    } finally {
+      for (const arm of arms) await arm.done();
+    }
+  });
+
   it('removes expired rows from the table rather than only hiding them', async () => {
     // `get` filtering an expired row is a read-time illusion; the two SQLite backends delete it, and this
     // asserts the PostgreSQL one does too. Asserted by reading through a *prefix query*, which is the path

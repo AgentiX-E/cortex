@@ -265,6 +265,13 @@ export class EmbeddingMemo implements VectorEraser {
    * observes the same error rather than one waiter hanging on a lost promise.
    */
   readonly #inFlight = new Map<string, Promise<Float64Array>>();
+  /**
+   * Keys erased while their miss was still in flight. The store write happens when the batch settles,
+   * after `forget()` returns, so a bare store delete is undone unless the writeback knows to skip the
+   * key. The marker lives only for the lifetime of that one flight and is cleared in its `finally`,
+   * so a later embed can cache the text again -- erasing is not a permanent ban.
+   */
+  readonly #erased = new Set<string>();
 
   constructor(inner: EmbedFn, options: EmbeddingMemoOptions = {}) {
     this.#inner = inner;
@@ -349,9 +356,15 @@ export class EmbeddingMemo implements VectorEraser {
         this.#embedderCalls += pending.length;
         const vectors = fetched.map((entry) => Float64Array.from(entry as EmbeddingVector));
         for (const [offset, text] of pending.entries()) {
-          // Stored as a `Float64Array` copy so a caller that mutates the vector it was handed cannot reach the
-          // store, and so a store implementation only ever has one type to hold.
-          this.#store.set(keys[offset]!, vectors[offset]!);
+          const key = keys[offset]!;
+          // If this text was erased while the batch was in flight, do not write it back. The caller
+          // still receives its vector (it asked for it), but the disclosure boundary that erased it
+          // does not silently regain a held copy.
+          if (!this.#erased.has(key)) {
+            // Stored as a `Float64Array` copy so a caller that mutates the vector it was handed cannot reach the
+            // store, and so a store implementation only ever has one type to hold.
+            this.#store.set(key, vectors[offset]!);
+          }
           resolved.set(text, Float64Array.from(vectors[offset]!));
         }
         settleBatch!(vectors);
@@ -361,6 +374,8 @@ export class EmbeddingMemo implements VectorEraser {
       } finally {
         for (const key of keys) {
           this.#inFlight.delete(key);
+          // The marker is scoped to this flight. Clear it so a later embed may cache the text anew.
+          this.#erased.delete(key);
         }
       }
     }
@@ -411,7 +426,12 @@ export class EmbeddingMemo implements VectorEraser {
   forget(texts: readonly string[]): number {
     let removed = 0;
     for (const text of new Set(texts)) {
-      if (this.#store.delete(this.#keyOf(this.#fingerprint, text))) removed += 1;
+      const key = this.#keyOf(this.#fingerprint, text);
+      if (this.#store.delete(key)) removed += 1;
+      // If a miss for this text is still in flight, its writeback would reintroduce the entry after
+      // this method returns. Mark the key so the writeback skips it; the marker is cleared when that
+      // flight settles. Without a flight, no marker is needed and none is left behind.
+      if (this.#inFlight.has(key)) this.#erased.add(key);
     }
     return removed;
   }

@@ -150,6 +150,20 @@ describe('parseSecondLookQuery', () => {
     });
   });
 
+  it('keeps a leading digit that belongs to the query, not to a list marker', () => {
+    // `5k run` and `2023 half marathon` are activities a person would name. A character class that
+    // swallowed every leading digit stripped the number off the query and searched for something else.
+    // A list marker is a digit followed by `.` or `)` and whitespace -- `1. boots`, not `5k run`.
+    expect(parseSecondLookQuery('5k run last summer', QUESTION, options)).toEqual({
+      kind: 'query',
+      query: '5k run last summer',
+    });
+    expect(parseSecondLookQuery('2023 half marathon', QUESTION, options)).toEqual({
+      kind: 'query',
+      query: '2023 half marathon',
+    });
+  });
+
   it('takes the first non-empty line when the model explains itself above the answer', () => {
     expect(
       parseSecondLookQuery(

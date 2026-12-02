@@ -569,4 +569,41 @@ describe('erasing a vector is an operation of the store', () => {
     expect(model.forget(['alpha'])).toBe(1);
     expect(model.stats().stored).toBe(1);
   });
+
+  it('erases a text even when the embed that would store it is still in flight', async () => {
+    // An erasure racing an in-flight miss must not be undone when the batch settles. The store write
+    // happens on settle, after forget() has already returned, so without coordination the erased
+    // vector is written back and the disclosure boundary silently keeps what it just erased.
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const memo = new EmbeddingMemo(() => gate.then(() => [[1, 2]]));
+    const pending = memo.embed(['secret text']);
+    expect(memo.forget(['secret text'])).toBe(0); // nothing in the store yet
+    release();
+    await pending;
+    expect(memo.held(['secret text'])).toBe(0);
+    expect(memo.stats().stored).toBe(0);
+  });
+
+  it('allows a later embed to cache a text that was erased during an earlier flight', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const memo = new EmbeddingMemo(() => {
+      calls += 1;
+      return gate.then(() => [[calls]]);
+    });
+    const pending = memo.embed(['t']);
+    memo.forget(['t']);
+    release();
+    await pending;
+    expect(memo.held(['t'])).toBe(0);
+    // The erase marker is scoped to the flight it raced; a fresh embed may cache the text anew.
+    await memo.embed(['t']);
+    expect(memo.held(['t'])).toBe(1);
+  });
 });

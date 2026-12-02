@@ -102,20 +102,28 @@ function statusFor(verdict: RevisionVerdict): AssumptionStatus {
   return STATUS_OF[verdict];
 }
 
-/** Rewrite one assumption on a fact, counting the observation. A fact without that kind is untouched. */
+/**
+ * Rewrite one assumption on a fact, counting the observation. A fact without that kind is untouched.
+ *
+ * Agreement is evidence, not a state change: a `confirmed` observation adds `support`, but it can never
+ * undo a `refuted` verdict already recorded. The agreement pass runs after supersession and declared
+ * invalidations on purpose; letting a later "these two agree" flip a refuted assumption back to
+ * confirmed would resurrect a belief the ledger had already retired, and `isAnswerable` would start
+ * answering with it again. Support accumulates either way, so the evidence is not lost.
+ */
 function apply(fact: KnowledgeFact, kind: AssumptionKind, verdict: RevisionVerdict): KnowledgeFact {
   const list = fact.assumptions ?? [];
   if (!list.some((assumption) => assumption.kind === kind)) return fact;
-  const next: Assumption[] = list.map((assumption) =>
-    assumption.kind === kind
-      ? {
-          ...assumption,
-          status: statusFor(verdict),
-          support: assumption.support + (verdict === 'confirmed' ? 1 : 0),
-          contradict: assumption.contradict + (verdict === 'refuted' ? 1 : 0),
-        }
-      : assumption,
-  );
+  const next: Assumption[] = list.map((assumption) => {
+    if (assumption.kind !== kind) return assumption;
+    const support = assumption.support + (verdict === 'confirmed' ? 1 : 0);
+    const contradict = assumption.contradict + (verdict === 'refuted' ? 1 : 0);
+    // A `refuted` status is terminal for this assumption: it answers no default question. Agreement
+    // may add support; it may not restore the status or pretend the contradiction did not happen.
+    const status =
+      verdict === 'confirmed' && assumption.status === 'refuted' ? 'refuted' : statusFor(verdict);
+    return { ...assumption, status, support, contradict };
+  });
   return { ...fact, assumptions: next };
 }
 

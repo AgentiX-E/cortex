@@ -122,6 +122,29 @@ describe('a storage failure, seen by the caller', () => {
     await storage.close();
   });
 
+  it('leaves the connection writable after BEGIN itself fails', async () => {
+    // `#open` was being set before `await BEGIN`, so a BEGIN that failed left it set forever: every
+    // later put/del/transaction was refused with a lie -- "a transaction is open" when none was.
+    const base = sessionFor(createBetterSqliteEngine());
+    const withBrokenBegin: SqlSession = {
+      exec: async (sql) => {
+        if (sql.trim().toUpperCase() === 'BEGIN') throw new Error(MEASURED);
+        await base.exec(sql);
+      },
+      run: (sql, params) => base.run(sql, params),
+      all: (sql, params) => base.all(sql, params),
+      close: () => base.close(),
+    };
+    const storage = storageOver(withBrokenBegin);
+    await expect(storage.transaction(async (tx) => tx.put('t', 'k', 1))).rejects.toBeInstanceOf(
+      StorageUnavailableError,
+    );
+    // A failed BEGIN never opened a transaction. The next write must succeed, not be refused.
+    await expect(storage.put('t', 'k2', 2)).resolves.toBeUndefined();
+    expect(await storage.get('t', 'k2')).toEqual(2);
+    await storage.close();
+  });
+
   it('propagates the raw failure when no translator is installed', async () => {
     // The server and embedded backends have no such translation to make; their errors are already theirs.
     const { session } = refusesWrites(sessionFor(createBetterSqliteEngine()));

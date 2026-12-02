@@ -165,23 +165,32 @@ export class SqlStorage implements Storage {
       del: (table: string, key: string) => this.#del(table, key),
     };
 
-    this.#open = true;
-    await this.#ready;
-    await this.#session.exec('BEGIN');
     try {
+      // `#open` is set only once BEGIN has succeeded. Setting it before the await meant a failed
+      // schema-ready or BEGIN (a storage-level failure that gets translated for the caller) left the
+      // flag set with its `finally` out of reach, so every later write was refused as "inside a
+      // transaction" when none had ever opened.
+      await this.#ready;
+      await this.#session.exec('BEGIN');
+      this.#open = true;
       const result = await fn(tx);
       await this.#session.exec('COMMIT');
       return result;
     } catch (error) {
-      try {
-        await this.#session.exec('ROLLBACK');
-      } catch (rollbackError) {
-        // Both failures are reported. Throwing only the first would leave the caller believing the
-        // connection is clean when the one operation that makes it clean is the one that failed.
-        throw new AggregateError(
-          [error, rollbackError],
-          'transaction body failed and the rollback failed: this connection is in an unknown state',
-        );
+      // Only roll back a transaction that actually opened. If BEGIN itself failed there is nothing to
+      // undo, and a ROLLBACK on a connection with no active transaction fails too -- reporting two
+      // errors for one failure and hiding the real one behind an AggregateError.
+      if (this.#open) {
+        try {
+          await this.#session.exec('ROLLBACK');
+        } catch (rollbackError) {
+          // Both failures are reported. Throwing only the first would leave the caller believing the
+          // connection is clean when the one operation that makes it clean is the one that failed.
+          throw new AggregateError(
+            [error, rollbackError],
+            'transaction body failed and the rollback failed: this connection is in an unknown state',
+          );
+        }
       }
       throw error;
     } finally {

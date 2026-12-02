@@ -108,6 +108,19 @@ describe('isClaim', () => {
     expect(isClaim('who did pocahontas marry')).toBe(false);
   });
 
+  it('refuses an emphatic question ending in ?! or ?! plus trailing marks', () => {
+    // A question is still a question when the writer adds emphasis. `endsWith('?')` alone misses
+    // it: the terminal punctuation cluster `?!` ends in `!`, so the gate published the question.
+    expect(isClaim('Are you coming to the party?!')).toBe(false);
+    expect(isClaim('Is this really happening?!')).toBe(false);
+    expect(claimsIn('Are you coming to the party?!')).toEqual([]);
+  });
+
+  it('still accepts a plain exclamation, which is not a question', () => {
+    expect(isClaim('The show was great!')).toBe(true);
+    expect(isClaim('I like cats!')).toBe(true);
+  });
+
   it('refuses an instruction', () => {
     expect(isClaim('please continue, provide 10 additional examples')).toBe(false);
     expect(isClaim('create the focal and sub-ordinate goals based on the interviews')).toBe(false);

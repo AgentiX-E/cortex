@@ -166,7 +166,11 @@ export function splitSentences(text: string): string[] {
 export function isClaim(sentence: string): boolean {
   const trimmed = sentence.trim();
   if (wordCount(trimmed) < MIN_CLAIM_WORDS) return false;
-  if (trimmed.endsWith('?')) return false;
+  // The terminal punctuation is a cluster, not one character. `?!` and `!?` are emphatic questions;
+  // checking only `endsWith('?')` let them through as claims and published a question to colleagues.
+  // A plain `!` cluster has no `?` and stays an assertion.
+  const terminal = /[!?]+$/.exec(trimmed)?.[0] ?? '';
+  if (terminal.includes('?')) return false;
   return !REQUEST_OPENERS.test(trimmed);
 }
 

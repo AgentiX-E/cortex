@@ -151,7 +151,11 @@ export function kvQuery(
   const prefix = predicate.keyPrefix;
   if (prefix !== undefined && prefix !== '') {
     conditions.push('substr(key, 1, ?) = ?');
-    params.push(prefix.length, prefix);
+    // SQLite's `substr` counts Unicode characters, while JS `String.length` counts UTF-16 code units.
+    // For astral characters (emoji, rare CJK extensions) the two differ: `😀`.length is 2 but SQLite
+    // counts it as 1. Binding the code-unit length made such a prefix never match. Count code points
+    // so the SQL filter agrees with the `startsWith` definition used by the idb and pg backends.
+    params.push([...prefix].length, prefix);
   }
   return { sql: `SELECT value, tags FROM kv WHERE ${conditions.join(' AND ')}`, params };
 }
