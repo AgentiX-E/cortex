@@ -119,6 +119,21 @@ export {
   type EvictionResult,
 } from './value/utility-survival.js';
 
+// HORMA evidence-grounded retrieval reward (arXiv:2606.11680): the
+// provider-agnostic arithmetic core for scoring a retrieval offline (eq. 7
+// Jaccard overlap), select/done stop decisions, and GRPO group-relative
+// advantage. Pure functions; the caller supplies normalised evidence units.
+export {
+  evidenceRetrievalReward,
+  marginalRetrievalReward,
+  retrievalStopDecision,
+  groupRelativeAdvantage,
+  type RetrievalReward,
+  type StopState,
+  type StopPolicy,
+  type StopDecision,
+} from './retrieval/evidence-reward.js';
+
 // downstream feedback ingestion (issue #1, gap 1). The append-only event that
 // supplies the post-hoc signal gap 2 attributes and gap 3 calibrates against.
 export {
