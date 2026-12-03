@@ -220,6 +220,21 @@ describe('SF-AMS survival as an offline retention instrument', () => {
       ),
     ).toThrow(/capacity/);
   });
+
+  it('counts a duplicated kept id once so goldRecall stays within [0, 1]', () => {
+    // Two distinct candidates injected under the same id, both kept. Recall is
+    // |kept ∩ gold| / |gold| — a set overlap — so the duplicate must not push the
+    // reading above 1. This is the second call site of the same recall helper.
+    const reading = sfamsRetentionReading(
+      [
+        { id: 'e1', salience: 0.8, entityWeight: 0.6, usage: 1 },
+        { id: 'e1', salience: 0.7, entityWeight: 0.4, usage: 1 },
+      ],
+      new Set(['e1']),
+      2,
+    );
+    expect(reading.goldRecall).toBe(1);
+  });
 });
 
 describe('compareMechanism produces an attributable reading', () => {
@@ -259,5 +274,22 @@ describe('compareMechanism produces an attributable reading', () => {
     };
     expect(() => compareMechanism('horma', instance)).toThrow(/hormaRetrievalReading/);
     expect(() => compareMechanism('sfams', instance)).toThrow(/sfamsRetentionReading/);
+  });
+
+  it('counts each gold id once when injected ids repeat, so recall never exceeds 1', () => {
+    // Recall is a set-overlap ratio, |ids ∩ gold| / |gold|. The instrument accepts
+    // injected data with no uniqueness constraint, so a duplicated id must not be
+    // counted twice: a one-gold instance with two copies would otherwise read 2.0
+    // and hand a false direction signal to the runner-decision gate. Both the
+    // retriever's own order (baseline) and the fused order (treatment) are read.
+    const reading = compareMechanism('mem0', {
+      gold: new Set(['e1']),
+      hits: [hit('e1', 0.9, 0.9, 0.9), hit('e1', 0.8, 0.8, 0.8)],
+      k: 2,
+      options: { threshold: 0.05 },
+    });
+    expect(reading.baselineRecall).toBe(1);
+    expect(reading.treatmentRecall).toBe(1);
+    expect(reading.delta).toBe(0);
   });
 });

@@ -94,9 +94,13 @@ export type SfamsReading = Readonly<{
 
 function recallOf(ids: readonly string[], gold: ReadonlySet<string>): number {
   if (gold.size === 0) return 1;
-  let found = 0;
-  for (const id of ids) if (gold.has(id)) found++;
-  return found / gold.size;
+  // Recall is a set overlap, |ids ∩ gold| / |gold|. The instrument accepts
+  // injected ids with no uniqueness guarantee, so de-duplicate before counting:
+  // otherwise a repeated gold id could report a recall above 1 and hand a false
+  // direction signal to the runner-decision gate.
+  const found = new Set<string>();
+  for (const id of ids) if (gold.has(id)) found.add(id);
+  return found.size / gold.size;
 }
 
 /**
