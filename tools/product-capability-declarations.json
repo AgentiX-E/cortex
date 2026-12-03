@@ -372,6 +372,21 @@
       "symbols": [
         "CortexProductProvider"
       ]
+    },
+    {
+      "category": "mechanism-replication-instrument-only",
+      "rationale": "The arithmetic cores of the three replicated SOTA mechanisms (SF-AMS survival, HORMA evidence reward, mem0 hybrid scoring) were exported from cortex-core as host-facing debt for several rounds. The offline instrument in cortex-eval/src/mechanism-ablation.ts is now their first non-test caller, which makes them instrument-only product exports rather than orphans: the instrument is the capability they serve at this stage. They stay here until a registered DeepSeek-pinned A/B dispatch justifies wiring one into the shipped answer path; until then the accuracy gain is a hypothesis and the instrument's direction signal is the only measurement. This boundary declaration records that decision rather than hiding it as a missing product caller.",
+      "symbols": [
+        "compositeImportance",
+        "diversityFactor",
+        "survivalPotential",
+        "strategicEvict",
+        "evidenceRetrievalReward",
+        "groupRelativeAdvantage",
+        "scoreAndRank",
+        "RetrievalReward",
+        "ScoringCandidate"
+      ]
     }
   ]
 }

@@ -803,3 +803,23 @@ export {
   type CacheCreditSample,
   type CacheCreditVariant,
 } from './cache-credit.js';
+
+// Offline mechanism instrument: a zero-cost direction signal that reuses the three audited
+// cortex-core primitives (mem0 scoreAndRank, HORMA Jaccard/advantage, SF-AMS survival) over a
+// fixed injected hit list and gold set. It is a measuring instrument, not a shipped answer path —
+// no model, embedder, clock or I/O — so a runner is spent only on a mechanism whose reading moves.
+export {
+  mem0RetrievalReading,
+  hormaRetrievalReading,
+  sfamsRetentionReading,
+  compareMechanism,
+  type MechanismHit,
+  type RetentionCandidate,
+  type Mem0InstrumentOptions,
+  type SurvivalInstrumentOptions,
+  type MechanismKind,
+  type MechanismReading,
+  type Mem0Reading,
+  type HormaReading,
+  type SfamsReading,
+} from './mechanism-ablation.js';

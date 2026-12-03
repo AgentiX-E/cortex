@@ -86,7 +86,7 @@ So the column records the claim and says what it was based on. Where the claim i
 work — the rows the audit grouped as "the instrument ranks, the product does not" — the
 evidence is the `state` column, which is derived.
 
-## The boundary (55 product exports)
+## The boundary (64 product exports)
 
 Product exports whose only callers are the instrument. This is the audit's §3.3 argument as a
 set of names rather than a paragraph, and `pnpm ledger:check` fails on a new member: a
@@ -140,4 +140,10 @@ The adapter that presents the product as a `MemorySystem` for a competitor's har
 `CortexProductProvider` is the shipped arm in the shape a retrieval harness asks for, and its only caller is `tools/competitor-product.mjs` -- which is the property that makes it worth having. A comparison whose cortex row is a bare session adapter measures a configuration nobody installs, so the product needs one seam that a harness knowing nothing about its internals can drive. It is not a capability a deployment calls; it is the instrument's handle on the product, declared in the product because the reverse dependency (`cortex-eval` importing `cortex-memory`) is the allowed direction.
 
 `CortexProductProvider`
+
+### mechanism-replication-instrument-only (9)
+
+The arithmetic cores of the three replicated SOTA mechanisms (SF-AMS survival, HORMA evidence reward, mem0 hybrid scoring) were exported from cortex-core as host-facing debt for several rounds. The offline instrument in cortex-eval/src/mechanism-ablation.ts is now their first non-test caller, which makes them instrument-only product exports rather than orphans: the instrument is the capability they serve at this stage. They stay here until a registered DeepSeek-pinned A/B dispatch justifies wiring one into the shipped answer path; until then the accuracy gain is a hypothesis and the instrument's direction signal is the only measurement. This boundary declaration records that decision rather than hiding it as a missing product caller.
+
+`RetrievalReward`, `ScoringCandidate`, `compositeImportance`, `diversityFactor`, `evidenceRetrievalReward`, `groupRelativeAdvantage`, `scoreAndRank`, `strategicEvict`, `survivalPotential`
 
