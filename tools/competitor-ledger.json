@@ -889,6 +889,66 @@
       "kind": "ours",
       "source": "run 46529321244 note-18 matched-reader pilot, 20 stratified LongMemEval-S questions (round-robin across 5 capabilities), deepseek-chat reader + deepseek-chat judge, temp=0, top-k=10; artifact competitor-read.json",
       "note": "SELF-answering arm: cortex-product's own reader generates the answer, unlike the shared-reader arms in this pilot, so 18/20 is reader+memory, NOT memory alone -- not a pure-memory win over mem0. Paired McNemar vs mem0: +6/-0, delta +30pp, exact two-tailed p=0.0313. 6,606 own prompt tokens/question (6,682 incl. completion) at ¥0.014/q -> 136.24 pts/1M; cannot reach mem0's 339.37 without 224% accuracy, so the cost axis of this pilot still belongs to mem0. 20-question sample; not sorted against 500-question rows."
+    },
+    {
+      "system": "cortex-product",
+      "score": 86.0,
+      "correct": 86,
+      "total": 100,
+      "dataset": "LongMemEval",
+      "variant": "S",
+      "scoring": "single",
+      "answerModel": "deepseek-chat",
+      "judge": "deepseek-chat",
+      "harness": "cortex-competitor-retrieval-47027164906-dsreader-dsjudge",
+      "kind": "ours",
+      "source": "run 47027164906 note-18 same-LLM comparison, 100 stratified LongMemEval-S questions (round-robin across 5 capabilities), deepseek-chat reader + deepseek-chat judge, temp=0, top-k=10, sut=mem0 infer=0, product=cortex-product; artifact competitor-read.json",
+      "note": "SELF-answering arm on OUR harness with a SHARED DeepSeek judge: cortex-product's own reader generates the answer, so 86/100 is reader+memory, NOT memory alone. Paired McNemar vs mem0 (shared reader): +29/-2, delta +27pp, exact two-tailed p=0.0000 -- but the gap mixes a self reader against a shared one, so it is NOT a pure-memory win. 6,569 own prompt tokens/question (6,639 incl. completion) at 0.014 CNY/q -> 130.92 pts/1M. Distinct six-tuple from the 20Q pilot and the 500Q rows; not sorted against them."
+    },
+    {
+      "system": "lexical-reference",
+      "score": 65.0,
+      "correct": 65,
+      "total": 100,
+      "dataset": "LongMemEval",
+      "variant": "S",
+      "scoring": "single",
+      "answerModel": "deepseek-chat",
+      "judge": "deepseek-chat",
+      "harness": "cortex-competitor-retrieval-47027164906-dsreader-dsjudge",
+      "kind": "ours",
+      "source": "run 47027164906 note-18 same-LLM comparison, 100 stratified LongMemEval-S questions (round-robin across 5 capabilities), deepseek-chat reader + deepseek-chat judge, temp=0, top-k=10, sut=mem0 infer=0, product=cortex-product; artifact competitor-read.json",
+      "note": "Shared deepseek-chat reader on OUR harness; 65/100, recall@10 89%, MRR 0.701, 34,563 prompt tokens/question -> 18.81 pts/1M. Against mem0 (shared reader) the paired McNemar is -6pp p=0.3771 (not significant): lexical leads cost-efficiency nowhere and accuracy not significantly. 100-question sample, its own six-tuple."
+    },
+    {
+      "system": "cortex-session",
+      "score": 64.0,
+      "correct": 64,
+      "total": 100,
+      "dataset": "LongMemEval",
+      "variant": "S",
+      "scoring": "single",
+      "answerModel": "deepseek-chat",
+      "judge": "deepseek-chat",
+      "harness": "cortex-competitor-retrieval-47027164906-dsreader-dsjudge",
+      "kind": "ours",
+      "source": "run 47027164906 note-18 same-LLM comparison, 100 stratified LongMemEval-S questions (round-robin across 5 capabilities), deepseek-chat reader + deepseek-chat judge, temp=0, top-k=10, sut=mem0 infer=0, product=cortex-product; artifact competitor-read.json",
+      "note": "Shared deepseek-chat reader on OUR harness; 64/100, recall@10 87%, MRR 0.746, 33,310 prompt tokens/question -> 19.21 pts/1M. Paired McNemar vs mem0 (shared reader) -5pp p=0.4421 (not significant): the 5-point accuracy edge is not established and costs 17x the tokens. Distinct six-tuple from the 20Q pilot and 500Q rows."
+    },
+    {
+      "system": "Mem0",
+      "score": 59.0,
+      "correct": 59,
+      "total": 100,
+      "dataset": "LongMemEval",
+      "variant": "S",
+      "scoring": "single",
+      "answerModel": "deepseek-chat",
+      "judge": "deepseek-chat",
+      "harness": "cortex-competitor-retrieval-47027164906-dsreader-dsjudge",
+      "kind": "ours",
+      "source": "run 47027164906 note-18 same-LLM comparison, 100 stratified LongMemEval-S questions (round-robin across 5 capabilities), deepseek-chat reader + deepseek-chat judge, temp=0, top-k=10, sut=mem0 infer=0, product=cortex-product; artifact competitor-read.json",
+      "note": "Mem0 2.2.1 with infer=0 (stores turns as given, no LLM extraction) + a SHARED deepseek-chat reader on OUR harness; 59/100, recall@10 99% but single-gold hits, 1,942 prompt tokens/question -> 303.81 pts/1M, the cost-efficiency leader of this 100-question board. Paired McNemar vs cortex-session (shared reader) -5pp p=0.4421 and vs lexical-reference -6pp p=0.3771: cost leader, accuracy not significantly different. Distinct six-tuple from the OmniMemEval and vendor-published Mem0 rows."
     }
   ]
 }
