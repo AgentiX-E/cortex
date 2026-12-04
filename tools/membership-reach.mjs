@@ -162,6 +162,11 @@ const SPEAKER_HELPED =
 function contentTokens(text) {
   return new Set(
     String(text)
+      // Fold diacritics before the ASCII filter: "Zoë's wedding" and "Zoe's wedding in Paris" are
+      // the same proper noun, and dropping ë to whitespace would make identity miss the pair. NFD
+      // decomposes the accented letter and the combining mark is then removed.
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
       .replace(/[^a-z0-9$£€.,\s-]/g, ' ')
       .split(/[\s]+/)
@@ -413,7 +418,14 @@ function answerNumber(answer) {
  */
 function magnitude(row, monetary) {
   if (!monetary) return 1;
-  const match = /\$?\s?(\d[\d,]*(?:\.\d+)?)/.exec(String(row));
+  const text = String(row);
+  // A money delta moves by the amount the $ names, not by the first number anywhere on the row.
+  // A line such as "3-bedroom townhouse | event raised over $5,000 | 2023/05/20" starts with the
+  // room count and ends with a date; a left-to-right scan would take 3 and price a $5,000
+  // attribution as -3. When a currency sign is present it is the amount's own marker, so read the
+  // number attached to it. Fall back to the first number only when the row carries no currency.
+  const money = /\$\s*(\d[\d,]*(?:\.\d+)?)/.exec(text);
+  const match = money ?? /(\d[\d,]*(?:\.\d+)?)/.exec(text);
   if (match === null) return 1;
   return Number(match[1].replace(/,/g, ''));
 }
@@ -655,6 +667,21 @@ function selfTest() {
     [
       'a prose answer does not parse',
       answerNumber('Cannot be determined from the evidence.') === undefined,
+    ],
+    [
+      'a monetary magnitude reads the currency amount, not a number inside the item name',
+      magnitude(
+        '3-bedroom townhouse in Brookside | event raised over $5,000; user helped organize | 2023/05/20',
+        true,
+      ) === 5000,
+    ],
+    [
+      'a monetary magnitude with no currency sign still reads the first number',
+      magnitude('3-bedroom townhouse | old item replaced', true) === 3,
+    ],
+    [
+      'content tokens keep a diacritic-bearing proper noun',
+      contentTokens("Zoë's wedding in Paris").has('zoe'),
     ],
   ];
   let failed = 0;
