@@ -139,7 +139,21 @@ export function fitPlatt(samples: CalibrationSample[], options: FitOptions = {})
       hAB -= w * sample.score;
       hBB -= w;
     }
-    if (Math.max(Math.abs(gradA), Math.abs(gradB)) < tolerance) {
+    // KKT-aware convergence. The box constraint a in [0,30], b in [-30,30] means
+    // a gradient pointing OUT of the feasible region is a SATISFIED condition, not
+    // a failure to converge: at a=0 a negative gradA says the unconstrained slope
+    // wants to be negative, so the constrained optimum sits exactly on that bound.
+    // Testing only |grad| < tolerance would report non-convergence forever and,
+    // worse, keep taking Newton steps that fight the clamp (see below).
+    // The slope needs the KKT bound tests: its unconstrained optimum can be
+    // negative (anti-monotonic evidence) or +infinity (separable, l2=0), both
+    // pinned to a box bound. The intercept does not: with both classes present
+    // its optimum is the base-rate logit (bounded well inside [-30,30]), and a
+    // single-class population takes the constant-calibrator path above. Adding
+    // bound tests for b would be unreachable code, so only the gradient test.
+    const aDone = (a <= 0 && gradA <= 0) || (a >= 30 && gradA >= 0) || Math.abs(gradA) < tolerance;
+    const bDone = Math.abs(gradB) < tolerance;
+    if (aDone && bDone) {
       converged = true;
       break;
     }
@@ -152,15 +166,41 @@ export function fitPlatt(samples: CalibrationSample[], options: FitOptions = {})
     const det = hAA * hBB - hAB * hAB;
     // Newton for a MAXIMUM: w_new = w - H^{-1} g. The minus sign is easy to drop
     // and its absence sends both parameters to +infinity instead of the MLE.
-    const nextA = a - (hBB * gradA - hAB * gradB) / det;
-    const nextB = b - (hAA * gradB - hAB * gradA) / det;
-    if (!Number.isFinite(nextA) || !Number.isFinite(nextB)) break;
+    const rawA = a - (hBB * gradA - hAB * gradB) / det;
+    const rawB = b - (hAA * gradB - hAB * gradA) / det;
+    if (!Number.isFinite(rawA) || !Number.isFinite(rawB)) break;
     // Clamp to a range far beyond where sigmoid is already saturated. This keeps
     // a perfectly-separable calibration set from producing an extreme slope whose
     // probability is 0 or 1 everywhere (which would make log-loss undefined and
     // the decision boundary unusable). Platt-style implementations bound the slope
     // for the same reason.
-    a = Math.min(30, Math.max(0, nextA)); // non-negative slope preserves monotonicity
+    const nextA = Math.min(30, Math.max(0, rawA)); // non-negative slope preserves monotonicity
+    const aClamped = Math.abs(nextA - rawA) > 1e-12;
+    let nextB: number;
+    if (aClamped) {
+      // Active set: with a pinned to its bound, the joint 2x2 step's cross term
+      // (hAB) assumed a would move to rawA, which it does not. Using that b step
+      // drives b to the opposite clamp and oscillates (verified: anti-monotonic
+      // evidence sent b to -30 while rawA was negative). Re-solve b with a held
+      // at nextA using the 1-D Newton step -- no cross term, so b converges to
+      // the base-rate logit that the constrained optimum actually has.
+      let fixedGradB = -l2 * b;
+      let fixedHBB = -l2;
+      for (const sample of samples) {
+        const p = sigmoid(nextA * sample.score + b);
+        fixedGradB += (sample.label ? 1 : 0) - p;
+        fixedHBB -= p * (1 - p);
+      }
+      nextB = b - fixedGradB / fixedHBB;
+    } else {
+      nextB = rawB;
+    }
+    // nextB is finite here: rawB was checked above, and in the active-set branch
+    // fixedHBB <= -l2 - sum(p(1-p)) < 0 whenever both classes are present, so the
+    // 1-D Newton quotient is finite. The clamp bounds the magnitude; a separate
+    // isFinite(nextB) would be unreachable (Math.min/max already maps +/-Inf to a
+    // finite bound) and is omitted rather than left as dead code.
+    a = nextA;
     b = Math.min(30, Math.max(-30, nextB));
   }
 

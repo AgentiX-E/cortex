@@ -79,6 +79,47 @@ describe('fitPlatt', () => {
     expect(applyPlatt(model, 0.5)).toBeGreaterThan(0.5);
   });
 
+  it('fits an all-negative population as a constant below one half', () => {
+    // The mirror of the all-positive case: no positive label means base rate 0,
+    // so the constant intercept is the logit of the clamped near-zero rate.
+    const model = fitPlatt([
+      { score: 0.2, label: false },
+      { score: 0.4, label: false },
+      { score: 0.6, label: false },
+    ]);
+    expect(model.a).toBeCloseTo(0, 6);
+    expect(applyPlatt(model, 0.5)).toBeLessThan(0.5);
+    expect(model.converged).toBe(true);
+  });
+
+  it('converges at the slope upper bound when regularization is disabled', () => {
+    // With l2=0 on perfectly separable data the slope optimum is +infinity, so
+    // Newton drives a to the 30 clamp. The KKT test at that upper bound must
+    // recognise the outward gradient as converged rather than iterating forever.
+    const model = fitPlatt(separable(), { l2: 0 });
+    expect(model.a).toBeLessThanOrEqual(30);
+    expect(model.a).toBeGreaterThan(10);
+    expect(model.converged).toBe(true);
+  });
+
+  it('stops with finite parameters when the Hessian is singular (l2=0, identical scores)', () => {
+    // With l2=0 and every score identical, the Hessian determinant is zero
+    // (Cauchy-Schwarz equality), so the Newton step divides by zero. The guard
+    // must break with FINITE parameters and report non-convergence rather than
+    // emitting NaN that would later make every retrieval decision abstain.
+    const model = fitPlatt(
+      [
+        { score: 0.5, label: true },
+        { score: 0.5, label: false },
+      ],
+      { l2: 0 },
+    );
+    expect(Number.isFinite(model.a)).toBe(true);
+    expect(Number.isFinite(model.b)).toBe(true);
+    expect(Number.isFinite(applyPlatt(model, 0.5))).toBe(true);
+    expect(model.converged).toBe(false);
+  });
+
   it('refuses an empty sample set', () => {
     expect(() => fitPlatt([])).toThrow(/non-empty/);
   });
@@ -123,6 +164,48 @@ describe('fitPlatt', () => {
         { requireBothClasses: true },
       ),
     ).toThrow(/both classes/);
+  });
+
+  it('does not saturate the intercept when the MLE slope is clamped to zero (anti-monotonic evidence)', () => {
+    // A higher score that was LESS often useful is anti-monotonic: the likelihood's
+    // slope optimum is negative, but a is constrained non-negative, so a=0 is the
+    // constrained MLE and b should sit at the base-rate logit (0.5 -> b ~ 0).
+    // The old Newton step updated b with the full 2x2 cross term that assumed a
+    // reached its negative unconstrained value, driving b to the -30 clamp and
+    // mapping every score to ~0 (a confidently-wrong constant calibrator).
+    const model = fitPlatt([
+      { score: 0.7, label: false },
+      { score: 0.6, label: true },
+    ]);
+    expect(model.a).toBeCloseTo(0, 6);
+    expect(model.b).toBeCloseTo(0, 1); // base rate 1/2 => logit(0.5) = 0
+    expect(applyPlatt(model, 0.65)).toBeCloseTo(0.5, 1);
+  });
+
+  it('converges on anti-monotonic evidence instead of reporting a non-converged extreme', () => {
+    // At a=0 with a negative gradient in a, the KKT condition is satisfied: moving
+    // a into the feasible (positive) region would only worsen the likelihood. That
+    // is a converged constrained optimum, not the non-convergence + saturation the
+    // unconstrained Newton loop reports.
+    const model = fitPlatt([
+      { score: 0.7, label: false },
+      { score: 0.6, label: true },
+    ]);
+    expect(model.converged).toBe(true);
+  });
+
+  it('is invariant to maxIterations on anti-monotonic evidence', () => {
+    // A correct fit converges to the same constrained MLE regardless of the step
+    // budget. The bug made maxIterations=1 yield b=+12.7 (retrieve everything)
+    // while 5000 yielded b=-30 (abstain from everything) on identical data.
+    const samples: CalibrationSample[] = [
+      { score: 0.7, label: false },
+      { score: 0.6, label: true },
+    ];
+    const one = fitPlatt(samples, { maxIterations: 1 });
+    const many = fitPlatt(samples, { maxIterations: 5000 });
+    expect(one.b).toBeCloseTo(many.b, 0);
+    expect(applyPlatt(one, 0.65)).toBeCloseTo(applyPlatt(many, 0.65), 1);
   });
 });
 
