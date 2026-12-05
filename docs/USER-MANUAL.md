@@ -599,6 +599,7 @@ Three fields are required and each is required for a reason:
 | `semanticCarry` | `boolean` | absent (off) | Whether a prompt may carry a value change the store has already authorised. When a `knowledge-update` answer is replaced by a later dated span, the pair becomes a typed fact with a `supersedes` edge, and a later question whose window still carries the record the change was read from is told which value is current. Off by default: absent reproduces every archived prompt byte for byte. §6.5. |
 | `factTimeline` | `boolean` | absent (off) | Appends the interval each served fact held — `timeline: 30 dozen [2023/03/12 -> now]` — built from the two record instants the authorisation already returned. No model call. Renders only for facts the exit served, and only when `semanticCarry` is on. Off by default: absent reproduces every archived prompt byte for byte. §6.1.2. |
 | `learning` | `MemoryLearningLoop` | absent (off) | The post-hoc feedback -> credit -> calibration loop, injected and read back through `CortexMemory.learning()`. Absent keeps every answer byte-identical and makes no extra model call. §6.1.3. |
+| `calibratedRetrieval` | `boolean` | absent (off) | Use the learning loop's fitted calibrator for the machine abstention gate. Only takes effect with a `learning` loop that already has a labelled verdict; otherwise the raw-utility gate runs. In calibrated mode `gate.retrievalThreshold` is a minimum calibrated probability in the open interval `(0, 1)` (endpoints and non-finite values are refused at construction). Absent keeps every answer byte-identical. §6.1.3. |
 <!-- /contract-table -->
 
 ### 6.1.1 Turning on the semantic carry, and what it cannot do
@@ -717,6 +718,16 @@ loop.observeRead('q1', [{ memoryId: 'm1', at: t0, score: 0.8 }]); // what answer
 loop.recordFeedback({ id: 'f1', memoryId: 'm1', signal: 'helpful', score: 0.8, at: t1 });
 loop.settle(values); // writes clamped credit into your Map<string, MemoryValue>
 const calibrator = loop.calibrator(); // undefined until a helpful/misled label exists
+
+// Once labels exist, opt in to the calibrated abstention gate. In this mode
+// gate.retrievalThreshold is a minimum calibrated probability in (0, 1).
+const calibrated = new CortexMemory({
+  llm,
+  now: 3_000,
+  gate: { threshold: 0, retrievalThreshold: 0.3, sessionBudget: 10 },
+  learning,
+  calibratedRetrieval: true,
+});
 ```
 
 Three properties are guaranteed by the loop, not left to the caller:

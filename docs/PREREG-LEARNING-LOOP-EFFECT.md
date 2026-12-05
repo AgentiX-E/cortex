@@ -41,6 +41,19 @@ The ¥3.57 experiment is therefore NOT authorized yet. It becomes authorized onl
 when all three gates are turned on by real product wiring (§2), which is an
 engineering change, not a spend.
 
+**Update 2026-12-05 (wiring done, no dispatch):** the §2 wiring is implemented in
+`memory.ts` (`#retrievalAdmitted` opts into `decideRetrievalCalibrated` when
+`calibratedRetrieval` is on and the loop has a fit calibrator) and `types.ts`
+(the opt-in field plus constructor interval validation). See
+`DESIGN-LEARNING-LOOP-WIRING.md`. The three gates are now **code-reachable for an
+opting-in host**: gate 1 via the (0,1) validation, gate 2 via the calibrated
+comparator at the sole machine abstention point, gate 3 remains the host's
+`FeedbackEvent.score`. This does NOT change the archived arm's reading — that arm
+never opted in, so `learning-loop-effect-reach.py` still reports `closed` on it,
+correctly. The status stays `pending`: no effect experiment has been dispatched,
+and the E1–E5 criteria below are unchanged. Authorization now requires a host
+that actually supplies post-hoc verdicts and runs the paired arms.
+
 ## 2. What must be wired before the experiment is authorized
 
 These are the flip conditions for the three gates, in dependency order. Each is

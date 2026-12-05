@@ -1033,6 +1033,23 @@ export type CortexMemoryOptions = {
    * published answer byte-identical. Reach it through `CortexMemory.learning()`.
    */
   learning?: MemoryLearningLoop;
+
+  /**
+   * Use the learning loop's fitted calibrator for the retrieval (abstention) gate.
+   *
+   * Absent is the historical raw-utility gate and keeps every published answer
+   * byte-identical. Present with no `learning` loop, or with a loop that has no
+   * labelled verdicts yet, ALSO falls back to the raw gate: a host with no
+   * feedback must not abstain on a fabricated boundary (issue #1 gap 3).
+   *
+   * When on, `gate.retrievalThreshold` is interpreted as a minimum CALIBRATED
+   * probability in the open interval (0, 1), not a raw utility in [0, 0.5];
+   * the constructor refuses an endpoint or a non-finite value. The observable
+   * that the gate actually fired is `abstentionReasons().threshold` — an arm
+   * that opts in and still reports zero is inert and must not be read as a
+   * working gate (§10.10).
+   */
+  calibratedRetrieval?: boolean;
 };
 
 /**

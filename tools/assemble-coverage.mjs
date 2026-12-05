@@ -57,6 +57,11 @@ const EXPLAINED = {
     '(CortexMemoryOptions.learning, read back through CortexMemory.learning()); assemble.ts builds a ' +
     'stateless, reproducible configuration from a profile name, and forwarding a loop that already ' +
     'holds verdicts and settled ids would make one assembled config depend on another question\'s history',
+  calibratedRetrieval:
+    'the calibrated-abstention switch belongs to the same stateful instance decision as `learning`: ' +
+    'it changes #retrievalAdmitted only when the injected loop has a fitted calibrator from post-hoc ' +
+    'verdicts. assemble.ts builds a stateless profile, and forwarding this flag without the loop that ' +
+    'supplies the calibrator would either be inert or fabricate a boundary the host never labelled',
 };
 
 /**

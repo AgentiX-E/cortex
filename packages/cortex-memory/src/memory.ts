@@ -30,7 +30,12 @@ import type {
   SessionAwareMemorySystem,
   ValueFunction,
 } from '@agentix-e/cortex-core';
-import { MemoryEmbeddingCacheStore, decideRetrieval, leastRetained } from '@agentix-e/cortex-core';
+import {
+  MemoryEmbeddingCacheStore,
+  decideRetrieval,
+  decideRetrievalCalibrated,
+  leastRetained,
+} from '@agentix-e/cortex-core';
 import { conflictBlock, insertRelatedStatements } from './conflict.js';
 import { supersededTurns, type SupersededMarks } from './superseded.js';
 import type { AppendReport, Corpus, CorpusTurn } from './corpus.js';
@@ -1021,6 +1026,26 @@ export class CortexMemory implements SessionAwareMemorySystem {
     this.#llm = options.llm;
     this.#now = options.now;
     this.#options = options;
+    // Calibrated retrieval reads `retrievalThreshold` in a different unit from
+    // the raw gate: a calibrated probability lives in (0, 1), while the raw
+    // utility tops out below 0.5 (DEFAULT_SOURCE_TRUST). Both endpoints are
+    // inert — 0 answers from anything, 1 answers from nothing — and a NaN
+    // compares false against every probability, silently closing the gate.
+    // Refuse here, BEFORE the index early-return below: a refusal that waited
+    // for the first question would surface after `remember()` had already
+    // written to a caller's store. Raw mode keeps every value legal, including
+    // the identity 0, so no published configuration is disturbed.
+    if (options.calibratedRetrieval === true) {
+      const t = options.gate.retrievalThreshold;
+      if (!Number.isFinite(t) || t <= 0 || t >= 1) {
+        throw new Error(
+          'calibratedRetrieval requires gate.retrievalThreshold in the open interval (0, 1): ' +
+            'it is a minimum calibrated probability. Endpoints are inert (always-open / ' +
+            'always-closed) and a non-finite value closes the gate silently. ' +
+            'Omit calibratedRetrieval to keep the raw-utility gate.',
+        );
+      }
+    }
     // Resolved here rather than read through `#options` at each question, and *validated* rather than
     // stored as handed in: every field is a bound on a prompt or a bill, and a `NaN` compares false against
     // every total -- so a hand-built value would silently produce a stage that never stopped. Absent stays
@@ -2428,11 +2453,25 @@ export class CortexMemory implements SessionAwareMemorySystem {
    */
   #retrievalAdmitted(turns: readonly AdmittedTurn[]): boolean {
     const candidates: MemoryValue[] = turns.map((turn) => ({ ...turn }));
-    const decision = decideRetrieval(
-      candidates,
-      this.#valueFunctionFor(),
-      this.#options.gate.retrievalThreshold,
-    );
+    const valueFn = this.#valueFunctionFor();
+    // The learning loop's fitted probability reaches the ONLY machine abstention
+    // point here. Opt-in, with a loop and at least one labelled verdict, selects
+    // the calibrated comparator; every other state (no opt-in, no loop, or a
+    // loop with no feedback yet) takes the identical historical path, so a host
+    // that never supplied post-hoc verdicts cannot abstain on a fabricated
+    // boundary. The `threshold` census is incremented by the caller either way,
+    // so a calibrated decline is counted with the same four-key shape.
+    const calibrator =
+      this.#options.calibratedRetrieval === true ? this.#options.learning?.calibrator() : undefined;
+    const decision =
+      calibrator === undefined
+        ? decideRetrieval(candidates, valueFn, this.#options.gate.retrievalThreshold)
+        : decideRetrievalCalibrated(
+            candidates,
+            valueFn,
+            calibrator,
+            this.#options.gate.retrievalThreshold,
+          );
     return decision.retrieve;
   }
 
