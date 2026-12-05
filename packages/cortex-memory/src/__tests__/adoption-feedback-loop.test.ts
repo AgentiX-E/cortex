@@ -26,10 +26,9 @@ type Archived = {
   ablation: { featureRetrievedContexts: string[][] };
 };
 
-const artifactPath = resolve(
-  process.cwd(),
-  '../../packages/cortex-memory/benchmark-cortex-memory-ablation-report.json',
-);
+// A committed fixture of real archived rows (extracted from the gitignored 87 MB
+// ablation report) keeps this end-to-end test runnable in a clean CI checkout.
+const artifactPath = resolve(process.cwd(), '../../tools/adoption-census-fixture.json');
 
 function loadSample(count: number): Archived {
   const raw = JSON.parse(readFileSync(artifactPath, 'utf8')) as Archived;

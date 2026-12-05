@@ -75,6 +75,7 @@ packages/
     src/__tests__/adoption-bridge.test.ts         # NEW: 6 product-bridge tests
 tools/
   adoption-census.mjs                    # NEW: zero-cost artifact census
+  adoption-census-fixture.json           # NEW: committed real-data rows (CI-safe)
   __tests__/test_adoption_census.py      # NEW: 7 pytest guards
 docs/
   DESIGN-HOST-OBSERVED-ADOPTION.md       # this document
@@ -87,9 +88,12 @@ archived artifact. No new cross-package edge.
 ## 4. Zero-cost feasibility evidence
 
 `tools/adoption-census.mjs` runs the real compiled `adoptionOf` and
-`scoreProvenance` over the archived 150-question artifact (no runner, no model,
-no network). It establishes two facts that must hold before a paid experiment is
-worth considering:
+`scoreProvenance` over archived data (no runner, no model, no network): the
+full 150-question ablation report when present locally, and a committed
+10-row fixture extracted from it for CI, where the 87 MB report is gitignored
+and absent. The fixture keeps all four 2×2 cells populated, so orthogonality
+and both Platt classes stay provable in a clean checkout. It establishes two
+facts that must hold before a paid experiment is worth considering:
 
 | Fact | Reading |
 | --- | --- |

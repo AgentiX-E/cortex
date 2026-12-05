@@ -22,14 +22,17 @@ import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TOOL = ROOT / "tools" / "adoption-census.mjs"
-ARTIFACT = (
-    ROOT / "packages/cortex-memory/benchmark-cortex-memory-ablation-report.json"
-)
+# A committed fixture of real archived rows, extracted from the 87 MB ablation
+# report (which is gitignored and absent from a clean CI checkout). Ten questions
+# cover all four adoption x correctness cells so orthogonality and both Platt
+# classes remain provable offline. The tool reads the same real compiled core
+# functions either way; only the input file differs.
+FIXTURE = ROOT / "tools" / "adoption-census-fixture.json"
 
 
 def _census() -> dict:
     proc = subprocess.run(
-        ["node", str(TOOL), str(ARTIFACT), "--json"],
+        ["node", str(TOOL), str(FIXTURE), "--json"],
         capture_output=True,
         text=True,
         cwd=ROOT,
@@ -45,7 +48,9 @@ def census() -> dict:
 
 class TestFeasibility:
     def test_runs_on_the_archived_artifact_without_a_runner(self, census):
-        assert census["questionCount"] == 150
+        # The committed real-data fixture must be self-sufficient in CI, where
+        # the full gitignored report does not exist. Ten rows, all four cells.
+        assert census["questionCount"] == 10
         assert census["artifact"] is not None
 
     def test_adoption_score_is_in_unit_interval(self, census):
