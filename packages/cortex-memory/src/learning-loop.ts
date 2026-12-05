@@ -33,12 +33,14 @@ import {
   feedbackDelta,
   feedbackToCalibrationSamples,
   fitAbstentionCalibrator,
+  scoreProvenance,
   type AppendOutcome,
   type Calibrator,
   type FeedbackCensus,
   type FeedbackEvent,
   type MemoryValue,
   type ReadEvent,
+  type ScoreProvenance,
 } from '@agentix-e/cortex-core';
 
 export type LearningOptions = {
@@ -231,5 +233,25 @@ export class MemoryLearningLoop {
       settled: this.#settled.size,
       calibrationLabels: labels,
     };
+  }
+
+  /**
+   * Verifiable score provenance (issue #1 gate 3, host side).
+   *
+   * This is the one object in the product that can answer "did the host inject
+   * a real post-hoc observation, or did it feed back the decision-time prior?"
+   * without trusting a self-report: it owns both halves of the fact -- the
+   * read-time utilities in `#windows` and the reported post-hoc scores in
+   * `#ledger`. A runner that writes `scoreSource: "host-observed"` into a report
+   * proves nothing; a loop whose labelled feedback actually diverges from what
+   * the reader saw does. See `scoreProvenance` in cortex-core for the rule.
+   *
+   * Pure with respect to state: derives the census from current snapshots and
+   * mutates nothing, so a host can call it before authorizing a paid run.
+   */
+  scoreProvenance(): ScoreProvenance {
+    const reads: ReadEvent[] = [];
+    for (const window of this.#windows.values()) reads.push(...window.reads);
+    return scoreProvenance(this.#ledger.events(), reads);
   }
 }

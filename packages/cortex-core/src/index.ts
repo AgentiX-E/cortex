@@ -163,6 +163,11 @@ export {
   type FeedbackCensus,
 } from './feedback/ingest.js';
 
+// verifiable feedback-score provenance (issue #1 gate 3). Classifies a score as
+// host-observed only when a labelled verdict diverges from the read-time prior;
+// a self-reported source string can no longer authorize the effect experiment.
+export { scoreProvenance, type ScoreProvenance } from './feedback/provenance.js';
+
 // delayed credit assignment (issue #1, gap 2). Eligibility traces attribute a
 // post-hoc verdict from gap 1 back to the memories in the read window, and the
 // attributed credit feeds gap 3's calibrator -- closing feedback -> credit ->

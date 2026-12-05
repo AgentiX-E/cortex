@@ -718,6 +718,7 @@ loop.observeRead('q1', [{ memoryId: 'm1', at: t0, score: 0.8 }]); // what answer
 loop.recordFeedback({ id: 'f1', memoryId: 'm1', signal: 'helpful', score: 0.8, at: t1 });
 loop.settle(values); // writes clamped credit into your Map<string, MemoryValue>
 const calibrator = loop.calibrator(); // undefined until a helpful/misled label exists
+const provenance = loop.scoreProvenance(); // verifiable: derived from score vs read-time utility
 
 // Once labels exist, opt in to the calibrated abstention gate. In this mode
 // gate.retrievalThreshold is a minimum calibrated probability in (0, 1).
@@ -740,9 +741,17 @@ Three properties are guaranteed by the loop, not left to the caller:
 - **Honest calibration** — with no labelled verdict, `calibrator()` returns
   `undefined` instead of a fabricated constant; a fitted calibrator is monotonic
   and can be used with `decideRetrievalCalibrated` from `cortex-core`.
+- **Verifiable provenance** — `scoreProvenance()` classifies a score as
+  `host-observed` only when a labelled verdict's score actually diverges from the
+  utility the reader saw at read time; a verdict that just repeats the prior is
+  `fixed-prior` and cannot authorize the effect experiment. The source is derived
+  from data, never from a self-reported string. See
+  `docs/DESIGN-VERIFIABLE-SCORE-PROVENANCE.md`.
 
 `loop.census()` reports how many windows, verdicts, settled attributions and
-usable calibration labels the loop holds. There is **no accuracy claim** attached
+usable calibration labels the loop holds; `loop.scoreProvenance()` reports the
+`labelled / comparable / divergent / unmatched` census and its derived `source`.
+There is **no accuracy claim** attached
 to this switch yet: the mechanism is reachable, tested and enabled only by hosts
 that opt in; see `docs/AUDIT-LEARNING-LOOP.md` for the method and the ledger
 consequences.

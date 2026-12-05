@@ -34,18 +34,22 @@ TOOL = ROOT / "tools" / "learning-loop-effect-reach.py"
 
 
 def _report(*, threshold_declines=0, llm_declines=32, answered=468,
-            score_source="fixed-prior", max_prior=0.5, calibrated_threshold=0.25):
+            score_source="fixed-prior", max_prior=0.5, calibrated_threshold=0.25,
+            score_provenance=None):
+    learning_config = {
+        "scoreSource": score_source,
+        "maxUtility": max_prior,
+        "calibratedThreshold": calibrated_threshold,
+    }
+    if score_provenance is not None:
+        learning_config["scoreProvenance"] = score_provenance
     return {
         "questionCount": threshold_declines + llm_declines + answered,
         "abstentionReasons": {
             "empty": 0, "threshold": threshold_declines,
             "llm": llm_declines, "answered": answered,
         },
-        "learningConfig": {
-            "scoreSource": score_source,
-            "maxUtility": max_prior,
-            "calibratedThreshold": calibrated_threshold,
-        },
+        "learningConfig": learning_config,
     }
 
 
@@ -110,6 +114,73 @@ class TestScoreProvenance:
         r = _report(score_source="host-observed", threshold_declines=5)
         d = _run_json(tmp_path, r, "--score-source", "host-observed")
         assert d["gates"]["score_provenance"]["reachable"] is True
+
+
+class TestVerifiableProvenance:
+    """RED: a self-reported source string must never open the gate.
+
+    The old tool read `learningConfig.scoreSource == "host-observed"` (or a CLI
+    `--score-source` override) and flipped score_provenance on a claim. That is
+    a decorative gate: a runner could write the string while its score was still
+    the fixed decision prior, and a paid experiment would be authorized with no
+    chance of attribution. The tool must instead consume the structured
+    `scoreProvenance` census that cortex-memory derives from actual (score,
+    read-time utility) divergence, and require divergent > 0.
+    """
+
+    def test_source_string_alone_cannot_open(self, tmp_path):
+        # A claim with no structured evidence: must stay closed even though the
+        # other two gates are on. This is the exact decoration being removed.
+        r = _report(score_source="host-observed", threshold_declines=5,
+                    calibrated_threshold=0.25)
+        d = _run_json(tmp_path, r)  # no --score-source override
+        assert d["gates"]["score_provenance"]["reachable"] is False
+        assert d["gates"]["score_provenance"]["reason"] == "unverifiable"
+        assert d["verdict"] == "closed"
+
+    def test_structured_host_observed_with_divergence_opens(self, tmp_path):
+        r = _report(
+            score_source="host-observed", threshold_declines=5,
+            calibrated_threshold=0.25,
+            score_provenance={
+                "source": "host-observed", "labelled": 8,
+                "comparable": 8, "divergent": 3, "unmatched": 0,
+            },
+        )
+        d = _run_json(tmp_path, r)
+        assert d["gates"]["score_provenance"]["reachable"] is True
+        assert d["gates"]["score_provenance"]["divergent"] == 3
+        assert d["verdict"] == "open"
+
+    def test_structured_fixed_prior_stays_closed(self, tmp_path):
+        r = _report(
+            score_source="host-observed", threshold_declines=5,
+            calibrated_threshold=0.25,
+            score_provenance={
+                "source": "fixed-prior", "labelled": 8,
+                "comparable": 8, "divergent": 0, "unmatched": 0,
+            },
+        )
+        d = _run_json(tmp_path, r)
+        assert d["gates"]["score_provenance"]["reachable"] is False
+        assert d["gates"]["score_provenance"]["reason"] == "circular"
+        assert d["verdict"] == "closed"
+
+    def test_structured_claim_with_zero_divergence_stays_closed(self, tmp_path):
+        # Even a structured object claiming 'host-observed' is refused when no
+        # score actually diverged: the source field is derived, so source and
+        # divergent cannot contradict each other without a broken producer.
+        r = _report(
+            score_source="host-observed", threshold_declines=5,
+            calibrated_threshold=0.25,
+            score_provenance={
+                "source": "host-observed", "labelled": 8,
+                "comparable": 8, "divergent": 0, "unmatched": 0,
+            },
+        )
+        d = _run_json(tmp_path, r)
+        assert d["gates"]["score_provenance"]["reachable"] is False
+        assert d["verdict"] == "closed"
 
 
 class TestVerdict:
