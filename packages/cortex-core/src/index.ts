@@ -168,6 +168,16 @@ export {
 // a self-reported source string can no longer authorize the effect experiment.
 export { scoreProvenance, type ScoreProvenance } from './feedback/provenance.js';
 
+// host-observed adoption signal (issue #1 gate 3). Deterministic, no-LLM reading
+// of how much of the produced answer a single retrieved turn explains; accepts
+// only answer/turns so the evaluator's verdict cannot enter the signal.
+export {
+  adoptionOf,
+  type AdoptionInput,
+  type Adoption,
+  type AdoptionReason,
+} from './feedback/adoption.js';
+
 // delayed credit assignment (issue #1, gap 2). Eligibility traces attribute a
 // post-hoc verdict from gap 1 back to the memories in the read window, and the
 // attributed credit feeds gap 3's calibrator -- closing feedback -> credit ->

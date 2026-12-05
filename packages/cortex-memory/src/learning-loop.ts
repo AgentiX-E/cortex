@@ -27,6 +27,7 @@
  */
 import {
   FeedbackLedger,
+  adoptionOf,
   applyCredit,
   assignCredit,
   eligibilityTrace,
@@ -34,6 +35,9 @@ import {
   feedbackToCalibrationSamples,
   fitAbstentionCalibrator,
   scoreProvenance,
+  type Adoption,
+  type AdoptionInput,
+  type AdoptionReason,
   type AppendOutcome,
   type Calibrator,
   type FeedbackCensus,
@@ -51,6 +55,41 @@ export type LearningOptions = {
   /** Symmetric bound on a single credit update. Default 1 (finite, positive). */
   readonly clamp?: number;
 };
+
+/** Verdict metadata a host supplies alongside an adoption reading (gap 1 bridge). */
+type AdoptionVerdictInput = {
+  /** Idempotency key for the resulting feedback event. */
+  readonly id: string;
+  /** The memory item the verdict is attributed to. */
+  readonly memoryId: string;
+  /** Caller-injected epoch millisecond for replay determinism. */
+  readonly at: number;
+  /** Adoption coverage at or above which the verdict is helpful. Default 0.5. */
+  readonly threshold?: number;
+  /** Verdict strength in [0, 1]; omitted means 1. */
+  readonly weight?: number;
+  /** The consuming task that reported the verdict. */
+  readonly taskId?: string;
+};
+
+/**
+ * Map an adoption reading to a gap 1 feedback signal.
+ *
+ * `no-content-tokens` (nothing to attribute) and an empty turn list (no evidence
+ * was shown) are neutral: emitting a misled verdict there would fabricate a
+ * negative signal the host never observed. A turn list that WAS shown but did
+ * not explain the answer is a genuine misled verdict — `reason` alone cannot
+ * distinguish that case from an empty list, so `hadEvidence` carries the fact.
+ */
+function adoptionSignal(
+  reason: AdoptionReason,
+  score: number,
+  hadEvidence: boolean,
+  threshold: number,
+): 'neutral' | 'helpful' | 'misled' {
+  if (reason === 'no-content-tokens' || !hadEvidence) return 'neutral';
+  return score >= threshold ? 'helpful' : 'misled';
+}
 
 export type ReadWindow = {
   readonly id: string;
@@ -146,6 +185,49 @@ export class MemoryLearningLoop {
   /** Ingest a post-hoc verdict through gap 1's validated, append-only ledger. */
   recordFeedback(event: FeedbackEvent): AppendOutcome {
     return this.#ledger.tryAppend(event);
+  }
+
+  /**
+   * Product-side adoption bridge (issue #1 gate 3, the eval→product last mile).
+   *
+   * A host that has just produced an answer and knows the turns shown to its
+   * reader calls this instead of hand-building a `FeedbackEvent`. The loop
+   * computes the deterministic adoption from `answer`/`turns`, maps it to a
+   * validated signal, and records it through the same gap 1 ledger. The verdict
+   * is a function of adoption ONLY: `AdoptionVerdictInput` has no `correct` or
+   * ground-truth field, so the evaluator's label cannot enter the chain (the
+   * circular argument `PREREG-LEARNING-LOOP-EFFECT.md` §2.1 rejects).
+   *
+   * Returns the `Adoption` so the host can attribute credit to the memory at
+   * `bestTurnIndex`; a negative index means the answer was unattributed and a
+   * neutral verdict carries no credit. A non-finite or out-of-range threshold
+   * is rejected rather than silently defaulting.
+   */
+  recordAdoption(input: AdoptionInput, verdict: AdoptionVerdictInput): Adoption {
+    const threshold = verdict.threshold === undefined ? 0.5 : verdict.threshold;
+    if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
+      throw new Error('learning: adoption threshold must be a finite number in [0, 1]');
+    }
+    const adoption = adoptionOf(input);
+    const signal = adoptionSignal(
+      adoption.reason,
+      adoption.score,
+      input.turns.length > 0,
+      threshold,
+    );
+    this.#ledger.tryAppend({
+      id: verdict.id,
+      memoryId: verdict.memoryId,
+      signal,
+      score: adoption.score,
+      at: verdict.at,
+      // Conditional spread: `exactOptionalPropertyTypes` forbids passing an
+      // explicit `undefined` for an optional field, so omit it entirely when
+      // the host did not supply one.
+      ...(verdict.weight === undefined ? {} : { weight: verdict.weight }),
+      ...(verdict.taskId === undefined ? {} : { taskId: verdict.taskId }),
+    });
+    return adoption;
   }
 
   /**

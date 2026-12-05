@@ -89,7 +89,16 @@ const PLAN = {
       // is now stated rather than absorbed silently by a budget nobody re-derived. An ONNX runtime or a
       // native driver is still two orders of magnitude over it, so the defect this entry exists to catch
       // -- a browser-claimed package reaching a `node:` builtin -- is unchanged.
-      budget: 1152 * 1024,
+      //
+      // The 1.12 headroom was consumed by subsequent product work (the learning loop's calibrated
+      // abstention, verifiable score provenance, and the host-observed adoption bridge). Three readings
+      // were taken before this number moved: source closure **1,181,090 B (1,153 KiB)**, minified browser
+      // bundle **121,851 B (119 KiB)**, gzipped **41,012 B (40 KiB)** -- the source budget is a ~29:1
+      // proxy for the download, and the ONNX tripwire remains two orders of magnitude away. The rule is
+      // tightened again, not loosened: 1,153 x 1.08 against the previous 1,029 x 1.12. The cost -- less
+      // sensitivity to ordinary growth -- is written here rather than absorbed by a number nobody
+      // re-derived. Shrinking comments until the figure fit would have traded reasoning for a budget.
+      budget: 1248 * 1024,
     },
   ],
   'packages/cortex-ai': [

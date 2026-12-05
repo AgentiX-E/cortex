@@ -715,7 +715,14 @@ const memory = new CortexMemory({ llm, now: 3_000, gate, learning });
 
 const loop = memory.learning()!; // the same instance the host injected
 loop.observeRead('q1', [{ memoryId: 'm1', at: t0, score: 0.8 }]); // what answered
-loop.recordFeedback({ id: 'f1', memoryId: 'm1', signal: 'helpful', score: 0.8, at: t1 });
+// recordAdoption derives the post-hoc verdict from what the reader produced (answer)
+// vs what it was shown (turns). It accepts no `correct`/ground-truth field, so the
+// evaluator's verdict cannot enter the feedback chain. It returns the Adoption for
+// credit attribution via bestTurnIndex.
+const adopted = loop.recordAdoption(
+  { answer: 'Business Administration', turns: ['user: I studied Business Administration.'] },
+  { id: 'f1', memoryId: 'm1', at: t1 },
+);
 loop.settle(values); // writes clamped credit into your Map<string, MemoryValue>
 const calibrator = loop.calibrator(); // undefined until a helpful/misled label exists
 const provenance = loop.scoreProvenance(); // verifiable: derived from score vs read-time utility

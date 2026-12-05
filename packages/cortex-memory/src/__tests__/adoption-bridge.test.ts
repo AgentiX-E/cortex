@@ -1,0 +1,113 @@
+/**
+ * RED: product-side adoption bridge on MemoryLearningLoop (issue #1 gate 3).
+ *
+ * The design doc promises "a host can now supply the signal gate 3 was designed
+ * to verify", but until now a host had to duplicate the census tool's threshold
+ * and reason-to-signal mapping by hand. This bridge is the product entry: a host
+ * hands over what the reader produced (answer) and was shown (turns); the loop
+ * computes the adoption, maps it to a validated feedback signal, and records it
+ * through gap 1's ledger. It also gives the three adoption types a real product
+ * caller instead of an export-census orphan.
+ *
+ * These tests are written against the intended API before any implementation.
+ */
+import { describe, expect, it } from 'vitest';
+
+import { MemoryLearningLoop } from '../learning-loop.js';
+
+const FULL_TURNS = [
+  'user: I studied Business Administration at the university.',
+  'user: My degree was in Business Administration.',
+];
+const FULL_ANSWER = 'Business Administration';
+
+describe('RED: MemoryLearningLoop.recordAdoption', () => {
+  it('returns the adoption and records a helpful verdict when a turn explains the answer', () => {
+    const loop = new MemoryLearningLoop();
+    const adoption = loop.recordAdoption(
+      { answer: FULL_ANSWER, turns: FULL_TURNS },
+      { id: 'f1', memoryId: 'm1', at: 2 },
+    );
+    expect(adoption.score).toBe(1);
+    expect(adoption.reason).toBe('adopted');
+    expect(loop.census().feedback.helpful).toBe(1);
+    expect(loop.census().feedback.misled).toBe(0);
+  });
+
+  it('records a misled verdict when the answer is not adopted at the threshold', () => {
+    const loop = new MemoryLearningLoop();
+    // Answer content tokens appear in only one of four tokens in the turn.
+    loop.recordAdoption(
+      { answer: 'alpha beta gamma delta', turns: ['user: alpha'] },
+      { id: 'f2', memoryId: 'm2', at: 2 },
+    );
+    expect(loop.census().feedback.helpful).toBe(0);
+    expect(loop.census().feedback.misled).toBe(1);
+  });
+
+  it('treats no-content and no-evidence adoptions as neutral, not a fabricated misled', () => {
+    const loop = new MemoryLearningLoop();
+    const noContent = loop.recordAdoption(
+      { answer: 'the and of', turns: FULL_TURNS },
+      { id: 'f3', memoryId: 'm3', at: 2 },
+    );
+    const noEvidence = loop.recordAdoption(
+      { answer: FULL_ANSWER, turns: [] },
+      { id: 'f4', memoryId: 'm4', at: 2 },
+    );
+    expect(noContent.reason).toBe('no-content-tokens');
+    expect(noEvidence.reason).toBe('no-evidence');
+    const feedback = loop.census().feedback;
+    expect(feedback.helpful).toBe(0);
+    expect(feedback.misled).toBe(0);
+    expect(feedback.neutral).toBe(2);
+  });
+
+  it('honours a custom threshold and rejects a non-finite or out-of-range threshold', () => {
+    const loop = new MemoryLearningLoop();
+    loop.recordAdoption(
+      { answer: 'alpha beta', turns: ['user: alpha beta'] },
+      { id: 'f5', memoryId: 'm5', at: 2, threshold: 0.5 },
+    );
+    expect(loop.census().feedback.helpful).toBe(1);
+    expect(() =>
+      loop.recordAdoption(
+        { answer: 'alpha beta', turns: ['user: alpha beta'] },
+        { id: 'f6', memoryId: 'm6', at: 2, threshold: 1.5 },
+      ),
+    ).toThrow();
+    expect(() =>
+      loop.recordAdoption(
+        { answer: 'alpha beta', turns: ['user: alpha beta'] },
+        { id: 'f7', memoryId: 'm7', at: 2, threshold: Number.NaN },
+      ),
+    ).toThrow();
+  });
+
+  it('is structurally non-circular: an evaluator correct flag cannot enter the verdict', () => {
+    const loop = new MemoryLearningLoop();
+    // A caller smuggling `correct: true` onto the input must not change the
+    // signal: it is derived only from answer/turns adoption.
+    loop.recordAdoption({ answer: FULL_ANSWER, turns: ['user: unrelated content'] }, {
+      id: 'f8',
+      memoryId: 'm8',
+      at: 2,
+      correct: true,
+    } as never);
+    expect(loop.census().feedback.helpful).toBe(0);
+    expect(loop.census().feedback.misled).toBe(1);
+  });
+
+  it('the recorded verdict drives host-observed provenance without a hand-built FeedbackEvent', () => {
+    const loop = new MemoryLearningLoop();
+    loop.observeRead('w1', [{ memoryId: 'm9', at: 1, score: 0.1 }]);
+    loop.recordAdoption(
+      { answer: FULL_ANSWER, turns: FULL_TURNS },
+      { id: 'f9', memoryId: 'm9', at: 2, taskId: 'task9' },
+    );
+    const p = loop.scoreProvenance();
+    expect(p.labelled).toBe(1);
+    expect(p.divergent).toBe(1);
+    expect(p.source).toBe('host-observed');
+  });
+});
