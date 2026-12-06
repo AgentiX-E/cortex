@@ -162,12 +162,23 @@ export function feedbackDelta(event: FeedbackEvent): number {
   if (!Number.isFinite(event.score) || event.score < 0 || event.score > 1) {
     throw new Error('credit: score must be a finite number in [0, 1]');
   }
+  if (
+    event.predictedScore !== undefined &&
+    (!Number.isFinite(event.predictedScore) || event.predictedScore < 0 || event.predictedScore > 1)
+  ) {
+    throw new Error('credit: predictedScore must be a finite number in [0, 1]');
+  }
   const weight = event.weight === undefined ? 1 : event.weight;
   if (!Number.isFinite(weight) || weight < 0 || weight > 1) {
     throw new Error('credit: weight must be a finite number in [0, 1]');
   }
-  const observed = event.signal === 'helpful' ? 1 : event.signal === 'misled' ? 0 : event.score;
-  return (observed - event.score) * weight;
+  // The prediction baseline is the read-time utility: `predictedScore` when the
+  // host separates it from the post-hoc observation, else the legacy `score`.
+  // Credit must measure surprise against what the machine predicted at read
+  // time, not against the post-hoc adoption the host reports later.
+  const predicted = event.predictedScore ?? event.score;
+  const observed = event.signal === 'helpful' ? 1 : event.signal === 'misled' ? 0 : predicted;
+  return (observed - predicted) * weight;
 }
 
 /** Multiply a TD delta across a trace, clamping each credit to a symmetric bound. */

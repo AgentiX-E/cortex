@@ -12,6 +12,7 @@
  * These tests are written against the intended API before any implementation.
  */
 import { describe, expect, it } from 'vitest';
+import { createMemory } from '@agentix-e/cortex-core';
 
 import { MemoryLearningLoop } from '../learning-loop.js';
 
@@ -124,5 +125,39 @@ describe('RED: MemoryLearningLoop.recordAdoption', () => {
     expect(p.labelled).toBe(1);
     expect(p.divergent).toBe(1);
     expect(p.source).toBe('host-observed');
+  });
+
+  it('carries a predictedScore through to the calibration axis and TD baseline', () => {
+    // RED: recordAdoption writes adoption.score into `score` (post-hoc). A host
+    // that knows the machine's read-time utility must be able to pass it as
+    // `predictedScore` so calibration and credit stay on the decision domain.
+    const loop = new MemoryLearningLoop({ lambda: 0.5 });
+    loop.observeRead('w-pred', [{ memoryId: 'm-pred', at: 1, score: 0.2 }]);
+    loop.recordAdoption(
+      { answer: FULL_ANSWER, turns: FULL_TURNS },
+      { id: 'f-pred', memoryId: 'm-pred', at: 2, predictedScore: 0.2 },
+    );
+    // The calibrator must be fitted on 0.2 (read-time), not 1.0 (adoption).
+    // With a single label the Platt slope is 0, so the calibrated probability
+    // equals the base rate for both inputs; assert via the TD credit instead,
+    // which is observable: helpful with baseline 0.2 -> +0.8 on the trace.
+    const store = new Map([['m-pred', createMemory({ id: 'm-pred', content: 'a', value: 0.5 })]]);
+    const report = loop.settle(store);
+    expect(report.applied).toBe(1);
+    // 0.5 + clamp(+0.8) -> 1.0 (clamped). A post-hoc baseline of 1.0 would give
+    // delta 0 and leave the value at 0.5, so this distinguishes the two.
+    expect(store.get('m-pred')!.value).toBe(1);
+    // Provenance still compares the post-hoc adoption (1.0) to the read (0.2).
+    expect(loop.scoreProvenance().source).toBe('host-observed');
+  });
+
+  it('rejects a non-finite predictedScore in the verdict input', () => {
+    const loop = new MemoryLearningLoop();
+    expect(() =>
+      loop.recordAdoption(
+        { answer: FULL_ANSWER, turns: FULL_TURNS },
+        { id: 'f-bad', memoryId: 'm-bad', at: 2, predictedScore: Number.NaN },
+      ),
+    ).toThrow(/predictedScore/);
   });
 });

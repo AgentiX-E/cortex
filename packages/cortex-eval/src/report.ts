@@ -188,6 +188,12 @@ export type AblationReport = {
    */
   abstentionReasons?: AbstentionReasons | undefined;
   /**
+   * The host's real learning-loop configuration, when a host supplied one. Absent
+   * by default so a run with no post-hoc feedback cannot open a paid effect gate
+   * with a fabricated claim. See {@link LearningConfigReport}.
+   */
+  learningConfig?: LearningConfigReport | undefined;
+  /**
    * What the abstention-recovery pass did: consultations attempted, and how many produced an answer.
    *
    * Beside `abstentionReasons` rather than inside it, because that census counts one question once
@@ -1823,6 +1829,31 @@ export type AbstentionReasons = {
   answered: number;
 };
 
+/**
+ * A host's real learning-loop configuration, carried into the durable report so
+ * `tools/learning-loop-effect-reach.py` can decide whether a paid effect run is
+ * authorized. Every field is DERIVED by the host from a fitted
+ * `MemoryLearningLoop` -- none is defaulted here. The report is a passive
+ * carrier: absent means "no host supplied one", which the reach gate reads as
+ * closed, never as a self-reported claim that opens an empirical gate.
+ */
+type LearningConfigReport = {
+  /** The fitted calibrated threshold, in [0, 1]. The gate needs it in (0, 0.5]. */
+  readonly calibratedThreshold: number;
+  /** The utility ceiling the gate compares against (source-trust bound). */
+  readonly maxUtility: number;
+  /** Provenance claim; only honoured alongside a structured divergent census. */
+  readonly scoreSource: 'fixed-prior' | 'host-observed';
+  /** The loop's structured census, derived from real feedback/read pairs. */
+  readonly scoreProvenance?: {
+    readonly source: 'host-observed' | 'fixed-prior' | 'unverifiable';
+    readonly labelled: number;
+    readonly comparable: number;
+    readonly divergent: number;
+    readonly unmatched: number;
+  };
+};
+
 export type AblationReportOptions = {
   runs?: number;
   alpha?: number;
@@ -1881,6 +1912,11 @@ export type AblationReportOptions = {
   questions?: readonly QuestionRecord[];
   /** The `cortex-memory` arm's gate configuration, when it produced this report. */
   memoryArmConfig?: MemoryArmConfig;
+  /**
+   * The host's real learning-loop configuration. Forwarded verbatim so a host
+   * with a fitted loop can let the reach gate read it; absent stays absent.
+   */
+  learningConfig?: LearningConfigReport;
   /**
    * Optional per-question progress sink, forwarded to the ablation.
    *
@@ -1947,6 +1983,7 @@ export async function runAblationReport(
     ...(options.featureConfig === undefined ? {} : { featureConfig: options.featureConfig }),
     ...(options.questions === undefined ? {} : { questions: options.questions }),
     ...(options.memoryArmConfig === undefined ? {} : { memoryArmConfig: options.memoryArmConfig }),
+    ...(options.learningConfig === undefined ? {} : { learningConfig: options.learningConfig }),
     ...(options.runs === undefined ? {} : { runs: options.runs }),
     // The width comes from the pool rather than from a second option: the pool IS the concurrency,
     // and a caller that named one and not the other would leave the block describing a run that

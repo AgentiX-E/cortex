@@ -438,3 +438,66 @@ describe('the report carries the per-question roster through runAblationReport',
     expect('questions' in empty).toBe(true);
   });
 });
+
+/**
+ * P2: the eval harness must be able to CARRY a host's real learning-loop
+ * configuration into the durable report, so the pre-dispatch reach gate can
+ * read it. The report is a passive carrier -- it must never fabricate a
+ * learningConfig for a run that had no host feedback, because that would open
+ * an empirical gate with a self-reported claim (the §236.110 defect).
+ */
+describe('the report carries a host-supplied learningConfig without fabricating one', () => {
+  it('forwards a supplied learningConfig and omits it when none is given', async () => {
+    const ds = createLongMemEvalMini();
+    const baseline = new FactMemorySystem('naive', { fallback: 'unknown' });
+    const feature = new FactMemorySystem('abstain', { abstainThreshold: 0.3 });
+
+    const without = await runAblationReport(ds, baseline, feature, { runs: 1 });
+    expect(without.learningConfig).toBeUndefined();
+    expect('learningConfig' in without).toBe(false);
+
+    const learningConfig = {
+      calibratedThreshold: 0.25,
+      maxUtility: 0.5,
+      scoreSource: 'host-observed' as const,
+      scoreProvenance: {
+        source: 'host-observed' as const,
+        labelled: 8,
+        comparable: 8,
+        divergent: 3,
+        unmatched: 0,
+      },
+    };
+    const with_ = await runAblationReport(ds, baseline, feature, { runs: 1, learningConfig });
+    expect(with_.learningConfig).toEqual(learningConfig);
+  });
+
+  it('survives the JSON round-trip the reach gate actually reads', async () => {
+    const ds = createLongMemEvalMini();
+    const baseline = new FactMemorySystem('naive', { fallback: 'unknown' });
+    const feature = new FactMemorySystem('abstain', { abstainThreshold: 0.3 });
+    const learningConfig = {
+      calibratedThreshold: 0.25,
+      maxUtility: 0.5,
+      scoreSource: 'host-observed' as const,
+      scoreProvenance: {
+        source: 'host-observed' as const,
+        labelled: 8,
+        comparable: 8,
+        divergent: 3,
+        unmatched: 0,
+      },
+    };
+    const original = await runAblationReport(ds, baseline, feature, { runs: 1, learningConfig });
+    const json = JSON.stringify(original);
+    // Assert on the serialized text, not just toEqual: a non-enumerable field
+    // would be invisible to both sides of a toEqual comparison yet absent from
+    // the artifact the reach gate reads. The gate needs the bytes on disk.
+    expect(json).toContain('"learningConfig"');
+    expect(json).toContain('"calibratedThreshold":0.25');
+    const parsed = JSON.parse(json) as AblationReport;
+    expect(parsed.learningConfig).toBeDefined();
+    expect(parsed.learningConfig!.calibratedThreshold).toBe(0.25);
+    expect(parsed.learningConfig!.scoreProvenance!.divergent).toBe(3);
+  });
+});

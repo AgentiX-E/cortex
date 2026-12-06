@@ -66,6 +66,13 @@ type AdoptionVerdictInput = {
   readonly at: number;
   /** Adoption coverage at or above which the verdict is helpful. Default 0.5. */
   readonly threshold?: number;
+  /**
+   * The read-time utility the machine predicted, in [0, 1]. Forwarded to the
+   * feedback event as `predictedScore` so calibration and TD credit stay on the
+   * decision domain. Omitting it keeps the legacy behavior (adoption coverage
+   * serves as both the post-hoc score and the prediction baseline).
+   */
+  readonly predictedScore?: number;
   /** Verdict strength in [0, 1]; omitted means 1. */
   readonly weight?: number;
   /** The consuming task that reported the verdict. */
@@ -215,6 +222,14 @@ export class MemoryLearningLoop {
     if (!Number.isFinite(threshold) || threshold < 0 || threshold > 1) {
       throw new Error('learning: adoption threshold must be a finite number in [0, 1]');
     }
+    if (
+      verdict.predictedScore !== undefined &&
+      (!Number.isFinite(verdict.predictedScore) ||
+        verdict.predictedScore < 0 ||
+        verdict.predictedScore > 1)
+    ) {
+      throw new Error('learning: predictedScore must be a finite number in [0, 1]');
+    }
     const adoption = adoptionOf(input);
     const signal = adoptionSignal(
       adoption.reason,
@@ -228,9 +243,10 @@ export class MemoryLearningLoop {
       signal,
       score: adoption.score,
       at: verdict.at,
-      // Conditional spread: `exactOptionalPropertyTypes` forbids passing an
-      // explicit `undefined` for an optional field, so omit it entirely when
-      // the host did not supply one.
+      // The read-time prediction is the calibration/TD axis; adoption.score is
+      // the post-hoc observation for provenance. Forwarding an explicit
+      // undefined is forbidden by exactOptionalPropertyTypes, so omit it.
+      ...(verdict.predictedScore === undefined ? {} : { predictedScore: verdict.predictedScore }),
       ...(verdict.weight === undefined ? {} : { weight: verdict.weight }),
       ...(verdict.taskId === undefined ? {} : { taskId: verdict.taskId }),
     });

@@ -37,8 +37,23 @@ export type FeedbackEvent = {
   /** The memory item the signal is about. */
   readonly memoryId: string;
   readonly signal: FeedbackSignal;
-  /** Utility score shown at read time, in [0, 1]. */
+  /**
+   * Post-hoc observation, in [0, 1]: the utility the consuming host actually
+   * observed after the task (e.g. adoption coverage). This is the provenance
+   * axis -- compared against `ReadEvent.score` to prove an external signal
+   * entered the chain. New hosts should also supply `predictedScore`; when it
+   * is absent, legacy behavior uses this field for calibration and TD credit.
+   */
   readonly score: number;
+  /**
+   * The read-time utility the machine predicted, in [0, 1]: the same domain as
+   * the value `decideRetrievalCalibrated` scores at decision time. Platt
+   * calibration fits on this axis and the TD error uses it as its baseline, so
+   * fitting and deciding stay on the same scale. Optional for backward
+   * compatibility; `feedbackToCalibrationSamples` and `feedbackDelta` fall back
+   * to `score` when it is absent.
+   */
+  readonly predictedScore?: number;
   /** Verdict strength in [0, 1]; omitted means 1. */
   readonly weight?: number;
   readonly at: number;
@@ -63,6 +78,14 @@ function requireNonEmpty(value: string | undefined, name: string): void {
   }
 }
 
+/** An optional read-time utility must obey the same [0, 1] contract as score. */
+function validatePredictedScore(value: number | undefined): void {
+  if (value === undefined) return;
+  if (!Number.isFinite(value) || value < 0 || value > 1) {
+    throw new Error(`feedback: predictedScore must be a finite number in [0, 1]`);
+  }
+}
+
 /** Validate and normalise an event, throwing with the offending field named. */
 function normalise(raw: FeedbackEvent): StoredFeedback {
   requireNonEmpty(raw.id, 'id');
@@ -73,6 +96,7 @@ function normalise(raw: FeedbackEvent): StoredFeedback {
   if (!Number.isFinite(raw.score) || raw.score < 0 || raw.score > 1) {
     throw new Error(`feedback: score must be a finite number in [0, 1]`);
   }
+  validatePredictedScore(raw.predictedScore);
   const weight = raw.weight === undefined ? 1 : raw.weight;
   if (!Number.isFinite(weight) || weight < 0 || weight > 1) {
     throw new Error(`feedback: weight must be a finite number in [0, 1]`);
@@ -106,6 +130,7 @@ function validateProjectionEvent(raw: FeedbackEvent): void {
   if (!Number.isFinite(raw.score) || raw.score < 0 || raw.score > 1) {
     throw new Error(`feedback: score must be a finite number in [0, 1]`);
   }
+  validatePredictedScore(raw.predictedScore);
   const weight = raw.weight === undefined ? 1 : raw.weight;
   if (!Number.isFinite(weight) || weight < 0 || weight > 1) {
     throw new Error(`feedback: weight must be a finite number in [0, 1]`);
@@ -226,7 +251,15 @@ export function aggregateCredit(events: readonly FeedbackEvent[]): Map<string, n
   return credit;
 }
 
-/** Project helpful/misled into labelled calibration samples; neutral has no label. */
+/**
+ * Project helpful/misled into labelled calibration samples; neutral has no label.
+ *
+ * The sample's x-axis is the read-time utility (`predictedScore` when the host
+ * supplies one, else the legacy `score`), because that is the same domain the
+ * decision path feeds to `decideRetrievalCalibrated`. Fitting on the post-hoc
+ * `score` while deciding on read-time utility would put the two ends of the
+ * calibrator on different axes and silently invalidate the fitted boundary.
+ */
 export function feedbackToCalibrationSamples(
   events: readonly FeedbackEvent[],
 ): CalibrationSample[] {
@@ -234,7 +267,8 @@ export function feedbackToCalibrationSamples(
   for (const event of events) {
     validateProjectionEvent(event);
     if (event.signal === 'neutral') continue;
-    samples.push({ score: event.score, label: event.signal === 'helpful' });
+    const axis = event.predictedScore ?? event.score;
+    samples.push({ score: axis, label: event.signal === 'helpful' });
   }
   return samples;
 }
