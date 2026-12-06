@@ -32,6 +32,10 @@ INPUTS = {
     "limit": "300",
     "ablation_runs": "4",
     "corpus_sha256": "",
+    # Both empty is the archived arm. A treatment names itself here rather than by editing the
+    # workflow, so the dispatch record and the run record cannot disagree about which arm ran.
+    "arm": "",
+    "relevance": "",
 }
 
 _TOKEN: str | None = None

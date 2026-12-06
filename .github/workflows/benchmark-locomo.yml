@@ -41,6 +41,16 @@ on:
         required: false
         default: ''
         type: string
+      arm:
+        description: 'CORTEX_MEMORY_AB: the one treatment key this run pairs (reader, carry, clock, ask, ...). Empty is the archived arm, which is what every published LoCoMo number was read on.'
+        required: false
+        default: ''
+        type: string
+      relevance:
+        description: 'CORTEX_MEMORY_RELEVANCE: the signal that ranks turns. Empty is `none`, the archived arm. A `reader` arm requires a ranking signal (retrieval-hybrid) or the run refuses before it answers.'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -104,6 +114,11 @@ jobs:
           # is set. Without it the run is green and uploads nothing -- which is
           # exactly the silent no-op run 46219796473 produced.
           CORTEX_MEMORY: '1'
+          # The arm is an input and not a literal, so an empty dispatch reproduces the archived arm
+          # exactly: `readArmPairing('')` is `reference` and `readRelevanceSignal('')` is `none`. A
+          # literal here is how `46219796473` ran green with the treatment unadministered.
+          CORTEX_MEMORY_AB: ${{ inputs.arm }}
+          CORTEX_MEMORY_RELEVANCE: ${{ inputs.relevance }}
           CORTEX_DATASET: 'locomo'
           CORTEX_DATASET_CATEGORIES: ${{ inputs.categories }}
           LIMIT: ${{ inputs.limit }}

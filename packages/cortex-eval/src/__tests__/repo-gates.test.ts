@@ -820,3 +820,57 @@ describe('a competitor SUT installs on a Python its own wheel supports', () => {
     expect(guilty).toEqual([]);
   });
 });
+
+/**
+ * An arm is a set of inputs, not a name — and on the second corpus it had no input at all.
+ *
+ * `ARM-PRESETS.md` §0 records the run that dispatched one input and unknowingly changed fourteen. The
+ * LoCoMo workflow had the opposite defect: it had **no** arm input, so every dispatch ran the archived
+ * configuration and the only way to pair a treatment on that corpus was to edit the workflow file. That
+ * is not a dispatch, it is a branch, and the run record would then name an arm the dispatch payload
+ * never carried.
+ *
+ * The invariant these tests pin is narrower than "wire the variables": **an empty dispatch must
+ * reproduce the archived arm byte for byte**. Both readers honour it — `readArmPairing('')` is
+ * `reference` and `readRelevanceSignal('')` is `none` — so the only thing that can break it is a literal
+ * in the workflow, which is what `46219796473` was: a green run whose treatment was never administered.
+ */
+describe('the LoCoMo arm is disbursed from the dispatch, not from the workflow', () => {
+  const WORKFLOW = readFileSync(
+    resolve(REPO_ROOT, '.github/workflows/benchmark-locomo.yml'),
+    'utf8',
+  );
+  const DISPATCHER = readFileSync(resolve(REPO_ROOT, 'tools/dispatch-locomo.py'), 'utf8');
+
+  it('passes the pairing key from an input', () => {
+    expect(WORKFLOW).toMatch(/CORTEX_MEMORY_AB:\s*\$\{\{\s*inputs\.arm\s*\}\}/);
+  });
+
+  it('passes the ranking signal from an input, because a reader arm refuses `none`', () => {
+    // `assertReaderSearchReachesRanking` throws on `none`, so a `reader` dispatch that cannot name a
+    // signal fails before it answers — a refusal, not a silent no-op, but still an unreadable run.
+    expect(WORKFLOW).toMatch(/CORTEX_MEMORY_RELEVANCE:\s*\$\{\{\s*inputs\.relevance\s*\}\}/);
+  });
+
+  it('declares both inputs with an empty default', () => {
+    for (const name of ['arm', 'relevance']) {
+      const block = new RegExp(`\\n      ${name}:\\n(?:.*\\n)*?        default: ''`).test(WORKFLOW);
+      expect(block, `${name} must default to the archived arm`).toBe(true);
+    }
+  });
+
+  it('carries no literal arm value that a dispatch could not change', () => {
+    // A literal is the defect this pins: the file would decide the arm while the dispatch record named
+    // an input nobody read.
+    const literals = [...WORKFLOW.matchAll(/^\s*(CORTEX_MEMORY_(?:AB|RELEVANCE)):\s*(\S.*)$/gm)]
+      .map((match) => match[2] as string)
+      .filter((value) => !/^\$\{\{\s*inputs\./.test(value));
+    expect(literals).toEqual([]);
+  });
+
+  it('names both in the dispatcher, so the dispatch record and the run record agree', () => {
+    for (const name of ['arm', 'relevance']) {
+      expect(DISPATCHER).toMatch(new RegExp(`"${name}": ""`));
+    }
+  });
+});
