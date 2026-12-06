@@ -852,11 +852,13 @@ describe('the LoCoMo arm is disbursed from the dispatch, not from the workflow',
     expect(WORKFLOW).toMatch(/CORTEX_MEMORY_RELEVANCE:\s*\$\{\{\s*inputs\.relevance\s*\}\}/);
   });
 
-  it('declares both inputs with an empty default', () => {
-    for (const name of ['arm', 'relevance']) {
-      const block = new RegExp(`\\n      ${name}:\\n(?:.*\\n)*?        default: ''`).test(WORKFLOW);
-      expect(block, `${name} must default to the archived arm`).toBe(true);
-    }
+  it('declares the pairing input with an empty default', () => {
+    // `relevance` is deliberately absent: its default is the registered `self-index`, and the test
+    // further down pins that the key exists rather than what it defaults to. The first version looped
+    // over both names and passed for the wrong reason -- the non-greedy tail ran past the block and
+    // quoted the *next* input's empty default, so it would have passed for any value `relevance` took.
+    const block = inputBlock(WORKFLOW, 'arm');
+    expect(block, 'arm must default to the archived arm').toMatch(/^ {8}default: ''$/m);
   });
 
   it('carries no literal arm value that a dispatch could not change', () => {
@@ -873,6 +875,66 @@ describe('the LoCoMo arm is disbursed from the dispatch, not from the workflow',
     // registered arm carries, and pinning the default here would be a second copy of the registration.
     for (const name of ['arm', 'relevance', 'reader_search']) {
       expect(DISPATCHER).toMatch(new RegExp(`"${name}": "`));
+    }
+  });
+
+  /**
+   * One `workflow_dispatch` input block, bounded by the next key in that column.
+   *
+   * The regex the first draft used -- `\n      ask:\n(?:.*\n)*?        default: ''` -- passes for the
+   * wrong reason: `(?:.*\n)*?` is free to run past the block and quote the *next* input's default, so
+   * defaulting `ask` to the treatment value still matched `prompt_contract`'s empty one. The mutation
+   * that defaulted `ask` to `enumerated` survived, which is how this helper exists.
+   */
+  function inputBlock(text: string, name: string): string {
+    const header = text.indexOf(`\n      ${name}:\n`);
+    if (header === -1) return '';
+    const rest = text.slice(header + 1);
+    const boundary = rest.slice(1).search(/\n {6}[a-z_][a-z0-9_]*:\n/);
+    return boundary === -1 ? rest : rest.slice(0, boundary + 1);
+  }
+
+  it('can name what the reader is asked, so a LoCoMo run can be the arm the main board runs', () => {
+    // Two variables decide the instruction block and the rendering, and neither reached this workflow.
+    // Every LoCoMo artifact was therefore produced at the product defaults -- `route` and `abstention` --
+    // while the LongMemEval arm that carries the 93.40% runs at `enumerated` and
+    // `abstention-evidence-blocks` (§4,129 of the tracking report). The consequence is not a small
+    // delta: a corpus whose contract cannot be named cannot be compared with one whose contract is a
+    // dispatch parameter, and no experiment on it can be attributed to a mechanism rather than to the
+    // rendering it was left on. The lever was absent, not the effect.
+    expect(WORKFLOW).toMatch(/CORTEX_MEMORY_ASK:\s*\$\{\{\s*inputs\.ask\s*\}\}/);
+    expect(WORKFLOW).toMatch(
+      /CORTEX_MEMORY_PROMPT_CONTRACT:\s*\$\{\{\s*inputs\.prompt_contract\s*\}\}/,
+    );
+  });
+
+  it('defaults both to the registration value, and the dispatcher sends the same one', () => {
+    // `evidence-blocks-unsourced` / `verbatim-acts` are what `arm-config-baseline.json` records, and
+    // `arm-config-guard` refuses a workflow that declares anything else. The values are read from the
+    // baseline rather than repeated here, because a second copy is how the two would eventually
+    // disagree -- and the point of this pair is that this corpus stops being one rendering away from
+    // the arm its comparator was read on. Every LoCoMo artifact before this input existed ran at
+    // `route` / `abstention`, so a dispatch that leaves these at the default is a NEW baseline
+    // rather than a reproduction of 53.90%.
+    const baseline = JSON.parse(
+      readFileSync(resolve(REPO_ROOT, 'tools/arm-config-baseline.json'), 'utf8'),
+    ) as { dispatch: Record<string, string> };
+    const pairs = [
+      ['ask', 'cortex_memory_ask'],
+      ['prompt_contract', 'cortex_memory_prompt_contract'],
+    ] as const;
+    for (const [name, variable] of pairs) {
+      const block = inputBlock(WORKFLOW, name);
+      expect(block, `${name} must be declared`).not.toBe('');
+      const declared = /^ {8}default: '([^']*)'$/m.exec(block)?.[1];
+      expect(declared, `${name} must default to the registration value`).toBe(
+        baseline.dispatch[variable],
+      );
+      // The dispatcher sends the same value, so the dispatch record and the run record agree without
+      // a reader having to know which file won.
+      expect(DISPATCHER, `${name} must be sent from the dispatcher`).toMatch(
+        new RegExp(`"${name}": "${baseline.dispatch[variable]}"`),
+      );
     }
   });
 

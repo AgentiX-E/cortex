@@ -61,6 +61,16 @@ on:
         required: false
         default: 'turn'
         type: string
+      ask:
+        description: 'CORTEX_MEMORY_ASK: the instruction block every route asks with. The default is the registration value (verbatim-acts), which is what the main board runs -- and note that every LoCoMo artifact before this input existed was read at `route`, so a dispatch that leaves this at the default is a new baseline rather than a reproduction.'
+        required: false
+        default: 'verbatim-acts'
+        type: string
+      prompt_contract:
+        description: 'CORTEX_MEMORY_PROMPT_CONTRACT: how the evidence is rendered. The default is the registration value (evidence-blocks-unsourced); every LoCoMo artifact before this input existed was read at the product default `abstention`, so leaving this alone is a new baseline.'
+        required: false
+        default: 'evidence-blocks-unsourced'
+        type: string
 
 permissions:
   contents: read
@@ -135,6 +145,14 @@ jobs:
           # sessions instead of the next-best single turn, at no extra characters. The default is the
           # registered unit, so an empty dispatch is still the arm every published number was read on.
           CORTEX_MEMORY_RELEVANCE_UNITS: ${{ inputs.relevance_units }}
+          # What the reader is asked and how the evidence is rendered. Both were absent from this
+          # workflow while the main board takes them as dispatch inputs, so every LoCoMo number was
+          # produced at `route` / `abstention` -- one rendering away from the arm the 93.40% was read
+          # on -- and no experiment on this corpus could be attributed to a contract rather than to the
+          # default it was left on. The defaults are the registration's, per `arm-config-guard`: the
+          # declaration has to name the arm the numbers come from, and on this corpus it never did.
+          CORTEX_MEMORY_ASK: ${{ inputs.ask }}
+          CORTEX_MEMORY_PROMPT_CONTRACT: ${{ inputs.prompt_contract }}
           # The repetition count is this job's cost multiplier, and it was the one input the run
           # never read: every dispatch above bought four repetitions whatever the payload asked
           # for. `bench/run-ablation.ts` refuses a value that is not a positive integer before it

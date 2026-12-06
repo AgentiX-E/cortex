@@ -41,6 +41,11 @@ INPUTS = {
     # What a relevance score buys. Empty is the archived unit; `session-fill` is the treatment
     # `docs/PREREG-LOCOMO-SESSION-UNIT.md` priced offline at +24.6 points of full gold delivery.
     "relevance_units": "",
+    # What the reader is asked and how the evidence is rendered. Empty is the archived value on both
+    # sides; `enumerated` and `abstention-evidence-blocks` are the main board's. Without these keys a
+    # payload naming either would be dropped by the dispatch API.
+    "ask": "verbatim-acts",
+    "prompt_contract": "evidence-blocks-unsourced",
 }
 
 _TOKEN: str | None = None
@@ -109,6 +114,8 @@ def main(argv: list[str]) -> int:
             "--relevance",
             "--reader_search",
             "--relevance_units",
+            "--ask",
+            "--prompt_contract",
         ) and index + 1 < len(argv):
             inputs[arg[2:]] = argv[index + 1]
             index += 1
