@@ -876,9 +876,11 @@ describe('the LoCoMo arm is disbursed from the dispatch, not from the workflow',
     }
   });
 
-  it('carries the second look\'s own switch, because AB=reader refuses without it', () => {
+  it("carries the second look's own switch, because AB=reader refuses without it", () => {
     // Without `READER_SEARCH=1` both sides are the first pass and the delta is zero by construction --
     // run 47644131365 spent 2.5 minutes and 379 embedding calls proving the refusal works.
-    expect(WORKFLOW).toMatch(/CORTEX_MEMORY_READER_SEARCH:\s*\$\{\{\s*inputs\.reader_search\s*\}\}/);
+    expect(WORKFLOW).toMatch(
+      /CORTEX_MEMORY_READER_SEARCH:\s*\$\{\{\s*inputs\.reader_search\s*\}\}/,
+    );
   });
 });
