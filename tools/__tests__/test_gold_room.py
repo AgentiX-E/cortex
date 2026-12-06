@@ -72,12 +72,12 @@ def _artifact(records: list[dict], *, budget: int | None = 1_000, cap: int | Non
     return {'questions': records, 'memoryArmConfig': config}
 
 
-def _run(artifact: dict) -> subprocess.CompletedProcess[str]:
+def _run(artifact: dict, extra: list[str] | None = None) -> subprocess.CompletedProcess[str]:
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / 'artifact.json'
         path.write_text(json.dumps(artifact))
         return subprocess.run(
-            [sys.executable, str(TOOL), str(path)],
+            [sys.executable, str(TOOL), str(path), *(extra or [])],
             capture_output=True,
             text=True,
             check=False,
@@ -196,3 +196,70 @@ class ChoiceTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestTheBudgetTheArtifactActuallyHad(unittest.TestCase):
+    """A budget printed as the *name* of the default is still a number the run spent.
+
+    ## The defect this class is written against
+
+    `memoryArmConfig.maxPromptChars` is absent when the arm takes the default, and the default is
+    resolved per route into `effectivePromptChars`. `gold-room.py` read only the first field, so on a
+    live artifact it refused:
+
+        benchmark-cortex-memory-ablation-report.json: no maxPromptChars on the artifact and none
+        supplied, so there is no budget to price the gold against
+
+    -- on a run whose own config block says `effectivePromptChars: {multi-session: 48000, ...}` and
+    whose prompts are 47,893 characters long. The refusal is right about a field and wrong about the
+    artifact: it treated "the arm took the default" as "the room is unknown", which is the one
+    conflation this tool exists to refuse. The number that binds was in the file.
+
+    ## Why the fallback is conditional rather than unconditional
+
+    `effectivePromptChars` is a map, and a map with two values cannot price a question without
+    knowing its route. Falling back to its maximum would price a `flat` question against a
+    `multi-session` room, so an ambiguous map is refused and named instead. And an explicit
+    `maxPromptChars` still wins, because a run that set the budget recorded the number it chose.
+    """
+
+    def _with_budget(
+        self,
+        records: list[dict],
+        *,
+        effective: dict[str, int] | None = None,
+        budget: int | None = 1_000,
+        extra: list[str] | None = None,
+    ) -> subprocess.CompletedProcess[str]:
+        artifact = _artifact(records, budget=budget)
+        if effective is not None:
+            artifact['memoryArmConfig']['effectivePromptChars'] = effective
+        return _run(artifact, extra=extra)
+
+    def test_an_artifact_that_names_only_the_effective_budget_is_priced(self) -> None:
+        gold = 'x' * 2_000
+        record = _record('q1', gold=[gold], ranks=[0])
+        without = self._with_budget([record], budget=1_000)
+        with_effective = self._with_budget([record], budget=None, effective={'MR': 1_000})
+        self.assertEqual(with_effective.returncode, 0, with_effective.stderr)
+        # The same question, the same budget, the same reading: the map and the scalar name one room.
+        self.assertEqual(with_effective.stdout, without.stdout)
+
+    def test_an_ambiguous_effective_budget_is_refused_rather_than_averaged(self) -> None:
+        record = _record('q1', gold=['x' * 2_000], ranks=[0])
+        result = self._with_budget([record], budget=None, effective={'MR': 1_000, 'TR': 20_000})
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('effectivePromptChars', result.stderr)
+
+    def test_an_explicit_budget_wins_over_the_effective_map(self) -> None:
+        # Gold of 2,000 characters at a 1,000-character room is a room failure; at 20,000 it fits.
+        record = _record('q1', gold=['x' * 2_000], ranks=[0])
+        result = self._with_budget([record], budget=1_000, effective={'MR': 20_000})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('room', result.stdout)
+
+    def test_the_override_still_wins_over_both(self) -> None:
+        record = _record('q1', gold=['x' * 2_000], ranks=[0])
+        result = self._with_budget([record], budget=1_000, effective={'MR': 1_000}, extra=['--max-chars', '20000'])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('20,000', result.stdout)

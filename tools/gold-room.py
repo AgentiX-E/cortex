@@ -218,6 +218,33 @@ def render(summary: dict[str, dict[str, int]], refused: list[dict], budget: int,
     return '\n'.join(lines)
 
 
+def effective_budget(config: dict) -> tuple[int | None, str | None]:
+    """The room the run actually spent, when the arm took the default.
+
+    `maxPromptChars` is written only when the dispatch chose a number. An arm that takes the default
+    resolves it per route into `effectivePromptChars`, so a live artifact carries the budget under
+    that name and not the other -- and a tool that read only the first refused to price a run whose
+    own config block said 48,000 on every route while its prompts were 47,893 characters long.
+
+    A map with **one** distinct positive value names one room and is read. A map that disagrees with
+    itself is returned as an ambiguity rather than collapsed by taking its maximum: one budget
+    applied to another route's questions prices the wrong denominator, and that is the same
+    conflation as pricing absent gold at zero.
+
+    Returns `(budget, None)`, or `(None, description)` when the map is ambiguous, or `(None, None)`
+    when it names no budget at all.
+    """
+    values = config.get('effectivePromptChars')
+    if not isinstance(values, dict):
+        return None, None
+    distinct = {value for value in values.values() if isinstance(value, int) and value > 0}
+    if not distinct:
+        return None, None
+    if len(distinct) > 1:
+        return None, ', '.join(f'{route}: {chars}' for route, chars in sorted(values.items()))
+    return distinct.pop(), None
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('artifact', type=Path, help='a cortex-memory ablation artifact')
@@ -227,6 +254,15 @@ def main(argv: list[str]) -> int:
     report = load(arguments.artifact)
     config = report.get('memoryArmConfig') or {}
     budget = arguments.max_chars or config.get('maxPromptChars')
+    if not isinstance(budget, int) or budget <= 0:
+        budget, ambiguous = effective_budget(config)
+        if ambiguous is not None:
+            print(
+                f'{arguments.artifact}: effectivePromptChars disagrees across routes ({ambiguous}), so '
+                'no single budget prices the gold; pass --max-chars',
+                file=sys.stderr,
+            )
+            return 2
     if not isinstance(budget, int) or budget <= 0:
         print(
             f'{arguments.artifact}: no maxPromptChars on the artifact and none supplied, so there is '
