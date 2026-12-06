@@ -1238,8 +1238,7 @@ export async function runBenchmark(
             route: accessors.route === undefined ? null : accessors.route(),
             roleCensus: accessors.roleCensus === undefined ? null : accessors.roleCensus(),
             turnWindow: accessors.turnWindow === undefined ? null : accessors.turnWindow(),
-            searchCensus:
-              accessors.searchCensus === undefined ? null : accessors.searchCensus(),
+            searchCensus: accessors.searchCensus === undefined ? null : accessors.searchCensus(),
             ranking:
               accessors.ranking === undefined ? null : (accessors.ranking(q.question) ?? null),
           },

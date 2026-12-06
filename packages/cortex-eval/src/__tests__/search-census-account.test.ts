@@ -25,7 +25,11 @@
  * ranking whenever both returned 64.
  */
 import { describe, it, expect } from 'vitest';
-import { cortextMemoryArmOptions, runCortexMemoryArm, toMemoryArmConfig } from '../bench-memory-arm.js';
+import {
+  cortextMemoryArmOptions,
+  runCortexMemoryArm,
+  toMemoryArmConfig,
+} from '../bench-memory-arm.js';
 import { exactMatchScorer } from '../metrics.js';
 import { createLongMemEvalMini } from '../datasets/longmemeval-mini.js';
 import type { BenchmarkDataset, MemorySystem } from '../types.js';
@@ -153,7 +157,13 @@ describe('the search census, as the artifact records it', () => {
     const rows = await records(
       system(
         'cortex-memory',
-        census({ queries: 4, rerankCalls: 1, rerankDegraded: 0, embedDegraded: 2, channels: ['lexical'] }),
+        census({
+          queries: 4,
+          rerankCalls: 1,
+          rerankDegraded: 0,
+          embedDegraded: 2,
+          channels: ['lexical'],
+        }),
       ),
     );
     const row = rows[0]!;
