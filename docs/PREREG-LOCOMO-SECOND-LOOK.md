@@ -1,6 +1,6 @@
 # PREREG — LoCoMo multi-hop delivery, one retrieval-side mechanism
 
-**Status:** pending
+**Status:** decided
 
 **Registered before the dispatch it describes.** No number in this file was produced by the run it
 predicts; the baseline it is read against is `47008330663` and the population arithmetic is
@@ -144,3 +144,25 @@ node tools/failure-classes.mjs <locomo-cat1-report.json>        # 282 questions,
 node tools/ceiling-witnesses.mjs <locomo-cat1-report.json>      # the two witnesses, per capability
 python3 -m pytest tools/__tests__/test_queue_census.py -q       # 30 passed
 ```
+
+## 9. Result (run `47645471627`, 2026-12-06)
+
+| # | criterion | reading | verdict |
+| --- | --- | --- | --- |
+| E1 | delivery | 66/281 questions complete (reference 73), share 57.6% (55.1%) | refuted |
+| E2 | accuracy | b=23, c=17, net +6, exact McNemar **p=0.4296** | refuted |
+| E3 | leakage | 17 ≤ 23/2 false | passes |
+| E5 | cost | +1.95% tokens per correct answer | passes |
+| E6 | administered | attempted 1128, queries 1127, **promoted 0** | administered, inert |
+| E7 | confound | control 55.32% vs reference 35.82% | triggered; the gap is the arm, not the mechanism |
+
+`promoted = 0` is the reading that explains the other five. `sessionBudget` is `unbounded`, so the first
+pass already holds every eligible session and a stage whose contract is "widen the window" has no empty
+set to fill; it degenerated into a re-ranker, rewrote 178 of 282 prompts by reordering turns inside
+sessions, and bought +1.68 points at p = 0.43. **Rejected**; the switch stays off and unregistered.
+
+P2 was right on both halves (delivery does not rise, accuracy does not move) and P1 was wrong, which is
+the direction the registration said would be worth more than the reverse. The full reading, including
+what the run revealed about the arm itself (+19.5 points from `relevanceSignal` with delivery held
+constant) and the depth the ranking would need (`K@90% = 544` against a room that buys 271), is
+`AUDIT-LOCOMO-RANKING-DEPTH.md`.
