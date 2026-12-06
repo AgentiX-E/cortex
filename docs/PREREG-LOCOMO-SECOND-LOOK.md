@@ -1,5 +1,7 @@
 # PREREG — LoCoMo multi-hop delivery, one retrieval-side mechanism
 
+**Status:** pending
+
 **Registered before the dispatch it describes.** No number in this file was produced by the run it
 predicts; the baseline it is read against is `47008330663` and the population arithmetic is
 `AUDIT-LOCOMO-MULTIHOP-DELIVERY.md` §4.
