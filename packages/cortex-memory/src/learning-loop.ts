@@ -88,6 +88,13 @@ function adoptionSignal(
   threshold: number,
 ): 'neutral' | 'helpful' | 'misled' {
   if (reason === 'no-content-tokens' || !hadEvidence) return 'neutral';
+  // Zero coverage means the answer used NONE of the displayed evidence. That is
+  // the strongest misled signal there is, regardless of threshold: a host that
+  // configures threshold 0 must not convert "used nothing" into "helpful" and
+  // push the memory's value to 1 on settle. `reason` alone cannot carry this --
+  // 'no-evidence' also covers a turn list that was never shown, which the guard
+  // above already mapped to neutral -- so the check is on the score itself.
+  if (score <= 0) return 'misled';
   return score >= threshold ? 'helpful' : 'misled';
 }
 

@@ -98,6 +98,21 @@ describe('RED: MemoryLearningLoop.recordAdoption', () => {
     expect(loop.census().feedback.misled).toBe(1);
   });
 
+  it('never marks zero adoption helpful, even at threshold 0', () => {
+    const loop = new MemoryLearningLoop();
+    // Turns were shown (hadEvidence) but the answer's content tokens appear in
+    // none of them -> reason 'no-evidence', score 0. A zero-coverage answer did
+    // NOT use the displayed evidence, so it must be misled rather than helpful.
+    // A host explicitly configuring threshold 0 must not turn that into a
+    // maximal positive verdict (which would push memory value to 1 on settle).
+    loop.recordAdoption(
+      { answer: 'alpha beta gamma', turns: ['user: unrelated content here'] },
+      { id: 'f10', memoryId: 'm10', at: 2, threshold: 0 },
+    );
+    expect(loop.census().feedback.helpful).toBe(0);
+    expect(loop.census().feedback.misled).toBe(1);
+  });
+
   it('the recorded verdict drives host-observed provenance without a hand-built FeedbackEvent', () => {
     const loop = new MemoryLearningLoop();
     loop.observeRead('w1', [{ memoryId: 'm9', at: 1, score: 0.1 }]);
