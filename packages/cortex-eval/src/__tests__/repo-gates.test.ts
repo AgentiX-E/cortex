@@ -912,7 +912,9 @@ describe('no dispatch input is a promise the run does not keep', () => {
     // The block ends at the next key in column 0 (`permissions:`, `jobs:`, `env:`).
     const end = rest.search(/\n[A-Za-z]/);
     const block = rest.slice(0, end === -1 ? rest.length : end);
-    const names = [...block.matchAll(/\n {6}([a-z_][a-z0-9_]*):\n/g)].map((match) => match[1] as string);
+    const names = [...block.matchAll(/\n {6}([a-z_][a-z0-9_]*):\n/g)].map(
+      (match) => match[1] as string,
+    );
     return { names, body: rest.slice(block.length) };
   }
 
@@ -922,7 +924,9 @@ describe('no dispatch input is a promise the run does not keep', () => {
       .flatMap((file) => {
         const text = readFileSync(resolve(WORKFLOW_DIR, file), 'utf8');
         const { names, body } = dispatchSurface(text);
-        return names.filter((name) => !body.includes(`inputs.${name}`)).map((name) => `${file}: ${name}`);
+        return names
+          .filter((name) => !body.includes(`inputs.${name}`))
+          .map((name) => `${file}: ${name}`);
       });
     // Named rather than counted: the failure message has to say which knob is dead.
     expect(unread).toEqual([]);
@@ -940,7 +944,10 @@ describe('no dispatch input is a promise the run does not keep', () => {
   it('names the same variable on both sides of that pipe', () => {
     // `ABLATION_RUNS` is not a product option and has no reader in the arm config, so renaming the
     // workflow side alone would leave both halves green and the default in force.
-    const bench = readFileSync(resolve(REPO_ROOT, 'packages/cortex-memory/bench/run-ablation.ts'), 'utf8');
+    const bench = readFileSync(
+      resolve(REPO_ROOT, 'packages/cortex-memory/bench/run-ablation.ts'),
+      'utf8',
+    );
     expect(bench).toMatch(/process\.env\['ABLATION_RUNS'\]/);
   });
 });
