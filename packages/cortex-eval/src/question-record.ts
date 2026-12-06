@@ -48,6 +48,7 @@ import type {
   RetrievedTurns,
 } from './types.js';
 import type { FeatureConfig } from './report.js';
+import type { SearchCensusRecord } from './search-census-record.js';
 
 /**
  * One graded question, with everything a downstream reader needs to re-derive a
@@ -248,6 +249,14 @@ export type QuestionRecord = {
    * unclassifiable.
    */
   readonly roleCensus?: DeliveredRoleCensus | undefined;
+  /**
+   * What the product's own search reported for this question, when it reported it.
+   *
+   * See {@link QuestionRecordInput.searchCensus}. Absent when the system has no accessor or the payload did
+   * not validate, which is the same statement -- no retrieval was described -- and the reason the field is
+   * omitted rather than written with zeros.
+   */
+  readonly searchCensus?: SearchCensusRecord | undefined;
   /**
    * What the turn cap did to this question's delivered window, when the product reported it.
    *
@@ -609,6 +618,26 @@ export type QuestionRecordInput = {
    * **absent** field, so a reader never sees a placeholder where a census belongs.
    */
   readonly roleCensus: DeliveredRoleCensus | null;
+  /**
+   * What the product's own search reported for this question, or `null` when it reported nothing.
+   *
+   * ## Why this reaches the artifact at all
+   *
+   * `CortexMemory.lastIndexCensus()` has existed as long as the index has, and every reader of it was a test
+   * inside `cortex-memory` itself -- so the product could say `pool: 0` and no artifact could hear it. The
+   * cost of that silence is a published reading: run `46416614554`'s `46a3abf7` delivered 204 turns and
+   * spent 56,883 characters on them in arrival order with `windowComposition.offered: 0`, and the artifact
+   * could not distinguish a search that found nothing from a pool the selection discarded. The repairs
+   * differ -- a different ranking, or a different selection -- and both were unaffordable to choose between.
+   *
+   * ## Why required and nullable, and why it is omitted rather than written
+   *
+   * Required for the reason {@link QuestionRecord.route} gives: the compiler enumerating the producers is
+   * what stopped a reducer from dropping it. Nullable because a system with no accessor is an ordinary
+   * configuration, and `null` reaches the artifact as an **absent** field -- so a reader never sees a row of
+   * zeros standing in for a retrieval nobody described.
+   */
+  readonly searchCensus: SearchCensusRecord | null;
   /**
    * What the turn cap did to the window this question's reader was shown, or `null` when nothing reported.
    *
@@ -997,6 +1026,10 @@ export function buildQuestionRecords(
       // classifier was injected", distinct from a window in which every turn was unclassifiable.
       ...(input.route === null ? {} : { route: input.route }),
       ...(input.roleCensus === null ? {} : { roleCensus: input.roleCensus }),
+      // Same omission rule. `null` is "nothing to say about a retrieval", which must not reach the artifact
+      // as a row of zeros: `pool: 0` is a search that ran and found nothing, and writing it for a system that
+      // reported no census would turn an absence into that finding.
+      ...(input.searchCensus === null ? {} : { searchCensus: input.searchCensus }),
       // Same omission rule, and the absence carries a second meaning the two fields above do not have: a
       // prompt no form decided is a prompt whose only shortening was arithmetic, so `null` here says "no
       // rendering form chose this turn" rather than "nobody looked".
@@ -1601,6 +1634,10 @@ export function buildRecordsFromDataset(
         // path nothing observed, which is the failure this field exists to end.
         route: null,
         roleCensus: null,
+        // `null` for the same reason one field up, and with a sharper edge: a `DecisionTrace` records the
+        // rendered context and no retrieval, so a census here would describe a search this producer never
+        // watched. `pool: 0` would be a claim that a search found nothing.
+        searchCensus: null,
         // `null` because a `DecisionTrace` carries no census: the cap is the memory arm's instrument, and a
         // trace records the rendered text after whichever builder produced it. Reporting `{cut: 0, whole: 0}`
         // here would state a window of no turns rather than a producer that did not look.

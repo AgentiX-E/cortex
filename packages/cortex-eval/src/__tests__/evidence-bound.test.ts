@@ -74,6 +74,7 @@ function input(overrides: Partial<QuestionRecordInput> = {}): QuestionRecordInpu
     route: null,
     roleCensus: null,
     turnWindowCensus: null,
+    searchCensus: null,
     // No dataset annotation in this fixture, so coverage is unmeasurable rather
     // than measured as zero -- the absent state `goldOverlapOf` returns for `[]`.
     goldOverlap: null,

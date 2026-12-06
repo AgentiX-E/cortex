@@ -71,6 +71,7 @@ function input(overrides: Partial<QuestionRecordInput> = {}): QuestionRecordInpu
     route: null,
     roleCensus: null,
     turnWindowCensus: null,
+    searchCensus: null,
     // `null` rather than a zero object: this fixture names no gold session, and the
     // absent state is what says "not measured" where a zero would say "measured as a
     // miss". Tests about coverage override it.

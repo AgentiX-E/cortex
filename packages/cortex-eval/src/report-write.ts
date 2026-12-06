@@ -371,6 +371,11 @@ function withEvidenceBound(report: AblationReport, bound: number): AblationRepor
         // said" into a route.
         route: record.route ?? null,
         roleCensus: record.roleCensus ?? null,
+        // Forwarded on the rule every field above states. This one is not re-derived because it cannot be:
+        // the census describes the search that produced the delivery, and the bound below removes turns from
+        // the delivery without asking the index anything. A rebuild that recomputed it would be reporting a
+        // retrieval that never ran.
+        searchCensus: record.searchCensus ?? null,
         // Forwarded on the rule every field above states, and this one is the sharpest case of it: the census
         // is the only per-question record of *how* the room was spent, so a reduction that dropped it would
         // leave a reduced artifact able to report that accuracy moved and unable to say which rendering form

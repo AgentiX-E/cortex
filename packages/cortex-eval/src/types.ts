@@ -1,6 +1,7 @@
 import type { ConfidenceInterval } from './stats.js';
 import type { UsageSnapshot } from '@agentix-e/cortex-ai';
 import type { TransportRetryReport } from './retrieval-diagnostics.js';
+import type { SearchCensusRecord } from './search-census-record.js';
 
 /**
  * Core types for the Cortex scientific evaluation harness.
@@ -951,6 +952,19 @@ export type AblationResult = {
    * window in which every turn was unclassifiable.
    */
   featureRoleCensuses?: readonly (DeliveredRoleCensus | null)[];
+  /**
+   * What the product's own search reported on the feature side, per question, in dataset order.
+   *
+   * The field an artifact needs to say **why** a window was what it was. A question whose gold turns were
+   * never delivered has two causes with opposite repairs: the search returned nothing to deliver (`pool: 0`),
+   * or it returned a pool the selection discarded (`pool` positive, `offered: 0`). Run `46416614554`'s
+   * `46a3abf7` is the second kind and reads as the first without this vector.
+   *
+   * `null` per question means the system reported no census -- either it has no accessor, or the payload did
+   * not survive validation. Both are "nothing to say about a retrieval", which is why they reach the record
+   * as one absent field rather than as two states a reader has to distinguish.
+   */
+  featureSearchCensuses?: readonly (SearchCensusRecord | null)[];
   /**
    * The roles the delivered window carried on the **baseline** side, per question, in dataset order.
    *

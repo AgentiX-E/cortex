@@ -899,6 +899,10 @@ export async function runAblation(
     // would file a capture that failed as a system that reports no route.
     featureRoutes: featFirst.routes!,
     featureRoleCensuses: featFirst.roleCensuses!,
+    // The retrieval's own account of itself, captured on the same call and for the same reason: it answers
+    // "was there a pool to deliver", which the delivered window cannot. Repetition 0 only, like the captures
+    // above -- the later passes take the capture too (for the prompt fingerprint) and drop its vectors.
+    featureSearchCensuses: featFirst.searchCensuses!,
     // The same two facts on the other side, and the asymmetry with the feature's list above is the
     // measurement's: `F3`'s ratio needs both medians, and only the length of the baseline's prompt (its text
     // is captured for no diagnostic, so storing it would be a second copy of the corpus in the upload).

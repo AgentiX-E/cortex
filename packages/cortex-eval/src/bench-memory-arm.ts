@@ -5299,6 +5299,10 @@ function buildArmRoster(
   // join with `correct`, which is the only form in which "did the gain concentrate where the compressing form
   // dominates" is a question the artifact can answer.
   const turnWindowCensuses = ablation.featureTurnWindowCensuses!;
+  // §`C8`'s sibling for the retrieval itself: what the product's search returned before the room decided
+  // what to show. Read with the same `!` and for the same reason -- the capture is requested unconditionally
+  // on the feature side -- and mapped per question, because a census describes one search.
+  const searchCensuses = ablation.featureSearchCensuses!;
   return buildQuestionRecords(
     dataset.questions.map((question, i) => ({
       questionId: question.id,
@@ -5381,6 +5385,10 @@ function buildArmRoster(
       // from a flat one and an uninjected classifier from a window of unreadable turns.
       route: routes[i] ?? null,
       roleCensus: roleCensuses[i] ?? null,
+      // `null` is "nothing to say about a retrieval", which the record renders as an absent field. It reaches
+      // here from two states -- no accessor, and a payload that failed validation -- and the artifact has no
+      // use for telling them apart: neither is a measurement.
+      searchCensus: searchCensuses[i] ?? null,
       turnWindowCensus: turnWindowCensuses[i] ?? null,
       // §13.145.6. Two fields rather than one because a retry that fired and declined again is `attempted`
       // without `answered`, and that half is what says the mechanism ran rather than which way it went.

@@ -13,6 +13,7 @@ import type {
 } from './types.js';
 import { ProviderContentRefusal, type RetryExhaustion } from '@agentix-e/cortex-ai';
 import { scoreEvaluation, type AnswerScorer, type ScoredEvaluation } from './metrics.js';
+import { searchCensusRecordOf, type SearchCensusRecord } from './search-census-record.js';
 
 /**
  * One question a provider's moderation gate refused to read.
@@ -616,6 +617,15 @@ type RetrievalCapture = {
    * nothing -- the same distinction every `null` in this object carries.
    */
   readonly ranking: readonly string[] | null;
+  /**
+   * What the product's own search did for this question, or `null` when it reports nothing.
+   *
+   * The ranking above says what order the product used; this says **whether there was anything to order**.
+   * Run `46416614554`'s `46a3abf7` spent 48,000 characters on arrival order with `windowComposition.offered:
+   * 0`, and no field in that artifact could say whether the index scored nothing or scored turns the
+   * delivery discarded -- opposite repairs, one row.
+   */
+  readonly searchCensus: SearchCensusRecord | null;
 };
 
 /**
@@ -643,6 +653,13 @@ export type RetrievalCaptureVectors = {
    * about a ranking.
    */
   readonly rankings?: readonly (readonly string[] | null)[];
+  /**
+   * Per question: what the product's own search reported, or `null`.
+   *
+   * Intersected for the same reason as the four above, and captured under the same flag: the census arrives
+   * from the accessor, which is only reachable on the pass that also captured the retrieval.
+   */
+  readonly searchCensuses?: readonly (SearchCensusRecord | null)[];
 };
 
 /**
@@ -860,6 +877,19 @@ export async function runBenchmark(
           ? (
               worker as { lastTurnWindowCensus: () => DeliveredTurnWindowCensus | null }
             ).lastTurnWindowCensus.bind(worker)
+          : undefined,
+    // Read through the same probe and normalised here rather than at the record: the payload comes from a
+    // public accessor, so "is this a census" has to be decided where the value enters this package. A system
+    // whose census cannot be trusted and one with no accessor both reach the record as absent, which is
+    // correct for both -- neither is a statement about a retrieval.
+    searchCensus:
+      onRetrieved === undefined
+        ? undefined
+        : 'lastIndexCensus' in worker
+          ? (): SearchCensusRecord | null =>
+              searchCensusRecordOf(
+                (worker as { lastIndexCensus: () => unknown }).lastIndexCensus.call(worker),
+              )
           : undefined,
   });
   // Every branch below routes through this, rather than calling the vector itself. Seven
@@ -1208,6 +1238,8 @@ export async function runBenchmark(
             route: accessors.route === undefined ? null : accessors.route(),
             roleCensus: accessors.roleCensus === undefined ? null : accessors.roleCensus(),
             turnWindow: accessors.turnWindow === undefined ? null : accessors.turnWindow(),
+            searchCensus:
+              accessors.searchCensus === undefined ? null : accessors.searchCensus(),
             ranking:
               accessors.ranking === undefined ? null : (accessors.ranking(q.question) ?? null),
           },
@@ -1294,6 +1326,7 @@ export async function evaluateWithScorerDetailed(
   const roleCensuses: (DeliveredRoleCensus | null)[] = [];
   const turnWindowCensuses: (DeliveredTurnWindowCensus | null)[] = [];
   const rankings: (readonly string[] | null)[] = [];
+  const searchCensuses: (SearchCensusRecord | null)[] = [];
   // Placed by index, not appended. Four vectors are captured from the same call and all four
   // are paired with `featureAnswers`/`correct[]` by question index downstream, so under a pool
   // a push would silently rotate every explanation one question out of phase -- a defect that
@@ -1318,6 +1351,7 @@ export async function evaluateWithScorerDetailed(
           roleCensuses[index] = capture.roleCensus;
           turnWindowCensuses[index] = capture.turnWindow;
           rankings[index] = capture.ranking;
+          searchCensuses[index] = capture.searchCensus;
         }
       : undefined,
     onAnswer,
@@ -1339,6 +1373,6 @@ export async function evaluateWithScorerDetailed(
   // all-`null` vector, so "not requested" stays distinguishable from "every system declined to report" --
   // the rule `captureRawOutput` states for its own vector.
   return captureRetrievedContext
-    ? { ...scored, routes, roleCensuses, turnWindowCensuses, rankings }
+    ? { ...scored, routes, roleCensuses, turnWindowCensuses, rankings, searchCensuses }
     : scored;
 }

@@ -105,8 +105,22 @@ function reportWithEvidence(
                 record: { turns: 0, chars: 0 },
               },
             },
+            // The retrieval's own account, on the same branch: a reduction must forward it for the reason it
+            // forwards the two above, and for one more -- the census describes a search that already ran, so
+            // a rebuild that recomputed it would be reporting a retrieval that never happened.
+            searchCensus: {
+              turns: turnsPerQuestion,
+              terms: turnsPerQuestion,
+              queries: 1,
+              pool: turnsPerQuestion,
+              k: 64,
+              rerankCalls: 0,
+              rerankDegraded: 0,
+              embedDegraded: 0,
+              channels: ['lexical'],
+            },
           }
-        : { route: null, roleCensus: null, turnWindowCensus: null }),
+        : { route: null, roleCensus: null, turnWindowCensus: null, searchCensus: null }),
     })),
     // The cohort-level configuration, passed as the builder's second parameter
     // exactly as the arm passes it. It is here so a reduction that drops it is
@@ -206,6 +220,20 @@ describe('serializeReportOrReduce', () => {
         record: { turns: 0, chars: 0 },
       },
     });
+    // The search census travels too, and it travels **unchanged**: the reduction removes turns from the
+    // delivery, which is not a retrieval, so a rebuild that re-ran the search would be describing one that
+    // never happened.
+    expect(parsed.questions![0]!.searchCensus).toEqual({
+      turns: 5,
+      terms: 5,
+      queries: 1,
+      pool: 5,
+      k: 64,
+      rerankCalls: 0,
+      rerankDegraded: 0,
+      embedDegraded: 0,
+      channels: ['lexical'],
+    });
   });
 
   it('keeps a record that stated neither route nor census stating neither', () => {
@@ -227,6 +255,7 @@ describe('serializeReportOrReduce', () => {
     expect(parsed.questions!.every((question) => !('route' in question))).toBe(true);
     expect(parsed.questions!.every((question) => !('roleCensus' in question))).toBe(true);
     expect(parsed.questions!.every((question) => !('turnWindowCensus' in question))).toBe(true);
+    expect(parsed.questions!.every((question) => !('searchCensus' in question))).toBe(true);
   });
 
   it('names what was reduced and by how much', () => {
