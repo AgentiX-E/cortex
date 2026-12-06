@@ -120,7 +120,15 @@ So the next thing to move is the ranking, and the bar is stated before the work 
 
 That is an offline measurement: the same questions, the same gold, an embedder, and no reader. It costs
 embedding calls and no completions, and `CORTEX_ARM_OFFLINE=1` already exists for exactly this shape of
-measurement (`docs/…`, `lexical-recall.yml`). Nothing about it needs a dispatch until it clears the bar.
+measurement (`lexical-recall.yml`). Nothing about it needs a dispatch until it clears the bar.
+
+One thing the instrument refuses today, recorded here so the next round does not rediscover it:
+`offline-instrument.ts` requires `indexEmbedding: none`, because it was written to price the **lexical**
+channel. The ranking this arm actually uses is lexical **plus vector**, so the bake-off's first task is
+the same one this round's `gold-room.py` repair was — the instrument measures a configuration the arm
+does not run, and a curve read off it would price the wrong ranker. Either the instrument grows a vector
+mode (embedding cost only, no completions) or the bake-off states plainly that it is ranking the lexical
+channel alone.
 
 ## 5. Two instrument defects fixed on the way
 
