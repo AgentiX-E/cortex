@@ -38,6 +38,9 @@ INPUTS = {
     "arm": "",
     "relevance": "self-index",
     "reader_search": "",
+    # What a relevance score buys. Empty is the archived unit; `session-fill` is the treatment
+    # `docs/PREREG-LOCOMO-SESSION-UNIT.md` priced offline at +24.6 points of full gold delivery.
+    "relevance_units": "",
 }
 
 _TOKEN: str | None = None
@@ -105,6 +108,7 @@ def main(argv: list[str]) -> int:
             "--arm",
             "--relevance",
             "--reader_search",
+            "--relevance_units",
         ) and index + 1 < len(argv):
             inputs[arg[2:]] = argv[index + 1]
             index += 1

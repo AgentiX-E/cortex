@@ -56,6 +56,11 @@ on:
         required: false
         default: ''
         type: string
+      relevance_units:
+        description: 'CORTEX_MEMORY_RELEVANCE_UNITS: what a relevance score buys -- turn (registered), turn-fill, session, session-fill, anchor-window, session-text. The default is the registered unit; a non-default value here is a treatment and must be dispatched with the registration that priced it.'
+        required: false
+        default: 'turn'
+        type: string
 
 permissions:
   contents: read
@@ -125,6 +130,11 @@ jobs:
           CORTEX_MEMORY_AB: ${{ inputs.arm }}
           CORTEX_MEMORY_RELEVANCE: ${{ inputs.relevance }}
           CORTEX_MEMORY_READER_SEARCH: ${{ inputs.reader_search }}
+          # What the score buys, and the one lever left on this corpus: §236.121's offline read at one
+          # signal and one room took full gold delivery from 23.8% of questions to 48.4% by buying whole
+          # sessions instead of the next-best single turn, at no extra characters. The default is the
+          # registered unit, so an empty dispatch is still the arm every published number was read on.
+          CORTEX_MEMORY_RELEVANCE_UNITS: ${{ inputs.relevance_units }}
           # The repetition count is this job's cost multiplier, and it was the one input the run
           # never read: every dispatch above bought four repetitions whatever the payload asked
           # for. `bench/run-ablation.ts` refuses a value that is not a positive integer before it

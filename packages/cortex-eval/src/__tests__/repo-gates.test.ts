@@ -950,4 +950,40 @@ describe('no dispatch input is a promise the run does not keep', () => {
     );
     expect(bench).toMatch(/process\.env\['ABLATION_RUNS'\]/);
   });
+
+  /**
+   * The unit a score buys, on the corpus where it is the only lever the room has left.
+   *
+   * §236.121's offline read measured the five units at one signal, one room and one corpus: whole
+   * sessions take full gold delivery from 23.8% of questions to 48.4% for **no** characters spent
+   * (47,904 → 47,030). That is a hypothesis about the packing rule until a reader is paid to read
+   * it, and the only way to pay for it is a dispatch that can name the unit -- which the workflow
+   * could not do, because `CORTEX_MEMORY_RELEVANCE_UNITS` had no input and no environment line.
+   *
+   * The default is the **registered** unit, `turn`, rather than a treatment or an empty string. The
+   * first spelling would make every future LoCoMo dispatch a session-unit run while the payload
+   * claimed nothing had changed; the second is the one this test originally asserted and the
+   * arm-config guard refused, because `""` is not a value `arm-config-baseline.json` records --
+   * a dispatch whose declared default is not the arm the reading was taken on is not that arm.
+   * `turn` is both the registration's value and the behaviour `readRelevanceUnits` gives an unset
+   * variable, so an empty dispatch stays on the archived arm and says so in the artifact.
+   */
+  it('lets a dispatch name the evidence unit, and defaults to the registered one', () => {
+    const text = readFileSync(resolve(WORKFLOW_DIR, 'benchmark-locomo.yml'), 'utf8');
+    expect(text, 'the unit must reach the arm').toMatch(
+      /CORTEX_MEMORY_RELEVANCE_UNITS:\s*\$\{\{\s*inputs\.relevance_units\s*\}\}/,
+    );
+    const block = text.slice(text.indexOf('\n  workflow_dispatch:'));
+    const declared = block.slice(0, block.search(/\n[A-Za-z]/));
+    expect(declared, "the default must be the arm's own unit").toMatch(
+      /\n {6}relevance_units:\n(?:.*\n)*? {8}default: 'turn'/,
+    );
+    // And the variable the workflow writes is the one the arm reads: `bench-memory-arm.ts` parses
+    // it, so a rename on either side alone would leave the dispatch naming a variable nothing reads.
+    const arm = readFileSync(
+      resolve(REPO_ROOT, 'packages/cortex-eval/src/bench-memory-arm.ts'),
+      'utf8',
+    );
+    expect(arm).toMatch(/RELEVANCE_UNITS_VARIABLE = 'CORTEX_MEMORY_RELEVANCE_UNITS'/);
+  });
 });
