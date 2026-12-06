@@ -884,3 +884,63 @@ describe('the LoCoMo arm is disbursed from the dispatch, not from the workflow',
     );
   });
 });
+
+/**
+ * A dispatch input the run never reads is a promise the payload cannot keep.
+ *
+ * `benchmark-locomo.yml` and `benchmark-longmemeval-m.yml` both declare `ablation_runs` and neither
+ * passes it: `bench/run-ablation.ts` reads `process.env['ABLATION_RUNS'] ?? 4`, so every dispatch ran
+ * four repetitions and the input only ever agreed with the default. The defect is the same one the
+ * `arm`/`relevance` inputs had in the other direction -- the workflow, not the dispatch, deciding what
+ * the run does -- with a cost attached that the other two did not have: **the repetition count is the
+ * multiplier on every dispatch's spend**, so a request for two runs bought four and a request for one
+ * bought four. A knob that cannot be turned is a cost control that does not exist.
+ *
+ * The invariant is not "wire `ablation_runs`". It is that **no declared input may go unread**, stated
+ * over every workflow in the directory so the next input added without a consumer fails here instead of
+ * in a run nobody can explain. The two directions are asserted separately because either one alone can
+ * be silently renamed.
+ */
+describe('no dispatch input is a promise the run does not keep', () => {
+  const WORKFLOW_DIR = resolve(REPO_ROOT, '.github/workflows');
+
+  /** The `workflow_dispatch.inputs` names, and the text of the handler that must read them. */
+  function dispatchSurface(text: string): { names: string[]; body: string } {
+    const header = text.indexOf('\n  workflow_dispatch:');
+    if (header === -1) return { names: [], body: '' };
+    const rest = text.slice(header + 1);
+    // The block ends at the next key in column 0 (`permissions:`, `jobs:`, `env:`).
+    const end = rest.search(/\n[A-Za-z]/);
+    const block = rest.slice(0, end === -1 ? rest.length : end);
+    const names = [...block.matchAll(/\n {6}([a-z_][a-z0-9_]*):\n/g)].map((match) => match[1] as string);
+    return { names, body: rest.slice(block.length) };
+  }
+
+  it('reads every input it declares', () => {
+    const unread = readdirSync(WORKFLOW_DIR)
+      .filter((file) => file.endsWith('.yml'))
+      .flatMap((file) => {
+        const text = readFileSync(resolve(WORKFLOW_DIR, file), 'utf8');
+        const { names, body } = dispatchSurface(text);
+        return names.filter((name) => !body.includes(`inputs.${name}`)).map((name) => `${file}: ${name}`);
+      });
+    // Named rather than counted: the failure message has to say which knob is dead.
+    expect(unread).toEqual([]);
+  });
+
+  it('feeds the repetition count to the bench that reads it', () => {
+    for (const file of ['benchmark-locomo.yml', 'benchmark-longmemeval-m.yml']) {
+      const text = readFileSync(resolve(WORKFLOW_DIR, file), 'utf8');
+      expect(text, `${file} must pass ABLATION_RUNS`).toMatch(
+        /ABLATION_RUNS:\s*\$\{\{\s*inputs\.ablation_runs\s*\}\}/,
+      );
+    }
+  });
+
+  it('names the same variable on both sides of that pipe', () => {
+    // `ABLATION_RUNS` is not a product option and has no reader in the arm config, so renaming the
+    // workflow side alone would leave both halves green and the default in force.
+    const bench = readFileSync(resolve(REPO_ROOT, 'packages/cortex-memory/bench/run-ablation.ts'), 'utf8');
+    expect(bench).toMatch(/process\.env\['ABLATION_RUNS'\]/);
+  });
+});

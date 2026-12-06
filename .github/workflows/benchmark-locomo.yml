@@ -125,6 +125,11 @@ jobs:
           CORTEX_MEMORY_AB: ${{ inputs.arm }}
           CORTEX_MEMORY_RELEVANCE: ${{ inputs.relevance }}
           CORTEX_MEMORY_READER_SEARCH: ${{ inputs.reader_search }}
+          # The repetition count is this job's cost multiplier, and it was the one input the run
+          # never read: every dispatch above bought four repetitions whatever the payload asked
+          # for. `bench/run-ablation.ts` refuses a value that is not a positive integer before it
+          # spends anything, so an empty field is a loud refusal rather than a zero-run artifact.
+          ABLATION_RUNS: ${{ inputs.ablation_runs }}
           CORTEX_DATASET: 'locomo'
           CORTEX_DATASET_CATEGORIES: ${{ inputs.categories }}
           LIMIT: ${{ inputs.limit }}
