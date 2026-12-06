@@ -1,10 +1,12 @@
-# The browser platform adapter destroyed another call's session, and minted two when it needed one
+# The browser platform adapter destroyed another call's session, minted two when it needed one, and cut off an in-flight prompt
 
-**Found 2026-12-02, by reading `packages/cortex-ai/src/web/platform-language-model.ts` during the
-browser-axis product-maturity pass.** Two concurrency defects in `PlatformLanguageModelAdapter` —
-the `./web` entry that runs a language model with no provider, no key and no weights of our own.
-Both are real, both were reproducing on the current tree, and both are now fixed with tests that
-fail when the fix is removed.
+**Found 2026-12-02 (bugs A/B) and 2026-12-06 (bug C), by reading
+`packages/cortex-ai/src/web/platform-language-model.ts` during the browser-axis product-maturity
+pass.** Three concurrency defects in `PlatformLanguageModelAdapter` — the `./web` entry that runs a
+language model with no provider, no key and no weights of our own. All three are real, all were
+reproducing on the tree where they were found, and all are now fixed with tests that fail when the
+fix is removed. Bugs A/B were fixed with a generation token; bug C replaces that bookkeeping with
+lease reference-identity plus an in-flight count (see the 2026-12-06 section at the end).
 
 ## Why this adapter is product, not plumbing
 
@@ -130,3 +132,74 @@ re-run to confirm no regression in the other four packages.
   or the explicit `platform` option.
 - The two bugs are independent of the retrieval-side mechanism cores (SF-AMS, HORMA, mem0 scoring).
   This pass addresses the browser-axis product surface called for by the iteration plan.
+
+## 2026-12-06 — Bug C: rebuilding for a sampling change aborted an in-flight prompt
+
+Re-reading the adapter during the product-maturity pass found a third defect, adjacent to bug A but
+distinct from it. The generation token protected the *failure* path from destroying a replacement;
+it did nothing about the *replacement* path itself. `#create()` ended with:
+
+```ts
+const session = await platform.create({ ... });
+this.#session?.destroy?.(); // destroys the session being replaced — even mid-prompt
+return { session, key, generation: this.#generation + 1 };
+```
+
+The real platform's `destroy()` aborts a `prompt()` still in flight on that session. Sequence that
+reproduced it:
+
+1. Call A acquires session 1 with the default sampling config and begins a prompt that is still in
+   flight (a real agent issuing several prompts in one turn).
+2. Call B arrives with a different `temperature` (or `maxTokens`/`topK`/system prompt) and legitimately
+   rebuilds. `#create()` destroys session 1 **while A is still reading from it**.
+3. A's prompt is aborted by the platform. One caller's sampling choice became another caller's
+   thrown error — a lost answer with no relation to the error's apparent cause.
+
+Bug A's generation token could not catch this: the destroy happened during a legitimate rebuild, not
+during A's failure handler. A test with a platform double whose `destroy()` records the abort (matching
+the real API's semantics — a fake that ignores destroy would let the bug pass green) reproduced it:
+`expected [ 1 ] to deeply equal []` at the point B had completed but A was still in flight.
+
+**Fix — lease reference-identity + deferred destroy.** The `Lease` is no longer a session plus a
+generation counter; it carries `inFlight` and `retired`. A caller increments `inFlight` for the lease
+it acquired and decrements it in `finally`. Displacing a lease calls `#retire`, which destroys it only
+if `inFlight <= 0`; otherwise the last caller to leave destroys it in `#release`. The live slot becomes
+a single `#current: Lease | null`, and identity is the object itself — a call can only retire the lease
+it actually used, which subsumes what the generation token was for without a separate counter.
+
+```ts
+async complete(prompt, opts) {
+  const lease = await this.#acquire(opts);
+  lease.inFlight += 1;
+  try {
+    return await lease.session.prompt(prompt);
+  } catch (error) {
+    this.#retire(lease);          // only this call's lease, never a concurrent replacement
+    throw error;
+  } finally {
+    lease.inFlight -= 1;
+    this.#release(lease);          // destroy a retired lease once its last caller leaves
+  }
+}
+```
+
+A failed prompt is still released so the next call starts clean; a replaced session now outlives its
+in-flight prompts. This is the same invariant from a different side: `destroy()` is an abort on the
+real platform, so it is only ever issued when nothing is using the session.
+
+**Tests and reverse mutations.** One test added
+(*does not destroy a session whose prompt is still in flight when a concurrent call replaces it*):
+A is held mid-prompt on session 1, B rebuilds with a different temperature, the destroy log and abort
+flag must both stay empty until A settles, then must name only session 1. RED was
+`expected [ 1 ] to deeply equal []`. GREEN 30/30. Three reverse mutations, each reverted:
+
+| mutation | tests broken | failure shape |
+| --- | --- | --- |
+| inline `destroy()` back in `#acquire` (eager destroy) | 4 | in-flight session destroyed on replacement |
+| drop the `inFlight <= 0` guard in `#release` | 3 | retired session destroyed while still in use |
+| remove the `inFlight -= 1` in `complete`'s `finally` | 6 | count never reaches zero, sessions never retired |
+
+Coverage on `platform-language-model.ts` remains **100/100/100/100**; the full `pnpm check` gate was
+re-run. No public `./web` surface changed, so no export-census or barrel change is required. This is a
+correctness fix — no benchmark number, prompt byte or published figure changes, and no on-device model
+was run (the module's "what has not been measured" note still holds).

@@ -356,6 +356,59 @@ describe('PlatformLanguageModelAdapter', () => {
     expect(destroyed).toEqual([1]);
   });
 
+  it('does not destroy a session whose prompt is still in flight when a concurrent call replaces it', async () => {
+    // Bug: #create() destroyed the session it was replacing inline. The real platform's
+    // destroy() aborts a prompt() still in flight on that session, so a second caller asking for
+    // a different temperature cut off the first caller's answer. A replaced session must be
+    // retired but destroyed only after its last in-flight prompt has settled.
+    let created = 0;
+    const destroyed: number[] = [];
+    let aborted = false;
+    let aStarted!: () => void;
+    const aGate = new Promise<void>((resolve) => {
+      aStarted = resolve;
+    });
+    let finishA!: (value: string) => void;
+    const aPrompt = new Promise<string>((resolve) => {
+      finishA = resolve;
+    });
+
+    const fake: PlatformLanguageModel = {
+      availability: async () => 'available',
+      create: async () => {
+        created += 1;
+        const which = created;
+        return {
+          prompt: async (text: string) => {
+            if (which === 1) {
+              aStarted();
+              return aPrompt;
+            }
+            return `b:${text}`;
+          },
+          destroy: () => {
+            destroyed.push(which);
+            // The real platform aborts an in-flight prompt on destroy(); a fake that ignores
+            // this would let the bug pass as green, so record the abort as an observable effect.
+            if (which === 1) aborted = true;
+          },
+        };
+      },
+    };
+    const adapter = new PlatformLanguageModelAdapter({ platform: fake });
+    const a = adapter.complete('a');
+    await aGate; // A is in flight on session 1
+    const b = adapter.complete('b', { temperature: 0.9 }); // replaces session 1 with session 2
+    expect(await b).toBe('b:b');
+    // Session 1 is still serving A, so it must not have been destroyed or aborted yet.
+    expect(destroyed).toEqual([]);
+    expect(aborted).toBe(false);
+    finishA('a:done');
+    expect(await a).toBe('a:done');
+    // Only now, with no in-flight prompt left, is the retired session released.
+    expect(destroyed).toEqual([1]);
+  });
+
   it('coalesces concurrent acquires with identical options into one session', async () => {
     // Bug: two prompts issued in the same tick both observed #session === null and each minted a
     // session; the second discarded the first, so one create (with its side effects) was leaked and

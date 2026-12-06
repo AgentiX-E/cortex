@@ -417,6 +417,7 @@ export {
 
 // retrieval: fusion, budget, and the block a reader receives
 export {
+  DEFAULT_RRF_K,
   fillBudget,
   fuseWithScores,
   reciprocalRankFusion,

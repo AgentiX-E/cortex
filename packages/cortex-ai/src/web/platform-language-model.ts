@@ -27,6 +27,11 @@
  *    the next call gets a fresh one. Reusing it would turn one transient error into every
  *    subsequent call returning the same thing.
  *
+ * 4. **A replaced session outlives its in-flight prompts.** The platform's `destroy()` aborts a
+ *    `prompt()` still running on that session, so rebuilding for a sampling change retires the old
+ *    lease and destroys it only after its last caller leaves. Destroying it inline would let one
+ *    caller's temperature change cut off another caller's answer.
+ *
  * ## What has not been measured
  *
  * No run of this adapter against a real on-device model exists in this repository: the model needs a
@@ -61,14 +66,18 @@ export type AvailabilityReport = {
 };
 
 /**
- * A live session together with the options it was built for and a monotonic token. The token is what
- * lets a call discard *its own* session on failure without destroying a session a concurrent call
- * has since installed in the same slot.
+ * A live session together with the options it was built for and the number of callers still using
+ * it. `inFlight` is what lets a replaced lease be destroyed *after* its last prompt settles rather
+ * than while a concurrent call is still reading from it: the platform's `destroy()` aborts an
+ * in-flight prompt, so an eager destroy turns one caller's sampling change into another caller's
+ * thrown error. `retired` marks a lease that has been displaced from the slot and is waiting for
+ * `inFlight` to reach zero.
  */
 type Lease = {
   session: PlatformSession;
   key: string;
-  generation: number;
+  inFlight: number;
+  retired: boolean;
 };
 
 export type PlatformLanguageModelOptions = {
@@ -147,11 +156,10 @@ export async function checkAvailability(
 
 export class PlatformLanguageModelAdapter implements LLM {
   readonly #options: PlatformLanguageModelOptions;
-  #session: PlatformSession | null = null;
-  #sessionKey = '';
-  /** Monotonic token: increment every time the live session changes, so a call can tell whether
-   *  the lease it holds is still the one installed in the slot. */
-  #generation = 0;
+  /** The live lease, or `null` between sessions. Callers hold the object, not the session, so a
+   *  concurrent replacement can be seen and its in-flight count updated on the very lease they
+   *  used. */
+  #current: Lease | null = null;
   /** An in-flight session creation. Concurrent callers await it before inspecting the slot, so
    *  two calls in the same tick cannot both observe an empty slot and each mint a session. */
   #creating: Promise<Lease> | null = null;
@@ -167,17 +175,19 @@ export class PlatformLanguageModelAdapter implements LLM {
 
   async complete(prompt: string, opts: CompleteOptions = {}): Promise<string> {
     const lease = await this.#acquire(opts);
+    lease.inFlight += 1;
     try {
       return await lease.session.prompt(prompt);
     } catch (error) {
-      // A session that threw may hold partial state, so the next call starts clean. But discard
-      // *only* if this call's lease is still the live one: a concurrent call with a different
-      // sampling config may have replaced it, and destroying that replacement would turn one
-      // call's transient error into another call's destroyed session.
-      if (this.#session === lease.session && this.#sessionKey === lease.key) {
-        this.#discard();
-      }
+      // A session that threw may hold partial state, so retire it. But retire *only* this call's
+      // lease: a concurrent call with a different sampling config may have replaced it, and
+      // destroying that replacement would turn one call's transient error into another call's
+      // destroyed session. Deferred release handles the in-flight accounting.
+      this.#retire(lease);
       throw error;
+    } finally {
+      lease.inFlight -= 1;
+      this.#release(lease);
     }
   }
 
@@ -195,14 +205,36 @@ export class PlatformLanguageModelAdapter implements LLM {
 
   /** Release the platform session. Safe to call twice. */
   destroy(): void {
-    this.#discard();
+    if (this.#current !== null) {
+      this.#retire(this.#current);
+      this.#current = null;
+    }
   }
 
-  #discard(): void {
-    this.#session?.destroy?.();
-    this.#session = null;
-    this.#sessionKey = '';
-    this.#generation += 1;
+  /**
+   * Mark a lease as displaced from the slot. If no call is still using it, destroy it now;
+   * otherwise the last caller to leave destroys it in `#release`. A retired lease must never be
+   * handed out again, so if it is still the live slot the slot is cleared — a failed prompt, for
+   * instance, has to make the next call build a fresh session rather than reuse the broken one.
+   */
+  #retire(lease: Lease): void {
+    lease.retired = true;
+    if (this.#current === lease) {
+      this.#current = null;
+    }
+    this.#release(lease);
+  }
+
+  /**
+   * Destroy a lease only once nothing is using it. A live lease (`retired === false`) is kept for
+   * reuse; a displaced lease is destroyed the moment its in-flight count reaches zero. The
+   * `inFlight <= 0` guard is deliberately below zero-safe: a prompt that rejects in `#complete`
+   * still runs its `finally`, so the count is decremented exactly once per acquire.
+   */
+  #release(lease: Lease): void {
+    if (lease.retired && lease.inFlight <= 0) {
+      lease.session.destroy?.();
+    }
   }
 
   /**
@@ -211,8 +243,9 @@ export class PlatformLanguageModelAdapter implements LLM {
    * Two hazards are handled here. First, `availability()` and `create()` are both async, so two
    * calls issued in the same tick can interleave at the await and both see an empty slot; awaiting
    * `#creating` first makes the second caller wait and then reuse the session the first installed.
-   * Second, callers hold a generation-stamped lease rather than a bare session, so a late failure
-   * can only discard the lease it actually used.
+   * Second, callers hold the lease object rather than a bare session, so a late failure can only
+   * retire the lease it actually used and a displaced lease's in-flight count is visible to the
+   * callers still using it.
    */
   async #acquire(opts: CompleteOptions): Promise<Lease> {
     const report = await this.availability();
@@ -253,17 +286,21 @@ export class PlatformLanguageModelAdapter implements LLM {
       }
     }
 
-    if (this.#session !== null && key === this.#sessionKey) {
-      return { session: this.#session, key, generation: this.#generation };
+    if (this.#current !== null && key === this.#current.key) {
+      return this.#current;
     }
 
     const creation = this.#create(key, temperature, maxOutputTokens);
     this.#creating = creation;
     try {
       const lease = await creation;
-      this.#session = lease.session;
-      this.#sessionKey = lease.key;
-      this.#generation = lease.generation;
+      // Displace the live lease BEFORE installing the replacement. The old one may still be
+      // serving a prompt (a different caller with a different sampling config); retiring it
+      // defers its destroy to that caller's finally, so this create() never aborts their answer.
+      if (this.#current !== null) {
+        this.#retire(this.#current);
+      }
+      this.#current = lease;
       return lease;
     } finally {
       // The in-flight await above guarantees no second creation can start while this one is
@@ -272,7 +309,7 @@ export class PlatformLanguageModelAdapter implements LLM {
     }
   }
 
-  /** Build a fresh session for a resolved key; bump the generation exactly once on success. */
+  /** Build a fresh session for a resolved key. Destruction of any displaced lease is the caller's job. */
   async #create(
     key: string,
     temperature: number | undefined,
@@ -292,9 +329,6 @@ export class PlatformLanguageModelAdapter implements LLM {
       ...(this.#options.topK === undefined ? {} : { topK: this.#options.topK }),
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     });
-    // The session being replaced belongs to a different resolved key (same-key callers returned
-    // the shared lease above), so it is safe to release it here.
-    this.#session?.destroy?.();
-    return { session, key, generation: this.#generation + 1 };
+    return { session, key, inFlight: 0, retired: false };
   }
 }

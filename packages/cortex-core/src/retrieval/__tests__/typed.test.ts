@@ -12,7 +12,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { fillBudget, fuseWithScores, reciprocalRankFusion } from '../fuse.js';
+import { DEFAULT_RRF_K, fillBudget, fuseWithScores, reciprocalRankFusion } from '../fuse.js';
 import { expandTyped, renderBlock, renderBlocks, tokenEstimate } from '../typed.js';
 import type { KnowledgeEdge } from '../../knowledge/edge.js';
 import type { KnowledgeFact, KnowledgeFrame } from '../../knowledge/frame.js';
@@ -291,9 +291,26 @@ describe('reciprocalRankFusion: ranks, not scores', () => {
   });
 
   it('keeps the score it used, for a report', () => {
-    const scored = fuseWithScores([['a'], ['a']], (item) => item, 60);
+    const scored = fuseWithScores([['a'], ['a']], (item) => item, DEFAULT_RRF_K);
     expect(scored).toHaveLength(1);
-    expect(scored[0]!.score).toBeCloseTo(2 / 61, 10);
+    expect(scored[0]!.score).toBeCloseTo(2 / (DEFAULT_RRF_K + 1), 10);
+  });
+
+  it('exposes one RRF constant that the default argument actually uses', () => {
+    // The harness and the product fuse with this exported number. If a future edit changes the
+    // constant but leaves a bare literal as a default elsewhere, this pins both halves: the value
+    // is the literature value, and the no-argument path is driven by the constant, not a copy.
+    expect(DEFAULT_RRF_K).toBe(60);
+    const lists = [
+      ['a', 'b', 'c'],
+      ['c', 'a'],
+    ];
+    expect(fuseWithScores(lists, (item) => item)).toEqual(
+      fuseWithScores(lists, (item) => item, DEFAULT_RRF_K),
+    );
+    expect(reciprocalRankFusion(lists, (item) => item)).toEqual(
+      reciprocalRankFusion(lists, (item) => item, DEFAULT_RRF_K),
+    );
   });
 });
 

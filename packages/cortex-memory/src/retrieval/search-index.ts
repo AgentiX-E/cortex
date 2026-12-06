@@ -59,6 +59,7 @@
  * changed one: the memo is keyed on the text, so a corpus that gained a turn pays for that turn only.
  */
 import {
+  DEFAULT_RRF_K,
   EmbeddingMemo,
   rerankHits,
   type EmbedFn,
@@ -73,8 +74,7 @@ import { lexicalRelevance, contentTerms, type TermWeight } from '../relevance.js
 /** How many hits a search returns unless the caller says otherwise. */
 const DEFAULT_K = 64;
 
-/** The RRF constant. `60` is the value from the original literature and the one `fuse.ts` uses. */
-const DEFAULT_RRF_K = 60;
+// DEFAULT_RRF_K is imported from cortex-core: the harness and the product fuse with one constant.
 
 /**
  * How the lexical channel values a query term.

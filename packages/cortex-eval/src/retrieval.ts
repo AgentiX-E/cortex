@@ -6,7 +6,7 @@
  * embedding provider rather than from divergent retrieval logic.
  */
 import type { EmbeddingModel } from '@agentix-e/cortex-core';
-import { BruteForceVectorIndex, EmbeddingSpace } from '@agentix-e/cortex-core';
+import { BruteForceVectorIndex, DEFAULT_RRF_K, EmbeddingSpace } from '@agentix-e/cortex-core';
 import type { EmbeddingProvenance } from './embedding-factory.js';
 
 /** Zhipu embedding-3 accepts at most 64 inputs per request. */
@@ -1504,7 +1504,7 @@ export async function retrieveTopKByQueriesHybrid(
 export function reciprocalRankFusion<T>(
   rankedLists: readonly (readonly T[])[],
   keyOf: (item: T) => string,
-  k = 60,
+  k = DEFAULT_RRF_K,
 ): T[] {
   const best = new Map<string, T>();
   const score = new Map<string, number>();

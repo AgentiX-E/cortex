@@ -24,6 +24,15 @@
  * ordering that produced that state came from ranks, not from sizes.
  */
 
+/**
+ * The single reciprocal-rank constant. `60` is the value from the original fusion literature and
+ * from the published four-way read-path architecture (arXiv 2512.12818). It is exported so the
+ * evaluation harness and the product search index fuse with the same number: three independent
+ * `60` literals would be one edit away from a harness that measures a different system than the one
+ * it ships. A constant tuned on the benchmark it is evaluated on is not a constant.
+ */
+export const DEFAULT_RRF_K = 60;
+
 /** One item with the rank it holds in its own channel. Rank is 1-based, as the formula is stated. */
 export type RankedItem<T> = {
   readonly item: T;
@@ -40,7 +49,7 @@ export type RankedItem<T> = {
 export function reciprocalRankFusion<T>(
   lists: readonly (readonly T[])[],
   keyOf: (item: T) => string,
-  k = 60,
+  k = DEFAULT_RRF_K,
 ): T[] {
   return fuseWithScores(lists, keyOf, k).map((entry) => entry.item);
 }
@@ -49,7 +58,7 @@ export function reciprocalRankFusion<T>(
 export function fuseWithScores<T>(
   lists: readonly (readonly T[])[],
   keyOf: (item: T) => string,
-  k = 60,
+  k = DEFAULT_RRF_K,
 ): { item: T; score: number }[] {
   const first = new Map<string, T>();
   const scores = new Map<string, number>();

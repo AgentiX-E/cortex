@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { EmbeddingModel } from '@agentix-e/cortex-core';
+import { DEFAULT_RRF_K } from '@agentix-e/cortex-core';
 import {
   retrieveTopK,
   retrieveTopKSessions,
@@ -82,6 +83,22 @@ describe('reciprocalRankFusion', () => {
       ['b', 'a', 'd'],
     ];
     expect(reciprocalRankFusion(lists, (x) => x)).toEqual(reciprocalRankFusion(lists, (x) => x));
+  });
+
+  it("fuses with the product's single RRF constant by default", () => {
+    // The harness must measure the same fusion the product ships. Both default arguments import
+    // DEFAULT_RRF_K from cortex-core; a bare-literal regression here would silently score a
+    // different system. Use a k-sensitive list so a divergent default changes the ordering.
+    const lists = [
+      ['x', 'a', 'b', 'c', 'd', 'e'],
+      ['a', 'b', 'c', 'd', 'e', 'x'],
+      ['a', 'b', 'c', 'd', 'e', 'f', 'x'],
+      ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'x'],
+    ];
+    expect(DEFAULT_RRF_K).toBe(60);
+    expect(reciprocalRankFusion(lists, (item) => item)).toEqual(
+      reciprocalRankFusion(lists, (item) => item, DEFAULT_RRF_K),
+    );
   });
 });
 
