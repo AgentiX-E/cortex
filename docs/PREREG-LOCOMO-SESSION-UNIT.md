@@ -90,6 +90,21 @@ E2 is the verdict. E1, E3 and E5 are the readout that says **why**, and a run th
 failing E1 is a result about the corpus rather than about the unit — it will be reported as such and the
 mechanism will not be adopted.
 
+### 3b. Amendment, written before the result: E1's control side is not in the artifact
+
+Reading the artifact schema while the run was in flight: `questions[].goldOverlap` is produced from the
+prompt the **feature** side built, and the control side's delivered evidence is not recorded per
+question — the paired readout carries correctness on both sides and delivery on one. So E1 as stated
+("feature − control ≥ 30") is not decidable from the artifact alone, and a criterion that cannot be
+decided is not a criterion.
+
+The threshold is kept and its reference is named: the control side is the offline instrument's `turn`
+reading on the same corpus at the same room, **67/281**, so E1 reads *feature full delivery ≥ 97*. That
+is a cross-instrument comparison and is reported as one — the instrument reproduces the archived arm's
+delivery to within 2 points (§3, calibration 1), which is what makes it usable as a reference at all.
+This defect is registered rather than quietly fixed: the next registration that wants a paired delivery
+criterion has to ask for it in the artifact schema, not in prose.
+
 ## 4. What this cannot establish
 
 LoCoMo is not in the shipped acceptance matrix (`packages/cortex-eval/src/acceptance.ts`), so no bar here
