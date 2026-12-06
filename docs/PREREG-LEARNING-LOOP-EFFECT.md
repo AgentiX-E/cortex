@@ -101,6 +101,37 @@ the threshold, and measured on those same answers. The split below is therefore
   against this fixed split; moving the boundary after seeing a number voids the
   registration.
 
+### 2.5 Gate-2 reachability probe — measured 2026-12-06, BEFORE any dispatch
+
+`tools/learning-reachability.mjs` evaluates gate 2 on the archived 467/500
+arm with the product's own `adoptionOf`, `fitAbstentionCalibrator` and
+`confidenceFromLength`, fitting only on the FNV-1a fit half. This is a fact
+recorded against the frozen criteria above; it does not move E1–E6.
+
+Measured on the 121-question archived report (`art45989342121`): fit 45:8,
+measure 56:12, both fittable and disjoint. The length-based read-time signal
+has AUC 0.4688 against adoption (chance). The calibrator fitted on the fit half
+maps every measure-half utility to the same constant 0.8490 (`measureDistinct=1`).
+Consequently no threshold T in (0, 0.5] satisfies gate 2 and E3 jointly:
+T < 0.849 declines nothing (gate 2 closed), T > 0.849 declines all 58 correct
+measure questions (E3 loses 58 ≫ 2). Verdict: `unreachable`, reason
+`calibrator-constant`.
+
+The counterfactual `--signal perfect` (signal = adoption itself) proves the
+probe discriminates: the calibrator then separates perfectly (AUC 1.0,
+`measureDistinct=2`) — yet E3 is still unsatisfiable, because 11 of the 12
+low-adoption measure questions are *correct-but-not-adopted*, so declining them
+destroys right answers. Gate 2 and E3 are jointly unreachable even with an
+oracle read-time signal.
+
+Decision: gate §1 remains closed; the effect experiment stays on the shelf and
+is **not payable**. The missing prerequisite is not harness wiring (§236.117
+shipped that) but a read-time signal with genuine predictive power for adoption
+— none of the zero-cost candidates (length, keyword overlap, retrieval rank)
+exceeds chance AUC (0.45–0.53) on this data. Writing a `correct`-predicting
+signal as feedback would be the circular path §2.1 forbids. Revisit only when a
+non-circular, predictive read-time signal is proposed and pre-registered.
+
 ## 3. Criteria (fixed now, for the day the gates are open)
 
 Population: the full 500-question LongMemEval-S roster, two paired arms differing
