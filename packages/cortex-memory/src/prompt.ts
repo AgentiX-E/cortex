@@ -890,6 +890,39 @@ export type PromptOptions = {
    */
   relevanceFor?: RelevanceFor;
   /**
+   * Whether the prompt states that its evidence arrived in order rather than being retrieved.
+   *
+   * ## The state this names, and why it needs naming
+   *
+   * With no `relevanceFor`, `chooseEvidence`'s first branch spends the room on a prefix of the **arrival
+   * order** and the prompt then looks exactly like one whose turns were chosen for being relevant: a block
+   * of turns under an instruction to answer from them. The two are different claims about the world and
+   * only one of them is true, so the block says which one it is.
+   *
+   * The state is not an error state and it is not rare. The `minimal` assembly profile is defined by it
+   * (it builds no index), and a caller composing `CortexMemory` directly can leave the signal unset. It is
+   * also the state the eval side already counts: `windowComposition.offered` reads `0` on one of the 121
+   * multi-session questions of run `46416614554`, and on those the artifact can say "nothing was scored"
+   * while the prompt said nothing at all.
+   *
+   * ## Why the default is off here and on at the composition root
+   *
+   * The builder's default has to be the identity, because the builders are what every archived artifact
+   * was produced through and a prompt's bytes are the experiment. Turning the sentence on for every
+   * caller of `buildPrompt` would have moved the prompts of twelve test files that pin structure, and a
+   * reading re-taken under a changed prompt is a reading of a different arm.
+   *
+   * The **product** default is on, and it is decided in one place -- `CortexMemory`'s `#promptOptions`,
+   * which every route reads -- so "the product says where its evidence came from" is a property of the
+   * composition rather than of a call site. `assembleMemory` forwards the option so a caller can see and
+   * override it. The registered arm is unaffected either way: it carries `relevanceSignal: self-index`,
+   * and the sentence is printed exactly when that signal is absent.
+   *
+   * `false` restores the previous prompt exactly, separator included, so an archived run stays
+   * reproducible from its configuration.
+   */
+  arrivalNote?: boolean;
+  /**
    * The unit the room is spent in. Absent means `'turn'`, character for character.
    *
    * ## Why this is a second field rather than a second `relevanceFor` value
@@ -3603,8 +3636,21 @@ export function buildPrompt(
   // path cannot disagree about which branch this question is on.
   const ordered = ordering === undefined ? turns : partitionLead(turns, ordering.leadWhen);
   const evidence = render(ordered);
+  /**
+   * The claim travels with the block on **both** paths, and the fits path is the one that needs it most.
+   *
+   * A prompt that fits its room carries every admitted turn, in arrival order, and is therefore the exact
+   * case the sentence describes -- so a version that only told `fitToBudget` would print the note precisely
+   * when the room was too small and stay silent on the wide rooms the `minimal` profile actually runs at.
+   * It is stated here, in the block, so the two paths cannot disagree about whether the claim is part of the
+   * evidence.
+   *
+   * The length it adds is charged to the same `maxChars` test below: a prompt pushed over its room by the
+   * note is decided by `fitToBudget`, which buys the note only when the evidence survives it.
+   */
+  const arrivalText = arrivalClause(options.relevanceFor !== undefined, options.arrivalNote);
   const evidenceBlock =
-    evidence.length === 0 ? `EVIDENCE:\n${NO_EVIDENCE}` : `EVIDENCE:\n${evidence}`;
+    evidence.length === 0 ? `EVIDENCE:\n${NO_EVIDENCE}` : `EVIDENCE:\n${arrivalText}${evidence}`;
 
   // Computed once and handed to both paths. The docstring on `fitToBudget` records
   // two earlier versions that assembled different instruction blocks on their two
@@ -3660,6 +3706,11 @@ export function buildPrompt(
       tally: census.tally,
       recount: census.recount,
       ...(options.relevanceFor === undefined ? {} : { relevanceFor: options.relevanceFor }),
+      // Threaded beside the signal it depends on: the claim is printed exactly when the signal is
+      // absent, so a builder that forwarded one and not the other would let the plan describe a
+      // selection it did not make. `false` is forwarded too -- dropping it would make the switch
+      // unable to reach the two routes that build their own session plan.
+      ...(options.arrivalNote === undefined ? {} : { arrivalNote: options.arrivalNote }),
       // Forwarded here, and the omission was a real limit rather than an oversight: this builder is
       // handed no session boundary, so `session`, `session-fill` and `anchor-window` cannot be
       // expressed on it and stayed inert by falling through `chooseEvidence`'s `sessionOf` guard.
@@ -3727,6 +3778,15 @@ type EvidencePlan = {
    * draws no boundaries.
    */
   readonly note?: string;
+  /**
+   * Whether the block above the evidence says the evidence arrived in order.
+   *
+   * On the plan rather than read from `PromptOptions` inside `fitToBudget`, because the plan is the last
+   * place that knows both the switches and the selection they describe: `relevanceFor` lives here for the
+   * same reason, and the two are one decision -- the note is printed exactly when the signal is absent, so
+   * a builder that sets one and forgets the other would publish a claim that contradicts its own plan.
+   */
+  readonly arrivalNote?: boolean;
   readonly relevanceFor?: RelevanceFor;
   /**
    * Which session each entry of `turns` belongs to, when the route draws boundaries.
@@ -3767,6 +3827,50 @@ type EvidencePlan = {
 
 /** The sentence that stands in for evidence when nothing was admitted. */
 const NO_EVIDENCE = '(no evidence was admitted for this question)';
+
+/**
+ * What an unsignalled prompt says about its own evidence.
+ *
+ * ## Why the sentence is about the *ordering* and not about relevance
+ *
+ * Because that is the only thing this code path knows. `chooseEvidence`'s first branch reads the arrival
+ * list and nothing else -- it does not know whether the corpus held an answer, whether a search would have
+ * found it, or how far the room fell short. A sentence claiming "these turns are irrelevant" would be an
+ * assertion this branch cannot support; a sentence saying nothing ordered them is exactly what it can.
+ *
+ * ## Why one sentence and not two
+ *
+ * The block it introduces already ends with the instruction's own closing rule, and the room it costs is
+ * taken from the evidence. `tests/arrival-note.test.ts` pins the count at one, so an edit that printed it
+ * per section would be red rather than merely wasteful.
+ *
+ * It is not exported: no caller outside this module has a reason to hold the string, and a name whose only
+ * consumer is an assertion is the orphan `tools/export-census.mjs` refuses.
+ */
+const ARRIVAL_NOTE =
+  'The transcript below is in the order it arrived, cut to fit the room. No relevance signal ordered it.';
+
+/**
+ * The claim as it enters a prompt, separator included, or the empty string.
+ *
+ * ## Why the text and its separator travel together
+ *
+ * Because three assembly sites need both and only one of them has a local `SEPARATOR`: `buildPrompt`'s fits
+ * path joins sections with `'\n'`, `buildSessionPrompt`'s joins with `assembleSections`, and `fitToBudget`
+ * has its own `'\n\n'`. A helper returning the sentence alone would leave each site to re-derive the gap,
+ * and a gap that differs by one newline is a difference in the prompt that no reading could attribute --
+ * the failure §13.13 records for the instruction block, arriving on a sentence instead.
+ *
+ * ## Why the condition lives here rather than at the call sites
+ *
+ * It is one condition stated three times in the alternative, and the second half of it (`enabled`) is the
+ * switch that keeps archived prompts reproducible. `hasSignal` is passed rather than the options object
+ * because `fitToBudget` holds a plan, not an options: the two carry the same two facts under the same
+ * names, and the caller that has the options is the one that can say which.
+ */
+function arrivalClause(hasSignal: boolean, enabled: boolean | undefined): string {
+  return hasSignal || enabled !== true ? '' : `${ARRIVAL_NOTE}\n\n`;
+}
 
 /**
  * Fit a prompt to a character budget by spending it in a fixed priority order.
@@ -3906,13 +4010,39 @@ function fitToBudget(
     // number could only express one of them. `??` rather than `||` for the reason `#promptCharsFor` uses
     // it: a cap of zero is a value a sweep will produce, and substituting the room for it would make the
     // artifact describe a prompt that was never assembled.
-    const evidenceRoom =
-      evidenceCap === undefined
-        ? left - header.length
-        : Math.min(left - header.length, evidenceCap);
-    const selected =
-      evidenceRoom <= 0 ? NOTHING_CARRIED : chooseEvidence(question, plan, evidenceRoom);
+    const roomFor = (claimChars: number): number => {
+      const base = left - header.length - claimChars;
+      return evidenceCap === undefined ? base : Math.min(base, evidenceCap);
+    };
+    const selectAt = (claimChars: number) => {
+      const room = roomFor(claimChars);
+      return room <= 0 ? NOTHING_CARRIED : chooseEvidence(question, plan, room);
+    };
 
+    /**
+     * The arrival claim, and the order its purchase is settled in.
+     *
+     * Bought first and then released if it displaced every turn, which is the mirror image of the early
+     * return below: a claim about a block that the claim itself emptied is worse than no claim, and the
+     * room it spent is the answer's. The re-selection costs one binary search and only happens in the
+     * squeezed case, because on every room that fits the claim the first selection already stands.
+     *
+     * `plan.relevanceFor === undefined` is the condition, and it is exact rather than approximate:
+     * `chooseEvidence` takes its first branch on that same test, so "no signal" is not a proxy for
+     * "arrived in order" here -- it is the definition of it. The three retrievals that do exist all
+     * carry a signal and are therefore silent, which is what keeps every archived prompt byte-identical.
+     *
+     * The claim's characters are charged to the **evidence's** room rather than reserved above it, because
+     * the sentence is part of the block it describes: a prompt that must shorten its evidence by one
+     * clause to state what the evidence is, is still a prompt that states it. What is not allowed is the
+     * degenerate case -- a claim that leaves no turn at all -- and that is the branch below.
+     */
+    let arrivalText = arrivalClause(plan.relevanceFor !== undefined, plan.arrivalNote);
+    let selected = selectAt(arrivalText.length);
+    if (arrivalText.length > 0 && selected.evidence.length === 0) {
+      arrivalText = '';
+      selected = selectAt(0);
+    }
     if (selected.evidence.length === 0) {
       // Unchanged, including the order: with nothing to carry, this is the prompt the two earlier
       // versions converged on, and the budget sweep pins it.
@@ -3936,7 +4066,7 @@ function fitToBudget(
       plan.ordering === undefined ? carried : partitionLead(carried, plan.ordering.leadWhen);
     const evidence = plan.ordering === undefined ? selected.evidence : plan.render(ordered);
 
-    const head = `${header}${evidence}`;
+    const head = `${header}${arrivalText}${evidence}`;
     const sections = [
       head,
       ...(noteText.length === 0 ? [] : [noteText]),
@@ -4789,7 +4919,14 @@ export function buildSessionPrompt(
   // the whole prompt fitted, so every over-budget multi-session prompt reached the
   // model with boundaries drawn and no sentence explaining them -- the state the
   // paragraph below calls worse than being told. See `fitToBudget`.
-  const sections = [`EVIDENCE:\n${body}`, SESSION_NOTE, `QUESTION: ${question}`];
+  // The same order the flat builder uses, and the same helper: the claim is part of the block, so it is
+  // inside `EVIDENCE:` rather than beside the note that explains the boundaries. Empty on an empty session
+  // list for the reason `evidenceChars` below is -- a sentence about a transcript that is not there.
+  const arrivalText =
+    sessions.length === 0
+      ? ''
+      : arrivalClause(options.relevanceFor !== undefined, options.arrivalNote);
+  const sections = [`EVIDENCE:\n${arrivalText}${body}`, SESSION_NOTE, `QUESTION: ${question}`];
 
   // The instruction block is a section like the other three, and its position is the only thing
   // `assembly` moves. It is passed separately rather than appended here so that both assembly
@@ -4832,6 +4969,11 @@ export function buildSessionPrompt(
       tally: census.tally,
       recount: census.recount,
       ...(options.relevanceFor === undefined ? {} : { relevanceFor: options.relevanceFor }),
+      // Threaded beside the signal it depends on: the claim is printed exactly when the signal is
+      // absent, so a builder that forwarded one and not the other would let the plan describe a
+      // selection it did not make. `false` is forwarded too -- dropping it would make the switch
+      // unable to reach the two routes that build their own session plan.
+      ...(options.arrivalNote === undefined ? {} : { arrivalNote: options.arrivalNote }),
       ...(options.relevanceUnits === undefined ? {} : { relevanceUnits: options.relevanceUnits }),
       // Forwarded at both construction sites, deliberately: the two differ in which session plan
       // they build, not in which option they honour, and a radius threaded at one site only would
@@ -5010,9 +5152,16 @@ function buildSecondPassPrompt(
   const render = census.render;
 
   const body = render(flat);
-  const full = [`EVIDENCE:\n${body}`, SESSION_NOTE, `QUESTION: ${question}`, instruction].join(
-    '\n\n',
-  );
+  const arrivalText =
+    sessions.length === 0
+      ? ''
+      : arrivalClause(options.relevanceFor !== undefined, options.arrivalNote);
+  const full = [
+    `EVIDENCE:\n${arrivalText}${body}`,
+    SESSION_NOTE,
+    `QUESTION: ${question}`,
+    instruction,
+  ].join('\n\n');
   if (full.length <= maxChars) {
     return {
       prompt: full,
@@ -5032,6 +5181,11 @@ function buildSecondPassPrompt(
       tally: census.tally,
       recount: census.recount,
       ...(options.relevanceFor === undefined ? {} : { relevanceFor: options.relevanceFor }),
+      // Threaded beside the signal it depends on: the claim is printed exactly when the signal is
+      // absent, so a builder that forwarded one and not the other would let the plan describe a
+      // selection it did not make. `false` is forwarded too -- dropping it would make the switch
+      // unable to reach the two routes that build their own session plan.
+      ...(options.arrivalNote === undefined ? {} : { arrivalNote: options.arrivalNote }),
       ...(options.relevanceUnits === undefined ? {} : { relevanceUnits: options.relevanceUnits }),
       // Forwarded at both construction sites, deliberately: the two differ in which session plan
       // they build, not in which option they honour, and a radius threaded at one site only would

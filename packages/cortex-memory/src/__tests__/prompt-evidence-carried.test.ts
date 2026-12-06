@@ -77,6 +77,9 @@ function system(options: Partial<CortexMemoryOptions> & { llm: LLM }): CortexMem
   return new CortexMemory({
     now: NOW,
     gate: { threshold: 0, retrievalThreshold: 0, sessionBudget: Number.POSITIVE_INFINITY },
+    // Off, so the bytes this file measures are the evidence and the budget: the arrival claim is a
+    // separate variable, asserted in `arrival-note.test.ts`.
+    arrivalNote: false,
     ...options,
   });
 }

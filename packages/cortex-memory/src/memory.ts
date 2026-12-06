@@ -3884,6 +3884,11 @@ export class CortexMemory implements SessionAwareMemorySystem {
     const room = this.#promptCharsFor(route);
     return {
       ...(room === undefined ? {} : { maxChars: room }),
+      // On by default, and decided here rather than at the six builders: the sentence is a statement about
+      // the block below it, so a route that missed it would answer from turns whose provenance it never
+      // stated. `??` rather than `||` because a caller may name `false` explicitly and that has to survive
+      // -- `types.ts` records the switch as the way an archived prompt stays reproducible.
+      arrivalNote: this.#options.arrivalNote ?? true,
       // §14.126's per-question width, resolved at the call sites that have the **question** rather than
       // here, because this method's only argument beyond the route is what the route needs. Forwarded
       // rather than computed here for the same reason `maxChars` is resolved here and not at the six

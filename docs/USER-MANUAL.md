@@ -595,6 +595,7 @@ Three fields are required and each is required for a reason:
 | `windowOrdering` | `{ dateOf, windowOf }` | absent | The reference pipeline's time-window reorder as two injections: the date a delivered turn carries, and the window the question names. A resolver that names no window reproduces the unordered prompt byte for byte. |
 | `supersededRendering` | `'off' \| 'mark' \| 'collapse'` | absent (off) | Marks the turn whose own words state a value the evidence later replaces, **inside** that turn's rendering. `'mark'` appends one bracketed clause; `'collapse'` keeps only the sentence at issue. Reaches multi-session and the four flat routes; abstention is excluded. §6.7. |
 | `sessionClock` | `boolean` | absent (off) | Writes each session boundary's own date into the boundary line — `Session 3 (2023-05-21)`, or a range when the block spans days. Reaches multi-session, the only route that draws boundaries. Off by default: absent reproduces every archived prompt byte for byte. §6.11. |
+| `arrivalNote` | `boolean` | **`true`** | Whether the evidence block states that its turns arrived in order because no relevance signal ordered them. Printed only when `relevanceFor` is absent — the same test the selection branches on — so a ranking arm cannot carry the sentence. Charged to the evidence's own room and released if it would leave no turn at all. `false` restores the pre-option prompt byte for byte. §6.16. |
 | `corpus` | `Corpus` | absent | The transcript this instance holds. Present, `remember()` and `askStored()` work and the memory stops being a function of its arguments; absent, every route is byte-identical to before this option existed. §5.3. |
 | `semanticCarry` | `boolean` | absent (off) | Whether a prompt may carry a value change the store has already authorised. When a `knowledge-update` answer is replaced by a later dated span, the pair becomes a typed fact with a `supersedes` edge, and a later question whose window still carries the record the change was read from is told which value is current. Off by default: absent reproduces every archived prompt byte for byte. §6.5. |
 | `factTimeline` | `boolean` | absent (off) | Appends the interval each served fact held — `timeline: 30 dozen [2023/03/12 -> now]` — built from the two record instants the authorisation already returned. No model call. Renders only for facts the exit served, and only when `semanticCarry` is on. Off by default: absent reproduces every archived prompt byte for byte. §6.1.2. |
@@ -1036,6 +1037,7 @@ reachable as a default any more; state it per route if you want to reproduce an 
 | `corpus` | `Corpus` | a new one over `storage` | An existing transcript, when you already have one — a second assembly over a live corpus. |
 | `supersededRendering` | `'off' \| 'mark' \| 'collapse'` | absent (off) | What the rendering does to a turn whose value the evidence later replaces. On the assembly rather than per call, because it is a product decision about how a transcript is shown. §6.7. |
 | `sessionClock` | `boolean` | absent (off) | Whether each session boundary carries the date its block states. On the assembly rather than per call, for the same reason `supersededRendering` is: it is a decision about how a transcript is shown, not about one question. §6.11. |
+| `arrivalNote` | `boolean` | `true` | Forwarded to `CortexMemory`, which owns the default and the reasoning (`§6.16`). Present so the one caller who wants an archived run's bytes can ask for them from this entry rather than by constructing the class. |
 | `maxTurnChars` | `number` | `400` (the registered width) | Upper bound on what one turn may contribute, in UTF-16 code units. The cap is what makes a long narrative's tail stop competing with the turns that answer the question, and `400` is the width every 500-question reading from `S9` onwards was taken at. Naming a width is choosing a shape: it replaces the default, and the reach is then whatever you name beside it. `maxTurnCharsRoutes: []` is how you ask for the pre-cap rendering, in which every turn prints whole. |
 | `maxTurnCharsRoutes` | `readonly TurnCapRoute[]` | `['multi-session', 'temporal']` (the registered reach) | Which routes the width reaches; `[]` reaches none. The default is the two routes §13.67 registered, and the other four are whole because §13.72 measured the global cap at **+13 on `MR` and −30 on `IE`** in one run and did not adopt it. A caller who names only the width gets every route — the same rule `maxPromptChars` follows, where one number is a shape rather than a gap. |
 | `roleOf` | `(turn) => string \| undefined` | absent | How to read a turn's role out of its **text**. The product stores text and a role is a property of your corpus's format — `[date] user: …`, `Assistant: …` and a transcript with one speaker are three formats and this package reads none of them — so the classifier is an input, like `llm` and `embed`. Supplying it enables the census (`lastRoleCensus()`) and, by default, the registered filter below. |
@@ -2244,6 +2246,66 @@ Three things to know before you set one:
   it to be discovered.
 - **None of the four is on by default.** Absent reproduces every archived prompt byte for byte, which is what
   lets a reader compare a mechanism against the arm that has a number.
+
+### 6.16 What the prompt says when nothing was retrieved
+
+`arrivalNote` is the one option on this page whose default is **on**, and the difference is the point: it is
+not a mechanism, it does not change which turns you get, and it costs no accuracy. It adds one sentence to
+the evidence block when — and only when — no relevance signal ordered the turns:
+
+> The transcript below is in the order it arrived, cut to fit the room. No relevance signal ordered it.
+
+That state is reachable from two directions. The `minimal` profile has no ranking at all, and a class built by
+hand without `relevanceFor` has none either. In both, `chooseEvidence` spends the room on a prefix of the
+arrival order, and the result reads exactly like a retrieved block — a numbered list under an instruction to
+answer from it. The sentence is the difference between a prompt that says what it is and one that leaves the
+reader to assume.
+
+```ts
+import { CortexMemory } from '@agentix-e/cortex-memory';
+import type { CompleteOptions, JsonSchema, LLM } from '@agentix-e/cortex-core';
+
+const llm: LLM = {
+  complete: async (_prompt: string, _opts?: CompleteOptions) => '2',
+  completeStructured: async <T>(_prompt: string, _schema: JsonSchema): Promise<T> => {
+    throw new Error('unused');
+  },
+};
+
+const sessions = [
+  ['I moved to Berlin in 2024.', 'Then Lisbon in 2025.'],
+];
+
+// The shipped behaviour: a memory with no ranking says so in the block it prints.
+const unranked = new CortexMemory({
+  llm,
+  now: Date.UTC(2026, 0, 1),
+  gate: { threshold: 0, retrievalThreshold: 0, sessionBudget: 64 },
+});
+console.log(await unranked.answerSessions('How many cities did I live in?', sessions));
+
+// Replaying an archived run: that run's prompt carried no sentence, and `false` restores it byte for byte.
+const replayed = new CortexMemory({
+  llm,
+  now: Date.UTC(2026, 0, 1),
+  gate: { threshold: 0, retrievalThreshold: 0, sessionBudget: 64 },
+  arrivalNote: false,
+});
+console.log(await replayed.answerSessions('How many cities did I live in?', sessions));
+```
+
+Three properties worth knowing:
+
+- **It cannot reach a ranking arm.** The condition is `relevanceFor === undefined`, which is the same test
+  `chooseEvidence` branches on, so a configured signal — including one that returns the same number for every
+  turn, because that is still a ranked selection — makes the sentence unrepresentable rather than merely
+  unpreferred.
+- **It yields to the evidence.** The sentence is charged to the evidence's room; if buying it left no turn at
+  all, it is released and the selection is redone. A claim about a block it had just emptied would be worse
+  than silence.
+- **It is registered nowhere as a score.** The 500-question reading of 91.25% was taken on prompts without it;
+  the only question in the 121-question arm whose bytes move is the one whose window was filled entirely from
+  arrival order, and that question answered nothing. `AUDIT-ARRIVAL-EVIDENCE.md` has the counts.
 
 ## 11. Choosing routes deliberately
 

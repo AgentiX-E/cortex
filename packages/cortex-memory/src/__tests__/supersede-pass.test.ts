@@ -62,6 +62,8 @@ function system(options: Partial<CortexMemoryOptions>, llm: LLM): CortexMemory {
     name: 'cortex-memory',
     gate: { ...GATE },
     ask: 'enumerated',
+    // Off: this file measures the supersession pass, and a sentence about provenance is a second variable.
+    arrivalNote: false,
     ...options,
   });
 }

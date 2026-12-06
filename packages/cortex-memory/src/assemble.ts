@@ -545,6 +545,15 @@ export type AssembleOptions = {
    */
   readonly sessionClock?: boolean | undefined;
   /**
+   * State in the prompt that its evidence arrived in order, when no ranking ordered it.
+   *
+   * On by default, and the default is the product's rather than this file's: `CortexMemory#promptOptions`
+   * answers `undefined` with `true`, which is where the reach and the reasoning live (`Types.arrivalNote`).
+   * This field exists so the one caller who wants the old bytes -- a replay of an archived artifact -- can
+   * ask for them, and so that a component test can see the switch without constructing `CortexMemory`.
+   */
+  readonly arrivalNote?: boolean | undefined;
+  /**
    * The second consultation `answerSessions` runs, if any. Absent is the historical silence.
    *
    * ## Why this field was the last one and not the first
@@ -856,6 +865,9 @@ export function assembleMemory(options: AssembleOptions): Installation {
     // the place a mechanism turns itself on. The forwarding is what `turn-clock.test.ts` walks end to
     // end -- a flag that stops at this object is a documented feature a customer cannot reach.
     ...(options.sessionClock === undefined ? {} : { sessionClock: options.sessionClock }),
+    // Forwarded rather than defaulted, for the same reason and with the same result: the default lives on
+    // `CortexMemory`, so this line cannot become a second place a prompt's bytes are decided.
+    ...(options.arrivalNote === undefined ? {} : { arrivalNote: options.arrivalNote }),
     // The five rendering fields, resolved above: the width and its reach from the registration, the other
     // three forwarded as named. `undefined` for a field the caller did not name is the historical rendering
     // for those three, and a mechanism this file must not turn on by itself.

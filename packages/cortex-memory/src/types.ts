@@ -678,6 +678,28 @@ export type CortexMemoryOptions = {
    */
   sessionClock?: boolean;
   /**
+   * Whether the prompt states that its evidence arrived in order rather than being retrieved.
+   *
+   * ## Why this one defaults **on**, unlike `sessionClock` above
+   *
+   * Because it is not a mechanism and it does not change what the model is given. It is a correction to a
+   * claim the prompt was already making by omission: with no `relevanceFor`, `chooseEvidence` spends the
+   * room on a prefix of the arrival order, and the block then reads exactly like a retrieved one. The
+   * defect is on record -- run `46416614554`'s `46a3abf7` received 67,652 characters of arrival order with
+   * `windowComposition.offered: 0`, wrote no answer at all, and nothing in the prompt said where the
+   * evidence came from.
+   *
+   * ## The reach, stated as a number
+   *
+   * The sentence is printed exactly when the signal is absent, so an arm that ranks nothing is the only
+   * arm it reaches. On the registered configuration -- `relevanceSignal: self-index` -- that is **one of
+   * the 121 multi-session questions**, the failing one above, and none of the 500. On the `minimal`
+   * assembly profile it is every question, which is the profile whose whole definition is "no ranking".
+   *
+   * `false` restores the previous prompt byte for byte, separator included.
+   */
+  arrivalNote?: boolean;
+  /**
    * What the rendering does to a turn whose own words state a value the evidence later replaces.
    *
    * ## Why this is not `conflicts`

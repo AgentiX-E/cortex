@@ -58,7 +58,9 @@ function scripted(replies: readonly string[]): { llm: LLM; seen: string[] } {
 }
 
 function memory(options: Partial<CortexMemoryOptions>, llm: LLM): CortexMemory {
-  return new CortexMemory({ now: NOW, gate: OPEN_GATE, llm, ...options });
+  // The arrival claim is a different variable and is asserted in `arrival-note.test.ts`. Kept off here so
+  // this file measures the retry window and nothing else.
+  return new CortexMemory({ now: NOW, gate: OPEN_GATE, llm, arrivalNote: false, ...options });
 }
 
 describe('isBareDecline', () => {

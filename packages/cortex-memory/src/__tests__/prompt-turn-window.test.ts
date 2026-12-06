@@ -204,6 +204,8 @@ describe('the window needs the cap it spends', () => {
   function system(options: Partial<CortexMemoryOptions> & { llm: LLM }): CortexMemory {
     return new CortexMemory({
       now: 1_759_470_000_000,
+      // Off: the window is what this file measures, and the arrival claim is asserted separately.
+      arrivalNote: false,
       gate: {
         threshold: 0,
         retrievalThreshold: 0,
