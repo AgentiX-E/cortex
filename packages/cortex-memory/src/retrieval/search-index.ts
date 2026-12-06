@@ -380,6 +380,20 @@ export type SearchCensus = {
    */
   readonly queries: number;
   /**
+   * How many hits the **most recent** search actually returned, or `null` before the first one.
+   *
+   * `k` is the width a search may fill; this is what it filled. They differ for every question whose corpus
+   * shares no term with the query, every reranker that drops a pair, and every channel set whose only
+   * ranking came back empty -- and until this field existed, the artifact could not tell those apart from a
+   * pool that was full. Run `46416614554` spent 48,000 characters on arrival order for `46a3abf7` with
+   * `windowComposition: { offered: 0, unscoredChars: 56,883 }`, and `pool` is the number that would have
+   * said whether the index scored nothing or scored turns nobody delivered.
+   *
+   * `null` rather than `0` before a search: zero is a retrieval that ran and found nothing, which is the
+   * finding; "no retrieval yet" is the absence of a finding, and the two must not render the same bytes.
+   */
+  readonly pool: number | null;
+  /**
    * How wide the **most recent** search was: the number of turns that could receive a score at all.
    *
    * A per-search value, for `queries`'s reason one field up: an index is built per question, and summing a
@@ -598,6 +612,8 @@ export class SearchIndex implements VectorEraser {
    * path the prompt takes -- so the census records the resolved value rather than the configured one.
    */
   #lastK: number | null = null;
+  /** How many hits the most recent search returned. See {@link SearchCensus.pool}. */
+  #lastPool: number | null = null;
 
   constructor(options: SearchIndexOptions = {}) {
     this.#options = options;
@@ -766,6 +782,10 @@ export class SearchIndex implements VectorEraser {
       queries.length === 1
         ? await this.#searchOne(queries[0]!, k)
         : await this.#searchMany(question, queries, k);
+    // Recorded here rather than inside either branch, for the reason the query count is: the two branches
+    // must agree on what one search produced, and a count taken in one of them would read stale on the
+    // other. After the await, because a branch that throws is a search that produced no pool at all.
+    this.#lastPool = hits.length;
     return hits;
   }
 
@@ -973,6 +993,7 @@ export class SearchIndex implements VectorEraser {
       embedDegraded: this.#embedDegraded,
       embedFailure: this.#embedFailure,
       queries: this.#lastQueries,
+      pool: this.#lastPool,
       k: this.#lastK ?? this.#options.k ?? DEFAULT_K,
       channels,
     };

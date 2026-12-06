@@ -650,4 +650,33 @@ describe('SearchIndex channel selection', () => {
     // block recorded it, which is the same defect class as a dispatch naming a signal the product ignores.
     expect(() => new SearchIndex({ channels: ['graph' as 'lexical'] })).toThrow(/may only name/);
   });
+
+  it('reports the pool the last search actually produced, and null before one', async () => {
+    // `k` is the width a search MAY fill; the pool is what it DID fill. The artifact could not tell the two
+    // apart, and run `46416614554` is why that matters: `46a3abf7` delivered 204 turns with a
+    // `windowComposition` of `{ offered: 0, unscoredChars: 56,883 }`, which reads identically for an index
+    // that scored nothing and for one that scored turns nobody delivered. Root-causing a 48,000-character
+    // window spent on arrival order needs `pool` and `k` side by side.
+    const index = new SearchIndex({ embed });
+    index.add(['the car cost twelve thousand', 'the train fare was nine thousand']);
+    await index.prime();
+    // Null rather than zero before a search: zero is a retrieval that ran and found nothing, which is the
+    // reading this field exists to make distinguishable from "no retrieval happened yet".
+    expect(index.census().pool).toBeNull();
+
+    const hits = await index.search('what did the car cost', 10);
+    expect(hits.length).toBe(2);
+    expect(index.census()).toMatchObject({ pool: 2, k: 10 });
+
+    // A question that shares no content term fills no pool, and the census must say `0` rather than keep the
+    // previous search's number: a per-search field that survived its search would describe a corpus.
+    const nothing = await index.search('zzzz qqqq', 10);
+    expect(nothing).toEqual([]);
+    expect(index.census().pool).toBe(0);
+
+    // Narrower than the corpus: the pool is what the width admitted, not how many turns exist. A census that
+    // reported `turns` here would make every budget look like it had been offered the whole corpus.
+    await index.search('what did the car cost', 1);
+    expect(index.census().pool).toBe(1);
+  });
 });

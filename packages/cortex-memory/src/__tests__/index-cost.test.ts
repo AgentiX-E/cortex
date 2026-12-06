@@ -180,6 +180,9 @@ function census(overrides: Partial<SearchCensus> = {}): SearchCensus {
     // Present because `SearchCensus` is a shape, absent from `IndexCost` because a width is not a bill: the
     // fold adds calls, texts and hits, and the width is a property of one retrieval rather than a total.
     k: 64,
+    // The same arrangement as `k`: how many hits one search produced is a per-retrieval reading, and a total
+    // over searches would describe a corpus.
+    pool: 4,
     channels: ['lexical', 'vector'],
     ...overrides,
   };
