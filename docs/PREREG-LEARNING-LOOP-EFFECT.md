@@ -77,6 +77,30 @@ a product-side change with byte-identity preserved for non-opt-in hosts:
 Until all three hold, the effect experiment is **not preregistered as payable**;
 it is a design on the shelf. This is the honest answer to "why not just run it".
 
+### 2.4 Held-out split — added 2026-12-06, BEFORE any effect reading (§2.1 consequence)
+
+Fitting the calibrator on the same answers whose accuracy is then measured is the
+in-sample circularity §2.1 rejects in its evaluator-`correct` form. The same
+leak exists if adoption is computed from the harness's own answers, used to fit
+the threshold, and measured on those same answers. The split below is therefore
+**fixed now, before any result is seen**, and must not be moved after one.
+
+- **Key:** `questionId`, hashed with FNV-1a 32-bit; parity `0` = fit, `1` =
+  measure. The key is the id, not the row index, so reordering the roster cannot
+  move a question across the boundary. `tools/heldout-split.mjs` is the single
+  source of the split and reconstructs it deterministically for every host.
+- **Fit half:** the ONLY questions whose adoption feedback may enter
+  `calibrator()` and set the threshold for the paired run.
+- **Measure half:** the ONLY questions on which E1–E5 are evaluated. Their
+  adoption feedback is recorded but never used to re-fit the threshold.
+- **Invariants (all must hold, checked by `tools/__tests__/test_heldout_split.py`):**
+  `fit ∩ measure = ∅`, `fit ∪ measure = roster`, split is invariant under roster
+  reorder, and the verdict is derived from adoption alone (`helpful == adopted`,
+  never `== correct`).
+- No re-fit on the measure half after reading E1–E5. A failed effect is reported
+  against this fixed split; moving the boundary after seeing a number voids the
+  registration.
+
 ## 3. Criteria (fixed now, for the day the gates are open)
 
 Population: the full 500-question LongMemEval-S roster, two paired arms differing
@@ -91,10 +115,11 @@ no GLM-4.6 chat (R2 path A frozen).
 | E3  | No-decline regression on correct answers                    | ≤ 2 lost       | threshold suppresses answers that were right            |
 | E4  | Prompt-byte identity of `learning: off` vs archived control | byte-identical | opt-in leaked into the default path                     |
 | E5  | Cost per question (on vs off)                               | ≤ 1.05×        | feedback ingestion/calibration adds no meaningful bill  |
+| E6  | Held-out split invariants (§2.4)                            | all hold       | fit/measure overlap, reorder-drift, or verdict-from-correct leak |
 
 Decision rule, written now:
 
-- E1–E5 all pass → issue #1 may be closed with "reachable and effect measured";
+- E1–E6 all pass → issue #1 may be closed with "reachable and effect measured";
   the calibrated configuration may be proposed as an opt-in product default.
 - Any fail → issue #1 stays open with the specific failed criterion recorded;
   no re-fit on the same sample, no threshold lowered after seeing the number.
