@@ -869,8 +869,16 @@ describe('the LoCoMo arm is disbursed from the dispatch, not from the workflow',
   });
 
   it('names both in the dispatcher, so the dispatch record and the run record agree', () => {
-    for (const name of ['arm', 'relevance']) {
-      expect(DISPATCHER).toMatch(new RegExp(`"${name}": ""`));
+    // The key's presence, not its default: `relevance` defaults to `self-index`, which is the value the
+    // registered arm carries, and pinning the default here would be a second copy of the registration.
+    for (const name of ['arm', 'relevance', 'reader_search']) {
+      expect(DISPATCHER).toMatch(new RegExp(`"${name}": "`));
     }
+  });
+
+  it('carries the second look\'s own switch, because AB=reader refuses without it', () => {
+    // Without `READER_SEARCH=1` both sides are the first pass and the delta is zero by construction --
+    // run 47644131365 spent 2.5 minutes and 379 embedding calls proving the refusal works.
+    expect(WORKFLOW).toMatch(/CORTEX_MEMORY_READER_SEARCH:\s*\$\{\{\s*inputs\.reader_search\s*\}\}/);
   });
 });
