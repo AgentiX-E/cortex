@@ -83,10 +83,15 @@ read. Until then the design stays on the shelf.
 
 ## Test evidence
 
-`tools/__tests__/test_learning_reachability.py`: 11 tests, all green. Three
-load-bearing reverse mutations were injected one at a time and each was
-precisely caught: hardcoded `verdict='reachable'` (2 tests fail), fitting on all
-rows instead of the fit half (the fit-sample-count test fails), and inverting
+`tools/__tests__/test_learning_reachability.py`: 14 tests, all green. The
+suite builds a deterministic in-repo artifact (adoption planted independently
+of turn length), so CI verifies the probe's algorithm without depending on a
+gitignored 31 MB runner artifact — the local-pass/CI-fail class of defect recorded
+in §236.112. The concrete numbers from the real 121-question artifact are
+recorded above and in PREREG §2.5; the tests verify the algorithm that produced
+them. Three load-bearing reverse mutations were injected one at a time and each
+was precisely caught: hardcoded `verdict='reachable'` (3 tests fail), fitting on
+all rows instead of the fit half (the fit-sample-count test fails), and inverting
 the E3 correct-check (the perfect-signal E3 test fails). A fourth mutation
 (threshold ceiling 0.5→1.0) did not fail any test, correctly showing that the
 ceiling is not a load-bearing parameter here. The probe is a pure, offline,
