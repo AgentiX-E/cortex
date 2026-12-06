@@ -47,7 +47,12 @@ on:
         default: ''
         type: string
       relevance:
-        description: 'CORTEX_MEMORY_RELEVANCE: the signal that ranks turns. Empty is `none`, the archived arm. A `reader` arm requires a ranking signal (retrieval-hybrid) or the run refuses before it answers.'
+        description: 'CORTEX_MEMORY_RELEVANCE: the signal that ranks turns. Defaults to the registered arm value (self-index); an empty string is `none`, the workflow default every pre-§236.119 LoCoMo number was read on.'
+        required: false
+        default: 'self-index'
+        type: string
+      reader_search:
+        description: 'CORTEX_MEMORY_READER_SEARCH: 1 makes the feature side take the second look. Required by arm=reader, which refuses without it rather than publish a zero delta.'
         required: false
         default: ''
         type: string
@@ -119,6 +124,7 @@ jobs:
           # literal here is how `46219796473` ran green with the treatment unadministered.
           CORTEX_MEMORY_AB: ${{ inputs.arm }}
           CORTEX_MEMORY_RELEVANCE: ${{ inputs.relevance }}
+          CORTEX_MEMORY_READER_SEARCH: ${{ inputs.reader_search }}
           CORTEX_DATASET: 'locomo'
           CORTEX_DATASET_CATEGORIES: ${{ inputs.categories }}
           LIMIT: ${{ inputs.limit }}

@@ -4,7 +4,7 @@
     python3 tools/dispatch-locomo.py --dry-run
     python3 tools/dispatch-locomo.py
     python3 tools/dispatch-locomo.py --categories 1 --limit 0   # multi-hop, whole population
-    python3 tools/dispatch-locomo.py --categories 1 --limit 0 --arm reader --relevance retrieval
+    python3 tools/dispatch-locomo.py --categories 1 --limit 0 --arm reader --reader_search 1
 
 The PAT comes from `.git/config`, the same source as every other dispatcher. The
 inputs below are the whole dispatch surface; the workflow declares them, and
@@ -36,7 +36,8 @@ INPUTS = {
     # Both empty is the archived arm. A treatment names itself here rather than by editing the
     # workflow, so the dispatch record and the run record cannot disagree about which arm ran.
     "arm": "",
-    "relevance": "",
+    "relevance": "self-index",
+    "reader_search": "",
 }
 
 _TOKEN: str | None = None
@@ -103,6 +104,7 @@ def main(argv: list[str]) -> int:
             "--corpus_sha256",
             "--arm",
             "--relevance",
+            "--reader_search",
         ) and index + 1 < len(argv):
             inputs[arg[2:]] = argv[index + 1]
             index += 1

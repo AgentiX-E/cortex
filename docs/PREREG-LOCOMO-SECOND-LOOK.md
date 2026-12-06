@@ -66,6 +66,29 @@ Consequences, stated before the run rather than after it:
 - `retrieval` (lexical) rather than `retrieval-hybrid` deliberately: hybrid embeds on a provider with a known
   quota failure, and a run that dies at the embedding stage produces no reading at all.
 
+### 3c. What the first dispatch attempt found before it answered anything
+
+Run `47644131365` was refused in 2.5 minutes with **zero** LLM calls and 379 embedding calls:
+
+```
+Error: CORTEX_MEMORY_AB=reader pairs the cognitive system against itself with the second look off, so the
+feature side must be the side that looks twice: set CORTEX_MEMORY_READER_SEARCH=1. Without it both sides
+are the first pass, the delta is zero by construction, and the artifact would publish a null.
+```
+
+The refusal is the dead-switch guard doing its job: `AB=reader` names the pairing and
+`READER_SEARCH=1` administers it, and a dispatch carrying one without the other would have cost ¥20 to
+publish a null. The workflow now carries a `reader_search` input.
+
+The same attempt produced a second finding, and it is larger than the dispatch. `arm-config-guard`
+compares every arm variable a workflow declares against the **registered** arm (dispatch of
+`44017278305`, §32): it reads `relevanceSignal: self-index`. Every LoCoMo number in this repository —
+including the 35.82% baseline this registration is read against — was produced by a workflow that declared
+no relevance signal at all, which the harness defaults to `none`. **The second corpus has never been
+measured on the registered arm.** That is recorded here rather than fixed in this round, and it changes
+what E7 means: the control now runs `self-index` (the registered value), so E7 measures the arm difference
+itself, and a control that lands away from 35.82% is the size of a defect, not a confound to apologise for.
+
 ## 4. The noise the criterion has to survive
 
 Four byte-identical repetitions of this arm disagree about **48 of 282 questions** (17.0%), with pairwise
