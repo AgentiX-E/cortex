@@ -57,12 +57,20 @@
  * The gold turns are the subset that matters, they are carried verbatim in the record, and their delivery is
  * the one thing about the prompt the artifact states rather than implies.
  *
- * ## What it refuses
+ * ## What it refuses, and at what scope
  *
  * - a record with no `goldOverlap`, because three of the six classes are decided by it;
  * - a route the table does not name, because the per-population section would silently drop it;
  * - a record whose `correct` is not a boolean, because a string `"false"` is truthy and would file a failure
  *   as a success.
+ *
+ * Those are statements about a **record**, and the first version let them escape `census` into `main`, which
+ * turned one unreadable question into a refusal of the whole artifact: the LoCoMo-cat1 census (282
+ * questions, 181 failures, one failure whose every gold evidence id is unresolvable) printed a single
+ * `REFUSED:` line and no table at all. The repair narrows the scope three ways -- the table is printed over
+ * the readable records, every refused record is named with its reason under it, and the exit code is **4**,
+ * distinct from `0` (complete) and `1` (nothing readable) -- so a census with a hole can neither lose the
+ * reading nor pass for a census without one.
  */
 
 import { readFileSync } from 'node:fs';
@@ -479,11 +487,24 @@ const BUNDLES = {
 function census(records) {
   const byRoute = new Map(ROUTES.map((route) => [route, { n: 0, correct: 0 }]));
   const byClass = new Map();
+  // A refusal is a statement about a **record**, and letting it escape `census` turned one unreadable
+  // question into a refusal of the whole artifact: LoCoMo-cat1's 282-question census printed
+  // `REFUSED: question conv-26#37 ...` and no table at all, because one failure's every gold evidence
+  // id is unresolvable. Collecting them here is what lets the reading survive without hiding the hole --
+  // `report` prints them, `main` exits `4`, and nothing can mistake a partial census for a complete one.
+  const refused = [];
   for (const record of records) {
+    let name;
+    try {
+      name = classify(record);
+    } catch (error) {
+      if (!(error instanceof Refusal)) throw error;
+      refused.push({ questionId: record.questionId ?? '?', reason: error.message });
+      continue;
+    }
     const route = byRoute.get(record.route);
     route.n += 1;
     if (record.correct) route.correct += 1;
-    const name = classify(record);
     if (name === null) continue;
     const row = byClass.get(name) ?? { count: 0, routes: new Map(), coverage: [] };
     row.count += 1;
@@ -492,7 +513,7 @@ function census(records) {
     if (overlap.total > 0) row.coverage.push(overlap.carried / overlap.total);
     byClass.set(name, row);
   }
-  return { byRoute, byClass };
+  return { byRoute, byClass, refused, readable: records.length - refused.length };
 }
 
 function median(values) {
@@ -511,12 +532,16 @@ function left(value, width) {
 }
 
 /** The report, as lines. Separated from `main` so the self-test can assert the text rather than the exit. */
-export function report(records) {
-  const { byRoute, byClass } = census(records);
+export function report(records, reading = census(records)) {
+  const { byRoute, byClass, refused, readable } = reading;
   const lines = [];
-  const total = records.length;
+  // Every denominator below is the **readable** population, because a refused record has no route and
+  // no class: counting it in `total` would make every ceiling in the table too small by one question's
+  // worth and the share column disagree with the counts beside it.
+  const total = readable;
   const wrong = [...byClass.values()].reduce((sum, row) => sum + row.count, 0);
-  lines.push(`${total} questions, ${wrong} failures, ${byClass.size} class(es)`);
+  const hole = refused.length === 0 ? '' : `, ${refused.length} refused`;
+  lines.push(`${records.length} questions, ${readable} readable${hole}, ${wrong} failures, ${byClass.size} class(es)`);
   lines.push('');
   lines.push(`${pad('class', 20)}${left('n', 5)}${left('share', 8)}${left('cov med', 9)}  routes`);
   for (const [name, row] of [...byClass.entries()].sort((a, b) => b[1].count - a[1].count)) {
@@ -598,6 +623,15 @@ export function report(records) {
           `${left(ceiling.toFixed(2), 9)}${left(floor.toFixed(2), 8)}  ${ceiling >= floor ? 'yes' : 'no'}`,
       );
     }
+  }
+  // Named, not counted. A count of "1 refused" tells a reader the table has a hole and nothing about
+  // its shape; the reasons are three different findings (a missing delivery map, an unknown route, a
+  // `correct` that is not a boolean) and a reader who cannot tell them apart cannot decide whether the
+  // hole is tolerable. Printed last because it qualifies everything above it.
+  if (refused.length > 0) {
+    lines.push('');
+    lines.push(`${refused.length} question(s) refused, and the table above is over the other ${readable}`);
+    for (const record of refused) lines.push(`  ${record.questionId}: ${record.reason}`);
   }
   return lines;
 }
@@ -957,13 +991,28 @@ function selfTest() {
       throw new Error(`self-test: the report printed no ${bundle} bundle`);
     }
   }
+  // And the scope of a refusal: one unreadable failure must leave the corpus readable and **say so**,
+  // because the alternative this round removed was a tool that printed `REFUSED: question conv-26#37`
+  // and no census at all over 281 perfectly readable questions. A table with an unnamed hole is the
+  // failure mode in the other direction, so both halves are asserted: the table exists, and the hole
+  // is printed under it.
+  const partial = report([FIXTURE[0], { ...FIXTURE[0], questionId: 'hole', goldOverlap: undefined }]);
+  if (!partial[0]?.includes('1 refused')) {
+    throw new Error(`self-test: a partial census must say how many it refused, said ${partial[0]}`);
+  }
+  if (!partial.some((line) => line.startsWith('  hole:'))) {
+    throw new Error('self-test: a partial census must name the record it refused');
+  }
+  if (!partial.some((line) => /^[a-z][a-z-]{2,}\s+\d+\s+\d/.test(line))) {
+    throw new Error('self-test: a partial census must still print the class table');
+  }
   // No numerals in this line. It carried four of them, and by the time this round added two cases every one
   // of those numbers was wrong while the self-test stayed green -- a count in a console message is asserted
   // nowhere, which is the same shape as the `declined` class that was green over a dead branch. What is
   // asserted is listed instead, and a case that stops being asserted has to be deleted from the list.
   console.log(
     'self-test: every class on the fixture, both halves of the absent/misselected split on each operand ' +
-      'kind, the unattributable refusal, one floor, five report rows',
+      'kind, the unattributable refusal, the partial-census scope, one floor, five report rows',
   );
 }
 
@@ -979,12 +1028,27 @@ function main(argv) {
     return;
   }
   const records = files.flatMap(load);
+  const reading = census(records);
+  // A corpus that reads nothing is the state the earlier tests pin, and it stays a refusal: there is no
+  // table to qualify. A corpus that reads *some* of itself is a reading with a named hole, and it exits
+  // `4` so that a caller checking only the status cannot treat it as a clean one.
+  if (reading.readable === 0 && reading.refused.length > 0) {
+    const [first] = reading.refused;
+    throw new Refusal(
+      reading.refused.length === 1
+        ? first.reason
+        : `${reading.refused.length} records cannot be classified, the first being ${first.reason}`,
+    );
+  }
+  if (reading.refused.length > 0) process.exitCode = 4;
   if (argv.includes('--json')) {
-    const { byRoute, byClass } = census(records);
+    const { byRoute, byClass } = reading;
     console.log(
       JSON.stringify(
         {
           questions: records.length,
+          readable: reading.readable,
+          refused: reading.refused,
           routes: Object.fromEntries(byRoute),
           classes: Object.fromEntries(
             [...byClass.entries()].map(([name, row]) => [
@@ -1003,7 +1067,7 @@ function main(argv) {
     );
     return;
   }
-  for (const line of report(records)) console.log(line);
+  for (const line of report(records, reading)) console.log(line);
 }
 
 if (process.argv[1] && process.argv[1].endsWith('failure-classes.mjs')) {

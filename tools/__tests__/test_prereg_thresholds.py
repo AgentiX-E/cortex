@@ -54,6 +54,11 @@ REGISTERED: list[tuple[str, str, float]] = [
 #: checks that every bar in an exempt document sits beside a run id, so a *standing* bar added to an exempt
 #: file fails here rather than passing as one of the crowd.
 EXEMPT: dict[str, str] = {
+    'PREREG-LOCOMO-SECOND-LOOK.md': (
+        'every bar in it is read by `tools/failure-classes.mjs` and `tools/ceiling-witnesses.mjs` on the '
+        'dispatch own artifact, against the baseline run named beside it; LoCoMo is not in the shipped '
+        'acceptance matrix, so a row there would gate a build on a corpus no build runs'
+    ),
     'PREREGISTRATION-CORTEX-MEMORY-ARM.md': (
         'every bar in it is a per-dispatch prediction for one numbered run, read by '
         '`tools/readout-arm-run.py --registration` against that run own artifact; a standing bar is a row '

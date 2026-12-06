@@ -210,3 +210,70 @@ class TestWhatItRefuses(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOneUnreadableWitnessDoesNotAbortTheCorpus(unittest.TestCase):
+    """The refusal was written for a record and applied to an artifact.
+
+    `witnessesFor` threw when a never-right record carried no `goldOverlap.goldTurns`, which is right
+    about the record: the second witness cannot be read there. What the tool did with that throw was
+    refuse the **whole artifact**. On LoCoMo-cat1 -- 282 questions, 156 never-right, one of them the
+    question whose every gold evidence id is unresolvable -- it printed
+
+        REFUSED: question conv-26#37 carries no `goldOverlap.goldTurns`, so the second witness ...
+
+    and no table at all, so the only reachability reading available on that corpus was blocked by 1
+    question in 282.
+
+    The repair keeps the record's disposition and fixes the scope: the question is counted in a
+    `unreadable` column that is printed, it does **not** lift the ceiling (a witness that answers "yes"
+    for a record it could not read is not a witness, the same rule `unknown` follows), and the exit code
+    is `4` so a table over 281 of 282 cannot be quoted as 282.
+    """
+
+    def _with(self, report: dict) -> subprocess.CompletedProcess[str]:
+        FIXTURE.write_text(json.dumps(report), encoding="utf-8")
+        try:
+            return _run(str(FIXTURE))
+        finally:
+            FIXTURE.unlink()
+
+    def _mixed(self) -> dict:
+        readable = _question(
+            "q1", "multi-session", False, "$220", "$720", ["The deposit was $720 in total."], [True]
+        )
+        hole = {"questionId": "conv-26#37", "capability": "multi-session", "route": "multi-session", "correct": False}
+        right = _question("q3", "multi-session", True, "x", "x", ["x."], [True])
+        return _report([readable, hole, right], ["010", "010"], ["001", "001"])
+
+    def test_the_table_is_printed_for_the_questions_it_can_read(self) -> None:
+        result = self._with(self._mixed())
+        self.assertEqual(result.returncode, 4, result.stdout)
+        self.assertIn("ceiling(c)", result.stdout)
+        self.assertNotIn("REFUSED", result.stderr)
+
+    def test_the_hole_is_named_in_the_table_rather_than_in_the_exit_code_alone(self) -> None:
+        result = self._with(self._mixed())
+        self.assertIn("conv-26#37", result.stdout)
+
+    def test_an_unreadable_witness_does_not_lift_the_ceiling(self) -> None:
+        # The defect this pins is the tempting repair: counting the hole as "shown" would raise
+        # ceiling(s) by one question and make the table a promise instead of a bound. Asserted as the
+        # absence of the lifted value rather than as the presence of 66.67, because 66.67 is also
+        # ceiling(c) here -- a first version of this test asserted `assertIn("66.67")` and passed over the
+        # mutation it was written to catch.
+        result = self._with(self._mixed())
+        row = [line for line in result.stdout.splitlines() if line.startswith("multi-session")][0]
+        # n=3, never=2, control=1, shown=1 -> both ceilings are 100 * (1 - (2-1)/3) = 66.67.
+        self.assertEqual(row.split()[-2:], ["66.67", "66.67"], row)
+
+    def test_an_artifact_whose_every_witness_is_unreadable_is_still_refused(self) -> None:
+        result = self._with(
+            _report(
+                [{"questionId": "q1", "capability": "temporal", "route": "temporal", "correct": False}],
+                ["0"],
+                ["0"],
+            )
+        )
+        self.assertEqual(result.returncode, 4)
+        self.assertIn("REFUSED", result.stderr)

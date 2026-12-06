@@ -480,3 +480,110 @@ class TestTheUnpairedFloorIsTwoProportion(unittest.TestCase):
         # returned the one-sample figure twice; this asserts the two differ by enough to be caught.
         one_sample = 100 * 2.8016 * ((0.893 * 0.107 / 121) ** 0.5)
         self.assertGreater(abs(self._floor(0.893, 121) - one_sample), 1.0)
+
+
+class TestOneUnreadableRecordDoesNotAbortTheCorpus(unittest.TestCase):
+    """The refusal was written for a record and applied to a corpus.
+
+    ## The defect this class is written against
+
+    `classify` refuses a *failure* whose `goldOverlap` is missing, and the refusal is right: three of
+    the six classes are decided by searching that text, so the answer would be fabricated. What the
+    tool did with that refusal was let it escape through `census` and `main`, which turned **one
+    unreadable record into a refusal of the whole artifact**.
+
+    The first corpus that made this visible is LoCoMo-cat1: 282 multi-hop questions, 181 failures, and
+    exactly **one** failure whose every gold evidence id is unresolvable (`conv-26#37`, reported by the
+    converter's own `onUnresolved`). `node tools/failure-classes.mjs <that report>` printed one line --
+    `REFUSED: question conv-26#37 carries no goldOverlap.goldTurns` -- and no census at all. The
+    largest reading available on that corpus was blocked by 1 question in 282, which is the same
+    over-broad shape as deciding `text-absent` on text the reader never saw: a rule that is correct
+    about a record, applied at the wrong scope.
+
+    ## The repair, and why it is not "skip the bad one"
+
+    A refusal that is swallowed is worse than a refusal that aborts, because a partial census reads
+    exactly like a complete one. So the tool keeps both properties:
+
+    - the census over the readable records is **printed**, so the reading is not lost;
+    - the unreadable records are **named with their reasons**, so the hole is not hidden;
+    - the exit code is neither `0` nor `1` but **`4`**, so no caller -- and no CI step -- can mistake
+      a census with a hole for a census without one.
+
+    `1` is kept for the corpus that reads *nothing*, which is the case the original tests pin: a
+    one-record artifact whose only record is unreadable is still a refusal, not a partial reading.
+    """
+
+    READABLE = {
+        "questionId": "readable",
+        "route": "multi-session",
+        "correct": False,
+        "answer": "2",
+        "rawOutput": "2",
+        "groundTruth": "3",
+        "goldOverlap": {"carried": 12, "total": 12, "goldTurns": ["We met twice."]},
+    }
+
+    UNREADABLE = {
+        "questionId": "conv-26#37",
+        "route": "multi-session",
+        "correct": False,
+        "answer": "I'm sorry, but I can't answer that based on the provided evidence.",
+        "rawOutput": "I'm sorry, but I can't answer that based on the provided evidence.",
+        "groundTruth": "a charity run",
+    }
+
+    @classmethod
+    def _run(cls, records, *extra):
+        report = {"questions": records}
+        path = ROOT / "tools" / "__tests__" / "census-partial.json"
+        path.write_text(json.dumps(report), encoding="utf-8")
+        try:
+            return subprocess.run(
+                ["node", str(ROOT / "tools" / "failure-classes.mjs"), *(extra or ("--json",)), str(path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        finally:
+            path.unlink()
+
+    def test_the_census_is_printed_and_the_partial_reading_says_so(self) -> None:
+        result = self._run([self.READABLE, self.UNREADABLE])
+        self.assertEqual(result.returncode, 4, result.stderr)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["readable"], 1)
+        self.assertEqual(len(payload["refused"]), 1)
+        self.assertEqual(payload["refused"][0]["questionId"], "conv-26#37")
+        # The reason travels with the record, because "one record was skipped" is not a reading: the
+        # reader has to be able to tell a missing map from an unknown route from a non-boolean
+        # `correct`, and all three are refusals this tool can now survive.
+        self.assertIn("goldOverlap", payload["refused"][0]["reason"])
+        self.assertEqual(
+            {name: row["count"] for name, row in payload["classes"].items()}, {"derived-number": 1}
+        )
+
+    def test_a_partial_census_never_exits_zero(self) -> None:
+        # The whole point of `4`: a CI step that only checks the exit code must see a hole. Written as
+        # a separate assertion because `assertEqual(returncode, 4)` above would pass for a tool that
+        # returned `0` on the complete path and `4` on this one only by accident.
+        result = self._run([self.READABLE, self.UNREADABLE])
+        self.assertNotIn(result.returncode, (0, 1))
+
+    def test_the_unreadable_record_is_named_rather_than_counted(self) -> None:
+        result = self._run([self.READABLE, self.UNREADABLE])
+        self.assertIn("conv-26#37", result.stdout)
+
+    def test_a_corpus_that_reads_nothing_is_still_a_refusal(self) -> None:
+        result = self._run([self.UNREADABLE])
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("REFUSED", result.stderr)
+
+    def test_a_correct_record_needs_no_map(self) -> None:
+        # The refusal is about failures. A correct record with no `goldOverlap` classifies to `null`
+        # before the field is ever read, so a corpus of successes is never partial -- this pins the
+        # ordering that makes the LoCoMo hole exactly one question wide instead of 101.
+        correct = dict(self.UNREADABLE, questionId="correct", correct=True)
+        result = self._run([correct, self.READABLE])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["refused"], [])

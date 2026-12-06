@@ -70,6 +70,7 @@ function witnessesFor(capability, recordsById) {
   let control = 0;
   let shown = 0;
   let unknown = 0;
+  const unreadable = [];
   const rows = [];
   for (const entry of never) {
     const record = recordsById.get(entry.questionId);
@@ -79,12 +80,23 @@ function witnessesFor(capability, recordsById) {
           'unreachable shrinks the ceiling and dropping it silently shrinks the denominator',
       );
     }
+    // `at least once`, not `every repetition`: `MEASURE-REACHABLE-HEADROOM.md` §2's `demonstrated` is the
+    // number of the `never` set the control answers in **any** repetition, and a tool that reported the
+    // stricter reading would print a ceiling 0.2 points lower than the published one for a reason the reader
+    // cannot see. The strict count is `every` alone and it is one smaller; the difference is printed as part
+    // of the disagreement line rather than as a column.
+    if (entry.control !== 'none') control += 1;
     const overlap = record.goldOverlap;
     if (overlap === null || typeof overlap !== 'object' || !Array.isArray(overlap.goldTurns)) {
-      throw new Refusal(
-        `question ${entry.questionId} carries no \`goldOverlap.goldTurns\`, so the second witness -- what ` +
-          'the prompt delivered -- cannot be read and the ceiling would be stated by one witness alone',
-      );
+      // A refusal is a statement about a record, and letting it escape `witnessesFor` refused the **whole
+      // artifact** for one question: LoCoMo-cat1's 282-question reading printed `REFUSED: question
+      // conv-26#37 ...` and no table, because one question's every gold evidence id is unresolvable. The
+      // second witness is simply unavailable there, which is a column of one, not a corpus of zero -- the
+      // same disposition `unknown` already has, and for the same reason: a witness that answers "yes" for a
+      // record it could not read is not a witness. The question still does **not** lift the ceiling.
+      unreadable.push(entry.questionId);
+      rows.push({ questionId: entry.questionId, control: entry.control, reach: 'unreadable' });
+      continue;
     }
     const reach = operandReach(String(record.groundTruth ?? ''), overlap, entry.questionId);
     if (reach === 'delivered') shown += 1;
@@ -94,7 +106,6 @@ function witnessesFor(capability, recordsById) {
     // stricter reading would print a ceiling 0.2 points lower than the published one for a reason the reader
     // cannot see. The strict count is `every` alone and it is one smaller; the difference is printed as part
     // of the disagreement line rather than as a column.
-    if (entry.control !== 'none') control += 1;
     rows.push({ questionId: entry.questionId, control: entry.control, reach });
   }
   const total = capability.total;
@@ -105,6 +116,7 @@ function witnessesFor(capability, recordsById) {
     control,
     shown,
     unknown,
+    unreadable,
     // The questions the two witnesses actually disagree about, which is not `shown - control`: a question
     // reached by both counts in both columns, and the difference of the totals cancels it.
     bothWays: rows.filter((row) => row.reach === 'delivered' && row.control !== 'every').length,
@@ -144,9 +156,10 @@ function render(readings) {
       control: sum.control + row.control,
       shown: sum.shown + row.shown,
       unknown: sum.unknown + row.unknown,
+      unreadable: sum.unreadable + row.unreadable.length,
       bothWays: sum.bothWays + row.bothWays,
     }),
-    { total: 0, never: 0, control: 0, shown: 0, unknown: 0, bothWays: 0 },
+    { total: 0, never: 0, control: 0, shown: 0, unknown: 0, unreadable: 0, bothWays: 0 },
   );
   lines.push(
     `${'suite'.padEnd(16)}${String(suite.total).padStart(5)}${String(suite.never).padStart(7)}` +
@@ -302,6 +315,18 @@ function main(argv) {
   const readings = reading.capabilities.map((capability) =>
     witnessesFor(capability, recordsById),
   );
+  // The degenerate case stays a refusal, exactly as the earlier test pins it: when **no** never-right
+  // question in the whole artifact can supply the second witness, the `shown` column is zero by absence
+  // rather than by measurement and the table would state the control's ceiling twice under two names. A
+  // partial corpus is a reading with a named hole; an empty one is not a reading.
+  const neverTotal = readings.reduce((sum, row) => sum + row.never, 0);
+  const holeTotal = readings.reduce((sum, row) => sum + row.unreadable.length, 0);
+  if (neverTotal > 0 && holeTotal === neverTotal) {
+    throw new Refusal(
+      `no \`goldOverlap.goldTurns\` on any of the ${String(neverTotal)} questions this arm never answers, ` +
+        'so the second witness cannot be read at all and the ceiling would be stated by one witness alone',
+    );
+  }
   const { lines, suite } = render(readings);
   if (argv.includes('--list')) {
     for (const row of readings) {
@@ -321,7 +346,17 @@ function main(argv) {
     `the two witnesses disagree about ${String(suite.bothWays)} of the ${String(suite.never)} never-right ` +
       'questions: the prompt carried the gold and the control never answered it.',
   );
+  // The holes are printed and the exit code says `4`, for the reason `failure-classes.mjs` does the same:
+  // a table over 281 of 282 questions that does not say so is a table a reader will quote as 282.
+  const holes = readings.flatMap((row) => row.unreadable);
+  if (holes.length > 0) {
+    lines.push(
+      `${String(holes.length)} question(s) whose second witness cannot be read; their ceiling is stated by ` +
+        'the control alone: ' + holes.join(', '),
+    );
+  }
   console.log(lines.join('\n'));
+  if (holes.length > 0) process.exitCode = 4;
 }
 
 if (process.argv[1] && process.argv[1].endsWith('ceiling-witnesses.mjs')) {
