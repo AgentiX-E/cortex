@@ -1,6 +1,6 @@
 # PREREG — LoCoMo category 1: what the same room buys, measured as a unit
 
-**Status:** pending
+**Status:** decided
 
 **Registered before the dispatch it describes.** Every number below is either read from an archived
 artifact by name or produced by the offline instrument, which calls no model; none of them is from the
@@ -124,3 +124,68 @@ The outcome is written into this file — a new section below this one, added af
 any other document quotes a number from it — and `Status` moves to `decided` at that moment. It is not
 `decided` now, and `tools/prereg-status.mjs` refuses a registration that carries a result section while
 still declaring `pending`, which is why there is no heading here to fill in yet.
+
+## 6. Result — rejected, and the ceiling it was built on is refuted
+
+Run `47663979076` (282 questions × 4, both sides in one artifact, 48 minutes, 3,450 calls, 29.73M prompt
+tokens of which 26.66M cached). The treatment was administered: `relevanceUnits` reads `session-fill`,
+`unitsPair` is true, and delivery moved exactly as the offline instrument said it would.
+
+| id | criterion | reading | verdict |
+| --- | --- | --- | --- |
+| E1 | full delivery ≥ 97 (amended reference, §3b) | **150/281 = 53.4%** (offline control 67) | **pass** |
+| E2 | `b − c ≥ 6` and `p ≤ 0.05` | b=32, c=35, net **−3**, exact McNemar **p=0.807** | **fail** |
+| E3 | zero delivery ≤ 23 | **18** | pass |
+| E4 | `c ≤ b/2` | 35 against 16 | **fired** — see below |
+| E5 | tokens per correct answer ≤ +10% | **23,419 against 24,831 = −5.7%** | pass |
+| E6 | administered | `session-fill`, `unitsPair: true` | pass |
+| E7 | control within ±3 of 55.32% | **54.96%** (155/282), 0.36 points | pass |
+
+**Verdict: rejected. The product's default unit stays `turn`, and no adoption row is written.**
+
+### What the rejection actually says
+
+The mechanism did what it was designed to do and the number did not follow: **+17.3 points of full gold
+delivery bought −1.06 points of accuracy**, with 67 of 282 questions changing verdict and the exchange
+landing at p=0.81. That is a null result on accuracy and a decisive one on the model the campaign has
+been using to price this axis.
+
+Within this run the delivery band is still monotone and steep:
+
+| delivered share | questions | accuracy |
+| --- | ---: | ---: |
+| 0% | 18 | 16.7% |
+| 1–40% | 16 | 43.8% |
+| 40–70% | 65 | 40.0% |
+| 70–100% | 32 | 46.9% |
+| **100%** | **150** | **67.3%** |
+
+So delivery *is* causal for a question. What the run disproves is that it is **purchasable**. The archived
+`74.2% among 66 fully-delivered questions` was read as "if a perfect selector delivered everything, those
+questions would answer at 74.2%". It now reads as: **the 66 questions that happened to be fully delivered
+under `turn` were the easy ones** — their gold clustered in one session, which is why arrival-plus-lexical
+found them. Forcing 84 more questions into full delivery does not give them the easy questions' accuracy;
+they answer at 67.3% inside a bucket whose members were selected by the mechanism rather than by the corpus.
+
+At a fixed room the trade is a **transfer, not a gain**: whole sessions take characters away from other
+questions' precision, and the two effects cancel to within a point. The `74.0%` ceiling, the `K@90% ≤ 271`
+gate, and the room-doubling arithmetic (`≈69%`) all inherit that assumption and are withdrawn with it.
+
+### E4, honestly
+
+`c ≤ b/2` fired (35 against 16). It was written for a treatment expected to move a handful of questions;
+this one moved 67, and they are symmetric (32 up, 35 down) rather than one-directional, which is what a
+reshuffle looks like and not what leakage looks like. The criterion is under-specified for a mechanism
+that rewrites a quarter of the prompts, and it is recorded as fired rather than reinterpreted.
+
+### What survives
+
+1. **Precision, not coverage.** Two independent readings now say the same thing: `self-index` bought +19.5
+   points with delivery nearly unchanged (+2.5), and `session-fill` bought +17.3 points of delivery with
+   accuracy unchanged (−1.06). What a reader is given must be *sharper*, not *more complete*.
+2. **The instrument.** The offline reading predicted the direction and the size of the delivery change
+   (136 → 150 actual) for zero marginal cost, and its control reproduced the arm to within 2 points. It is
+   the right way to price the next packing hypothesis before paying for a dispatch.
+3. **The cost axis.** `session-fill` is **7.0% cheaper per question** and 5.7% cheaper per correct answer at
+   equal accuracy. On the accuracy ÷ cost normalisation the campaign uses, it is a wash rather than a loss
+   — and that is the only sense in which it is interesting.
