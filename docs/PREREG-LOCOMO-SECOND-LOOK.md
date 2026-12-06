@@ -48,6 +48,22 @@ refuses a reading from such a run.
 | conversion rate needed at 80% power, composition | 13.5% | `Bin(57, q) ≥ 6` |
 | points per six conversions | 2.13 | 6/282 |
 
+## 3b. The control changes with the treatment, and why it is still paired
+
+The archived LoCoMo arm ran `relevanceSignal: none` — arrival order, no ranking. The second look reads the
+first pass's ranking, so it refuses `none` (`assertReaderSearchReachesRanking`): **no dispatch can add this
+mechanism without giving both sides a ranking signal**. This run therefore pairs *lexical `retrieval` + second
+look* against *lexical `retrieval` alone*, in one artifact, and the `47008330663` figures in §3 are a
+pre-treatment **reference**, not the control the delta is read against.
+
+Consequences, stated before the run rather than after it:
+
+- E1 and E2 are read **within the artifact**, treatment side against the control side of the same dispatch;
+- the control is not expected to reproduce 35.82%. A control that lands more than ±5 points away from that
+  reference means the lexical signal moved the arm and the second look's delta is confounded — that is E7;
+- `retrieval` (lexical) rather than `retrieval-hybrid` deliberately: hybrid embeds on a provider with a known
+  quota failure, and a run that dies at the embedding stage produces no reading at all.
+
 ## 4. The noise the criterion has to survive
 
 Four byte-identical repetitions of this arm disagree about **48 of 282 questions** (17.0%), with pairwise
@@ -70,6 +86,7 @@ test applied to a quantity the noise cannot move by itself.
 | **E4** | non-inferiority of determinism | treatment flip rate ≤ control flip rate + 5 points | the treatment's reading is inside its own noise and E2 is unreadable this round |
 | **E5** | cost | prompt tokens per correct answer rises ≤ 25% | the mechanism cannot ship as a default even if it wins |
 | **E6** | the arm was administered | `readerSearchCensus()` non-null on the treatment side, `null` on the control | a dead switch; the run is a no-op and no number from it may be quoted |
+| **E7** | confound | the control side's accuracy is within ±5 points of the `47008330663` reference (35.82%) | the lexical signal, not the second look, is what moved the arm, and the delta is uninterpretable |
 
 E1 is primary. E2–E5 are read only if E6 passes, because a null census means the run measured the
 control twice — the shape `46219796473` produced when the arm toggle was missing. **No criterion may be

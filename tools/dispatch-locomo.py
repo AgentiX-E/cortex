@@ -4,6 +4,7 @@
     python3 tools/dispatch-locomo.py --dry-run
     python3 tools/dispatch-locomo.py
     python3 tools/dispatch-locomo.py --categories 1 --limit 0   # multi-hop, whole population
+    python3 tools/dispatch-locomo.py --categories 1 --limit 0 --arm reader --relevance retrieval
 
 The PAT comes from `.git/config`, the same source as every other dispatcher. The
 inputs below are the whole dispatch surface; the workflow declares them, and
@@ -95,7 +96,14 @@ def main(argv: list[str]) -> int:
         elif arg == "--wait" and index + 1 < len(argv):
             wait = int(argv[index + 1])
             index += 1
-        elif arg in ("--categories", "--limit", "--ablation_runs", "--corpus_sha256") and index + 1 < len(argv):
+        elif arg in (
+            "--categories",
+            "--limit",
+            "--ablation_runs",
+            "--corpus_sha256",
+            "--arm",
+            "--relevance",
+        ) and index + 1 < len(argv):
             inputs[arg[2:]] = argv[index + 1]
             index += 1
         else:
