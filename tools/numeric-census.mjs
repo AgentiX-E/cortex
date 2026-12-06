@@ -29,8 +29,12 @@
  *
  *   - `N1` -- refused questions by shape. A repair aimed at `derivation` reaches only the derivation
  *     ones, and the number is the ceiling of that repair, not a forecast.
- *   - `N2` -- of the refused questions, the ones whose gold literal is in the delivered window. This is
- *     the upper bound of any contract that asks the reader to quote rather than compute.
+ *   - `N2` -- of the refused questions, the ones whose gold literal appears **in the turns the gold
+ *     annotation named**. This is the upper bound of any contract that asks the reader to quote rather
+ *     than compute. It is counted over the annotation and not over the window, because a literal
+ *     anywhere in a 48,000-character window is a fact about the window's length. `d905b33f` is the
+ *     case: its `20%` is a jeans discount code, and the book's evidence is `$30` and `$24`, which is a
+ *     computation.
  *   - `N3` -- of the wrong questions with full gold delivery, the ones that are `enumeration`. These are
  *     the reader-side residue: the evidence was there, the reader counted or summed it wrong, so the
  *     repair is a counting contract and not a retrieval one.
@@ -39,8 +43,10 @@
  *
  * `MEASURE-TWO-WITNESSES` recorded a defect where `goldTurns` -- documented as "every gold turn,
  * delivered or not" -- was read as the delivered set. A record with `carried: 0` and a populated
- * `goldTurns` must read `absent`. The literal search added here runs over `turns`, which is the window
- * the reader was shown, and never over the annotation.
+ * `goldTurns` must read `absent`. The literal search runs twice, and the two answers are kept apart:
+ * `literalDelivered` asks the window the reader was shown, `literalInGoldTurns` asks the annotation.
+ * Only the second is a ceiling on a quotation repair; the first is a diagnostic that a long window can
+ * satisfy for a reason unrelated to the question.
  *
  * No model, no embedding, no network, no clock: given a report this tool is byte-identical forever.
  */
@@ -125,10 +131,29 @@ function deliveredText(question) {
     .join('\n');
 }
 
+/**
+ * The turns the gold annotation named, with the same timestamp strip.
+ *
+ * This is the **second** delivery witness, and it is deliberately not the first. `coverage` reads
+ * `carried/total` because `goldTurns` lists every annotated turn whether or not it was delivered --
+ * `MEASURE-TWO-WITNESSES` recorded that. Here the annotation is used for the one question it can
+ * answer: *did the evidence the annotation names itself carry the gold literal?* A refusal there is
+ * a quotation question, because the reader had a sentence stating the answer and declined anyway.
+ */
+function goldTurnText(question) {
+  const turns = question.goldOverlap?.goldTurns ?? [];
+  return turns
+    .map((turn) => (typeof turn === 'string' ? turn : turn.text ?? ''))
+    .map((text) => text.replace(/^\[[^\]]*\]\s*/, ''))
+    .join('\n');
+}
+
 /** One row per numeric question. */
 export function censusRow(question) {
   const gold = String(question.groundTruth ?? '');
   const delivered = deliveredText(question);
+  const deliveredGoldTurns = goldTurnText(question);
+  const alternatives = goldAlternatives(gold);
   return {
     questionId: question.questionId,
     capability: question.capability,
@@ -137,7 +162,8 @@ export function censusRow(question) {
     correct: question.correct === true,
     coverage: coverageOf(question),
     gold,
-    literalDelivered: goldAlternatives(gold).some((alternative) => literalIn(delivered, alternative)),
+    literalDelivered: alternatives.some((alternative) => literalIn(delivered, alternative)),
+    literalInGoldTurns: alternatives.some((alternative) => literalIn(deliveredGoldTurns, alternative)),
   };
 }
 
@@ -148,6 +174,12 @@ export function censusRow(question) {
  * reader cannot read `N1` as a forecast. `N3` deliberately counts only `full` coverage: a wrong answer
  * whose gold was cut is a retrieval finding, and adding it to a counting contract's ceiling is the
  * arithmetic §236.123 got wrong.
+ *
+ * `N2` reads `literalInGoldTurns` and not `literalDelivered`. The first version of this tool read the
+ * window, and `d905b33f` made that reading false: its `20%` is a jeans discount code three sessions
+ * away from the book, so the window said "delivered" for a question whose evidence had to be computed.
+ * Under the correct reading `N2` is **0**: none of the six refusals is a quotation question, which is
+ * what §236.124 found by reading each one.
  */
 export function populationsOf(rows) {
   const numeric = rows.filter((row) => NUMERIC.test(row.gold));
@@ -158,7 +190,7 @@ export function populationsOf(rows) {
     wrong: wrong.length,
     refused: refused.length,
     N1: refused.filter((row) => row.shape === 'derivation').length,
-    N2: refused.filter((row) => row.literalDelivered).length,
+    N2: refused.filter((row) => row.literalInGoldTurns).length,
     N3: wrong.filter((row) => row.shape === 'enumeration' && row.coverage === 'full').length,
   };
 }
@@ -199,16 +231,42 @@ function selfTest() {
   );
   assert(coverageOf({ goldOverlap: { carried: 3, total: 3 } }) === 'full', 'full');
   assert(coverageOf({}) === 'unknown', 'unknown');
-  // Populations count from rows, and N3 needs full delivery.
+  // Populations count from rows, and N3 needs full delivery. N2 reads the annotation, not the window:
+  // the row below carries `literalDelivered: true` and `literalInGoldTurns: false` on purpose, which is
+  // `d905b33f` -- a literal in the window, no literal in the gold turns, so not a quotation question.
   const rows = [
-    { gold: '11', correct: false, verdict: 'refused', shape: 'derivation', coverage: 'partial', literalDelivered: true },
-    { gold: '2', correct: false, verdict: 'answered', shape: 'enumeration', coverage: 'full', literalDelivered: true },
-    { gold: 'no number', correct: true, verdict: 'answered', shape: 'enumeration', coverage: 'full', literalDelivered: false },
+    {
+      gold: '11',
+      correct: false,
+      verdict: 'refused',
+      shape: 'derivation',
+      coverage: 'partial',
+      literalDelivered: true,
+      literalInGoldTurns: false,
+    },
+    {
+      gold: '2',
+      correct: false,
+      verdict: 'answered',
+      shape: 'enumeration',
+      coverage: 'full',
+      literalDelivered: true,
+      literalInGoldTurns: false,
+    },
+    {
+      gold: 'no number',
+      correct: true,
+      verdict: 'answered',
+      shape: 'enumeration',
+      coverage: 'full',
+      literalDelivered: false,
+      literalInGoldTurns: false,
+    },
   ];
   const populations = populationsOf(rows);
   assert(populations.numeric === 2, 'numeric count');
   assert(populations.N1 === 1, 'N1');
-  assert(populations.N2 === 1, 'N2');
+  assert(populations.N2 === 0, 'N2');
   assert(populations.N3 === 1, 'N3');
   process.stdout.write('numeric-census self-test: ok\n');
 }
@@ -237,12 +295,12 @@ function main(argv) {
   }
   process.stdout.write(
     `\nN1 derivation among refused: ${populations.N1}\n` +
-      `N2 refused with the gold literal delivered: ${populations.N2}\n` +
+      `N2 refused with the gold literal in the gold turns: ${populations.N2}\n` +
       `N3 enumeration wrong with full gold delivery: ${populations.N3}\n`,
   );
   for (const row of rows.filter((entry) => !entry.correct && NUMERIC.test(entry.gold))) {
     process.stdout.write(
-      `\n  ${row.questionId}  ${row.shape}  ${row.verdict}  coverage=${row.coverage}  literal=${row.literalDelivered}  gold=${row.gold}\n`,
+      `\n  ${row.questionId}  ${row.shape}  ${row.verdict}  coverage=${row.coverage}  literal=${row.literalDelivered}  inGold=${row.literalInGoldTurns}  gold=${row.gold}\n`,
     );
   }
   return 0;

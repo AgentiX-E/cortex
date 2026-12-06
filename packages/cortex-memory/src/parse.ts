@@ -77,7 +77,7 @@ const CLOSING_ANSWER_LABEL = /^\s*(?:final\s+)?answer(?:\s*:|\s+[-\u2013\u2014])
  * `"the user worded it insufficiently"` stays an answer.
  */
 export function parseAnswer(raw: string): Answer {
-  const trimmed = raw.trim();
+  const trimmed = afterThinkingTrace(raw).trim();
 
   // An empty completion is an empty answer, not a refusal. Emitting `null` here
   // would let a provider that returned nothing be scored as a correct
@@ -98,6 +98,51 @@ export function parseAnswer(raw: string): Answer {
   // string impossible to return.
   const tail = afterLastStepHeading(trimmed) ?? trimmed;
   return stripWrappingQuotes(collapseWhitespaceEdges(afterClosingLabel(tail) ?? tail));
+}
+
+/**
+ * The marker a reasoning model's transport puts between its trace and its answer.
+ *
+ * ## Why the parser unwraps this, and why the defect it prevents was invisible until it
+ * happened
+ *
+ * Some OpenAI-compatible providers and proxies deliver a reasoning model's trace **inside**
+ * `choices[0].message.content`, closed by this marker, rather than in a separate
+ * `reasoning_content` field. `openai-compatible.ts` reads `content` and nothing else -- deliberately,
+ * because a field no provider guarantees cannot be the one the parse depends on -- so the marker
+ * arrives here as part of the text.
+ *
+ * Run `46416614554`, question `c18a7dc8`, is the measured case. The model answered by copying its
+ * prompt back: the instruction line, 48,440 characters of evidence transcript, the closing
+ * `QUESTION:` line, the marker, and then `INSUFFICIENT_EVIDENCE`. Two readers then agreed on the
+ * wrong thing:
+ *
+ *   - `afterLastStepHeading` found `Step 1 —` on the first line and returned everything below it,
+ *     which is the whole prompt, as the answer: the artifact records `answer` at 47,808 characters
+ *     against a package median of 2;
+ *   - `isAbstention` read the last line, which carried the marker glued to the token, did not equal
+ *     the token, and so did not report a decline -- the retry it should have armed never armed.
+ *
+ * The two failures share one cause: the marker is **transport**, and both readers treated it as
+ * content. Unwrapping it here, before either rule runs, is what makes the text they read the text the
+ * model addressed to the reader.
+ *
+ * ## Why the last marker, and why nothing else is touched
+ *
+ * A trace may quote the tag while explaining the protocol, so the answer follows the **final** one.
+ * When no marker is present the input is returned unchanged, which is what keeps this inert on the
+ * 120 other multi-session records of that run and on every artifact published before it: a rule that
+ * only fires on a shape a provider has to opt into cannot move a number that shape never produced.
+ *
+ * A trace with nothing after it yields the empty string. That is an **answer** -- a blank one -- and
+ * not a decline, because a model that stopped after reasoning made no decision about the question,
+ * and this package's metrics rest on that difference.
+ */
+const THINKING_TRACE_END = '</think>';
+
+function afterThinkingTrace(raw: string): string {
+  const end = raw.lastIndexOf(THINKING_TRACE_END);
+  return end === -1 ? raw : raw.slice(end + THINKING_TRACE_END.length);
 }
 
 /**

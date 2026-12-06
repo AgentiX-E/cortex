@@ -209,6 +209,65 @@ describe('isAbstention reads the token through presentation', () => {
   });
 });
 
+describe('a thinking trace delivered inside the completion', () => {
+  /**
+   * Run `46416614554`'s `c18a7dc8` is the case, verbatim and shortened only in the middle.
+   *
+   * The model answered by copying its own prompt back: the instruction line, the evidence
+   * transcript, the closing `QUESTION:` line, then `</think>`, then the decision. That
+   * response is 48,257 characters; `parseAnswer` returned 47,808 of them as the answer,
+   * because `afterLastStepHeading` found `Step 1 —` on line 1 and read everything below it
+   * as the answer. The artifact's `answer` field is that text, so this is what a product
+   * caller would hand a user: the prompt, not an answer.
+   *
+   * The separator is not content, it is transport. Everything before the marker is the
+   * model reasoning to itself, and only what follows it is addressed to the reader.
+   */
+  const ECHO =
+    'Step 1 — identify the numbers this question needs, one per line: what each number means.\n' +
+    'EVIDENCE:\nSession 1\n1. [2023/05/20 (Sat) 01:39] user: Ok let us combine recruit and hire into one section.\n' +
+    'QUESTION: How many years older am I than when I graduated from college?</think>INSUFFICIENT_EVIDENCE';
+
+  it('reads the decision after the marker, not the prompt before it', () => {
+    expect(parseAnswer(ECHO)).toBeNull();
+  });
+
+  it('reads a short answer after the marker', () => {
+    // The ordinary case once the transport is unwrapped: a trace, the marker, the answer.
+    expect(parseAnswer('Let me count the two novels.\n</think>\n856')).toBe('856');
+  });
+
+  it('lets the existing rules read the text after the marker', () => {
+    // Unwrapping must compose with the closing-label and heading readers rather than
+    // replace them: `Step 1` here is on the answer side and still has to be skipped.
+    expect(parseAnswer('reasoning\n</think>\nStep 2 — 7')).toBe('7');
+    expect(parseAnswer('reasoning\n</think>\nAnswer: 7')).toBe('7');
+  });
+
+  it('takes the last marker when a trace discusses the marker itself', () => {
+    // A reply that explains the protocol can quote the tag mid-trace. The answer is what
+    // follows the final one; splitting on the first would return the rest of the trace.
+    expect(parseAnswer('a </think> b\n</think>\n42')).toBe('42');
+  });
+
+  it('reads a trace with nothing after it as a blank answer, not a decline', () => {
+    // `''` is an answer and `null` is a decision, and this package's metrics rest on the
+    // difference. A model that stopped after reasoning made no decision about the question.
+    expect(parseAnswer('reasoning only\n</think>\n')).toBe('');
+  });
+
+  it('leaves a response without the marker untouched', () => {
+    // The rule is inert on every run that shipped before this one: 120 of the 121
+    // multi-session records in `46416614554` carry no marker, and their readings must not
+    // move. This is the assertion that a stripping rule cannot become a rewriting one.
+    expect(parseAnswer('  Paris  ')).toBe('Paris');
+    expect(parseAnswer(`The context mentions nothing relevant.\n${ABSTAIN_TOKEN}`)).toBeNull();
+    expect(parseAnswer('I would rather not think about it.')).toBe(
+      'I would rather not think about it.',
+    );
+  });
+});
+
 describe('ABSTAIN_TOKEN', () => {
   it('is a single stable token, so parse and prompt agree by construction', () => {
     // The prompt injects this token and the parser reads it. Two literals that

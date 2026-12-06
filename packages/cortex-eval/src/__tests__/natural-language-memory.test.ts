@@ -1878,6 +1878,31 @@ describe('parseAggregationAnswer', () => {
   it('strips surrounding quotes from the final answer', () => {
     expect(parseAggregationAnswer('Answer: "blue"')).toBe('blue');
   });
+
+  it('reads the decision after a reasoning trace marker rather than the prompt before it', () => {
+    // Run `46416614554`'s `c18a7dc8` delivered its trace inside `content`, closed by a marker,
+    // with the model's prompt copied back above it. `lastNonEmptyLine` then answered with the
+    // prompt's closing `QUESTION:` line glued to the token, which is neither a decision nor an
+    // answer -- and 100 characters of it were scored as a wrong answer.
+    const raw =
+      'Step 1 — list every item.\nEVIDENCE:\nSession 1\n1. user: hi\nQUESTION: how many?</think>UNANSWERABLE';
+    expect(parseAggregationAnswer(raw)).toBeNull();
+  });
+
+  it('treats a trace that ends on the marker as having said nothing', () => {
+    // A model that stopped after reasoning made no decision, and this parser renders silence as
+    // `null` rather than as an empty answer -- the opposite of `cortex-memory`'s `parseAnswer`,
+    // which distinguishes the two. Each parser keeps its own contract; neither reads the trace.
+    expect(parseAggregationAnswer('reasoning only\n</think>\n')).toBeNull();
+  });
+
+  it('unwraps at the last marker when the trace quotes the marker itself', () => {
+    // A trace explaining the protocol can quote the tag. Splitting at the first one would leave
+    // the rest of the trace as the answer; only what follows the final marker is addressed to the
+    // reader.
+    expect(parseAggregationAnswer('a </think> b\n</think>UNANSWERABLE')).toBeNull();
+    expect(parseAggregationAnswer('a </think> b\n</think>3')).toBe('3');
+  });
 });
 
 describe('isUserTurn', () => {

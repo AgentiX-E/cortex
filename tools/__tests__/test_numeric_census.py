@@ -189,6 +189,71 @@ def test_populations_count_only_what_one_repair_can_reach(tmp_path):
     assert populations["N3"] == 1
 
 
+def test_N2_reads_the_gold_turns_not_the_window(tmp_path):
+    """`d905b33f` is why: its gold `20%` sits in the window as a jeans discount code.
+
+    A literal somewhere in the window says the window is long, not that the evidence arrived. Run
+    `46416614554` carries both halves of the trap in one question: turn 21 offers a `20%` discount on
+    jeans, turn 146 prices the book at `$30`, and turn 82 says the book was bought for `$24`. Counting
+    the jeans code as delivery made `N2` read 2 and made "quote instead of compute" look like a
+    reachable repair. Counting only the turns the annotation named reads 0, which is the truth: none
+    of the six refusals is a quotation question.
+    """
+    report = census(
+        tmp_path,
+        [
+            question(
+                questionId="elsewhere",
+                question="What percentage discount did I get on the book from my favorite author?",
+                groundTruth="20%",
+                answer=None,
+                rawOutput="INSUFFICIENT_EVIDENCE",
+                correct=False,
+                turns=[{"index": 0, "text": "[2023/05/21 (Sun) 02:51] user: jeans with a 20% discount code"}],
+                goldOverlap={
+                    "carried": 2,
+                    "total": 2,
+                    "goldTurns": ["the book was $30", "I got it for $24 after a discount"],
+                },
+            ),
+            question(
+                questionId="quotable",
+                question="How many items did I buy?",
+                groundTruth="3",
+                answer=None,
+                rawOutput="INSUFFICIENT_EVIDENCE",
+                correct=False,
+                turns=[{"index": 0, "text": "[2023/05/21 (Sun) 02:51] user: three items"}],
+                goldOverlap={"carried": 1, "total": 1, "goldTurns": ["I bought 3 items"]},
+            ),
+            # A gold with two acceptable values is satisfied by either one. `60bf93ed` carries exactly
+            # this shape on its own gold (`5 days. 6 days (including the last day) is also acceptable.`),
+            # so a reader that states the second alternative has quoted the answer.
+            question(
+                questionId="alternative",
+                question="How many days did the delivery take?",
+                groundTruth="5 days. 6 days (including the last day) is also acceptable.",
+                answer=None,
+                rawOutput="INSUFFICIENT_EVIDENCE",
+                correct=False,
+                turns=[{"index": 0, "text": "[2023/05/21 (Sun) 02:51] user: it arrived on 1/20"}],
+                goldOverlap={
+                    "carried": 2,
+                    "total": 2,
+                    "goldTurns": ["it took 6 days from the order"],
+                },
+            ),
+        ],
+    )
+    populations = report["populations"]
+    assert populations["N2"] == 2, "only a literal the gold turns carry is a quotation question"
+    rows = {row["questionId"]: row for row in report["rows"]}
+    assert rows["elsewhere"]["literalDelivered"] is True
+    assert rows["elsewhere"]["literalInGoldTurns"] is False
+    assert rows["quotable"]["literalInGoldTurns"] is True
+    assert rows["alternative"]["literalInGoldTurns"] is True, "either acceptable value is a quotation"
+
+
 def test_usage_without_a_report_exits_two():
     """A tool with no input is not a passing tool: exit 0 would make a broken invocation look green."""
     result = subprocess.run(["node", str(TOOL)], capture_output=True, text=True, check=False, cwd=ROOT)

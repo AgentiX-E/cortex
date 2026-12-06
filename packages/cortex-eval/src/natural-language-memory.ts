@@ -3261,6 +3261,34 @@ function capNarrationLength(text: string, maxUnlabelledChars: number): string {
 }
 
 /**
+ * The marker a reasoning model's transport puts between its trace and its answer.
+ *
+ * Some OpenAI-compatible providers and proxies deliver a reasoning model's trace inside
+ * `choices[0].message.content`, closed by this marker, instead of in a separate
+ * `reasoning_content` field. `openai-compatible.ts` reads `content` and nothing else, so the marker
+ * arrives as part of the text this parser reads.
+ *
+ * Run `46416614554`'s `c18a7dc8` is the measured case: the model copied its prompt back, wrote
+ * `</think>`, and then `INSUFFICIENT_EVIDENCE` **on the same line** as the prompt's closing
+ * `QUESTION:` sentence. `lastNonEmptyLine` therefore returned 100 characters of prompt with the
+ * token glued to its end -- not a decision, so not an abstention, and scored as a wrong answer.
+ * Unwrapping before the line rules run is what makes the text they read the text addressed to the
+ * reader. `cortex-memory/src/parse.ts` carries the same rule for its own parser, which additionally
+ * distinguishes a blank answer from a decline; this parser renders silence as `null` on both sides,
+ * so it needs only the unwrap.
+ *
+ * The **last** marker, because a trace may quote the tag while explaining the protocol. No marker
+ * means the input is returned unchanged, which keeps this inert on every artifact published before
+ * it -- 120 of that run's 121 multi-session records carry no marker.
+ */
+const THINKING_TRACE_END = '</think>';
+
+function afterThinkingTrace(raw: string): string {
+  const end = raw.lastIndexOf(THINKING_TRACE_END);
+  return end === -1 ? raw : raw.slice(end + THINKING_TRACE_END.length);
+}
+
+/**
  * Parse the aggregation response produced by `buildAggregationQaPrompt`. It
  * prefers the explicit `Answer:` label (the prompt's canonical final answer),
  * then falls back to the last non-empty line. The intermediate `Count:` line is
@@ -3274,7 +3302,7 @@ export function parseAggregationAnswer(
   raw: string,
   abstainToken: string = DEFAULT_ABSTAIN_TOKEN,
 ): Answer {
-  const trimmed = raw.trim();
+  const trimmed = afterThinkingTrace(raw).trim();
   if (trimmed === '' || isAbstentionValue(trimmed, abstainToken)) {
     return null;
   }
