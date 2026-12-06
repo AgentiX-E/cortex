@@ -135,6 +135,31 @@ function diaIdToSession(sessions: readonly NumberedSession[]): Map<string, strin
 }
 
 /**
+ * The ids an evidence element names, when one element names several.
+ *
+ * Four of the corpus's evidence elements hold more than one id -- `"D8:6; D9:17"`,
+ * `"D9:1 D4:4 D4:6"`, `"D22:1 D22:2 D9:10 D9:11"`, `"D21:18 D21:22 D11:15 D11:19"` -- and every one of
+ * them used to resolve to nothing, because the lookup ran on the whole element. That is 13 gold ids
+ * dropped from four questions, and one of them is LoCoMo cat-1's `conv-26#37`: the reason every
+ * published cat-1 denominator reads 281 instead of 282 and the reason that question could never be
+ * counted as "delivered".
+ *
+ * Splitting is a *lookup rule*, not a repair of the corpus: the separators are in the data, every part
+ * is resolved through the same map as a single id, and a part that resolves to nothing is reported by
+ * name exactly as before. The alternative -- treating the element as one opaque id -- is what silently
+ * published a hole as an answer with no gold.
+ */
+function evidenceIds(evidence: readonly string[]): string[] {
+  const ids: string[] = [];
+  for (const element of evidence) {
+    for (const part of element.split(/[;\s]+/)) {
+      if (part !== '' && !ids.includes(part)) ids.push(part);
+    }
+  }
+  return ids;
+}
+
+/**
  * Convert one LoCoMo sample into shared-loader rows.
  *
  * `categories`, when given, filters the qa BEFORE conversion. This ordering is
@@ -175,12 +200,15 @@ export function sampleToInstances(
   return selectedQa.map(({ qa, ordinal }) => {
     const questionId = `${sample.sample_id}#${ordinal}`;
     // The published corpus carries 9 unresolvable evidence ids out of 2,815
-    // (e.g. "D", "D8:6; D9:17", "D:11:26", session numbers past the dialogue's
-    // range). Refusing the batch aborts before any question is answered, and
-    // silently dropping the id would hide a broken denominator. Keep the
-    // question -- it is still answerable and gradeable -- drop only the gold
-    // session it cannot name, and report every dropped id through the hook.
-    const resolvable = qa.evidence.filter((id) => {
+    // (e.g. "D", "D:11:26", session numbers past the dialogue's range) and four
+    // elements that name several ids at once ("D8:6; D9:17", "D9:1 D4:4 D4:6").
+    // The packed ones are split rather than dropped -- see `evidenceIds` -- so
+    // what reaches the hook below is an id no element of the corpus can name.
+    // Refusing the batch aborts before any question is answered, and silently
+    // dropping the id would hide a broken denominator. Keep the question -- it
+    // is still answerable and gradeable -- drop only the gold session it cannot
+    // name, and report every dropped id through the hook.
+    const resolvable = evidenceIds(qa.evidence).filter((id) => {
       if (byDia.has(id)) return true;
       onUnresolved?.(id, questionId);
       return false;

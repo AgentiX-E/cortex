@@ -1,0 +1,24 @@
+{
+  "$comment": "This run measured retrieval. The reader and the judge answered from constants, so the accuracy columns are properties of those constants and of nothing else. Read `questions[].goldOverlap` and `questions[].turns`; do not read `ablation`, `paired` or any per-capability accuracy, and do not quote this file as a result.",
+  "instrument": "deterministic-reader",
+  "variable": "CORTEX_ARM_OFFLINE",
+  "lexicalWeighting": "flat",
+  "readerReply": "offline instrument",
+  "judgeVerdict": "incorrect",
+  "measurable": [
+    "questions[].goldOverlap",
+    "questions[].turns",
+    "questions[].evidenceChars",
+    "questions[].deliveredPromptChars",
+    "memoryArmConfig.selfIndex"
+  ],
+  "notMeasurable": [
+    "accuracy",
+    "perCapabilityAccuracy",
+    "delta",
+    "paired"
+  ],
+  "indexes": 13,
+  "questions": 13,
+  "runs": 1
+}

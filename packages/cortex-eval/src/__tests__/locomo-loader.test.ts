@@ -154,6 +154,48 @@ describe('sampleToInstances', () => {
     expect(rows[0]!.answer_session_ids).toEqual([]);
   });
 
+  /**
+   * Two ids in one array element, which the corpus writes four times.
+   *
+   * `locomo-loader.ts` documents "9 unresolvable evidence ids out of 2,815" and names `"D8:6; D9:17"`
+   * among them -- but both halves of that string are `dia_id`s that exist in the dialogue. The corpus
+   * writes `['D8:6; D9:17']` and `['D9:1 D4:4 D4:6']`, one array element holding several ids, and a
+   * loader that looks each element up whole resolves **none** of them: four questions lose their entire
+   * gold annotation (13 ids), and one of those is LoCoMo cat-1's `conv-26#37`, which is why every
+   * published cat-1 denominator is 281 rather than 282 and why that question can never be "delivered".
+   *
+   * Splitting is not a guess: the separator is in the data and each part is looked up in the same map
+   * as every other id. A part that still does not resolve is reported exactly as before, by name.
+   */
+  it('splits several evidence ids written into one element instead of losing all of them', () => {
+    const packed = sample({
+      qa: [
+        { question: 'semicolon', answer: 'birds', evidence: ['D1:1; D1:3'], category: 1 },
+        { question: 'spaces', answer: 'birds', evidence: ['D1:1 D1:3'], category: 1 },
+        // The same id twice, and an empty run between two separators: the split produces `''` and a
+        // duplicate, and both have to leave the list as it was rather than reach the lookup as an
+        // "unresolvable id" nobody wrote.
+        { question: 'dupes', answer: 'birds', evidence: ['D1:1;;D1:1'], category: 1 },
+      ],
+    });
+    const unresolved: string[] = [];
+    const rows = sampleToInstances(packed, undefined, (id) => unresolved.push(id));
+    expect(rows.map((row) => row.answer_session_ids)).toEqual([['1', '2'], ['1', '2'], ['1']]);
+    // Nothing is reported, because nothing was lost: the id was a formatting artefact, not a hole.
+    expect(unresolved).toEqual([]);
+  });
+
+  it('reports only the parts of a packed id that the corpus cannot resolve', () => {
+    const mixed = sample({
+      qa: [{ question: 'mixed', answer: 'birds', evidence: ['D1:1; D1:999'], category: 1 }],
+    });
+    const unresolved: string[] = [];
+    const rows = sampleToInstances(mixed, undefined, (id) => unresolved.push(id));
+    expect(rows[0]!.answer_session_ids).toEqual(['1']);
+    // The hole is named as the corpus spells it, not as a prefix of it.
+    expect(unresolved).toEqual(['D1:999']);
+  });
+
   it('skips malformed turns and tolerates missing date/speaker annotations', () => {
     // A turn without a dia_id/text cannot be mapped to evidence; skipping it
     // keeps the session index stable. Missing date or speaker_a degrade to ''
