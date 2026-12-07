@@ -156,10 +156,19 @@ def test_the_arms_names_are_the_dispatchers_names_and_the_constructors_condition
     )
     # The withheld key is expressed by ABSENCE. `SearchIndex` decides on `!== undefined`, so a
     # present-but-undefined `embed` is a vector channel that tests as configured.
-    assert '{ embed: (texts: string[]) => embedding.embed(texts) }' in constructor, (
+    assert '{ embed: (texts: string[]) => armEmbedding.embed(texts) }' in constructor, (
         'the constructor passes `embed` unconditionally, or passes it as a spread object holding '
         '`undefined`: the first keeps the vector channel on the lexical arm, the second is a key '
         '`SearchIndex` reads as configured'
+    )
+    # And the embedder it passes is the one that reads the restored cache. `47795560434` restored 291,294
+    # vectors and then handed the index a bare provider client, so the per-instance memo missed on all 484
+    # index builds (`texts:81601`) and four passes of one question ranked on four different sets of numbers
+    # -- `promptVariants == 2` on 14 of 121 MR questions, and a pair that had to be voided. A bare
+    # `embedding.embed` here is that run again, and it reads as a healthy arm.
+    assert 'withProcessEmbeddingCache(embedding)' in constructor, (
+        'the constructor hands the index the bare provider client: every pass then buys the corpus '
+        'again and the window is no longer a function of the question'
     )
     conditional = re.search(
         r'\.\.\.\(productIndexEmbedded \? \{ embed: [^}]*\} : \{\}\)', constructor
