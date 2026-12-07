@@ -34,6 +34,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 
 import {
+  createEmbeddingFromEnv,
   createLlmFromEnv,
   loadLongMemEval,
   type LongMemEvalInstance,
@@ -49,6 +50,7 @@ import {
   type Retrieval,
 } from '@agentix-e/cortex-ai/agent';
 import { renderInOrder, SearchIndex, type RenderInOrderOptions } from '../src/index.js';
+import { probeRetrievalPlan } from '../src/retrieval/probe-index.js';
 
 /** `--name value`, the only argument shape this entry accepts. */
 function flag(name: string, fallback: string): string {
@@ -83,6 +85,11 @@ async function main(): Promise<void> {
   const steps = Number(flag('steps', '1'));
   const limit = Number(flag('limit', '0'));
   const out = flag('out', 'multi-step-probe.json');
+  // `--lexical-only` is the cheap mode, and the mode every reading before `§236.131` was taken
+  // in. It stays because a question about the *loop* does not need vectors; it is named because
+  // a cheap reading must not be compared with an arm reading.
+  const plan = probeRetrievalPlan(process.argv.includes('--lexical-only'));
+  const embedder = plan.channels.includes('vector') ? createEmbeddingFromEnv(process.env) : null;
 
   const instances = JSON.parse(readFileSync(path, 'utf8')) as LongMemEvalInstance[];
   const dataset = loadLongMemEval(instances);
@@ -100,14 +107,19 @@ async function main(): Promise<void> {
     goldTurns: question.goldTurns ?? [],
   }));
 
-  // The retriever the arm runs, built here because the loop owns no corpus: one index per case,
-  // lexical, because the vector channel is the reader's tool to choose and adding one here would
-  // make the probe's numbers a property of an embedder rather than of the mechanism.
+  // The retriever the arm runs, built here because the loop owns no corpus: one index per case.
+  //
+  // This used to be `new SearchIndex()` with no embedder, justified by the sentence "adding one here
+  // would make the probe's numbers a property of an embedder rather than of the mechanism". The
+  // sentence is half an argument: without one the numbers are a property of a *lexical* retriever,
+  // which is not the arm -- the shipped arm ranks on `self-index`, both channels. `probeRetrievalPlan`
+  // states which retriever the run is about, and the plan travels into the artifact so a reading
+  // cannot be compared with an arm reading by accident.
   const retrievalFor = (
     turns: readonly string[],
     sessionOf: readonly number[] | undefined,
   ): Retrieval => {
-    const index = new SearchIndex();
+    const index = new SearchIndex(embedder === null ? {} : { embed: embedder.embed });
     index.add(turns);
     return indexRetrieval(index, turns, sessionOf === undefined ? {} : { sessionOf });
   };
@@ -120,7 +132,10 @@ async function main(): Promise<void> {
     config,
   };
   const report: ProbeReport = await probeMultiStep(cases, options);
-  writeFileSync(out, `${JSON.stringify({ dataset: path, capability, ...report }, null, 2)}\n`);
+  writeFileSync(
+    out,
+    `${JSON.stringify({ dataset: path, capability, retrieval: plan, ...report }, null, 2)}\n`,
+  );
 
   const perQuestion = report.cases === 0 ? 0 : Math.round(report.promptChars / report.cases);
   // One line per question that gained gold, capped: the aggregate decides whether a dispatch is
@@ -130,6 +145,7 @@ async function main(): Promise<void> {
   process.stdout.write(
     [
       `cases                : ${String(report.cases)} (${capability}, maxSteps ${String(report.maxSteps)})`,
+      `retriever            : ${plan.channels.join('+')} (${plan.basis})`,
       `reader calls         : ${String(report.calls)}, searches ${String(report.queries)} on ${String(report.askedQuestions)} questions`,
       // "actions", not "searches". Run `44867629266` printed 118 here against 106 searches, and the
       // only way those two can differ is a `session` action: it absorbs turns the same way a search
