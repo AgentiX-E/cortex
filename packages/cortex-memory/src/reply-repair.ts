@@ -39,7 +39,7 @@
  */
 
 import { isBareDecline } from './abstention-recovery.js';
-import { isAbstention, parseAnswer, stripDecoration } from './parse.js';
+import { afterThinkingTrace, isAbstention, parseAnswer, stripDecoration } from './parse.js';
 import type { ReplyRepair } from './types.js';
 
 /**
@@ -181,7 +181,14 @@ export function classifyReply(raw: string | null): ReplyKind {
   // No reply text is not a violation: a provider fault and an empty completion are different states with their
   // own paths, and a repair that fired on them would spend a call to repair nothing.
   if (raw === null) return 'committed';
-  const text = raw.trim();
+  // The marker a provider inlines between a reasoning model's trace and its answer is transport, and every rule
+  // below reads the string it is handed: `isBareDecline` unwraps for itself, `isAbstention` reads the last line
+  // of what it gets, and only `parseAnswer` unwraps unconditionally. Leaving the trace in front of them made one
+  // reply produce two verdicts -- `bare-decline` never fired on a traced bare decline, because the trace is
+  // content to a predicate that asks "is this the token and nothing else". Unwrapping once here is what makes
+  // the four kinds a reading of one reply rather than of one reply and one transport, and it is idempotent, so
+  // the nested call inside `parseAnswer` costs nothing.
+  const text = afterThinkingTrace(raw).trim();
   if (text === '') return 'committed';
   if (isBareDecline(text)) return 'bare-decline';
   // The token on the closing line with company: `parseAnswer` calls this a decline, and the recovery pass is told

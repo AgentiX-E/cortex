@@ -826,6 +826,27 @@ describe('detectBareAbstention', () => {
     expect(detectBareAbstention('NONE', 'NONE')).toBe(true);
     expect(detectBareAbstention('UNANSWERABLE', 'NONE')).toBe(false);
   });
+
+  /**
+   * The second axis, measured on `46416614554` / `c18a7dc8`.
+   *
+   * A provider that inlines a reasoning model's trace puts the marker between the trace and the answer,
+   * and `parseAggregationAnswer` unwraps it — so the parser calls this reply a decline. This predicate
+   * did not, and the retry it arms is the one that exists for exactly this shape. Two readers, one
+   * reply, two verdicts: `packages/cortex-memory/src/__tests__/thinking-trace-classification.test.ts`
+   * asserts the same property on the product's three readers.
+   */
+  it('flags a traced abstention, as the parser beside it already reads it', () => {
+    const traced =
+      'Let me check the evidence.\nNone of it states the number.\n</think>UNANSWERABLE';
+    expect(parseAggregationAnswer(traced, TOKEN)).toBeNull();
+    expect(detectBareAbstention(traced, TOKEN)).toBe(true);
+  });
+
+  it('still clears a trace that goes on to answer', () => {
+    // The marker is not the signal; what follows it is.
+    expect(detectBareAbstention('working\n</think>Answer: 3', TOKEN)).toBe(false);
+  });
 });
 
 describe('MR aggregation abstention boundary', () => {

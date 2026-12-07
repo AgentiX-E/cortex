@@ -52,7 +52,7 @@
  * answer -- and leaves every other question free to decline again.
  */
 
-import { stripDecoration } from './parse.js';
+import { afterThinkingTrace, stripDecoration } from './parse.js';
 
 /**
  * Whether a reply was the token and nothing else.
@@ -89,10 +89,19 @@ import { stripDecoration } from './parse.js';
  * presentation", and two implementations of that question is how the two layers came to disagree — so this
  * imports the function instead of restating the pattern, and `bare-decline-label.test.ts` holds them together
  * over the shapes a model actually emits.
+ *
+ * ## The second axis, where the import was missing
+ *
+ * The sentence above was true of one axis and not the other. `stripDecoration` owns labels and wrappers;
+ * `afterThinkingTrace` owns the marker a provider inlines between a reasoning model's trace and its answer —
+ * and this predicate called the first and not the second. So on a run whose transport inlines the trace,
+ * `parseAnswer` read `…trace…</think>INSUFFICIENT_EVIDENCE` as a decline while this predicate read the trace
+ * as content and answered `false`, which is a retry that cannot fire on the exact population it was built
+ * for. `thinking-trace-classification.test.ts` asserts the two readers agree over both axes.
  */
 export function isBareDecline(raw: string | null): boolean {
   if (raw === null) return false;
-  const text = raw.trim();
+  const text = afterThinkingTrace(raw).trim();
   // Empty is *not* bare: nothing was said, which is a different state and belongs to the empty-evidence path.
   if (text === '') return false;
   const stripped = stripDecoration(text).replace(new RegExp(DECLINE_TOKEN, 'gi'), ' ').trim();

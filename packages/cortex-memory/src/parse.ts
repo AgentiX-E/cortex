@@ -137,10 +137,20 @@ export function parseAnswer(raw: string): Answer {
  * A trace with nothing after it yields the empty string. That is an **answer** -- a blank one -- and
  * not a decline, because a model that stopped after reasoning made no decision about the question,
  * and this package's metrics rest on that difference.
+ *
+ * ## Why this is exported, and the second reader that made it necessary
+ *
+ * `parseAnswer` was the only caller for one release, and `isBareDecline` -- the predicate that arms
+ * the bare-decline retry -- read the same reply without it. So on a provider that inlines its trace,
+ * one reader called the reply a decline and the other called it an answer, and the retry the first
+ * reader's verdict exists for never armed. `abstention-recovery.ts` already states the doctrine this
+ * broke (*"two implementations of that question is how the two layers came to disagree"*); exporting
+ * the function is what lets it be applied rather than restated. It is idempotent -- a second call
+ * finds no marker -- so a caller that unwraps before passing the text on costs nothing.
  */
 const THINKING_TRACE_END = '</think>';
 
-function afterThinkingTrace(raw: string): string {
+export function afterThinkingTrace(raw: string): string {
   const end = raw.lastIndexOf(THINKING_TRACE_END);
   return end === -1 ? raw : raw.slice(end + THINKING_TRACE_END.length);
 }

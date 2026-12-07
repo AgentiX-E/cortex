@@ -3362,7 +3362,13 @@ function soleLabelledValue(raw: string): string | undefined {
  * failure handled by the ordinary parse-failure path, not an abstention.
  */
 export function detectBareAbstention(raw: string, abstainToken: string): boolean {
-  const trimmed = raw.trim();
+  // The marker a provider inlines between a reasoning model's trace and its answer is transport, and
+  // `parseAggregationAnswer` beside it already unwraps it. This predicate did not, so on a run whose
+  // transport inlines the trace the parser called a reply a decline while this said it was not bare --
+  // and the retry this arms is the one measured on exactly that shape. `46416614554` / `c18a7dc8` is the
+  // record; the product's three readers are held together by
+  // `cortex-memory/src/__tests__/thinking-trace-classification.test.ts`.
+  const trimmed = afterThinkingTrace(raw).trim();
   if (trimmed === '') {
     return false;
   }
