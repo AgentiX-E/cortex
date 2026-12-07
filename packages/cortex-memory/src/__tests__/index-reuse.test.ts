@@ -183,9 +183,32 @@ describe('an index over a stable corpus embeds it once', () => {
     expect(second.texts()).toBe(4 + QUESTIONS.length);
   });
 
+  it('shares one store across instances when the caller supplies it', async () => {
+    // The seam a caller assembling **per question** needs -- which is what the evaluation arm does, 484 times
+    // in an `MR` dispatch. Without a supplied store each instance starts cold, so the corpus is bought again
+    // on every pass and the ranking is computed over a different set of numbers each time; the arm's own
+    // artifact showed that as `texts:81601` beside a restore line naming 291,294 vectors, and as two distinct
+    // prompts for one question inside one arm.
+    //
+    // The default stays per instance (the test above), and the reason is stated there: a bare embedder states
+    // no vector space, so sharing by default would mix two models' outputs. What this pins is that the caller
+    // who *does* state the store gets the sharing, on the same terms as `assembleMemory`'s own assembly.
+    const store = new MemoryEmbeddingCacheStore();
+    const first = recordingEmbed();
+    const second = recordingEmbed();
+
+    await askAll({ index: { embed: first.embed, store } });
+    const { censuses } = await askAll({ index: { embed: second.embed, store } });
+
+    // Five texts served from the store -- the four turns and the question, which the first instance asked --
+    // and nothing bought at all. That is the whole difference between assembling once and assembling per
+    // question: the second assembly pays for a corpus it already has.
+    expect(censuses[0]).toMatchObject({ reuse: true, embedCalls: 0, embedTexts: 0, memoHits: 5 });
+    expect(second.texts()).toBe(0);
+    expect(first.texts()).toBe(corpus().length + QUESTIONS.length);
+  });
+
   it('reuses across a corpus that grew, paying only for the new turn', async () => {
-    // The property that makes the store worth having in a session that keeps talking: the memo is keyed on the
-    // text, so a fifth turn costs one text rather than a rebuilt corpus.
     const embedder = recordingEmbed();
     const { llm } = recorder();
     const system = new CortexMemory({

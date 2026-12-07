@@ -365,6 +365,7 @@ export {
   type RetrievalHit,
   type SessionHit,
 } from './retrieval.js';
+export { withProcessEmbeddingCache } from './process-embedding.js';
 export { FactMemorySystem, type FactMemorySystemOptions } from './fact-memory.js';
 export { EmbeddingMemorySystem, type EmbeddingMemorySystemOptions } from './embedding-memory.js';
 export {

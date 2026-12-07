@@ -214,6 +214,8 @@ import {
   providerRefusals,
   scorerChannelStats,
   serializeReportOrReduce,
+  embeddingSourceStats,
+  withProcessEmbeddingCache,
 } from '@agentix-e/cortex-eval';
 
 /**
@@ -724,6 +726,16 @@ async function main(): Promise<void> {
   // so a run that graded against the fallback and a run that graded against Zhipu
   // each produce a real report, and only this line separates them.
   const { embedding, provenance } = createEmbeddingWithProvenanceFromEnv(process.env);
+  // The vectors this run restored, in front of the one path that was buying them again.
+  //
+  // `47795560434` restored 291,294 vectors and then handed the product a bare provider client, so the
+  // product's per-instance memo missed on every index build and `memoryArmConfig` reported
+  // `selfIndex=...+texts:81601+hits:35747`. The endpoint is not reproducible across calls, so those 81,601
+  // texts bought a slightly different vector in each of four passes, and the window boundary moved with it:
+  // `promptVariants` read `2` on 14 of 121 `MR` questions **inside one arm**. See
+  // `cortex-eval/src/process-embedding.ts` for the reading and for why the fix is here rather than in the
+  // product (a deployment assembles once, the arm assembles once per question).
+  const armEmbedding = withProcessEmbeddingCache(embedding);
   console.log(
     `Embedding backend: ${provenance.provider} (model=${provenance.model ?? 'n/a'}, ` +
       `dimensions=${provenance.dimensions})`,
@@ -979,7 +991,7 @@ async function main(): Promise<void> {
     armOptions.relevanceSignal,
   )
     ? {
-        ...(productIndexEmbedded ? { embed: (texts: string[]) => embedding.embed(texts) } : {}),
+        ...(productIndexEmbedded ? { embed: (texts: string[]) => armEmbedding.embed(texts) } : {}),
         // The arm opts in, and only the arm that has an embedder. A run of this length cannot buy
         // insurance against a balance that empties mid-run -- `43866639154` configured its embedder, passed
         // the one-vector preflight, ran two hours, and met `code 1113` at repetition 3 of 8 with 432 graded
@@ -1956,6 +1968,20 @@ async function main(): Promise<void> {
   console.log(
     describeEmbeddingCachePersist(persistEmbeddingCache(cachePath, provenance), cachePath),
   );
+
+  // What the vector channel asked the provider for, beside what it found already paid for.
+  //
+  // Printed for the reason the persist line above is: `texts:81601` in `memoryArmConfig` counts the texts the
+  // product's memo forwarded, which is the same number whether or not the run read the restored cache — so it
+  // cannot distinguish "bought 81,601 vectors" from "read 81,601 from disk". These two counters can, and the
+  // pair is the only evidence a run has that the corpus it restored was the corpus it ranked on.
+  {
+    const source = embeddingSourceStats();
+    console.log(
+      `Embedding source: ${source.liveTexts} text(s) bought in ${source.liveRequests} request(s) over ` +
+        `${source.batches} batch(es), ${source.cachedTexts} served from the restored cache`,
+    );
+  }
 
   // Printed as well as written, for §10.8's reason: the log is what survives when
   // the artifact is not collected, and `37281155088` lost a ~52-minute arm with no
