@@ -122,9 +122,12 @@ iterations were diagnosed on, and it spends **45% fewer** prompt tokens per ques
   not the 13,019–15,912 the `raw` artifacts carry.
 
 This is the `eval → product` gap requirement in its precise form: not a missing mechanism, but a
-**reading taken on the wrong arm and then reported as the product's position**. The guard is the one
-`§201.9` already states — *read the acceptance row, not the prose* — plus the arm name in the table
-above.
+**reading taken on the control arm and then written as the product's position**. `tools/arm-adoptions.json`
+has shipped `resolution: layered` since `45543010618`, and `DEFAULT_RESOLUTION` is `raw` on purpose —
+a dispatch that names nothing administered the rendering every archived number was produced under, and
+its artifact says so truthfully. The sentence in `§236.133` is the second time this cost a conclusion
+(`45636994046` charged an ask with a rendering worth `+7` `MR` questions and read `−4.96`), and the
+guard is the one `§201.9` already states — *read the acceptance row, not the prose*.
 
 ## 5. What remains on `MR`, and what it is worth
 
