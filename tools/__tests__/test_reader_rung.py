@@ -216,3 +216,89 @@ def test_require_identity_makes_a_moved_prompt_a_void_result(tmp_path: Path) -> 
     noted = run(tmp_path, moved, control)
     assert noted.returncode == 0
     assert "1 differing" in noted.stdout
+
+
+def judge(model: str, source: str = "reader", provider: str = "deepseek") -> dict:
+    """A `memoryArmConfig.judge` block, the four fields the artifact actually records."""
+    return {"providerId": provider, "model": model, "temperature": 0, "source": source}
+
+
+def with_judge(document: dict, block: dict | None) -> dict:
+    if block is not None:
+        document["memoryArmConfig"] = {"judge": block}
+    return document
+
+
+def test_a_judge_that_moved_with_the_reader_is_refused(tmp_path: Path) -> None:
+    # `R1`'s actual shape: the treatment swapped `reader.model` and the judge followed it, so the
+    # treatment's 98/121 is `v4-pro` grading `v4-pro` against `deepseek-chat` grading `deepseek-chat`.
+    # That is two changes and one comparison, and no arithmetic over the cells can repair it -- so the
+    # tool refuses instead of printing a table whose two columns answer different questions.
+    control = with_judge(artifact(correct_by_run=["1100"]), judge("deepseek-chat"))
+    treatment = with_judge(artifact(correct_by_run=["1100"]), judge("deepseek-v4-pro"))
+    r = run(tmp_path, treatment, control)
+    assert r.returncode != 0
+    text = r.stdout + r.stderr
+    assert "deepseek-v4-pro" in text and "deepseek-chat" in text
+
+
+def test_the_same_judge_on_both_sides_reads_and_names_both_sources(tmp_path: Path) -> None:
+    # What `R1c` is: the same judge model on both sides, chosen deliberately on the treatment's side
+    # and inherited on the control's. The reading is valid and the sources must be printed, because
+    # `pinned` and `reader` are the evidence that the equality was arranged rather than happened.
+    control = with_judge(artifact(correct_by_run=["1100"]), judge("deepseek-chat", "reader"))
+    treatment = with_judge(artifact(correct_by_run=["1100"]), judge("deepseek-chat", "pinned"))
+    r = run(tmp_path, treatment, control, "--json")
+    assert r.returncode == 0, r.stdout + r.stderr
+    body = json.loads(r.stdout)
+    assert body["judge"]["treatment"]["source"] == "pinned"
+    assert body["judge"]["control"]["source"] == "reader"
+    assert body["judge"]["sameModel"] is True
+
+    text = run(tmp_path, treatment, control)
+    assert "deepseek/deepseek-chat" in text.stdout
+
+
+def test_a_judge_recorded_on_one_side_only_is_refused(tmp_path: Path) -> None:
+    # Half a comparison is not a comparison. An artifact that names its judge beside one that does not
+    # is the state a workflow change leaves behind, and reading it as "the same" is the assumption
+    # this whole criterion exists to stop making.
+    control = with_judge(artifact(correct_by_run=["1100"]), judge("deepseek-chat"))
+    treatment = artifact(correct_by_run=["1100"])
+    r = run(tmp_path, treatment, control)
+    assert r.returncode != 0
+    assert "judge" in (r.stdout + r.stderr)
+
+
+def test_an_absent_judge_block_is_reported_rather_than_assumed(tmp_path: Path) -> None:
+    # Every artifact before §139.1 lacks the block. Those readings stay readable -- but the tool says
+    # it compared no judges rather than implying it compared two equal ones, and a caller that needs
+    # the claim can ask for it and get a status.
+    control = artifact(correct_by_run=["1100"])
+    treatment = artifact(correct_by_run=["1100"])
+
+    noted = run(tmp_path, treatment, control)
+    assert noted.returncode == 0, noted.stdout + noted.stderr
+    assert "not recorded" in noted.stdout
+
+    refused = run(tmp_path, treatment, control, "--require-pinned-judge")
+    assert refused.returncode == 3
+
+
+def test_require_pinned_judge_voids_an_unpinned_treatment(tmp_path: Path) -> None:
+    # Same model on both sides is the measurement condition; `pinned` on the treatment is the evidence
+    # that it was arranged. The second is weaker than the first and is not implied by it: a treatment
+    # whose reader changed in anything but its model name would carry the same judge and still be
+    # following it.
+    control = with_judge(artifact(correct_by_run=["1100"]), judge("deepseek-chat", "reader"))
+    followed = with_judge(artifact(correct_by_run=["1100"]), judge("deepseek-chat", "reader"))
+    pinned = with_judge(artifact(correct_by_run=["1100"]), judge("deepseek-chat", "pinned"))
+
+    assert run(tmp_path, followed, control).returncode == 0
+
+    void = run(tmp_path, followed, control, "--require-pinned-judge")
+    assert void.returncode == 3
+    assert "pinned" in void.stdout
+
+    clean = run(tmp_path, pinned, control, "--require-pinned-judge")
+    assert clean.returncode == 0, clean.stdout + clean.stderr

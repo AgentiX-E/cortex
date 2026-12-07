@@ -21,15 +21,23 @@ describe a matrix rather than a question.
 - **The declines.** `abstentionReasons.llm` per run on both arms. A reader that buys accuracy by
   declining less is not a stronger reader — `v4-pro`'s non-thinking arm answered seven unanswerable
   questions instead of declining and lost all seven.
+- **The judge.** Which model graded each arm, and how it was chosen. A reader swap is measured only
+  if the judge held still: `R1` swapped the reader and the judge followed it, so its −3 questions are
+  `v4-pro` grading `v4-pro` against `deepseek-chat` grading `deepseek-chat` — two changes and one
+  comparison. Two arms graded by two models are refused outright, because no arithmetic over their
+  cells can separate the reader from the judge.
 
 ## The refusals
 
 1. **A different dataset fingerprint.** Two populations cannot be paired, however similar the ids look.
 2. **A different repetition count.** Two means over different numbers of passes are not the same
    statistic, and a majority of two is a tie-breaker rather than a vote.
-3. **An empty intersection.** A pairing over zero questions prints `0.0%` against `0.0%` and reads as
+3. **Two different judges.** See above; hard, with no flag, because there is no reading to hedge on.
+4. **A judge recorded on one side and not the other.** Half a comparison is not a comparison, and
+   treating an absent block as agreement is the assumption this criterion exists to refuse.
+5. **An empty intersection.** A pairing over zero questions prints `0.0%` against `0.0%` and reads as
    agreement; the tool says so instead.
-4. **A roster in one artifact the other does not carry, in full.** Required in the direction that
+6. **A roster in one artifact the other does not carry, in full.** Required in the direction that
    matters: every question asked of the treatment must be asked of the control, or it has no paired
    cell. A control that carries *more* is a capability-limited dispatch rather than a broken pair, so
    `--subset` pairs on the treatment roster and prints how many control questions left the page. A
@@ -38,7 +46,7 @@ describe a matrix rather than a question.
 
 Usage:
   python3 tools/reader-rung.py --treatment T.json --control C.json [--capability MR] [--subset]
-                               [--require-identity] [--json]
+                               [--require-identity] [--require-pinned-judge] [--json]
 """
 
 from __future__ import annotations
@@ -60,6 +68,59 @@ def repetitions(artifact: dict) -> list[str]:
     if not isinstance(runs, list) or not runs:
         return []
     return [str(run) for run in runs]
+
+
+def judge_identity(report: dict) -> dict | None:
+    """Which model graded this artifact and how it was chosen, or `None` when it says nothing.
+
+    `memoryArmConfig.judge` has carried `source` since §13.312 and the model since the field existed;
+    every artifact archived before the A/B arm could reach the pin carries `source: 'reader'`, which is
+    the truth about those runs rather than a missing value. So an absent block is `None` — not a
+    default, and not the reader's identity read from somewhere else.
+    """
+    block = (report.get('memoryArmConfig') or {}).get('judge')
+    if not isinstance(block, dict):
+        return None
+    model = block.get('model')
+    if not isinstance(model, str) or model == '':
+        return None
+    return {
+        'providerId': block.get('providerId'),
+        'model': model,
+        'source': block.get('source'),
+    }
+
+
+def judge_refusal(treatment: dict | None, control: dict | None) -> str | None:
+    """The sentence that refuses a comparison across two judges, or `None` when there is one judge.
+
+    A **hard** refusal and not a flagged one, because the alternative is printing a table whose two
+    columns answer two questions: `R1`'s 98/121 is `v4-pro` grading `v4-pro` against `deepseek-chat`
+    grading `deepseek-chat`, and the 121 paired cells it produced are a difference between two grading
+    functions as much as between two readers. No flag licenses that, the same way none licenses two
+    populations.
+
+    Refused in the asymmetric direction too: one artifact that names its judge beside one that does not
+    is the state a workflow change leaves behind, and reading it as agreement is the assumption.
+    """
+    named = {'treatment': treatment, 'control': control}
+    present = [name for name, identity in named.items() if identity is not None]
+    if len(present) == 1:
+        missing = 'control' if present[0] == 'treatment' else 'treatment'
+        return (
+            f'the {present[0]} artifact records the judge it was graded by ({named[present[0]]["model"]}) '
+            f'and the {missing} one does not, so there is nothing to compare the judge against'
+        )
+    if treatment is None or control is None:
+        return None
+    if (treatment['providerId'], treatment['model']) != (control['providerId'], control['model']):
+        return (
+            'the two arms were graded by different judges: '
+            f'{treatment["providerId"]}/{treatment["model"]} against '
+            f'{control["providerId"]}/{control["model"]}. A reader swap is measured only when the judge '
+            'held still -- pin it with CORTEX_JUDGE_MODEL so both sides answer the same question'
+        )
+    return None
 
 
 def majority(runs: list[str], index: int) -> bool:
@@ -122,6 +183,12 @@ def main(argv: list[str]) -> int:
         action='store_true',
         help='treat an incomplete prompt identity as a void result rather than a note, and exit 3',
     )
+    parser.add_argument(
+        '--require-pinned-judge',
+        action='store_true',
+        help='treat a treatment whose judge was not pinned, or an arm that does not record its judge, '
+        'as a void result rather than a note, and exit 3',
+    )
     parser.add_argument('--json', action='store_true')
     args = parser.parse_args(argv)
 
@@ -141,6 +208,14 @@ def main(argv: list[str]) -> int:
             f'the arms took {len(repetitions(treatment_report))} and '
             f'{len(repetitions(control_report))} repetitions; a majority of two is a tie-breaker'
         )
+
+    judges = {
+        'treatment': judge_identity(treatment_report),
+        'control': judge_identity(control_report),
+    }
+    refusal = judge_refusal(judges['treatment'], judges['control'])
+    if refusal is not None:
+        raise SystemExit(refusal)
 
     treatment, treatment_records = read(treatment_report, 'treatment')
     control, control_records = read(control_report, 'control')
@@ -200,6 +275,34 @@ def main(argv: list[str]) -> int:
     }
     runs = {'treatment': len(repetitions(treatment_report)), 'control': len(repetitions(control_report))}
 
+    # The judge is a reading of its own: `sameModel` is the measurement condition and the two `source`
+    # values are the evidence for how it was arranged. `None` is not `True` -- an artifact that does not
+    # name its judge has not told us the judge held still.
+    both_named = judges['treatment'] is not None and judges['control'] is not None
+    judge_json = {
+        'treatment': judges['treatment'],
+        'control': judges['control'],
+        'sameModel': (
+            None
+            if not both_named
+            else (judges['treatment']['providerId'], judges['treatment']['model'])
+            == (judges['control']['providerId'], judges['control']['model'])
+        ),
+    }
+    judge_void = None
+    if args.require_pinned_judge:
+        if not both_named:
+            judge_void = (
+                'at least one arm does not record the judge it was graded by, so the claim that the '
+                'judge held still cannot be made from this pair'
+            )
+        elif judges['treatment']['source'] != 'pinned':
+            judge_void = (
+                f'the treatment\'s judge was not **pinned** (`judge.source: '
+                f'{judges["treatment"]["source"]}`): it followed the reader, so the cells measure the '
+                'reader and the judge together'
+            )
+
     if args.json:
         print(json.dumps({
             'capability': args.capability,
@@ -207,10 +310,12 @@ def main(argv: list[str]) -> int:
             'byCapability': by_capability,
             'promptIdentity': {'identical': identical, 'shared': len(shared), 'differ': len(shared) - identical},
             'declines': declines,
+            'judge': judge_json,
             'repetitions': runs,
             'subset': {'droppedFromControl': dropped, 'treatment': len(treatment_records)},
         }, indent=2))
-        return 3 if args.require_identity and identical != len(shared) else 0
+        void = (args.require_identity and identical != len(shared)) or judge_void is not None
+        return 3 if void else 0
 
     print(f'paired on {len(shared)} question(s)'
           + (f' of capability {args.capability}' if args.capability else '')
@@ -241,11 +346,24 @@ def main(argv: list[str]) -> int:
           + (' — a reader swap that moved a prompt is not a reader swap' if identical != len(shared) else ''))
     print(f'declines (`abstentionReasons.llm`, all runs): control {declines["control"]}, '
           f'treatment {declines["treatment"]}')
+    if both_named:
+        print(
+            f'judge: {judges["treatment"]["providerId"]}/{judges["treatment"]["model"]} on both arms '
+            f'(treatment source: {judges["treatment"]["source"]}, '
+            f'control source: {judges["control"]["source"]})'
+        )
+    else:
+        print('judge: not recorded in either artifact — this comparison claims nothing about which '
+              'model graded it')
     if args.require_identity and identical != len(shared):
         print('')
         print(f'**void**: {len(shared) - identical} of {len(shared)} prompts moved, so this artifact is '
               'not the single-variable experiment its registration names -- read the cells as a '
               'direction and not as the criterion')
+        return 3
+    if judge_void is not None:
+        print('')
+        print(f'**void**: {judge_void}')
         return 3
     return 0
 
