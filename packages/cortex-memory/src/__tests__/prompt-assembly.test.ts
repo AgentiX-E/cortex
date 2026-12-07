@@ -174,10 +174,13 @@ describe('the assembly-order variable', () => {
     // that dropped this entry would make the sequencing run a two-variable comparison.
     // Three since §13.346: the item-id contract is read against the unsourced one, so the order
     // is held for the same reason -- otherwise its single variable would be one of two.
+    // Four since the density axis: its control is the unsourced contract, so the order is held for the
+    // same reason and its single variable stays the labelling.
     expect(Object.entries(ASSEMBLY_BY_CONTRACT)).toEqual([
       [ARM_CONTRACT, 'instruction-first'],
       ['evidence-blocks-unsourced', 'instruction-first'],
       ['evidence-blocks-item-ids', 'instruction-first'],
+      ['evidence-blocks-compact', 'instruction-first'],
     ]);
   });
 

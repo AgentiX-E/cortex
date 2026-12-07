@@ -111,12 +111,15 @@ describe('the prompt-contract switch', () => {
     // know what the fourth withholds.
     // §13.346's entry is fifth for the same reason the fourth is last-but-one: it is read against
     // the one before it, and the only thing it moves is the numbering.
+    // The density axis is sixth for the reason the fifth is last-but-one: it is read against
+    // `evidence-blocks-unsourced`, and the only thing it moves is how often a turn's own head is printed.
     expect(PROMPT_CONTRACTS).toEqual([
       'abstention',
       'abstention-evidence-blocks',
       'evidence-blocks-instruction-first',
       'evidence-blocks-unsourced',
       'evidence-blocks-item-ids',
+      'evidence-blocks-compact',
     ]);
   });
 

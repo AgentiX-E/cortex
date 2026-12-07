@@ -84,6 +84,24 @@ prompt, and `§13.104`, `§13.124` and `§13.207` are three occasions on which a
 information-preserving on paper cost questions. The bar is registered in
 `cortex-docs/docs/PREREGISTRATION-EVIDENCE-DENSITY.md` before any dispatch.
 
+## How it is wired, and why as a contract
+
+The mechanism is `PromptContract`'s `evidence-blocks-compact`, whose rendering is `labels-on-change`. It is a
+contract rather than a new dispatch input for three reasons, and the third is the one that decided it:
+
+1. the workflow sits at GitHub's ceiling of 25 `workflow_dispatch` inputs, and the contract is already the
+   axis that carries "how this run renders" (`§13.279`, `§13.283`, `§13.346` each added one);
+2. a new field would need four rings of wiring (product option, arm option, workflow, dispatcher) and would
+   add a thirty-eighth field to the artifact, where every ring left unwired is `§13.383`'s "configured, never
+   received";
+3. the control is `evidence-blocks-unsourced` and the treatment keeps its instruction **by reference** and its
+   assembly **by table entry**, so the only difference either artifact can record is the labelling.
+
+Two rules travel under one flag -- stamp-on-change, and the role label withheld on a uniform block -- and that
+is stated as a cost rather than a convenience: an `E1` pass is evidence about *this rendering*, not about which
+of the two rules moved the number. Decomposing them is the follow-up only if it passes; if it fails the axis is
+closed whole.
+
 **Not a claim about `TR`.** The census is `MR`-only, because the artifact is. `temporal` shares the
 renderer and the role filter, so the number is expected to carry; expected is not measured, and the
 registration says so.

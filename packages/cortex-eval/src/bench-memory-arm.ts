@@ -1707,6 +1707,15 @@ export const PROMPT_CONTRACTS = {
    * delegates the instruction to the contract above and keeps its assembly.
    */
   'evidence-blocks-item-ids': 'evidence-blocks-item-ids',
+  /**
+   * The density axis's candidate: the same instruction and order, with a per-turn label printed only where
+   * it differs from its predecessor's.
+   *
+   * A contract rather than a dispatch input for the reason the three entries above give, and one variable
+   * rather than two because it delegates the instruction to `evidence-blocks-unsourced` and keeps its
+   * assembly. See `docs/PREREGISTRATION-EVIDENCE-DENSITY.md`.
+   */
+  'evidence-blocks-compact': 'evidence-blocks-compact',
 } as const;
 
 /**
@@ -1800,6 +1809,16 @@ const RENDERING_ROUTES: Record<string, readonly string[]> = {
     'assistant',
     'flat',
   ],
+  // The same six: the labelling is administered by `formatEvidence`, which both builders reach, so it
+  // reaches wherever evidence is rendered.
+  'evidence-blocks-compact': [
+    'abstention',
+    'multi-session',
+    'temporal',
+    'knowledge-update',
+    'assistant',
+    'flat',
+  ],
 };
 
 /**
@@ -1821,6 +1840,9 @@ const ASSEMBLY_ROUTES: Record<string, readonly string[]> = {
   // variable is the rendering, and an assembly that moved as well would make the delta a statement
   // about two changes.
   'evidence-blocks-unsourced': ['multi-session'],
+  // The same route as its control, because the order is held fixed: the density axis's single variable is
+  // the labelling.
+  'evidence-blocks-compact': ['multi-session'],
 };
 
 /**
@@ -1834,6 +1856,7 @@ const ASSEMBLY_BY_CONTRACT: Record<string, string | undefined> = {
   'abstention-evidence-blocks': undefined,
   'evidence-blocks-instruction-first': 'instruction-first',
   'evidence-blocks-unsourced': 'instruction-first',
+  'evidence-blocks-compact': 'instruction-first',
 };
 
 /**

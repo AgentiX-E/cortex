@@ -37,6 +37,15 @@ export type PromptContract =
   | 'evidence-blocks-unsourced'
   | 'evidence-blocks-item-ids'
   /**
+   * The density axis: the same block as `evidence-blocks-unsourced`, with a per-turn label printed only
+   * where it differs from its predecessor's.
+   *
+   * A contract rather than a dispatch input for the reason §13.279 and §13.283 give -- the workflow is at
+   * GitHub's ceiling of 25 inputs -- and one variable rather than two because it delegates the instruction
+   * to `evidence-blocks-unsourced` and keeps its assembly. See `docs/PREREGISTRATION-EVIDENCE-DENSITY.md`.
+   */
+  | 'evidence-blocks-compact'
+  /**
    * The one contract whose answer is a composition rather than a statement.
    *
    * Absent from {@link PROMPT_CONTRACTS} on purpose: that list is what a *dispatch* may name, and this
@@ -59,6 +68,7 @@ export const PROMPT_CONTRACTS = [
   'evidence-blocks-instruction-first',
   'evidence-blocks-unsourced',
   'evidence-blocks-item-ids',
+  'evidence-blocks-compact',
 ] as const;
 
 /**
@@ -93,6 +103,10 @@ export const RENDERING_BY_CONTRACT: Partial<Record<PromptContract, EvidenceRende
   // second boolean because "which rendering" is already the question this map answers, and a
   // second axis would make the two combinable in a dispatch that meant one of them.
   'evidence-blocks-item-ids': 'item-ids',
+  // The density axis. The same instruction and order as `evidence-blocks-unsourced`; the rendering is
+  // the one difference, and it is a difference in **repetition** rather than in content -- see
+  // `formatEvidence`'s label rules and `docs/AUDIT-EVIDENCE-DENSITY.md`.
+  'evidence-blocks-compact': 'labels-on-change',
   // `evidence-blocks-unsourced` is deliberately absent, and the absence is the value: it is the one
   // contract whose whole content is "the same instruction, assembled the same way, with no per-turn
   // source id". §13.283 measured what the id costs and what the reader does with it.
@@ -140,6 +154,10 @@ export const ASSEMBLY_BY_CONTRACT: Partial<Record<PromptContract, 'instruction-f
   // difference registered is the numbering. A contract that changed both would make the movement
   // unattributable, which is the confound this campaign has paid for twice.
   'evidence-blocks-item-ids': 'instruction-first',
+  // The same order, because the control for the density axis is `evidence-blocks-unsourced` and the only
+  // difference registered is the label repetition. A contract that moved both would make the delta a
+  // statement about two changes -- the confound this campaign has paid for twice.
+  'evidence-blocks-compact': 'instruction-first',
 };
 
 /**
@@ -571,7 +589,7 @@ export const ASK_CHANGES: Record<EvidenceAsk, readonly string[]> = {
  * code was not. A caller needs the *values*, and `PromptOptions['rendering']` names
  * the type for anyone who genuinely needs to hold one.
  */
-type EvidenceRendering = 'numbered' | 'sourced' | 'item-ids';
+type EvidenceRendering = 'numbered' | 'sourced' | 'item-ids' | 'labels-on-change';
 
 /**
  * How hard the prompt asks the model to answer rather than to decline.
@@ -1245,6 +1263,16 @@ const CONTRACT_INSTRUCTIONS: Record<PromptContract, (date: string | undefined) =
    * contract to rely on it).
    */
   'evidence-blocks-item-ids': (...parameters) =>
+    CONTRACT_INSTRUCTIONS['evidence-blocks-unsourced'](...parameters),
+
+  /**
+   * The density axis's block: the control's, by reference.
+   *
+   * The treatment is the labelling and nothing else, so the instruction is the control's function rather
+   * than a sixth copy of four sentences -- the reason the three contracts above delegate, restated here
+   * because a copy is exactly how a later edit to the control comes to move one arm and not the other.
+   */
+  'evidence-blocks-compact': (...parameters) =>
     CONTRACT_INSTRUCTIONS['evidence-blocks-unsourced'](...parameters),
 
   /**
@@ -3117,6 +3145,99 @@ function capOption(options: TurnCap): TurnCap {
  * text, and a truncated id would be a false provenance claim where a missing one is merely
  * absent.
  */
+/**
+ * The per-turn head a corpus turn may carry: `[<stamp>] <role>: `.
+ *
+ * Read from the **rendered** text rather than from the record, because the record is the caller's and its
+ * head is one dataset's convention -- `types.ts` says so where the same distinction is drawn for parsing.
+ * A corpus without heads is reformatted by zero characters, which is the property that keeps this a
+ * reformat rather than a rewrite.
+ *
+ * The stamp is captured whole rather than decomposed: the comparison this serves is equality between two
+ * consecutive stamps, and two spellings of the same instant (`10:00` and `10:00`) are the same string only
+ * if the corpus writes them the same way -- which is the one thing this reads and does not assume.
+ */
+const TURN_HEAD = /^\[([^\]]+)\]\s+([a-z]+):\s/;
+
+/**
+ * How much of a turn's own head the block spends.
+ *
+ * A resolved value rather than the rendering's name, because the role rule depends on the **turns** and not
+ * only on the option: the same contract must spend the label on a mixed block and withhold it on a uniform
+ * one. Resolving it once per block is also what keeps the budget's binary search exact -- see
+ * {@link resolveEvidenceLabels}.
+ */
+type ResolvedLabels = {
+  readonly stamp: 'per-turn' | 'on-change';
+  readonly role: 'keep' | 'omit';
+};
+
+/** The control's labelling: every head printed in full, which is every archived prompt's bytes. */
+const VERBATIM_LABELS: ResolvedLabels = { stamp: 'per-turn', role: 'keep' };
+
+/**
+ * Resolve a rendering's label rules against the turns the block will carry.
+ *
+ * ## Why the decision is taken over the block and not over the prefix being measured
+ *
+ * `fitToBudget` renders **candidate** sets: `wholeTurnsIn` binary-searches the longest rendered prefix that
+ * fits, and the search is exact only if rendered length is non-decreasing in the number of turns. Uniformity
+ * is not monotone -- a prefix whose turns are all `user` withholds the role label and is therefore *cheaper*
+ * per turn than the same block once an `assistant` turn joins it, so adding one turn can shorten the block
+ * and the predicate stops being monotone. Resolving the rule once, over the block, makes the per-turn cost
+ * constant and the search exact again. It is also the honest reading of the rule: whether a label
+ * discriminates is a fact about the block, not about how much of it fits.
+ *
+ * ## Why "every turn carries a head" is part of the role rule
+ *
+ * A turn without a head has no role this function can read, and inferring one would be the parser guessing.
+ * `keep` is then the only truthful answer, and it fails closed: the block keeps its labels rather than
+ * losing a distinction the renderer cannot prove is redundant.
+ */
+function resolveEvidenceLabels(
+  turns: readonly AdmittedTurn[],
+  rendering: EvidenceRendering | undefined,
+): ResolvedLabels {
+  if (rendering !== 'labels-on-change') return VERBATIM_LABELS;
+  const roles = new Set<string>();
+  for (const turn of turns) {
+    const match = TURN_HEAD.exec(turn.content);
+    if (match === null) return { stamp: 'on-change', role: 'keep' };
+    roles.add(match[2]!);
+  }
+  return { stamp: 'on-change', role: roles.size === 1 ? 'omit' : 'keep' };
+}
+
+/**
+ * One rendered turn with the labels it is owed, and the stamp the next turn is compared against.
+ *
+ * The transform runs **after** `contentFor`, and that order is load-bearing twice:
+ *
+ *   - the census (`whole`/`cut`) charges the turn's own content, and `chargeTurn` decides "whole" by
+ *     `text === turn.content`. A head removed before the charge would file every turn of a compact block as
+ *     cut, which is the one number `E5` is read against;
+ *   - the cap spends its ceiling on the text it delivered before this existed, so removing the head
+ *     afterwards leaves each turn's **body** byte-identical to the control's. `E5` is that equality.
+ *
+ * `null` is the state "no previous stamp": the first turn of a block always prints, and an undated turn
+ * returns the state to `null` rather than carrying a stamp across evidence the block cannot date.
+ */
+function labelledTurn(
+  rendered: string,
+  labels: ResolvedLabels,
+  previous: string | null,
+): { readonly text: string; readonly stamp: string | null } {
+  const match = TURN_HEAD.exec(rendered);
+  if (match === null) return { text: rendered, stamp: null };
+  const whole = match[0];
+  const stamp = match[1]!;
+  const keepsStamp = labels.stamp === 'per-turn' || stamp !== previous;
+  const keepsRole = labels.role === 'keep';
+  if (keepsStamp && keepsRole) return { text: rendered, stamp };
+  const head = (keepsStamp ? `[${stamp}] ` : '') + (keepsRole ? `${match[2]!}: ` : '');
+  return { text: `${head}${rendered.slice(whole.length)}`, stamp };
+}
+
 export function formatEvidence(
   turns: readonly AdmittedTurn[],
   options: TurnCap & {
@@ -3133,6 +3254,15 @@ export function formatEvidence(
      * which is what a caller rendering a single block means.
      */
     itemNumberStart?: number;
+    /**
+     * The label rules, already resolved over the block this call renders.
+     *
+     * Supplied by the builder rather than re-derived here, because `fitToBudget` renders prefixes of the
+     * block and a rule resolved per prefix is not monotone in the number of turns -- the argument
+     * {@link resolveEvidenceLabels} carries. Absent means "resolve over the turns this call was handed",
+     * which is exact for every direct caller and for the full-block render.
+     */
+    labels?: ResolvedLabels;
   } = {},
   tally?: TurnWindowTally,
 ): string {
@@ -3153,7 +3283,17 @@ export function formatEvidence(
   const body =
     options.rendering === 'sourced'
       ? formatEvidenceWithSources(turns, options, tally)
-      : turns.map((turn, i) => `${label(i)}${contentFor(turn, options, tally)}`).join('\n\n');
+      : (() => {
+          const labels = options.labels ?? resolveEvidenceLabels(turns, options.rendering);
+          let previous: string | null = null;
+          return turns
+            .map((turn, i) => {
+              const labelled = labelledTurn(contentFor(turn, options, tally), labels, previous);
+              previous = labelled.stamp;
+              return `${label(i)}${labelled.text}`;
+            })
+            .join('\n\n');
+        })();
 
   return `${header}${body}`;
 }
@@ -3447,9 +3587,22 @@ export function buildRetryPrompt(
  * what an empty window looks like.
  */
 function renderCarried(turns: readonly AdmittedTurn[], options: PromptOptions): string {
+  // The compact labelling is the one rendering a repair has to keep, because a second request that
+  // re-headed every turn would be reading a different block from the first -- and the whole point of
+  // re-reading the same text is that the difference between the two answers is the instruction. The other
+  // renderings are not forwarded here and their omission is prior behaviour: `capOption` carries the cap
+  // and the marks, not the numbering, and changing that would move prompts every archived retry was
+  // produced under.
+  const labels =
+    options.rendering === 'labels-on-change'
+      ? {
+          rendering: 'labels-on-change' as const,
+          labels: resolveEvidenceLabels(turns, options.rendering),
+        }
+      : {};
   return options.rendering === 'sourced'
     ? formatEvidenceWithSources(turns, options)
-    : formatEvidence(turns, capOption(options));
+    : formatEvidence(turns, { ...capOption(options), ...labels });
 }
 
 /**
@@ -3617,10 +3770,15 @@ export function buildPrompt(
   // final set after the ordering permutation (§13.153), so a tally that accumulated across calls would
   // count the same turns twice and report a `cut` larger than the number of turns delivered. Resetting
   // here rather than at the call sites keeps the two renderers and the budget path on one rule.
+  //
+  // The label rules are resolved here, once, over the **whole** block rather than over each prefix the
+  // budget measures: uniformity is not monotone in the number of turns, so a per-prefix answer would make
+  // `wholeTurnsIn`'s binary search inexact. See `resolveEvidenceLabels`.
+  const labels = resolveEvidenceLabels(turns, options.rendering);
   const census = turnCensus((picked, into) =>
     options.rendering === 'sourced'
       ? formatEvidenceWithSources(picked, cap, into)
-      : formatEvidence(picked, cap, into),
+      : formatEvidence(picked, { ...cap, labels }, into),
   );
   const render = census.render;
 
