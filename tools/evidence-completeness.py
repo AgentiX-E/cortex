@@ -37,6 +37,20 @@ the dataset's gold turn ids are not on the record. It also cannot separate "the 
 from "the ranking never offered it" beyond `pool < total`, and neither of those names the constraint
 that bound — character budget, turn cap, or ranking width. That is a gap in `windowComposition`, and
 until it is closed a window experiment cannot be aimed.
+
+## The denominator, printed
+
+`full` and `partial` are measured against `goldOverlap.total`, which is the gold the **role policy**
+admitted — not the gold the dataset annotated. `goldOverlap.totalAll` carries the difference and is
+present only when a policy excluded something. On the arm this was written for it is present on
+**121 of 121** `MR` records: `evidenceRoles: user` (`§13.84`, adopted on a measured `MR +7`) keeps
+1,832 annotated gold turns and puts **1,831** outside the denominator.
+
+So the split above is a statement about the eligible half. The tool prints the two totals because the
+alternative was measured: the first draft of `docs/AUDIT-EVIDENCE-ATTRIBUTION-POPULATION.md` quoted
+`105 full at 83.8%` as a property of the dataset, when it is a property of one setting. A record with
+no `totalAll` is silent here — `0` would state an agreement the artifact never made, the rule
+`goldOverlap.pool` already follows.
 """
 
 from __future__ import annotations
@@ -65,10 +79,16 @@ def _overlap(record: dict) -> dict | None:
     if not isinstance(carried, int) or not isinstance(total, int):
         return None
     pool = block.get('pool')
+    # The dataset's own count, present only when a policy made some of it ineligible
+    # (`accountOf` in `bench-memory-arm.ts` spreads it in on `eligibleCount !== goldCount`).
+    # Absent is not zero: a record without it is one where the artifact never made the claim,
+    # which is a different state from "the policy excluded nothing".
+    total_all = block.get('totalAll')
     return {
         'carried': carried,
         'total': total,
         'pool': pool if isinstance(pool, int) else None,
+        'totalAll': total_all if isinstance(total_all, int) and total_all >= total else None,
     }
 
 
@@ -117,7 +137,44 @@ def census(records: list[dict]) -> dict:
         bucket['headroom'] = _headroom(bucket)
         bucket['total'] = sum(counts['n'] for counts in (bucket[p] for p in (*POPULATIONS, 'unknown')))
         bucket['correct'] = sum(counts['correct'] for counts in (bucket[p] for p in (*POPULATIONS, 'unknown')))
-    return {'capabilities': capabilities, 'partialUnreachable': unreachable}
+    return {
+        'capabilities': capabilities,
+        'partialUnreachable': unreachable,
+        'eligibility': _eligibility(records, capabilities),
+    }
+
+
+def _eligibility(records: list[dict], capabilities: dict[str, dict]) -> dict:
+    """How much of the dataset's annotation the policy kept out of every verdict above.
+
+    `full` and `partial` are measured against `goldOverlap.total`, which is the gold the **role
+    policy** admitted. On the arm this was written for that is not the dataset's annotation:
+    `evidenceRoles: user` halves it on every multi-session question, and `totalAll` is the field
+    that carries the difference. A reading that quotes the split without it is quoting a property
+    of one setting as a property of the dataset, which is how this file's own defect was born.
+
+    Absent stays absent. `excluded` is `None` when no record carries `totalAll`, because `0` would
+    state an agreement between policy and annotation that the artifact never made.
+    """
+    carrying = [record for record in records if (_overlap(record) or {}).get('totalAll') is not None]
+    if not carrying:
+        return {'records': 0, 'excluded': None, 'eligible': None, 'byCapability': {}}
+    by_capability: dict[str, dict] = {}
+    for record in carrying:
+        overlap = _overlap(record) or {}
+        bucket = by_capability.setdefault(
+            _capability(record), {'records': 0, 'excluded': 0, 'eligible': 0}
+        )
+        bucket['records'] += 1
+        bucket['excluded'] += overlap['totalAll'] - overlap['total']
+        bucket['eligible'] += overlap['total']
+    return {
+        'records': len(carrying),
+        'excluded': sum(bucket['excluded'] for bucket in by_capability.values()),
+        'eligible': sum(bucket['eligible'] for bucket in by_capability.values()),
+        'byCapability': {name: by_capability[name] for name in sorted(by_capability)},
+        'recordsTotal': sum(bucket['total'] for bucket in capabilities.values()),
+    }
 
 
 def _headroom(bucket: dict) -> float | None:
@@ -157,6 +214,22 @@ def render(summary: dict, capability: str | None) -> str:
     ]
     if unknown:
         lines.append(f'  {unknown} records carry no `goldOverlap` and sit in neither population.')
+    eligibility = summary['eligibility']
+    scoped = eligibility['byCapability']
+    if capability is not None:
+        scoped = {capability: scoped[capability]} if capability in scoped else {}
+    if scoped:
+        records = sum(bucket['records'] for bucket in scoped.values())
+        excluded = sum(bucket['excluded'] for bucket in scoped.values())
+        eligible = sum(bucket['eligible'] for bucket in scoped.values())
+        named = ', '.join(f'{name} {bucket["excluded"]}' for name, bucket in scoped.items())
+        lines += [
+            '',
+            f'  On {records} record(s) the policy declared part of the dataset annotation ineligible',
+            f'  (`goldOverlap.totalAll > total`): {excluded} annotated gold turns sit outside the',
+            f'  denominator every verdict above is measured against, which names {eligible}',
+            f'  ({named}). `full` is a statement about the eligible gold, never about the dataset.',
+        ]
     lines += [
         '',
         'Reading',
