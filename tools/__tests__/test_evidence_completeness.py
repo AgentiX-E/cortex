@@ -85,20 +85,43 @@ def _run(records: list[dict], *extra: str) -> subprocess.CompletedProcess[str]:
 class EligibilitySplitTest(unittest.TestCase):
     """The denominator the split was measured against is printed, not implied."""
 
-    def test_excluded_gold_is_counted_and_named(self) -> None:
+    def test_the_excluded_turns_are_named_as_the_other_role_of_the_same_sessions(self) -> None:
         # Two multi-session records: the dataset named 24 and 8 gold turns, the role policy kept
-        # 12 and 6. The footer has to print the sum of each side, not one record's numbers.
+        # 12 and 6. The footer has to print the sum of each side, not one record's numbers --
+        # and it has to say what the difference IS. "The policy declared part of the annotation
+        # ineligible" reads as "gold sessions were dropped"; `goldTurnsOf` builds the annotation
+        # from the answer sessions' turns, so the excluded ones belong to sessions that were
+        # admitted, and a reader who took the old sentence as a retrieval target would be aiming
+        # a mechanism at evidence the annotation never asked for.
         records = [
             _record('a', 'MR', carried=12, total=12, correct=True, total_all=24),
             _record('b', 'MR', carried=6, total=6, correct=False, total_all=8),
         ]
         completed = _run(records)
         self.assertEqual(completed.returncode, 0, completed.stderr)
-        self.assertIn('ineligible', completed.stdout)
+        self.assertIn('belongs to an answer session', completed.stdout)
+        self.assertIn('no gold session is lost', completed.stdout)
         self.assertIn('MR 14', completed.stdout)
         # 14 outside the denominator, 18 inside it: both printed, so neither can be quoted alone.
         self.assertIn('14', completed.stdout)
         self.assertIn('18', completed.stdout)
+
+    def test_the_doubling_is_counted_apart_from_the_records_that_are_not(self) -> None:
+        # The reading rests on a ratio, so the ratio is counted rather than assumed. One record
+        # here is exactly double (24 = 2 x 12), one is short of it (8 against 6), and one is
+        # above it (12 against 4, a session with three turns). The footer says one of three --
+        # and the third record is why `==` and `>=` are different claims: a rule that counted
+        # every ratio of two or more as "the other role of the same sessions" would describe
+        # the 12-against-4 record with a sentence that only holds for the doubled one.
+        records = [
+            _record('a', 'MR', carried=12, total=12, correct=True, total_all=24),
+            _record('b', 'MR', carried=6, total=6, correct=False, total_all=8),
+            _record('c', 'MR', carried=4, total=4, correct=True, total_all=12),
+        ]
+        completed = _run(records)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertIn('1 of 3', completed.stdout)
+        self.assertIn('2 is not', completed.stdout)
 
     def test_excluded_gold_is_reported_per_capability(self) -> None:
         records = [

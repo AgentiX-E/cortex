@@ -76,34 +76,50 @@ here.**
 ## 3. The denominator the tool was not printing
 
 `full` is measured against `goldOverlap.total`, which is the gold the **role policy** admitted, not the
-gold the dataset annotated. On this arm the two differ on **every** `MR` question:
+turn count the dataset carries. On this arm the two differ on **every** `MR` question:
 
-| field | turns |
+| field | count |
 | --- | --: |
-| `goldOverlap.totalAll` — the dataset's annotation | 3,663 |
-| `goldOverlap.total` — what the policy kept eligible | 1,832 |
+| `goldOverlap.totalAll` — every turn of the answer sessions | 3,663 |
+| `goldOverlap.total` — the turn per answer session the policy kept | 1,832 |
 | outside the denominator | **1,831** |
 | records where `totalAll > total` | **121 of 121** |
-| mean excluded turns per question | **15.1** |
 
-`evidenceRoles: user` is the reason, and it is **not** a defect: `§13.84` adopted it on a measured
-`MR +7` / `TR +5` (`39298662801`), and the assistant half of a multi-session conversation was noise for
-these questions. But it means "the reader had all the evidence" is a statement about the eligible half,
-and the tool printed the split without saying so. **The first draft of this document quoted 83.8% as a
-property of the dataset.** It is a property of one setting.
+**The first draft of this subsection read that as "the policy hid half of the annotation", and that
+reading is wrong.** `goldTurnsOf` (`longmemeval-loader.ts`) builds the annotation from
+`answer_session_ids` and pushes **every turn** of each named session, so `totalAll` counts two turns
+per answer session and `total` counts one. The 1,831 turns outside the denominator belong to sessions
+the policy **admitted**; no gold session is lost, and `total` is the number of gold sessions.
 
-The tool now prints it:
+The ratio is what settles it, and it is a property of the artifact rather than of the loader: on the
+shipped 500-question artifact `totalAll` is **exactly twice** `total` on **245 of 248** records, and
+the three that are not are one turn short of double (53 against 27, 59 against 30, 19 against 10 —
+one session with three turns). A filter that dropped sessions could not produce that ratio.
+
+`evidenceRoles: user` is still the reason the two numbers differ, and it is **not** a defect: `§13.84`
+adopted it on a measured `MR +7` / `TR +5` (`39298662801`). What it costs is narrower than "half the
+gold": the assistant's half of each answer session is not delivered, so a fact the assistant states and
+the user never does is unreachable on these questions. What it does **not** cost is gold sessions.
+
+The tool now prints both totals and the ratio:
 
 ```
-  On 121 record(s) the policy declared part of the dataset annotation ineligible
-  (`goldOverlap.totalAll > total`): 1831 annotated gold turns sit outside the
-  denominator every verdict above is measured against, which names 1832
-  (MR 1831). `full` is a statement about the eligible gold, never about the dataset.
+  The dataset's `goldTurns` is every turn of the answer sessions, both roles
+  (`goldTurnsOf` in `longmemeval-loader.ts`), so a turn outside this denominator
+  belongs to an answer session the policy ADMITTED -- it is not an additional gold
+  session. On 245 of 248 record(s) the ratio is exactly 2 (`totalAll` is
+  twice `total`; 3 is not), which is that distinction in the
+  arithmetic: no gold session is lost, `total` is the number of gold sessions
+  (3447 here, MR 1831, TR 1613). `full` is a statement about those sessions, not
+  about the turn count.
 ```
 
-Five assertions in `tools/__tests__/test_evidence_completeness.py`, three reverse mutations each
-breaking a different one (denominator → `totalAll`: 1 failed; absent reported as `0`: 1 failed; footer
-removed: 1 failed), 111 statements at **100%** statement coverage.
+Six assertions in `tools/__tests__/test_evidence_completeness.py`, three reverse mutations each breaking
+a different one (the ratio rule relaxed from `==` to `>=`: 1 failed; the ratio rule widened to any
+`totalAll > total`: 1 failed; the same-session sentence removed: 1 failed), 114 statements at **100%**
+statement coverage. The third mutation is why the fixture carries a record at ratio 3: without it
+`==` and `>=` are the same rule, and the sentence printed for a three-turn session would be one the
+arithmetic does not support.
 
 ## 4. The arm that was diagnosed is not the arm that ships
 
