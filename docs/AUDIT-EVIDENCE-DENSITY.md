@@ -59,9 +59,11 @@ reader.
    the previous turn's", not "print the session's first stamp". A corpus whose turns each carry a
    different timestamp -- a chat log with per-message clocks -- is reformatted by exactly zero
    characters, so the mechanism cannot lie about a corpus it was not measured on.
-2. **It is the same information the session header already carries.** `sessionClock` writes a
-   session's own date range into its boundary line, which is precisely this string printed once. The
-   reformat makes the per-turn copy agree with the header rather than introducing a new claim.
+2. **It is the same information the session header already carries -- when the clock is on.** `sessionClock`
+   writes a session's own date range into its boundary line, which is precisely this string printed once. The
+   registered arm runs with the clock **off**, so the first turn's stamp is the only date the block states;
+   that is why the rule prints the head of every run rather than only runs after the first, and it is what
+   keeps the boundary annotation's input intact.
 3. **It changes no rule.** The duplicate rule ("one event is one line"), the merging sentence, the
    `Session N` header and the item numbers are all untouched, because they are what the block's
    reasoners address.

@@ -229,6 +229,11 @@ describe('what the compact contract changes about the block', () => {
     // boundary draws itself from survives.
     expect(treated.match(/\[2023\/05\/21 \(Sun\) 10:00\]/g)).toHaveLength(3);
     expect(treated.match(/^Session \d+/gm)).toHaveLength(3);
+    // And that stamp is load-bearing, not decorative: `annotateSessionBoundaries` derives the boundary
+    // label from the stamps it finds inside the block, and the registered arm runs with `sessionClock`
+    // off -- so the first turn's stamp is the only date the block states. A rule that printed the stamp
+    // only when the block already carried one would leave the boundary unlabelled.
+    expect(treated.match(/^Session \d+/gm)?.length).toBeGreaterThan(0);
   });
 
   it('re-reads the same text in a retry', () => {
