@@ -724,6 +724,103 @@ class TestThePairedTransitionBetweenTwoRuns:
         assert 'missing' in r.stderr.lower()
 
 
+class TestTheArmDeltaBehindAPairedReading:
+    """A paired ledger across two arms is not a measurement of any one mechanism.
+
+    The campaign has now paid for this four times. `45636994046` compared a dispatch at
+    `resolution: raw` against an archived arm at `layered` and charged the difference to a
+    prompt. `47740312256` was read as "cortex trails the reference pipeline on `MR`" while the
+    product ships `layered`, which reads five to six `MR` questions higher on the same 121. And
+    `verbatim-clock` was first read as -4.96 points, then as +0.83 once the two sides were the
+    same render -- -5.79 of the original figure was the rendering both sides did not share.
+
+    `--config` already refuses a *dispatch* whose declared fields do not name every difference
+    from the control. Nothing refused a *reading*: `--paired` checked the roster and then
+    attributed every flip to whatever the caller had in mind.
+
+    So the ledger carries its own arm, both halves, and a difference is either declared or fatal.
+    """
+
+    @staticmethod
+    def _report(rows: list[tuple[str, bool, str]], config: dict) -> dict:
+        questions = [
+            {
+                'questionId': f'q{index}',
+                'capability': capability,
+                'groundTruth': answer,
+                'answer': answer if correct else 'x',
+                'rawOutput': answer if correct else 'x',
+                'correct': correct,
+            }
+            for index, (capability, correct, answer) in enumerate(rows)
+        ]
+        return {
+            'memoryArmConfig': config,
+            'baseline': {'metrics': {'accuracy': 0.5}},
+            'feature': {'metrics': {'accuracy': 0.5}},
+            'ablation': {'delta': 0.0},
+            'questions': questions,
+        }
+
+    def _run(
+        self, tmp_path: Path, before: dict, after: dict, *extra: str,
+    ) -> 'subprocess.CompletedProcess[str]':
+        first = tmp_path / 'before.json'
+        second = tmp_path / 'after.json'
+        first.write_text(json.dumps(before), encoding='utf-8')
+        second.write_text(json.dumps(after), encoding='utf-8')
+        return subprocess.run(
+            [sys.executable, str(TOOL), '--paired', str(first), str(second), *extra],
+            capture_output=True, text=True, check=False,
+        )
+
+    def test_one_arm_on_both_sides_pairs_without_a_delta(self, tmp_path: Path) -> None:
+        # The ordinary case: one arm, two draws. Nothing about a configuration is printed,
+        # because there is no difference to print and a header saying "identical" would be
+        # noise standing where a reader looks for a finding.
+        config = {'ask': 'verbatim-acts', 'resolution': 'layered'}
+        before = self._report([('MR', True, '3')], config)
+        after = self._report([('MR', True, '3')], config)
+        r = self._run(tmp_path, before, after)
+        assert r.returncode == 0, r.stderr
+        assert 'different arms' not in r.stdout
+        assert 'arm delta' not in r.stdout
+
+    def test_two_arms_refuse_the_pair_and_name_the_field(self, tmp_path: Path) -> None:
+        # `raw` against `layered` is the exact pair that produced the -4.96 that was later
+        # re-read as +0.83. The refusal has to name the field and both values, because
+        # "the arms differ" without the field is a sentence a caller cannot act on.
+        before = self._report([('MR', True, '3')], {'ask': 'verbatim-acts', 'resolution': 'raw'})
+        after = self._report([('MR', True, '3')], {'ask': 'verbatim-acts', 'resolution': 'layered'})
+        r = self._run(tmp_path, before, after)
+        assert r.returncode == 2
+        assert 'different arms' in r.stderr
+        assert 'resolution' in r.stderr
+        assert 'raw' in r.stderr and 'layered' in r.stderr
+
+    def test_a_declared_delta_is_printed_under_its_own_heading(self, tmp_path: Path) -> None:
+        # A cross-arm pairing is sometimes the thing being measured. Declaring it keeps the
+        # arithmetic available and puts the two values in the output, so the number cannot be
+        # quoted later without the configuration that produced it.
+        before = self._report([('MR', True, '3')], {'ask': 'verbatim-acts', 'resolution': 'raw'})
+        after = self._report([('MR', False, '3')], {'ask': 'verbatim-acts', 'resolution': 'layered'})
+        r = self._run(tmp_path, before, after, '--allow-config-delta')
+        assert r.returncode == 0, r.stderr
+        assert 'arm delta' in r.stdout
+        assert 'resolution' in r.stdout
+        # The ledger still prints, so the declared pair is still readable.
+        assert 'changed state' in r.stdout
+
+    def test_a_side_with_no_config_block_is_not_an_agreement(self, tmp_path: Path) -> None:
+        # Two artifacts that carry no configuration agree about every field they have. The
+        # refusal is the same one `--config` makes, for the same reason.
+        before = {'questions': [{'questionId': 'q0', 'capability': 'MR', 'correct': True}]}
+        after = self._report([('MR', True, '3')], {'ask': 'verbatim-acts'})
+        r = self._run(tmp_path, before, after)
+        assert r.returncode != 0
+        assert 'memoryArmConfig' in r.stderr
+
+
 class TestThePoolPartition:
     """Where the gold went, in three numbers, per capability.
 

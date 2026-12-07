@@ -148,18 +148,34 @@ def _eligibility(records: list[dict], capabilities: dict[str, dict]) -> dict:
     """How much of the dataset's annotation the policy kept out of every verdict above.
 
     `full` and `partial` are measured against `goldOverlap.total`, which is the gold the **role
-    policy** admitted. On the arm this was written for that is not the dataset's annotation:
-    `evidenceRoles: user` halves it on every multi-session question, and `totalAll` is the field
-    that carries the difference. A reading that quotes the split without it is quoting a property
-    of one setting as a property of the dataset, which is how this file's own defect was born.
+    policy** admitted. `evidenceRoles: user` selects one turn per answer session, so on the arm
+    this was written for `total` is the number of gold *sessions* and `totalAll` is the number of
+    gold *turns* -- every turn of those sessions, both roles (`goldTurnsOf` in
+    `longmemeval-loader.ts`). The two differ on every multi-session question, and a reading that
+    quotes the split without saying which one it used is quoting a property of one setting.
+
+    ## Why the ratio is counted here and not described
+
+    The turn/session distinction is an inference from `totalAll == 2 * total`, which holds when
+    every answer session contributes one admitted turn. Counting how many records satisfy it is
+    what keeps the footer's sentence about "the other role of the same sessions" a measurement
+    rather than a guess: a record with an odd turn count reads `2 * total - 1`, and a record whose
+    sessions are mostly three turns long reads something else again.
 
     Absent stays absent. `excluded` is `None` when no record carries `totalAll`, because `0` would
     state an agreement between policy and annotation that the artifact never made.
     """
     carrying = [record for record in records if (_overlap(record) or {}).get('totalAll') is not None]
     if not carrying:
-        return {'records': 0, 'excluded': None, 'eligible': None, 'byCapability': {}}
+        return {
+            'records': 0,
+            'excluded': None,
+            'eligible': None,
+            'doubled': 0,
+            'byCapability': {},
+        }
     by_capability: dict[str, dict] = {}
+    doubled = 0
     for record in carrying:
         overlap = _overlap(record) or {}
         bucket = by_capability.setdefault(
@@ -168,10 +184,13 @@ def _eligibility(records: list[dict], capabilities: dict[str, dict]) -> dict:
         bucket['records'] += 1
         bucket['excluded'] += overlap['totalAll'] - overlap['total']
         bucket['eligible'] += overlap['total']
+        if overlap['totalAll'] == 2 * overlap['total']:
+            doubled += 1
     return {
         'records': len(carrying),
         'excluded': sum(bucket['excluded'] for bucket in by_capability.values()),
         'eligible': sum(bucket['eligible'] for bucket in by_capability.values()),
+        'doubled': doubled,
         'byCapability': {name: by_capability[name] for name in sorted(by_capability)},
         'recordsTotal': sum(bucket['total'] for bucket in capabilities.values()),
     }
@@ -220,15 +239,19 @@ def render(summary: dict, capability: str | None) -> str:
         scoped = {capability: scoped[capability]} if capability in scoped else {}
     if scoped:
         records = sum(bucket['records'] for bucket in scoped.values())
-        excluded = sum(bucket['excluded'] for bucket in scoped.values())
         eligible = sum(bucket['eligible'] for bucket in scoped.values())
+        doubled = eligibility['doubled']
         named = ', '.join(f'{name} {bucket["excluded"]}' for name, bucket in scoped.items())
         lines += [
             '',
-            f'  On {records} record(s) the policy declared part of the dataset annotation ineligible',
-            f'  (`goldOverlap.totalAll > total`): {excluded} annotated gold turns sit outside the',
-            f'  denominator every verdict above is measured against, which names {eligible}',
-            f'  ({named}). `full` is a statement about the eligible gold, never about the dataset.',
+            "  The dataset's `goldTurns` is every turn of the answer sessions, both roles",
+            '  (`goldTurnsOf` in `longmemeval-loader.ts`), so a turn outside this denominator',
+            '  belongs to an answer session the policy ADMITTED -- it is not an additional gold',
+            f'  session. On {doubled} of {records} record(s) the ratio is exactly 2 (`totalAll` is',
+            f'  twice `total`; {records - doubled} is not), which is that distinction in the',
+            f'  arithmetic: no gold session is lost, `total` is the number of gold sessions',
+            f'  ({eligible} here, {named}). `full` is a statement about those sessions, not',
+            '  about the turn count.',
         ]
     lines += [
         '',

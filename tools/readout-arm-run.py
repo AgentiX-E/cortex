@@ -739,6 +739,59 @@ def _as_int(token: str) -> int | None:
         return None
 
 
+def arm_delta(after: dict, before: dict) -> list[tuple[str, str, str]]:
+    """The configuration paths on which two artifacts were produced by different arms.
+
+    ## Why a paired ledger has to carry its own arm
+
+    `--config` refuses a *dispatch* whose declared fields do not name every difference from its
+    control. Nothing refused a *reading*: `--paired` checked that the two rosters name the same
+    questions and then attributed every flip to whatever the caller had in mind. That gap has
+    been paid for three times --
+
+    - `45636994046`: a dispatch at `resolution: raw` against an archived arm at `layered`, and
+      the difference was charged to a prompt;
+    - `47740312256`, read as "cortex trails the reference pipeline on `MR`" while the product
+      ships `layered`, which reads five to six `MR` questions higher on the same 121;
+    - `verbatim-clock`, first read as -4.96 points and then as +0.83 once both sides were the
+      same render: -5.79 of the original figure was the rendering the two sides did not share.
+
+    ## What counts as a difference
+
+    The flattened configuration, through `_value_text`, so a mapping written in another key
+    order is not a departure -- the rule `--config` already follows. The runtime census
+    (`RUNTIME_CONFIG_FIELDS`) is excluded for the same reason it is excluded there: it describes
+    what the arm saw at run time, not what it was told to do.
+
+    Returns `(path, before, after)` sorted by path, and an empty list when the two artifacts
+    were produced by the same arm -- which is the only state in which a paired delta measures a
+    mechanism rather than a difference between two configurations.
+    """
+    after_config, _ = _flatten_config(_arm_config(after, 'this report'))
+    before_config, _ = _flatten_config(_arm_config(before, 'the BEFORE report'))
+    delta: list[tuple[str, str, str]] = []
+    for path in sorted(set(after_config) | set(before_config)):
+        was = _value_text(before_config.get(path, ABSENT))
+        now = _value_text(after_config.get(path, ABSENT))
+        if was != now:
+            delta.append((path, was, now))
+    return delta
+
+
+def arm_delta_lines(delta: list[tuple[str, str, str]], declared: bool) -> list[str]:
+    """The two values of every differing field, under a heading that says what they are.
+
+    Printed rather than folded into the refusal, because a declared cross-arm pairing is a legal
+    reading and the number it produces must not be quotable without the configuration behind it.
+    """
+    heading = (
+        'arm delta, BEFORE -> this report (declared with --allow-config-delta)'
+        if declared
+        else 'arm delta, BEFORE -> this report'
+    )
+    return ['', heading, *(f'  {path}  {was} -> {now}' for path, was, now in delta)]
+
+
 def paired_section(
     after: list[dict], before: list[dict]
 ) -> tuple[str, dict[str, int]]:
@@ -6381,6 +6434,15 @@ def main(argv: list[str]) -> int:
         help='print the state transitions from the BEFORE report to this one',
     )
     parser.add_argument(
+        '--allow-config-delta',
+        action='store_true',
+        help=(
+            'permit --paired across two arms: without it a difference in memoryArmConfig is '
+            'refused, because a paired ledger between two configurations measures the '
+            'configurations and not the mechanism the caller is holding'
+        ),
+    )
+    parser.add_argument(
         '--attribution',
         type=Path,
         metavar='BEFORE',
@@ -6778,10 +6840,34 @@ def main(argv: list[str]) -> int:
             print(f'{args.paired}: no per-question roster in this report', file=sys.stderr)
             return 2
         try:
+            delta = arm_delta(report, previous)
+        except SystemExit as refusal:
+            # `_arm_config`'s refusal, returned as this branch's exit code rather than raised,
+            # so a caller reading one mode of this tool gets a status and not a traceback.
+            print(refusal.code, file=sys.stderr)
+            return 2
+        if delta and not args.allow_config_delta:
+            print(
+                f'the two artifacts were produced by different arms: '
+                f'{len(delta)} configuration field(s) differ',
+                file=sys.stderr,
+            )
+            for path, was, now in delta:
+                print(f'  {path}  {was} -> {now}', file=sys.stderr)
+            print(
+                'A paired ledger between two arms is not a measurement of any mechanism. Name '
+                'the difference with --allow-config-delta if the pair is meant to be read as a '
+                'difference between configurations.',
+                file=sys.stderr,
+            )
+            return 2
+        try:
             section, _ = paired_section(questions, before_questions)
         except ValueError as error:
             print(f'{args.report}: {error}', file=sys.stderr)
             return 2
+        if delta:
+            print('\n'.join(arm_delta_lines(delta, declared=True)))
         print(section)
         return 0
 

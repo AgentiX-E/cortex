@@ -71,3 +71,7 @@ probe/
 # Competitor checkouts and dependency trees, fetched by the workflow at a pinned commit.
 # Vendoring either into the repository would ship someone else's code as ours.
 tools/competitor-sut/.vendor/
+
+# Python coverage database (tools/*.py are measured by a driver, not committed)
+.coverage
+.coverage.*
