@@ -929,7 +929,59 @@ jobs:
             fi
             extra+=(--wired "$replay")
           fi
+          # §13.226. The same step and the same artifact, because this is the second question about ONE
+          # run: did each of its passes resend the same request?
+          #
+          # `promptVariants` has carried that count for a long time and nothing in this file read it.
+          # `R1c` and `R1d` were dispatched, paired, and then voided -- by a person opening the JSON and
+          # finding `promptVariants == 2` on 14 of 121 `MR` questions. Two prompts on one question means
+          # "four passes, majority vote" was a vote over two different questions, which is the basis of
+          # every paired reading in this campaign. On `D1` the cause was in the constructor (§13.225):
+          # the arm restored 291,294 vectors, handed the index a bare provider client, and each of the
+          # 484 index builds bought the corpus again -- 81,601 texts and four slightly different rankings
+          # for one question. That fix reads 121/121 here, so this check is what would have found the
+          # defect at dispatch time instead of twelve hours later.
+          #
+          # A GATE, and the argument is the one the audit above makes: the measurement stays in the
+          # artifact and stays readable; what a red job denies is the reading "this run's passes were
+          # repetitions, so its majority vote means what the table says it means". A green job with a
+          # moved prompt is how a voided pair reaches a document.
+          #
+          # Both codes are captured before either is tested. Ending the script on this command would
+          # replace the audit's code with the gate's, and an artifact that contradicts itself and an arm
+          # that did not repeat itself are two findings with two sentences -- a reader sent to the wrong
+          # one spends the next dispatch there.
+          #
+          # It sits after the partial branch and never replaces it: a run that died writes no `ablation`
+          # block, so the tool would answer `unmeasured` and the step would be red for a run whose real
+          # finding is that it did not finish, which is the branch above's to report.
+          set +e
           python3 tools/readout-arm-run.py --audit "$report" "${extra[@]}"
+          audit=$?
+          node tools/repeat-identity.mjs "$report" --require-one
+          repeat=$?
+          set -e
+          {
+            echo '### Did the passes repeat themselves'
+            echo
+            if [ "$repeat" -eq 0 ]; then
+              echo '**one prompt per question.** Every pass resent the same request, so the majority'
+              echo 'vote is over repetitions of one question.'
+            else
+              echo '**NOT A REPETITION** (exit `'"$repeat"'`). This run sent more than one prompt for at'
+              echo 'least one question, so its passes are not repetitions and no pair may be formed'
+              echo 'from it. The questions are named in the step log.'
+            fi
+            echo
+            echo '```'
+            echo "audit exit $audit, repeat identity exit $repeat"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$audit" -ne 0 ] || [ "$repeat" -ne 0 ]; then
+            echo "::error::the artifact contradicts itself (audit exit $audit) and/or its passes were not"
+            echo "::error::repetitions (repeat identity exit $repeat); both are printed above"
+            exit 1
+          fi
       # Beside the audit, in the same `if: always()` tail as the upload. The artifact carries the
       # same numbers, but the log is what a reader sees when the artifact has expired, and the bands
       # of 13.147.3 are applied here rather than remembered by whoever reads the JSON six weeks
