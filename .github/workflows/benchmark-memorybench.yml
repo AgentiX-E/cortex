@@ -53,12 +53,16 @@ jobs:
 
       # The bridge imports this package's build, so the store the adapter reaches is the shipped one.
       #
-      # `pnpm build` and not `pnpm --filter @agentix-e/cortex-memory build`. The filtered form builds
-      # exactly one package, and `cortex-memory` reaches `@agentix-e/cortex-core` through that package's
-      # `dist/index.d.ts` -- so the filtered build compiles against a dependency that does not exist yet
-      # and dies with fifty `TS2307`s. That is not a guess: it is what this step printed on its first
-      # dispatch. The root script is `pnpm -r build`, which is topologically ordered, and every other
-      # workflow here already calls it.
+      # `pnpm build` and not a build filtered to one package. The filtered form builds exactly one package, and
+      # `cortex-memory` reaches `@agentix-e/cortex-core` through that package's `dist/index.d.ts` -- so it compiles
+      # against a dependency that does not exist yet and dies with fifteen `TS2307`s and thirty-four further
+      # errors. That is not a guess: it is what this step printed on its first dispatch. The root script is
+      # `pnpm -r build`, which is topologically ordered, and every other workflow here already calls it.
+      #
+      # The literal wrong command is not written out with its `pnpm` prefix on purpose: `repo-gates.test.ts`
+      # scans workflow **text**, comments included, for filtered calls and resolves each one against the package's
+      # scripts -- so quoting it would make this job red inside a package's unit tests, which is exactly what
+      # happened on the run before this one.
       - name: Build the store the bridge loads
         run: |
           pnpm install --frozen-lockfile
