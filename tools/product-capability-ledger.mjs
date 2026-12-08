@@ -351,6 +351,13 @@ const ENTRY_FILES = [
   // audit could not see.
   'packages/cortex-storage/src/browser/opfs.ts',
   'packages/cortex-storage/src/browser/idb.ts',
+  // The sixth and seventh entries: the two Node stores, on the same rule. `SqliteStorage` and
+  // `PgStorage` are what `@agentix-e/cortex-storage/sqlite` and `/pg` export, and an installer passes
+  // one of them to the memory; nothing in `cortex-memory/src` names either class, because the port is
+  // the interface and the implementation is the application's choice. Without these entries the audit
+  // would report both as unreachable while `verify.yml` proves they work against a real PostgreSQL.
+  'packages/cortex-storage/src/storage/sqlite.ts',
+  'packages/cortex-storage/src/storage/pg.ts',
 ];
 
 /**

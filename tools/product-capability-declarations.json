@@ -283,6 +283,22 @@
       "symbol": "openIdbStorage",
       "site": "packages/cortex-storage/src/browser/idb.ts",
       "d3": "declared: opens the database the browser hands it and reads only the records its own transaction wrote"
+    },
+    {
+      "id": 32,
+      "capability": "node persistence (SQLite)",
+      "expect": "product",
+      "symbol": "SqliteStorage",
+      "site": "packages/cortex-storage/src/storage/sqlite.ts",
+      "d3": "declared: opens the database file the caller names and reads only the rows its own statements wrote, purging expired ones after every write"
+    },
+    {
+      "id": 33,
+      "capability": "node persistence (PostgreSQL)",
+      "expect": "product",
+      "symbol": "PgStorage",
+      "site": "packages/cortex-storage/src/storage/pg.ts",
+      "d3": "declared: queries the pool the caller owns, and the schema it needs is the one ensurePgSchema creates from its own DDL"
     }
   ],
   "boundary": [

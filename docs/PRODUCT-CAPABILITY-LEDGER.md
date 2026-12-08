@@ -22,7 +22,7 @@ as a literal against the product source: a gate removed from the code and a gate
 never there are the same defect. `D3` is **declared, not derived** — see the note below the
 table.
 
-## The ledger (31 rows)
+## The ledger (33 rows)
 
 | # | capability | claim | state | D1 | D2 | D3 (declared) | D4 | product callers | site |
 | ---: | --- | --- | --- | :---: | :---: | --- | :---: | --- | --- |
@@ -57,19 +57,21 @@ table.
 | 29 | post-hoc learning loop | product | **product** | ✓ | ✓ | declared: once a host injects a loop through CortexMemoryOptions.learning and reports a verdict, the windows, verdicts and settled-id set are held by the loop itself, and settle() attributes credit from that held state into the value store -- no argument is re-supplied at settle time | ✓ | 2, e.g. `packages/cortex-memory/src/memory.ts` | `packages/cortex-memory/src/learning-loop.ts` |
 | 30 | browser persistence (OPFS) | product | **product** | ✓ | ✓ | declared: reads the OPFS handle the browser gives it, and the writer claim it holds itself | ✓ | — | `packages/cortex-storage/src/browser/opfs.ts` |
 | 31 | browser persistence (IndexedDB) | product | **product** | ✓ | ✓ | declared: opens the database the browser hands it and reads only the records its own transaction wrote | ✓ | `packages/cortex-storage/src/browser/opfs.ts` | `packages/cortex-storage/src/browser/idb.ts` |
+| 32 | node persistence (SQLite) | product | **product** | ✓ | ✓ | declared: opens the database file the caller names and reads only the rows its own statements wrote, purging expired ones after every write | ✓ | — | `packages/cortex-storage/src/storage/sqlite.ts` |
+| 33 | node persistence (PostgreSQL) | product | **product** | ✓ | ✓ | declared: queries the pool the caller owns, and the schema it needs is the one ensurePgSchema creates from its own DDL | ✓ | — | `packages/cortex-storage/src/storage/pg.ts` |
 
 ## Summary
 
 | | rows |
 | --- | ---: |
-| product | 22 |
+| product | 24 |
 | blocked | 0 |
 | instrument | 9 |
 | gap | 0 |
 | of the product rows, behind a configuration switch | 7 |
-| **total** | **31** |
+| **total** | **33** |
 
-Product completeness by this measure: **22/31** capabilities are reachable by a customer. The rest are 0 blocked, 9 owned by the instrument and 0 absent.
+Product completeness by this measure: **24/33** capabilities are reachable by a customer. The rest are 0 blocked, 9 owned by the instrument and 0 absent.
 
 ## Why `D3` is declared and not derived
 
