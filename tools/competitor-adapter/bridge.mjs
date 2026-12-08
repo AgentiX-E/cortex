@@ -36,9 +36,23 @@
  * | `CORTEX_ADAPTER_LABEL` | `cortex-session` | the row label in their report |
  * | `CORTEX_ADAPTER_SESSION_BUDGET` | unbounded | the admission ceiling, in `budgetUnit` |
  * | `CORTEX_ADAPTER_BUDGET_UNIT` | `turns` | `turns` or `chars` |
- * | `CORTEX_ADAPTER_THRESHOLD` | `0` | the relevance floor |
+ * | `CORTEX_ADAPTER_THRESHOLD` | `0` | the product's **admission gate**, a value in `confidence × sourceTrust × (0.5 + 0.5 × recency)` whose reachable maximum is 0.5 — *not* a relevance floor |
  * | `CORTEX_ADAPTER_TRIM` | `0` | `1` turns on turn-level trimming |
  * | `CORTEX_ADAPTER_NOW` | dispatch time | the clock the date arithmetic reads |
+ *
+ * `CORTEX_ADAPTER_THRESHOLD` was documented as "the relevance floor" until a smoke showed a query with no
+ * overlap returning the whole store. It never was one: `CortexSessionProvider` spends it on `admitSessions`,
+ * which gates a turn's **value**, while relevance (`lexicalRelevance`, term overlap in 0..1) only **orders** the
+ * survivors. Two numbers in two units, and a reader who took the old wording at face value would set 0.9 to mean
+ * "only relevant hits" and get "nothing admitted".
+ *
+ * ## The one request field this file reads, and the unit it is read in
+ *
+ * `search` accepts an optional `threshold` — their harness's own per-search similarity floor, which their
+ * `Provider.search` passes to us. It is applied to the hit's `score`, the only number on this side that is in the
+ * caller's unit, and hits below it are dropped **after** the product has ranked and cut. Dropping before the cut
+ * would need a second query into the store, and a provider whose floor silently changed its ordering would be
+ * two mechanisms in one call.
  *
  * ## The one rule this file adds to `PROTOCOL.md`
  *
@@ -182,14 +196,21 @@ async function handle(request) {
     }
     case 'search': {
       const limit = number(request.limit, Number.POSITIVE_INFINITY);
+      // The caller's floor, in the caller's unit: `score` is `lexicalRelevance`, term overlap in 0..1. Absent
+      // means "no floor", which is the wide arm and the one every measurement in this repository has used.
+      const floor =
+        request.threshold === undefined || request.threshold === null
+          ? undefined
+          : number(request.threshold, 0);
       const hits = await provider.search(String(request.query ?? ''), {
         limit,
         ...(request.asOf === undefined || request.asOf === null ? {} : { asOf: request.asOf }),
       });
+      const kept = floor === undefined ? hits : hits.filter((hit) => (hit.score ?? 0) >= floor);
       // The ceiling is enforced rather than trusted: see the header.
       return {
         ok: true,
-        hits: hits.slice(0, limit).map((hit) => ({
+        hits: kept.slice(0, limit).map((hit) => ({
           text: hit.text,
           ...(hit.score === undefined ? {} : { score: hit.score }),
           ...(hit.at === undefined ? {} : { at: hit.at }),
@@ -221,3 +242,11 @@ for await (const line of lines) {
   process.stdout.write(`${JSON.stringify(response)}\n`);
   if (exit) break;
 }
+
+// Ending the loop is not ending the process. `break` leaves readline on a stdin that is still open -- the caller
+// holds the write end of this pipe -- so node stays alive with nothing left to read, and a `close()` that answers
+// and never dies is a job that reaches its timeout after printing a clean transcript. Observed, not theorised:
+// the MemoryBench adapter's `close()` hung exactly here, and `converse()` in the test above could not see it
+// because it closes stdin by construction and the child then exits from EOF.
+lines.close();
+process.stdin.destroy();

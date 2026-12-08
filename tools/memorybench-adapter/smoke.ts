@@ -9,8 +9,12 @@
  * no token is spent -- which is why it is the first thing the workflow runs and the reason nothing is
  * quoted from a run that has not reached it.
  *
- * Two sessions, three questions, and one deliberate miss: a search that returns everything would pass a
- * check that only asked "did it return hits".
+ * Two sessions, two questions, and one deliberate miss. The questions assert **rank**, not membership: a
+ * store that returns both sessions with the wrong one first would pass a "contains" check and give their
+ * reader the wrong prompt. The miss asserts the floor: their `SearchOptions.threshold` is a similarity
+ * floor, the adapter copies it into the request, and the bridge applies it to `score` -- so a query whose
+ * words appear nowhere in the corpus returns nothing. Without that floor the store returns both sessions
+ * at score 0, which is what this file printed on the run that found the gap.
  */
 
 import { CortexProvider } from './src/providers/cortex';
@@ -40,11 +44,13 @@ const sessions: UnifiedSession[] = [
   },
 ];
 
-const expectations: Array<{ query: string; contains: string; absent?: string }> = [
-  { query: 'who is my landlord?', contains: 'Duarte' },
-  { query: 'what laptop do I use?', contains: 'Framework' },
-  { query: 'what is the capital of Portugal?', contains: 'Lisbon', absent: 'Framework' },
+const expectations: Array<{ query: string; first: string }> = [
+  { query: 'who is my landlord?', first: 'Duarte' },
+  { query: 'what laptop do I use?', first: 'Framework' },
 ];
+
+/** The floor their harness can send, and the lowest score `lexicalRelevance` gives to real overlap. */
+const FLOOR = 0.01;
 
 function fail(message: string): never {
   process.stderr.write(`smoke: ${message}\n`);
@@ -69,20 +75,41 @@ if (progress.length !== 1 || progress[0] !== sessions.length) {
 
 for (const expectation of expectations) {
   const results = await provider.search(expectation.query, { containerTag: 'smoke', limit: 5 });
-  const text = results.map((hit) => String(hit.content)).join('\n');
   if (results.length === 0) fail(`"${expectation.query}" returned nothing`);
-  if (!text.includes(expectation.contains)) {
+  const first = String(results[0]?.content ?? '');
+  if (!first.includes(expectation.first)) {
+    // Rank, not membership: the harness formats hits in the order it receives them, so "the right session is
+    // somewhere in the list" is a weaker claim than the one this smoke has to make.
     fail(
-      `"${expectation.query}" returned no hit containing ${expectation.contains}: ${text.slice(0, 200)}`,
+      `"${expectation.query}" put the wrong hit first: wanted ${expectation.first}, got ${first.slice(0, 120)}`,
     );
   }
-  if (expectation.absent !== undefined && text.includes(expectation.absent)) {
-    fail(
-      `"${expectation.query}" returned a hit containing ${expectation.absent}, which is the other session`,
-    );
-  }
-  process.stdout.write(`ok  "${expectation.query}" -> ${String(results.length)} hit(s)\n`);
+  process.stdout.write(`ok  "${expectation.query}" -> first hit is ${expectation.first}\n`);
 }
+
+// The floor: a question none of whose words appear in either session. Their harness sends a floor per search and
+// the adapter passes it through, so the store must say "nothing" rather than hand the reader both sessions at
+// score 0 -- which is what it did before the floor reached it, and what the first dispatch of this job printed.
+const miss = await provider.search('what is the capital of Portugal?', {
+  containerTag: 'smoke',
+  limit: 5,
+  threshold: FLOOR,
+});
+if (miss.length !== 0) {
+  fail(
+    `a query with no overlapping term returned ${String(miss.length)} hit(s) under a ${String(FLOOR)} floor: ` +
+      `${JSON.stringify(miss.map((hit) => hit.content).slice(0, 2))}`,
+  );
+}
+// ... and the floor must not be so eager that it cuts a real hit, or the check above would pass on a store
+// that answered nothing at all.
+const kept = await provider.search('who is my landlord?', {
+  containerTag: 'smoke',
+  limit: 5,
+  threshold: FLOOR,
+});
+if (kept.length === 0) fail('the floor cut the session that answers the question');
+process.stdout.write(`ok  a ${String(FLOOR)} floor drops the miss and keeps the hit\n`);
 
 // `clear` is what their harness calls between containers. A store that kept its corpus would answer every
 // question from every haystack it had ever seen -- which scores well and measures nothing.
@@ -93,4 +120,8 @@ const afterClear = await provider.search('who is my landlord?', {
 });
 if (afterClear.length !== 0) fail(`clear left ${String(afterClear.length)} hit(s)`);
 process.stdout.write('ok  clear left nothing behind\n');
+
+// The child is a process, and a live child keeps this one's event loop open: without this the smoke prints its
+// verdict and then hangs until the job's timeout, which is a red job reporting the opposite of the transcript.
+await provider.close();
 process.stdout.write('smoke passed\n');

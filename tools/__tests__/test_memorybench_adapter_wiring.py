@@ -86,6 +86,52 @@ def test_the_build_builds_the_packages_the_store_imports() -> None:
     )
 
 
+def test_the_smoke_can_fail_on_a_store_that_answers_everything() -> None:
+    """A smoke that only asks "did it return hits" is passed by a store that returns the whole corpus.
+
+    The first dispatch of this job printed `smoke: "what is the capital of Portugal?" returned a hit containing
+    Framework` and failed -- which was the smoke working and the wiring not: their `SearchOptions.threshold` was
+    accepted by the adapter, forwarded in the request, and ignored by the bridge. Two things keep that from
+    coming back: the miss is asserted under a floor, and the positives assert rank rather than membership.
+    """
+    text = read(ROOT / 'tools/memorybench-adapter/smoke.ts')
+    assert re.search(r'threshold:\s*FLOOR', text), (
+        'the smoke never sends a floor, so the miss can only be asserted by a store that abstains on its own'
+    )
+    assert re.search(r'results\[0\]', text), (
+        'the positive checks read every hit rather than the first, so a store that ranks the wrong session first '
+        'still passes'
+    )
+    assert 'fail(' in text[text.index('const miss') : text.index('const kept')], (
+        'the miss is measured but not asserted'
+    )
+    # And the bridge has to be the thing that applies it, or the smoke would be testing a filter the adapter did.
+    bridge = read(ROOT / 'tools/competitor-adapter/bridge.mjs')
+    assert re.search(r"request\.threshold", bridge), 'the bridge drops the floor the adapter forwards'
+
+
+def test_the_smoke_stops_the_bridge_it_started() -> None:
+    """A child process holding the event loop means the smoke never exits, and a job that never exits is red.
+
+    Measured locally: with the adapter and the bridge working, the driver printed every line and then stayed
+    alive until it was timed out, because the spawned child keeps the parent's event loop open. Their `Provider`
+    interface has no `close`, so the adapter grows one and the smoke calls it -- otherwise the first run that got
+    past the assertions would have spent thirty minutes reaching the job's timeout.
+    """
+    adapter = read(ADAPTER)
+    assert re.search(r'async close\(', adapter), (
+        'the adapter cannot stop its child, so the process that used it cannot end'
+    )
+    smoke = read(ROOT / 'tools/memorybench-adapter/smoke.ts')
+    assert re.search(r'await provider\.close\(\)', smoke), (
+        'the smoke never closes the bridge, so `bun run smoke-cortex.ts` hangs after printing its verdict'
+    )
+    # The bridge has to answer the request, or `close` would wait for a reply that never comes.
+    assert re.search(r"case 'shutdown'", read(ROOT / 'tools/competitor-adapter/bridge.mjs')), (
+        'the bridge does not implement the shutdown op the close method sends'
+    )
+
+
 def test_the_adapter_declares_the_five_methods_the_interface_requires() -> None:
     text = read(ADAPTER)
     for method in ('initialize', 'ingest', 'awaitIndexing', 'search', 'clear'):

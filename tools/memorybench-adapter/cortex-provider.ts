@@ -181,6 +181,25 @@ export class CortexProvider implements Provider {
     await this.send({ op: 'reset' });
   }
 
+  /**
+   * Stop the bridge. Not part of their `Provider` interface, and it does not need to be: their harness holds one
+   * provider for the length of a run and exits when the run ends, so nothing there ever asks a provider to close.
+   *
+   * This exists because a spawned child keeps the parent's event loop open, and that is not a theory: the driver
+   * that first ran this adapter against the bridge printed every expected line and then sat there until it was
+   * killed, because the child was still alive. A smoke that ends with `smoke passed` and never exits is a job
+   * that reaches its timeout and reports the opposite of what the file printed.
+   *
+   * The bridge answers `shutdown` with `{ok: true, then: 'exit'}` and breaks its own loop, so the acknowledgement
+   * is the last thing it writes and the child is gone by the time this resolves.
+   */
+  async close(): Promise<void> {
+    if (this.child === null) return;
+    // A failure here is not worth a throw: the exit handler already rejected anything in flight, and the only
+    // thing left to do is let the handle go.
+    await this.send({ op: 'shutdown' }).catch(() => undefined);
+  }
+
   private send(request: Record<string, unknown>): Promise<Record<string, unknown>> {
     const child = this.child;
     if (child === null) throw new Error('provider is not initialized');

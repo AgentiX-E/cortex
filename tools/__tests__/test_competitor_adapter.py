@@ -113,6 +113,44 @@ def test_search_honours_the_ceiling_the_protocol_makes_the_caller_s_contract() -
     assert len(responses[1]["hits"]) <= 2
 
 
+def test_search_returns_nothing_when_the_caller_s_floor_excludes_every_hit() -> None:
+    """Their harness sends a similarity floor per search; a request field that is read and dropped is a lie.
+
+    `Provider.search` in MemoryBench takes `SearchOptions.threshold`. The adapter copies it into this request,
+    and until now this file ignored the field: the floor a caller set could never cut anything, so a query whose
+    words appear nowhere in the corpus returned the whole store. That is not "retrieval"; it is the shape that
+    reads as a store returning everything, and it is what made the MemoryBench smoke's deliberate miss fail.
+
+    The floor is applied to `score`, which is the only number in the caller's unit here (`lexicalRelevance`, 0..1
+    term overlap). It is **not** the product's own admission gate -- `CORTEX_ADAPTER_THRESHOLD` reaches a value
+    gate whose maximum is 0.5, and reading one as the other is the same unit error that once made this adapter
+    score 25.4% recall against a lexical index's 93.6%.
+    """
+    responses = converse(
+        [
+            {
+                "op": "ingest",
+                "sessions": [
+                    session("s1", "I adopted a golden retriever named Biscuit."),
+                    session("s2", "The boiler was serviced on a Tuesday."),
+                ],
+            },
+            # No term of this query appears in either session: with no floor, both come back and both score 0.
+            {"op": "search", "query": "capital of Portugal", "limit": 5},
+            # The same query under a floor: nothing is at or above it, so the answer is an empty result, not a
+            # refusal -- `ok: true` with `hits: []` is how this protocol says "I have nothing".
+            {"op": "search", "query": "capital of Portugal", "limit": 5, "threshold": 0.01},
+            # And the floor must not be so eager that a real hit disappears with it.
+            {"op": "search", "query": "golden retriever", "limit": 5, "threshold": 0.01},
+        ]
+    )
+    assert len(responses[1]["hits"]) == 2
+    assert [hit["score"] for hit in responses[1]["hits"]] == [0, 0]
+    assert responses[2] == {"ok": True, "hits": []}
+    assert len(responses[3]["hits"]) == 1
+    assert "Biscuit" in responses[3]["hits"][0]["text"]
+
+
 def test_a_refusal_is_a_response_and_not_a_broken_pipe() -> None:
     responses = converse(
         [
@@ -134,6 +172,34 @@ def test_a_refusal_is_a_response_and_not_a_broken_pipe() -> None:
 def test_shutdown_answers_and_then_stops() -> None:
     responses = converse([{"op": "shutdown"}])
     assert responses[0] == {"ok": True}
+
+
+def test_shutdown_ends_the_process_while_the_parent_still_holds_its_pipe() -> None:
+    """`break` leaves the loop; it does not end the process, and the difference is a hang with a clean transcript.
+
+    Measured: the MemoryBench adapter's `close()` sent `shutdown`, the bridge answered, and both processes stayed
+    alive until they were killed -- because the parent still held the write end of this child's stdin and readline
+    kept it referenced. `converse` cannot see this: it closes stdin by construction, so the child exits from EOF
+    and the test passes for the wrong reason. This one holds the pipe open on purpose.
+    """
+    process = subprocess.Popen(
+        ["node", str(BRIDGE)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        cwd=REPO,
+    )
+    try:
+        assert process.stdin is not None and process.stdout is not None
+        process.stdin.write(json.dumps({"op": "shutdown"}) + "\n")
+        process.stdin.flush()
+        assert json.loads(process.stdout.readline())["ok"] is True
+        # Ten seconds is generous for a process that is already idle; the failure this guards is permanent.
+        process.wait(timeout=10)
+    finally:
+        if process.poll() is None:
+            process.kill()
+    assert process.returncode == 0
 
 
 def test_the_python_adapter_defines_every_method_their_abc_requires() -> None:
