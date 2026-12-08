@@ -342,6 +342,15 @@ const ENTRY_FILES = [
   // `blocked` after the capability became reachable, which is the failure mode this list was built to
   // refuse.
   'packages/cortex-ai/src/agent/index.ts',
+  // The fourth and fifth entries: the two browser stores. They are entries for the reason the third
+  // one is -- the caller is the customer's application -- and for one more that the third does not
+  // have. `@agentix-e/cortex-storage/opfs` and `/idb` are `exports` subpaths, so `opfs.ts` and
+  // `idb.ts` are not barrels re-exporting from a neighbour: they *declare* what a browser installer
+  // imports. Before this, the ledger had no row for a capability the package ships and the browser
+  // job tests, which meant the one part of the product a browser user touches was the one part the
+  // audit could not see.
+  'packages/cortex-storage/src/browser/opfs.ts',
+  'packages/cortex-storage/src/browser/idb.ts',
 ];
 
 /**
@@ -407,13 +416,20 @@ function reachableNames(index, texts) {
     // reason; this walk still *traverses* one, because the modules it points at
     // are genuinely loaded.
     if (isBarrelFile(file)) continue;
+    const isEntry = ENTRY_FILES.includes(file);
     for (const token of identifierTokens(text)) {
       if (!declared.has(token)) continue;
       // A declaration is not a reference. Without this the declaring file makes
       // its own exports reachable, which is how `DisclosureSession` -- whose only
       // mention is its own `export class` line -- came out as reachable on the
       // first run of this walk.
-      if (declared.get(token)?.has(file) === true) continue;
+      //
+      // The exception is an entry, and it is the definition of the word: an entry is where a
+      // customer's code starts, so what it declares is reachable because the customer imports
+      // it. A barrel entry does not collide with this rule, because a name it re-exports is
+      // declared in the file it re-exports *from*, not in the barrel -- which is why
+      // `test_a_barrel_does_not_make_its_exports_reachable` stays green.
+      if (declared.get(token)?.has(file) === true && !isEntry) continue;
       reachable.add(token);
     }
   }

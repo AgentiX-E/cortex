@@ -414,3 +414,62 @@ class TestRegisteredArmReach:
         result = run(root)
         assert result.returncode == 1, result.stdout
         assert 'unknown' in result.stderr
+
+
+def test_an_entry_s_own_declaration_is_reachable_and_an_inner_file_s_is_not(tmp_path: Path) -> None:
+    """The two directions of "a declaration is not a reference", where the exception is the entry.
+
+    `CortexMemory` is declared in `memory.ts`, which is an entry, and nothing in the tree mentions it
+    -- the fixture's only reference is its own `export class` line. It is reachable because an entry
+    is where a customer's code starts: the customer writes `import { CortexMemory }` and that is the
+    whole proof. `usedOnlyBySession` is the mirror case and stays blocked: it is declared in a file
+    nobody starts from.
+
+    This pair is why the rule is "an entry's own declarations" rather than "any file's own
+    declarations". The second rule would make every orphan in the tree reachable, which is the shape
+    the first run of this walk produced for `DisclosureSession`.
+    """
+    files = dict(BASE_FILES)
+    decl = declarations(
+        row(id=1, symbol='CortexMemory', site='packages/cortex-memory/src/memory.ts'),
+        row(
+            id=2,
+            capability='unused helper',
+            expect='product-blocked',
+            symbol='usedOnlyBySession',
+            site='packages/cortex-memory/src/disclosure/session.ts',
+            reason='nothing outside its own file mentions it; the row is debt, not a surface',
+        ),
+    )
+    result = ledger(tmp_path, files, decl, '--check')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'the record and the code agree' in result.stdout
+
+
+def test_a_non_entry_module_is_not_reachable_by_declaring_itself(tmp_path: Path) -> None:
+    """The unchanged half, asserted so the exception cannot widen into the rule.
+
+    The file has to be one the walk *visits*, or the test says nothing: `dead.ts` is imported by
+    nobody, so it never enters the queue and a widened exception would leave it blocked for the
+    wrong reason. The first version of this test used exactly that file and passed a mutation that
+    made every file's own declaration reachable. `admission.ts` is imported by the entry, so it is
+    visited, and its second export is mentioned nowhere -- which is the state the rule is about.
+    """
+    files = dict(BASE_FILES)
+    files['packages/cortex-memory/src/admission.ts'] = (
+        'export function decideWrite() { return 1; }\n'
+        'export function unusedSibling() { return 2; }\n'
+    )
+    decl = declarations(
+        row(
+            id=1,
+            capability='unused sibling',
+            expect='product-blocked',
+            symbol='unusedSibling',
+            site='packages/cortex-memory/src/admission.ts',
+            reason='the file is visited through the entry and nothing names this export',
+        )
+    )
+    result = ledger(tmp_path, files, decl, '--check')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'the record and the code agree' in result.stdout
