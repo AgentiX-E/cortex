@@ -119,6 +119,11 @@ dispatch's own `memoryArmConfig` says `resolution=raw`; `45543010618`'s feature 
 setting with a fallback to the **control rendering** — so a dispatch of this workflow cannot name the arm that
 ships, and the fallback is silent. Two fields moved: the ask and the rendering.
 
+> The quote above is the state the reading was taken under. **§236.149 moved the fallback to the adopted
+> `layered`**, in the workflow and in the dispatcher's default, and moved the registration gate's `resolution`
+> entry to read the adoption record instead of restating `raw`: a fallback that reaches back past an adoption is
+> the same defect this paragraph is about, and it was still there after the paragraph.
+
 The pairing does not need a second dispatch to be read like-for-like, because `45543010618` **is** a resolution
 pairing: its baseline side is `raw` + `verbatim-acts` on the same 500 questions at the same load, archived inside
 the same eight artifacts (`ablation.baselineCorrectByRun`). The extraction is validated by reproducing the

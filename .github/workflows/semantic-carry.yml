@@ -403,8 +403,10 @@ jobs:
           CORTEX_MEMORY_SESSION_CLOCK: ${{ inputs.pairing == 'clock' && 'on' || 'off' }}
           # The third one-flag pair, derived for the same reason the clock above is: here the form IS the
           # pairing, so a second channel would let a dispatch say `pairing=resolution` while its treatment
-          # rendered whole turns. `raw` is what the product does when the key is absent, which is why the
-          # control side of this pairing and a run that names nothing are the same rendering.
+          # rendered whole turns. `raw` is the harness's own default and therefore the control side of this
+          # pairing -- not what the product does when the key is absent: `§236.149` moved that to the
+          # adopted `layered`, and `benchmark-cortex-memory.yml`'s fallback with it. The difference is the
+          # point: here `raw` names a side, there an absent variable means the arm.
           # `ask` joins `resolution` on the layered side: the ask has never been priced on the
           # rendering that ships, and a pair that measured it on `raw` would be the mistake
           # `RETRACTIONS.md` 28 withdraws, made again with an instrument that cannot be blamed.

@@ -1051,10 +1051,20 @@ const RESOLUTIONS: readonly string[] = ['raw', 'layered'];
  * - this arm defaults the **control**, because the value here describes what one dispatch administered, and
  *   a dispatch that names nothing administered the rendering every published number was produced under.
  *
- * The dispatcher writes the variable explicitly before every run (`dispatch-cortex-memory-ab.py`), so the
- * two only diverge for a hand-dispatched workflow: that run measures the control, and its artifact says
- * `resolution=raw`, which is true. A dispatch that wants the shipped arm names `layered` -- and then the
- * artifact says `layered` too. `tools/arm-adoptions.json` records which arm ships.
+ * The dispatcher writes the variable explicitly before every run (`dispatch-cortex-memory-ab.py`), and since
+ * `§236.149` it writes the **adopted** value when the operator names nothing -- because the old default was
+ * this constant, and a dispatch that fell back to it measured the control under the arm's name twice
+ * (`45636994046` charged a treatment with a +7-`MR` rendering and read `-4.96` for a `+0.83` change;
+ * `48097729235` was written with `resolution=raw` because the shell that dispatched it did not export the
+ * variable). The workflow's own fallback moved with it.
+ *
+ * Two routes still reach this constant, and both are the reason it cannot move: a local run that names
+ * nothing, and -- the one that matters -- the **control side of a one-flag pairing**, which the harness
+ * builds from the feature side's env var against this default. `semantic-carry.yml` sets
+ * `CORTEX_MEMORY_RESOLUTION=layered` for `pairing=resolution`, so if this default were also `layered` that
+ * pair would render both sides by form and administer nothing while reporting a delta.
+ * `tools/arm-adoptions.json` records which arm ships, and `test_resolution_wiring.py` holds the dispatcher's
+ * default, the workflow's fallback and the registration gate to that record in both directions.
  *
  * It is also why the value is always projected rather than spread conditionally: `raw` is a state this
  * campaign dispatches as its control, so a run that spelled it and a run that predates the field must not be

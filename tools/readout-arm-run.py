@@ -5206,6 +5206,29 @@ DISPATCH_FIELD_ALIASES = {
     'cortex_memory_thinking': ('reader.thinking', 'reader.thinkingRoutes'),
 }
 
+
+def adopted_rendering(path: Path | None = None) -> str:
+    """The rendering the project ships, from the record that names the dispatch which priced it.
+
+    A condition's registered value has to be what the **product** does, and once a field has an adoption
+    the baseline artifact is no longer that. Read rather than restated for the reason the rest of this
+    table gives in its own prose: two copies of one value are two things to forget, and this entry was
+    the copy that forgot. No row means nothing has been adopted, which is `raw`.
+    """
+    record = json.loads((path or ADOPTIONS).read_text(encoding='utf-8'))
+    rows = [row for row in record.get('adoptions') or [] if row.get('field') == 'resolution']
+    if not rows:
+        return 'raw'
+    if len(rows) > 1:
+        raise SystemExit(
+            f'{ADOPTIONS} carries {len(rows)} adoption rows for `resolution`; the registered value is '
+            'whichever of them is current, and this gate cannot tell which one that is.'
+        )
+    return str(rows[0].get('to') or '')
+
+
+ADOPTIONS = Path(__file__).resolve().parent / 'arm-adoptions.json'
+
 # Conditions the registration implies without a dispatch input of its own.
 #
 # §10.3 registers an arm; not everything that changes what its number *means* is one of the arm's
@@ -5287,9 +5310,17 @@ REGISTERED_CONDITIONS: dict[str, tuple[str, object]] = {
     # §14.133.2. The rendering's form list is the same shape an eighth time, and this seat has the sharper
     # edge of the eight: `resolution` is the only field here that changes how long a turn prints without
     # changing how many turns were wanted, so an artifact rendered by form would agree with every dispatch
-    # input while every number below the line was taken from a different prompt. `raw` is what
-    # `resolution_switch` reads from an absent variable and what `toMemoryArmConfig` projects.
-    'resolution': ('resolution', 'raw'),
+    # input while every number below the line was taken from a different prompt.
+    #
+    # §236.149. This entry used to read `raw`, on the stated ground that `raw` is "what `toMemoryArmConfig`
+    # projects". That was true of the *instrument's* unnamed state and false of the *product's*: `45543010618`
+    # adopted the form list (`+1.8` points, `MR +6.20`, `p = 0.0452`), `REGISTERED_ARM.resolution` has been
+    # `layered` since, and `tools/arm-adoptions.json` records the row. So this gate spent the intervening
+    # months calling every run of the shipped arm a departure from the registration and calling the control
+    # -- which is what `48098500569`'s predecessor accidentally was -- the registered configuration. The value
+    # is now read from the adoption record rather than restated, so the next adoption moves it and this file
+    # cannot be the stale copy: `test_resolution_wiring.py` holds it to the record in both directions.
+    'resolution': ('resolution', adopted_rendering()),
     # §139.1. Which judge graded the run is the ninth condition, and the only one whose registered
     # value is a *rule* rather than a setting: `reader` means the judge followed the arm, which is what
     # every archived artifact was graded under and what `resolveJudgeIdentity` records when nothing

@@ -32,6 +32,7 @@ here would make this file fail for a result rather than for a defect.
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 from pathlib import Path
 
@@ -47,6 +48,7 @@ PROMPT = ROOT / 'packages/cortex-memory/src/prompt.ts'
 MEMORY = ROOT / 'packages/cortex-memory/src/memory.ts'
 
 VARIABLE = 'CORTEX_MEMORY_RESOLUTION'
+ADOPTIONS = ROOT / 'tools/arm-adoptions.json'
 
 
 def read(path: Path) -> str:
@@ -161,16 +163,22 @@ def test_the_arm_forwards_the_form_through_a_compile_enforced_table() -> None:
 
 
 def test_the_workflow_forwards_the_variable_with_a_literal_fallback() -> None:
-    """`vars.X || 'raw'` rather than a bare `vars.X`, for the reason the switch uses `'off'`.
+    """A literal fallback rather than a bare `vars.X`, for the reason the switch uses one.
 
     A bare `vars.X` arrives as the empty string when the repository variable does not exist, and the arm's
-    reader maps that to `raw` as well -- so the run is right either way and the workflow cannot say whether
-    the variable was absent or empty.
+    reader maps that to its own default -- so the run is right either way and the workflow cannot say whether
+    the variable was absent or empty. **Which** literal is `test_the_workflow_fallback_is_not_the_control_either`'s
+    question; this one is about the shape, so that the two can fail for different reasons.
     """
-    forward = f"{VARIABLE}: ${{{{ vars.{VARIABLE} || 'raw' }}}}"
-    assert forward in read(WORKFLOW), (
-        f'{WORKFLOW.name} does not forward {VARIABLE} as `{forward}`. Without it the mechanism is '
-        'reachable from no dispatch at all.'
+    shape = re.search(
+        rf"{VARIABLE}:\s*\$\{{\{{[^}}]*\|\|\s*'[a-z-]+'\s*\}}\}}$",
+        read(WORKFLOW),
+        re.M,
+    )
+    assert shape is not None, (
+        f'{WORKFLOW.name} does not forward {VARIABLE} with a literal fallback. Without it the mechanism is '
+        'reachable from no dispatch at all, and with a bare `vars.` the workflow cannot tell an absent '
+        'variable from an empty one.'
     )
 
 
@@ -213,8 +221,11 @@ def test_the_dispatcher_refuses_a_rendering_the_arm_cannot_administer() -> None:
     for bad in ('layerd', 'Layered', 'true', 'on', '1', 'RAW'):
         with pytest.raises(SystemExit):
             module.resolution_switch({VARIABLE: bad})
-    assert module.resolution_switch({}) == 'raw'
-    assert module.resolution_switch({VARIABLE: '   '}) == 'raw'
+    # An absent or blank variable is the adopted rendering. That is a different question from this test's
+    # (whether a *named* value the arm cannot administer is refused), and `test_the_dispatcher_defaults_to_
+    # the_rendering_the_project_ships` is where the value itself is held to the record.
+    assert module.resolution_switch({}) == adopted()
+    assert module.resolution_switch({VARIABLE: '   '}) == adopted()
     assert module.resolution_switch({VARIABLE: ' layered '}) == 'layered'
     assert module.resolution_switch({VARIABLE: 'raw'}) == 'raw'
 
@@ -227,12 +238,13 @@ def test_the_departure_is_declared_only_when_the_form_moves() -> None:
     block = re.search(r'declared = sorted\(\s*\{.*?\n    \)\n', read(DISPATCH), re.S)
     assert block is not None, 'the dispatcher has no `declared = sorted({...})` block'
     entry = re.search(
-        r'\*\(\(["\']resolution["\'],\) if resolution != ["\']raw["\'] else \(\)\)',
+        r'\*\(\(["\']resolution["\'],\) if resolution != adopted_rendering\(\) else \(\)\)',
         block.group(0),
     )
     assert entry is not None, (
-        'the departure declaration does not name `resolution` under the `!= raw` condition, so a '
-        '`layered` dispatch is filed as a measurement of the configuration the project ships'
+        'the departure declaration does not compare `resolution` against `adopted_rendering()`, so either a '
+        'dispatch of the shipped arm declares a field it did not move, or a control run is filed as a '
+        'measurement of the configuration the project ships'
     )
 
 
@@ -266,10 +278,73 @@ def test_the_arms_vocabulary_is_the_dispatchers_vocabulary() -> None:
     assert arm_names == sorted(module.RESOLUTIONS), (
         f'the arm accepts {arm_names} and the dispatcher accepts {sorted(module.RESOLUTIONS)}.'
     )
+
+
+def adopted(field: str = 'resolution') -> str:
+    """The rendering the project ships, from the record that says so and names its evidence."""
+    record = json.loads(read(ADOPTIONS))
+    rows = [row for row in record['adoptions'] if row['field'] == field]
+    assert len(rows) == 1, f'{ADOPTIONS.name} carries {len(rows)} rows for {field!r}'
+    assert rows[0].get('dispatch'), f'the {field!r} adoption names no dispatch, so it prices nothing'
+    return str(rows[0]['to'])
+
+
+def test_the_dispatcher_defaults_to_the_rendering_the_project_ships() -> None:
+    """`48098500569`, and the minute before it shipped.
+
+    An operator who does not export the variable used to get the control: `resolution_switch({})` returned
+    `raw`, so the dispatch rendered the pre-adoption prompt and its artifact recorded the departure honestly
+    -- after two hours and ¥14. That is `45636994046`'s shape again, one layer up: the pair gate caught the
+    comparison, and nothing caught the *default*. The default has to be the arm, because the arm is what a
+    run is for; the control is a thing you name.
+    """
+    module = load(DISPATCH, 'dispatch_cortex-memory_ab')
+    assert module.resolution_switch({}) == adopted(), (
+        'an unset variable renders the control, so every dispatch that does not name a rendering measures a '
+        f'configuration the project does not ship ({adopted()!r} is the adopted one)'
+    )
+
+
+def test_the_workflow_fallback_is_not_the_control_either() -> None:
+    """The other door into the same run: a dispatch from the web UI never sees the dispatcher's script.
+
+    `vars.X || 'raw'` is the fallback the repository has lived with since the axis existed, and it is the
+    same defect as the dispatcher's default: a variable nobody set, a run that renders the control, and an
+    artifact whose `resolution=raw` is true. Reading the fallback out of the file rather than searching for
+    the value, because `raw` appears elsewhere in this workflow as the archived artifacts' state.
+    """
+    workflow = read(WORKFLOW)
+    fallback = re.search(
+        r'CORTEX_MEMORY_RESOLUTION:\s*\$\{\{\s*vars\.CORTEX_MEMORY_RESOLUTION\s*\|\|\s*\'([a-z-]+)\'\s*\}\}',
+        workflow,
+    )
+    assert fallback is not None, 'the workflow no longer reads the rendering from a repository variable'
+    assert fallback.group(1) == adopted(), (
+        f'the workflow falls back to {fallback.group(1)!r} when the variable is unset, and the project ships '
+        f'{adopted()!r}'
+    )
+
+
+def test_the_instrument_default_is_the_control_and_the_dispatch_default_is_not() -> None:
+    """Two defaults, two questions, and the difference is now stated rather than denied.
+
+    `bench-memory-arm.ts` is an instrument: its unnamed state is the zero a treatment is measured against,
+    and every dispatched run names a value anyway because the dispatcher writes one. The dispatcher launches
+    the product, so its unnamed state is the product. The pair used to be asserted equal -- which was true
+    while nothing had been adopted and became the defect the moment `layered` was -- so the assertion is
+    now that they differ by exactly the adoption.
+    """
+    arm = read(ARM)
     default = re.search(r"const DEFAULT_RESOLUTION = '(\w+)'", arm)
-    assert default is not None and default.group(1) == module.resolution_switch({}), (
-        'the arm default and the dispatcher default disagree, so an unset variable means two things '
-        'depending on which side of the dispatch is asked'
+    assert default is not None, 'the instrument has no unnamed rendering'
+    module = load(DISPATCH, 'dispatch_cortex-memory_ab')
+    assert default.group(1) != module.resolution_switch({}), (
+        'the instrument and the dispatcher share one unnamed value, so this test cannot tell which of the '
+        'two was changed'
+    )
+    assert default.group(1) == 'raw', (
+        f"the instrument's zero is {default.group(1)!r}; the control is `raw` and a second zero would make "
+        'every archived reading uncomparable to a fresh one'
     )
 
 

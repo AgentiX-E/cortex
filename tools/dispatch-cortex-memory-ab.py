@@ -133,9 +133,13 @@ SESSION_CLOCKS = ("off", "on")
 
 # §14.133.2. The rendering's form list, on the same rule as the switch above: its own variable rather than
 # a third name in the width's grammar, because the width says how many characters a turn may spend and this
-# says what the turn becomes. `raw` is the registered rendering every archived artifact was produced under.
+# says what the turn becomes. `raw` is the control and the rendering the baseline artifact ran;
+# `layered` is what the project ships, adopted by `45543010618` and recorded in `arm-adoptions.json`.
 RESOLUTION_VARIABLE = "CORTEX_MEMORY_RESOLUTION"
 RESOLUTIONS = ("raw", "layered")
+# The adoption record the dispatcher defaults from: one row per field the product has moved since
+# `arm-config-baseline.json` was recorded, each naming the dispatch that priced it.
+ADOPTIONS = Path(__file__).resolve().parent / "arm-adoptions.json"
 
 # `PREREG-TURN-FILL.md`'s instrument, and the first variable on this channel that is **not an arm
 # option**: it says which two sides exist rather than what the treatment is. That is what makes it safe
@@ -1171,29 +1175,61 @@ def session_clock_switch(environ: dict[str, str] | None = None) -> str:
     )
 
 
+def adopted_rendering(path: Path | None = None) -> str:
+    """The rendering the project ships, from the record that names the dispatch which priced it.
+
+    Read rather than restated. `tools/arm-adoptions.json` is the one place an adoption lives, and
+    `registered-arm.test.ts` already holds the product's `REGISTERED_ARM` to it -- a second copy here
+    would be a third thing to forget, which is the defect §236.149 is about. No row means nothing has
+    been adopted, and then the record's value is the control, which is `raw`.
+    """
+    record = json.loads((path or ADOPTIONS).read_text(encoding="utf-8"))
+    rows = [row for row in record.get("adoptions") or [] if row.get("field") == "resolution"]
+    if not rows:
+        return "raw"
+    if len(rows) > 1:
+        raise SystemExit(
+            f"{ADOPTIONS} carries {len(rows)} adoption rows for `resolution`; the shipped rendering is "
+            "whichever of them is current, and this file cannot tell which one that is."
+        )
+    value = str(rows[0].get("to") or "")
+    if value not in RESOLUTIONS:
+        raise SystemExit(
+            f"{ADOPTIONS} adopts `resolution: {value!r}`, which this dispatcher cannot send "
+            f"({RESOLUTIONS}). An adoption the channel cannot administer is a dispatch that silently runs "
+            "the control."
+        )
+    return value
+
+
 def resolution_switch(environ: dict[str, str] | None = None) -> str:
     """Which rendering this dispatch asks for: `raw` or `layered`.
 
     Read from the dispatcher's environment for the reason `session_clock_switch` is: `--set` is checked
     against the registered table, and this is deliberately not a workflow input (the workflow sits one
     input below GitHub's ceiling). Strict on the value, because the mechanism is a rendering and a typo
-    that fell back to `raw` would produce the registered arm's prompt under a dispatch that asked for the
-    form list -- with an artifact that says `resolution=raw`, which is true and answers a different
+    that fell back to the control would produce the pre-adoption prompt under a dispatch that asked for
+    the form list -- with an artifact that says `resolution=raw`, which is true and answers a different
     question.
 
-    `raw` rather than blank on an absent variable, because it is the rendering every archived artifact was
-    measured under.
+    An absent variable is the **adopted** rendering, not the control. The old reason for `raw` was that
+    it is what every archived artifact ran, and that stopped being true when `45543010618` adopted the form
+    list: the artifacts after it render `layered`, and the product's own default has been `layered` since.
+    The cost of the old default was measured twice -- `45636994046` charged one treatment with a rendering
+    worth `+7` `MR` questions and recorded `-4.96` points for a change worth `+0.83`, and `48097729235`
+    was this dispatcher writing `resolution=raw` into the repository variable because the operator's shell
+    did not export it. A run for the product should run the product; the control is something to name.
     """
     raw = ((environ if environ is not None else os.environ).get(RESOLUTION_VARIABLE) or "").strip()
     if raw == "":
-        return "raw"
+        return adopted_rendering()
     if raw in RESOLUTIONS:
         return raw
     raise SystemExit(
         f"{RESOLUTION_VARIABLE} must be one of {RESOLUTIONS} (or unset): got {raw!r}. An unrecognised "
         "rendering is refused rather than defaulted, because the two differ in what the reader is shown: "
-        "a run that silently rendered the control would publish the registered arm's number under the "
-        "candidate's name."
+        "a run that silently rendered the control would publish the control's number under the "
+        "treatment's name."
     )
 
 
@@ -1821,7 +1857,13 @@ def main(argv: list[str] | None = None) -> int:
     # "names a field this run did not move" case the gate reports as an intention.
     session_clock = session_clock_switch()
     # §14.133.2, on the same rule as the seven above: the artifact always carries `resolution`, so the
-    # declaration is what tells the gate that a departure from `raw` is intended rather than left behind.
+    # declaration is what tells the gate that a departure from what the project ships is intended rather
+    # than left behind by the previous experiment.
+    #
+    # §236.149. The departure is measured against the **adopted** rendering, not against `raw`. `raw` is the
+    # baseline artifact's state, and an adoption is not a departure from the thing that replaced it: reading
+    # it as one made every dispatch of the shipped arm declare a field it had not moved -- the "names a
+    # field this run did not move" case this gate reports as an intention, on every single run.
     resolution = resolution_switch()
     # §139.1. Read before the declaration because the declaration is derived from it, and declared
     # only when it says something: `judge.source: "reader"` is the registered value every archived
@@ -1855,7 +1897,7 @@ def main(argv: list[str] | None = None) -> int:
             *(("indexEmbedding",) if index_embedding != "injected" else ()),
             *(("lexicalWeighting",) if lexical_weighting != "flat" else ()),
             *(("sessionClock",) if session_clock != "off" else ()),
-            *(("resolution",) if resolution != "raw" else ()),
+            *(("resolution",) if resolution != adopted_rendering() else ()),
             # The second look's own field, on the same rule a tenth time: `memoryArmConfig.readerSearch` is
             # always present (`false` on every archived artifact), so a run that turned it on and declared
             # nothing would be filed by the gate as a measurement of the shipped configuration -- and the
