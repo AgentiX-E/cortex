@@ -44,6 +44,11 @@ on:
         required: false
         default: ''
         type: string
+      budget_cny:
+        description: 'What the dispatch this probe precedes may spend. The probe fails when the balance is below it, because a balance that cannot cover the run is a 402 halfway through it'
+        required: false
+        default: '30'
+        type: string
 
 permissions:
   contents: read
@@ -88,13 +93,33 @@ jobs:
             echo "::error::the balance endpoint answered $code, so the key itself was not accepted"
             exit 1
           fi
+
+      - name: Check the balance covers the budget
+        env:
+          BUDGET_CNY: ${{ github.event.inputs.budget_cny }}
+        run: |
+          set -o pipefail
           # `is_available` is the provider's own verdict; `total_balance` is what a run can spend.
-          # Both are printed because a zero balance with `is_available: true` is a topped-up-tomorrow
-          # situation, and the two must not be read as one.
+          # Reading only the first is how a 3-CNY account passes a probe and then dies at question 53
+          # of a 30-CNY dispatch: available is not affordable, and D2's whole failure was the second.
           if grep -q '"is_available":[[:space:]]*false' /tmp/balance.json; then
             echo "::error::the key is valid but the account reports is_available=false; every paid dispatch will fail with 402 insufficient balance until it is topped up"
             exit 1
           fi
+          budget="${BUDGET_CNY:-30}"
+          python3 - "$budget" <<'PYBAL'
+          import json, sys
+          budget = float(sys.argv[1])
+          data = json.load(open('/tmp/balance.json'))
+          infos = data.get('balance_infos') or []
+          total = sum(float(info.get('total_balance', 0)) for info in infos)
+          print(f'balance: {total:.2f} CNY across {len(infos)} currency bucket(s); budget: {budget:.2f} CNY')
+          if total < budget:
+              print(f'::error::the balance ({total:.2f} CNY) does not cover the stated budget '
+                    f'({budget:.2f} CNY); this dispatch would die mid-pass with 402')
+              sys.exit(1)
+          print(f'::notice::the balance covers the budget with {total - budget:.2f} CNY to spare')
+          PYBAL
 
       - name: One chat call, two tokens
         env:

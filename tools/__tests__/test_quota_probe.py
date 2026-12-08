@@ -150,3 +150,25 @@ def test_the_probe_fails_the_job_when_the_key_cannot_spend() -> None:
     assert re.search(r'exit 1', text), (
         'the probe never exits non-zero, so an account that cannot spend produces a green run'
     )
+
+
+def test_the_probe_refuses_a_balance_below_the_stated_budget() -> None:
+    """The lesson D2 paid for: a balance that cannot cover the run is a 402 halfway through it.
+
+    Reading `is_available` is not enough. An account with 3 CNY is available and cannot pay for a
+    30-CNY dispatch, and that dispatch would spend its first hour producing two passes and then die --
+    which is exactly what `D2` did at 15:51 on 12-07, for a different reason. The probe therefore
+    takes the budget and compares, rather than reporting a number and leaving the comparison to whoever
+    reads it.
+    """
+    text = code_only()
+    assert 'budget' in text.lower(), 'the probe does not take the budget it is checking against'
+    assert re.search(r'total_balance', text), (
+        'the probe never reads `total_balance`, so "is_available" is the only thing it can say'
+    )
+    # The comparison has to fail the job, and it has to be *this* comparison. `'exit 1' in text` was
+    # the first version of this check and two other steps satisfy it, so removing the comparison's own
+    # exit stayed green -- the same "assert one of them" mistake as the status branches.
+    assert re.search(r'if total < budget:.*?sys\.exit\(1\)', text, re.DOTALL), (
+        'the balance comparison does not fail the job, so a short balance reads as a green probe'
+    )
