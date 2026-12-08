@@ -1,0 +1,184 @@
+# Ask the provider what it can afford, before a 70-minute dispatch asks on our behalf.
+#
+# ## The contradiction this file settles
+#
+# Run `47845545655` (`D2`, the reader rung) died at 15:51 on 12-07 with
+#
+#     402 Payment Required -- {"error":{"message":"Insufficient Balance (request_id: 1b2584e2-...)",
+#                                       "type":"insufficient_balance_error"}}
+#
+# and on 12-08 the account holder said the account has money. Both sentences can be true: one is a
+# fact about 15:51 and the other is a fact about when it was said, and an account can be topped up in
+# between. Nothing in the repository could distinguish those, so a planning round was spent on a
+# question the provider answers for free in one request:
+#
+#     GET https://api.deepseek.com/user/balance
+#     {"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"...", ...}]}
+#
+# That endpoint is the point of this workflow. A `chat` call that returns 200 proves the key reaches
+# the service; `is_available` and `total_balance` prove what the next dispatch can pay for, which is
+# the question a 30-yuan run actually depends on.
+#
+# ## Why it must not confuse the two statuses
+#
+# `retry.ts` retries 429 and refuses to retry 402 (`isQuotaExhausted` tests `status !== 429` first),
+# and it is right: a throttle clears on its own inside a window the provider states in `retry-after`,
+# while an empty balance does not clear at all. Reporting them as one status is what turned a balance
+# into "the provider is throttling us" and bought a round of the wrong analysis. Each branch here says
+# which one it saw and what the next step is.
+#
+# ## Why it is dispatch-only, and why it is this small
+#
+# The standing rule is that model measurements are raised by hand and recorded, never fired by a
+# commit. This one bills a fraction of a yuan -- an embedding of the word `probe`, and at most two
+# completion tokens -- and it is still dispatch-only, because the rule is about who asked. It is also
+# deliberately too small to be an evaluation: a probe that produces an answer can pass while the arm
+# that needs it cannot run.
+name: Provider quota probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      cheap_model:
+        description: 'Chat model to test with (empty = deepseek-chat, the arm default)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+  ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+
+jobs:
+  probe:
+    name: Provider quota probe (balance, one chat call, one embedding)
+    runs-on: ubuntu-latest
+    # No checkout, no install, no build: three curls against two services. Two minutes is the point
+    # at which a hung socket becomes a failed run rather than a run someone waits on.
+    timeout-minutes: 2
+    steps:
+      - name: Read the balance the provider reports
+        run: |
+          set -o pipefail
+          # The balance endpoint is asked first, and with `--max-time`, because a probe that hangs on
+          # the balance is a probe that never reaches its own answer.
+          code=$(curl -sS --max-time 20 -o /tmp/balance.json -w '%{http_code}' \
+            -H "Authorization: Bearer $DEEPSEEK_API_KEY" \
+            https://api.deepseek.com/user/balance || echo '000')
+          echo "balance endpoint: HTTP $code"
+          if [ -s /tmp/balance.json ]; then
+            cat /tmp/balance.json
+            echo
+          fi
+          {
+            echo '### Provider balance'
+            echo ''
+            echo "HTTP \`$code\`"
+            echo ''
+            if [ -s /tmp/balance.json ]; then
+              echo '```json'
+              cat /tmp/balance.json
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$code" != "200" ]; then
+            echo "::error::the balance endpoint answered $code, so the key itself was not accepted"
+            exit 1
+          fi
+          # `is_available` is the provider's own verdict; `total_balance` is what a run can spend.
+          # Both are printed because a zero balance with `is_available: true` is a topped-up-tomorrow
+          # situation, and the two must not be read as one.
+          if grep -q '"is_available":[[:space:]]*false' /tmp/balance.json; then
+            echo "::error::the key is valid but the account reports is_available=false; every paid dispatch will fail with 402 insufficient balance until it is topped up"
+            exit 1
+          fi
+
+      - name: One chat call, two tokens
+        env:
+          CHEAP_MODEL: ${{ github.event.inputs.cheap_model }}
+        run: |
+          set -o pipefail
+          model="${CHEAP_MODEL:-deepseek-chat}"
+          # `max_tokens: 2` and a one-word prompt: this measures reachability, not quality. A probe
+          # that can answer is an evaluation wearing a probe's name.
+          payload=$(printf '{"model":"%s","messages":[{"role":"user","content":"hi"}],"max_tokens":2,"stream":false}' "$model")
+          code=$(curl -sS --max-time 60 -o /tmp/chat.json -w '%{http_code}' \
+            -D /tmp/chat.headers \
+            -H "Authorization: Bearer $DEEPSEEK_API_KEY" \
+            -H 'Content-Type: application/json' \
+            -d "$payload" \
+            https://api.deepseek.com/chat/completions || echo '000')
+          echo "chat/completions ($model): HTTP $code"
+          if [ -s /tmp/chat.json ]; then head -c 600 /tmp/chat.json; echo; fi
+          {
+            echo ''
+            echo '### Chat reachability'
+            echo ''
+            echo "\`$model\`: HTTP \`$code\`"
+            echo ''
+            if [ -s /tmp/chat.json ]; then
+              echo '```json'
+              head -c 600 /tmp/chat.json
+              echo ''
+              echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          case "$code" in
+            200)
+              echo "the key can spend on $model"
+              ;;
+            402)
+              # The status that was read as a throttle for a round. It is a balance, and no retry
+              # ladder can clear it, which is why `retry.ts` refuses to retry it.
+              echo "::error::HTTP 402: the account cannot pay. This is a balance, not a throttle -- retrying will never clear it, and the run will die mid-pass exactly as D2 did."
+              exit 1
+              ;;
+            429)
+              # The status that was NOT seen. Printed with the provider's own window so the next
+              # dispatch can wait a known amount rather than guess.
+              retry_after=$(grep -i '^retry-after:' /tmp/chat.headers | tr -d '\r' | awk '{print $2}' | tail -1)
+              echo "::error::HTTP 429: throttled. retry-after=${retry_after:-unstated}s. This clears on its own; wait the stated window before dispatching."
+              exit 1
+              ;;
+            *)
+              echo "::error::chat/completions answered $code, which is neither a balance nor a throttle; read /tmp/chat.json before planning anything"
+              exit 1
+              ;;
+          esac
+
+      - name: One embedding, one word
+        run: |
+          set -o pipefail
+          # The same question for the other provider. `embedding-3` is what the arm uses, and an
+          # embedding that is out of quota fails the run before any answer is produced, so the two
+          # services are checked together rather than discovered one dispatch apart.
+          code=$(curl -sS --max-time 30 -o /tmp/embed.json -w '%{http_code}' \
+            -H "Authorization: Bearer $ZHIPU_API_KEY" \
+            -H 'Content-Type: application/json' \
+            -d '{"model":"embedding-3","input":["probe"]}' \
+            https://open.bigmodel.cn/api/paas/v4/embeddings || echo '000')
+          echo "embeddings (embedding-3): HTTP $code"
+          {
+            echo ''
+            echo '### Embedding reachability'
+            echo ''
+            echo "\`embedding-3\`: HTTP \`$code\`"
+            echo ''
+            if [ -s /tmp/embed.json ]; then
+              # The vector is 2048 floats; printing it would bury the status.
+              head -c 200 /tmp/embed.json
+              echo ''
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          case "$code" in
+            200) echo "the embedding key can spend on embedding-3" ;;
+            429) echo "::error::HTTP 429 from the embedding provider: throttled, wait the window" ; exit 1 ;;
+            402) echo "::error::HTTP 402 from the embedding provider: balance, not a throttle" ; exit 1 ;;
+            *)
+              echo "::error::embeddings answered $code; the arm cannot embed, so no dispatch can finish"
+              exit 1
+              ;;
+          esac
