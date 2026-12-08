@@ -4,8 +4,15 @@ Two files that let Maximem's LongMemEval harness read this repository's store in
 
 | file | what it is |
 | --- | --- |
-| `cortex_adapter.py` | their `Provider` ABC, implemented: `initialize` / `ingest` / `await_indexing` / `search` / `clear` |
+| `cortex_adapter.py` | their `Provider` ABC, implemented: `initialize` / `ingest` / `await_indexing` / `search` / `clear` / `close` |
 | `bridge.mjs` | this repository's store behind `tools/competitor-sut/PROTOCOL.md`, in the direction that makes us the child |
+
+The same bridge is read by a second harness: `tools/memorybench-adapter/` implements
+[Supermemory's `Provider`](https://github.com/supermemoryai/memorybench) over it, and
+`.github/workflows/benchmark-memorybench.yml` type-checks that adapter against their tree at a pinned commit
+before it runs anything — a green build there is the only thing that has ever compiled it. The two directions
+share one protocol on purpose: a competitor's store as our child, and our store as theirs, cannot drift into
+two protocols if there is one document and one bridge.
 
 `MEASURE-COMPETITOR-PAIRING.md` §5 licenses exactly one run through this: **same 500 questions, same answer
 prompt, same judge, our retrieval**. Their answering prompt is 21,366 characters and this repository's contract
@@ -70,6 +77,13 @@ python -m benchmarks.longmemeval.run --max-questions 20 \
 - **Turns carry `[<timestamp>] <role>: <text>`.** That prefix is this product's shipped corpus rendering, and
   every temporal question in the dataset resolves relative expressions against it. Sent bare, the store would be
   measured on a corpus it never sees.
+- **A caller's floor is read in the caller's unit.** `search` accepts an optional `threshold` and applies it to the
+  hit's `score` — term overlap, 0..1 — after the product has ranked and cut. It is deliberately *not* the
+  product's `CORTEX_ADAPTER_THRESHOLD`, which reaches `admitSessions` and gates a turn's **value** (maximum 0.5).
+  Reading one as the other is the unit error this adapter already paid for once at 25.4% recall: a caller asking
+  for 0.9 similarity to mean "only relevant hits" would have got "nothing admitted".
+- **`shutdown` ends the process, not just its loop.** A caller holds the write end of this child's stdin, so a
+  bridge that only breaks its read loop stays alive after answering — a clean transcript followed by a hang.
 
 ## Verified
 
@@ -77,3 +91,10 @@ python -m benchmarks.longmemeval.run --max-questions 20 \
 under their own `runner.types` (initialize → ingest → search → clear → close, `manifest` = `cortex-session`,
 `build` = `none`, one session in, one hit out, zero after `clear`). What is **not** verified is a scored run:
 that needs the full copy into their tree, `requirements-longmemeval.txt`, and a 20-question smoke first.
+
+The MemoryBench direction is verified further, because its job compiles the adapter rather than describing it:
+run `48010474258` cloned `supermemoryai/memorybench` at `063b86bf`, patched the name union, the registry and the
+provider config, read `tsc --noEmit` clean over their whole tree, and then smoked it — `first hit is Duarte`,
+`first hit is Framework`, `a 0.01 floor drops the miss and keeps the hit`, `clear left nothing behind`. That run
+cost ¥0: the bridge is lexical, so no provider was called. It says the adapter is a `Provider` and that the store
+is reachable; it says nothing about accuracy, which needs a scored dispatch with a priced reader and judge.
