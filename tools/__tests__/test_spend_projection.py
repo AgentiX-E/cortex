@@ -23,6 +23,7 @@ number that means something else:
 """
 
 import json
+import re
 import pathlib
 import subprocess
 
@@ -522,3 +523,86 @@ def test_the_per_thousand_questions_line_is_the_observed_price_times_a_thousand(
     assert "per 1,000 qs" in described.stdout
     assert "6.58 CNY" in described.stdout
     assert "embeddings not in the artifact" in described.stdout
+
+
+class TestTheModelSelector:
+    """A dispatch that runs a different model must be priced at that model or not at all.
+
+    `D2` is the case: the reader rung's registration carried a 30-CNY ceiling, the dispatch ran
+    `deepseek-v4-pro`, and 2.44 passes had already cost 35.63 at its peak rate while the same tokens
+    were 4.89 at chat's. The gate refused to price it (correctly -- see
+    `dispatch-cortex-memory-ab.py`), which left the experiment either unpriced or refused. The header of
+    this file had promised `--prices` for that day and `parseArgs` never implemented it, so the promise
+    was one more capability that existed only in a comment.
+    """
+
+    def _report(self, tmp_path):
+        report = tmp_path / "report.json"
+        report.write_text(
+            json.dumps(
+                {
+                    "questionCount": OBSERVED_QUESTIONS,
+                    "runs": OBSERVED_RUNS,
+                    "llmUsage": OBSERVED,
+                    "ablation": {"questionsByCapability": {"IE": 60, "MR": 40}},
+                }
+            ),
+            encoding="utf-8",
+        )
+        return report
+
+    def test_the_cli_prices_a_run_at_the_named_model(self, tmp_path):
+        result = _cli(
+            "--report", str(self._report(tmp_path)), "--limit", "100", "--runs", "2",
+            "--model", "deepseek-v4-pro",
+        )
+        assert result.returncode == 0, result.stderr
+        assert "deepseek-v4-pro" in result.stdout, (
+            'the output does not name the model it was priced at, so a reader cannot tell this run '
+            'from one priced at chat'
+        )
+
+    def test_an_unknown_model_is_refused_rather_than_priced_at_chats_rate(self, tmp_path):
+        result = _cli(
+            "--report", str(self._report(tmp_path)), "--limit", "100", "--runs", "2",
+            "--model", "glm-4.6",
+        )
+        assert result.returncode != 0, (
+            'an unpriced model was priced anyway: the number in the output would be chat\'s rate '
+            'wearing another model\'s name, which is the failure the dispatch gate refuses'
+        )
+        assert "no price list" in result.stderr.lower() or "no prices" in result.stderr.lower()
+
+    def test_the_off_peak_flag_halves_the_same_tokens(self, tmp_path):
+        def total(*extra: str) -> float:
+            result = _cli(
+                "--report", str(self._report(tmp_path)), "--limit", "100", "--runs", "2",
+                "--model", "deepseek-v4-pro", *extra,
+            )
+            assert result.returncode == 0, result.stderr
+            match = re.search(r"TOTAL\s+([0-9.]+) CNY", result.stdout)
+            assert match is not None, result.stdout
+            return float(match.group(1))
+
+        peak_cny = total()
+        off_cny = total("--off-peak")
+        assert off_cny == pytest.approx(peak_cny / 2, rel=1e-9), (
+            f"off-peak priced {off_cny} against peak {peak_cny}; every v4-pro rate halves, so a "
+            "ratio other than 2 means one of the three rates was left at its peak value"
+        )
+
+    def test_the_prices_line_names_the_band_the_run_was_priced_in(self, tmp_path):
+        """A record of the price is part of the price.
+
+        Two dispatches of the same size differ by 50% on this model, so a projection that printed only
+        CNY would be un-comparable across the day -- the same reason `DEEPSEEK_PRICES` carries `asOf`.
+        """
+        result = _cli(
+            "--report", str(self._report(tmp_path)), "--limit", "100", "--runs", "2",
+            "--model", "deepseek-v4-pro", "--off-peak",
+        )
+        assert result.returncode == 0, result.stderr
+        assert "0.15/4.5/13.5" in result.stdout, (
+            "the price line prints the peak rates for an off-peak run, so the record of what was "
+            "charged would be wrong by exactly the factor the flag exists to apply"
+        )

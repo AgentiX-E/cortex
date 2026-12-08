@@ -292,15 +292,43 @@ class TestPricingModelCoupling:
         inputs["capability"] = "MR"
         return inputs
 
-    def test_a_named_budget_cannot_price_a_dispatch_on_another_model(self, dispatch):
-        # `deepseek-chat`'s 5.87 CNY bill is not glm-4.6's price. Naming a ceiling does not make
-        # a foreign rate apply to this model, so the gate must refuse rather than certify it.
+    def test_a_named_budget_cannot_price_a_dispatch_on_an_unpriced_model(self, dispatch):
+        # `deepseek-chat`'s 5.87 CNY bill is not glm-4.6's price, so naming a ceiling must not make
+        # a foreign rate apply to this model.
+        #
+        # The refusal moved and its reason sharpened. It used to be "the baseline was billed at
+        # another model", which is true of every model the baseline was not billed at -- including
+        # `deepseek-v4-pro`, which has a published rate. That made the gate refuse the one dispatch it
+        # could have priced correctly, and every such run went out as `--no-budget`, which is the same
+        # gate not existing. Now the refusal is "there is no price list for this model", and the table
+        # that decides it lives in `spend-projection.mjs` rather than being duplicated here.
         with pytest.raises(SystemExit) as raised:
             dispatch.projected_spend(self._zhipu_inputs(dispatch), 20.0, named=True)
         message = str(raised.value)
         assert "zhipu:glm-4.6" in message
-        assert "deepseek-chat" in message
-        assert "--no-budget" in message
+        assert "no price list" in message.lower(), (
+            "the refusal does not say that no rate exists for this model, which is now the only "
+            "reason the gate can give"
+        )
+
+    def test_a_model_with_a_published_rate_is_priced_rather_than_refused(self, dispatch, capsys):
+        """`deepseek-v4-pro` is the model this was written for.
+
+        `D2` dispatched it under a 30-CNY ceiling, could not be priced, went out unpriced, and spent
+        35.63 in 2.44 passes. A gate that refuses to price the only model worth a cost experiment is
+        not a gate on spending.
+        """
+        inputs = dict(dispatch.INPUTS)
+        inputs["model"] = "deepseek:deepseek-v4-pro"
+        inputs["capability"] = "MR"
+        # A ceiling generous enough that the assertion is about pricing, not about the number: the
+        # point is that a total was computed, and the next test is the one that checks the number.
+        assert dispatch.projected_spend(inputs, 1000.0, named=True) is None
+        printed = capsys.readouterr().out
+        assert "pricing at 'deepseek:deepseek-v4-pro'" in printed, printed
+        assert "deepseek-v4-pro as of" in printed, (
+            "the projection ran but the log does not show which price list produced the total"
+        )
 
     def test_the_refusal_does_not_print_a_false_price(self, dispatch, capsys):
         with pytest.raises(SystemExit):

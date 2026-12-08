@@ -1569,21 +1569,30 @@ def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = 
     # 24 CNY. A budget gate built to stop an unaffordable run must not certify a 4x-low one.
     priced_model = pricing_model_of(baseline)
     dispatch_model = str(inputs.get("model", "") or "")
+    model_override = None
     if priced_model and bare_model(dispatch_model) != bare_model(priced_model):
-        # `--no-budget` is the honest escape hatch: the operator takes responsibility for the
-        # spend, so the gate does not block -- but the log must not claim a foreign price belongs
-        # to this dispatch. Print the mismatch explicitly and price nothing.
+        # `--no-budget` stays what it was: the operator takes responsibility, so the gate does not
+        # block and the log does not claim a foreign price.
         if budget is None:
             print(
                 f"spend: dispatch model {dispatch_model!r} is not the priced model "
                 f"{priced_model!r}; this run is unpriced (--no-budget), no bill is claimed for it"
             )
             return None
-        raise SystemExit(
-            f"the spend baseline was billed at model {priced_model!r}, but this dispatch runs "
-            f"model {dispatch_model!r}; that bill cannot price this run. Pass --no-budget to "
-            f"dispatch it unpriced, or record a billed rate for {dispatch_model!r} in "
-            f"{SPEND_BASELINE.name} first."
+        # Priced at its own rate rather than refused. The previous behaviour -- refuse unless the
+        # model is the one the baseline was billed at -- was right about the number and wrong about
+        # the consequence: an operator changing models had no way to get a ceiling checked, so every
+        # such dispatch went out as `--no-budget` and the budget gate stopped existing for exactly the
+        # runs that cost the most. `D2` is that case: v4-pro, a 30-CNY ceiling, and 2.44 passes at
+        # 35.63 because the ceiling had been written against chat's rates.
+        #
+        # The table lives in `spend-projection.mjs` and it refuses a model it cannot price, so this
+        # side does not keep a second list of which models exist. That refusal arrives as a
+        # non-zero exit and is quoted back below like any other.
+        model_override = dispatch_model
+        print(
+            f"spend: pricing at {dispatch_model!r} rather than the baseline's {priced_model!r} "
+            f"({SPEND_BASELINE.name} records a bill rendered at the latter)"
         )
     raw_limit = str(inputs.get("limit", "0") or "0")
     limit = baseline.get("questionCount") if raw_limit == "0" else raw_limit
@@ -1642,6 +1651,8 @@ def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = 
                 "is billed, record the bill there (capabilityRates.measured) and this run prices "
                 "itself."
             )
+    if model_override is not None:
+        arguments.extend(["--model", model_override])
     if budget is not None:
         arguments.extend(["--budget", f"{budget}"])
     completed = subprocess.run(arguments, capture_output=True, text=True, check=False)

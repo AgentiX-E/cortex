@@ -100,6 +100,69 @@ export const DEEPSEEK_PRICES = Object.freeze({
 });
 
 /**
+ * The same table for `deepseek-v4-pro`, in two bands, because this provider prices by the clock.
+ *
+ * `D2` is why this object exists. Its registration carried a 30-CNY ceiling, it ran v4-pro, and its
+ * own `llmUsage` prices at 35.63 in the peak band against 4.89 for the same tokens at chat's rate --
+ * a 7.3x ratio that no projection written against `DEEPSEEK_PRICES` can see. The bands are the
+ * provider's: peak is 09:00-12:00 and 14:00-18:00 Beijing time on a weekday, and everything else
+ * (12:00-14:00, 18:00-09:00, all weekend, public holidays) is half price.
+ *
+ * Both bands live here rather than one flat rate, because a tool that averaged them would print a
+ * number belonging to neither -- and the difference is the whole budget of a 500-question dispatch.
+ */
+export const DEEPSEEK_V4_PRO_PRICES = Object.freeze({
+  asOf: '2026-12-08',
+  source: 'https://api-docs.deepseek.com/zh-cn/quick_start/pricing',
+  model: 'deepseek-v4-pro',
+  peak: Object.freeze({
+    cacheHitCnyPerMillion: 0.3,
+    cacheMissCnyPerMillion: 9,
+    outputCnyPerMillion: 27,
+  }),
+  offPeak: Object.freeze({
+    cacheHitCnyPerMillion: 0.15,
+    cacheMissCnyPerMillion: 4.5,
+    outputCnyPerMillion: 13.5,
+  }),
+});
+
+/**
+ * The price list for a model id, or a refusal.
+ *
+ * Folding the provider prefix is what stops `deepseek:deepseek-v4-pro` and `deepseek-v4-pro` from
+ * being two models, which is the same fold `dispatch-cortex-memory-ab.py`'s `bare_model` performs on
+ * the other side of this boundary.
+ *
+ * An unknown model throws rather than falling back to chat. A fallback would print a plausible number
+ * at another model's rate -- the exact failure the dispatch gate refuses -- and the caller who passed
+ * the model is the only one who can fix it.
+ */
+export function pricesFor(model, { offPeak = false } = {}) {
+  const id = String(model ?? '')
+    .split(':')
+    .pop()
+    .trim()
+    .toLowerCase();
+  if (id === '' || id === 'deepseek-chat') {
+    return DEEPSEEK_PRICES;
+  }
+  if (id === 'deepseek-v4-pro') {
+    const band = offPeak ? DEEPSEEK_V4_PRO_PRICES.offPeak : DEEPSEEK_V4_PRO_PRICES.peak;
+    return {
+      asOf: DEEPSEEK_V4_PRO_PRICES.asOf,
+      source: DEEPSEEK_V4_PRO_PRICES.source,
+      model: DEEPSEEK_V4_PRO_PRICES.model,
+      ...band,
+    };
+  }
+  throw new Error(
+    `no price list for ${JSON.stringify(String(model))}; this tool prices deepseek-chat and ` +
+      'deepseek-v4-pro and refuses to price anything else at another model\'s rate',
+  );
+}
+
+/**
  * The share deviation above which the question-axis scaling is refused.
  *
  * 5 percentage points, because the per-question cost is dominated by two route-scoped settings and
@@ -585,6 +648,11 @@ async function main(argv) {
     capabilityRates: report.capabilityRates,
     observedThinkingReach: report.memoryArmConfig?.reader?.thinkingRoutes?.join('+') ?? report.memoryArmConfig?.reader?.thinking,
     thinkingReach: options.thinking,
+    // Resolved here rather than in `parseArgs`, because `--off-peak` may appear on either side of
+    // `--model` and a parser that resolved at the first flag would depend on the order.
+    prices: options.model === undefined
+      ? DEEPSEEK_PRICES
+      : pricesFor(options.model, { offPeak: options.offPeak === true }),
   });
   console.log(
     describe(projection, { limit: options.limit, runs: options.runs, capability: options.capability }).join('\n'),
@@ -645,6 +713,8 @@ function parseArgs(argv) {
       }
       options.budget = value;
     }
+    else if (argument === '--model') options.model = next();
+    else if (argument === '--off-peak') options.offPeak = true;
     else if (argument === '--thinking') options.thinking = next();
     else if (argument === '--capability') options.capability = next().split(',').map((name) => name.trim().toUpperCase()).filter((name) => name !== '');
     else if (argument === '--side') options.side = next();
