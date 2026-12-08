@@ -106,15 +106,21 @@ so the credit tracks *when a call arrived* rather than what the prompt contains 
 byte-identical repeat at 82.7%). `tools/arm-adoptions.json` carries the adoption and states the
 withdrawal.
 
-**The measurement default is still `raw`, and deliberately so.** `bench-memory-arm.ts`'s
-`DEFAULT_RESOLUTION` is the *renderer's* record: every archived prompt was rendered whole, and a default
-that moved would make each of them unreproducible from the code. A dispatch that names no rendering is
-therefore a dispatch of the control, which is why `tools/dispatch-cortex-memory-ab.py` prints
-`CORTEX_MEMORY_RESOLUTION = raw` on every run it does not override, and why
-`tools/paired-delta-census.mjs` refuses to compare two artifacts whose renderings differ. The gap that
-remains is that the *default* is the control while the *shipped* arm is the treatment — a dispatch that
-forgets the variable measures an arm the product does not ship. `45636994046` is that mistake, and it
-charged an ask with a rendering worth +7 `MR` questions.
+**The renderer's zero is still `raw`, and deliberately so; the dispatcher's default is now the arm.**
+`bench-memory-arm.ts`'s `DEFAULT_RESOLUTION` is the *renderer's* record and the **control side of a
+one-flag pairing** — `semantic-carry.yml` sets the feature side to `layered` for `pairing=resolution`, so a
+constant that moved would render both sides by form and administer nothing while reporting a delta.
+
+What used to be true and is not any more is the sentence that followed it. A dispatch that named no
+rendering *was* a dispatch of the control — `dispatch-cortex-memory-ab.py` printed
+`CORTEX_MEMORY_RESOLUTION = raw` on every run it did not override, and the workflow's fallback was `'raw'`,
+so forgetting the variable measured an arm the product does not ship and no gate said so before the money
+was spent. That is `45636994046`, which charged an ask with a rendering worth +7 `MR` questions and read
+−4.96 for a +0.83 change. **§236.149 closed it**: the dispatcher, the workflow's fallback and the
+registration gate's `resolution` entry all read `tools/arm-adoptions.json` now, so the default is the
+adopted rendering, the control is something a dispatch *names*, and the declaration list stops naming a
+field the run did not move. `48097729235` is the same mistake caught in its first minute, which is the
+form the gate should have taken the first time.
 
 The third replication is also the round that made that cost objection precise. Its eight shards
 answered the whole population and were refused by `tools/merge-ablation.mjs`, because `selfIndex` — the
