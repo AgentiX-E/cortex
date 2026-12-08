@@ -397,6 +397,20 @@ class TestCapabilityScopedRuns:
         assert "5.87" in result.stdout
         assert "*" not in result.stdout.split("TOTAL")[1].splitlines()[0]
 
+    def test_a_dispatch_on_another_model_is_priced_on_the_floor_not_on_the_bill(self):
+        """§236.147, end to end: the bill and the `--model` selection must name one model.
+
+        This is `D2`'s shape. A `v4-pro` capability-scoped dispatch used to print
+        `Measured spend ... 5.87` with `prices: deepseek-v4-pro ... which is the price the bill was
+        rendered at` -- a sentence that was false, over a rate that was chat's. The floor is the
+        honest answer: it says `LOWER BOUND`, and the dispatch gate then refuses it without a stated
+        budget, which is the behaviour a run that costs 5.7x needs.
+        """
+        result = _cli("--report", str(self.BASELINE), "--limit", "0", "--capability", "MR", "--model", "deepseek-v4-pro")
+        assert result.returncode == 0, result.stderr
+        assert "Measured spend" not in result.stdout
+        assert "LOWER BOUND" in result.stdout
+
     def test_a_design_above_the_billed_repetitions_is_labelled_as_extrapolated(self):
         # Repetitions are linear in tokens and the cache behaviour at a count nobody billed is not
         # measured. The mark is the same one `scoped-spend.mjs` prints, so two tools cannot disagree
@@ -447,7 +461,15 @@ class TestMeasuredScopedCost:
     """
 
     CENSUS = {"MR": 121, "TR": 127}
-    BILL = {"MR": {"billedCny": 5.87, "billedQuestions": 121, "billedRuns": 2, "source": "fixture"}}
+    BILL = {
+        "MR": {
+            "billedCny": 5.87,
+            "billedQuestions": 121,
+            "billedRuns": 2,
+            "source": "fixture",
+            "model": "deepseek-chat",
+        }
+    }
 
     def _cost(self, **override) -> object:
         call = {
@@ -455,6 +477,7 @@ class TestMeasuredScopedCost:
             "census": self.CENSUS,
             "runs": 2,
             "capabilityRates": {"measured": self.BILL},
+            "model": "deepseek-chat",
         }
         call.update(override)
         return _call(f"mod.measuredScopedCost({json.dumps(call)})")
@@ -464,6 +487,39 @@ class TestMeasuredScopedCost:
         assert cost["rows"][0]["cnyPerQuestionRun"] == pytest.approx(5.87 / 242)
         assert cost["total"] == pytest.approx(5.87)
 
+    def test_a_bill_prices_only_the_model_it_was_rendered_for(self):
+        """§236.147. `D2`'s shape, one level up: a 5.87 CNY bill cannot price a v4-pro dispatch.
+
+        The measured branch is the one path that prints a number under the heading "MEASURED", so a
+        rate carried across models is a confident figure at 7.3x the wrong price -- the same defect
+        the dispatch gate refuses on the price-list axis, and this is the bill axis. `null` hands the
+        caller back to the floor, which prints `LOWER BOUND` and needs a stated budget.
+        """
+        assert self._cost(model="deepseek-v4-pro") is None
+
+    def test_a_bill_with_no_model_is_not_a_measurement_of_any_model(self):
+        # Absent rather than wrong: the same answer, because an unattributed price is not evidence
+        # about the dispatch being priced. `null` is the direction that under-claims.
+        bill = {"MR": {"billedCny": 5.87, "billedQuestions": 121, "billedRuns": 2, "source": "fixture"}}
+        assert self._cost(capabilityRates={"measured": bill}) is None
+
+    def test_a_projection_that_names_no_model_is_refused(self):
+        # Not defaulted to the bill's model: that default is the defect with a friendlier name.
+        result = _call_error(
+            "mod.measuredScopedCost("
+            + json.dumps(
+                {
+                    "capability": ["MR"],
+                    "census": self.CENSUS,
+                    "runs": 2,
+                    "capabilityRates": {"measured": self.BILL},
+                }
+            )
+            + ")"
+        )
+        assert result.returncode != 0
+        assert "model" in result.stderr
+
     def test_an_uncovered_capability_answers_null_rather_than_a_mixture(self):
         assert self._cost(capability=["MR", "TR"]) is None
 
@@ -471,20 +527,20 @@ class TestMeasuredScopedCost:
         assert self._cost(capabilityRates=None) is None
 
     def test_a_bill_with_no_denominator_is_refused(self):
-        broken = {"measured": {"MR": {"billedCny": 5.87, "billedQuestions": 0, "billedRuns": 2}}}
+        broken = {"measured": {"MR": {"billedCny": 5.87, "billedQuestions": 0, "billedRuns": 2, "model": "deepseek-chat"}}}
         result = _call_error(
             "mod.measuredScopedCost("
-            + json.dumps({"capability": ["MR"], "census": self.CENSUS, "runs": 2, "capabilityRates": broken})
+            + json.dumps({"capability": ["MR"], "census": self.CENSUS, "runs": 2, "capabilityRates": broken, "model": "deepseek-chat"})
             + ")"
         )
         assert result.returncode != 0
         assert "cannot be zero" in result.stderr
 
     def test_a_bill_that_is_not_positive_is_refused(self):
-        broken = {"measured": {"MR": {"billedCny": -1, "billedQuestions": 121, "billedRuns": 2}}}
+        broken = {"measured": {"MR": {"billedCny": -1, "billedQuestions": 121, "billedRuns": 2, "model": "deepseek-chat"}}}
         result = _call_error(
             "mod.measuredScopedCost("
-            + json.dumps({"capability": ["MR"], "census": self.CENSUS, "runs": 2, "capabilityRates": broken})
+            + json.dumps({"capability": ["MR"], "census": self.CENSUS, "runs": 2, "capabilityRates": broken, "model": "deepseek-chat"})
             + ")"
         )
         assert result.returncode != 0
@@ -494,7 +550,7 @@ class TestMeasuredScopedCost:
         result = _call_error(
             "mod.measuredScopedCost("
             + json.dumps(
-                {"capability": ["MR"], "census": {"TR": 127}, "runs": 2, "capabilityRates": {"measured": self.BILL}}
+                {"capability": ["MR"], "census": {"TR": 127}, "runs": 2, "capabilityRates": {"measured": self.BILL}, "model": "deepseek-chat"}
             )
             + ")"
         )

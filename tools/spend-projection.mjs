@@ -239,13 +239,28 @@ function price(promptTokens, cacheHitPromptTokens, completionTokens, prices) {
  * floor's label. The alternative, an `approximate: true` flag, is the `cost-ledger.py` defect: one
  * number that two readers can disagree about because what it assumed is not in the file.
  */
-export function measuredScopedCost({ capability, census, runs, capabilityRates }) {
+export function measuredScopedCost({ capability, census, runs, capabilityRates, model }) {
   const measured = capabilityRates?.measured;
   if (measured === undefined || measured === null) return null;
+  // The model the *projection* is for, named by the caller. Refused rather than defaulted to the
+  // bill's: defaulting is the defect below with a friendlier name, and the caller is the only one
+  // who knows what it is about to send.
+  const priced = String(model ?? '').trim();
+  if (priced === '') {
+    throw new Error('measuredScopedCost needs the model this projection is for; a bill prices one model');
+  }
   const rows = [];
   for (const name of capability) {
     const bill = measured[name];
     if (bill === undefined || bill === null) return null;
+    // §236.147. A bill prices the model it was rendered at and no other. `MR`'s rate is `5.87` over
+    // `121 x 2` of `deepseek-chat`; applying it to a `v4-pro` dispatch prints a confident figure at
+    // 7.3x the wrong price, under the one heading this file reserves for measurements. A bill that
+    // does not say which model it covers is not evidence about any model, so absence answers `null`
+    // too -- the direction that under-claims, and the one that keeps the caller on the floor with its
+    // `LOWER BOUND` label and its stated budget.
+    const billed = String(bill.model ?? '').trim();
+    if (billed === '' || billed !== priced) return null;
     requireCount(`${name}.questions`, census[name]);
     if (census[name] === 0) return null;
     // The rate is **derived from the invoice**, never stored as a rounded copy of it. A file that
@@ -400,7 +415,15 @@ export function project({
     // All or nothing on the selection. A total that mixed one measured row with one floored row would
     // be a floor, and a floor printed under the heading "measured" is the defect in the other
     // direction -- so a partially covered selection keeps the old branch and keeps its label.
-    const measured = measuredScopedCost({ capability, census: observedCensus, runs, capabilityRates });
+    const measured = measuredScopedCost({
+      capability,
+      census: observedCensus,
+      runs,
+      capabilityRates,
+      // The bill's model, not the caller's spelling: `prices` is what `--model` resolved to, and
+      // `pricesFor` folds the provider prefix, so this is the same fold the bill's `model` needs.
+      model: prices.model,
+    });
     if (measured !== null) {
       return measuredScopedProjection(measured, {
         capability,
