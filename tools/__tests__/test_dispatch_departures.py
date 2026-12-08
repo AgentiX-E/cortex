@@ -176,7 +176,13 @@ class TestTheOrderOfOperations:
         monkeypatch.setattr(module, 'local_tree', lambda: 'b' * 40)
         monkeypatch.setattr(module, 'staleness_refusal', lambda *_: None)
 
-        assert module.main(['--no-budget', '--set', 'model=zhipu:glm-4.6']) == 0
+        # The model departs by its *spelling* (`deepseek:deepseek-chat` against the registered
+        # `deepseek-chat`) rather than by its identity. These tests need a non-empty departure list
+        # and nothing about models, and since §139.2 a dispatch that changes the reader's model
+        # without pinning a judge is refused -- correctly, because that is `R1` and `D2`. Using a
+        # foreign model here would make five tests about *variables* fail for a reason that belongs
+        # to the judge gate, which is how a gate gets weakened to keep a helper green.
+        assert module.main(['--no-budget', '--set', 'model=deepseek:deepseek-chat']) == 0
         assert 'dispatch' in order, order
         assert order.index('dispatch') > order.index('variable-GET'), order
         out = capsys.readouterr().out
@@ -232,7 +238,7 @@ class TestTheOracleSwitch:
         )
         monkeypatch.delenv(module.ORACLE_VARIABLE, raising=False)
 
-        assert module.main(['--no-budget', '--set', 'model=zhipu:glm-4.6']) == 0
+        assert module.main(['--no-budget', '--set', 'model=deepseek:deepseek-chat']) == 0
         assert (module.ORACLE_VARIABLE, '0') in written, written
         assert f'{module.ORACLE_VARIABLE} = 0' in capsys.readouterr().out
 
@@ -361,7 +367,7 @@ class TestTheReplyRepairSwitch:
         monkeypatch.delenv(module.ORACLE_VARIABLE, raising=False)
         monkeypatch.delenv(module.REPLY_REPAIR_VARIABLE, raising=False)
 
-        assert module.main(['--no-budget', '--set', 'model=zhipu:glm-4.6']) == 0
+        assert module.main(['--no-budget', '--set', 'model=deepseek:deepseek-chat']) == 0
         assert (module.REPLY_REPAIR_VARIABLE, 'off') in written, written
         assert f'{module.REPLY_REPAIR_VARIABLE} = off' in capsys.readouterr().out
 
@@ -490,7 +496,7 @@ class TestTheAdmissionGateSwitches:
         ):
             monkeypatch.delenv(name, raising=False)
 
-        assert module.main(['--no-budget', '--set', 'model=zhipu:glm-4.6']) == 0
+        assert module.main(['--no-budget', '--set', 'model=deepseek:deepseek-chat']) == 0
         assert (module.ADMISSION_THRESHOLD_VARIABLE, '0') in written, written
         assert (module.CONFIDENCE_SIGNAL_VARIABLE, 'none') in written, written
         out = capsys.readouterr().out
@@ -517,7 +523,7 @@ class TestTheAdmissionGateSwitches:
         monkeypatch.delenv(module.REPLY_REPAIR_VARIABLE, raising=False)
         monkeypatch.delenv(module.CONFLICTS_VARIABLE, raising=False)
 
-        assert module.main(['--no-budget', '--set', 'model=zhipu:glm-4.6']) == 0
+        assert module.main(['--no-budget', '--set', 'model=deepseek:deepseek-chat']) == 0
         assert (module.ADMISSION_THRESHOLD_VARIABLE, '0.25') in written, written
         assert (module.CONFIDENCE_SIGNAL_VARIABLE, 'length') in written, written
         out = capsys.readouterr().out

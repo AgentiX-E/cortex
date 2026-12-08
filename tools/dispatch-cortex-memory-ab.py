@@ -1542,6 +1542,67 @@ def pricing_model_of(baseline: dict) -> str:
     return str(reader.get("model") or "")
 
 
+def judge_follow_refusal(reader_model: str, judge: str, default_reader: str) -> str | None:
+    """Why this reader/judge pair cannot be dispatched, or `None` when it can.
+
+    ## The defect this closes, twice paid for
+
+    `R1` swapped the reader and the judge followed it, so its `80.99%` is `v4-pro` grading `v4-pro`
+    against `deepseek-chat` grading `deepseek-chat`. The loss was written down in this file's header
+    and in `test_workflow_judge_pin.py`, and then paid for again: `D2` (run `48028126677`,
+    2026-12-08) re-asked the same question from a shell where `CORTEX_JUDGE_MODEL` was unset and read
+    **98/121 = 80.99%** on the same 121 questions. Two dispatches, one design, one number -- the
+    mechanism reproduced because the thing that produced it was the *absence* of a variable in an
+    operator's shell, and absence is not something a comment can refuse.
+
+    ## Why the pair is the unit
+
+    A reader swap is only a reader swap if something holds still, and in this arm that something is
+    the judge. The dispatcher knows both at this point and has spent nothing, so this is the last
+    place the confound is free to stop.
+
+    Three states, and the third is not a preference:
+
+    * the default reader, unpinned -- the archived state. Every artifact in the repository was graded
+      by the reader it ran, and a gate that refused this would invalidate the archive to prevent a
+      defect that cannot exist when the two models are one;
+    * a non-default reader, pinned to a different model -- the single-variable design. Dispatched.
+    * a non-default reader, unpinned **or** pinned to itself -- refused. The first is `R1` and `D2`;
+      the second is self-grading, whose preference `I1` measured at 2 questions on the cross-vendor
+      half, which is small enough to hide a real effect and large enough to create one.
+
+    ## What a refused operator should do instead
+
+    Pin the judge: `CORTEX_JUDGE_MODEL=deepseek-chat` in the dispatcher's environment, which writes
+    the repository variable the workflow forwards. Pinning it to the reader is not the same
+    experiment at a lower price -- it is a measurement of self-preference, and `judge-audit.yml`
+    already measures that on archived answers for about two yuan instead of this arm's fifty.
+    """
+    reader = bare_model(reader_model)
+    if reader == bare_model(default_reader):
+        return None
+    if judge == "":
+        return (
+            f"refusing to dispatch: the reader is {reader!r} and no judge is pinned, so the judge "
+            "follows the reader and the arm measures two changes at once. This is `R1` and it is "
+            "also `D2` (run 48028126677), which re-read 80.99% on the same 121 questions under the "
+            "same confound. Set CORTEX_JUDGE_MODEL to the model that should hold still (the "
+            "archived instrument is `deepseek-chat`) and dispatch again; the pin is written before "
+            "the run and the artifact records `judge.source: \"pinned\"`. If the question is what a "
+            "judge prefers when it grades its own family, `judge-audit.yml` answers it on archived "
+            "answers for about two yuan."
+        )
+    if bare_model(judge) == reader:
+        return (
+            f"refusing to dispatch: the reader is {reader!r} and the judge is pinned to the same "
+            "model, which is self-grading. `I1` priced same-family preference at 2 questions on the "
+            "cross-vendor half -- small enough to hide a real effect and large enough to create one "
+            "-- so a run that grades itself cannot be compared with the archive. Pin a different "
+            "judge, or measure self-preference directly with `judge-audit.yml`."
+        )
+    return None
+
+
 def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = True) -> float | None:
     """Print this dispatch's projected bill and refuse when it breaches `budget`.
 
@@ -1768,6 +1829,12 @@ def main(argv: list[str] | None = None) -> int:
     # run did not move" case the gate reports as an intention. Declared, it is the one sentence that
     # makes a two-reader comparison readable: the arm whose reader moved says which judge held still.
     judge = judge_pin()
+    # §139.2. The pair, before anything is written: a gate after `write_variable` would leave a pin
+    # behind for the next dispatch, and a gate after the dispatch would be the `S14` shape -- a
+    # reading refused for bookkeeping after the money was spent.
+    follow_refusal = judge_follow_refusal(str(inputs.get("model", "") or ""), judge, str(INPUTS["model"]))
+    if follow_refusal is not None:
+        raise SystemExit(follow_refusal)
     declared = sorted(
         {
             *declared,

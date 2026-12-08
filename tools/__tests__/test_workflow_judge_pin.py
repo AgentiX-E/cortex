@@ -190,6 +190,123 @@ class TheDispatcherOwnsThePin(unittest.TestCase):
         self.assertEqual([""], declared)
 
 
+class TheReaderSwapCannotCarryItsJudge(unittest.TestCase):
+    """A swap of the reader model must not move the judge with it, and the dispatcher is where that is
+    decidable.
+
+    ## The two receipts, and they are the same number
+
+    `R1` asked whether swapping the reader moves `MR`, and the swap carried the judge: 80.99% was
+    `v4-pro` grading `v4-pro` against `deepseek-chat` grading `deepseek-chat`. `D2`
+    (run `48028126677`, 2026-12-08) re-asked the same question from a shell where
+    `CORTEX_JUDGE_MODEL` was unset, and read **98/121 = 80.99%** -- the same population, the same
+    questions, the same number, and the same two variables changed. Two dispatches of one design is
+    the strongest evidence the repository has that the defect repeats, because the mechanism that
+    produced it is the *absence* of a variable in the operator's shell.
+
+    ## Why the refusal belongs here and not in a document
+
+    Every other switch in this file is written to a repository variable and declared to the
+    registration gate, but the judge is the one whose *absence* silently changes what the arm means.
+    A comment recorded the loss and the loss happened again, which is the definition of a rule that
+    is not a rule. The dispatcher knows both models at this point -- the reader it is about to send
+    and the judge it is about to write -- so the pair can be refused before anything is spent.
+
+    ## What is refused, and the two ways forward
+
+    A non-default reader with an unpinned judge is refused (the confound). A non-default reader whose
+    judge *is* that reader is refused too: that is self-grading, and `I1` priced same-family
+    preference at 2 questions on the cross-vendor half, so it is a quantity this repository measures
+    rather than assumes. The default reader keeps the archived state -- it grades itself, as every
+    archived artifact records -- so the control arm is unchanged.
+    """
+
+    def _dispatch(
+        self, sets: list[str], pin: str, events: list[tuple[str, str, str]] | None = None
+    ) -> tuple[list[tuple[str, str, str]], list[str]]:
+        module = dispatch_module()
+        events = [] if events is None else events
+        declared: list[str] = []
+
+        def fake_write(name: str, value: str) -> str:
+            events.append(("variable", name, value))
+            if name == module.DECLARED_DEPARTURES_VARIABLE:
+                declared.append(value)
+            return value
+
+        def fake_req(method: str, path: str, payload=None, allow_empty: bool = False):  # noqa: ANN001, ANN202
+            if path.endswith("/dispatches"):
+                events.append(("dispatch", "", ""))
+                return None
+            return {"tree": {"sha": "b" * 40}}
+
+        argv = [*sets, "--no-budget"]
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(module, "judge_pin", lambda *_: pin))
+            stack.enter_context(mock.patch.object(module, "req", fake_req))
+            stack.enter_context(mock.patch.object(module, "write_variable", fake_write))
+            stack.enter_context(mock.patch.object(module, "remote_head", lambda: "a" * 40))
+            stack.enter_context(mock.patch.object(module, "local_tree", lambda: "b" * 40))
+            stack.enter_context(mock.patch.object(module, "staleness_refusal", lambda *_: None))
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            self.assertEqual(module.main(argv), 0)
+        return events, declared
+
+    def test_a_reader_swap_with_no_pin_is_refused(self) -> None:
+        module = dispatch_module()
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as refusal:
+            self._dispatch(["--set", "model=deepseek-v4-pro"], "")
+        message = str(refusal.exception)
+        # The refusal has to name the confound, or the operator's next move is to try the same thing
+        # again with a different flag. Both receipts are in the sentence and both are checkable.
+        self.assertIn("CORTEX_JUDGE_MODEL", message)
+        self.assertIn("80.99", message)
+        self.assertIn("48028126677", message)
+
+    def test_a_judge_that_is_the_reader_is_refused(self) -> None:
+        module = dispatch_module()
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as refusal:
+            self._dispatch(["--set", "model=deepseek-v4-pro"], "deepseek-v4-pro")
+        self.assertIn("self", str(refusal.exception).lower())
+
+    def test_the_refusal_writes_nothing_and_dispatches_nothing(self) -> None:
+        # The order matters more than the refusal: a gate that runs after `write_variable` would leave
+        # a pin behind for the next dispatch, which is the inherited-treatment failure this file's
+        # sibling class exists to prevent.
+        events: list[tuple[str, str, str]] = []
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            self._dispatch(["--set", "model=deepseek-v4-pro"], "", events)
+        self.assertEqual([], events)
+
+    def test_a_pinned_judge_on_another_model_dispatches(self) -> None:
+        # The reading `D2` was meant to be: same reader, judge held still.
+        events, declared = self._dispatch(["--set", "model=deepseek-v4-pro"], "deepseek-chat")
+        self.assertEqual("dispatch", [kind for kind, _, _ in events][-1])
+        self.assertEqual(
+            "deepseek-chat",
+            next(value for kind, name, value in events if kind == "variable" and name == "CORTEX_JUDGE_MODEL"),
+        )
+        # Two departures, which is the whole design: the reader moved *and* the judge was pinned, and
+        # the registration gate reads both names. A reading that declared only `model` would be the
+        # `R1` shape again -- a comparison whose instrument nobody can see from the artifact.
+        self.assertEqual(["judge,model"], declared)
+
+    def test_the_default_reader_still_grades_itself(self) -> None:
+        # The archived state, unchanged: every artifact in the repository was graded by the reader it
+        # ran, because no dispatch pinned one. A gate that refused this would invalidate the archive.
+        events, declared = self._dispatch([], "")
+        self.assertEqual("dispatch", [kind for kind, _, _ in events][-1])
+        self.assertEqual([""], declared)
+
+    def test_the_provider_prefix_does_not_hide_the_same_model(self) -> None:
+        # `deepseek:deepseek-v4-pro` and `deepseek-v4-pro` are one model; a comparison that compared
+        # the strings would allow a self-grading run whose two spellings differ.
+        module = dispatch_module()
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit):
+            self._dispatch(["--set", "model=deepseek:deepseek-v4-pro"], "deepseek-v4-pro")
+        _ = module
+
+
 class TestThePinGrammar(unittest.TestCase):
     """A model id, not a closed vocabulary: the check is the shape, because the catalogue moves."""
 
