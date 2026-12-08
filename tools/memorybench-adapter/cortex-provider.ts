@@ -46,7 +46,10 @@ import type {
 import type { UnifiedSession } from '../../types/unified';
 
 /** One request and its response, in the order the child answers them. */
-type Exchange = { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void };
+type Exchange = {
+  resolve: (value: Record<string, unknown>) => void;
+  reject: (error: Error) => void;
+};
 
 const DEFAULTS = { limit: 10 } as const;
 
@@ -62,26 +65,31 @@ export class CortexProvider implements Provider {
 
   async initialize(_config: ProviderConfig): Promise<void> {
     if (this.child !== null) return;
-    const bridge = process.env.CORTEX_BRIDGE ?? join(dirname(fileURLToPath(import.meta.url)), 'cortex_bridge.mjs');
+    const bridge =
+      process.env.CORTEX_BRIDGE ??
+      join(dirname(fileURLToPath(import.meta.url)), 'cortex_bridge.mjs');
     const child = spawn(process.execPath, [resolve(bridge)], { stdio: ['pipe', 'pipe', 'pipe'] });
     this.child = child;
 
-    createInterface({ input: child.stdout, crlfDelay: Number.POSITIVE_INFINITY }).on('line', (line) => {
-      const waiting = this.pending.shift();
-      if (waiting === undefined) return;
-      let parsed: Record<string, unknown>;
-      try {
-        parsed = JSON.parse(line) as Record<string, unknown>;
-      } catch (error) {
-        waiting.reject(new Error(`bridge answered a line that is not JSON: ${String(error)}`));
-        return;
-      }
-      if (parsed.ok !== true) {
-        waiting.reject(new Error(String(parsed.error ?? 'the bridge refused without a reason')));
-        return;
-      }
-      waiting.resolve(parsed);
-    });
+    createInterface({ input: child.stdout, crlfDelay: Number.POSITIVE_INFINITY }).on(
+      'line',
+      (line) => {
+        const waiting = this.pending.shift();
+        if (waiting === undefined) return;
+        let parsed: Record<string, unknown>;
+        try {
+          parsed = JSON.parse(line) as Record<string, unknown>;
+        } catch (error) {
+          waiting.reject(new Error(`bridge answered a line that is not JSON: ${String(error)}`));
+          return;
+        }
+        if (parsed.ok !== true) {
+          waiting.reject(new Error(String(parsed.error ?? 'the bridge refused without a reason')));
+          return;
+        }
+        waiting.resolve(parsed);
+      },
+    );
     child.on('exit', (code) => {
       const waiting = this.pending;
       this.pending = [];
@@ -119,10 +127,16 @@ export class CortexProvider implements Provider {
       };
     });
 
-    const report = await this.send({ op: 'ingest', sessions: payload, containerTag: options.containerTag });
+    const report = await this.send({
+      op: 'ingest',
+      sessions: payload,
+      containerTag: options.containerTag,
+    });
     const count = typeof report.sessions === 'number' ? report.sessions : 0;
     if (count !== payload.length) {
-      throw new Error(`the bridge ingested ${String(count)} of ${String(payload.length)} session(s)`);
+      throw new Error(
+        `the bridge ingested ${String(count)} of ${String(payload.length)} session(s)`,
+      );
     }
     // The bridge names no per-document ids because it has no per-document store: one corpus per container.
     // The session ids are the documents it was given, in order.
@@ -135,7 +149,11 @@ export class CortexProvider implements Provider {
     onProgress?: IndexingProgressCallback,
   ): Promise<void> {
     // Nothing indexes asynchronously on this side: the child built its corpus during `ingest`.
-    onProgress?.({ completedIds: result.documentIds, failedIds: [], total: result.documentIds.length });
+    onProgress?.({
+      completedIds: result.documentIds,
+      failedIds: [],
+      total: result.documentIds.length,
+    });
   }
 
   async search(query: string, options: SearchOptions): Promise<Array<Record<string, unknown>>> {

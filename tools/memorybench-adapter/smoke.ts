@@ -20,14 +20,22 @@ const sessions: UnifiedSession[] = [
   {
     sessionId: 'smoke-a',
     messages: [
-      { role: 'user', content: 'I moved to Lisbon in March and my landlord is called Duarte.', timestamp: '2026-03-04T10:00:00Z' },
+      {
+        role: 'user',
+        content: 'I moved to Lisbon in March and my landlord is called Duarte.',
+        timestamp: '2026-03-04T10:00:00Z',
+      },
       { role: 'assistant', content: 'Noted: Lisbon, landlord Duarte, moved in March 2026.' },
     ],
   },
   {
     sessionId: 'smoke-b',
     messages: [
-      { role: 'user', content: 'My laptop is a Framework 13 and it runs Arch with a tiling window manager.', timestamp: '2026-03-11T09:30:00Z' },
+      {
+        role: 'user',
+        content: 'My laptop is a Framework 13 and it runs Arch with a tiling window manager.',
+        timestamp: '2026-03-11T09:30:00Z',
+      },
     ],
   },
 ];
@@ -64,10 +72,14 @@ for (const expectation of expectations) {
   const text = results.map((hit) => String(hit.content)).join('\n');
   if (results.length === 0) fail(`"${expectation.query}" returned nothing`);
   if (!text.includes(expectation.contains)) {
-    fail(`"${expectation.query}" returned no hit containing ${expectation.contains}: ${text.slice(0, 200)}`);
+    fail(
+      `"${expectation.query}" returned no hit containing ${expectation.contains}: ${text.slice(0, 200)}`,
+    );
   }
   if (expectation.absent !== undefined && text.includes(expectation.absent)) {
-    fail(`"${expectation.query}" returned a hit containing ${expectation.absent}, which is the other session`);
+    fail(
+      `"${expectation.query}" returned a hit containing ${expectation.absent}, which is the other session`,
+    );
   }
   process.stdout.write(`ok  "${expectation.query}" -> ${String(results.length)} hit(s)\n`);
 }
@@ -75,7 +87,10 @@ for (const expectation of expectations) {
 // `clear` is what their harness calls between containers. A store that kept its corpus would answer every
 // question from every haystack it had ever seen -- which scores well and measures nothing.
 await provider.clear('smoke');
-const afterClear = await provider.search('who is my landlord?', { containerTag: 'smoke', limit: 5 });
+const afterClear = await provider.search('who is my landlord?', {
+  containerTag: 'smoke',
+  limit: 5,
+});
 if (afterClear.length !== 0) fail(`clear left ${String(afterClear.length)} hit(s)`);
 process.stdout.write('ok  clear left nothing behind\n');
 process.stdout.write('smoke passed\n');
