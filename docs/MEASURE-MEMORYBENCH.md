@@ -301,8 +301,9 @@ its own score and the caller's own judgement. A rescaling (`s -> 1 - (1-s)^k`) w
 `search-index.ts` refuses score fusion: a normaliser fitted to this corpus is a free parameter the benchmark
 would then be measuring.
 
-The three bundled non-hosted providers — `filesystem`, `rag`, `mem0` — ignore `SearchOptions.threshold`
-entirely. This is the same refusal, minus the part that can be honoured.
+Of the five providers bundled with the harness, only `supermemory` — their own cloud, whose search is a cosine
+index — reads `SearchOptions.threshold` at all; `filesystem`, `rag`, `mem0` and `zep` ignore it. This is the same
+refusal, minus the part that can be honoured.
 
 ### 9.3 What the repair is worth, measured without a model
 

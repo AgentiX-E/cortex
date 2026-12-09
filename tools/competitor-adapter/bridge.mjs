@@ -68,10 +68,10 @@
  * The **sign** of the floor does survive the unit, and it is the part that carries meaning: a positive floor says
  * "do not hand me hits that match none of my query", which is true in any unit. So the floor keeps exactly that
  * meaning here — a hit scoring `0` is dropped when the caller asked for a floor, and a hit that matched anything
- * at all is returned with its own score and the caller's own judgement. The three bundled non-hosted providers
- * (`filesystem`, `rag`, `mem0`) ignore the field entirely; this is the same refusal, minus the part that can be
- * honoured. Dropping after the cut rather than before is unchanged: a store whose floor silently reordered would
- * be two mechanisms in one call.
+ * at all is returned with its own score and the caller's own judgement. Of the five providers bundled with the
+ * harness, only `supermemory` — their own cloud — reads the field at all; `filesystem`, `rag`, `mem0` and `zep`
+ * ignore it. This is the same refusal, minus the part that can be honoured. Dropping after the cut rather than
+ * before is unchanged: a store whose floor silently reordered would be two mechanisms in one call.
  *
  * ## The one rule this file adds to `PROTOCOL.md`
  *
