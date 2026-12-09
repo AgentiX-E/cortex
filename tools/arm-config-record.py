@@ -374,6 +374,24 @@ def condition_absence(field: str, registered: object) -> object:
     return _readout().CONDITION_ABSENCE.get(field, registered)
 
 
+def absence_is_a_value(field: str, registered: object) -> bool:
+    """Whether a document that omits `field` is still making a claim about its value.
+
+    True for the conditions whose absence reads as a **different** value from the registered one --
+    `resolution`, and only `resolution`, because the renderer had one form before the field existed and
+    that form is `raw`. A document omitting it says `raw`; a record registering `layered` disagrees with
+    it; that is a departure and it is declarable, which is why `registration-attest.py` must not also
+    list it as a vocabulary gap. Every other field is silent when absent, and silence is exactly what a
+    gap is: the document has no word for the field, not a different word.
+
+    Asked as a function of the field and the registered value rather than answered per class, because the
+    answer comes from the same `CONDITION_ABSENCE` table the comparisons read -- a second table here
+    would be a second answer to "what does an omitted field say", which is the defect class this module
+    exists to close.
+    """
+    return field in conditions() and condition_absence(field, registered) != registered
+
+
 def classification(field: str) -> str | None:
     """`projected`, the field's `UNPROJECTED` kind, `condition`, or `None` for undecided.
 

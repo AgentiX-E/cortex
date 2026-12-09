@@ -432,6 +432,12 @@ what this project calls a registration. **Nothing that a criterion reads was amo
 | `frontier.json#shipping` | `S1` | `42355323615`, via the label `route-room` | the same |
 | `evidence-budget.json` | prose only | `42355323615` | the same |
 
+`evidence-budget.json` is the one row of that table that has since moved, and it moved twice: §236.153
+regenerated it from `48098500569` — the arm the product renders — so it now sits beside a `cost.json` from the
+same dispatch, and the same round repaired the instrument's own arithmetic (`AUDIT-PROMPT-ROOM.md` §7: each
+question is priced at its own route's room, not at the narrowest one). The table above is the §13.336 defect as it
+stood, and the figures other documents quote from this instrument belong to the artifacts they name.
+
 Every one of those files was a correct record of a real run. What none of them was, was a record of the
 configuration the project ships, and nothing in any of them said which one the project registers. The two sizes
 of the error are not comparable, and reporting them as one number would hide the interesting half:

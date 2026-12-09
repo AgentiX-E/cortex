@@ -177,3 +177,49 @@ by reading two tools and noticing they disagree — which is how this one was fo
 **Why this is worth a section.** `C6`'s verdict in `MEASURE-WIDTH-PLAN.md` §7 rests on "the cap is not in the
 quantity being measured". A tool that reports the cap as unfilled when it is full makes that sentence unavailable
 in exactly the runs where a redistribution is under test — the ones where the room is being moved on purpose.
+
+## 7. The instrument §6 pointed at was not producing that reading
+
+§6 ends by naming the instrument that can answer the fill question: *utilisation per question against the
+resolved room*. `tools/evidence-budget.py` was named as that instrument, and it was not doing it. It computed
+
+```
+medianUtilisation = median(deliveredPromptChars) / narrowest_room
+unspent            = narrowest_room - deliveredPromptChars   (per capability)
+```
+
+which is the fill of the **median question measured against a room it may never have been given**. On
+`43264749133` the two agreed to two decimals by luck — 143 of its 200 question-runs sit on the 24,000 routes, so
+the narrowest room is the typical room — and on `48098500569`, where §236.152 adopted a rendering with one route
+at 48,460 and five at 24,000, the same formula printed
+
+| row | printed | what the records say |
+| --- | ---: | ---: |
+| `MR` median unspent | **−24,344** | **116** |
+| `TR` median unspent | **−23,850** | **116** |
+| median utilisation | 99.21% | 99.21% |
+
+A negative leftover is not a rounding artefact: it says the multi-session room was over-spent by 24 KB, which
+`fitToBudget` makes impossible — it *is* the budget. What the formula was actually reporting was the distance
+below the narrowest room, a quantity that is only the leftover when all rooms are equal.
+
+The records carry the answer. Every question names its `route`, and `prompt_rooms()` returns the room **per
+route**, so the join is a lookup. The old comment said the split "is not a route mapping — the product owns that";
+the route is in the record, so no mapping was ever needed.
+
+| | before | after |
+| --- | --- | --- |
+| a question's room | the narrowest room, always | its own route's room |
+| `medianUtilisation` | median delivered ÷ narrowest room (unbounded: 172.5% on a 2-room fixture) | median of the per-question fills (bounded by 1) |
+| `medianUnspentChars` | narrowest room − median delivered | median of the per-question leftovers |
+| a route the map cannot price | silently priced at the narrowest | counted in `questionsPricedAtNarrowest` and per row in `bounded` |
+| `MR` on `48098500569` | −24,344 | **116** |
+
+**The bound is kept and labelled, not hidden.** `43264749133`'s records predate the `route` field, so all 200 of
+its questions were priced at the narrowest named room; its reading is unchanged (99.02%, 235 characters) and every
+row now says `bounded: n`. That is the distinction this file is about: a number the file supports is worth printing,
+and a number that is a *lower bound* is worth printing **with the word bound on it** — the `MR: -24,354` that this
+artifact also produces is a bound on the wrong side of zero and reads as a finding.
+
+§6's conclusion therefore survives its own repair: `indeterminate` in the ledger
+is refusable with one command, and that command finally answers the question the audit asked.

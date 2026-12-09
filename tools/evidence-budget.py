@@ -130,6 +130,26 @@ def density(report: dict, mean_delivered_chars: float) -> dict:
     }
 
 
+def route_room(question: dict, rooms: dict[str, int], narrowest: int) -> tuple[int, bool]:
+    """The room this question was assembled under, and whether that room is a reading or a bound.
+
+    Three cases, and the middle one is the one a reader would get wrong:
+
+    - the question names a route the map prices: that is the room, and it is a reading.
+    - the map holds `'*'`: `prompt_rooms()` returns a **scalar** room as `{'*': n}` because one number
+      is the room every route used, so `'*'` is not a route name to be looked up and missed.
+    - the map names other routes only: a redistribution names just the routes it moved, so this
+      question took a default the artifact does not record. The narrowest named room is the only
+      denominator the file supports, and the caller counts it.
+    """
+    route = question.get('route')
+    if isinstance(route, str) and route in rooms:
+        return rooms[route], False
+    if '*' in rooms:
+        return rooms['*'], False
+    return narrowest, True
+
+
 def budget(report: dict) -> dict:
     """Every reading, or a refusal naming what the artifact did not carry."""
     questions = report.get('questions')
@@ -174,31 +194,56 @@ def budget(report: dict) -> dict:
     turns, _ = _numbers(questions, 'evidenceTurns')
     chars_per_turn = statistics.median(e / t for e, t in zip(evidence, turns) if t > 0) if turns else None
 
-    # Grouped by capability, because the per-turn width cap reaches two routes out of six
-    # (`maxTurnCharsRoutes`), and the two sets leave different amounts of room unspent. The grouping
-    # is not a route mapping -- the product owns that -- it is the finest split the records support,
-    # printed so the reader can see that the slack is not uniform across the questions.
-    slack_by_capability: dict[str, dict] = {}
-    for question in questions:
-        delivered_chars = question.get('deliveredPromptChars')
-        capability = question.get('capability')
-        if not isinstance(delivered_chars, (int, float)) or not isinstance(capability, str):
-            continue
-        slack_by_capability.setdefault(capability, {'slack': []})['slack'].append(delivered_chars)
-
     resolved = ledger_tool.prompt_rooms(report)
     cap: dict | None = None
     if resolved is not None:
         rooms, source = resolved
         narrowest, widest = min(rooms.values()), max(rooms.values())
+        # Every question is priced at **the room it was assembled under**, which is its own route's room
+        # in the map the artifact recorded. The first version of this block subtracted every prompt from
+        # the *narrowest* room, and once §236.152 adopted a rendering whose multi-session room is 48,460
+        # against 24,000 elsewhere, that printed `MR: -24,344` -- an over-spend `fitToBudget` makes
+        # impossible, read off the one route with the widest room. The route is in every record and the
+        # map is keyed by it, so this is a lookup rather than the capability-to-route mapping the old
+        # comment said the product owns.
+        #
+        # Two statistics change with it, for the same reason: `delivered_median / narrowest` is the fill
+        # of the *median question measured against a room it may never have been given*, and with two
+        # rooms in play it can exceed 100% (5,000-of-10,000 beside 1,900-of-2,000 read 172.5%). The
+        # median of the per-question fills is the number the name promises, and it is bounded by one.
+        fills: list[float] = []
+        left: list[float] = []
+        by_capability: dict[str, list[tuple[float, bool]]] = {}
+        bounded_questions = 0
+        # `deliveredPromptChars` is required of every record before this point (`budget()` refuses an
+        # artifact that carries it on some records and not others), so the read is direct: an
+        # `isinstance` guard here was unreachable, and a guard nothing can reach is a claim that the
+        # precondition might not hold.
+        for question in questions:
+            delivered_chars = question['deliveredPromptChars']
+            room, bounded = route_room(question, rooms, narrowest)
+            fills.append(delivered_chars / room)
+            left.append(room - delivered_chars)
+            bounded_questions += 1 if bounded else 0
+            capability = question.get('capability')
+            # Grouped only where the record names a capability: the split is the finest one the records
+            # support, and a record without one is still a question whose room was filled.
+            if isinstance(capability, str):
+                by_capability.setdefault(capability, []).append((room - delivered_chars, bounded))
         cap = {
             'rooms': rooms,
             'roomSource': source,
             'minRoom': narrowest,
             'maxRoom': widest,
-            'medianUtilisation': round(delivered_median / narrowest, 4),
-            'medianUnspentChars': round(narrowest - delivered_median, 1),
+            'medianUtilisation': round(statistics.median(fills), 4),
+            'medianUnspentChars': round(statistics.median(left), 1),
             'resolved': source == 'effectivePromptChars',
+            # How many questions had no room of their own in the map and were priced against the
+            # narrowest named one. A redistribution names only the routes it moved -- `42355323615` is
+            # `{multi-session: 48,460}` and nothing else -- so five routes were priced at a bound on
+            # that artifact. Published because a bound silently read as a reading is exactly the defect
+            # this block was just repaired for.
+            'questionsPricedAtNarrowest': bounded_questions,
             # The room `fitToBudget` leaves after the last turn it admitted. `chooseEvidence` takes
             # the **largest prefix of the relevance order that fits**, so a turn larger than the
             # remaining room ends the selection rather than being skipped past -- and the room it
@@ -206,13 +251,20 @@ def budget(report: dict) -> dict:
             # neither spent nor available, and because it is not uniform: on `42355323615` it reads
             # 126 characters a question on `multi-session` (where the per-turn width is capped at
             # 400) against 1,247 on `IE` (where it is not), and 11,533 at the worst question.
+            # `bounded` is per row and not only per file, because a row whose questions had no room of
+            # their own is a **lower bound** on the leftover -- and the bound is not informative on the
+            # negative side. `43264749133` is that case: its records carry no route, so every capability
+            # was priced at the narrowest room, and `MR` printed -24,354 against a room the map *does*
+            # name at 48,460. The number stays (it is what the file supports) and the row says it is a
+            # bound, which is the difference between a reading and a guess.
             'unspentByCapability': {
                 capability: {
-                    'n': len(bucket['slack']),
-                    'medianUnspentChars': round(narrowest - statistics.median(bucket['slack']), 0),
-                    'maxUnspentChars': round(narrowest - min(bucket['slack']), 0),
+                    'n': len(bucket),
+                    'bounded': sum(1 for _, bounded in bucket if bounded),
+                    'medianUnspentChars': round(statistics.median([x for x, _ in bucket]), 0),
+                    'maxUnspentChars': round(max(x for x, _ in bucket), 0),
                 }
-                for capability, bucket in sorted(slack_by_capability.items())
+                for capability, bucket in sorted(by_capability.items())
             },
         }
 
@@ -292,6 +344,14 @@ def render(result: dict) -> str:
             lines.append(
                 f"    unspent on {capability:<6s}      {bucket['medianUnspentChars']:>10,.0f} median"
                 f"  ({bucket['maxUnspentChars']:,.0f} worst of {bucket['n']})"
+                + (f"  [{bucket['bounded']} of {bucket['n']} bounded]" if bucket['bounded'] else '')
+            )
+        if cap['questionsPricedAtNarrowest']:
+            # Printed only when it happened, because it qualifies every figure above: those records name
+            # no route the map can price, so their row is a bound and not a reading.
+            lines.append(
+                f"    {cap['questionsPricedAtNarrowest']:,d} question(s) named no route this map prices"
+                f" and were read at the narrowest room"
             )
     quantisation = result['quantisation']
     if quantisation is not None:

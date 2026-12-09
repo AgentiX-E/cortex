@@ -431,21 +431,28 @@ class TestAConditionIsComparedAndNeverSilentlyAbsent:
         assert attest.condition_differences(artifact(config), baseline_of(config)) == []
 
     def test_the_refusal_names_the_vocabulary_gap_rather_than_nothing(self) -> None:
+        """A refusal must name something -- but the name has to be a *field the record does not have*.
+
+        This test used to require the two gap lines in `differences`, and that is the defect the class
+        below this one is about: a line in `differences` is a declaration the writer may file, and
+        "the record predates this field" is not something a dispatch can be said to have departed from.
+        The requirement kept is the one that survives: the refusal text names both fields.
+        """
         newer = artifact({**CONFIG, "conflicts": False, "replyRepair": "off"})
         reading = attest.attestation(newer, baseline_of())
         assert reading["matched"] is False
-        assert reading["differences"], "a refusal must name what moved"
-        assert any(line.startswith("conflicts:") for line in reading["differences"])
-        assert any(line.startswith("replyRepair:") for line in reading["differences"])
-        assert all("added to the arm after the record was written" in line
-                   for line in reading["differences"])
+        assert reading["differences"] == []
+        text = attest.refusal(reading, pathlib.Path("tools/arm-config-baseline.json"))
+        assert "conflicts:" in text
+        assert "replyRepair:" in text
+        assert "declaration" in text
 
     def test_a_field_the_record_carries_and_the_artifact_dropped_is_named(self) -> None:
         config = {**CONFIG, "conflicts": False}
         reading = attest.attestation(artifact(CONFIG), baseline_of(config))
         assert reading["matched"] is False
-        assert any(line.startswith("conflicts:") and "does not" in line
-                   for line in reading["differences"])
+        assert [gap["field"] for gap in reading["predates"]] == ["conflicts"]
+        assert reading["differences"] == []
 
     def test_a_value_outside_every_class_is_named_rather_than_left_to_the_hash(self) -> None:
         # `embedding` is `identity`: outside the projection, deliberately not compared. When it moves,
@@ -456,3 +463,337 @@ class TestAConditionIsComparedAndNeverSilentlyAbsent:
         assert reading["matched"] is False
         assert any(line.startswith("embedding:") and "only the fingerprint sees it" in line
                    for line in reading["differences"])
+
+
+class TestVocabularyGap:
+    """A field one document carries and the other does not is a gap in the **vocabulary**, not a departure.
+
+    ## The defect
+
+    `memoryArmConfig`'s key set grows by design. A field added after the record was written appears in
+    the artifact and not in the record; a field added after the artifact ran appears in the record and
+    not in the artifact. Both change the fingerprint, so both have to refuse -- but `unprojected_
+    differences()` put both in the same list as a **moved value**, and that list is what
+    `declared_attestation()` offers the writer as declarable. A writer following it would file
+    `--departs conflicts,replyRepair` for a run that moved nothing, and the file would then say a control
+    was a treatment with no number in it to contradict the claim. §236.152's debt item one: "declaring
+    them is writing a false departure record".
+
+    ## The split
+
+    Two origins, two repairs, one reason to keep both in the refusal: a **value** difference is a field
+    the dispatch moved (declare it, or regenerate from the registered arm); a **vocabulary** gap is a
+    field one document cannot speak (regenerate from a newer artifact, or re-record the baseline from
+    this one). Naming the second as the first sends the reader to a `--departs` line that no run can
+    honestly support.
+
+    The gap is never declarable, and `declared_attestation()` refuses a declaration that names one --
+    the same rule it already applies to a declared field that did not move, because a gap is a field
+    that did not move: it was not there to move.
+    """
+
+    def test_a_field_the_artifact_carries_is_a_gap_in_the_record(self) -> None:
+        newer = artifact({**CONFIG, "conflicts": False, "replyRepair": "off"})
+        reading = attest.attestation(newer, baseline_of())
+        assert reading["matched"] is False
+        assert reading["differences"] == [], "nothing moved, so nothing is declarable"
+        assert [(gap["field"], gap["behind"]) for gap in reading["predates"]] == [
+            ("conflicts", "record"),
+            ("replyRepair", "record"),
+        ]
+
+    def test_a_field_the_record_carries_names_the_artifact_as_behind(self) -> None:
+        recorded = baseline_of({**CONFIG, "conflicts": False})
+        reading = attest.attestation(artifact(CONFIG), recorded)
+        assert reading["matched"] is False
+        assert [(gap["field"], gap["behind"]) for gap in reading["predates"]] == [
+            ("conflicts", "artifact")
+        ]
+
+    def test_a_census_the_record_predates_is_not_a_gap(self) -> None:
+        # The rule that made the census skips necessary is not the rule this change adds: a census is
+        # counted after the run, so the field's absence says nothing about either document's age.
+        census_only = {key: value for key, value in {
+            "selfIndex": {"indexes": 1}, "admission": {"admitted": 1}}.items()}
+        newer = artifact({**CONFIG, **census_only})
+        recorded = baseline_of(CONFIG)
+        reading = attest.attestation(newer, recorded)
+        assert reading["predates"] == []
+
+    def test_a_value_that_moved_is_still_declarable_when_the_keys_agree(self) -> None:
+        # The control for the split: `embedding` is an `identity` field both documents carry, so a
+        # difference there is a value and stays in the list a declaration may name.
+        config = {**CONFIG, "embedding": {"provider": "openai-compatible", "model": "embedding-3"}}
+        moved = {**CONFIG, "embedding": {"provider": "openai-compatible", "model": "embedding-2"}}
+        reading = attest.attestation(artifact(moved), baseline_of(config))
+        assert reading["predates"] == []
+        assert any(line.startswith("embedding:") for line in reading["differences"])
+
+    def test_no_declaration_turns_a_gap_into_a_measurement(self) -> None:
+        newer = artifact({**CONFIG, "conflicts": False})
+        reading = attest.declared_attestation(newer, baseline_of(), ["conflicts"])
+        assert reading["accepted"] is False
+        assert reading["undeclared"] == []
+        # Declared and not moved: the gap is a field that was not there to move, so the declaration is
+        # stale in the strict sense the mechanism already refuses.
+        assert reading["stale"] == ["conflicts"]
+
+    def test_the_declaration_refusal_says_which_repair_a_gap_needs(self) -> None:
+        newer = artifact({**CONFIG, "conflicts": False})
+        reading = attest.declared_attestation(newer, baseline_of(), ["conflicts"])
+        text = attest.declaration_refusal(reading, pathlib.Path("tools/arm-config-baseline.json"))
+        assert "conflicts" in text
+        assert "--departs" in text, "the reader has to learn that more `--departs` is not the repair"
+
+    def test_a_gap_and_a_moved_value_together_keep_their_own_origins(self) -> None:
+        # The realistic case: an artifact from just after a field landed, on an arm that also departed
+        # on a value. The refusal has to say both, and only the second is declarable. `embedding` is
+        # `identity`, so it keeps its own name in the line -- a projected field would appear under its
+        # dispatch input name (`cortex_memory_relevance`), which is the vocabulary a declaration uses.
+        newer = artifact({
+            **CONFIG,
+            "conflicts": False,
+            "embedding": {"provider": "openai-compatible", "model": "embedding-2"},
+        })
+        config = {**CONFIG, "embedding": {"provider": "openai-compatible", "model": "embedding-3"}}
+        reading = attest.attestation(newer, baseline_of(config))
+        assert [gap["field"] for gap in reading["predates"]] == ["conflicts"]
+        assert any(line.startswith("embedding:") for line in reading["differences"])
+
+    def test_the_cli_refuses_and_does_not_print_a_departs_recipe(self) -> None:
+        # The end of the chain: what a writer actually reads. Exit 1 with the gap named and the two
+        # repairs distinguished -- a `--departs` recipe for a gap is the false record this class exists
+        # to make unwritable.
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            artifact_path = pathlib.Path(directory) / "report.json"
+            artifact_path.write_text(
+                json.dumps(artifact({**CONFIG, "conflicts": False})), encoding="utf-8"
+            )
+            baseline_path = pathlib.Path(directory) / "baseline.json"
+            baseline_path.write_text(json.dumps(baseline_of()), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(TOOL), str(artifact_path), "--baseline", str(baseline_path)],
+                capture_output=True, text=True,
+            )
+        assert result.returncode == 1, result.stderr
+        assert "conflicts:" in result.stdout
+        assert "predates" in result.stdout
+
+    def test_a_condition_whose_absence_reads_as_another_value_is_a_departure(self) -> None:
+        """`resolution` is the one field that is both absent and a different value, and the difference wins.
+
+        `condition_absence()` says an artifact omitting `resolution` applied `raw` -- the renderer had one
+        form before the field existed. So that artifact is a **departure** from a record registering
+        `layered`, and the departure is what a declaration may name; listing it as a vocabulary gap as
+        well would put one fact in the declarable list and in the list no declaration reaches. The rule
+        is asked of the same table (`absence_is_a_value`), so a second field that joins `CONDITION_ABSENCE`
+        moves the boundary with it.
+        """
+        recorded = baseline_of({**CONFIG, "resolution": "layered"})
+        reading = attest.attestation(artifact(CONFIG), recorded)
+        assert any(line.startswith("resolution:") for line in reading["differences"])
+        assert [gap["field"] for gap in reading["predates"]] == []
+
+    def test_a_condition_whose_absence_reads_as_its_registered_value_is_only_a_gap(self) -> None:
+        # The other side of the same table: `sessionClock`'s registered value is what an omitting
+        # artifact reads as, so nothing moved and the only thing left to say is that the vocabulary did.
+        recorded = baseline_of({**CONFIG, "sessionClock": "off"})
+        reading = attest.attestation(artifact(CONFIG), recorded)
+        assert reading["differences"] == []
+        assert [(gap["field"], gap["kind"]) for gap in reading["predates"]] == [
+            ("sessionClock", "condition")
+        ]
+
+    def test_the_reproduction_from_the_debt_note_yields_six_gaps_and_one_departure(self) -> None:
+        """§236.152's reproduction, as a fixture: the six fields `44017278305` cannot spell.
+
+        The debt entry said `--write` against the re-recorded baseline "会得到六行 `undeclared`". Those six
+        are reproduced here, plus the seventh field that artifact also lacks -- `resolution` -- which is a
+        real departure and stays declarable. Six gaps and one departure is the whole point: the split
+        moved the six out of the list the writer is told to declare and left the one that belongs there.
+        """
+        recorded = baseline_of({
+            **CONFIG,
+            "censusKeys": ["admission", "goldAccount", "selfIndex"],
+            "factTimeline": False,
+            "goldAccount": "product-reported",
+            "lexicalWeighting": "flat",
+            "readerSearch": False,
+            "sessionClock": "off",
+            "resolution": "layered",
+        })
+        reading = attest.attestation(artifact(CONFIG), recorded)
+        assert [gap["field"] for gap in reading["predates"]] == [
+            "censusKeys",
+            "factTimeline",
+            "goldAccount",
+            "lexicalWeighting",
+            "readerSearch",
+            "sessionClock",
+        ]
+        # And none of the six is offered to `--departs`, which is the repair that would be a lie.
+        assert [line for line in reading["differences"] if line.startswith("resolution:")]
+        assert not [line for line in reading["differences"] if line.split(":")[0] in {
+            "censusKeys", "factTimeline", "goldAccount", "lexicalWeighting", "readerSearch",
+            "sessionClock",
+        }]
+
+    def test_a_projected_field_the_artifact_cannot_spell_is_a_gap_not_a_difference(self) -> None:
+        """A projected input disappears from `project()` exactly when its configuration field is absent.
+
+        So the input name the projection would have used is not a name a `--departs` entry can reach --
+        there is no input, there is a missing field. Reporting it at the field (`ask`) and not at the
+        input (`cortex_memory_ask`) is what keeps the two vocabularies from disagreeing about one fact.
+        """
+        artifact_without_ask = {key: value for key, value in CONFIG.items() if key != "ask"}
+        reading = attest.attestation(artifact(artifact_without_ask), baseline_of())
+        assert reading["differences"] == []
+        assert [(gap["field"], gap["kind"]) for gap in reading["predates"]] == [("ask", "projected")]
+
+    def test_the_refusal_tells_the_two_directions_apart(self) -> None:
+        # One instruction per direction, because they are two different actions: re-record from this
+        # artifact, or read an artifact written after the record.
+        artifact_behind = attest.refusal(
+            attest.attestation(artifact(CONFIG), baseline_of({**CONFIG, "conflicts": False})),
+            pathlib.Path("tools/arm-config-baseline.json"),
+        )
+        record_behind = attest.refusal(
+            attest.attestation(artifact({**CONFIG, "conflicts": False}), baseline_of()),
+            pathlib.Path("tools/arm-config-baseline.json"),
+        )
+        assert "this artifact predates the record" in artifact_behind
+        assert "the record predates these fields" in record_behind
+        assert "this artifact predates the record" not in record_behind
+
+    def test_a_field_no_class_covers_is_reported_as_undecided(self) -> None:
+        """The guard the partition's completeness check makes unreachable from a real artifact.
+
+        `arm-config-classification.test.ts` requires every `MemoryArmConfig` field to name a class, so a
+        gap whose kind is `undecided` cannot come from a shipped artifact -- but a baseline and an
+        artifact from *different versions* of the code can still disagree about the vocabulary, and a
+        gap dropped because nobody had classified the field is the silence this tool exists to prevent.
+        """
+        reading = attest.attestation(artifact({**CONFIG, "notYetClassified": 1}), baseline_of())
+        assert [(gap["field"], gap["kind"]) for gap in reading["predates"]] == [
+            ("notYetClassified", "undecided")
+        ]
+
+    def test_a_declaration_of_a_moved_value_alone_still_gets_the_departs_recipe(self) -> None:
+        # The other side of the refusal: with no gap in the way, `--departs` is exactly the repair, and
+        # the text has to say so rather than sending the reader to a re-record that is not needed.
+        config = {**CONFIG, "embedding": {"provider": "openai-compatible", "model": "embedding-3"}}
+        moved = {**CONFIG, "embedding": {"provider": "openai-compatible", "model": "embedding-2"}}
+        reading = attest.declared_attestation(artifact(moved), baseline_of(config), [])
+        text = attest.declaration_refusal(reading, pathlib.Path("tools/arm-config-baseline.json"))
+        assert "undeclared: embedding:" in text
+        assert "no `--departs` entry reaches a gap" not in text
+
+    def test_an_artifact_that_spells_out_what_the_records_silence_means_is_a_gap(self) -> None:
+        """The shape the first split still swallowed: two documents that agree on every value.
+
+        `resolution` is the one field whose absence reads as a value, so an artifact printing the old way
+        carries `raw` against a record that has no word for the field at all. `absence_is_a_value()` is
+        True there -- silence and `raw` are the same claim -- and both loops `continue`d on it, so
+        `predates` was empty, `differences` was empty, and the fingerprint still differed because it
+        covers the **key set**. A refusal that names nothing is the output this tool exists to prevent.
+        """
+        reading = attest.attestation(artifact({**CONFIG, "resolution": "raw"}), baseline_of(CONFIG))
+        assert reading["matched"] is False
+        assert reading["differences"] == []
+        assert [(gap["field"], gap["behind"]) for gap in reading["predates"]] == [
+            ("resolution", "record")
+        ]
+        assert "spells out 'raw'" in reading["predates"][0]["line"]
+        assert "did not move" in reading["predates"][0]["line"]
+
+    def test_a_record_that_spells_out_what_the_artifacts_silence_means_is_a_gap(self) -> None:
+        # The mirror: the record says `raw` in so many words and the artifact says nothing, which is the
+        # same claim. The record is the document with the word, and `behind` names the artifact because
+        # an artifact written today would spell it.
+        reading = attest.attestation(
+            artifact(CONFIG), baseline_of({**CONFIG, "resolution": "raw"})
+        )
+        assert reading["matched"] is False
+        assert reading["differences"] == []
+        assert [(gap["field"], gap["behind"]) for gap in reading["predates"]] == [
+            ("resolution", "artifact")
+        ]
+        assert "silence already means" in reading["predates"][0]["line"]
+
+    def test_a_spelling_gap_is_not_declarable_and_says_so(self) -> None:
+        reading = attest.declared_attestation(
+            artifact({**CONFIG, "resolution": "raw"}), baseline_of(CONFIG), ["resolution"]
+        )
+        assert reading["accepted"] is False
+        assert reading["stale"] == ["resolution"]
+        text = attest.declaration_refusal(reading, pathlib.Path("tools/arm-config-baseline.json"))
+        assert "resolution" in text
+        assert "spells out" in text
+
+    def test_the_cli_names_a_spelling_gap_instead_of_printing_an_empty_refusal(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as directory:
+            artifact_path = pathlib.Path(directory) / "report.json"
+            artifact_path.write_text(
+                json.dumps(artifact({**CONFIG, "resolution": "raw"})), encoding="utf-8"
+            )
+            baseline_path = pathlib.Path(directory) / "baseline.json"
+            baseline_path.write_text(json.dumps(baseline_of()), encoding="utf-8")
+            result = subprocess.run(
+                [sys.executable, str(TOOL), str(artifact_path), "--baseline", str(baseline_path)],
+                capture_output=True, text=True,
+            )
+        assert result.returncode == 1, result.stderr
+        assert "resolution" in result.stdout
+        assert "spells out" in result.stdout
+
+
+class TestTheEdgesTheRefusalCannotSkip:
+    """Every remaining branch, because a guard no test reaches is a claim that may stop being true.
+
+    Six of these are `return []` on a block that is not a dict, which is what a synthetic fixture or a
+    smoke artifact looks like. They are not the interesting cases -- the interesting case is that the
+    **diagnosis** functions have to survive them, because `attestation()` calls all three on every
+    artifact and a crash inside a refusal is a refusal nobody reads.
+    """
+
+    def test_canonical_is_the_record_modules_canonical(self) -> None:
+        # The wrapper exists so two languages can be compared on one fixture; if it ever stopped
+        # forwarding, the fingerprint tests would still pass and the cross-language test would be
+        # comparing `canonical` against itself.
+        record = attest._record_module()
+        assert attest.canonical(CONFIG) == record.canonical(CONFIG)
+
+    def test_an_artifact_with_no_arm_block_is_refused_by_name(self) -> None:
+        assert attest.differences({}, baseline_of()) == [
+            "memoryArmConfig: the artifact carries no arm configuration, so no input can be compared"
+        ]
+
+    def test_the_three_diagnoses_survive_a_baseline_with_no_arm_block(self) -> None:
+        # `{}` is the shape a baseline written by an older tool has. The diagnosis is empty and the
+        # fingerprint still decides `matched`, which is the division of labour this module documents.
+        assert attest.condition_differences(artifact(CONFIG), {}) == []
+        assert attest.unprojected_differences(artifact(CONFIG), {}) == []
+        assert attest.presence_differences(artifact(CONFIG), {}) == []
+
+    def test_the_three_diagnoses_survive_an_artifact_with_no_arm_block(self) -> None:
+        assert attest.condition_differences({}, baseline_of()) == []
+        assert attest.unprojected_differences({}, baseline_of()) == []
+        assert attest.presence_differences({}, baseline_of()) == []
+
+    def test_a_condition_the_artifact_moves_is_a_departure_and_not_a_gap(self) -> None:
+        # The mirror of the spelling case: the artifact says `layered` where the record's silence says
+        # `raw`, so something moved and `condition_differences()` is the list a declaration may name.
+        reading = attest.attestation(artifact({**CONFIG, "resolution": "layered"}), baseline_of(CONFIG))
+        assert reading["predates"] == []
+        assert any(line.startswith("resolution:") for line in reading["differences"])
+
+    def test_a_declaration_with_nothing_to_explain_prints_the_fallback(self) -> None:
+        # Not an empty body: the reader has to know the file was refused for a reason the two lists do
+        # not name, rather than because the text was truncated.
+        reading = attest.declared_attestation(artifact(CONFIG), baseline_of(), [])
+        text = attest.declaration_refusal(reading, pathlib.Path("tools/arm-config-baseline.json"))
+        assert "no difference to explain, and nothing declared" in text

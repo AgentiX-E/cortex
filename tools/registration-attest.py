@@ -106,14 +106,33 @@ def fingerprint(config: object) -> str:
     return _record_module().fingerprint(config)
 
 
+VALUE = "value"
+"""A field both documents carry, spelled differently: the dispatch moved it, and a declaration may name it."""
+
+VOCABULARY = "vocabulary"
+"""A field one document carries and the other does not: the arm did not move, the words did.
+
+The distinction is not cosmetic. `attestation()['differences']` is the list `declared_attestation()`
+offers a writer as declarable, and a declaration is a claim about a run that happened -- "this dispatch
+sent a different value for this input". A field one document cannot spell supports no such claim: the
+dispatch sent nothing, because the record had no name for it yet. `§236.152` left this as debt item one,
+with a reproduction: `44017278305` against the re-recorded baseline yields six lines, all vocabulary, all
+offered as declarable, and "declaring them is writing a false departure record".
+"""
+
+
 def differences(report: dict, baseline: dict) -> list[str]:
     """Every dispatch input whose recorded value and applied value disagree, in either direction.
 
-    Both sides come from `project()`, so the key sets agree unless the artifact is missing a field the
-    baseline has -- and that case is reported rather than skipped, because a projection that quietly
-    lost a value is the failure mode the reverse direction of `arm-config-record.py --check` exists
-    for. `TABLE_ONLY` is not consulted: those keys are dispatch-only by construction and neither side
-    of this comparison can carry them.
+    Values only. The key sets are compared as **values wherever both sides can speak**, and where one
+    side cannot, the field is a vocabulary gap rather than a departure -- `presence_differences()` names
+    those, at the level of the configuration field, because that is the level a reader re-records.
+    `unprojected_differences()` catches a class the projection cannot express, so `differences()` plus
+    `presence_differences()` plus `unprojected_differences()` leaves no field in `memoryArmConfig`
+    unexamined -- the property that makes a non-empty fingerprint impossible to refuse silently.
+
+    `TABLE_ONLY` is not consulted: those keys are dispatch-only by construction and neither side of this
+    comparison can carry them.
     """
     if not isinstance(report.get("memoryArmConfig"), dict):
         return [
@@ -135,16 +154,24 @@ def differences(report: dict, baseline: dict) -> list[str]:
             # still hold -- the table must not have started sending it -- and asserts it there.
             continue
         if name not in ran:
-            found.append(
-                f"{name}: the baseline records {recorded[name]!r} and the artifact's projection has "
-                "no entry for it, so this artifact cannot be compared on that input"
-            )
-        elif name not in recorded:
+            # The artifact's projection has no entry, which happens exactly when its configuration field
+            # is absent (`project()` skips absent fields). That is a gap in the configuration's
+            # vocabulary, and `presence_differences()` names it on the field that caused it -- which is
+            # the key a reader re-records. Reporting it here as well would give the same fact two names
+            # and offer the input name as something `--departs` could reach.
+            continue
+        if name not in recorded:
+            # Different from the branch above: the artifact's configuration carries the field, and the
+            # *record's dispatch block* has no entry for it, because that block is a projection written
+            # by the `PROJECTED` table as it stood then. The configuration agrees (this branch does not
+            # move the fingerprint) and the diagnosis is about the record's completeness, so it stays a
+            # line here rather than a gap: nothing is missing from either document's vocabulary.
             found.append(
                 f"{name}: the artifact applied {ran[name]!r} and the baseline records no value for "
                 "it, which means the baseline predates the input"
             )
-        elif recorded[name] != ran[name]:
+            continue
+        if recorded[name] != ran[name]:
             found.append(
                 f"{name}: the baseline records {recorded[name]!r} and this artifact applied "
                 f"{ran[name]!r}"
@@ -190,15 +217,20 @@ def condition_differences(report: dict, baseline: dict) -> list[str]:
 
 
 def unprojected_differences(report: dict, baseline: dict) -> list[str]:
-    """What moved when the projection found nothing -- never an empty diagnosis.
+    """What moved outside the projection, when the projection found nothing -- never an empty diagnosis.
 
     A false `matched` with an empty `differences()` is the one output this tool must not produce: the
     refusal's whole purpose is to name the section that moved, and the fingerprint is computed over a
-    block whose **key set grows by design** (`memoryArmConfig` gained `conflicts` and `replyRepair`
-    after this baseline was recorded). So when the projected inputs all agree and the hash still
-    differs, the cause is in the part of the block the projection does not cover, and the three shapes
-    it can take are enumerable: a field the artifact carries and the record does not, a field the
-    record carries and the artifact does not, and a field both carry with different values.
+    block whose **key set grows by design**. So when the projected inputs and the conditions all agree
+    and the hash still differs, the cause is a value in the part of the block neither covers.
+
+    A **presence** difference is not that cause and is no longer reported here. The three shapes this
+    function used to enumerate were "artifact carries, record does not", "record carries, artifact does
+    not", and "both carry, values differ"; the first two are `presence_differences()`, because they are
+    not values that moved and a caller reading this list as declarable would file a departure for an
+    input no dispatch sent (§236.152's debt item one, and the class `VocabularyGap` in the tests).
+    `census` stays excluded for the reason it always was: two runs of one configuration disagree there
+    by design.
     """
     config = report.get("memoryArmConfig")
     registered_config = baseline.get("memoryArmConfig")
@@ -206,24 +238,6 @@ def unprojected_differences(report: dict, baseline: dict) -> list[str]:
         return []
     record = _record_module()
     found: list[str] = []
-    for field in sorted(set(config) - set(registered_config)):
-        kind = record.classification(field) or "undecided"
-        # A census the record predates is an instrument added after the record, not a configuration the
-        # run moved: `selfIndex` and `admission` were both added that way, and reporting them would put
-        # two lines about counting on every refusal that is actually about a dispatch input.
-        if kind == "census":
-            continue
-        found.append(
-            f"{field}: this artifact carries {config[field]!r} and the record does not -- classified "
-            f"`{kind}`, so the field was added to the arm after the record was written"
-        )
-    for field in sorted(set(registered_config) - set(config)):
-        if record.classification(field) == "census":
-            continue
-        found.append(
-            f"{field}: the record carries {registered_config[field]!r} and this artifact does not, "
-            "so the artifact predates a field the record was written with"
-        )
     for field in sorted(set(config) & set(registered_config)):
         # `census` joins the two: a field counted after the run is a measurement of that run, so two
         # artifacts of one configuration differ there by design. Reporting it as a departure would make
@@ -239,6 +253,94 @@ def unprojected_differences(report: dict, baseline: dict) -> list[str]:
     return found
 
 
+def presence_differences(report: dict, baseline: dict) -> list[dict]:
+    """The fields one document carries and the other does not, and which document is behind.
+
+    `behind` is the whole point. The two directions have two repairs and neither is `--departs`:
+
+    | `behind` | what it means | repair |
+    | --- | --- | --- |
+    | `record` | the artifact carries a field the record cannot spell | `arm-config-record.py --record` in the change that adopts it |
+    | `artifact` | the record carries a field this artifact cannot spell | read an artifact written after the record, or re-record from one |
+
+    `census` fields are skipped in both directions, on the rule that predates this function: a field
+    counted after the run says nothing about either document's age. A field no class covers is reported
+    as `undecided` rather than dropped -- `--record` refuses such a field, and a gap reported with a
+    class of `undecided` sends the reader to `UNPROJECTED`, which is where the repair is.
+
+    A **condition** needs one more decision, because its absence carries a value (`resolution`: silence
+    reads as `raw`). Two cases, and the second is why this function reports rather than skips:
+
+    - the value one document spells disagrees with what the other's silence reads as: that is a
+      departure, and `condition_differences()` owns it. Listing it here as well would put one fact in
+      both lists -- the declarable one and the one no declaration reaches.
+    - the value one document spells **is** what the other's silence reads as: the two agree on every
+      input and differ only in whether they have a word for it. Skipping it left the refusal naming
+      nothing at all -- silently, because `matched` is decided by the fingerprint and the fingerprint
+      covers the key set. `46205814373` is that shape: a `raw` artifact read against the record written
+      before `resolution` existed. The gap is still a gap, with the repair the vocabulary has.
+    """
+    config = report.get("memoryArmConfig")
+    registered_config = baseline.get("memoryArmConfig")
+    if not isinstance(config, dict) or not isinstance(registered_config, dict):
+        return []
+    record = _record_module()
+    found: list[dict] = []
+    for field in sorted(set(config) - set(registered_config)):
+        kind = record.classification(field) or "undecided"
+        # A census the record predates is an instrument added after the record, not a configuration the
+        # run moved: `selfIndex` and `admission` were both added that way, and reporting them would put
+        # two lines about counting on every refusal that is actually about a dispatch input.
+        if kind == "census":
+            continue
+        # A condition whose value disagrees with what the record's silence reads as is a departure, and
+        # `condition_differences()` owns it: listing it here as well would put one fact in both lists --
+        # the declarable one and the one no declaration reaches. A condition that **agrees** with what
+        # silence reads as is a gap in spelling, and dropping it left the fingerprint difference with no
+        # line at all.
+        if record.absence_is_a_value(field, config[field]):
+            continue
+        found.append({
+            "field": field,
+            "origin": VOCABULARY,
+            "behind": "record",
+            "kind": kind,
+            "line": (
+                f"{field}: this artifact spells out {config[field]!r}, which is what the record's silence "
+                "already means -- the fingerprint covers the key set as well as the values, so the two "
+                "differ while agreeing on every input, and no declaration can name a field that did not "
+                "move"
+                if kind == "condition" else
+                f"{field}: this artifact carries {config[field]!r} and the record does not -- classified "
+                f"`{kind}`, so the record predates the field and no declaration can name it"
+            ),
+        })
+    for field in sorted(set(registered_config) - set(config)):
+        kind = record.classification(field) or "undecided"
+        if kind == "census":
+            continue
+        # The mirror of the first loop: a condition whose registered value disagrees with what this
+        # artifact's silence reads as is a departure, and the departure is the line worth printing.
+        if record.absence_is_a_value(field, registered_config[field]):
+            continue
+        found.append({
+            "field": field,
+            "origin": VOCABULARY,
+            "behind": "artifact",
+            "kind": kind,
+            "line": (
+                f"{field}: the record spells out {registered_config[field]!r}, which is what this "
+                "artifact's silence already means -- the key set is part of the fingerprint, so the two "
+                "differ while agreeing on every input, and no declaration can name a field that did not "
+                "move"
+                if kind == "condition" else
+                f"{field}: the record carries {registered_config[field]!r} and this artifact does not -- "
+                f"classified `{kind}`, so the artifact predates the field; nothing moved to declare"
+            ),
+        })
+    return found
+
+
 def attestation(report: dict, baseline: dict) -> dict:
     """The one object every caller needs: matched or not, why not, and the fingerprint either way.
 
@@ -246,6 +348,17 @@ def attestation(report: dict, baseline: dict) -> dict:
     direction only -- a field outside the projection -- and when they do, the fingerprint is the
     authority because it covers the whole configuration. Reporting the difference list beside it keeps
     the failure diagnosable without making the diagnosis the decision.
+
+    Two diagnoses, because they have two repairs and only one of them is a declaration:
+
+    - `differences` -- a value the dispatch moved. `declared_attestation()` may accept a declaration
+      naming exactly these.
+    - `predates` -- a field one document cannot spell, tagged with which document is behind. No
+      declaration reaches these, so a writer that reads only the first list would file a departure for
+      an input no dispatch sent.
+
+    Between them the two lists leave no field of `memoryArmConfig` unnamed when the hash differs, which
+    is the invariant that makes a refusal readable.
     """
     # `.get`, not `[...]`: this tool is also called on partial reports (a synthetic fixture, a smoke
     # artifact), and a `KeyError` there would be a crash where the honest answer is "this is not the
@@ -253,6 +366,10 @@ def attestation(report: dict, baseline: dict) -> dict:
     applied = fingerprint(report.get("memoryArmConfig"))
     registered = baseline.get("memoryArmConfigFingerprint")
     found = differences(report, baseline)
+    # Computed unconditionally, unlike `unprojected_differences()`: a gap can sit beside a moved value
+    # (an artifact from just after a field landed, on an arm that also departed), and a refusal that
+    # named only the departure would send the reader to a declaration that leaves the gap unexplained.
+    predates = presence_differences(report, baseline)
     if not found and applied != registered:
         # A refusal that names nothing is what this branch exists to make impossible. It fires when
         # the projected inputs and the conditions all agree and the block still hashes differently,
@@ -265,6 +382,7 @@ def attestation(report: dict, baseline: dict) -> dict:
         "run": baseline.get("run"),
         "adoptedBy": baseline.get("adoptedBy"),
         "differences": found,
+        "predates": predates,
     }
 
 
@@ -311,16 +429,49 @@ def declared_attestation(report: dict, baseline: dict, declared) -> dict:
         'declared': names,
         'undeclared': undeclared,
         'stale': stale,
-        'accepted': bool(names) and not undeclared and not stale,
+        # A gap is a field that was not there to move, so any declaration naming one lands in `stale`
+        # above -- which is why this flag is the near side of that rule and not a second rule. It is
+        # carried separately because the *refusal* needs to say "no declaration covers this", and a
+        # writer reading `stale` alone would try removing the entry and re-running, which leaves the
+        # artifact exactly as unpublishable as it was.
+        'accepted': bool(names) and not undeclared and not stale and not reading['predates'],
     }
+
+
+def vocabulary_gap_lines(gaps: list[dict]) -> list[str]:
+    """The half of a refusal that no declaration can answer, printed with the repair it does have.
+
+    One block rather than a sentence per line, because the two repairs belong to the **direction** and
+    not to the field: a reader with six of them from one direction needs one instruction, not six. The
+    instruction is the whole value of the split -- before it, this list arrived under `differences` and
+    the reader was told to add six `--departs` entries, which is a file that says a control was a
+    treatment.
+    """
+    if not gaps:
+        return []
+    lines = ['  the vocabulary moved, and a declaration does not reach this:']
+    lines.extend(f"    {gap['line']}" for gap in gaps)
+    behind = {gap["behind"] for gap in gaps}
+    if "record" in behind:
+        lines.append(
+            "    the record predates these fields -- `arm-config-record.py --record` in the change that "
+            "adopts the artifact is the only thing that makes them comparable"
+        )
+    if "artifact" in behind:
+        lines.append(
+            "    this artifact predates the record -- read one written after it, or record the baseline "
+            "from one"
+        )
+    return lines
 
 
 def declaration_refusal(reading: dict, baseline_path: Path) -> str:
     """The sentence a writer prints instead of writing, naming the declaration problem.
 
-    Two problems, printed as two lists, because they have two different repairs: an undeclared difference
-    needs a `--departs` entry, and a stale declaration needs the entry removed. A single "the declaration
-    does not match" would send the reader to diff the two JSON files this function just diffed.
+    Three problems, printed as three lists, because they have three repairs: an undeclared difference
+    needs a `--departs` entry, a stale declaration needs the entry removed, and a vocabulary gap needs a
+    different artifact or a re-record. A single "the declaration does not match" would send the reader to
+    diff the two JSON files this function just diffed.
     """
     lines = [f'this artifact does not carry a declaration that matches it ({baseline_path}).']
     for line in reading['undeclared']:
@@ -330,12 +481,21 @@ def declaration_refusal(reading: dict, baseline_path: Path) -> str:
             f'  {name}: declared, and this artifact did not move it -- a declaration names a field the '
             'run moved, and an input that did not move did not move'
         )
+    lines.extend(vocabulary_gap_lines(reading['predates']))
     if not lines[1:]:
         lines.append('  (no difference to explain, and nothing declared)')
-    lines.append(
-        'Refusing to write an evidence file from it. Declare exactly the inputs the artifact moved, or '
-        'regenerate the artifact from the registered configuration.'
-    )
+    if reading['predates']:
+        lines.append(
+            'Refusing to write an evidence file from it. A `--departs` entry names an input the run '
+            'moved, and a field one of these two documents cannot spell is not one -- no `--departs` '
+            'entry reaches a gap. Regenerate from an artifact of the registered configuration, or record '
+            'a new baseline from one.'
+        )
+    else:
+        lines.append(
+            'Refusing to write an evidence file from it. Add a `--departs` entry for exactly the inputs '
+            'the artifact moved, or regenerate the artifact from the registered configuration.'
+        )
     return '\n'.join(lines)
 
 
@@ -343,7 +503,8 @@ def refusal(reading: dict, baseline_path: Path) -> str:
     """The sentence a writer prints instead of writing, naming every field that moved.
 
     A refusal that says only "the configuration differs" sends the reader to diff two JSON files; one
-    that names the inputs sends them to the section that moved them.
+    that names the inputs sends them to the section that moved them. A refusal that names a **gap** as a
+    moved input sends them one step further, to a `--departs` line that is not true.
     """
     lines = [
         f"this artifact is not a measurement of the registered configuration ({baseline_path}).",
@@ -351,11 +512,19 @@ def refusal(reading: dict, baseline_path: Path) -> str:
         f"  registered {reading['registered']}  (run {reading['run']}, adopted by §{reading['adoptedBy']})",
     ]
     lines.extend(f"  {line}" for line in reading["differences"])
-    lines.append(
-        "Refusing to write an evidence file from it. Regenerate from an artifact of the registered "
-        "configuration, or record a new baseline with `arm-config-record.py --record` in the change "
-        "that adopts the new one -- in that order, because the second is what makes the first true."
-    )
+    lines.extend(vocabulary_gap_lines(reading["predates"]))
+    if reading["predates"]:
+        lines.append(
+            "Refusing to write an evidence file from it. A declaration names an input the run moved, and "
+            "a field one of these two documents cannot spell is not one -- regenerate from an artifact of "
+            "the registered configuration, or record a new baseline from one."
+        )
+    else:
+        lines.append(
+            "Refusing to write an evidence file from it. Regenerate from an artifact of the registered "
+            "configuration, or record a new baseline with `arm-config-record.py --record` in the change "
+            "that adopts the new one -- in that order, because the second is what makes the first true."
+        )
     return "\n".join(lines)
 
 

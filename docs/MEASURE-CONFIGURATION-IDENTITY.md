@@ -57,10 +57,30 @@ project registers — and three files had to change for it to be answerable.
 | --- | --- | --- |
 | `canonical()` / `fingerprint()` | `tools/arm-config-record.py` | `sha256:` over `memoryArmConfig` with sorted keys and no whitespace; one implementation, because a second copy of "what is a configuration" is the class of defect this document is about |
 | `memoryArmConfigFingerprint` | `tools/arm-config-baseline.json`, written by `--record` | the configuration the project registers, beside the configuration itself |
-| `attestation()` / `differences()` | `tools/registration-attest.py` | matched or not, the fingerprint either way, and the dispatch inputs that moved, projected through `PROJECTED` rather than restated |
+| `attestation()` / `differences()` / `presence_differences()` | `tools/registration-attest.py` | matched or not, the fingerprint either way, the dispatch inputs that moved (projected through `PROJECTED` rather than restated), and the fields one document cannot spell |
 | `require_registered()` | `cost-ledger.py`, `evidence-budget.py`, `capability-ledger.py` | `--write` refuses an artifact of another configuration and names the field |
 | `shipping.configurationFingerprint` | `tools/efficiency-frontier.mjs` | the shipping arm's configuration, computed in Node from the same canonical form |
 | `CONFIGURATION_ATTESTED` | `packages/cortex-eval/src/acceptance.ts`, checked by `tools/acceptance-check.mjs` | fails the check when a committed evidence file names a configuration that is not registered; an absent file is printed as skipped, because CI checks out one repository |
+
+### The two lists a refusal prints, and why they are not one
+
+`matched` is decided by the fingerprint, which covers the **key set** as well as the values. So a refusal has
+two kinds of thing to explain, and they have two repairs:
+
+| list | what it means | repair | may `--departs` name it |
+| --- | --- | --- | --- |
+| `differences` | the dispatch moved a value | declare it, or regenerate from the registered arm | yes |
+| `predates` | one document has no word for the field, tagged `behind: record\|artifact` | re-record the baseline from a newer artifact, or read one written after the record | no |
+
+The first version put both in `differences`, and the cost was a **false departure record**: `44017278305`
+lacks six fields and moves one, and the writer following the refusal would have declared seven. Declaring a
+field nobody sent is a claim about a dispatch, signed.
+
+A condition needs one more distinction, because its absence carries a value — `resolution` omitted reads as
+`raw`. Writing the value that silence already means is a **spelling** gap, not a departure, and it is still a
+gap: skipping it left the refusal with two empty lists and a differing fingerprint, which is the one output
+this tool exists to prevent. Six gaps and one departure is the shape a real artifact produces; the sentence
+for each names the repair, and none of the six offers `--departs`.
 
 ```
 $ python3 tools/registration-attest.py <artifact>
