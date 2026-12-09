@@ -185,3 +185,67 @@ def test_no_credential_appears_in_the_workflow() -> None:
     assert 'secrets.DEEPSEEK_API_KEY' in text, (
         'the workflow never reads the organisation secret it is supposed to use'
     )
+
+
+def step(job: str, name: str) -> str:
+    """One `- name: <name>` step and everything under it, up to the next step or the end of the job.
+
+    Steps are separated by the `      - ` indentation, not by blank lines: the scripts inside them contain
+    blank lines, and a slice that stopped there would cut a `run:` block in half and then pass or fail for
+    a reason nobody wrote down.
+    """
+    start = job.index(f'      - name: {name}')
+    following = job.find('\n      - ', start + 1)
+    return job[start:] if following == -1 else job[start:following]
+
+
+def test_the_score_step_reports_progress_while_it_runs() -> None:
+    """A step that prints nothing for 170 minutes cannot say whether it is slow or wedged.
+
+    Two dispatches proved that. What they could not prove is *where* the time went, because `Score` ran
+    the harness in the foreground and `checkpoint.json` -- the one file the harness updates on every phase
+    transition -- was never read before the runner was destroyed.
+
+    The reader is started before the harness and given its pid, so it stops when the harness does rather
+    than outliving it. `--every` is asserted to be a positive number because `--every 0` would turn the
+    watcher into a busy loop that spends the runner's CPU on the thing being measured.
+    """
+    body = step(scored_job(), 'Score')
+    assert 'memorybench-progress.py' in body, (
+        'the Score step never reads the checkpoint it is creating, so a cancelled run leaves no record of '
+        'which phase consumed the time'
+    )
+    assert '${{ github.workspace }}' in body, (
+        'the reader is named by a relative path, but this step runs in the harness clone, not the repository'
+    )
+    assert re.search(r'--every\s+[1-9]\d*', body), (
+        'the reader is given no positive interval; `--every 0` is a busy loop that spends the runner on the '
+        'measurement rather than on the work'
+    )
+    assert re.search(r'--pid\s+"?\$\{?\w+\}?"?', body), (
+        'the reader is not told which process to watch, so it either outlives the harness or never stops'
+    )
+    # Both assertions are bound to the harness rather than to the step. The watcher is itself a background
+    # job and is itself waited on, so a bare `&` or a bare `wait` anywhere in the body is satisfied by the
+    # reader's own lines -- which is how the first version of these two checks passed a step where the
+    # harness was run in the foreground.
+    assert re.search(r'^\s+bun run src/index\.ts run[\s\S]*?--force\s*&', body, re.M), (
+        'the harness is not backgrounded, so nothing can read its checkpoint while it runs'
+    )
+    assert re.search(r'^\s*wait\s+"?\$\{?harness\}?"?', body, re.M), (
+        'the step does not wait for the harness by name, so it could go green before the score exists'
+    )
+
+
+def test_the_checkpoint_is_uploaded_even_when_the_score_never_arrives() -> None:
+    """The report is the score; the checkpoint is the account of how it was reached.
+
+    A timed-out or cancelled run writes no `report.json` and does write a `checkpoint.json` per phase. The
+    upload therefore has to name both files and has to run `always()`: an upload guarded by success is
+    absent in exactly the run whose evidence is worth having.
+    """
+    job = scored_job()
+    upload = step(job, 'Upload the checkpoint even when the score never arrives')
+    assert 'checkpoint.json' in upload, 'the checkpoint is not uploaded, so a failed run leaves nothing to read'
+    assert re.search(r'if:\s*always\(\)', upload), 'the checkpoint upload is skipped when the run fails'
+    assert 'actions/upload-artifact' in upload, 'the checkpoint is named but never uploaded'

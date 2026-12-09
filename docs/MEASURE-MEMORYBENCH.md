@@ -85,3 +85,58 @@ The conformance job's checks read the workflow **text** (`tools/__tests__/test_m
 Extracting the installation into a composite action would move six assertions about this job into assertions
 about a file neither job owns, so the scored job repeats the copy and adds the two base-URL patches. The
 duplication is deliberate and bounded to one step.
+
+## 7. A run in flight is readable
+
+`Score` runs the harness in the background and a reader prints the harness's own `checkpoint.json` every two
+minutes. Both halves exist because of the same two dispatches: `48306375666` at three LongMemEval questions
+and `48327602028` at three LoCoMo questions each sat inside `Score` for over an hour, and neither left one
+line saying which phase had spent the time. The second was still there at **170 minutes** on a corpus an
+order of magnitude smaller than the first, which is what turned "add a timeout" into "add an instrument".
+
+The checkpoint is written by the harness after every phase transition (`data/runs/<run id>/checkpoint.json`,
+`src/orchestrator/checkpoint.ts` at the pinned SHA). The reader,
+`tools/memorybench-progress.py`, is a **reader**: it opens no socket, calls no model, never writes to the
+file, and exits zero on every path -- an absent checkpoint, a half-written one, a path that is a directory.
+A watcher that failed on those would fail the run it was added to diagnose.
+
+```
+[progress] run=cortex-memorybench-… status=running questions=3 finished=0 active=ingest oldest=41.2m stale=0.1m
+[progress]   q1 phase=ingest ingest=2473.0s
+[progress]   q2 phase=ingest ingest=2473.0s
+[progress]   q3 phase=ingest ingest=2472.9s
+```
+
+Two units, and they answer different questions:
+
+| unit | where it comes from | what it tells you |
+| --- | --- | --- |
+| `elapsed`, seconds | `durationMs`; else `completedAt - startedAt`; else `now - startedAt` | how long a phase took |
+| `oldest`, minutes | the longest-running unfinished phase | how long the run has been stuck in it |
+| `stale`, minutes | `now - updatedAt` | whether the file is still moving at all |
+
+`stale` is the field that separates *slow* from *wedged* without a second dispatch: a checkpoint that has
+not been rewritten in ten minutes is not working on anything.
+
+A failed phase reports its time and is **not** counted as active. The harness writes `error` and leaves
+`completedAt` unset, so the two halves of that have to be split: reporting zero hides the phase that went
+wrong, and reporting it as active claims the run is still working after it has decided not to.
+
+The watcher stops on the harness's exit rather than on a tick count, because the harness's wall clock is
+unknown before it starts -- which is the entire problem. Liveness is read from `/proc/<pid>/stat` rather
+than from `kill(pid, 0)`: a child that has exited but not been reaped still answers the signal, and the
+first version of this file watched a finished child for thirty seconds because of it.
+
+The checkpoint is also uploaded, as `memorybench-checkpoint-<run id>`, guarded by `always()` rather than by
+success. A run that times out or is cancelled writes no `report.json` and does write one checkpoint per
+phase transition, so an upload guarded by success is absent in exactly the run whose evidence is worth
+having.
+
+Read it locally without a dispatch:
+
+```bash
+python3 tools/memorybench-progress.py data/runs/<run id>/checkpoint.json
+# or watch a live local run every 30 seconds
+python3 tools/memorybench-progress.py data/runs/<run id>/checkpoint.json --every 30 --pid <harness pid>
+```
+

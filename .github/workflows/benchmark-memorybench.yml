@@ -295,6 +295,12 @@ jobs:
             echo "::error::secrets.DEEPSEEK_API_KEY is empty; the runner cannot reach the reader"
             exit 1
           fi
+          # `checkpoint.json` is the only running account of where the minutes go: the harness rewrites it
+          # on every phase transition and nothing else describes a run in flight. It is read here, while the
+          # run is alive, because the alternative -- the first version of this step -- was a foreground run
+          # whose 170 minutes were unrecoverable once the runner was destroyed.
+          checkpoint="data/runs/$RUN_ID/checkpoint.json"
+
           bun run src/index.ts run \
             -p cortex \
             -b "$BENCHMARK" \
@@ -302,7 +308,21 @@ jobs:
             -j deepseek-chat \
             -l "$LIMIT" \
             -r "$RUN_ID" \
-            --force
+            --force &
+          harness=$!
+
+          # Two minutes is the sampling rate the two cancelled probes justify: both were inside one phase
+          # for over an hour, so a finer tick would spend the runner's CPU on the measurement instead.
+          python3 "${{ github.workspace }}/tools/memorybench-progress.py" \
+            "$checkpoint" --every 120 --pid "$harness" &
+          watcher=$!
+
+          # `set -e` would abort on a failed `wait` and lose the watcher's last tick; the status is carried
+          # out of the step instead, because the step's own job is to report the harness's exit code.
+          status=0
+          wait "$harness" || status=$?
+          wait "$watcher" || true
+          exit "$status"
 
       # A number that exists only in a log the runner deletes is not evidence. The report is uploaded and
       # two fields are printed, because the artifact and the transcript have to agree.
@@ -332,3 +352,15 @@ jobs:
           name: memorybench-report-${{ github.run_id }}
           path: ${{ runner.temp }}/memorybench/data/runs/**/report.json
           if-no-files-found: error
+
+      # The report is the score; the checkpoint is how it was reached. A run that times out or is cancelled
+      # writes no report and does write one checkpoint per phase transition, so this upload cannot be
+      # guarded by success. `warn` rather than `error` because a run that never started has no checkpoint,
+      # and failing here would replace the first failure with a second one.
+      - name: Upload the checkpoint even when the score never arrives
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: memorybench-checkpoint-${{ github.run_id }}
+          path: ${{ runner.temp }}/memorybench/data/runs/**/checkpoint.json
+          if-no-files-found: warn
