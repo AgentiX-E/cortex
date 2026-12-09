@@ -105,6 +105,13 @@ DEPARTS_41222844945 = [
     # dispatched before that adoption departs on it too. Declared for the same reason `thinking`
     # above is: a fixture that silently gained a difference would stop describing its own run.
     "cortex_memory_relevance",
+    # §236.152 re-recorded the baseline onto a dispatch rendered by form, so this artifact -- which
+    # predates the field entirely -- is now a departure on it, and the value it departs with is `raw`
+    # rather than the registered rendering. Declared for the same reason as the four above. The
+    # alternative reading, "an artifact that omits a condition reads as its registered value", is
+    # what made this artifact pass as a layered run until the same round: absence means the value
+    # that preceded the field, and `resolution` is the one condition whose value moved.
+    "resolution",
 ]
 
 
@@ -281,7 +288,7 @@ class TestCoercion:
 
 
 class TestTheRealArtifact:
-    def test_the_three_departures_this_run_was_dispatched_with_are_found(self) -> None:
+    def test_the_four_departures_this_run_was_dispatched_with_are_found(self) -> None:
         """The state the artifact was produced in: before §13.203 the table still said `enumerated`,
         and before §13.232 it still said `thinking: disabled`. Both are put back rather than the
         fixture being edited, because the fixture is the artifact and the table is the changing
@@ -309,10 +316,13 @@ class TestTheRealArtifact:
             "cortex_memory_max_prompt_chars": "48000",
         }
         text, failures = module.registration_section(report(REAL_41222844945), [])
-        assert failures == 3, text
+        assert failures == 4, text
         assert 'UNDECLARED  ask: "enumerated" (registered) -> "operands+operand-gap" (ran)' in text
         assert "UNDECLARED  maxPromptChars: 48000 (registered) -> 96000 (ran)" in text
         assert 'UNDECLARED  turnCutMarker: "none" (registered) -> "ellipsis" (ran)' in text
+        # The fourth is the rendering, and it is the one this file gained last: a run that predates the
+        # field rendered `raw`, and the registration now names `layered`.
+        assert 'UNDECLARED  resolution: "layered" (registered) -> "raw" (ran)' in text
 
     def test_declaring_them_makes_the_run_an_experiment_with_a_registration(self) -> None:
         module = _module()
@@ -369,6 +379,9 @@ class TestTheCleanRun:
             # moved it after this artifact ran, and a literal would be the second copy that goes
             # stale at the next move.
             "promptContract": inputs["cortex_memory_prompt_contract"],
+        # The rendering is a condition, not an input: no row of the table can put it back, so a fixture
+        # built from the artifact has to state it or it is a `raw` artifact wearing today's label.
+        "resolution": module.adopted_rendering(),
         }
         registered_room(config, inputs["cortex_memory_max_prompt_chars"])
         text, failures = module.registration_section(report(config), [])
@@ -448,6 +461,9 @@ class TestWhatIsCounted:
         module = _module()
         module.dispatch_inputs = lambda: {"cortex_memory_threshold": "0"}
         config = {key: value for key, value in REAL_41222844945.items() if key != "threshold"}
+        # The conditions are compared whatever the table holds, so the rendering still has to be the
+        # registered one -- this test's subject is `threshold`, not the rendering.
+        config["resolution"] = module.adopted_rendering()
         text, failures = module.registration_section(report(config), [])
         assert failures == 0, text
         assert "derived     threshold is computed from cortex_memory_threshold" in text
@@ -487,6 +503,7 @@ class TestAbsentIsNotNull:
             # §13.279's contract, from the table: this test is about the two absences in
             # `reader.thinkingRoutes` and must not acquire a second subject.
             "promptContract": module.dispatch_inputs()["cortex_memory_prompt_contract"],
+            "resolution": module.adopted_rendering(),
         }
         text, failures = module.registration_section(report(config), [])
         assert failures == 0, text
@@ -520,6 +537,9 @@ class TestTheDefaultReportCarriesTheVerdict:
             # a second copy of the value is the copy that will be stale next time it moves.
             "relevanceSignal": inputs["cortex_memory_relevance"],
             "promptContract": inputs["cortex_memory_prompt_contract"],
+        # The rendering is a condition, not an input: no row of the table can put it back, so a fixture
+        # built from the artifact has to state it or it is a `raw` artifact wearing today's label.
+        "resolution": module.adopted_rendering(),
         }
         registered_room(config, inputs["cortex_memory_max_prompt_chars"])
         assert module.congruence_note(report(config)) == ""
@@ -560,6 +580,11 @@ def registered_config(module) -> dict:  # noqa: ANN001 - the tool module, import
         "reader": registered_reader(module),
         "relevanceSignal": inputs["cortex_memory_relevance"],
         "promptContract": inputs["cortex_memory_prompt_contract"],
+        # `resolution` is a condition rather than an input and has no row in the dispatch table, so the
+        # loop below cannot put it back -- and the fixture this function starts from predates the field.
+        # Read from the adoption record, so the next rendering change moves this fixture and not the
+        # meaning of "the registered configuration".
+        "resolution": module.adopted_rendering(),
     }
     registered_room(config, inputs["cortex_memory_max_prompt_chars"])
     return config
@@ -788,6 +813,9 @@ class TestKeyOrderIsNotADeparture:
             "reader": registered_reader(module),
             "relevanceSignal": inputs["cortex_memory_relevance"],
             "promptContract": inputs["cortex_memory_prompt_contract"],
+        # The rendering is a condition, not an input: no row of the table can put it back, so a fixture
+        # built from the artifact has to state it or it is a `raw` artifact wearing today's label.
+        "resolution": module.adopted_rendering(),
         }
         registered_room(config, inputs["cortex_memory_max_prompt_chars"])
         return config

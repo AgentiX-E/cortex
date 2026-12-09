@@ -289,6 +289,12 @@ def ledger(report: dict, run: str, level: float = 0.95, arm: str = 'cortex-memor
         'configurationFingerprint': registration.fingerprint(report.get('memoryArmConfig')),
         'benchmark': 'LongMemEval-S',
         'accuracySource': 'repetition-mean',
+        # §236.152. Which form printed the turns, and the reason it is not called `resolution` here:
+        # that key is the statistical floor below, and two meanings of one word in one file is how a
+        # reader concludes the wrong thing about the wrong field. Absence reads as `raw` because the
+        # renderer had one form until §14.133 -- the value is a fact about the artifact's age, not a
+        # default chosen to keep an old file green.
+        'rendering': (report.get('memoryArmConfig') or {}).get('resolution', 'raw'),
         'runs': len(report['ablation']['featureCorrectByRun']),
         'questionCount': len(report['questions']),
         'interval': {

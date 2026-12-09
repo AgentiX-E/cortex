@@ -153,6 +153,45 @@ const REGISTERED_ARM_ELSEWHERE: Readonly<
       'names **who** ranks: `assembleMemory` decides it by whether it built an index, so `self-index` ' +
       'is a property of the profile rather than an option a caller sets',
   },
+  // §236.152. Six fields the baseline carried for the first time when it was re-recorded onto `48098500569`:
+  // the artifact that predates them could not have spelled them, so the partition had no row for them and
+  // the re-record is the change that asks the question. Each is a *reading* of the run or a *decision the
+  // dispatch made*, and none is a value `assembleMemory` sets -- which is the whole test for membership in
+  // this table rather than in `REGISTERED_ARM`.
+  censusKeys: {
+    class: 'derived',
+    why:
+      'which fields the run wrote after the questions were answered, according to the artifact itself; ' +
+      'deriving it again would be comparing the census block a second time',
+  },
+  goldAccount: {
+    class: 'derived',
+    why:
+      '`goldAccountOf(relevanceSignal, reportedPools)` -- a statement about what the run could answer, ' +
+      'counted after the pass rather than configured before it',
+  },
+  sessionClock: {
+    class: 'identity',
+    why:
+      'a dispatch-time repository variable; absent is the documented `off`, and `turn-clock.test.ts` ' +
+      'pins the option off to the prompt before it existed, so the product decides this by absence',
+  },
+  lexicalWeighting: {
+    class: 'identity',
+    why: 'a dispatch-time repository variable; absent is `flat`, the ranking the registered arm scored',
+  },
+  readerSearch: {
+    class: 'identity',
+    why:
+      'a dispatch-time repository variable; absent means the first pass alone, byte for byte, and ' +
+      '`readerSearchCounts` beside it is the reading that can contradict the switch',
+  },
+  factTimeline: {
+    class: 'identity',
+    why:
+      'an input of `semantic-carry.yml` rather than of the workflow this arm runs; a timeline with no carry ' +
+      'renders an empty list, and `semanticCarry.matched` is the reach that says so',
+  },
   admission: {
     class: 'census',
     why: 'counted while the run admitted turns; two runs of one configuration differ there by design',

@@ -330,12 +330,53 @@ def _choose(n: int, k: int) -> int:
     return _FACTORIALS[n] // (_FACTORIALS[k] * _FACTORIALS[n - k])
 
 
-def paired(treatment: dict, control: dict, control_run: str | None = None) -> dict:
+def declarative_fields(config: dict) -> dict[str, str]:
+    """The fields of a configuration that are statements about the arm, as one string each.
+
+    ## Why the class comes from `arm-config-record.py` and not from a list here
+
+    `arm-config-record.py`'s `UNPROJECTED` already assigns every field of `MemoryArmConfig` one of four
+    kinds, and three of them disqualify a field from being an invariant of a pair:
+
+    - `derived`: `effectivePromptChars` is a function of the room map, so a pair that moved the room would
+      also differ here and one defect would be reported as two.
+    - `census`: `admission` and `selfIndex` are counted *after* the questions were answered, so two runs of
+      one configuration disagree there by design and a difference is a measurement rather than a departure.
+    - `identity`: `indexEmbedding` and `embedding` resolve from the environment at run time, which is why
+      `S14` -- a row whose whole subject is that channel -- has a legitimate control that differs there.
+
+    A second copy of that classification in this file is a second statement of it, and the two would agree
+    until one of them acquired a field. The import is lazy because it reaches `readout-arm-run.py`, which
+    is only worth 5,000 lines of parser when a pair actually differs somewhere.
+    """
+    record = import_module('arm-config-record')
+    out: dict[str, str] = {}
+    for field, value in sorted(config.items()):
+        if record.classification(field) in ('derived', 'census', 'identity'):
+            continue
+        out[field] = json.dumps(value, sort_keys=True, ensure_ascii=False)
+    return out
+
+
+def moved_fields(treatment: dict, control: dict) -> list[str]:
+    """The declarative fields on which the two artifacts disagree, by name."""
+    left = declarative_fields(treatment.get('memoryArmConfig') or {})
+    right = declarative_fields(control.get('memoryArmConfig') or {})
+    return sorted(field for field in set(left) | set(right) if left.get(field) != right.get(field))
+
+
+def paired(
+    treatment: dict,
+    control: dict,
+    control_run: str | None = None,
+    row: Row | None = None,
+) -> dict:
     """The four cells, the delta in questions and points, and the exact p.
 
-    Three refusals, and each is a way two artifacts can look comparable without being comparable: a
-    different corpus, a different roster, a different number of repetitions. All three would produce a
-    p-value that is a real number about the wrong comparison.
+    Four refusals, and each is a way two artifacts can look comparable without being comparable: a
+    different corpus, a different roster, a different number of repetitions, and a different
+    **configuration on a field the row is not about**. All four would produce a p-value that is a real
+    number about the wrong comparison.
     """
     if treatment.get('datasetFingerprint') != control.get('datasetFingerprint'):
         raise SystemExit(
@@ -359,6 +400,25 @@ def paired(treatment: dict, control: dict, control_run: str | None = None) -> di
             'control. Two means over different numbers of passes are not the same statistic, and '
             'the delta would be read as an effect'
         )
+    # The fourth refusal, added when this file was pointed at `48098500569` and produced a delta nobody
+    # had asked for: `S16`'s room table rendered by form, paired against the same table rendered raw.
+    # Every check above passes on that pair -- one corpus, one roster, four passes on both sides -- and
+    # the number it emits is the rendering's +1.8 points wearing the room's name, which is the sentence a
+    # reader would quote as "the cut was free after all". A pair is two measurements of *one* variable,
+    # and the only statement of which variable a row is about is `row.requires`.
+    moved = moved_fields(treatment, control)
+    if row is not None:
+        named = {path.split('.')[0] for path, _ in row.requires}
+        unnamed = [field for field in moved if field not in named]
+        if unnamed:
+            raise SystemExit(
+                f'refusing: the two artifacts differ on {", ".join(f"`{field}`" for field in unnamed)}, '
+                f'which `{row.id}` does not name. A pair is two measurements of the variable the row is '
+                f'about ({", ".join(f"`{field}`" for field in sorted(named)) or "nothing"}), and a '
+                'difference anywhere else is that change plus this one. If the row really is about '
+                f'{unnamed[0]}, name it in `requires`; if not, the control is the wrong artifact -- '
+                'which is what a rendering change looks like from here.'
+            )
     both = sum(1 for key in mine if mine[key] and theirs[key])
     only_treatment = sum(1 for key in mine if mine[key] and not theirs[key])
     only_control = sum(1 for key in mine if not mine[key] and theirs[key])
@@ -528,6 +588,13 @@ def ledger(
             'maxPromptCharsByRoute': arm.get('maxPromptCharsByRoute'),
             'turnCutMarker': arm.get('turnCutMarker'),
             'promptContract': arm.get('promptContract'),
+            # §236.152. Which rendering printed the turns. Always present, for the reason
+            # `declaredDepartures` is: a file that omitted it would make "raw" and "unrecorded" the same
+            # bytes, and this is the field whose absence let a 91.25% level describe a rendering it never
+            # rendered. `raw` is the value for an artifact that predates the switch, and that is a fact
+            # about the renderer's history rather than a default chosen here: `resolution.ts` had one form
+            # until §14.133, so every artifact without the field was printed by it.
+            'resolution': arm.get('resolution', 'raw'),
         },
         'dataset': {
             'name': report.get('dataset'),
@@ -543,7 +610,7 @@ def ledger(
         'tier': 'declared-departure' if declared else 'registered',
     }
     if control is not None:
-        result['paired'] = paired(report, control, control_run)
+        result['paired'] = paired(report, control, control_run, row)
     return result
 
 

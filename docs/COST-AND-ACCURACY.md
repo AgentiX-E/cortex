@@ -425,3 +425,36 @@ The default budget moved with it: 3.00 → **4.00** CNY, because the screening c
 questions x 2 passes) is 3.43 at the registered rendering and 2.85 at the control. A default that
 refuses the cheap configuration while the expensive one needs a typed ceiling is the failure that
 constant exists to avoid.
+
+## 13. The registration now carries a rendering, and three numbers moved with it
+
+Section 12 priced a dispatch from the shape of the rendering it will run. Section 236.152 took the step
+that pricing made inevitable: `tools/arm-config-baseline.json` was re-recorded from `48098500569`, a
+dispatch of the registered arm **rendered by form**, so `memoryArmConfig.resolution` is now part of the
+record rather than a row in `tools/arm-adoptions.json`. The row was retired rather than deleted
+(`retiredBy: 48098500569`), because the evidence that adopted the form list is still the evidence.
+
+Three numbers moved because they are read from files that describe the arm:
+
+| reading | before | after | where |
+| --- | ---: | ---: | --- |
+| `C1` prompt tokens per question per pass | 7,448 | **7,326** | `evidence/longmemeval/cost.json` |
+| `S1` end-to-end accuracy, four repetitions | 91.25% | **93.05%** | `evidence/longmemeval/categories.json#pooled` |
+| `S16`'s pair element (`deltaQuestions` vs `S9`) | −1 | **−1** | `evidence/longmemeval/route-room.json` |
+
+The first two are the same dispatch read two ways, and they are *cheaper* and *more accurate* together
+because the form list spends fewer prompt tokens and gets more answers right — the same trade the
+adoption measured on `45543010618` (+1.8 points, `MR +6.20`, `p = 0.0452`). The third did not move at
+all, and that is the part worth keeping: `route-room.json` is the pair that chose the room table, both
+of its sides were rendered `raw`, and a pair is only readable while the two sides hold the rendering
+fixed. It is now listed in `CONFIGURATION_COUNTERFACTUAL` with `departs: resolution=raw`, and
+`arm-reading-ledger.py` refuses to build a new one from a treatment and a control that differ in any
+declarative field the row does not name — which is what pairing a `layered` treatment with the `raw`
+`S9` would have done, publishing the rendering's nine questions under the room table's name.
+
+`S1` moved its source with it: `route-room.json#overall.accuracy` → `categories.json#pooled.mean`. The
+two were the same statistic computed twice — both are the mean of `ablation.featureCorrectByRun` over
+the same artifact — and agreed at 0.9125 for as long as both were green. A pair file cannot follow the
+registration across a rendering change, and a level should not be a second copy of a number another
+file already carries. The attestation list shrank from two files to one, and `S1`'s clauses are now the
+four `S2`-`S5` already used, asserted against `S2` rather than copied.

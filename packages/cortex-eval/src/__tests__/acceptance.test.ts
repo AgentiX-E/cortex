@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CRITERIA,
   CONFIGURATION_ATTESTED,
+  CONFIGURATION_COUNTERFACTUAL,
   applyRequirements,
   attestationOf,
   currentOf,
@@ -484,15 +485,15 @@ describe('the configuration an evidence file names, checked against the registra
    * configuration that had stopped shipping. The repair is a fingerprint of the configuration itself, and the
    * comparison spans two repository roots, which is why it is a list here and a check in the CLI.
    */
-  it('names the two files that carry a configuration and a key for each', () => {
-    // Asserted by identity rather than by shape: the two entries had different key spellings while one of
-    // them was `frontier.json`'s nested `shipping` block, and a test written against that spelling would
-    // have gone on passing over any file whose key happened not to match either name. What the check needs
-    // is that these two files -- the level `S1` reads and the per-capability table `S2`-`S5` read -- carry
-    // the configuration their numbers were measured on.
-    expect(CONFIGURATION_ATTESTED.map((entry) => entry.path).sort()).toEqual([
+  it('names the one file that carries the registered level and its distribution', () => {
+    // §236.152. There were two, and they were two computations of one number: `route-room.json`'s
+    // `overall.accuracy` and `categories.json`'s `pooled.mean` are both the mean of
+    // `ablation.featureCorrectByRun` over the same artifact, and they agreed at 0.9125 for as long as they
+    // were both green. One number in one file is the rule this repository applies to bills; it applies to
+    // levels. The other file did not disappear: it is the pair that adopted the room table, and it now
+    // belongs to `CONFIGURATION_COUNTERFACTUAL` with the rendering it was measured at.
+    expect(CONFIGURATION_ATTESTED.map((entry) => entry.path)).toEqual([
       'cortex-docs/evidence/longmemeval/categories.json',
-      'cortex-docs/evidence/longmemeval/route-room.json',
     ]);
     for (const entry of CONFIGURATION_ATTESTED) {
       expect(entry.path.startsWith('cortex-docs/evidence/')).toBe(true);
@@ -500,10 +501,23 @@ describe('the configuration an evidence file names, checked against the registra
     }
   });
 
-  it('covers every row whose source is one of those files', () => {
-    // The reverse direction: a row reading a configuration-carrying file that is not on the list is a row
-    // whose number nothing checks the identity of, which is the state all five rows were in for a round.
-    const covered = new Set(CONFIGURATION_ATTESTED.map((entry) => entry.path));
+  it('classifies the raw pair as a counterfactual rather than as the registration', () => {
+    // The half that would otherwise be unstated: `route-room.json` still carries a real fingerprint, and it
+    // is now the fingerprint of a rendering the registration no longer applies. Left on `ATTESTED` the
+    // build goes red on every green run (which is what happened); left off both lists it would drift into
+    // carrying the registered fingerprint and its 91.25% would be quoted as the shipping level.
+    const entry = CONFIGURATION_COUNTERFACTUAL.find((candidate) =>
+      candidate.path.endsWith('/route-room.json'),
+    );
+    expect(entry).toBeDefined();
+    expect(entry?.departs).toContain('resolution');
+  });
+
+  it('covers every row whose source is a file that carries a configuration', () => {
+    const covered = new Set([
+      ...CONFIGURATION_ATTESTED.map((entry) => entry.path),
+      ...CONFIGURATION_COUNTERFACTUAL.map((entry) => entry.path),
+    ]);
     for (const criterion of CRITERIA) {
       if (criterion.source.kind !== 'artifact') continue;
       if (criterion.source.path.includes('/longmemeval/') === false) continue;
@@ -524,17 +538,33 @@ describe('the configuration an evidence file names, checked against the registra
 describe('S1 reads the registration, not a six-arm study', () => {
   const s1 = CRITERIA.find((criterion) => criterion.id === 'S1');
 
-  it('points at the file the registered configuration wrote about itself', () => {
+  it('reads the same file and the same statistic as the four rows below it', () => {
     // `frontier.json` is a six-rung efficiency study whose *reference* arm was the registered arm on the
     // day it was taken. Pinning that block to whatever the registration is now makes the clause
     // unsatisfiable by anything except re-downloading six 60 MB artifacts -- and unsatisfiable checks are
-    // deleted, which is the outcome `CONFIGURATION_ATTESTED` exists to prevent. `route-room.json` is one
-    // artifact of the registered arm, so the fingerprint clause and the number describe one run.
+    // deleted, which is the outcome `CONFIGURATION_ATTESTED` exists to prevent.
+    //
+    // `route-room.json` fixed that and then hit the same wall one level down: it is `S16`'s *pair*, and a
+    // pair cannot follow the registration across a rendering change, because the control it was measured
+    // against was rendered the old way. `S1` therefore reads the pooled row of the capability ledger, which
+    // is the registered configuration's own file, computed from the same masks as `S2`-`S5`, attested by
+    // the same fingerprint -- and the attestation list is the one those four rows already use.
     expect(s1?.source.kind).toBe('artifact');
     if (s1?.source.kind !== 'artifact') throw new Error('unreachable');
-    expect(s1.source.path).toBe('cortex-docs/evidence/longmemeval/route-room.json');
-    expect(s1.source.attest?.map((clause) => clause.key)).toContain('row');
-    expect(s1.source.attest).toContainEqual({ key: 'row', equals: 'S16' });
+    expect(s1.source.path).toBe('cortex-docs/evidence/longmemeval/categories.json');
+    expect(s1.source.key).toBe('pooled.mean');
+    // The same file and the same clauses as `S2`, asserted against `S2` rather than against the constant,
+    // because the property is that two rows reading one file cannot disagree about what makes it evidence.
+    const s2 = CRITERIA.find((criterion) => criterion.id === 'S2');
+    if (s2?.source.kind !== 'artifact') throw new Error('S2 must read the capability ledger');
+    expect(s2.source.path).toBe(s1.source.path);
+    expect(s1.source.attest).toEqual(s2.source.attest);
+    expect(s1.source.attest?.map((clause) => clause.key)).toEqual([
+      'accuracySource',
+      'runs',
+      'arm',
+      'pooled.denominator',
+    ]);
   });
 });
 

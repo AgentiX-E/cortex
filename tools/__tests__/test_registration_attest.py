@@ -370,6 +370,23 @@ class TestAConditionIsComparedAndNeverSilentlyAbsent:
         newer = artifact({**CONFIG, "conflicts": False, "replyRepair": "off"})
         assert attest.condition_differences(newer, baseline_of()) == []
 
+    def test_a_raw_artifact_is_not_read_as_the_registered_rendering(self) -> None:
+        """§236.152. Absence-as-registered is true of eight conditions and false of `resolution`.
+
+        `44017278305` is the same arm as `48098500569`, printed the old way, and it carries no
+        `resolution` key because the field did not exist when it ran -- the renderer had one form and that
+        form is `raw`. Once the re-record made `layered` the registered value, the shared rule "an
+        artifact omitting a condition reads as the registered value" started reading that artifact as a
+        layered run. That is a false pass in the direction this table's own comment calls the worse one:
+        a rendered control's number published as the arm's, with nothing in the file to contradict it.
+        """
+        recorded = baseline_of({**CONFIG, "resolution": "layered"})
+        assert attest.condition_differences(artifact(CONFIG), recorded) != []
+        lines = attest.condition_differences(artifact(CONFIG), recorded)
+        assert any(line.startswith("resolution:") and "raw" in line for line in lines)
+        # And the arm that really was rendered by form is silent, which is the other direction.
+        assert attest.condition_differences(artifact({**CONFIG, "resolution": "layered"}), recorded) == []
+
     def test_a_census_that_differs_is_not_a_departure(self) -> None:
         """Counted-after-the-run fields disagree between any two runs of one configuration.
 

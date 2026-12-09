@@ -363,6 +363,17 @@ def conditions() -> dict[str, tuple[str, object]]:
     }
 
 
+def condition_absence(field: str, registered: object) -> object:
+    """The value an artifact that predates `field` reads as.
+
+    One function rather than a `.get` at each call site, because there is one table and two readers
+    (`readout-arm-run.py`'s own comparison and `registration-attest.py`'s), and the first version of
+    this rule lived at one of them: `resolution`'s absence was read as the *registered* rendering, so an
+    artifact printed the old way passed as the arm the record describes.
+    """
+    return _readout().CONDITION_ABSENCE.get(field, registered)
+
+
 def classification(field: str) -> str | None:
     """`projected`, the field's `UNPROJECTED` kind, `condition`, or `None` for undecided.
 

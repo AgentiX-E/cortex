@@ -223,11 +223,15 @@ export const CONFIGURATION_ATTESTED: readonly { readonly path: string; readonly 
   // six-arm study carries six of them: pinning its reference block to the live registration was only ever
   // true on the day the study was taken. The file is still evidence -- of the efficiency frontier, which
   // `C3` reads and which is `unrun` -- but it is no longer the file a row reads for a level.
-  {
-    path: 'cortex-docs/evidence/longmemeval/route-room.json',
-    key: 'configurationFingerprint',
-  },
-  { path: 'cortex-docs/evidence/longmemeval/categories.json', key: 'configurationFingerprint' },
+  //
+  // `route-room.json` was on this list for the same span and left it for a version of the same reason.
+  // §236.152 re-recorded the baseline onto a dispatch of the arm rendered by form, and the pair file could
+  // not follow: its control was rendered the other way, so regenerating it would have published the
+  // rendering's +1.8 points as the room table's cost. `S1` moved to `categories.json`, which is the file the
+  // registered configuration writes about itself *and* the file its four category rows already read -- one
+  // artifact, one run, one fingerprint, one statistic per population. The pair stays as evidence of the
+  // adoption that chose the room table, and it is listed below with the rendering it was measured at.
+  { path: CATEGORY_LEDGER, key: 'configurationFingerprint' },
 ];
 
 /**
@@ -238,7 +242,8 @@ export const CONFIGURATION_ATTESTED: readonly { readonly path: string; readonly 
  * `CONFIGURATION_ATTESTED` grew the check that a file a row reads must carry the registered
  * configuration. That leaves the other half unstated: a file whose whole value is that it is *not* the
  * registered arm — `no-ranking.json` (39.55%, `relevanceSignal=none`), `room-24k.json` (`S15`'s single
- * 24,000-character table), `lexical-index.json` (the offline lexical instrument) — could drift into
+ * 24,000-character table), `lexical-index.json` (the offline lexical instrument), `route-room.json` (the
+ * pair that chose the room table, rendered raw) — could drift into
  * carrying the registered fingerprint and keep passing every check in the repository, because none of
  * them asks what such a file is supposed to be. Its number would then be quoted as a contrast against
  * a configuration it no longer differs from.
@@ -261,6 +266,18 @@ export const CONFIGURATION_COUNTERFACTUAL: readonly {
     path: 'cortex-docs/evidence/longmemeval/room-24k.json',
     key: 'configurationFingerprint',
     departs: 'maxPromptCharsByRoute: `S15` cut every route to 24,000 and lost 13 questions',
+  },
+  {
+    // §236.152. The pair that adopted the room table (`S16` against `S9`), measured when `raw` was the
+    // only rendering. It is a counterfactual now: the registration renders by form, so this file's 91.25%
+    // is the level of a configuration the project no longer runs, and its `deltaQuestions` is still the
+    // right number for the room because both sides of that pair were rendered the same way. Moving it here
+    // is what makes the difference between "a reading of another configuration" and "a reading that
+    // silently became the shipping level" a build failure rather than a paragraph.
+    path: 'cortex-docs/evidence/longmemeval/route-room.json',
+    key: 'configurationFingerprint',
+    departs:
+      "resolution=raw: `S16`'s pair, measured before §236.152 re-recorded the baseline by form",
   },
   {
     path: 'cortex-docs/evidence/longmemeval/lexical-index.json',
@@ -661,29 +678,26 @@ export const CRITERIA: readonly Criterion[] = [
     kind: 'gate',
     source: {
       kind: 'artifact',
-      path: 'cortex-docs/evidence/longmemeval/route-room.json',
-      key: 'overall.accuracy',
-      // Three clauses, and each one closes a way the number could be about something else. The source is
-      // `recomputed from ablation.featureCorrectByRun` because `feature.metrics` is one repetition and read
-      // 90.20% where the mean read 90.85%; `runs: 4` because a two-repetition arm's mean carries twice the
-      // standard error; and the `row` because "this file" is a name a re-pointed copy can outlive, which is
-      // the defect `S15` was registered to catch.
+      path: CATEGORY_LEDGER,
+      key: 'pooled.mean',
+      // This row read `frontier.json#shipping.accuracy` until §32, and `route-room.json#overall.accuracy`
+      // until §236.152. Each move was the same discovery one level down: the file was *about* something
+      // else. `frontier.json` is a six-rung study whose reference arm happened to be the registered one on
+      // the day it was taken; `route-room.json` is `S16`'s **pair**, and a pair cannot follow the
+      // registration across a rendering change, because the control it was measured against was rendered
+      // the old way -- the tool refuses to take that pair at all, which is the check §236.152 added after
+      // trying it.
       //
-      // This row read `frontier.json#shipping.accuracy` until §32. That file is a six-rung efficiency
-      // study whose *reference* arm happened to be the registered arm on the day it was taken, so the
-      // fingerprint clause pinned a historical study to a moving registration: after any adoption the
-      // clause could only be satisfied by re-downloading six 60 MB artifacts, and a clause that cannot be
-      // satisfied is a clause that gets deleted. The row now reads the registered configuration's own
-      // file, which is one artifact of one arm, and the fingerprint in `CONFIGURATION_ATTESTED` therefore
-      // pins the same run the accuracy comes from rather than a different one.
-      attest: [
-        { key: 'row', equals: 'S16' },
-        {
-          key: 'overall.accuracySource',
-          equals: 'recomputed from ablation.featureCorrectByRun; not questions[].correct',
-        },
-        { key: 'overall.runs', equals: 4 },
-      ],
+      // The row now reads the pooled row of the capability ledger: the registered configuration's own file,
+      // computed from the same masks as `S2`-`S5`, carrying the same fingerprint. `pooled.mean` and the old
+      // `overall.accuracy` were two implementations of one statistic and agreed at 0.9125 for as long as
+      // both were green -- which is the definition of a second copy, not of a second opinion.
+      //
+      // Four clauses, and they are `S2`'s: the mean rather than one repetition (`feature.metrics` is one
+      // pass and read 90.20% where the mean read 90.85%), four repetitions rather than two, the label the
+      // registered arm runs under, and the 500-question denominator. `S2`-`S5` read the same file with the
+      // same four, so the five rows cannot disagree about what makes the file evidence.
+      attest: CATEGORY_ATTEST,
     },
     competitors: [
       {

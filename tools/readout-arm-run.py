@@ -5267,6 +5267,20 @@ ARM_BASELINE = Path(__file__).resolve().parent / 'arm-config-baseline.json'
 # 101 minutes (projected 14.26 yuan). `tools/__tests__/test_registration_diff.py::
 # TestTheConditionTable` refuses a registered value that is text spelling a JSON literal, so the
 # table cannot disagree with the writer about a type without a red check at the desk.
+# The value an artifact that **predates** a condition reads as, where that is not the registered value.
+#
+# For eight of the nine conditions the two are the same number, and "absence reads as the registered
+# value" is true because the writer spelled the field from the change that introduced it and the value
+# never moved. `resolution` is the exception and §236.152 is why: the field was introduced at `layered`'s
+# predecessor -- every artifact before §14.133 was printed in one form, and that form is `raw` -- so an
+# artifact without the field ran `raw`, while the registered value moved to `layered` when the re-record
+# made it the arm's own record. Reading absence as the registered value therefore reports a raw control
+# as a layered run, which is the false pass this file's `resolution` comment calls the worse direction:
+# a rendered control's number published as the arm's, silently.
+CONDITION_ABSENCE: dict[str, object] = {
+    'resolution': 'raw',
+}
+
 REGISTERED_CONDITIONS: dict[str, tuple[str, object]] = {
     'evidenceSource': ('evidenceSource', 'corpus'),
     # §13.334. The reply-contract repair changes what a decline count means, not what the run did: a run
@@ -5771,7 +5785,9 @@ def registration_section(report: dict, departed: list[str]) -> tuple[str, int]:
     # who did not ask for an oracle run is exactly the reader who must be told they are holding one.
     for name, (path, registered) in sorted(REGISTERED_CONDITIONS.items()):
         actual = flat.get(path, ABSENT)
-        compared.append((name, path, registered, registered if actual is ABSENT else actual))
+        compared.append(
+            (name, path, registered, CONDITION_ABSENCE.get(name, registered) if actual is ABSENT else actual)
+        )
 
     moved = [(name, path, expected, actual) for name, path, expected, actual in compared if differs(expected, actual)]
     undeclared = [entry for entry in moved if entry[0] not in departed]

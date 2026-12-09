@@ -173,8 +173,14 @@ def condition_differences(report: dict, baseline: dict) -> list[str]:
         return []
     found: list[str] = []
     for field, registered in sorted(record.conditions().items()):
-        applied = config.get(field, registered)
-        was = registered_config.get(field, registered)
+        # The artifact's side of the comparison reads absence as the value the run actually applied, which
+        # is the registered value for eight of the nine conditions and `raw` for `resolution` (§236.152):
+        # reading that one as the registered rendering is what published a control as the arm.
+        # Both sides read absence the same way, and they have to: absence in *either* document means the
+        # value that preceded the field, so a record written before `resolution` existed describes a run
+        # that rendered `raw` -- not one that rendered whatever the field is registered at today.
+        applied = config.get(field, record.condition_absence(field, registered))
+        was = registered_config.get(field, record.condition_absence(field, registered))
         if applied != was:
             found.append(
                 f"{field}: the baseline reads {was!r} and this artifact applied {applied!r} -- a "

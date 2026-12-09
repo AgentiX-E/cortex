@@ -1009,3 +1009,119 @@ def test_accuracy_with_an_empty_roster_is_refused_not_divided_by_zero():
     report = artifact(questions=0, bits=[""])
     with pytest.raises(SystemExit, match="no questions"):
         module.accuracy(report)
+
+
+# ---- a pair is two measurements of one variable, and the file says which rendering -------------
+
+
+def layered(config):
+    """The same arm, rendered by form. One key, and the one this campaign lost 17.97 CNY to."""
+    return {**config, "resolution": "layered"}
+
+
+def test_a_pair_across_a_rendering_is_refused_and_names_the_field(tmp_path):
+    """The pair this round could have published, and the number it would have invented.
+
+    `48098500569` is `S16`'s room table rendered by form; `43778036604` is the same table rendered raw.
+    Handing the first to this tool as a treatment and the second as a control produces a well-formed file
+    with `deltaQuestions` in it -- and that delta is the rendering's +1.8 points wearing the room's name.
+    The refusals that already exist (corpus, roster, repetitions) all pass on this pair, so the only thing
+    standing between a reader and that sentence is a check on the configuration.
+
+    The field is named because a refusal that says "different configurations" sends the reader to diff two
+    documents; `resolution` is the answer and the tool knows it.
+    """
+    treatment = artifact(config=layered(room_config(**S16_ROOMS)))
+    control = artifact(config=room_config(**{"multi-session": 48460, "temporal": 48000}))
+    done = run(
+        tmp_path,
+        treatment,
+        "--run",
+        "48098500569",
+        "--control-artifact",
+        str(write(tmp_path, control)),
+        row="S16",
+    )
+    assert done.returncode == 1
+    assert "resolution" in done.stderr
+    assert "S16" in done.stderr
+
+
+def test_a_pair_that_moves_a_field_the_row_does_not_name_is_refused(tmp_path):
+    """The rendering is one instance of a class, and the class is what the check is about.
+
+    `ask` is a field the room row does not name, and two artifacts that differ on it are two answers to a
+    different question. A check written only against `resolution` would be a check against this round's
+    bug rather than against the mistake.
+    """
+    treatment = artifact(config={**room_config(**S16_ROOMS), "ask": "enumerated"})
+    control = artifact(config=room_config(**{"multi-session": 48460, "temporal": 48000}))
+    done = run(
+        tmp_path,
+        treatment,
+        "--run",
+        "1",
+        "--control-artifact",
+        str(write(tmp_path, control)),
+        row="S16",
+    )
+    assert done.returncode == 1
+    assert "ask" in done.stderr
+
+
+def test_a_pair_whose_control_differs_only_in_the_rows_own_field_is_accepted(tmp_path):
+    """The refusal must not be so wide that it refuses the four pairs this project already published."""
+    treatment = artifact(config=room_config(**S16_ROOMS))
+    control = artifact(config=room_config(**{"multi-session": 48460, "temporal": 48000}))
+    done = run(
+        tmp_path,
+        treatment,
+        "--json",
+        "--run",
+        "1",
+        "--control-artifact",
+        str(write(tmp_path, control)),
+        row="S16",
+    )
+    assert done.returncode == 0, done.stderr
+
+
+def test_the_file_states_the_rendering_its_number_was_read_at(tmp_path):
+    """A level that does not name its rendering is the state `spend-projection.mjs` refused to price.
+
+    The `arm` block is what a human reads instead of resolving a hash, and `resolution` is the one field
+    whose absence made a 91.25% reading describe a rendering it never rendered. Both values are written,
+    so "raw" and "unrecorded" stop being the same bytes.
+    """
+    wide = room_config(**{"multi-session": 48460, "temporal": 48000})
+    for treatment, control, expected in (
+        (room_config(**S16_ROOMS), wide, "raw"),
+        (layered(room_config(**S16_ROOMS)), layered(wide), "layered"),
+    ):
+        done = run(
+            tmp_path,
+            artifact(config=treatment),
+            "--json",
+            "--run",
+            "1",
+            "--control-artifact",
+            str(write(tmp_path, artifact(config=control))),
+            row="S16",
+        )
+        assert done.returncode == 0, done.stderr
+        assert json.loads(done.stdout)["arm"]["resolution"] == expected
+    # An artifact that predates the field is `raw` rather than blank: the renderer had one form until
+    # §14.133, so "absent" is a fact about the artifact's age and not an unknown rendering.
+    old = artifact(config={key: value for key, value in room_config(**S16_ROOMS).items()})
+    done = run(
+        tmp_path,
+        old,
+        "--json",
+        "--run",
+        "1",
+        "--control-artifact",
+        str(write(tmp_path, artifact(config=wide))),
+        row="S16",
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout)["arm"]["resolution"] == "raw"

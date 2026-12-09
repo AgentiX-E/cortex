@@ -350,6 +350,24 @@ def test_the_file_carries_the_configuration_not_only_the_label(tmp_path: pathlib
     assert built["arm"] == "route-room"
 
 
+def test_the_file_names_the_rendering_the_turns_were_printed_by(tmp_path: pathlib.Path) -> None:
+    """§236.152. The one field whose absence let a level describe a rendering it never rendered.
+
+    `48098500569` reads 93.05% and `44017278305` reads 91.25% on the same 500 questions, and the
+    difference is the form the turns were printed in. A capability file that recorded only the run id
+    would make the two numbers 1.8 points apart with nothing on the page to say why -- and the
+    `resolution` key is *taken* in this file by the statistical floor, which is why the name here is
+    `rendering` rather than the config field's own spelling.
+    """
+    data = report({"MR": [99, 101, 104, 102]})
+    data["memoryArmConfig"] = {**CONFIG, "resolution": "layered"}
+    assert ledger_tool.ledger(data, "1", 0.95, "route-room")["rendering"] == "layered"
+    # An artifact that predates the switch reads as `raw`: the renderer had one form until §14.133, so
+    # "absent" is a fact about the artifact's age rather than an unknown.
+    data["memoryArmConfig"] = dict(CONFIG)
+    assert ledger_tool.ledger(data, "1", 0.95, "route-room")["rendering"] == "raw"
+
+
 def test_the_table_and_the_file_agree(tmp_path: pathlib.Path) -> None:
     artifact = write(tmp_path, report({"MR": [99, 101, 104, 102]}))
     table = run(str(artifact), "--run", "42355323615")

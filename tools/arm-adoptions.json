@@ -1,6 +1,7 @@
 {
-  "note": "Fields the product has adopted since `tools/arm-config-baseline.json` was recorded, each with the dispatch that priced it. The baseline is not edited to carry them: it is the record of ONE dispatch and what that dispatch read, so writing a newer value into it would make an old reading claim a configuration it never ran. `registered-arm.test.ts` reads this file, applies every row to the baseline, and compares the result with `REGISTERED_ARM` — so the shipped arm is the measured arm plus a list of adoptions that each name their evidence, and a field adopted without one is a red build rather than a paragraph in a report.",
-  "adoptions": [
+  "note": "Fields the product has adopted since `tools/arm-config-baseline.json` was recorded, each with the dispatch that priced it. The baseline is not edited to carry them: it is the record of ONE dispatch and what that dispatch read, so writing a newer value into it would make an old reading claim a configuration it never ran. `registered-arm.test.ts` reads this file, applies every row to the baseline, and compares the result with `REGISTERED_ARM` -- so the shipped arm is the measured arm plus a list of adoptions that each name their evidence, and a field adopted without one is a red build rather than a paragraph in a report. `retired` is the other half: a dispatch of the shipped arm can become the baseline, and then it carries the adopted value itself and the row that priced it moves here with its evidence and the `retiredBy` dispatch that absorbed it. The two lists are held in both directions -- a live row whose value the baseline already carries is stale, and a retired row whose value the baseline does not carry is a false record of an absorption.",
+  "adoptions": [],
+  "retired": [
     {
       "field": "resolution",
       "baseline": "absent",
@@ -31,9 +32,10 @@
           "ABS": 0
         }
       },
-      "withdrawnObjection": "The cache-weighted price (1.55x) was raised after the reading and is withdrawn as evidence: the same artifact credits 96.4% of prompts whose bytes permit 1.4% of reuse (docs/AUDIT-CACHE-CREDIT.md §2), and probe 45574814660 measured a byte-identical repeat at 82.7%, so the credit tracks when a call arrived rather than what the prompt contains.",
+      "withdrawnObjection": "The cache-weighted price (1.55x) was raised after the reading and is withdrawn as evidence: the same artifact credits 96.4% of prompts whose bytes permit 1.4% of reuse (docs/AUDIT-CACHE-CREDIT.md \u00a72), and probe 45574814660 measured a byte-identical repeat at 82.7%, so the credit tracks when a call arrived rather than what the prompt contains.",
       "caveat": "KU moved -1.39 on 72 questions, the one route this mechanism was not aimed at. Inside the noise and still the next candidate: the KU conflict block is off in this arm.",
-      "recordedIn": "cortex-docs docs/04-execution-tracking-report.md §192"
+      "recordedIn": "cortex-docs docs/04-execution-tracking-report.md \u00a7192",
+      "retiredBy": "48098500569"
     }
   ]
 }
