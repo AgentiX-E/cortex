@@ -191,8 +191,21 @@ async function handle(request) {
       provider = fresh();
       return { ok: true };
     case 'ingest': {
-      const report = await provider.ingest(toProviderSessions(request.sessions));
-      return { ok: true, sessions: report.sessions, turns: report.turns, skipped: [...report.skipped] };
+      const sessions = toProviderSessions(request.sessions);
+      const report = await provider.ingest(sessions);
+      // Two numbers, because the caller asks two questions. `sessions` is what the store holds now -- this
+      // repository's `ProviderIngestReport`, and the figure a published report quotes. `accepted` is what
+      // *this call* put there, which is what MemoryBench needs: its `Provider.ingest` returns ids for the
+      // batch it sent and nothing else. They are equal only on a store nobody has written to, and reading
+      // the total as a batch count failed on the second session of every question -- five lines of
+      // `the bridge ingested 2 of 1 session(s)`, and three dispatches that produced no score.
+      return {
+        ok: true,
+        sessions: report.sessions,
+        turns: report.turns,
+        accepted: sessions.length - report.skipped.length,
+        skipped: [...report.skipped],
+      };
     }
     case 'search': {
       const limit = number(request.limit, Number.POSITIVE_INFINITY);

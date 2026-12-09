@@ -62,6 +62,8 @@ export class CortexProvider implements Provider {
 
   private child: ChildProcessWithoutNullStreams | null = null;
   private pending: Exchange[] = [];
+  /** Whether the child's stdio currently holds this process's event loop open. */
+  private held = true;
 
   async initialize(_config: ProviderConfig): Promise<void> {
     if (this.child !== null) return;
@@ -76,24 +78,33 @@ export class CortexProvider implements Provider {
       (line) => {
         const waiting = this.pending.shift();
         if (waiting === undefined) return;
-        let parsed: Record<string, unknown>;
         try {
-          parsed = JSON.parse(line) as Record<string, unknown>;
-        } catch (error) {
-          waiting.reject(new Error(`bridge answered a line that is not JSON: ${String(error)}`));
-          return;
+          let parsed: Record<string, unknown>;
+          try {
+            parsed = JSON.parse(line) as Record<string, unknown>;
+          } catch (error) {
+            waiting.reject(new Error(`bridge answered a line that is not JSON: ${String(error)}`));
+            return;
+          }
+          if (parsed.ok !== true) {
+            waiting.reject(new Error(String(parsed.error ?? 'the bridge refused without a reason')));
+            return;
+          }
+          waiting.resolve(parsed);
+        } finally {
+          // Last answer out means nothing is waiting on the child, and a child with open pipes is a handle
+          // that keeps this process alive. Released here rather than in `close()` because their `Provider`
+          // interface has no close: the harness holds one provider for a whole run and exits when the run
+          // ends, so the only code that can notice "the run is over" is this one.
+          if (this.pending.length === 0) this.hold(false);
         }
-        if (parsed.ok !== true) {
-          waiting.reject(new Error(String(parsed.error ?? 'the bridge refused without a reason')));
-          return;
-        }
-        waiting.resolve(parsed);
       },
     );
     child.on('exit', (code) => {
       const waiting = this.pending;
       this.pending = [];
       this.child = null;
+      this.held = false;
       for (const exchange of waiting) {
         exchange.reject(new Error(`the bridge exited with code ${String(code)} before answering`));
       }
@@ -132,10 +143,14 @@ export class CortexProvider implements Provider {
       sessions: payload,
       containerTag: options.containerTag,
     });
-    const count = typeof report.sessions === 'number' ? report.sessions : 0;
-    if (count !== payload.length) {
+    // `accepted`, not `sessions`. The latter is what the store holds now -- one per distinct id, never one
+    // per call -- so comparing it with this batch's size agrees on the first call and is short on every call
+    // after it. The harness ingests a session at a time across four callers, so that failure landed at the
+    // second session of every question and read as slowness for two rounds.
+    const accepted = typeof report.accepted === 'number' ? report.accepted : Number.NaN;
+    if (accepted !== payload.length) {
       throw new Error(
-        `the bridge ingested ${String(count)} of ${String(payload.length)} session(s)`,
+        `the bridge accepted ${String(accepted)} of ${String(payload.length)} session(s)`,
       );
     }
     // The bridge names no per-document ids because it has no per-document store: one corpus per container.
@@ -200,10 +215,35 @@ export class CortexProvider implements Provider {
     await this.send({ op: 'shutdown' }).catch(() => undefined);
   }
 
+  /**
+   * Whether the child's stdio holds the event loop.
+   *
+   * A spawned child with `pipe` stdio is a live handle: the harness can finish every phase, write its report
+   * and print its score, and the process will still be running because this child is still there. Measured:
+   * a driver printed `{"docs":1,"hits":1}` and was still alive at forty seconds.
+   *
+   * `ref` before a write and `unref` after the last answer is what makes the process exit when the harness
+   * has nothing left to ask, without ever releasing a request that is still in flight.
+   */
+  private hold(held: boolean): void {
+    const child = this.child;
+    if (child === null || this.held === held) return;
+    this.held = held;
+    const handles = [child, child.stdin, child.stdout, child.stderr] as unknown as Array<{
+      ref?: () => void;
+      unref?: () => void;
+    }>;
+    for (const handle of handles) {
+      if (held) handle.ref?.();
+      else handle.unref?.();
+    }
+  }
+
   private send(request: Record<string, unknown>): Promise<Record<string, unknown>> {
     const child = this.child;
     if (child === null) throw new Error('provider is not initialized');
     return new Promise((resolvePromise, rejectPromise) => {
+      this.hold(true);
       this.pending.push({ resolve: resolvePromise, reject: rejectPromise });
       child.stdin.write(`${JSON.stringify(request)}\n`);
     });

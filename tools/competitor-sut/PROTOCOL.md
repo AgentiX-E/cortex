@@ -41,7 +41,7 @@ from "the system returned nothing", because those are different claims about it.
 | --- | --- |
 | `manifest` | `{"name": "...", "build": "llm" \| "embedding" \| "none", "version": "...", "notes": "..."}` |
 | `reset` | `{}` |
-| `ingest` | `{"sessions": <int>, "turns": <int>, "skipped": ["<reason>", ...]}` |
+| `ingest` | `{"sessions": <int>, "turns": <int>, "accepted": <int>, "skipped": ["<reason>", ...]}` |
 | `search` | `{"hits": [{"text": "...", "score": <number?>, "at": <epoch ms?>}]}` |
 | `shutdown` | `{}` — the child then exits 0 |
 
@@ -51,6 +51,13 @@ this repository has recorded three times.
 
 `ingest` reports what it could not take. An ingest that silently drops a tenth of the corpus produces a score
 that reads as a retrieval failure, and the first question anyone asks is whether the history was even loaded.
+
+`sessions` and `accepted` are two numbers because a caller can ask two questions. `sessions` is what the store
+holds **now** -- one per distinct id, never one per call. `accepted` is what **this call** took, which is the
+number a caller needs when it sends a batch and gets back ids. They agree only on a store nobody has written
+to; a caller that reads the first as the second agrees on its first batch and is short on every batch after
+it. That is not hypothetical -- it is the second session of every MemoryBench question, and it read as
+slowness for two rounds.
 
 `search` must return **at most** `limit` hits, best first, and must not generate an answer. Generation belongs to
 the one reader every system shares; a system that answers inside `search` would be measured on its prompt as

@@ -157,4 +157,63 @@ This input prices **observation**, not the score. A probe that only needs to kno
 minutes go must not be forced to wait out a full run, and a twenty-question dispatch that intends to finish
 passes a larger value explicitly. The two are different questions and now have different numbers.
 
+## 8. Two defects that made an hour disappear
+
+Four dispatches produced no score, and the instrument in §7 was built to find out why. It did, and the
+answer was not slowness: the run could never have finished.
+
+### 8.1 The store's total was read as a batch count
+
+MemoryBench ingests **one session per call**:
+
+```ts
+for (const session of sessions) {
+  const result = await provider.ingest([session], { containerTag })
+```
+
+The adapter compared `report.sessions` against `payload.length`. `report.sessions` is this repository's
+`ProviderIngestReport.sessions` — *what the store holds now*, one per distinct id, never one per call. The
+comparison therefore passed on the first session and failed on the second:
+
+```
+error: the bridge ingested 2 of 1 session(s)
+```
+
+Every question, at its second session. The failure surfaced as `Ingest failed at …`, which a cancelled run
+never published, so it read as slowness for two rounds.
+
+The fix is two numbers, because the caller asks two questions:
+
+| field | question | whose contract |
+| --- | --- | --- |
+| `sessions` | what does the store hold now | this repository's, and what a report quotes |
+| `accepted` | did **this** batch get taken | the caller's — the harness returns ids, not counts |
+
+### 8.2 The child process held the event loop
+
+`CortexProvider` spawns the bridge once and talks over pipes. A pipe is a handle, and a handle keeps the
+event loop alive. After the harness wrote its report and printed its score, the process stayed up:
+
+```
+{"docs":1,"hits":1}          # printed
+EXIT=124                     # still alive at the 40-second budget
+```
+
+On a runner that is a job which spends its entire timeout **after** producing a result — no read-back, no
+artifact, no log. `Provider` has no `close()`, so nothing in their harness will ever ask; the adapter holds
+the child for a request and releases it after the last answer (`ref` before a write, `unref` when nothing is
+pending). The `close()` this file already had is for a caller that wants to shut down explicitly.
+
+### 8.3 Measured, afterwards
+
+| run | before | after |
+| --- | --- | --- |
+| local LoCoMo, all 1986 questions / 10 containers | second session threw; process never exited | **3 m 46 s**, `EXIT=0`, `✓ Run complete!` |
+| runner, 3 questions, 180-minute budget | cancelled at 111 / 170 minutes, no artifact | dispatched at `limit=3` |
+
+The lesson is the one §7 was built around: a step that reports nothing cannot distinguish *slow* from
+*broken*, and two of the four rounds were spent on an instrument that was being pointed at a run which had
+already died at its second session.
+
+
 
