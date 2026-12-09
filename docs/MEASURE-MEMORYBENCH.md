@@ -250,3 +250,111 @@ session.
 
 
 
+
+## 9. The floor arrived in another unit's clothes
+
+The 20-question reading in §8.4 is `65.00%`, and the interrogable part of it was not the two categories it
+did not move. It was the five questions whose answer began:
+
+> Based on the provided memories, there is no information available to answer the question. (The memories
+> list is empty.)
+
+Five of twenty questions were handed an **empty** memory. They could not be answered by any reader. The
+fifteen that received evidence scored **13/15 = 86.67%**.
+
+### 9.1 Where the evidence went
+
+Their harness asks for a similarity floor on every search, hard-coded in
+`src/orchestrator/phases/search.ts`:
+
+```ts
+const results = await provider.search(question.question, {
+  containerTag,
+  limit: benchmark.searchLimit ?? 10,
+  threshold: 0.3,
+})
+```
+
+`0.3` is a **cosine** floor, because the providers it was written for return cosine. This store's `score` is
+`lexicalRelevance`: term overlap in `0..1`, where a correct answer sits near `0.3` and unrelated text sits at
+`0`. The bridge compared the magnitudes anyway (`score >= floor`).
+
+The run's own numbers name the defect. Every hit the report kept scored **≥ 0.313**, and the five questions
+whose sessions all fell below `0.3` returned nothing:
+
+| question | best score in the store | hits at floor 0.3 | hits at no floor |
+| --- | ---: | ---: | ---: |
+| "What is Caroline's relationship status?" | 0.283 | 0 | 19 |
+| "What career path has Caroline decided to persue?" | 0.170 | 0 | 19 |
+| "What activities does Melanie partake in?" | — | 0 | 19 |
+| "Where has Melanie camped?" | — | 0 | 19 |
+| "Would Caroline still want to pursue counseling …?" | — | 0 | 19 |
+
+### 9.2 The repair, and why it is the sign and not a rescaling
+
+Only the floor's **sign** survives a change of unit. A positive floor says "do not hand me hits that match
+none of my query", which is true in cosine and in term overlap alike; the magnitude says "0.3 of a cosine",
+which is a statement about a scale this store does not use.
+
+So `search` drops hits scoring exactly `0` when the caller asked for a floor, and returns everything else with
+its own score and the caller's own judgement. A rescaling (`s -> 1 - (1-s)^k`) was refused for the reason
+`search-index.ts` refuses score fusion: a normaliser fitted to this corpus is a free parameter the benchmark
+would then be measuring.
+
+The three bundled non-hosted providers — `filesystem`, `rag`, `mem0` — ignore `SearchOptions.threshold`
+entirely. This is the same refusal, minus the part that can be honoured.
+
+### 9.3 What the repair is worth, measured without a model
+
+Replaying the same twenty questions against the same dialogue, ranking with the provider's own score and
+changing only the floor rule. No model in the loop, so this costs nothing:
+
+| ordering | floor rule | hits | gold turns delivered | empty questions |
+| --- | --- | ---: | ---: | ---: |
+| best turn | cosine `>= 0.3` | 105 | 14 / 31 | 5 |
+| best turn | **sign (`> 0`)** | 380 | **31 / 31** | **0** |
+| union coverage | cosine `>= 0.3` | 240 | 21 / 31 | 1 |
+| union coverage | sign (`> 0`) | 380 | 31 / 31 | 0 |
+
+The third row is why the fix is stated in terms of the **unit** and not in terms of a better score: a
+differently scaled score hides part of the damage without repairing any of it.
+
+### 9.4 The session-ordering repair that measurement rejected
+
+The same replay showed the shape this repository had a hypothesis for: on a LoCoMo dialogue, dozens of
+sessions score exactly `0.425` — `0.85 x 0.5`, one matched term of two — and the tie is broken by arrival
+order. A multi-hop question states its two operands in two different turns, and `max over turns` cannot see
+the second one, so ranking a session by the **union coverage** of its turns looked like the repair.
+
+It was implemented, tested, and then rejected, because six variants measured worse than the one already
+shipping (turn recall@10 and the reciprocal rank of the first gold-bearing session, sign floor, same 20
+questions):
+
+| session score | recall@10 | MRR |
+| --- | ---: | ---: |
+| **max over turns (shipping)** | **0.968** | **0.742** |
+| union coverage first | 0.935 | 0.667 |
+| max, ties by union coverage | 0.935 | 0.717 |
+| max of IDF-weighted turns | 0.935 | 0.702 |
+| max of IDF-weighted turns, ties by coverage | 0.935 | 0.702 |
+| sum of turn scores | 0.613 | 0.502 |
+
+The tie is real. It is also not what limited the score on this sample: ranking cannot deliver evidence that a
+floor has already deleted. The negative result is recorded in `RETRACTIONS.md` so the next round does not pay
+for it twice.
+
+### 9.5 Two things the retrieval metrics cannot say
+
+`retrieval-eval.ts` computes `totalRelevant = Math.max(1, relevantRetrieved)` and
+`recallAtK = relevantRetrieved > 0 ? 1 : 0`. **`recallAtK` is `hitAtK` under another name** — it is 1 whenever
+a single retrieved result was judged relevant — so the two columns of a report that prints both are one
+number, and neither is a recall.
+
+`precisionAtK` divides by the number of results the provider **returned**, not by `k`. A store that returns
+two hits and one relevant one prints `0.5`; a store that returns twenty with the same one relevant prints
+`0.05`. The published `precisionAtK = 0.223` is therefore a statement about how many sessions the old floor
+let through, not about ranking quality, and comparing it across stores compares their hit counts.
+
+What is comparable across dispatches of this job: `hitAtK`, `mrr`, `ndcg` (all judged by the same model with
+the same prompt), `accuracy`, `contextTokens` and latency. What is not: `precisionAtK`, `recallAtK`, and any
+figure from a run whose reader or judge differed.

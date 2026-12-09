@@ -48,11 +48,30 @@
  *
  * ## The one request field this file reads, and the unit it is read in
  *
- * `search` accepts an optional `threshold` — their harness's own per-search similarity floor, which their
- * `Provider.search` passes to us. It is applied to the hit's `score`, the only number on this side that is in the
- * caller's unit, and hits below it are dropped **after** the product has ranked and cut. Dropping before the cut
- * would need a second query into the store, and a provider whose floor silently changed its ordering would be
- * two mechanisms in one call.
+ * `search` accepts an optional `threshold` — their harness's own per-search similarity floor (`0.3`, hard-coded
+ * in `src/orchestrator/phases/search.ts`). It arrives in **cosine** units, because the providers it was written
+ * for return cosine. This store's `score` is `lexicalRelevance`: term overlap in `0..1` that has nothing to do
+ * with cosine, and whose typical correct answer sits near `0.3` rather than near `0.9`.
+ *
+ * Applying the magnitude across those units is a unit error with a measured size. On LoCoMo conv-26, twenty
+ * questions, one scored dispatch: **five questions returned zero hits** — every one of their sessions scored
+ * below `0.3`, and the lowest score that survived the floor anywhere in the run was `0.313`. Those five were
+ * then answered from an empty memory, so the run scored `0.65` with a quarter of the sample unable to answer by
+ * construction. Measured locally on the same store, the same failure is three lines:
+ *
+ * ```
+ * "What is Caroline's relationship status?"      best 0.283 -> 0 hits at floor 0.3
+ * "What career path has Caroline decided to persue?" best 0.170 -> 0 hits at floor 0.3
+ * "Where has Melanie camped?"                    best 0.642 -> 1 hit  at floor 0.3
+ * ```
+ *
+ * The **sign** of the floor does survive the unit, and it is the part that carries meaning: a positive floor says
+ * "do not hand me hits that match none of my query", which is true in any unit. So the floor keeps exactly that
+ * meaning here — a hit scoring `0` is dropped when the caller asked for a floor, and a hit that matched anything
+ * at all is returned with its own score and the caller's own judgement. The three bundled non-hosted providers
+ * (`filesystem`, `rag`, `mem0`) ignore the field entirely; this is the same refusal, minus the part that can be
+ * honoured. Dropping after the cut rather than before is unchanged: a store whose floor silently reordered would
+ * be two mechanisms in one call.
  *
  * ## The one rule this file adds to `PROTOCOL.md`
  *
@@ -209,8 +228,9 @@ async function handle(request) {
     }
     case 'search': {
       const limit = number(request.limit, Number.POSITIVE_INFINITY);
-      // The caller's floor, in the caller's unit: `score` is `lexicalRelevance`, term overlap in 0..1. Absent
-      // means "no floor", which is the wide arm and the one every measurement in this repository has used.
+      // The caller's floor, in the caller's unit: cosine, where `0.3` is this harness's own default. `score` is
+      // `lexicalRelevance`, term overlap, so only the floor's **sign** is meaningful here -- see the header for
+      // the five questions a magnitude comparison erased. Absent means "no floor", which is the wide arm.
       const floor =
         request.threshold === undefined || request.threshold === null
           ? undefined
@@ -219,7 +239,9 @@ async function handle(request) {
         limit,
         ...(request.asOf === undefined || request.asOf === null ? {} : { asOf: request.asOf }),
       });
-      const kept = floor === undefined ? hits : hits.filter((hit) => (hit.score ?? 0) >= floor);
+      // `> 0`, not `>= floor`: a hit that matched none of the query's terms scores exactly 0, which is the one
+      // statement about relevance that is true in both units.
+      const kept = floor !== undefined && floor > 0 ? hits.filter((hit) => (hit.score ?? 0) > 0) : hits;
       // The ceiling is enforced rather than trusted: see the header.
       return {
         ok: true,

@@ -116,18 +116,26 @@ def test_search_honours_the_ceiling_the_protocol_makes_the_caller_s_contract() -
     assert len(responses[1]["hits"]) <= 2
 
 
-def test_search_returns_nothing_when_the_caller_s_floor_excludes_every_hit() -> None:
-    """Their harness sends a similarity floor per search; a request field that is read and dropped is a lie.
+def test_search_drops_only_the_hits_that_match_nothing_when_a_floor_is_set() -> None:
+    """Their harness sends a cosine floor; this store's score is term overlap, so only the floor's sign survives.
 
-    `Provider.search` in MemoryBench takes `SearchOptions.threshold`. The adapter copies it into this request,
-    and until now this file ignored the field: the floor a caller set could never cut anything, so a query whose
-    words appear nowhere in the corpus returned the whole store. That is not "retrieval"; it is the shape that
-    reads as a store returning everything, and it is what made the MemoryBench smoke's deliberate miss fail.
+    `Provider.search` in MemoryBench takes `SearchOptions.threshold` and passes `0.3`, hard-coded. That number is
+    a **cosine** similarity, because the providers it was written for return cosine. This store's `score` is
+    `lexicalRelevance`: term overlap whose correct answer on LoCoMo sits around `0.3` rather than around `0.9`.
 
-    The floor is applied to `score`, which is the only number in the caller's unit here (`lexicalRelevance`, 0..1
-    term overlap). It is **not** the product's own admission gate -- `CORTEX_ADAPTER_THRESHOLD` reaches a value
-    gate whose maximum is 0.5, and reading one as the other is the same unit error that once made this adapter
-    score 25.4% recall against a lexical index's 93.6%.
+    Comparing the magnitude across the two units erased five of twenty questions on the one scored dispatch that
+    has been read: every session of those five scored below `0.3`, and the lowest surviving score anywhere in the
+    run was `0.313`. The reader was then handed an empty memory and the run scored `0.65`.
+
+    What is asserted here is the repair: a positive floor means "do not hand me hits that match none of my
+    query", which is true in any unit, and a hit that matched *anything* keeps its own score and the caller's
+    judgement. So the first case is a floor with no matches (an empty result, not a refusal), the second is a
+    floor with a real match, and the third is the case the old magnitude test failed: a hit scoring below the
+    floor but above zero survives.
+
+    The floor is not the product's own admission gate either -- `CORTEX_ADAPTER_THRESHOLD` reaches a value gate
+    whose maximum is 0.5, and reading one as the other is the same unit error that once made this adapter score
+    25.4% recall against a lexical index's 93.6%.
     """
     responses = converse(
         [
@@ -136,22 +144,30 @@ def test_search_returns_nothing_when_the_caller_s_floor_excludes_every_hit() -> 
                 "sessions": [
                     session("s1", "I adopted a golden retriever named Biscuit."),
                     session("s2", "The boiler was serviced on a Tuesday."),
+                    session("s3", "My relationship ended and I am single now."),
                 ],
             },
-            # No term of this query appears in either session: with no floor, both come back and both score 0.
+            # No term of this query appears in any session: with no floor, all three come back and all score 0.
             {"op": "search", "query": "capital of Portugal", "limit": 5},
-            # The same query under a floor: nothing is at or above it, so the answer is an empty result, not a
+            # The same query under a floor: every hit matches nothing, so the answer is an empty result, not a
             # refusal -- `ok: true` with `hits: []` is how this protocol says "I have nothing".
             {"op": "search", "query": "capital of Portugal", "limit": 5, "threshold": 0.01},
             # And the floor must not be so eager that a real hit disappears with it.
             {"op": "search", "query": "golden retriever", "limit": 5, "threshold": 0.01},
+            # The measured case: "relationship status" matches one session weakly (well under a cosine 0.3) and
+            # nothing else. Under the old comparison this returned no hits at all, and the question could not be
+            # answered from an empty memory.
+            {"op": "search", "query": "What is your relationship status today?", "limit": 5, "threshold": 0.3},
         ]
     )
-    assert len(responses[1]["hits"]) == 2
-    assert [hit["score"] for hit in responses[1]["hits"]] == [0, 0]
+    assert len(responses[1]["hits"]) == 3
+    assert [hit["score"] for hit in responses[1]["hits"]] == [0, 0, 0]
     assert responses[2] == {"ok": True, "hits": []}
     assert len(responses[3]["hits"]) == 1
     assert "Biscuit" in responses[3]["hits"][0]["text"]
+    assert len(responses[4]["hits"]) == 1
+    assert "single" in responses[4]["hits"][0]["text"]
+    assert 0 < responses[4]["hits"][0]["score"] < 0.3
 
 
 def test_a_refusal_is_a_response_and_not_a_broken_pipe() -> None:
