@@ -265,9 +265,12 @@ def test_the_score_step_has_a_wall_clock_budget_of_its_own() -> None:
     """
     job = scored_job()
     body = step(job, 'Score')
-    assert re.search(r'timeout-minutes:\s*\$\{\{\s*inputs\.minutes', body), (
-        'the Score step has no wall-clock budget of its own, so a run that never finishes burns the job '
-        'timeout and takes its checkpoint with it'
+    # `fromJSON`, because `timeout-minutes` is a number and a workflow input is a string. Without it the
+    # runner rejects the step: "The template is not valid … Unexpected value '25'", printed as an error and
+    # then ignored -- so the budget looked configured and never fired. That is the third time in this file
+    # that a value was accepted by YAML and refused by the thing that reads it.
+    assert re.search(r'timeout-minutes:\s*\$\{\{\s*fromJSON\(\s*inputs\.minutes', body), (
+        'the Score step budget is interpolated as a string; the runner refuses it and runs the step unbounded'
     )
     text = read()
     assert re.search(r'^\s+minutes:', text, re.M), 'the wall-clock budget is not a dispatch input'

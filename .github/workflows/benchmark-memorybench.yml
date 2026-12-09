@@ -307,7 +307,10 @@ jobs:
         working-directory: ${{ runner.temp }}/memorybench
         # Step-level, not job-level. A job timeout kills the job and the `always()` upload with it, which is
         # how two probes ended without a checkpoint. This kills the harness and leaves the upload alive.
-        timeout-minutes: ${{ inputs.minutes }}
+        # `fromJSON`, because a workflow input is a string and `timeout-minutes` is a number. Without it the
+        # runner answers "The template is not valid … Unexpected value '25'", logs it as an error, and runs
+        # the step unbounded -- a budget that looks configured and never fires.
+        timeout-minutes: ${{ fromJSON(inputs.minutes || '15') }}
         env:
           OPENAI_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           CORTEX_BRIDGE: ${{ runner.temp }}/memorybench/src/providers/cortex/cortex_bridge.mjs
