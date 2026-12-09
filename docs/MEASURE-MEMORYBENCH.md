@@ -157,10 +157,11 @@ This input prices **observation**, not the score. A probe that only needs to kno
 minutes go must not be forced to wait out a full run, and a twenty-question dispatch that intends to finish
 passes a larger value explicitly. The two are different questions and now have different numbers.
 
-## 8. Two defects that made an hour disappear
+## 8. Two defects that made an hour disappear, and one that made the answers wrong
 
 Four dispatches produced no score, and the instrument in §7 was built to find out why. It did, and the
-answer was not slowness: the run could never have finished.
+answer was not slowness: the run could never have finished. The first number the fixed run produced then
+named a third defect -- one that had been invisible because no run had ever reached a question.
 
 ### 8.1 The store's total was read as a batch count
 
@@ -204,16 +205,48 @@ artifact, no log. `Provider` has no `close()`, so nothing in their harness will 
 the child for a request and releases it after the last answer (`ref` before a write, `unref` when nothing is
 pending). The `close()` this file already had is for a caller that wants to shut down explicitly.
 
-### 8.3 Measured, afterwards
+### 8.3 The session's date is on the session
+
+The first reading that produced a number also produced the diagnosis, in the reader's own words:
+
+> Since the memory timestamp (at) is 0 and represents the conversation date, ...
+
+`byQuestionType` printed `temporal: 3/10`. LoCoMo's `UnifiedSession` carries `metadata.date` — its
+`session_N_date_time` parsed to ISO — and its `UnifiedMessage` has **no** `timestamp` field. The adapter built
+`at` from `messages.find((m) => m.timestamp !== undefined)`, found nothing, and dated every session of every
+conversation to 1970. LongMemEval did not show it because its messages do carry timestamps, which is how a
+93.05% arm and a 33.33% arm came from the same adapter.
+
+The fallback stays — an unknown date at epoch 0 keeps a session *before* every `asOf` rather than inventing a
+time a temporal question would rank against — but it is the last resort now, not the first field read.
+
+### 8.4 Measured, afterwards
 
 | run | before | after |
 | --- | --- | --- |
 | local LoCoMo, all 1986 questions / 10 containers | second session threw; process never exited | **3 m 46 s**, `EXIT=0`, `✓ Run complete!` |
-| runner, 3 questions, 180-minute budget | cancelled at 111 / 170 minutes, no artifact | dispatched at `limit=3` |
+| runner, 3 questions, 180-minute budget | cancelled at 111 / 170 minutes, no artifact | **2 m 36 s**, `accuracy=33.33%`, `contextTokens=1967` |
+| runner, 20 questions, one conversation | 40.00% (8/20), `temporal 3/10` | **65.00% (13/20)**, `temporal 8/10` |
+
+The 20-question pair is the only comparison in this document that moves one variable. The date mapping is the
+only change between the two dispatches (`48377894164` and `48379125662`), the corpus and the reader are
+identical, and the result lands entirely in the category the change could reach:
+
+| question type | before | after | Δ |
+| --- | ---: | ---: | ---: |
+| temporal | 3/10 | **8/10** | **+5** |
+| multi-hop | 4/8 | 4/8 | 0 |
+| open-domain | 1/2 | 1/2 | 0 |
+| **total** | **8/20 = 40.00%** | **13/20 = 65.00%** | **+25.0pp** |
+
+Cost moved by **0.5%** (4,393 → 4,414 context tokens per question): the mapping is not bought with context.
+Retrieval moved *down* slightly (`recallAtK` 0.70 → 0.65) while accuracy moved up 25 points, which is the
+useful shape — the answers were failing on a date the prompt was given as `0`, not on missing evidence.
 
 The lesson is the one §7 was built around: a step that reports nothing cannot distinguish *slow* from
-*broken*, and two of the four rounds were spent on an instrument that was being pointed at a run which had
-already died at its second session.
+*broken*, and four rounds were spent on an instrument pointed at a run that had already died at its second
+session.
+
 
 
 
