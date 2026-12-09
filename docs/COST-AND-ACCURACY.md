@@ -378,3 +378,50 @@ What this does *not* license is cutting `MR`'s window. `MEASURE-COST-LEVER.md` r
 clean 48k to 24k pair at **-2.75 MR questions, -2.65 points**, so the reasoning routes' room is
 load-bearing at the smaller size. A capability that is both the least accurate and the most expensive is
 the one whose *accuracy* is worth buying.
+
+## 12. The projection prices the rendering the dispatch will run
+
+The pre-dispatch projection (`tools/spend-projection.mjs`) scales a billed run by question count and
+repetition count. Both axes are exact — one question is one prompt, one repetition is one call — and
+neither is the axis that decides the bill when the **rendering** changes.
+
+A rendering is not proportional to the prompt. `layered` prints each question's room by form, which
+cuts the common prefix between questions into pieces: on the same 500 questions x 4 passes it spends
+35% fewer prompt tokens (8,821 per question per pass against 13,617) and is billed **20% more**
+(17.16 CNY against 14.26). The quantity that decides the bill is the *uncached* share, which rose from
+1.09M to 4.08M tokens while the total fell, because a cached input token costs 0.2 CNY per million and
+an uncached one costs 2.
+
+So `tools/spend-baseline.json` carries one billed shape per rendering (`renderings.shapes`), and the
+projection refuses to price a dispatch that does not say which one it runs:
+
+```console
+$ node tools/spend-projection.mjs --report tools/spend-baseline.json --limit 500 --runs 4
+REFUSED: this baseline bills layered, raw and the projection names none: a figure that does not say
+which rendering it prices would scale one rendering's cache mix onto another, ...
+
+$ node tools/spend-projection.mjs --report tools/spend-baseline.json --rendering layered --limit 500 --runs 4
+Projected spend for 500 questions x 4 runs (scale 1.000 of the observed run)
+  rendering: layered  (bill 48098500569)
+  ...
+  TOTAL           17.16 CNY   (cache hit 76.9% of input)
+```
+
+Three properties make that a measurement rather than a second opinion:
+
+1. **`raw` is the file's own bill.** `renderings.shapes.raw` is asserted byte-equal to the top-level
+   `llmUsage` by `tools/__tests__/test_spend_rendering.py`, so a refresh that moves one and not the
+   other is a red build rather than two numbers a reader has to reconcile.
+2. **A billed capability carries its rendering too.** `capabilityRates.measured.MR` records
+   `rendering: raw` — the 5.87 CNY invoice is dispatch `42659283427`, which predates the form list's
+   adoption — and `measuredScopedCost` answers `null` for a request at another rendering. The floor and
+   its `LOWER BOUND` label are the honest answer there, exactly as they are for another model.
+3. **Both dispatchers name it.** `dispatch-cortex-memory-ab.py` passes `resolution_switch()`, the value
+   it is about to write into the repository variable; `dispatch-semantic-carry.py` derives it from
+   `pairing`, with a test that parses the workflow's own `CORTEX_MEMORY_RESOLUTION:` expression and
+   fails if the two lists of pairings ever disagree.
+
+The default budget moved with it: 3.00 → **4.00** CNY, because the screening configuration (200
+questions x 2 passes) is 3.43 at the registered rendering and 2.85 at the control. A default that
+refuses the cheap configuration while the expensive one needs a typed ceiling is the failure that
+constant exists to avoid.

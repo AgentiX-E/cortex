@@ -42,6 +42,8 @@ import type { RoleCensus, TurnCapRoute } from '../types.js';
 const NOW = 1_759_470_000_000;
 
 interface Baseline {
+  /** The dispatch whose artifact this record was projected from, and the date a retirement is taken at. */
+  readonly run?: string;
   readonly memoryArmConfig: Record<string, unknown>;
 }
 
@@ -64,12 +66,14 @@ interface Adoption {
   readonly withdrawnObjection: string;
   readonly caveat: string;
   readonly recordedIn: string;
+  /** Present only on a row a **re-record** absorbed: the dispatch whose record now carries the value. */
+  readonly retiredBy?: string;
 }
 
 /**
  * The adoptions the product has taken since the baseline, in the order they were taken.
  *
- * ## Why the baseline is not simply re-recorded
+ * ## Why the baseline is not simply edited, and why it may be **re-recorded**
  *
  * `tools/arm-config-baseline.json` answers one question: *what arm did one dispatch apply, and what did it
  * read*. `45543010618` priced a rendering that `44017278305` predates, so it has no key to change -- and
@@ -77,14 +81,27 @@ interface Adoption {
  * rendered. That is the falsification this repository withdraws readings over, not a bookkeeping choice.
  *
  * So the shipped arm is a **composition**: the measured baseline, plus a ledger whose every row names the
- * dispatch that priced it and the four criteria that dispatch was read against. A field cannot enter the
- * ledger without them, and this file is where that is enforced.
+ * dispatch that priced it and the four criteria that dispatch was read against.
+ *
+ * §236.151 added the other half of that idea. A **new dispatch** of the shipped arm can become the
+ * baseline, and then it carries the adopted value itself; the row that priced it moves to the ledger's
+ * `retired` list with its evidence and the `retiredBy` dispatch that absorbed it. The two lists are held
+ * in both directions below: a live row whose value the baseline already carries is stale, and a retired
+ * row whose value the baseline does not carry is a false record of an absorption.
  */
 function adoptions(): readonly Adoption[] {
-  const file = JSON.parse(
+  return ledger().adoptions;
+}
+
+function json(): { adoptions: readonly Adoption[]; retired?: readonly Adoption[] } {
+  return JSON.parse(
     readFileSync(new URL('../../../../tools/arm-adoptions.json', import.meta.url), 'utf8'),
-  ) as { adoptions: readonly Adoption[] };
-  return file.adoptions;
+  ) as { adoptions: readonly Adoption[]; retired?: readonly Adoption[] };
+}
+
+function ledger(): { adoptions: readonly Adoption[]; retired: readonly Adoption[] } {
+  const file = json();
+  return { adoptions: file.adoptions, retired: file.retired ?? [] };
 }
 
 /** The baseline with every adoption applied: what the product is supposed to be shipping. */
@@ -255,7 +272,7 @@ async function promptWith(arm: {
 describe('the arm the registration measured is the arm the product ships', () => {
   it('classifies every field of `memoryArmConfig`, in both directions', () => {
     const artifact = baseline().memoryArmConfig;
-    const ledger = new Set(adoptions().map((adoption) => adoption.field));
+    const adoptedFields = new Set(adoptions().map((adoption) => adoption.field));
     const decided = new Set<string>([
       ...Object.keys(REGISTERED_ARM),
       ...Object.keys(REGISTERED_ARM_ELSEWHERE),
@@ -272,7 +289,7 @@ describe('the arm the registration measured is the arm the product ships', () =>
     // a stale classification, which is how a removed option keeps a reason nobody re-read. The ledger is
     // part of the second half because a field adopted after the baseline cannot be in the baseline: the
     // dispatch it was priced by came later, and the row that says so is the only place it exists.
-    expect([...decided].filter((key) => !(key in artifact) && !ledger.has(key))).toEqual([]);
+    expect([...decided].filter((key) => !(key in artifact) && !adoptedFields.has(key))).toEqual([]);
     // The two tables must not overlap, or one field has two answers and the equality below reads
     // whichever table the iteration happened to reach first.
     expect(Object.keys(REGISTERED_ARM).filter((key) => key in REGISTERED_ARM_ELSEWHERE)).toEqual(
@@ -293,6 +310,66 @@ describe('the arm the registration measured is the arm the product ships', () =>
       }
     }
     expect(disagreements).toEqual([]);
+  });
+
+  it('does not let a retirement and a live difference stand in for each other', () => {
+    // §236.151. The two directions are one invariant read twice, and each failure means something
+    // different. A **live** row the baseline already carries is a stale row: `adoptedArm()` applies it
+    // harmlessly, so nothing else in this repository would notice, while every reader of the ledger counts
+    // one adoption more than exists. A **retired** row the baseline does not carry is worse -- it claims an
+    // absorption that did not happen, and it is the only record of why the shipped arm runs that value.
+    //
+    // The repair for the first is to move the row, not to delete it: the criteria and readings are the
+    // argument, and they outlive the difference they priced.
+    const artifact = baseline().memoryArmConfig;
+    const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+    expect(
+      adoptions()
+        .filter((row) => row.field in artifact && same(artifact[row.field], row.to))
+        .map((row) => row.field),
+    ).toEqual([]);
+
+    expect(
+      ledger()
+        .retired.filter((row) => !same(artifact[row.field], row.to))
+        .map((row) => row.field),
+    ).toEqual([]);
+
+    // A retirement is dated: it names the dispatch whose record absorbed the value, and the record's own
+    // `run` is that dispatch. Anything else is a claim about a baseline nobody recorded. Vacuous until a
+    // re-record lands (the list is empty), which is the state this file is meant to leave behind: the
+    // first retirement is the change that has to satisfy it.
+    const recordedRun = baseline().run;
+    expect(
+      ledger()
+        .retired.filter((row) => recordedRun === undefined || row.retiredBy !== recordedRun)
+        .map((row) => row.field),
+    ).toEqual([]);
+
+    // One field cannot be both answers to "is this difference still in the baseline".
+    expect(
+      ledger()
+        .retired.map((row) => row.field)
+        .filter((field) => adoptions().some((row) => row.field === field)),
+    ).toEqual([]);
+
+    // And a retirement keeps every piece of evidence the live row had, or moving it is a quiet way to drop
+    // the argument. The fields are named rather than counted because a subset that still looks like a
+    // record is the failure mode: readings without criteria are a number nobody can re-judge.
+    for (const row of ledger().retired) {
+      expect(row.dispatch).toMatch(/^\d{8,}$/);
+      expect(row.criterionSource.startsWith('cortex/docs/')).toBe(true);
+      expect(
+        existsSync(
+          new URL(`../../../../${row.criterionSource.slice('cortex/'.length)}`, import.meta.url),
+        ),
+      ).toBe(true);
+      expect(row.criteria.R4).toBe('fired');
+      expect(Object.keys(row.readings).length).toBeGreaterThan(0);
+      expect(row.caveat.length).toBeGreaterThan(40);
+      expect(row.recordedIn.length).toBeGreaterThan(0);
+    }
   });
 
   it('admits an adoption only when the rule that decides it says adopt', () => {

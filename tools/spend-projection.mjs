@@ -213,6 +213,41 @@ function price(promptTokens, cacheHitPromptTokens, completionTokens, prices) {
 }
 
 /**
+ * The billed shape of one rendering, or a refusal that names the ones that are billed.
+ *
+ * ## Why the caller must name the rendering rather than be given a default
+ *
+ * The instrument's unnamed state was `raw` for months, and that is how `48098500569`'s predecessor --
+ * a control run -- was priced and published as the arm (§236.149). A default here would restore that
+ * defect exactly: the registered rendering is `layered`, the baseline's own bill is `raw`, and the
+ * two differ by 20% on the same questions. So the answer to "which one?" is a refusal listing the
+ * alternatives, which is a sentence an operator can act on, rather than a number they cannot check.
+ *
+ * Throws rather than returning `null`: unlike a scoped bill, whose honest fallback is the floor and
+ * its `LOWER BOUND` label, a file-scaled projection has no floor -- the scaling *is* the arithmetic,
+ * so there is nothing to hedge and the only correct output is the refusal.
+ */
+function selectRenderingShape(baseline, rendering) {
+  const shapes = baseline?.renderings?.shapes ?? {};
+  const billed = Object.keys(shapes).sort();
+  const name = String(rendering ?? '').trim();
+  if (name === '') {
+    throw new Error(
+      `this baseline bills ${billed.join(', ')} and the projection names none: a figure that does ` +
+        'not say which rendering it prices would scale one rendering\'s cache mix onto another, ' +
+        'which understated the layered arm by 20.6% (section 236.150)',
+    );
+  }
+  const shape = shapes[name];
+  if (shape === undefined || shape === null) {
+    throw new Error(
+      `no billed shape for rendering ${JSON.stringify(name)}: this baseline bills ${billed.join(', ')}`,
+    );
+  }
+  return shape;
+}
+
+/**
  * The measured price of a capability-scoped dispatch, or `null` when no bill covers the selection.
  *
  * ## Why a rate and not a model
@@ -238,8 +273,17 @@ function price(promptTokens, cacheHitPromptTokens, completionTokens, prices) {
  * budget and prices a measurement without one -- so the mixed case answers `null` and keeps the
  * floor's label. The alternative, an `approximate: true` flag, is the `cost-ledger.py` defect: one
  * number that two readers can disagree about because what it assumed is not in the file.
+ *
+ * ## Why the rendering is a second axis and not a footnote
+ *
+ * §236.151. The `MR` bill is dispatch `42659283427`, which ran before `45543010618` adopted the form
+ * list -- so it is a price at `raw`'s cache mix, and `layered` pays for 3.7x the uncached input on
+ * the same questions (§236.150). Applying 0.0243 to a layered `MR` dispatch would print 5.87 for a
+ * run whose own four-pass bill was 17.97 over 500 questions. That is §236.147's defect one axis
+ * over, so the rule is the same one: a bill prices the rendering it was rendered at, and a bill that
+ * does not name one is evidence about neither.
  */
-export function measuredScopedCost({ capability, census, runs, capabilityRates, model }) {
+export function measuredScopedCost({ capability, census, runs, capabilityRates, model, rendering }) {
   const measured = capabilityRates?.measured;
   if (measured === undefined || measured === null) return null;
   // The model the *projection* is for, named by the caller. Refused rather than defaulted to the
@@ -249,6 +293,11 @@ export function measuredScopedCost({ capability, census, runs, capabilityRates, 
   if (priced === '') {
     throw new Error('measuredScopedCost needs the model this projection is for; a bill prices one model');
   }
+  // The rendering, on the same rule. Absence of the *request's* rendering answers `null` rather than
+  // throwing: the caller may be an artifact path that never had one, and a floor is the honest
+  // answer there.
+  const asked = String(rendering ?? '').trim();
+  if (asked === '') return null;
   const rows = [];
   for (const name of capability) {
     const bill = measured[name];
@@ -261,6 +310,11 @@ export function measuredScopedCost({ capability, census, runs, capabilityRates, 
     // `LOWER BOUND` label and its stated budget.
     const billed = String(bill.model ?? '').trim();
     if (billed === '' || billed !== priced) return null;
+    // §236.151. The second axis, compared the same way. A bill written before the field existed is
+    // not "probably `raw`": the rendering changes the price by 20% on the same questions, so a bill
+    // that does not say which one it covers is evidence of neither and the floor keeps its label.
+    const billedRendering = String(bill.rendering ?? '').trim();
+    if (billedRendering === '' || billedRendering !== asked) return null;
     requireCount(`${name}.questions`, census[name]);
     if (census[name] === 0) return null;
     // The rate is **derived from the invoice**, never stored as a rounded copy of it. A file that
@@ -300,10 +354,14 @@ export function measuredScopedCost({ capability, census, runs, capabilityRates, 
  * says which of the two arithmetics produced it -- the field the dispatch gate's log needs, so a
  * reader of the bill does not have to infer from the size of the number how it was obtained.
  */
-function measuredScopedProjection(measured, { capability, runs, prices, observedThinkingReach, thinkingReach }) {
+function measuredScopedProjection(measured, { capability, runs, prices, observedThinkingReach, thinkingReach, rendering, renderingSource }) {
   return {
     scaled: true,
     basis: 'measured',
+    // Carried so `describe` can print the axis the bill was read on. A measured figure that does not
+    // say which rendering it prices is the same defect as one that does not say which model.
+    rendering,
+    renderingSource,
     factor: undefined,
     questionFactor: undefined,
     runFactor: undefined,
@@ -353,6 +411,11 @@ export function project({
   capabilityRates,
   observedThinkingReach,
   thinkingReach,
+  // Which rendering the dispatch will run. Required for a scoped bill (§236.151) and echoed into the
+  // result either way, because `describe` prints it: a price that does not say which rendering it is
+  // a price of cannot be checked against the bill it came from.
+  rendering,
+  renderingSource,
   prices = DEEPSEEK_PRICES,
 }) {
   requireCount('observedQuestions', observedQuestions);
@@ -423,6 +486,9 @@ export function project({
       // The bill's model, not the caller's spelling: `prices` is what `--model` resolved to, and
       // `pricesFor` folds the provider prefix, so this is the same fold the bill's `model` needs.
       model: prices.model,
+      // §236.151. The bill's other axis, resolved by the caller from the artifact or the shape it
+      // selected -- never defaulted here, because this file cannot see which run it is pricing.
+      rendering,
     });
     if (measured !== null) {
       return measuredScopedProjection(measured, {
@@ -431,6 +497,8 @@ export function project({
         prices,
         observedThinkingReach,
         thinkingReach,
+        rendering,
+        renderingSource,
       });
     }
   } else {
@@ -474,6 +542,11 @@ export function project({
     factor,
     questionFactor,
     runFactor,
+    // Which rendering's shape this scaled. The factor is exact on questions and repetitions and says
+    // nothing about this axis, so a projection that does not name it is a claim about one rendering
+    // printed over another (§236.151).
+    rendering,
+    renderingSource,
     // The population the factor was taken over, named rather than implied: `corpora` questions asked
     // `windows` times. It is what a two-window dispatch is, and the only place the multiplication is
     // visible in a log that otherwise reports a single scale factor.
@@ -571,6 +644,12 @@ export function describe(projection, { limit, runs, capability } = {}) {
       'No projection is printed, because a figure whose assumption failed would be read as a measurement.',
     ];
   }
+  // One line, both branches, because it is the same claim in both: the tokens below were read from a
+  // run rendered this way. §236.151 -- without it a reader cannot tell a `layered` price from the
+  // control's, and that is the pair the arm was adopted on.
+  const renderingLine =
+    `  rendering: ${projection.rendering ?? 'unstated'}` +
+    `${projection.renderingSource ? `  (bill ${projection.renderingSource})` : ''}`;
   // A measured scoped design has no token split to print and does not pretend to one. What it has
   // instead is the bill it came from, which is the more useful thing to show: a rate a reader can
   // check against the run it was taken from, multiplied by a count the baseline states.
@@ -582,6 +661,7 @@ export function describe(projection, { limit, runs, capability } = {}) {
     return [
       `Measured spend for capability ${(projection.selected ?? capability ?? []).join('+')} x ${runs ?? '?'} runs ` +
         `(${projection.questionRuns} question-runs)`,
+      renderingLine,
       `  MEASURED${rate === undefined ? '' : `  ${rate.toFixed(4)}`} CNY per question-run` +
         ` (bill: ${rows[0]?.source ?? projection.rateSource ?? 'unstated'})`,
       ...rows.map(
@@ -604,6 +684,7 @@ export function describe(projection, { limit, runs, capability } = {}) {
   const hitShare = usage.promptTokens === 0 ? 0 : usage.cacheHitPromptTokens / usage.promptTokens;
   return [
     `Projected spend for ${capability === undefined ? `${limit} questions` : `capability ${capability.join('+')}`} x ${runs} runs (scale ${factor.toFixed(3)} of the observed run${projection.lowerBoundBecause === 'population' ? ', LOWER BOUND: per-question cost is route-scoped and the census scales by count' : ''})`,
+    renderingLine,
     // Printed only when the multiplication happened. A one-window dispatch is the population every
     // archived artifact was produced over, and a line saying so on every run would be a constant
     // dressed as a reading. Optional-chained because `describe` is also called on hand-built
@@ -647,7 +728,7 @@ async function main(argv) {
   }
   const report = JSON.parse(readFileSync(options.path, 'utf8'));
   const side = options.side ?? 'llmUsage';
-  const observed = side === 'llmUsage' ? report.llmUsage : report.usageBySide?.[side];
+  let observed = side === 'llmUsage' ? report.llmUsage : report.usageBySide?.[side];
   if (!observed) {
     console.error(
       `no ${side} block in ${options.path}: a projection needs a run that was billed. ` +
@@ -655,11 +736,59 @@ async function main(argv) {
     );
     return 1;
   }
+  // §236.151. Which rendering the numbers below describe, from one of two sources -- and they are
+  // different claims, so they are read differently.
+  //
+  //   * A baseline that carries `renderings.shapes` bills **every** rendering, so the caller has to
+  //     say which one it is pricing. Not defaulted: `raw` was the unnamed state while the arm was
+  //     `layered`, and the pair differs by 20% on the same questions.
+  //   * An artifact carries the rendering **it ran**. Absence is a dated claim rather than a guess:
+  //     the writer has spelled `resolution` on every run since `45543010618`, so an artifact without
+  //     the field predates it, and every run before it was rendered `raw`.
+  let observedQuestions = report.questionCount;
+  let observedRuns = report.runs;
+  let rendering;
+  let renderingSource;
+  const shapes = side === 'llmUsage' ? report.renderings?.shapes : undefined;
+  if (shapes) {
+    try {
+      const shape = selectRenderingShape(report, options.rendering);
+      observed = {
+        promptTokens: shape.promptTokens,
+        cacheHitPromptTokens: shape.cacheHitPromptTokens,
+        completionTokens: shape.completionTokens,
+      };
+      observedQuestions = shape.questions;
+      observedRuns = shape.runs;
+      rendering = String(options.rendering).trim();
+      renderingSource = shape.source;
+    } catch (error) {
+      console.log(describe(refuse(error.message)).join('\n'));
+      return 1;
+    }
+  } else {
+    const recorded = report.memoryArmConfig?.resolution ?? 'raw';
+    if (options.rendering !== undefined && options.rendering !== recorded) {
+      console.log(
+        describe(
+          refuse(
+            `this artifact records rendering ${JSON.stringify(recorded)} and \`--rendering\` says ` +
+              `${JSON.stringify(options.rendering)}: a dispatch priced from two claims is priced from ` +
+              'neither, and the flag cannot overrule the file it is pricing',
+          ),
+        ).join('\n'),
+      );
+      return 1;
+    }
+    rendering = recorded;
+    // Named when the artifact has one, so a reader can check the shape against the run it came from.
+    renderingSource = report.runId;
+  }
   const observedCensus = report.ablation?.questionsByCapability ?? capabilityCensus(report.questions);
   const projection = project({
     observed,
-    observedQuestions: report.questionCount,
-    observedRuns: report.runs,
+    observedQuestions,
+    observedRuns,
     limit: options.limit,
     runs: options.runs,
     windows: options.windows,
@@ -676,6 +805,8 @@ async function main(argv) {
     prices: options.model === undefined
       ? DEEPSEEK_PRICES
       : pricesFor(options.model, { offPeak: options.offPeak === true }),
+    rendering,
+    renderingSource,
   });
   console.log(
     describe(projection, { limit: options.limit, runs: options.runs, capability: options.capability }).join('\n'),
@@ -737,6 +868,7 @@ function parseArgs(argv) {
       options.budget = value;
     }
     else if (argument === '--model') options.model = next();
+    else if (argument === '--rendering') options.rendering = next();
     else if (argument === '--off-peak') options.offPeak = true;
     else if (argument === '--thinking') options.thinking = next();
     else if (argument === '--capability') options.capability = next().split(',').map((name) => name.trim().toUpperCase()).filter((name) => name !== '');
@@ -750,11 +882,15 @@ function parseArgs(argv) {
 function usage() {
   return [
     'usage: node tools/spend-projection.mjs --report <artifact.json> --limit N --runs N',
-    '                                      [--windows N] [--budget CNY] [--thinking multi-session+temporal]',
+    '                                      [--rendering raw|layered] [--windows N] [--budget CNY]',
+    '                                      [--thinking multi-session+temporal]',
     '                                      [--capability MR|MR,TR]',
     '                                      [--side llmUsage|feature|baseline]',
     '',
     'Projects what a dispatch will be billed, by scaling a run that already was.',
+    '`--rendering` is required when the report is `spend-baseline.json`: that file bills one shape',
+    'per rendering and they differ by 20% on the same questions (section 236.151). An artifact',
+    'records the rendering it ran, so the flag is only checked against it there.',
     '`--windows` is the two-window population: `--limit 500 --windows 2` is 1,000 questions,',
     'which is `semantic-carry.yml` and is NOT the same input as `--limit 1000`.',
   ].join('\n');

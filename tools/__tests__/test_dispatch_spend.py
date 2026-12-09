@@ -52,6 +52,18 @@ def dispatch():
     return _module()
 
 
+@pytest.fixture
+def control_rendering(monkeypatch):
+    """Price the **control** rendering, which is the only one `MR`'s 5.87 bill covers.
+
+    §236.151. `42659283427` ran before `45543010618` adopted the form list, so its invoice is a
+    price at `raw`'s cache mix. The tests that pin its arithmetic say so by setting the variable the
+    dispatcher reads, rather than by weakening the projection's refusal -- the refusal is right, and
+    a test that ran past it would be pinning a number for a run it never priced.
+    """
+    monkeypatch.setenv("CORTEX_MEMORY_RESOLUTION", "raw")
+
+
 class TestSplitFinance:
     def test_no_flags_leaves_the_default_budget_and_no_overrides(self, dispatch):
         rest, finance = dispatch.split_finance([])
@@ -97,12 +109,17 @@ class TestProjectedSpend:
         message = str(raised.value)
         assert "14.26" in message or "budget" in message.lower()
 
-    def test_the_screening_configuration_passes_at_the_default_budget(self, dispatch):
+    def test_the_screening_configuration_passes_at_the_default_budget(self, dispatch, capsys):
         inputs = dict(dispatch.INPUTS)
         inputs["limit"] = "200"
         inputs["ablation_runs"] = "2"
-        # Returns rather than raises: 2.85 CNY is under the 3.00 ceiling.
+        # Returns rather than raises: 3.43 CNY at the registered rendering is under the 4.00 ceiling,
+        # which is what that ceiling is for -- the screening run has to pass *without* a typed budget,
+        # or every cheap dispatch would need one and the gate would stop being a default.
         assert dispatch.projected_spend(inputs, dispatch.DEFAULT_BUDGET_CNY) is None
+        printed = capsys.readouterr().out
+        assert "rendering: layered" in printed
+        assert "3.43" in printed
 
     def test_the_full_pass_passes_when_the_budget_says_so(self, dispatch):
         inputs = dict(dispatch.INPUTS)
@@ -152,12 +169,15 @@ class TestCapabilityScopedPricing:
         assert "capability MR" in printed
         assert "500 questions" not in printed
 
-    def test_a_billed_capability_is_priced_and_the_gate_stops_demanding_a_guess(self, dispatch, capsys):
+    def test_a_billed_capability_is_priced_at_the_rendering_its_bill_was_rendered_at(
+        self, dispatch, capsys, control_rendering
+    ):
         # The refusal below is what `MR` used to get, and it made the cheapest experiment in the
         # campaign unquotable: the run is 5.87 CNY and the operator had to guess 6. With the bill in
         # the baseline the number is printed and tested against the ceiling like every other one --
         # so at a ceiling above the bill it dispatches with no guess, and at a ceiling below it the
-        # refusal is a comparison rather than a warning about arithmetic.
+        # refusal is a comparison rather than a warning about arithmetic. §236.151: this holds at the
+        # rendering the bill was rendered at, which is why the fixture names it.
         inputs = dict(dispatch.INPUTS)
         inputs["limit"] = "0"
         inputs["ablation_runs"] = "2"
@@ -165,6 +185,7 @@ class TestCapabilityScopedPricing:
         assert dispatch.projected_spend(inputs, 8.0, named=False) is None
         printed = capsys.readouterr().out
         assert "Measured spend for capability MR" in printed
+        assert "rendering: raw" in printed
 
         with pytest.raises(SystemExit) as raised:
             dispatch.projected_spend(inputs, dispatch.DEFAULT_BUDGET_CNY, named=False)
@@ -172,7 +193,27 @@ class TestCapabilityScopedPricing:
         assert "BUDGET EXCEEDED" in message and "5.87" in message
         assert "lower bound" not in message
 
-    def test_the_whole_file_and_the_capability_are_different_numbers(self, dispatch, capsys):
+    def test_a_billed_capability_is_a_floor_at_a_rendering_no_bill_covers(self, dispatch, capsys):
+        """The same bill, the same capability, the registered rendering: a floor rather than 5.87.
+
+        This is the pair §236.150 priced. The layered arm spends 3.7x the uncached input on the same
+        questions, so a layered `MR` dispatch is not covered by a raw-era invoice -- and the gate has
+        to treat it the way it treats `TR`: a floor needs a ceiling nobody typed for it.
+        """
+        inputs = dict(dispatch.INPUTS)
+        inputs["limit"] = "0"
+        inputs["ablation_runs"] = "2"
+        inputs["capability"] = "MR"
+        with pytest.raises(SystemExit) as raised:
+            dispatch.projected_spend(inputs, dispatch.DEFAULT_BUDGET_CNY, named=False)
+        message = str(raised.value)
+        assert "lower bound" in message
+        assert "`layered`" in message
+        # And the number it refuses to print is not the raw bill's.
+        printed = capsys.readouterr().out
+        assert "Measured spend" not in printed
+
+    def test_the_whole_file_and_the_capability_are_different_numbers(self, dispatch, capsys, control_rendering):
         # The whole file at two repetitions is 7.13 CNY and `MR` alone is 5.87 -- from its own bill,
         # not from the 121/500 factor, which said 1.73 and was 3.4x low. The assertion is on the total
         # line rather than on a substring of any line, because the per-line figures happen to contain
@@ -346,7 +387,7 @@ class TestPricingModelCoupling:
         assert "zhipu:glm-4.6" in printed
         assert "which is the price the bill was rendered at" not in printed
 
-    def test_the_priced_model_still_passes_unchanged(self, dispatch, capsys):
+    def test_the_priced_model_still_passes_unchanged(self, dispatch, capsys, control_rendering):
         inputs = dict(dispatch.INPUTS)
         inputs["limit"] = "0"
         inputs["ablation_runs"] = "2"

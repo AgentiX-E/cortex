@@ -163,3 +163,61 @@ def test_the_baseline_is_the_same_file_the_other_gate_prices_from(dispatch):
     # said it could not be afforded.
     assert dispatch.SPEND_BASELINE == REPO / "tools" / "spend-baseline.json"
     assert json.loads(dispatch.SPEND_BASELINE.read_text())["questionCount"] == 500
+
+
+class TestTheRenderingIsPriced:
+    """§236.151, on this dispatcher: the projection must price the rendering the workflow sets.
+
+    `semantic-carry.yml` derives `CORTEX_MEMORY_RESOLUTION` from `pairing` -- `layered` on
+    `resolution` and `ask`, `raw` everywhere else -- and this file's `rendering_for` restates that
+    derivation because the projection runs before the dispatch is sent. Two copies of one rule is a
+    drift risk, so the copy is held to the YAML here rather than trusted: the pairings the workflow
+    names and the pairings this file treats as layered must be the same set, and every other pairing
+    must be priced at the control.
+    """
+
+    def _workflow_layered_pairings(self) -> set[str]:
+        import re
+
+        yaml_text = (REPO / ".github" / "workflows" / "semantic-carry.yml").read_text(encoding="utf-8")
+        line = next(
+            (row for row in yaml_text.splitlines() if "CORTEX_MEMORY_RESOLUTION:" in row),
+            None,
+        )
+        assert line is not None, "the workflow no longer sets CORTEX_MEMORY_RESOLUTION"
+        return set(re.findall(r"inputs\.pairing == '([a-z-]+)'", line))
+
+    def test_the_dispatcher_restates_the_workflow_and_nothing_else(self, dispatch):
+        assert set(dispatch.LAYERED_PAIRINGS) == self._workflow_layered_pairings()
+
+    def test_every_pairing_the_arm_can_build_has_a_rendering(self, dispatch):
+        for pairing in dispatch.PAIRINGS:
+            expected = "layered" if pairing in dispatch.LAYERED_PAIRINGS else "raw"
+            assert dispatch.rendering_for(pairing) == expected, pairing
+
+    def test_the_resolution_pairing_is_priced_from_the_layered_shape(self, dispatch, capsys):
+        # The pairing whose instrument *is* the rendering: 500 questions x 4 passes at `layered`
+        # is 17.16 CNY, against 14.26 at the control. Pricing it at the control is the pair's own
+        # defect -- a delta of one rendering form measured against a price of the other.
+        inputs = dict(dispatch.INPUTS)
+        inputs["pairing"] = "resolution"
+        inputs["capability"] = "all"
+        inputs["limit"] = "0"
+        inputs["windows"] = "1"
+        inputs["ablation_runs"] = "4"
+        assert dispatch.projected_spend(inputs, 1000.0) is None
+        printed = capsys.readouterr().out
+        assert "rendering: layered" in printed
+        assert "17.16" in printed
+
+    def test_the_carry_pairing_is_priced_from_the_control_shape(self, dispatch, capsys):
+        inputs = dict(dispatch.INPUTS)
+        inputs["pairing"] = "carry"
+        inputs["capability"] = "all"
+        inputs["limit"] = "0"
+        inputs["windows"] = "1"
+        inputs["ablation_runs"] = "4"
+        assert dispatch.projected_spend(inputs, 1000.0) is None
+        printed = capsys.readouterr().out
+        assert "rendering: raw" in printed
+        assert "14.26" in printed

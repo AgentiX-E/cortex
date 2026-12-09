@@ -243,6 +243,25 @@ def review_pass_for(pairing: str) -> str:
     return CARRY_PASS if pairing == "carry" else REGISTERED_PASS
 
 
+# The pairings whose **both sides** render `layered`, restated from `semantic-carry.yml` because the
+# projection has to price the rendering the workflow will run (§236.151).
+#
+# `resolution` is the pairing whose instrument *is* the rendering, and `ask` renders layered on both
+# sides because pricing an ask at a rendering the product does not ship is the defect §13.291's
+# reading was withdrawn for. Every other pairing runs the control.
+#
+# Two copies of one rule is a drift risk, so the copy is held to the workflow rather than trusted:
+# `test_semantic_carry_spend.py` parses the `CORTEX_MEMORY_RESOLUTION:` expression out of the YAML and
+# asserts this tuple is exactly the set of pairings it names. A pairing added to one side and not the
+# other is a red build rather than a run priced at the wrong rendering.
+LAYERED_PAIRINGS = ("resolution", "ask")
+
+
+def rendering_for(pairing: str) -> str:
+    """The rendering `semantic-carry.yml` will set for this pairing."""
+    return "layered" if pairing in LAYERED_PAIRINGS else "raw"
+
+
 def apply_overrides(inputs: dict[str, str], overrides: list[str]) -> dict[str, str]:
     """`inputs` with each `KEY=VALUE` applied, refusing anything that would be silent.
 
@@ -393,6 +412,12 @@ def projected_spend(inputs: dict[str, str], budget: float | None) -> None:
         str(inputs.get("windows", "1")),
         "--thinking",
         inputs.get("thinking", "disabled"),
+        # §236.151. The baseline bills one shape per rendering and the two differ by 20% on the same
+        # questions, so the projection has to price the one this dispatch will run -- which the
+        # workflow derives from `pairing`. `rendering_for` restates that derivation; the test beside
+        # this file holds it to the YAML.
+        "--rendering",
+        rendering_for(str(inputs.get("pairing", "carry") or "carry")),
     ]
     if scoped:
         arguments.extend(["--limit", "0", "--capability", capability])

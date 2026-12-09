@@ -375,7 +375,10 @@ class TestCapabilityScopedRuns:
     def _run(self, *args):
         if not self.BASELINE.exists():
             pytest.skip("the spend baseline is not present")
-        return _cli("--report", str(self.BASELINE), "--runs", "1", *args)
+        # §236.151: the `MR` bill was rendered at `raw`, and this class pins **that** arithmetic.
+        # The rendering axis has its own file (`test_spend_rendering.py`), including the layered
+        # case in which the same bill correctly answers a floor.
+        return _cli("--report", str(self.BASELINE), "--runs", "1", "--rendering", "raw", *args)
 
     def test_a_billed_capability_is_priced_from_its_bill_not_from_the_census(self):
         # One repetition of `MR` is half the bill: 121 question-runs at 0.0243. The census floor said
@@ -392,7 +395,7 @@ class TestCapabilityScopedRuns:
         # The identity that makes this a price rather than a second opinion: at the repetitions the
         # bill was rendered at, the projection must return the bill. Anything else means the rate and
         # its denominator have drifted apart.
-        result = _cli("--report", str(self.BASELINE), "--limit", "0", "--capability", "MR", "--runs", "2")
+        result = _cli("--report", str(self.BASELINE), "--limit", "0", "--capability", "MR", "--runs", "2", "--rendering", "raw")
         assert result.returncode == 0, result.stderr
         assert "5.87" in result.stdout
         assert "*" not in result.stdout.split("TOTAL")[1].splitlines()[0]
@@ -406,7 +409,7 @@ class TestCapabilityScopedRuns:
         honest answer: it says `LOWER BOUND`, and the dispatch gate then refuses it without a stated
         budget, which is the behaviour a run that costs 5.7x needs.
         """
-        result = _cli("--report", str(self.BASELINE), "--limit", "0", "--capability", "MR", "--model", "deepseek-v4-pro")
+        result = _cli("--report", str(self.BASELINE), "--limit", "0", "--capability", "MR", "--model", "deepseek-v4-pro", "--rendering", "raw")
         assert result.returncode == 0, result.stderr
         assert "Measured spend" not in result.stdout
         assert "LOWER BOUND" in result.stdout
@@ -415,7 +418,7 @@ class TestCapabilityScopedRuns:
         # Repetitions are linear in tokens and the cache behaviour at a count nobody billed is not
         # measured. The mark is the same one `scoped-spend.mjs` prints, so two tools cannot disagree
         # about which of their figures is measured.
-        result = _cli("--report", str(self.BASELINE), "--limit", "0", "--capability", "MR", "--runs", "4")
+        result = _cli("--report", str(self.BASELINE), "--limit", "0", "--capability", "MR", "--runs", "4", "--rendering", "raw")
         assert result.returncode == 0, result.stderr
         assert "11.74" in result.stdout
         assert "above the 2 the bill was rendered at" in result.stdout
@@ -424,7 +427,7 @@ class TestCapabilityScopedRuns:
         # All or nothing on the selection. `TR` has no billed rate, so a `MR+TR` total would be one
         # measured row added to one floored row -- a floor, and the label has to say so rather than
         # inherit the measured heading from its neighbour.
-        result = _cli("--report", str(self.BASELINE), "--limit", "0", "--capability", "MR,TR", "--runs", "2")
+        result = _cli("--report", str(self.BASELINE), "--limit", "0", "--capability", "MR,TR", "--runs", "2", "--rendering", "raw")
         assert result.returncode == 0, result.stderr
         assert "Projected spend for capability MR+TR" in result.stdout
         assert "LOWER BOUND" in result.stdout
@@ -468,6 +471,8 @@ class TestMeasuredScopedCost:
             "billedRuns": 2,
             "source": "fixture",
             "model": "deepseek-chat",
+            # §236.151: a bill prices the rendering it was rendered at.
+            "rendering": "raw",
         }
     }
 
@@ -478,6 +483,7 @@ class TestMeasuredScopedCost:
             "runs": 2,
             "capabilityRates": {"measured": self.BILL},
             "model": "deepseek-chat",
+            "rendering": "raw",
         }
         call.update(override)
         return _call(f"mod.measuredScopedCost({json.dumps(call)})")
@@ -500,7 +506,15 @@ class TestMeasuredScopedCost:
     def test_a_bill_with_no_model_is_not_a_measurement_of_any_model(self):
         # Absent rather than wrong: the same answer, because an unattributed price is not evidence
         # about the dispatch being priced. `null` is the direction that under-claims.
-        bill = {"MR": {"billedCny": 5.87, "billedQuestions": 121, "billedRuns": 2, "source": "fixture"}}
+        bill = {
+            "MR": {
+                "billedCny": 5.87,
+                "billedQuestions": 121,
+                "billedRuns": 2,
+                "source": "fixture",
+                "rendering": "raw",
+            }
+        }
         assert self._cost(capabilityRates={"measured": bill}) is None
 
     def test_a_projection_that_names_no_model_is_refused(self):
@@ -513,6 +527,7 @@ class TestMeasuredScopedCost:
                     "census": self.CENSUS,
                     "runs": 2,
                     "capabilityRates": {"measured": self.BILL},
+                    "rendering": "raw",
                 }
             )
             + ")"
@@ -527,20 +542,20 @@ class TestMeasuredScopedCost:
         assert self._cost(capabilityRates=None) is None
 
     def test_a_bill_with_no_denominator_is_refused(self):
-        broken = {"measured": {"MR": {"billedCny": 5.87, "billedQuestions": 0, "billedRuns": 2, "model": "deepseek-chat"}}}
+        broken = {"measured": {"MR": {"billedCny": 5.87, "billedQuestions": 0, "billedRuns": 2, "model": "deepseek-chat", "rendering": "raw"}}}
         result = _call_error(
             "mod.measuredScopedCost("
-            + json.dumps({"capability": ["MR"], "census": self.CENSUS, "runs": 2, "capabilityRates": broken, "model": "deepseek-chat"})
+            + json.dumps({"capability": ["MR"], "census": self.CENSUS, "runs": 2, "capabilityRates": broken, "model": "deepseek-chat", "rendering": "raw"})
             + ")"
         )
         assert result.returncode != 0
         assert "cannot be zero" in result.stderr
 
     def test_a_bill_that_is_not_positive_is_refused(self):
-        broken = {"measured": {"MR": {"billedCny": -1, "billedQuestions": 121, "billedRuns": 2, "model": "deepseek-chat"}}}
+        broken = {"measured": {"MR": {"billedCny": -1, "billedQuestions": 121, "billedRuns": 2, "model": "deepseek-chat", "rendering": "raw"}}}
         result = _call_error(
             "mod.measuredScopedCost("
-            + json.dumps({"capability": ["MR"], "census": self.CENSUS, "runs": 2, "capabilityRates": broken, "model": "deepseek-chat"})
+            + json.dumps({"capability": ["MR"], "census": self.CENSUS, "runs": 2, "capabilityRates": broken, "model": "deepseek-chat", "rendering": "raw"})
             + ")"
         )
         assert result.returncode != 0
@@ -550,7 +565,7 @@ class TestMeasuredScopedCost:
         result = _call_error(
             "mod.measuredScopedCost("
             + json.dumps(
-                {"capability": ["MR"], "census": {"TR": 127}, "runs": 2, "capabilityRates": {"measured": self.BILL}, "model": "deepseek-chat"}
+                {"capability": ["MR"], "census": {"TR": 127}, "runs": 2, "capabilityRates": {"measured": self.BILL}, "model": "deepseek-chat", "rendering": "raw"}
             )
             + ")"
         )

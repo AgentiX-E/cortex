@@ -5207,27 +5207,36 @@ DISPATCH_FIELD_ALIASES = {
 }
 
 
-def adopted_rendering(path: Path | None = None) -> str:
-    """The rendering the project ships, from the record that names the dispatch which priced it.
+def adopted_rendering(path: Path | None = None, baseline: Path | None = None) -> str:
+    """The rendering the project ships, from the record that holds it.
 
     A condition's registered value has to be what the **product** does, and once a field has an adoption
     the baseline artifact is no longer that. Read rather than restated for the reason the rest of this
     table gives in its own prose: two copies of one value are two things to forget, and this entry was
-    the copy that forgot. No row means nothing has been adopted, which is `raw`.
+    the copy that forgot.
+
+    §236.151 moved where the value lives, in the same direction the dispatcher's copy moved: while an
+    adoption is ahead of the baseline the live row is the only statement of it, and once a baseline has
+    been re-recorded from a run of the shipped arm **the baseline carries it** and the row is retired
+    with its evidence. No live row and no recorded value means nothing has been adopted, which is `raw`.
     """
     record = json.loads((path or ADOPTIONS).read_text(encoding='utf-8'))
     rows = [row for row in record.get('adoptions') or [] if row.get('field') == 'resolution']
-    if not rows:
-        return 'raw'
     if len(rows) > 1:
         raise SystemExit(
             f'{ADOPTIONS} carries {len(rows)} adoption rows for `resolution`; the registered value is '
             'whichever of them is current, and this gate cannot tell which one that is.'
         )
-    return str(rows[0].get('to') or '')
+    if rows:
+        return str(rows[0].get('to') or '')
+    recorded = json.loads((baseline or ARM_BASELINE).read_text(encoding='utf-8'))
+    return str((recorded.get('memoryArmConfig') or {}).get('resolution') or 'raw')
 
 
 ADOPTIONS = Path(__file__).resolve().parent / 'arm-adoptions.json'
+# The record of the registered configuration, and the place a **retired** adoption is read from
+# (§236.151): either the ledger's live row is ahead of this file, or this file carries the value.
+ARM_BASELINE = Path(__file__).resolve().parent / 'arm-config-baseline.json'
 
 # Conditions the registration implies without a dispatch input of its own.
 #

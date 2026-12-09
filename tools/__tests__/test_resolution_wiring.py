@@ -49,6 +49,7 @@ MEMORY = ROOT / 'packages/cortex-memory/src/memory.ts'
 
 VARIABLE = 'CORTEX_MEMORY_RESOLUTION'
 ADOPTIONS = ROOT / 'tools/arm-adoptions.json'
+BASELINE = ROOT / 'tools/arm-config-baseline.json'
 
 
 def read(path: Path) -> str:
@@ -281,10 +282,21 @@ def test_the_arms_vocabulary_is_the_dispatchers_vocabulary() -> None:
 
 
 def adopted(field: str = 'resolution') -> str:
-    """The rendering the project ships, from the record that says so and names its evidence."""
+    """The rendering the project ships, from the record that holds it (§236.149, §236.151).
+
+    Two states, one value. While an adoption is ahead of the baseline the ledger's live row is the
+    only statement of it; once a baseline has been re-recorded from a run of the shipped arm the
+    baseline carries it and the row is retired with its evidence. This helper reads the baseline
+    first so a test cannot keep asserting a difference the record no longer has -- and the retired
+    row is checked, not merely allowed to sit there, by `test_arm_adoptions.py`.
+    """
+    if field == 'resolution':
+        recorded = json.loads(read(BASELINE))['memoryArmConfig'].get('resolution')
+        if recorded:
+            return str(recorded)
     record = json.loads(read(ADOPTIONS))
     rows = [row for row in record['adoptions'] if row['field'] == field]
-    assert len(rows) == 1, f'{ADOPTIONS.name} carries {len(rows)} rows for {field!r}'
+    assert len(rows) == 1, f'{ADOPTIONS.name} carries {len(rows)} live rows for {field!r}'
     assert rows[0].get('dispatch'), f'the {field!r} adoption names no dispatch, so it prices nothing'
     return str(rows[0]['to'])
 

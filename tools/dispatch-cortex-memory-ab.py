@@ -140,6 +140,10 @@ RESOLUTIONS = ("raw", "layered")
 # The adoption record the dispatcher defaults from: one row per field the product has moved since
 # `arm-config-baseline.json` was recorded, each naming the dispatch that priced it.
 ADOPTIONS = Path(__file__).resolve().parent / "arm-adoptions.json"
+# The record of the registered configuration, and -- since §236.151 -- the place a **retired** adoption
+# is read from. Either the ledger's live row is ahead of this file, or this file carries the value and
+# the ledger keeps the evidence.
+ARM_BASELINE = Path(__file__).resolve().parent / "arm-config-baseline.json"
 
 # `PREREG-TURN-FILL.md`'s instrument, and the first variable on this channel that is **not an arm
 # option**: it says which two sides exist rather than what the treatment is. That is what makes it safe
@@ -1175,29 +1179,38 @@ def session_clock_switch(environ: dict[str, str] | None = None) -> str:
     )
 
 
-def adopted_rendering(path: Path | None = None) -> str:
-    """The rendering the project ships, from the record that names the dispatch which priced it.
+def adopted_rendering(path: Path | None = None, baseline: Path | None = None) -> str:
+    """The rendering the project ships, from the record that holds it.
 
-    Read rather than restated. `tools/arm-adoptions.json` is the one place an adoption lives, and
-    `registered-arm.test.ts` already holds the product's `REGISTERED_ARM` to it -- a second copy here
-    would be a third thing to forget, which is the defect §236.149 is about. No row means nothing has
-    been adopted, and then the record's value is the control, which is `raw`.
+    Read rather than restated, and read from **one** place at a time. §236.151 moved that place:
+
+      - while an adoption is ahead of the baseline, `tools/arm-adoptions.json`'s live row is the only
+        statement of the value, and `registered-arm.test.ts` holds the product's `REGISTERED_ARM` to
+        it;
+      - once a baseline has been re-recorded from a run of the shipped arm, **the baseline carries the
+        value** and the row moves to the ledger's `retired` list, where it keeps its evidence but is
+        no longer a difference. Reading the retired row here would be a second copy of a value the
+        record already states -- which is the defect §236.149 is about, one round later.
+
+    No live row and no recorded value means nothing has been adopted, and then the record's value is
+    the control, which is `raw`.
     """
     record = json.loads((path or ADOPTIONS).read_text(encoding="utf-8"))
     rows = [row for row in record.get("adoptions") or [] if row.get("field") == "resolution"]
-    if not rows:
-        return "raw"
     if len(rows) > 1:
         raise SystemExit(
             f"{ADOPTIONS} carries {len(rows)} adoption rows for `resolution`; the shipped rendering is "
             "whichever of them is current, and this file cannot tell which one that is."
         )
-    value = str(rows[0].get("to") or "")
+    if rows:
+        value = str(rows[0].get("to") or "")
+    else:
+        recorded = json.loads((baseline or ARM_BASELINE).read_text(encoding="utf-8"))
+        value = str((recorded.get("memoryArmConfig") or {}).get("resolution") or "raw")
     if value not in RESOLUTIONS:
         raise SystemExit(
-            f"{ADOPTIONS} adopts `resolution: {value!r}`, which this dispatcher cannot send "
-            f"({RESOLUTIONS}). An adoption the channel cannot administer is a dispatch that silently runs "
-            "the control."
+            f"`resolution: {value!r}` is not a rendering this dispatcher can send ({RESOLUTIONS}). "
+            "An adoption the channel cannot administer is a dispatch that silently runs the control."
         )
     return value
 
@@ -1457,19 +1470,25 @@ def declare_departures(names: list[str]) -> str:
 # A gate rather than a warning, because the failure it prevents is not one a reader can undo: a
 # dispatch is billed the moment it starts and there is no refund for a run whose configuration was
 # wrong. `42467` is the archived full pass this projects from -- 500 questions, 4 repetitions,
-# 27.23M prompt and 2.29M completion tokens, 14.26 CNY at the published 2026-11-09 prices.
+# 27.23M prompt and 2.29M completion tokens, 14.26 CNY at the published 2026-11-09 prices. Since
+# §236.151 the tool takes the shape of the rendering the dispatch will run, so this number is the
+# **control's**; the registered rendering's full pass is 17.16, and the difference is the cache mix
+# rather than the model (§236.150).
 SPEND_TOOL = Path(__file__).resolve().parent / "spend-projection.mjs"
 SPEND_BASELINE = Path(__file__).resolve().parent / "spend-baseline.json"
 
 # What a dispatch may cost without anyone saying so.
 #
-# Three CNY is the screening configuration's own price (200 questions x 2 repetitions = 2.85), so
-# this is the line between "a run that answers a question about a change" and "a run that publishes
-# a point estimate". The second kind is legitimate and is what the pre-registration is written for;
-# it is also 14.26 CNY, and it should be a decision someone typed rather than a default that was
-# never revisited. `--budget N` states a different ceiling; `--no-budget` disables the gate and says
-# so in the log.
-DEFAULT_BUDGET_CNY = 3.0
+# Four CNY is the screening configuration's own price at the **registered** rendering (200 questions x
+# 2 repetitions = 3.43 layered, 2.85 raw), so this is the line between "a run that answers a question
+# about a change" and "a run that publishes a point estimate". It moved from 3.00 when the arm's
+# rendering did: at 3.00 the default stopped admitting the screening run it was chosen to admit, and a
+# gate that refuses the cheap configuration while the expensive one needs a typed ceiling is the
+# failure this constant exists to avoid. The second kind is legitimate and is what the
+# pre-registration is written for; it is also 17.16 CNY at the registered rendering, and it should be
+# a decision someone typed rather than a default that was never revisited. `--budget N` states a
+# different ceiling; `--no-budget` disables the gate and says so in the log.
+DEFAULT_BUDGET_CNY = 4.0
 
 
 def split_finance(argv: list[str]) -> tuple[list[str], dict]:
@@ -1535,8 +1554,8 @@ def split_finance(argv: list[str]) -> tuple[list[str], dict]:
     return rest, {"budget": budget, "named": named, "flags": flags}
 
 
-def _rates_cover(baseline: dict, capability: str) -> bool:
-    """Whether every capability in `capability` has a billed rate in the baseline.
+def _rates_cover(baseline: dict, capability: str, rendering: str) -> bool:
+    """Whether every capability in `capability` has a billed rate **at this rendering**.
 
     A **presence** check and deliberately not an arithmetic one: the price of a scoped dispatch is
     `spend-projection.mjs`'s to compute, and a second implementation here would be a second answer to
@@ -1547,6 +1566,11 @@ def _rates_cover(baseline: dict, capability: str) -> bool:
     Comma lists are the workflow's grammar, and a name in a different case is the same name: the
     selector folds case before it looks anything up, so `mr` reaches the same 121 questions and the
     same bill.
+
+    §236.151 added the rendering to the same question. `MR`'s 5.87 was rendered at `raw`; a `layered`
+    dispatch of it is not covered by that bill (the layered arm pays 3.7x the uncached input), so the
+    presence check has to answer *no* or the gate would let a floor ride the default ceiling -- the
+    exact failure the `MR` row was added to stop, one axis over.
     """
     measured = (baseline.get("capabilityRates") or {}).get("measured") or {}
     names = [part.strip().upper() for part in capability.split(",") if part.strip() != ""]
@@ -1555,7 +1579,12 @@ def _rates_cover(baseline: dict, capability: str) -> bool:
     # only way this predicate can be wrong in the direction that spends money.
     if not names:
         return False
-    return all(name in {key.upper() for key in measured} for name in names)
+    covered = {
+        key.upper()
+        for key, bill in measured.items()
+        if str((bill or {}).get("rendering") or "").strip() == rendering
+    }
+    return all(name in covered for name in names)
 
 
 def bare_model(value: str) -> str:
@@ -1693,6 +1722,12 @@ def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = 
         )
     raw_limit = str(inputs.get("limit", "0") or "0")
     limit = baseline.get("questionCount") if raw_limit == "0" else raw_limit
+    # §236.151. `spend-baseline.json` bills one shape per rendering and the two differ by 20% on the
+    # same questions, so the projection must price the rendering this dispatch will run -- which is
+    # the value `resolution_switch()` is about to write into the repository variable. Passing it here
+    # rather than letting the tool default is the same rule as `--model`: the caller is the only one
+    # who knows what it is about to send, and the tool's unnamed state was the control for months.
+    rendering = resolution_switch()
     arguments = [
         "node",
         str(SPEND_TOOL),
@@ -1704,6 +1739,8 @@ def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = 
         str(inputs.get("ablation_runs", "1")),
         "--thinking",
         os.environ.get("CORTEX_THINKING", inputs.get("thinking", "multi-session+temporal")),
+        "--rendering",
+        rendering,
     ]
     # A capability-scoped dispatch is priced off the census rather than the file, because the
     # question axis stops being "what share of the file" and becomes "how many of this capability".
@@ -1737,16 +1774,16 @@ def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = 
         # asks only whether the baseline *covers the selection*; the arithmetic stays in the tool, and
         # a partial cover still refuses because a mixed total would be a floor wearing a measurement's
         # label.
-        if not named and budget is not None and not _rates_cover(baseline, capability):
+        if not named and budget is not None and not _rates_cover(baseline, capability, rendering):
             raise SystemExit(
                 "a capability-scoped dispatch is priced as a lower bound, so it needs a stated "
                 "budget: the census scales by question count and per-question cost is route-scoped "
-                f"(`MR` measured 0.0243 CNY per question-run against the file's 0.0064). The last "
-                f"scoped {capability} run was projected at 1.73 CNY and billed 5.87. Pass --budget N "
+                f"(`MR` measured 0.0243 CNY per question-run against the file's 0.0064 at `raw`). The "
+                f"last scoped {capability} run was projected at 1.73 CNY and billed 5.87. Pass --budget N "
                 "with the ceiling you mean, or --no-budget to dispatch unpriced. "
-                f"{capability} has no billed rate in {SPEND_BASELINE.name} yet: once a scoped run of it "
-                "is billed, record the bill there (capabilityRates.measured) and this run prices "
-                "itself."
+                f"{capability} has no billed rate at `{rendering}` in {SPEND_BASELINE.name} yet: once a "
+                f"scoped run of it is billed at that rendering, record the bill there "
+                "(capabilityRates.measured, with its `rendering`) and this run prices itself."
             )
     if model_override is not None:
         arguments.extend(["--model", model_override])
@@ -1775,8 +1812,10 @@ def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = 
         ladder = ""
         if refusal is None or "budget" in detail.lower():
             ladder = (
-                "\nRefusing to dispatch. A screening run costs 2.85 CNY: pass --screening. A full "
-                "pass costs 14.26 CNY: pass --budget 20 when that is the run you mean."
+                "\nRefusing to dispatch. Pass --screening for the 200-question, two-pass "
+                "configuration, or --budget N for the pass you mean: the projection above is this "
+                f"dispatch's price at `{rendering}`, and it is the only figure that prices the run "
+                "the workflow will actually send."
             )
         raise SystemExit(f"{detail}{ladder}")
     return None

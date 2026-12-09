@@ -11,6 +11,27 @@
   "completionTokens": 2291325,
   "cacheHitPromptTokens": 26154285
  },
+ "renderings": {
+  "note": "One billed shape per rendering the product can run, because the bill is not proportional to the prompt. Section 236.150 measured it: the four-pass `layered` arm spends 35% fewer prompt tokens than `42467` and is billed 20% more, because a cached input token is priced at 0.2 CNY/M against 2 for an uncached one and `layered` prints each question's room by form, cutting the common prefix between questions into pieces (cache hit 96.0% -> 76.9%, uncached prompt 1.09M -> 4.08M). `spend-projection.mjs` therefore prices a dispatch only from the shape of the rendering that dispatch will run, and refuses a file-scaled projection that does not name one. `raw` is `42467` and must stay byte-equal to `llmUsage` above -- one bill, one copy, asserted by `test_spend_rendering.py`. `layered` is `48098500569`: 500 questions x 4 passes, both arms and the judge, billed 17.97 CNY against a 14.26 projection (the balance delta is the third reading; 17.16 is the same bill computed from these tokens at list price).",
+  "shapes": {
+   "raw": {
+    "source": "42467",
+    "questions": 500,
+    "runs": 4,
+    "promptTokens": 27233394,
+    "cacheHitPromptTokens": 26154285,
+    "completionTokens": 2291325
+   },
+   "layered": {
+    "source": "48098500569",
+    "questions": 500,
+    "runs": 4,
+    "promptTokens": 17642247,
+    "cacheHitPromptTokens": 13566241,
+    "completionTokens": 2097265
+   }
+  }
+ },
  "usageBySide": {
   "baseline": {
    "calls": 2711,
@@ -51,7 +72,7 @@
   }
  },
  "capabilityRates": {
-  "note": "Capabilities whose question-run price has been BILLED rather than derived from the file average. A capability-scoped dispatch is otherwise priced as a floor: the census says how many questions it asks and nothing about what they cost, and the file average is not what a route costs. Absent capabilities are absent on purpose -- the floor and its LOWER BOUND label stay until a bill covers them, because inventing a rate from the file average is the 3.4x error section 13.348 measured. The `model` field on each bill says which model that bill was rendered at; `measuredScopedCost` prices a dispatch only from a bill of its own model and answers `null` otherwise, so a v4-pro dispatch is priced on the floor with its LOWER BOUND label rather than at deepseek-chat's rate (section 236.147).",
+  "note": "Capabilities whose question-run price has been BILLED rather than derived from the file average. A capability-scoped dispatch is otherwise priced as a floor: the census says how many questions it asks and nothing about what they cost, and the file average is not what a route costs. Absent capabilities are absent on purpose -- the floor and its LOWER BOUND label stay until a bill covers them, because inventing a rate from the file average is the 3.4x error section 13.348 measured. The `model` field on each bill says which model that bill was rendered at; `measuredScopedCost` prices a dispatch only from a bill of its own model and answers `null` otherwise, so a v4-pro dispatch is priced on the floor with its LOWER BOUND label rather than at deepseek-chat's rate (section 236.147). The `rendering` field says the same about the other axis, and absence answers `null` rather than defaulting to `raw`: the 5.87 bill is dispatch `42659283427`, which ran before `45543010618` adopted the form list, so it is a price at `raw`'s cache mix and is not evidence about a `layered` dispatch (section 236.151).",
   "measured": {
    "MR": {
     "billedCny": 5.87,
@@ -60,7 +81,8 @@
     "source": "PREREGISTRATION-CORTEX-MEMORY-ARM.md section 13.348.2: `capability=MR` at two repetitions billed 5.87 CNY against a 1.73 projection. The rate is billedCny / (billedQuestions x billedRuns) = 0.0243, computed at read time and never stored rounded.",
     "armConfig": "the arm shipped on the day of that dispatch: deepseek-chat, thinking on multi-session+temporal, both sides and the judge included in the bill",
     "caveat": "The bill bundles both arms and the judge, so the rate is a whole-dispatch price rather than a reader-call price. It is linear in repetitions and stated per question-run; it is not comparable to `costPerCapability`'s feature-side rows for the same capability, which apportion completion by question-runs and therefore understate a thinking route.",
-    "model": "deepseek-chat"
+    "model": "deepseek-chat",
+    "rendering": "raw"
    }
   }
  }
