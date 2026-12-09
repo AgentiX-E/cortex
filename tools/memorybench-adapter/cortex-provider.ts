@@ -129,10 +129,20 @@ export class CortexProvider implements Provider {
       if (turns.length === 0 || turns.some((turn) => turn.content === '')) {
         throw new Error(`session ${session.sessionId} has no content to ingest`);
       }
-      const stamp = session.messages?.find((message) => message.timestamp !== undefined)?.timestamp;
+      // The date is on the **session** in every benchmark that has one: LoCoMo writes `metadata.date` and its
+      // messages carry no `timestamp` at all, while LongMemEval puts the stamp on the message. Reading only
+      // the message made every LoCoMo session claim epoch 0, the prompt then rendered `timestamp: 0`, and the
+      // reader answered "since the memory timestamp is 0 ..." -- `temporal: 0/2` in the first reading.
+      const sessionDate = session.metadata?.date;
+      const stamp =
+        typeof sessionDate === 'string'
+          ? sessionDate
+          : session.messages?.find((message) => message.timestamp !== undefined)?.timestamp;
       const parsed = stamp === undefined ? Number.NaN : Date.parse(stamp);
       return {
         id: session.sessionId,
+        // An unknown date stays epoch 0: it keeps the session before every `asOf` rather than inventing a time
+        // that a temporal question would then rank against. It is the last resort, not the first field read.
         at: Number.isNaN(parsed) ? 0 : parsed,
         turns,
       };
@@ -173,11 +183,16 @@ export class CortexProvider implements Provider {
 
   async search(query: string, options: SearchOptions): Promise<Array<Record<string, unknown>>> {
     const limit = options.limit ?? DEFAULTS.limit;
+    const asOf = (options as { asOf?: unknown }).asOf;
     const answer = await this.send({
       op: 'search',
       query,
       limit,
       ...(options.threshold === undefined ? {} : { threshold: options.threshold }),
+      // Forwarded when the caller supplies it, read through a widening cast because their `SearchOptions` has
+      // no `asOf` today: this is dead in their pipeline and alive in this repository's protocol, and a caller
+      // that does pass one gets the store's point-in-time filter instead of a silent full-history answer.
+      ...(typeof asOf === 'number' ? { asOf } : {}),
     });
     const hits = Array.isArray(answer.hits) ? answer.hits : [];
     // `{ content, score }` is the shape their own local providers return (`filesystem`, `rag`), so the

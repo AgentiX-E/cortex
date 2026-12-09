@@ -78,7 +78,10 @@ def test_ingest_reports_what_it_took() -> None:
         ]
     )
     ingest, search = responses
-    assert ingest == {"ok": True, "sessions": 1, "turns": 1, "skipped": []}
+    # Five keys, not four: `accepted` is what this call took and `sessions` is what the store holds. They agree
+    # here because the store was empty, and they diverge on the second call -- which is the defect that cost
+    # four dispatches, documented in `tools/__tests__/test_bridge_ingest_contract.py`.
+    assert ingest == {"ok": True, "sessions": 1, "turns": 1, "accepted": 1, "skipped": []}
     assert search["ok"] is True
     assert len(search["hits"]) == 1
     # The timestamp prefix is what the ingest was given, byte for byte: the adapter's job is transport, and a
