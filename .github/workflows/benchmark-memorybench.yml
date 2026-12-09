@@ -18,6 +18,19 @@ name: Benchmark (MemoryBench adapter)
 
 on:
   workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Questions to score. Capped at 20 -- the priced unit in docs/MEASURE-MEMORYBENCH.md.'
+        required: false
+        default: '20'
+      benchmark:
+        description: 'Benchmark to score (longmemeval or locomo).'
+        required: false
+        default: 'longmemeval'
+      confirm:
+        description: 'Type `scored` to run the billed job. Without it the job is skipped, not failed.'
+        required: true
+        default: ''
   push:
     branches: [master]
     paths:
@@ -137,3 +150,185 @@ jobs:
         env:
           CORTEX_ADAPTER_MEMORY: ${{ github.workspace }}/packages/cortex-memory/dist/index.js
         run: bun run smoke-cortex.ts
+
+  # ---- the scored run ------------------------------------------------------------------------------
+  #
+  # The job above proves the adapter **is** a `Provider`; this one asks what the store scores. They are
+  # separate jobs because their costs are three orders of magnitude apart and a commit is not an
+  # experiment: the conformance job runs on every adapter change and calls no model, and this one runs
+  # only when a person dispatches it, with a bill attached.
+  #
+  # ## Why one reader for both the answer and the judge
+  #
+  # The harness builds two OpenAI clients -- `src/orchestrator/phases/answer.ts` generates the answer and
+  # `src/judges/openai.ts` grades it -- and both default to `api.openai.com`. Holding a DeepSeek key
+  # therefore fails as an auth error rather than as a missing base URL, which is why both call sites are
+  # patched with an assertion instead of being left to `OPENAI_BASE_URL` being honoured by a library
+  # version this job does not pin. Answer and judge are the **same** model on purpose: swapping one and
+  # not the other turns the score into a measurement of the swap (this repository measured +10.64 points
+  # from a reader change alone, `M1`), and the only thing this job exists to read is the store.
+  #
+  # ## The cap
+  #
+  # `limit` is an input and the shell refuses anything above 20. A default is not a bound: `-l 200` is a
+  # dispatch that costs ten times the priced unit and produces no comparable reading, because every
+  # published MemoryBench number is a full-suite figure and a different subset is a different dataset.
+  scored:
+    name: score the store under one priced reader
+    if: github.event_name == 'workflow_dispatch' && inputs.confirm == 'scored'
+    needs: adapter
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    env:
+      MEMORYBENCH_OPENAI_BASE_URL: https://api.deepseek.com/v1
+      RUN_ID: cortex-memorybench-${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.2.18
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Build the store the bridge loads
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Clone the harness at the pinned commit
+        run: |
+          git clone --quiet https://github.com/supermemoryai/memorybench "$RUNNER_TEMP/memorybench"
+          cd "$RUNNER_TEMP/memorybench"
+          git fetch --quiet --depth 1 origin "$MEMORYBENCH_SHA"
+          git checkout --quiet "$MEMORYBENCH_SHA"
+          echo "harness at $(git rev-parse HEAD)"
+
+      # The same three registry edits the conformance job makes, plus the two base URLs. Copied rather
+      # than extracted into a composite action because the conformance job's checks read this file's
+      # text, and moving the copies behind an `uses:` would turn six assertions about *this job* into
+      # assertions about a file neither job owns.
+      - name: Install the adapter and point both OpenAI clients at the provider we hold a key for
+        run: |
+          set -euo pipefail
+          tree="$RUNNER_TEMP/memorybench"
+          mkdir -p "$tree/src/providers/cortex"
+          cp tools/memorybench-adapter/cortex-provider.ts "$tree/src/providers/cortex/index.ts"
+          cp tools/competitor-adapter/bridge.mjs "$tree/src/providers/cortex/cortex_bridge.mjs"
+          python3 - "$tree" <<'PY'
+          import sys
+          from pathlib import Path
+
+          tree = Path(sys.argv[1])
+
+          def patch(path: Path, old: str, new: str) -> None:
+              text = path.read_text(encoding='utf-8')
+              if old not in text:
+                  raise SystemExit(f'{path} does not contain {old!r}; the pinned commit and this patch disagree')
+              path.write_text(text.replace(old, new, 1), encoding='utf-8')
+
+          patch(tree / 'src/types/provider.ts', '"rag"', '"rag" | "cortex"')
+          patch(tree / 'src/providers/index.ts',
+                'import { RAGProvider } from "./rag"',
+                'import { RAGProvider } from "./rag"\nimport { CortexProvider } from "./cortex"')
+          patch(tree / 'src/providers/index.ts', 'rag: RAGProvider,', 'rag: RAGProvider,\n  cortex: CortexProvider,')
+          patch(tree / 'src/utils/config.ts',
+                'case "rag":',
+                'case "cortex":\n    return { apiKey: "" } // the bridge needs no credential: it is this repository\'s store\n  case "rag":')
+
+          # Both clients. `baseURL: undefined` is api.openai.com, so a missing environment variable has to
+          # be a loud failure here rather than a 401 four phases later.
+          patch(tree / 'src/orchestrator/phases/answer.ts',
+                'client: createOpenAI({ apiKey: config.openaiApiKey }),',
+                'client: createOpenAI({\n          apiKey: config.openaiApiKey,\n          baseURL: process.env.MEMORYBENCH_OPENAI_BASE_URL,\n        }),')
+          patch(tree / 'src/judges/openai.ts',
+                'this.client = createOpenAI({\n      apiKey: config.apiKey,\n    })',
+                'this.client = createOpenAI({\n      apiKey: config.apiKey,\n      baseURL: process.env.MEMORYBENCH_OPENAI_BASE_URL,\n    })')
+          print('patched: ProviderName, registry, provider config, answer baseURL, judge baseURL')
+          PY
+
+      - name: Install the harness
+        working-directory: ${{ runner.temp }}/memorybench
+        run: bun install --no-save
+
+      - name: Refuse a bill nobody priced
+        working-directory: ${{ runner.temp }}/memorybench
+        env:
+          LIMIT: ${{ inputs.limit || '20' }}
+        run: |
+          set -euo pipefail
+          echo "MEMORYBENCH_OPENAI_BASE_URL=${MEMORYBENCH_OPENAI_BASE_URL}"
+          if [ -z "${MEMORYBENCH_OPENAI_BASE_URL}" ]; then
+            echo "::error::no base URL; the two patched clients would post to api.openai.com"
+            exit 1
+          fi
+          case "$LIMIT" in
+            ''|*[!0-9]*) echo "::error::limit is not a positive integer: $LIMIT"; exit 1 ;;
+          esac
+          if [ "$LIMIT" -gt 20 ]; then
+            echo "::error::limit $LIMIT exceeds the priced 20 questions; raise the cap in a commit that says what it costs"
+            exit 1
+          fi
+          if [ "$LIMIT" -lt 1 ]; then
+            echo "::error::limit must be at least 1"
+            exit 1
+          fi
+
+      - name: Score
+        working-directory: ${{ runner.temp }}/memorybench
+        env:
+          OPENAI_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          CORTEX_BRIDGE: ${{ runner.temp }}/memorybench/src/providers/cortex/cortex_bridge.mjs
+          CORTEX_ADAPTER_MEMORY: ${{ github.workspace }}/packages/cortex-memory/dist/index.js
+          LIMIT: ${{ inputs.limit || '20' }}
+          BENCHMARK: ${{ inputs.benchmark || 'longmemeval' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${OPENAI_API_KEY}" ]; then
+            echo "::error::secrets.DEEPSEEK_API_KEY is empty; the runner cannot reach the reader"
+            exit 1
+          fi
+          bun run src/index.ts run \
+            -p cortex \
+            -b "$BENCHMARK" \
+            -m deepseek-chat \
+            -j deepseek-chat \
+            -l "$LIMIT" \
+            -r "$RUN_ID" \
+            --force
+
+      # A number that exists only in a log the runner deletes is not evidence. The report is uploaded and
+      # two fields are printed, because the artifact and the transcript have to agree.
+      - name: Read the report back
+        if: always()
+        working-directory: ${{ runner.temp }}/memorybench
+        run: |
+          set -euo pipefail
+          report="$(find data -name report.json -newermt '-1 day' | head -1)"
+          if [ -z "$report" ]; then
+            echo "::error::no report.json was written; the run produced no score"
+            exit 1
+          fi
+          echo "report: $report"
+          node -e '
+            const r = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            const accuracy = r.summary?.accuracy;
+            const tokens = r.memscoreComponents?.contextTokens;
+            console.log(`memorybench accuracy=${accuracy === undefined ? "missing" : (accuracy * 100).toFixed(2) + "%"} contextTokens=${tokens ?? "missing"}`);
+            console.log(`memscore=${r.memscore ?? "missing"}`);
+            if (accuracy === undefined) process.exit(1);
+          ' "$PWD/$report"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: memorybench-report-${{ github.run_id }}
+          path: ${{ runner.temp }}/memorybench/data/runs/**/report.json
+          if-no-files-found: error
