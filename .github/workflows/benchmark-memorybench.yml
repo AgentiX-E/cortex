@@ -31,6 +31,13 @@ on:
         description: 'Type `scored` to run the billed job. Without it the job is skipped, not failed.'
         required: true
         default: ''
+      minutes:
+        description: >-
+          Wall-clock budget for the `Score` step, in minutes (1-180). This prices observation, not the
+          score: the step is killed early and the checkpoint is still uploaded, so a probe can find out
+          where the first ten minutes go without waiting out a full run.
+        required: false
+        default: '15'
   push:
     branches: [master]
     paths:
@@ -262,6 +269,7 @@ jobs:
         working-directory: ${{ runner.temp }}/memorybench
         env:
           LIMIT: ${{ inputs.limit || '20' }}
+          MINUTES: ${{ inputs.minutes || '15' }}
         run: |
           set -euo pipefail
           echo "MEMORYBENCH_OPENAI_BASE_URL=${MEMORYBENCH_OPENAI_BASE_URL}"
@@ -281,8 +289,25 @@ jobs:
             exit 1
           fi
 
+          # The step budget has to fire before the job's, or it is not a budget. The job-level 180 is the
+          # ceiling GitHub enforces; a step value at or above it waits for the kill it was meant to replace.
+          case "$MINUTES" in
+            ''|*[!0-9]*) echo "::error::minutes is not a positive integer: $MINUTES"; exit 1 ;;
+          esac
+          if [ "$MINUTES" -gt 180 ]; then
+            echo "::error::minutes $MINUTES is not below the job's own 180, so the step budget would never fire"
+            exit 1
+          fi
+          if [ "$MINUTES" -lt 1 ]; then
+            echo "::error::minutes must be at least 1"
+            exit 1
+          fi
+
       - name: Score
         working-directory: ${{ runner.temp }}/memorybench
+        # Step-level, not job-level. A job timeout kills the job and the `always()` upload with it, which is
+        # how two probes ended without a checkpoint. This kills the harness and leaves the upload alive.
+        timeout-minutes: ${{ inputs.minutes }}
         env:
           OPENAI_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           CORTEX_BRIDGE: ${{ runner.temp }}/memorybench/src/providers/cortex/cortex_bridge.mjs

@@ -140,3 +140,21 @@ python3 tools/memorybench-progress.py data/runs/<run id>/checkpoint.json
 python3 tools/memorybench-progress.py data/runs/<run id>/checkpoint.json --every 30 --pid <harness pid>
 ```
 
+### The budget the probe needs is a wall clock, not a bill
+
+The `minutes` input (default 15, refused above 180) sets **`timeout-minutes` on the `Score` step**, not on
+the job. The difference decides whether a probe leaves evidence:
+
+| where the timeout sits | what happens when it fires |
+| --- | --- |
+| the job | GitHub cancels the job; the `always()` steps never run; the checkpoint dies with the runner |
+| the step | the harness is killed; `Upload the checkpoint even when the score never arrives` runs |
+
+The job-level 180 stays as the ceiling GitHub enforces. The step value has to be below it in the shell,
+because a step budget at or above the job's waits for the kill it was added to replace.
+
+This input prices **observation**, not the score. A probe that only needs to know where the first ten
+minutes go must not be forced to wait out a full run, and a twenty-question dispatch that intends to finish
+passes a larger value explicitly. The two are different questions and now have different numbers.
+
+

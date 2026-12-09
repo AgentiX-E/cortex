@@ -249,3 +249,41 @@ def test_the_checkpoint_is_uploaded_even_when_the_score_never_arrives() -> None:
     assert 'checkpoint.json' in upload, 'the checkpoint is not uploaded, so a failed run leaves nothing to read'
     assert re.search(r'if:\s*always\(\)', upload), 'the checkpoint upload is skipped when the run fails'
     assert 'actions/upload-artifact' in upload, 'the checkpoint is named but never uploaded'
+
+
+def test_the_score_step_has_a_wall_clock_budget_of_its_own() -> None:
+    """`timeout-minutes` on the job kills the job; `timeout-minutes` on the step kills the step and leaves
+    the `always()` steps alive.
+
+    That distinction is the whole point. The job-level 180 is what GitHub enforces, and when it fires the
+    checkpoint upload never runs -- which is exactly what happened to `48306375666` (cancelled, no
+    artifact) and `48327602028` (cancelled at 170 minutes, no artifact). A step-level budget ends the
+    harness early and lets `Upload the checkpoint even when the score never arrives` do its job.
+
+    The budget is an input rather than a constant because it prices *observation*, not the score: a probe
+    that only needs to know where the first ten minutes go must not be forced to wait out a full run.
+    """
+    job = scored_job()
+    body = step(job, 'Score')
+    assert re.search(r'timeout-minutes:\s*\$\{\{\s*inputs\.minutes', body), (
+        'the Score step has no wall-clock budget of its own, so a run that never finishes burns the job '
+        'timeout and takes its checkpoint with it'
+    )
+    text = read()
+    assert re.search(r'^\s+minutes:', text, re.M), 'the wall-clock budget is not a dispatch input'
+    assert re.search(r'default:\s*[\'"]?15', text), 'the observation budget has no priced default'
+
+
+def test_the_wall_clock_budget_is_bounded_in_the_shell() -> None:
+    """A step budget above the job's is a budget that never fires.
+
+    `minutes: 9999` would leave the step waiting for the job-level 180 to kill it, which is the failure
+    the step budget was added to prevent. The shell refuses it rather than trusting the caller.
+    """
+    body = scored_job()
+    assert re.search(r'MINUTES', body), 'the shell never reads the wall-clock budget'
+    # Bound to `$MINUTES`: the job-level `timeout-minutes: 180` also reads `180`, and an assertion that
+    # accepted any `-gt 180` in the job was satisfied by that line instead of by the guard.
+    assert re.search(r'\$MINUTES"?\s+-gt\s+180', body), (
+        'the shell does not refuse a budget above the job timeout, so a large value silently disables it'
+    )
