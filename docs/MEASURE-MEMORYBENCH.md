@@ -358,3 +358,41 @@ let through, not about ranking quality, and comparing it across stores compares 
 What is comparable across dispatches of this job: `hitAtK`, `mrr`, `ndcg` (all judged by the same model with
 the same prompt), `accuracy`, `contextTokens` and latency. What is not: `precisionAtK`, `recallAtK`, and any
 figure from a run whose reader or judge differed.
+
+### 9.6 What it was worth on the runner
+
+One dispatch, `48432726883`, same corpus, same twenty questions, same reader, same judge, one change
+(`c882c6b4`: the floor applied as a sign):
+
+| | `48379125662` (magnitude) | `48432726883` (sign) | Δ |
+| --- | ---: | ---: | ---: |
+| accuracy | 13/20 = **65.00%** | 20/20 = **100.00%** | **+35.0pp** |
+| temporal | 8/10 | **10/10** | +2 |
+| multi-hop | 4/8 | **8/8** | +4 |
+| open-domain | 1/2 | **2/2** | +1 |
+| questions with no evidence | 5 | **0** | −5 |
+| `hitAtK` | 0.65 | **0.90** | +0.25 |
+| `mrr` | 0.521 | **0.708** | +0.19 |
+| `ndcg` | 0.561 | **0.733** | +0.17 |
+| `precisionAtK` | 0.223 | 0.290 | +0.07 |
+| context tokens per question | 4,414 | **16,243** | ×3.7 |
+| total tokens | 97,406 | 333,987 | ×3.4 |
+
+Three things this table is not allowed to say, and does not:
+
+1. **It is not 100% on LoCoMo.** Twenty questions of one conversation is a smoke of the pipeline. The
+   published LoCoMo board is 1,986 questions; this sample's 95% interval is roughly 83–100%.
+2. **`precisionAtK` is not a ranking result.** Its denominator is the number of hits returned, and the repair
+   returns seven times as many. The column that moved for the right reason is `mrr`.
+3. **The accuracy was bought with context.** 16,243 tokens per question is 3.7× the previous reading and
+   above every published cost figure on the LongMemEval board except Hindsight's 43.6K. Returning nineteen
+   whole sessions per question is what a store does when its ranking cannot say which three matter.
+
+That last line is the next experiment, and §9.4 is why it is not "rank the sessions better with a lexical
+trick": the lexical variants were all measured and all lost. What has not been measured is the product's
+**own** retrieval stack — a dense channel fused with the lexical one by RRF, which `retrieval/search-index.ts`
+has and `CortexSessionProvider` does not use. Offline, the ranking's ceiling on this dialogue is already
+visible: the gold evidence is complete in the top 3 sessions for 14 of 20 questions, in the top 6 for 16, and
+in all 19 for 20. At 6 sessions the prompt would be ~5.1K tokens — inside the `C1` bar of 6,000 — but 4 of 20
+questions would arrive incomplete. So the dispatch worth paying for is the one that puts the gold in the top 6,
+not the one that truncates to 6.

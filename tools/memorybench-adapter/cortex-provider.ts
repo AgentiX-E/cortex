@@ -87,7 +87,9 @@ export class CortexProvider implements Provider {
             return;
           }
           if (parsed.ok !== true) {
-            waiting.reject(new Error(String(parsed.error ?? 'the bridge refused without a reason')));
+            waiting.reject(
+              new Error(String(parsed.error ?? 'the bridge refused without a reason')),
+            );
             return;
           }
           waiting.resolve(parsed);
