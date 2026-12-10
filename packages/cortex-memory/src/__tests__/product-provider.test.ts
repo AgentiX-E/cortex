@@ -259,6 +259,21 @@ describe('CortexProductProvider: the assembled product as a provider', () => {
     expect(llm.calls).toBe(0);
   });
 
+  it('renders a refusal on the preference route as the abstention token, not as null', async () => {
+    // The sixth route had the same `?? ABSTAIN_TOKEN` as the other five and no test that reached its right
+    // side, so the branch read as covered while a preference question over an empty corpus returned `null`
+    // to a caller that types the answer as a string. An empty corpus is the reachable case rather than a
+    // contrived one: the preference contract declines when it has nothing to recommend from, and this is
+    // the route where that arrives as `undefined` rather than as a written token.
+    const provider = providerOf();
+    expect(
+      await provider.answer('Which do you recommend?', {
+        limit: 10,
+        questionType: 'single-session-preference',
+      }),
+    ).toBe(ABSTAIN_TOKEN);
+  });
+
   it('forgets the corpus on reset and keeps the embedder', async () => {
     const embed = countingEmbed();
     const provider = providerOf({ embed: embed.embed });
