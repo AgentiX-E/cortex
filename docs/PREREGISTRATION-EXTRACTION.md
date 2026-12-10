@@ -52,13 +52,27 @@ single fact, and a renderer that prints facts can lose the item boundaries a cou
 | item | value |
 | --- | --- |
 | arm | the registered configuration plus `extraction=atoms` |
-| treatment knob | `assembleMemory({ extraction: { propose, promptVersion } })` |
-| population | LongMemEval-S, 120 `IE` questions, four repetitions, paired by question against the registered arm dispatched at the same commit |
-| bar 1 | **net ≥ +9 correct** on `IE` (7.5 points), sign-flip exact test at α = 0.05 |
+| treatment knob | `assembleMemory({ extraction: { propose, promptVersion } })`, dispatched as `CORTEX_MEMORY_AB=extraction` |
+| population | LongMemEval-S, every `IE` question in the file, four repetitions, paired by question against the same cognitive system printing turns in the same job |
+| bar 1 | **net ≥ +12 correct** on `IE` (7.5 points of 150), sign-flip exact test at α = 0.05 |
 | bar 2 | prompt tokens per question **≤ 0.85×** the control's, i.e. at most 6,227 against 7,326 |
 | bar 3 | the control's prompts are byte-identical to the registered arm's (`promptDigest`, one instrument, two arms) |
 | revert rule | **bar 1 fails, or bar 2 fails, or `D1` reads above 45%**: the option is removed from `assembleMemory` rather than defaulted off, because an option that is defaulted off and measured worse is dead configuration with a paragraph |
 | `D1` guard | the same dispatch reads `D1` on its own atoms; above 45% the proposer is cutting sentences rather than extracting facts, and the arm is void at any accuracy |
+
+**A correction made before the first dispatch, and why it is a correction rather than a move.** This
+table said "120 `IE` questions" and "net ≥ +9 (7.5 points)" — two statements that agree with each other
+and with neither the corpus nor the rest of the register. `IE` is **150** of the 500 questions
+(`single-session-user` 70, `single-session-assistant` 56, `single-session-preference` 24), which is what
+`PREREGISTRATION-CORTEX-MEMORY-ARM.md` has recorded in four places and what `COST-AND-ACCURACY.md`
+§342 prices. 9 of 120 is 7.5%; 9 of 150 is 6.0%.
+
+The **point** bar is kept and the question count it was derived from is fixed, so bar 1 becomes +12.
+The alternative — keeping "+9" — would have loosened a 7.5-point bar to 6.0 points by a typo, and a bar
+that moves by a fifth when its denominator is corrected is a bar nobody can read the result against. The
+population is unchanged in kind (one capability, whole population, no sampling), and the dispatch is
+`capability=IE` with no `limit`, which is the only spelling the spend gate accepts for a whole
+capability.
 
 Bar 2 is stated as a *fraction of the control's bill* rather than as an absolute, because the control
 is the thing the customer would otherwise run. 0.85 is the number `S16` already uses for the same
@@ -72,12 +86,13 @@ retracted. Two arms that delivered the same digest were told apart by nothing bu
 
 | step | what it costs | why |
 | --- | --- | --- |
-| extraction at ingest, 500 questions × 4 repetitions | one call per turn per corpus, memoised by `(turn, promptVersion)` | the write-time bill; the same corpus repeats across repetitions, so the memo serves three of four |
-| reader | 120 questions × 4 × 2 arms | the read-time bill, and it is smaller than the control's |
-| **estimated** | **¥12–18** for the pair | one full-500 arm at this scale has cost ¥17.16; this is one route, two arms |
+| extraction at ingest, 500 questions × 4 repetitions | one call per turn per corpus, memoised by wording and prompt version | the write-time bill; the same corpus repeats across repetitions, so the memo serves three of four |
+| reader | 150 questions × 4 × 2 arms | the read-time bill, and it is smaller than the control's |
+| **estimated** | **¥15–22** for the pair | one full-500 arm at this scale has cost ¥17.16; this is one capability, two arms |
 
 The estimate is a bound rather than a quote: the first dispatch is also the one that measures whether
-the memo hits, and `EmbeddingMemo`'s census is where that reading lands.
+the memo hits, and `AblationReport.extraction.cache` is where that reading lands (`hits` per call,
+`drifted` for a prompt version that invalidated its own entries).
 
 ## 4. What would make this registration wrong
 

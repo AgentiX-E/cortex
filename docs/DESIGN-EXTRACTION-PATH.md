@@ -105,7 +105,7 @@ default would silently redefine the arm those numbers describe.
 | `S10` turn window, net correct answers ≥ −5                      | **pass** at +3        | unchanged unless the arm carries atoms; the registered arm does not |
 | a new criterion for atoms on `IE`                                | —                     | registered in `PREREGISTRATION-EXTRACTION.md` §2, +9 of 120         |
 
-`IE` (120 of the 500 questions) is where it is aimed and `MR` (121) is where it is not: `IE`'s gold is a fact stated in one turn, so
+`IE` (150 of the 500 questions) is where it is aimed and `MR` (121) is where it is not: `IE`'s gold is a fact stated in one turn, so
 printing the fact rather than the turn is strictly less text for the same answer. `MR`'s gold is a
 count over items across sessions, and §16.3 measured that route as insensitive to term weighting and
 `PREREGISTRATION-MULTI-STEP.md` measured it as insensitive to a second look (−1.65, p = 0.23). A
