@@ -379,7 +379,7 @@ describe('a proposal that is not ok, by reason', () => {
     const pipeline = prepareExtraction({
       propose: async (): Promise<ProposalResult> => {
         calls += 1;
-        return { ok: false, failure: { reason: 'provider-error', message: 'upstream 502' } };
+        return { ok: false, failure: { reason: 'provider-error', detail: 'upstream 502' } };
       },
     });
 
@@ -398,7 +398,7 @@ describe('a proposal that is not ok, by reason', () => {
     const pipeline = prepareExtraction({
       propose: async (): Promise<ProposalResult> => ({
         ok: false,
-        failure: { reason: 'malformed', message: 'expected an object' },
+        failure: { reason: 'malformed', detail: 'expected an object' },
       }),
     });
 
