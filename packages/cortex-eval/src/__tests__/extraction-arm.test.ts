@@ -35,7 +35,6 @@ import { describe, expect, it } from 'vitest';
 
 import { exactMatchScorer } from '../metrics.js';
 import {
-  attachExtractionCensus,
   cortextMemoryArmOptions,
   runCortexMemoryArm,
   toMemoryArmConfig,
@@ -300,9 +299,10 @@ describe('a run that dies still reports what the proposer cost', () => {
    * record whose only surviving number was the bill. The census existed in the process the whole time -- the
    * pipeline is built by the arm's caller and reaches the arm as a reader -- and nothing carried it out.
    *
-   * These four tests are the contract of the carrier, which is deliberately small: it writes one field onto a
-   * record that already exists and does nothing at all in the three states where writing would invent a
-   * measurement.
+   * Both tests below are end-to-end through `runCortexMemoryArm` with a system that throws on its second
+   * question, because the carrier is one line inside a `catch` and a unit test of that line would prove the
+   * line rather than the wiring. The pair is the contract: a treatment attaches its census, a control that
+   * had no pipeline attaches nothing at all.
    */
   const CENSUS = {
     turns: 4_032,
@@ -316,40 +316,75 @@ describe('a run that dies still reports what the proposer cost', () => {
     cache: { hits: 0, misses: 4_032, drifted: 0, evicted: 0 },
   };
 
-  it('writes the census onto the partial the runner attached', () => {
-    const error = Object.assign(new Error('402 Payment Required'), {
-      partial: { system: 'cortex-memory', reached: 96, total: 150, run: 0 },
-    });
+  /** Two questions, so the run has one answer before the failure and a partial is worth writing. */
+  function twoQuestions(): BenchmarkDataset {
+    return {
+      name: 'fixture-two',
+      questions: [
+        { id: 'q0', capability: 'IE', question: 'What did she buy?', expected: 'one', context: [] },
+        { id: 'q1', capability: 'IE', question: 'What did he buy?', expected: 'one', context: [] },
+      ],
+    };
+  }
 
-    attachExtractionCensus(error, CENSUS);
+  /** Answers once, then dies the way the provider killed `48575420551`. */
+  function diesOnTheSecondQuestion(): MemorySystem {
+    let seen = 0;
+    return {
+      name: 'cortex-memory',
+      answer: async () => {
+        seen += 1;
+        if (seen > 1) throw new Error('LLM request failed: 402 Payment Required');
+        return 'one';
+      },
+    };
+  }
 
-    expect((error as { partial?: { extraction?: unknown } }).partial?.extraction).toEqual(CENSUS);
+  it('carries the census on the partial the runner attached', async () => {
+    const error = await runCortexMemoryArm(
+      twoQuestions(),
+      { name: 'reference-pipeline', answer: () => 'one' },
+      diesOnTheSecondQuestion(),
+      {
+        runs: 1,
+        scorer: exactMatchScorer,
+        generatedAt: '1970-01-01T00:00:00.000Z',
+        memoryArmConfig: { ...GATE, extraction: 'atoms' },
+        extractionCensus: () => CENSUS,
+      },
+    ).then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    );
+
+    expect(error).toBeInstanceOf(Error);
+    const partial = (error as { partial?: { extraction?: unknown; reached?: number } }).partial;
+    // The premise: a partial exists at all. Without it there is nothing to carry a census on, and this
+    // test would pass on a build whose failure path had stopped writing one.
+    expect(partial).toBeDefined();
+    expect(partial?.extraction).toEqual(CENSUS);
   });
 
-  it('does not invent a partial for an error that carries none', () => {
-    // A run that measured nothing at all attaches no partial, and a carrier that created one would turn
-    // "this run has no measurement" into "this run measured zero questions".
-    const error = new Error('dataset missing');
+  it('leaves a control arm without the field, because it never had a pipeline', async () => {
+    // `calls: 0` on a run that held no proposer would read as a mechanism administered and idle rather than
+    // as one that was never built, which is the distinction `verbatimShare: null` keeps on the success path.
+    const error = await runCortexMemoryArm(
+      twoQuestions(),
+      { name: 'reference-pipeline', answer: () => 'one' },
+      diesOnTheSecondQuestion(),
+      {
+        runs: 1,
+        scorer: exactMatchScorer,
+        generatedAt: '1970-01-01T00:00:00.000Z',
+        memoryArmConfig: { ...GATE, extraction: 'none' },
+      },
+    ).then(
+      () => undefined,
+      (thrown: unknown) => thrown,
+    );
 
-    attachExtractionCensus(error, CENSUS);
-
-    expect('partial' in error).toBe(false);
-  });
-
-  it('leaves a control arm alone, because it had no pipeline', () => {
-    const error = Object.assign(new Error('deadline'), {
-      partial: { system: 'cortex-memory', reached: 12, total: 150, run: 0 },
-    });
-
-    attachExtractionCensus(error, undefined);
-
-    expect('extraction' in ((error as { partial: object }).partial as object)).toBe(false);
-  });
-
-  it('does not throw on a value that is not an error', () => {
-    // `catch` binds whatever was thrown, and a string is thrown by enough libraries that a carrier which
-    // assumed an object would replace the real failure with a `TypeError` about this one.
-    expect(() => attachExtractionCensus('provider refused', CENSUS)).not.toThrow();
-    expect(() => attachExtractionCensus(null, CENSUS)).not.toThrow();
+    const partial = (error as { partial?: { extraction?: unknown } }).partial;
+    expect(partial).toBeDefined();
+    expect(partial !== undefined && 'extraction' in partial).toBe(false);
   });
 });

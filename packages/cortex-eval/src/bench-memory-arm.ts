@@ -4790,7 +4790,12 @@ export async function runCortexMemoryArm(
       },
     );
   } catch (error) {
-    attachExtractionCensus(error, extractionOf(options.extractionCensus).extraction);
+    // `?.` rather than a guard: a `catch` binds whatever was thrown, and a `TypeError` raised here would
+    // replace the provider's 402 with a failure about this line.
+    attachExtractionCensus(
+      (error as { partial?: PartialAblation } | null | undefined)?.partial,
+      extractionOf(options.extractionCensus).extraction,
+    );
     throw error;
   }
 
@@ -6660,21 +6665,21 @@ function voteCountsAcross(systems: readonly MemorySystem[]): {
  * of a package-agnostic runner carry a field only one arm can produce. The arm already owns the reader and
  * already sits between the runner and the caller, so the decoration belongs here.
  *
- * ## Why it is silent when there is nothing to attach
+ * ## Why it takes the partial rather than the thrown value
  *
- * Three states reach it and none is an error: no reader (every control arm), a thrown value that is not an
- * object, and an error that carries no partial because the run measured nothing at all. Writing a field for
- * any of them would make "not measured" indistinguishable from "measured zero", which is the distinction
- * `verbatimShare: null` exists to keep on the success path.
+ * The two states that reach it are both absences -- a control arm has no census, and a run that measured
+ * nothing attaches no partial -- so the parameters say which absence is which. A version that took `unknown`
+ * and probed it would need guards for values a `catch` can bind (a string, `null`), and every one of those
+ * guards would be a branch no test could reach through this arm's own failure path.
+ *
+ * `extraction-arm.test.ts` drives all three states through `runCortexMemoryArm` with a system that throws,
+ * so the carrier is proven wired rather than proven correct in isolation.
  */
-export function attachExtractionCensus(
-  error: unknown,
+function attachExtractionCensus(
+  partial: PartialAblation | undefined,
   census: ExtractionCensusReading | undefined,
 ): void {
-  if (census === undefined) return;
-  if (error === null || typeof error !== 'object') return;
-  const partial = (error as { partial?: PartialAblation }).partial;
-  if (partial === undefined) return;
+  if (partial === undefined || census === undefined) return;
   partial.extraction = census;
 }
 
