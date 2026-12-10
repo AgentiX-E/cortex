@@ -531,3 +531,82 @@ default stays `flat` until the paid half exists.
 The next dispatch of that arm should be `--screening` (200 questions, 2 passes, ~4 CNY) rather than a full
 pass. The full pass was the right size for a *confirmation* and the wrong size for a *first look*, and at
 17.16 CNY it was also the dispatch that emptied the account.
+
+## 15. The cost ceiling has a roof, and it is 6,752
+
+`C1` asks for **6,000** prompt tokens per question. The registered arm bills **7,326**. Sections 12–14
+priced, gated and paid for dispatches against that gap; this one asks a cheaper question first — *is the
+gap reachable by the mechanism the campaign has left?* — because the answer was already on disk.
+
+`resolution.ts` names that mechanism in one sentence:
+
+> the saving has to come from printing the same events in fewer characters
+
+A delivered prompt is `promptChars = fixed + evidence`; `fixed` is the instruction block and the question
+line, and the only characters a rendering may remove without removing an event are inside each turn's own
+prefix:
+
+```
+[2023/05/20 (Sat) 03:51] user: Can you give me numbered topics on radiation therapy ...
+ |<-- date+day ---->|<-time->|<role>|
+```
+
+So the best a re-rendering can do is `fixed + evidence × (1 − headerShare)`, and `tools/render-ceiling.py`
+computes exactly that from an artifact. On `48098500569`:
+
+| reading | value |
+| --- | ---: |
+| prompt tokens per question (`C1`) | 7,326.2 |
+| prompt characters per question | 29,188 |
+| — evidence (`promptChars`) | 28,180 |
+| — instruction block and question line | 1,008 |
+| characters per token | 3.985 |
+| header share of the turn characters | **8.11%** |
+| — of which date+day | 4.66% |
+| — of which role | 1.63% |
+| **ceiling: every header character removed, no event removed** | **6,752.4** |
+| against the target | **+752.4** |
+| evidence characters per question still to cut | **2,998** |
+
+**The lever cannot reach the number.** Removing 100% of every dateline and every role prefix — which is
+not a rendering anybody can ship, because on `temporal` the dateline *is* the answer — leaves the bill
+**752 tokens above the target**, and closing the rest means removing 2,998 characters of evidence per
+question, i.e. 10.6% of the body.
+
+That is a cost cut, and the two cost cuts already measured are priced: the room table bought −18.8% of the
+bill for **−1.15 points** and the width plan bought −27.1% for **−4.00 points**. So the honest statement of
+`C1`'s remaining path is not "one rendering variant away" — it is *inside the family that trades accuracy
+for tokens*, at roughly 1.4 points by the measured exchange rate, and nothing in the rendering family
+reaches it at all.
+
+### 15.1 The published means are pinned, not re-measured
+
+The tool's test suite builds the registered arm's own means at a twenty-question roster — 82 turns of 401
+characters, 28,180 characters of evidence, a 29,188-character prompt, 7,326.2 tokens after four runs — and
+asserts the ceiling lands at **6,780 ± 30**. That is what keeps the instrument honest across a change: a
+future edit that makes a rendering look cheaper than it is fails a test rather than a document.
+
+### 15.2 Three defects the tool refuses
+
+Each is a way the arithmetic can flatter the mechanism, and each is a test:
+
+1. **The wrong side.** `llmUsage.promptTokens` is the arm *and* the reference pipeline — 17,642,247 against
+   the feature side's 14,652,345 on this run, a `C1` of 8,821 against the published 7,326. A tool reading
+   the top level would have credited a re-rendering with 2,344 tokens the arm never had.
+2. **A quotient of totals.** The character total is over one pass and the token total over four, so
+   `14,090,220 / 14,652,345 = 0.96` is neither a density nor its inverse; it would price the 6,000 target
+   at 5,770 characters, a fifth of the prompt. The ratio is only meaningful between two per-question means,
+   and it is 3.985.
+3. **The evidence read as the prompt.** `promptChars` is the evidence after the fit and
+   `deliveredPromptChars` is the whole prompt. Using the first understates the fixed block by 1,008
+   characters per question and reports a ceiling that is not comparable to a token total taken over the
+   whole prompt.
+
+### 15.3 What this buys, and what it does not
+
+It closes a family. `C1` is now known to be unreachable by rendering before anybody spends 17.16 CNY
+finding out, and the next candidate that claims to reach it has to name which **events** it removes rather
+than which characters it saves.
+
+It does not move `C1` itself, which stays at 7,326 — the criterion is a reading, and this section is
+arithmetic about a reading rather than a new one. What it changes is the price of the next attempt.

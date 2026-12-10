@@ -594,6 +594,16 @@ becomes the one this file already has a word for: **blocked by arithmetic on the
 a window sized to each question's own evidence bills **3,703**, which is 40.4% of today's bill, at two times its
 gold per question.
 
+The allocation is one of the two ways the row is blocked, and `COST-AND-ACCURACY.md` §15 measures the other.
+`resolution.ts` names the remaining rendering lever — *"printing the same events in fewer characters"* — and
+`tools/render-ceiling.py` prices it from an artifact: on `48098500569` every dateline and every role prefix is
+**8.11%** of the turn characters, so removing **100%** of them, which no shippable rendering can do because on
+`temporal` the dateline is the answer, leaves the bill at **6,752** against a target of 6,000, with 2,998
+evidence characters per question left to cut. **The rendering family cannot reach the row at all**, and the
+distance it leaves is inside the family that trades points for tokens — roughly 1.4 points by the measured
+exchange rate (−1.15 for −18.8% of the bill). So `C1` has one live route (`C6`'s per-question window) and no
+second one, which is the difference between "uncleared" and "unclearable".
+
 ## 4. How each increment is tested, on four levels
 
 The user-facing question is "how do you know it works". The answer has to be four answers, because each level

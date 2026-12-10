@@ -1058,6 +1058,39 @@ jobs:
           # in one cannot suppress the other.
           python3 tools/readout-arm-run.py --transport "$measured"
 
+      # Where the prompt's characters went, published beside the bill. `C1` asks for 6,000 prompt
+      # tokens per question and the registered arm bills 7,326; `resolution.ts` names the only lever
+      # left -- "printing the same events in fewer characters" -- and until this step ran there was
+      # no reading of whether that lever could reach the number. There is now, from the artifact
+      # itself: on `48098500569` every dateline and every role prefix is 8.11% of the turn
+      # characters, and removing 100% of them leaves the bill at 6,752 -- still 752 above the target,
+      # with 2,998 evidence characters per question left to cut. That is not a rendering change.
+      #
+      # `--publish` rather than a gate, and it is the whole reason the flag exists: a shortfall is a
+      # finding about the cost ceiling on this arm, not a defect in this run, and a step that went red
+      # for it would make every green measurement of an honest configuration look broken. What still
+      # exits non-zero is an artifact the tool cannot read at all -- a report whose sides are unnamed,
+      # or whose evidence exceeds the prompt it was cut from -- and that IS a defect in what the run
+      # produced, which is the same line the registration step draws one block down.
+      #
+      # No `continue-on-error` here, unlike the readout above, because there is no advisory failure
+      # mode left for it to swallow: `--publish` already turns the finding into exit 0, so anything
+      # that can still fail this step is a fact about the artifact rather than an opinion about it.
+      - name: Report where the prompt's characters went
+        if: always()
+        run: |
+          set -euo pipefail
+          report=packages/cortex-memory/benchmark-cortex-memory-ablation-report.json
+          if [ ! -f "$report" ]; then
+            # No report means the run did not finish, and the readout above is the one that says so.
+            echo "::notice::no report: the run did not finish, so no prompt was assembled to measure"
+            exit 0
+          fi
+          # `pipefail` is what carries the tool's exit code through `tee`: without it the pipeline
+          # reports tee's status and an unreadable artifact would publish a truncated table and a
+          # green step.
+          python3 tools/render-ceiling.py "$report" --publish | tee -a "$GITHUB_STEP_SUMMARY"
+
       # §13.220. The artifact's configuration against the dispatch table, and it is a GATE.
       #
       # `--audit` above asks whether the artifact contradicts ITSELF, and a run can pass it while

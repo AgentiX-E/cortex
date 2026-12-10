@@ -442,9 +442,18 @@ export type AssembleOptions = {
   /**
    * Whether a cut turn prints whole or by form. Absent is `'raw'`. See `resolution.ts`.
    *
-   * The only remaining path to `C1` (6,000 prompt tokens against the registered 7,448): both measured cost
-   * routes pay in accuracy, and the instruction block is 0.76% of a prompt, so the saving has to come from
-   * printing the same events in fewer characters.
+   * The only remaining **rendering** path to `C1` (6,000 prompt tokens against the registered 7,448): both
+   * measured cost routes pay in accuracy, and the instruction block is 0.76% of a prompt, so the saving has
+   * to come from printing the same events in fewer characters.
+   *
+   * It is a path and it is not enough, which is worth stating here because this sentence used to be read as
+   * "one rendering variant away". `tools/render-ceiling.py` prices the ceiling from an artifact: on
+   * `48098500569` the per-turn header -- dateline, day, time and role -- is **8.11%** of the turn characters,
+   * so removing 100% of it, which no shippable rendering can do because on `temporal` the dateline *is* the
+   * answer, leaves the bill at **6,752** against a target of 6,000. The remaining 752 tokens are 2,998
+   * evidence characters per question, i.e. an evidence cut, and both measured evidence cuts are priced in
+   * points. `COST-AND-ACCURACY.md` §15 has the arithmetic; `C1`'s live route is the per-question window, not
+   * this field.
    */
   readonly resolution?: ResolutionMode | undefined;
   /**
