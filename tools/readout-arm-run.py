@@ -111,6 +111,69 @@ def _pct(value: float) -> str:
     return f'{value * 100:+.2f}pp'
 
 
+#: `D1`'s bar, as `docs/ACCEPTANCE-MATRIX.md` states it: the share of published atoms that are slices of the
+#: turn they came from. Above it the proposer is cutting sentences rather than drawing facts out of them, and
+#: the arm is void at any accuracy -- so the number is printed beside the bar rather than left in the artifact.
+D1_VERBATIM_CEILING = 0.45
+
+
+def extraction_lines(config: dict, census: object) -> list[str]:
+    """`D1`, read from the arm's own pipeline, and the silence that is not a reading of zero.
+
+    ## Why the reader prints this and does not trust the artifact
+
+    `AblationReport.extraction` is written by `bench-memory-arm.ts` out of a census the run hands it through
+    `extractionCensus`, and `assertExtractionReached` refuses an artifact that claims `atoms` without one.
+    That receipt runs inside the process that built the report. This file is the first thing outside it that
+    reads the artifact, and the artifact is 60 MB -- so a reading that only exists inside it is a reading
+    taken on trust. The two counts below are the ones a reader can check against the proposer's own output.
+
+    ## The silence
+
+    An artifact written before the census existed carries no `extraction` field, and so does every control
+    arm. Neither is a measured `0%`: `verbatimShare` is `null` rather than `0` when no atom was published --
+    for the reason `report.ts` gives, that a zero passes a ceiling with the worst possible evidence -- and a
+    projection that printed `0.00%` here would certify `D1` on an arm that never extracted anything. So the
+    line names the config state and says there is no reading, rather than printing a number.
+
+    The mismatch the producer forbids -- `atoms` with no census -- is not adjudicated a second time here.
+    The line names both facts, which is enough for a reader to see it, and a second judge in the readout
+    would be a rule whose failure the producer has already made unwritable.
+    """
+    state = config.get('extraction')
+    if not isinstance(census, dict):
+        return [
+            f'extraction: {state or "none"}, and no census in this report -- `D1` has no reading here.',
+            '  A missing census is not a 0% verbatim share: every artifact written before the census '
+            'existed reads this way, and so does every control arm.',
+        ]
+
+    share = census.get('verbatimShare')
+    cache = census.get('cache') or {}
+    lines = [
+        f'extraction ({state or "none"}; `D1` is defined on the share):',
+        f'  atoms {census.get("atoms")} over {census.get("turns")} turn(s), '
+        f'{census.get("calls")} proposer call(s), {census.get("verbatim")} verbatim, '
+        f'{census.get("withoutAtoms")} turn(s) with no atom, {census.get("failed")} failed, '
+        f'{census.get("refused")} refused',
+        f'  cache: hits {cache.get("hits")}, misses {cache.get("misses")}, '
+        f'drifted {cache.get("drifted")}, evicted {cache.get("evicted")}',
+    ]
+    if share is None:
+        # Not a failure: an arm that published no atom has no share to read, and `D1` is a ceiling rather
+        # than a target, so "nothing to read" cannot be turned into "passed".
+        lines.append('  `D1` (<= 45.0% verbatim): no atom was published, so there is no share to read')
+    elif not isinstance(share, (int, float)) or isinstance(share, bool):
+        # A third state, and distinct from the one above for the reason the rest of this file keeps
+        # repeating: "published nothing" and "this report's field is not a number" have different remedies,
+        # and formatting the second as a percentage would either crash on a string or pass on a `0`.
+        lines.append(f'  `D1` (<= 45.0% verbatim): unreadable -- `verbatimShare` is {share!r}, not a number')
+    else:
+        verdict = 'within' if share <= D1_VERBATIM_CEILING else 'OVER -- void at any accuracy'
+        lines.append(f'  `D1` (<= 45.0% verbatim): {share * 100:.2f}% -- {verdict}')
+    return lines
+
+
 #: The summary's own version, so a consumer can refuse a shape it does not know.
 #:
 #: Versioned rather than additive because this object is read by something other than the
@@ -201,6 +264,12 @@ def summary_of(report: dict) -> dict:
         )
         if key in ablation
     }
+    # `D1`'s census, at the same level as the report writes it and under the same absence rule: no field in
+    # the artifact, no field here. Copying rather than recomputing, for the reason given above -- a projection
+    # that recomputed would be a second implementation of the share, and the one that had to agree with the
+    # artifact would be the artifact's.
+    if 'extraction' in report:
+        summary['extraction'] = report['extraction']
     summary['roster'] = [
         {key: row[key] for key in SUMMARY_ROSTER_FIELDS if key in row}
         for row in roster
@@ -266,6 +335,8 @@ def describe(report: dict, reference: bool) -> str:
             'baseline-correct/feature-incorrect '
             f'{discordant.get("baselineCorrectFeatureIncorrect")}'
         )
+
+    lines.extend(extraction_lines(config, report.get('extraction')))
 
     questions = _questions(report)
     if questions is None:

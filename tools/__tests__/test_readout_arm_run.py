@@ -4558,3 +4558,169 @@ def test_a_non_finite_numeric_token_is_not_a_number():
     spec.loader.exec_module(module)
     assert module._as_int('1e999') is None
     assert module._as_int('inf') is None
+
+
+class TestTheExtractionCensusAndD1:
+    """`D1` is defined on a field of the artifact, so the projection has to carry it out of the artifact.
+
+    `AblationReport.extraction` is written by the arm from a census handed to it through `extractionCensus`,
+    and `assertExtractionReached` refuses the two states the producer must never write. Both guards live
+    **inside** the process that built the report. This tool is the first reader outside it, and the artifact
+    is 60 MB, so a `D1` that only exists in the artifact is a `D1` taken on trust.
+
+    The case that makes this more than plumbing is the third one below: `verbatimShare` is `null` -- not `0` --
+    when no atom was published, and a projection that formatted `null` as `0.00%` would certify the guard on an
+    arm that extracted nothing. That is the failure mode `report.ts` names when it chooses `null`.
+    """
+
+    @staticmethod
+    def _run(tmp_path: Path, report: dict) -> 'subprocess.CompletedProcess[str]':
+        path = tmp_path / 'report.json'
+        path.write_text(json.dumps(report), encoding='utf-8')
+        return subprocess.run(
+            [sys.executable, str(TOOL), str(path)], capture_output=True, text=True, check=False,
+        )
+
+    @staticmethod
+    def _report(**overrides: object) -> dict:
+        report = _synthetic_report()
+        report['memoryArmConfig']['extraction'] = 'atoms'
+        report['extraction'] = {
+            'turns': 150,
+            'calls': 96,
+            'atoms': 412,
+            'verbatim': 181,
+            'verbatimShare': 181 / 412,
+            'withoutAtoms': 23,
+            'failed': 0,
+            'refused': 1,
+            'cache': {'hits': 4, 'misses': 18, 'drifted': 0, 'evicted': 2},
+        }
+        report['extraction'].update(overrides)
+        return report
+
+    def test_every_counter_is_printed(self, tmp_path: Path) -> None:
+        # The counters are the evidence a reader can check against the proposer's own output: how many turns
+        # were offered, how many calls it took, how many atoms came back and how many turns produced none.
+        r = self._run(tmp_path, self._report())
+        assert r.returncode == 0, r.stderr
+        assert 'atoms 412 over 150 turn(s)' in r.stdout
+        assert '96 proposer call(s)' in r.stdout
+        assert '181 verbatim' in r.stdout
+        assert '23 turn(s) with no atom' in r.stdout
+        assert '1 refused' in r.stdout
+        assert 'cache: hits 4, misses 18, drifted 0, evicted 2' in r.stdout
+
+    def test_the_share_is_printed_against_the_bar(self, tmp_path: Path) -> None:
+        # 181/412 = 43.93%, which is under the 45.0% ceiling. The bar is printed with the number because a
+        # share with no bar beside it is a number a reader has to remember a document to interpret.
+        r = self._run(tmp_path, self._report())
+        assert r.returncode == 0, r.stderr
+        assert '43.93%' in r.stdout
+        assert '<= 45.0% verbatim' in r.stdout
+        assert 'within' in r.stdout
+
+    def test_a_share_over_the_bar_voids_the_arm(self, tmp_path: Path) -> None:
+        # Above the bar the proposer is cutting sentences rather than drawing facts out, and the registration
+        # says the arm is void at any accuracy -- so the verdict has to be a rejection and not a smaller win.
+        r = self._run(tmp_path, self._report(verbatim=300, verbatimShare=300 / 412))
+        assert r.returncode == 0, r.stderr
+        assert '72.82%' in r.stdout
+        assert 'OVER -- void at any accuracy' in r.stdout
+
+    def test_the_bar_is_inclusive_at_exactly_45(self, tmp_path: Path) -> None:
+        # `<= 45.0%` is the registered criterion, so a share of exactly 0.45 passes. Reading it as `over`
+        # would reject an arm the registration admits, and the two differ by one atom at this denominator.
+        r = self._run(tmp_path, self._report(verbatim=185, verbatimShare=0.45))
+        assert r.returncode == 0, r.stderr
+        assert '45.00% -- within' in r.stdout
+
+    def test_a_null_share_is_not_formatted_as_zero(self, tmp_path: Path) -> None:
+        # The defect this test exists for: `null` is "no atom was published", and `0.00%` is "every atom was a
+        # verbatim slice". One passes the ceiling on the worst possible evidence and the other is the best
+        # possible evidence, so a projection that printed the first for the second would invert the reading.
+        r = self._run(tmp_path, self._report(atoms=0, verbatim=0, verbatimShare=None))
+        assert r.returncode == 0, r.stderr
+        assert 'no atom was published, so there is no share to read' in r.stdout
+        assert '0.00%' not in r.stdout
+        assert 'within' not in r.stdout
+
+    def test_a_share_that_is_not_a_number_is_not_formatted_as_one(self, tmp_path: Path) -> None:
+        # A foreign or hand-edited report can carry a string here, and `'0.44' * 100` raises TypeError -- a
+        # traceback where the honest answer is "this field is unreadable". A `0` is worse: it passes the
+        # ceiling. The three states are distinct because the remedies are.
+        r = self._run(tmp_path, self._report(verbatimShare='0.44'))
+        assert r.returncode == 0, r.stderr
+        assert "unreadable -- `verbatimShare` is '0.44', not a number" in r.stdout
+        assert '44.00%' not in r.stdout
+        assert 'within' not in r.stdout
+
+    def test_a_boolean_share_is_not_a_percentage(self, tmp_path: Path) -> None:
+        # `True` is an `int` in Python, so `isinstance(share, (int, float))` alone would print `100.00%` for a
+        # field that says `true`. A ceiling read off a boolean is not a reading of anything.
+        r = self._run(tmp_path, self._report(verbatimShare=True))
+        assert r.returncode == 0, r.stderr
+        assert 'unreadable' in r.stdout
+        assert '100.00%' not in r.stdout
+
+    def test_no_census_says_so_and_names_the_config(self, tmp_path: Path) -> None:
+        # Every archived artifact reads this way, and so does every control arm. The line has to name the
+        # config value and say there is no reading -- silence must not look like a measured zero.
+        report = _synthetic_report()
+        report['memoryArmConfig']['extraction'] = 'none'
+        r = self._run(tmp_path, report)
+        assert r.returncode == 0, r.stderr
+        assert 'extraction: none, and no census in this report' in r.stdout
+        assert 'not a 0% verbatim share' in r.stdout
+        assert '<= 45.0%' not in r.stdout
+
+    def test_an_older_artifact_with_no_config_field_reads_as_none(self, tmp_path: Path) -> None:
+        # Artifacts written before the option existed carry neither the field nor the census, and "absent" has
+        # to read as the shipped rendering rather than as an unreadable value.
+        report = _synthetic_report()
+        assert 'extraction' not in report['memoryArmConfig']
+        r = self._run(tmp_path, report)
+        assert r.returncode == 0, r.stderr
+        assert 'extraction: none, and no census in this report' in r.stdout
+
+    def test_the_producer_forbidden_state_is_named_rather_than_adjudicated(self, tmp_path: Path) -> None:
+        # `atoms` with no census is the state `assertExtractionReached` refuses, so no artifact from this build
+        # can hold it. The reader does not judge it a second time -- it prints both facts, which is what lets a
+        # reader see a hand-edited or foreign report without the tool growing a rule it cannot reach.
+        report = _synthetic_report()
+        report['memoryArmConfig']['extraction'] = 'atoms'
+        r = self._run(tmp_path, report)
+        assert r.returncode == 0, r.stderr
+        assert 'extraction: atoms, and no census in this report' in r.stdout
+        assert '0.00%' not in r.stdout
+
+    def test_the_projection_carries_the_census(self, tmp_path: Path) -> None:
+        # The projection exists so a 60 MB artifact can be read as 40 KB. A `D1` that stayed behind in the
+        # artifact would leave the one registered reading this arm was built to produce outside the projection.
+        report = self._report()
+        path = tmp_path / 'report.json'
+        out = tmp_path / 'summary.json'
+        path.write_text(json.dumps(report), encoding='utf-8')
+        r = subprocess.run(
+            [sys.executable, str(TOOL), str(path), '--summary-json', str(out)],
+            capture_output=True, text=True, check=False,
+        )
+        assert r.returncode == 0, r.stderr
+        summary = json.loads(out.read_text(encoding='utf-8'))
+        assert summary['extraction'] == report['extraction']
+
+    def test_the_projection_does_not_invent_the_census(self, tmp_path: Path) -> None:
+        # The same absence rule the report writes under: no field in the artifact, no field in the projection.
+        # A copied `None` would make an unmeasured run indistinguishable from a measured one that published
+        # nothing, which is the rule `_summary_metrics` states for every other field.
+        report = _synthetic_report()
+        path = tmp_path / 'report.json'
+        out = tmp_path / 'summary.json'
+        path.write_text(json.dumps(report), encoding='utf-8')
+        r = subprocess.run(
+            [sys.executable, str(TOOL), str(path), '--summary-json', str(out)],
+            capture_output=True, text=True, check=False,
+        )
+        assert r.returncode == 0, r.stderr
+        summary = json.loads(out.read_text(encoding='utf-8'))
+        assert 'extraction' not in summary

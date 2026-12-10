@@ -94,6 +94,14 @@ The estimate is a bound rather than a quote: the first dispatch is also the one 
 the memo hits, and `AblationReport.extraction.cache` is where that reading lands (`hits` per call,
 `drifted` for a prompt version that invalidated its own entries).
 
+`D1` is read twice and from both ends, because it is the one bar that can void the arm after the money is
+spent. The producer refuses a bad one in process (`assertExtractionReached`, the receipt named in the
+preamble). The reader (`tools/readout-arm-run.py`) prints the census and the share beside the 45.0% bar and
+carries the field into the 40 KB projection, so a judgement does not depend on opening a 60 MB artifact --
+the transfer that stalled on `44962474136` is why the projection exists at all. A missing census prints as
+*no reading* rather than as `0%`: `verbatimShare` is `null` when no atom was published, and a zero would
+pass the bar on the worst possible evidence.
+
 ## 4. What would make this registration wrong
 
 1. **Atoms that are slices.** If `D1` reads above 45%, the "atom" is the first 240 characters of a
