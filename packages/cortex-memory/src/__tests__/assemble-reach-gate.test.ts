@@ -133,9 +133,15 @@ describe('every gated capability names an option the composition root accepts', 
     // Declaring and not forwarding is the state `sessionClock` shipped in for a round: the type accepted it, the
     // constructor ignored it, and every test that read the option back passed. The forward is a conditional
     // spread, so the assertion is that the name appears on the right-hand side of one.
+    //
+    // Two shapes count, and the second was added when row 34 caught the first being too narrow. A forward is
+    // either the bag passed through (`{ semanticCarry: options.semanticCarry }`) or the bag **resolved** before
+    // it travels (`{ readerSearch: readerSearchOptions(options.readerSearch) }`), and only the first matched
+    // here. The cost of the gap is the one this file exists for, in the other direction: a real forward read as
+    // missing teaches whoever hits it to write an exemption rather than to read the pattern.
     const source = readFileSync(ASSEMBLE, 'utf8');
     const forwarded = new Set(
-      [...source.matchAll(/\{\s*([A-Za-z][A-Za-z0-9]*):\s*options\.\1\s*\}/gu)].map(
+      [...source.matchAll(/\{\s*([A-Za-z][A-Za-z0-9]*):\s*[^}]*\boptions\.\1\b[^}]*\}/gu)].map(
         (match) => match[1] as string,
       ),
     );

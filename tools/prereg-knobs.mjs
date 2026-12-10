@@ -145,6 +145,99 @@ export function pendingRegistrations(docsDir) {
     }));
 }
 
+/**
+ * A file's text with its comments gone and its strings kept.
+ *
+ * ## The false pass this closes, and the one it does not
+ *
+ * `present` used to be "does the name occur anywhere in these files", and the files include every
+ * comment in the dispatch path. `PREREGISTRATION-EXTRACTION.md` registers `extraction=atoms` for an
+ * option `assembleMemory` does not have, and the gate called it **buildable** on the strength of ten
+ * comments plus a handful of docstrings: `types.ts` says "zero extraction", `abstention-recovery.ts`
+ * says "the reader's own extraction", `memory.ts` says "extraction, so re-sending would make this a
+ * second sample". Not one of them is a knob. A gate that a paragraph satisfies is a gate for prose.
+ *
+ * Stripping comments and Python docstrings closes that half. It does **not** close the class, and the
+ * registration says so rather than leaving a reader to infer it: the word also occurs as *data* in the
+ * dispatch path -- a workflow `description:` value, a JSON blob in a comparison script, a tuple of
+ * axis names -- and `extraction` therefore still reads `buildable`. Text cannot tell a knob from
+ * vocabulary. Deciding that needs a symbol table for the options a build actually receives, which is
+ * `guard:arm-config`'s question about a run rather than this one's about a plan.
+ *
+ * ## Why the strings stay
+ *
+ * The opposite mistake is cheaper to make and worse: a knob usually reaches the harness **as a
+ * string** -- `--set limit=0`, `CORTEX_MEMORY_LEXICAL_WEIGHTING`, a workflow input's default -- so
+ * blanking string bodies the way `export-census.mjs` does for token counting would report every real
+ * knob as missing. Comments and docstrings are the only parts that cannot carry one.
+ *
+ * Quotes are tracked rather than assumed away because `https://` in a TypeScript string is a comment
+ * to a naive regex, and the line it would cut is the line an endpoint lives on.
+ */
+function withoutComments(text, style) {
+  let out = '';
+  let quote = null;
+  let at = 0;
+  while (at < text.length) {
+    const char = text[at];
+    if (quote !== null) {
+      out += char;
+      if (char === '\\') {
+        out += text[at + 1] ?? '';
+        at += 2;
+        continue;
+      }
+      if (char === quote) quote = null;
+      at += 1;
+      continue;
+    }
+    if (style === 'hash' && (text.startsWith('"""', at) || text.startsWith("'''", at))) {
+      // A Python docstring is prose, and prose is what this function exists to keep out: the second
+      // half of the same false pass was `tools/write-path-slot-feasibility.py` explaining "ingest-time
+      // extraction" in its module docstring for seventeen lines. A triple-quoted string that is *not* a
+      // docstring (a prompt, a fixture) loses its contents too, which is the permissive direction --
+      // a knob name inside a prompt is not a knob.
+      const fence = text.slice(at, at + 3);
+      at += 3;
+      while (at < text.length && !text.startsWith(fence, at)) at += 1;
+      at += 3;
+      continue;
+    }
+    if (char === '"' || char === "'" || char === '`') {
+      quote = char;
+      out += char;
+      at += 1;
+      continue;
+    }
+    if (style === 'hash' && char === '#') {
+      while (at < text.length && text[at] !== '\n') at += 1;
+      continue;
+    }
+    if (style === 'slash' && char === '/' && text[at + 1] === '/') {
+      while (at < text.length && text[at] !== '\n') at += 1;
+      continue;
+    }
+    if (style === 'slash' && char === '/' && text[at + 1] === '*') {
+      at += 2;
+      while (at < text.length && !(text[at] === '*' && text[at + 1] === '/')) at += 1;
+      at += 2;
+      continue;
+    }
+    out += char;
+    at += 1;
+  }
+  return out;
+}
+
+/** Which comment syntax a file speaks, by extension. Anything unlisted is read as written. */
+const COMMENT_STYLE = new Map([
+  ['ts', 'slash'],
+  ['mjs', 'slash'],
+  ['py', 'hash'],
+  ['yml', 'hash'],
+  ['yaml', 'hash'],
+]);
+
 /** The dispatch path, as one haystack. Text, because a knob is a name and not a symbol table. */
 export function dispatchHaystack(root) {
   const chunks = [];
@@ -168,7 +261,9 @@ export function dispatchHaystack(root) {
       }
       if (!/\.(mjs|ts|py|ya?ml)$/.test(entry)) continue;
       if (NOT_DISPATCH_FILES.has(child)) continue;
-      chunks.push(readFileSync(path.join(root, child), 'utf8'));
+      const style = COMMENT_STYLE.get(path.extname(entry).slice(1));
+      const text = readFileSync(path.join(root, child), 'utf8');
+      chunks.push(style === undefined ? text : withoutComments(text, style));
     }
   };
   for (const relative of DISPATCH_PATHS) walk(relative);

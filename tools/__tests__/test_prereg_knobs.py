@@ -130,5 +130,76 @@ class TestAFixtureThatShouldFail(unittest.TestCase):
             self.assertEqual([(row["knob"], row["state"]) for row in rows], [("noSuchKnob", "missing")])
 
 
+class TestWhatCountsAsPresent(unittest.TestCase):
+    """A name in a comment is not a knob.
+
+    The gate answers "is there anything to dispatch" by looking for the knob's name in the dispatch
+    path, and the path includes every comment in it. `PREREGISTRATION-EXTRACTION.md` registers
+    `extraction=atoms` for an option `assembleMemory` does not have, and the word occurs in ten
+    comments -- `types.ts` says "zero extraction", `abstention-recovery.ts` says "the reader's own
+    extraction", `memory.ts` says "extraction, so re-sending would make this a second sample". None of
+    them is a gate a customer's build could receive.
+
+    These three tests are the boundary of the fix, in both directions: a comment and a docstring stop
+    counting, and a **string literal keeps counting**, because a knob reaches the harness as a string
+    (`--set limit=0`, an env var name, a workflow input) and blanking string bodies would report every
+    real knob as missing.
+
+    The fix does not close the whole class and the registration says so. `extraction` still reads
+    `buildable`, because the word also occurs as **data** -- a workflow `description:` value, a JSON
+    blob in a comparison script, a tuple of axis names. Text cannot tell a knob from vocabulary, and
+    pretending otherwise would need a symbol table, which is `guard:arm-config`'s job rather than this
+    one's.
+    """
+
+    def _tree(self, directory: str, relative: str, body: str) -> Path:
+        root = Path(directory)
+        target = root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(body, encoding="utf-8")
+        docs = root / "docs"
+        docs.mkdir(exist_ok=True)
+        (docs / "PREREG-FIXTURE.md").write_text(
+            "# fixture\n\n**Status:** pending\n\nRun it with `candidateKnob=1`.\n", encoding="utf-8"
+        )
+        return root
+
+    def test_a_knob_named_only_in_a_typescript_comment_is_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._tree(
+                directory,
+                "packages/cortex-memory/src/option.ts",
+                "// candidateKnob is what this comment is about, and nothing else names it.\n"
+                "export const unrelated = 1;\n",
+            )
+            rows = _audit(root / "docs", root)
+            self.assertEqual([(row["knob"], row["state"]) for row in rows], [("candidateKnob", "missing")])
+
+    def test_a_knob_named_only_in_a_python_docstring_is_missing(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._tree(
+                directory,
+                "tools/dispatch.py",
+                '"""Ingest-time candidateKnob is deferred, not refused."""\n\nprint(1)\n',
+            )
+            rows = _audit(root / "docs", root)
+            self.assertEqual([(row["knob"], row["state"]) for row in rows], [("candidateKnob", "missing")])
+
+    def test_a_knob_in_a_string_literal_still_counts(self) -> None:
+        # The other direction, and the one that would make this gate useless if it were wrong: the
+        # harness receives most knobs as text -- an argv flag, an environment variable name, a workflow
+        # input. String bodies are kept for exactly this.
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._tree(
+                directory,
+                "tools/dispatch.py",
+                "import subprocess\nsubprocess.run(['python3', 'run.py', '--set', 'candidateKnob=0'])\n",
+            )
+            rows = _audit(root / "docs", root)
+            self.assertEqual(
+                [(row["knob"], row["state"]) for row in rows], [("candidateKnob", "buildable")]
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
