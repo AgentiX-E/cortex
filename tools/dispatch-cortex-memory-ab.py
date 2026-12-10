@@ -122,6 +122,18 @@ INDEX_EMBEDDINGS = ("injected", "none")
 LEXICAL_WEIGHTING_VARIABLE = "CORTEX_MEMORY_LEXICAL_WEIGHTING"
 LEXICAL_WEIGHTINGS = ("flat", "idf")
 
+# What this dispatch is projected to cost, in CNY, written where the workflow can read it.
+#
+# Not an arm option and not a departure: it is the number the operator was shown and then chose to spend,
+# and the run that made it necessary is `48447192991` -- priced at 17.16 CNY, ~15.70 CNY spent over 4,530
+# calls, dead on repetition three of four with `402 Payment Required`, artifact without verdicts. The
+# workflow's new pre-flight compares the account against *this* number rather than computing a second
+# projection, because two projections of one dispatch are two opinions about the same run and the gate has
+# to check the run that is about to happen. Written even when it is empty: `positive_decimal`-style
+# deletion is how the workflow learns "unpriced", and a stale figure would price this dispatch at the
+# previous one's size.
+PROJECTION_VARIABLE = "CORTEX_DISPATCH_PROJECTION"
+
 # §13.386. Whether each rendered session boundary carries the date its block states. Carried as a
 # repository variable for the reason the weighting is: the input ceiling, not a preference. `off` is the
 # registered value and the state every archived artifact was produced in, so an unset variable must
@@ -1858,7 +1870,7 @@ def main(argv: list[str] | None = None) -> int:
     # failure leaves no trace: a rejected configuration produces an artifact that says what it did,
     # a dispatch nobody could afford produces a bill. The gate runs on the values actually about to
     # be sent, so `--screening` and a hand-set pair of `--set` flags are priced identically.
-    projected_spend(inputs, finance["budget"], finance["named"])
+    projection = projected_spend(inputs, finance["budget"], finance["named"])
 
     # Before the dispatch, because the workflow reads the variable when the job starts: written
     # after, it would describe the next run rather than this one, and the gate §13.220.5 installed
@@ -1980,6 +1992,11 @@ def main(argv: list[str] | None = None) -> int:
     # had no reason to look at.
     write_variable(INDEX_EMBEDDING_VARIABLE, index_embedding)
     write_variable(LEXICAL_WEIGHTING_VARIABLE, lexical_weighting)
+    # The bill this dispatch quoted, before the dispatch rather than after it: the workflow's balance
+    # pre-flight reads the variable when the job starts, and a figure written afterwards would describe the
+    # next run. An empty value is a delete, which is how the workflow learns this run was unpriced.
+    write_variable(PROJECTION_VARIABLE, "" if projection is None else f"{projection:.2f}")
+    print(f"{PROJECTION_VARIABLE} = " + ("<unpriced>" if projection is None else f"{projection:.2f}"))
     # Written unconditionally for the reason the line above is: a stale `on` from the previous experiment
     # would label the boundaries of a run that asked for the control, and the artifact would accurately
     # record a treatment nobody dispatched.

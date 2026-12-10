@@ -458,3 +458,76 @@ the same artifact — and agreed at 0.9125 for as long as both were green. A pai
 registration across a rendering change, and a level should not be a second copy of a number another
 file already carries. The attestation list shrank from two files to one, and `S1`'s clauses are now the
 four `S2`-`S5` already used, asserted against `S2` rather than copied.
+
+## 14. The fourth instrument: what the account holds
+
+Sections 1–13 price a run, check it against a wall clock, and read what it spent. A dispatch on
+2026-12-10 found the one question none of them asked.
+
+`48447192991` was the `idf` arm — 500 questions, four repetitions, dispatched for 17.16 CNY, the
+projection printed by `tools/spend-projection.mjs` before it fired. It placed 4,530 calls, spent about
+**15.70 CNY**, and died on repetition three of four:
+
+```
+402 Payment Required — {"error":{"message":"Insufficient Balance (request_id: …)",
+                                  "type":"insufficient_balance_error"}}
+```
+
+The artifact it uploaded is a 0.1 MB partial: answers, no verdicts, and therefore **no reading**. Seventy
+minutes and the whole budget bought nothing, and nothing in the path was broken. `retry.ts` did the right
+thing — it refuses to retry a 402, because a throttle clears and an empty balance does not — and that
+refusal is what the run reported when there was nothing left to ask.
+
+### 14.1 Why the existing instruments could not see it
+
+| instrument | the question it answers | why it missed |
+| --- | --- | --- |
+| `tools/spend-projection.mjs` | what will this cost | it prices the run, not the account |
+| `tools/job-budget.py` | will it fit in 360 minutes | time is not money |
+| `probe-quota.yml` | can the provider be reached, and what is the balance | it is a **dispatch**, and nobody dispatches a probe before spending |
+| `retry.ts` | a 402 is not retryable | correct, and it only learns at the moment of the first refusal |
+
+The last row is the shape of the defect: the fact existed, was correct, and arrived seventy minutes into a
+run instead of five seconds before it.
+
+### 14.2 The repair, and why it compares the *quoted* number
+
+`tools/balance-check.py` asks `GET /user/balance` and refuses unless the spendable CNY balance covers the
+run. Three states are treated as "cannot be compared" and all three refuse:
+
+1. `is_available: false` — a funded but suspended account is not a payable one;
+2. no CNY entry — the projection is in CNY because the price table is, and comparing it to a USD balance
+   is a unit error with money attached;
+3. an unreadable response — an instrument that cannot run is not evidence of solvency, which is
+   `projected_spend`'s rule for a missing baseline inverted, because here the cost of being wrong is a
+   bill rather than a footnote.
+
+The number it compares is `CORTEX_DISPATCH_PROJECTION`, written by the dispatcher from the projection it
+printed to the operator. A second projection computed inside the workflow would be a second opinion about
+the same run, and the gate has to check the run that is about to happen. An empty value is a delete, so a
+dispatch the dispatcher could not price falls back to `--min-cny 10`: "unpriced" is not "free".
+
+Two refusal codes rather than one, because the repairs differ: `3` is a top-up and `4` is a credential or
+an endpoint. A single "failed" for both sends an operator to the billing page for a problem that is in
+`secrets.DEEPSEEK_API_KEY`.
+
+### 14.3 What this round still does not know
+
+The `idf` arm remains **unmeasured at the accuracy level**. Its retrieval half is priced and its paid half
+is not:
+
+| reading | value | where |
+| --- | ---: | --- |
+| LoCoMo conv-26, 197 questions, flat, turn rank MRR | 0.304 | local replay, `SearchIndex` with `lexicalWeighting: flat` |
+| the same, `idf` | **0.440** | same code path, one field different |
+| turn recall@10, flat → `idf` | 0.329 → **0.498** | same replay |
+| LongMemEval-S, zero-recall questions, `flat` → `idf` | 21 → **11** | `44231332168`, `§13.380` |
+| gold turns delivered, `flat` → `idf` | 4,299 → **4,489** | same dispatch |
+
+Every one of those is model-free and every one points the same way. None of them is an accuracy number,
+and the campaign's rule is that a candidate is adopted on the reading that matters, which is why the
+default stays `flat` until the paid half exists.
+
+The next dispatch of that arm should be `--screening` (200 questions, 2 passes, ~4 CNY) rather than a full
+pass. The full pass was the right size for a *confirmation* and the wrong size for a *first look*, and at
+17.16 CNY it was also the dispatch that emptied the account.

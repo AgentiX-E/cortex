@@ -383,6 +383,32 @@ jobs:
               --capability "$CAPABILITY"
           fi
 
+      # Five seconds here instead of seventy minutes there, and 15.70 CNY there.
+      #
+      # `48447192991` was dispatched at a projection of 17.16 CNY. It placed 4,530 calls, spent about
+      # 15.70 CNY, and died on repetition three of four with `402 Payment Required`. The artifact it
+      # uploaded carries answers and no verdicts, so the experiment cost its whole budget and produced
+      # **no reading**. Nothing in the path was broken: the dispatcher priced the run, `job-budget.py`
+      # checked the wall clock, and the account was never asked -- `probe-quota.yml` can ask, but running
+      # it is itself a dispatch, and nobody performs one before spending.
+      #
+      # The number compared is `CORTEX_DISPATCH_PROJECTION`, which is the figure the dispatcher printed
+      # to the operator, not a second projection computed here. Two projections of one dispatch are two
+      # opinions about the same run, and this gate has to check the run that is about to happen.
+      #
+      # The floor covers a dispatch the dispatcher could not price: "unpriced" is not "free", and an
+      # account with almost nothing in it fails the same way whether or not anyone knew the size.
+      - name: Check the account can pay for this dispatch
+        env:
+          CORTEX_DISPATCH_PROJECTION: ${{ vars.CORTEX_DISPATCH_PROJECTION }}
+        run: |
+          set -euo pipefail
+          if [ -n "${CORTEX_DISPATCH_PROJECTION:-}" ]; then
+            python3 tools/balance-check.py --projection "$CORTEX_DISPATCH_PROJECTION"
+          else
+            python3 tools/balance-check.py --min-cny 10
+          fi
+
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
