@@ -72,6 +72,8 @@ position when it was written and it has not been the current position since `S16
 table, the `self-index` ranking signal and `ask: verbatim-acts` all landed after it, and the arm moved
 **90.15 → 91.20** on the same 500 questions. The `90.15` row is kept in `docs/COMMITTED-READINGS.md`
 because a superseded reading is still a reading; what is not kept is the word **current** in front of it.
+(This paragraph used to say that row was kept in `docs/COMMITTED-READINGS.md`. It was not, and the file it
+named is a census of file readings rather than of run scores.)
 
 **The headroom, which is the number that decides what to do next.** The same artifact, cut by how many
 repetitions each question was right in (`docs/MEASURE-REACHABLE-HEADROOM.md`):
@@ -136,7 +138,7 @@ content, and the probe that repeated one call byte for byte read 82.7% — so a 
 
 | system | score | what decides whether it compares |
 | --- | ---: | --- |
-| **cortex** (this run) | **91.20** | public prompt, official judge, 500 questions, 4 repetitions, reproducible |
+| **cortex** (`48098500569`) | **93.05** | public prompt, official judge, 500 questions, **4 repetitions** (`465 / 470 / 461 / 465`), reproducible |
 | Recallium | 98.4 | Claude Opus 5.5 reader, self-reported; the same harness reads 90.2 with the official GPT-4o reader |
 | agentmemory V4 | 96.2 | single deterministic run, Claude Opus 4.6 reader |
 | Maximem Synap | 95.6 | self-reported, 2026-10-28 |
@@ -148,13 +150,25 @@ content, and the probe that repeated one call byte for byte read 82.7% — so a 
 | Supermemory | **85.2 accuracy** | its advertised 97% is **Recall@20**, a retrieval metric — `docs/SOTA-LANDSCAPE.md` §1 |
 | RAW-RAG (naive) | 87.5 | arXiv:2610.30755, no extraction, no rewriting |
 
-The cortex row read `90.15` until this round, and the correction is the paragraph three lines above applied
-to the table it was written for. `§0` states `91.20` from `S16`; `§0.1` kept quoting the superseded
-`41546569106` reading under the words "this run", so one file carried two current positions and the older
-one was in the table a reader compares against competitors. Both numbers are real — `90.15` is the arm
-before the per-route budget table, the `self-index` ranking signal and `ask: verbatim-acts` landed — and
-`docs/COMMITTED-READINGS.md` is where the superseded one stays, because a superseded reading is still a
-reading and the word that had to go was **current**, not the number.
+The cortex row has now been corrected twice, and the second correction is the one that mattered. It read
+`90.15`, then `91.20` — and `91.20` was **the control's** number, not the shipped arm's: `S16`
+(`44017278305`) prints every capped turn whole (`resolution: raw`), while the arm the product renders
+resolves `layered`. `§0` says so in as many words; this table kept the control under the words "this run"
+for one more round, which is the same defect one iteration later and the worse one, because this is the
+table a reader compares against competitors and it understated the arm by **2.2 points**.
+
+The row is now `48098500569` at **93.05%** — the registration's own record, four repetitions
+(`465 / 470 / 461 / 465`), **7,326** prompt tokens per question — which is the same number `S1` and
+`docs/figures/landscape.json` carry, so one figure and two documents now agree. `91.20` is not deleted: it
+is a reading of the control, and it is the number that prices the rendering (`raw` 91.20 against `layered`
+93.05 is the 2.2 points `45543010618` bought).
+
+**Two documents still quote `90.15` as cortex's reading** — `docs/DECISION-MEME-AND-TARGETS.md` (`T1`,
+`T2`) and `docs/LANDSCAPE-CONTROLLED-BOARD.md` — and this round names the gap rather than repairing it from
+here: each quotes the number inside an argument whose other side was measured at that level, so the repair
+is a reading of each argument rather than a search-and-replace. It is the next documentation fix, and it is
+the reason `docs/COMMITTED-READINGS.md` is **not** named above: that file is a census of the *file* readings
+`pnpm check` re-derives, and a run score has no row there. An earlier version of this section said it did.
 
 **A second row of this table is worth stating explicitly, because it decides what "SOTA" means here.**
 `Maximem Synap` at `95.6` is self-reported and closed; `Recallium` at `98.4` runs Claude Opus 5.5 and reads
