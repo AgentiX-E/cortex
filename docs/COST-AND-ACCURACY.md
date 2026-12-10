@@ -707,3 +707,86 @@ named and a non-zero count with both.
 same prompt shape, so `idf` is a zero-token change: the bill is identical and the only difference is which
 turn the budget spends its room on. That is the shape a cheap lever should have, and it is why it is worth a
 confirmation run at `S14`'s own scale.
+
+### 16.7 The pair separates into a mechanism and a floor, and only one of them is signal
+
+An accuracy delta says two arms disagreed about ten questions. It does not say whether the *treatment
+changed anything the reader saw*, and that is the question a mechanism claim has to answer. Both artifacts
+carry `promptDigest` per question, so it is answerable without a second dispatch: 141 of the 200 questions
+were delivered a different prompt and 59 were delivered the same one.
+
+| subset | questions | gained | lost | net | McNemar exact p |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| prompt **changed** | 141 | 7 | 2 | **+5** | 0.1797 |
+| prompt **unchanged** | 59 | 3 | 3 | **0** | 1.0 |
+| all | 200 | 10 | 5 | +5 | 0.3018 |
+
+The unchanged subset is the control the pair did not have to dispatch. Two arms that delivered byte-identical
+prompts to 59 questions answered three of them differently in each direction — net zero, p = 1.0 — so the
+reader's own variance on this instrument is about **±3 questions per 59**, and every question the treatment
+"won" or "lost" inside that subset is that variance. The entire measured effect lives in the 141 questions
+whose evidence actually moved.
+
+That is a narrower and much stronger claim than the accuracy table supports, and it is the one worth carrying:
+`idf` is worth about **one question in twenty-eight of the questions it changes**, not "+2.5 points".
+
+### 16.8 Where the mechanism reaches, as a table
+
+The same digest comparison run per route is a map of what the lever touches, and the emptiest row is the
+useful one:
+
+| route | prompts changed | questions |
+| --- | ---: | ---: |
+| `assistant` | 28 | 28 |
+| `flat` | 52 | 58 |
+| `abstention` | 27 | 29 |
+| `knowledge-update` | 25 | 28 |
+| `temporal` | 9 | 28 |
+| **`multi-session`** | **0** | **29** |
+
+Term weighting reaches every flat route and **none** of `multi-session`, because that route's budget is spent
+by `selectSessionBudget` over per-session scores rather than by turn order — which is exactly why its +3/−3 in
+§16.3 is a coin landing eleven times, and not a trade-off the weighting made.
+
+The row is also the next question. `multi-session` is 121 of the 500 questions (`24%`) and it is the only
+population where no ranking configuration has ever moved anything: `S8` is `-3.75` against `+9`, `S17` is
+`1.75` against `+5`, and this section adds a third mechanism that reaches it zero times. A lever that reaches
+24% of the population zero times is not a lever with a small effect; it is a lever aimed at the other 76%.
+
+### 16.9 The confirmation run, and what it is not
+
+The 500-question run at `S14`'s own scale is `48483999838`:
+
+| reading | value |
+| --- | --- |
+| `indexEmbedding` / `lexicalWeighting` | `none` / `idf` |
+| accuracy, four repetitions | **87.40%** (per-run 87.0 – 87.8, median 87.4) |
+| `S14`'s registered reading (`43829744532`, `flat`) | 85.75% (per-run 85.4 – 86.2) |
+| difference | **+1.65 points** |
+| against `S14`'s threshold of 88.0% | **−0.6 points, so the row stays an aim** |
+
+That difference is **not** a paired delta and this section will not present it as one. The two runs are eight
+weeks apart, they are different dispatches, and the only thing held constant is the dataset fingerprint and
+the reader. The 200-question pair in §16.1 is the paired measurement; this is a confirmation at full scale that
+lands in the same direction and slightly larger.
+
+What it does establish is the size of the remaining gap: `S14` is 88.0% and the lexical index with term
+weighting reaches 87.4%, which is **two questions**. What it does not establish is whether that 87.4% would
+survive pairing, and the artifact that would answer it — `featureCorrectByRun`, four repetitions of five
+hundred booleans — is on both sides.
+
+### 16.10 The decision this unlocks, and the reading it needs first
+
+If `idf` costs nothing on an arm that has an embedder, then it should be the default rather than an option a
+deployment has to discover: one default that is neutral where the vector channel ranks and +1.65 points where
+it does not is strictly better than one that is only correct half the time.
+
+The blocker is that "costs nothing on an arm with an embedder" is currently a probe over a four-turn synthetic
+corpus, not a reading. §16.4 saw both channels deliver the same turns there, which says the dilution exists
+and says nothing about whether it is total on a 550-turn haystack. Changing a registered default on that
+evidence would be the same defect this file has retracted twice: a mechanism argued from a shape rather than
+measured on the population it ships to.
+
+So the order is fixed: dispatch `idf` with `indexEmbedding: injected` at 500 × 4, compare its `S1` reading
+(91.1% at 7,326 tokens) against the registered arm, and only then move the default. At 17.16 CNY that is the
+cheapest remaining way to reach `S14`'s 88.0% — and the only one that does not also pay in tokens.
