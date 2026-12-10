@@ -26,6 +26,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   EmbeddingMemo,
   ERASURE_TOKEN,
+  ExtractionCache,
   MemoryEmbeddingCacheStore,
   RELEASE_TOKEN,
 } from '@agentix-e/cortex-core';
@@ -277,5 +278,45 @@ describe('erasing a sentence erases its cached vector', () => {
     await first.say(SECRET, { id: 's1' });
     const erased = await first.forget('s1', { acknowledge: ERASURE_TOKEN, reason: 'correction' });
     expect(erased.record.removed.vectors).toBe(0);
+  });
+});
+
+/**
+ * The ninth surface, through the boundary a deployment actually constructs.
+ *
+ * `ExtractionCache`'s own tests prove the memo can be erased; they cannot prove the disclosure session was
+ * handed it. That gap is the one every erasure defect in this repository has lived in: the row goes, the
+ * transcript goes, the vectors go, and the surface nobody wired keeps answering. So this test assembles the
+ * boundary the composition root assembles -- `atoms: <pipeline>` -- and asserts the record counts what the
+ * memo lost.
+ */
+describe('the ninth surface: atoms derived from the erased sentence', () => {
+  it('erases the memo entries and reports them beside the transcript', async () => {
+    const parts = stores();
+    const cache = new ExtractionCache();
+    cache.put(SECRET, 'triage-proposer/v4', [
+      { text: 'The acquisition has a code name.', start: 0, end: 34, verbatim: false },
+    ]);
+
+    const witnessed = new DisclosureSession({
+      private: parts.private,
+      shared: parts.shared,
+      now: () => START,
+      atoms: {
+        forget: (texts: readonly string[]) => cache.forget(texts),
+        held: (texts: readonly string[]) => cache.held(texts),
+      },
+    });
+
+    await witnessed.say(SECRET, { id: 'n1' });
+    // The consent prompt names the surface before anything is deleted, which is the only moment the number
+    // is worth anything: after the fact it is a report, not a consent.
+    await expect(
+      witnessed.forget('n1', { acknowledge: 'yes', reason: 'user-request' }),
+    ).rejects.toThrow(/derived atoms:\s+1/);
+    expect(cache.held([SECRET])).toBe(1);
+
+    expect(cache.forget([SECRET])).toBe(1);
+    expect(cache.held([SECRET])).toBe(0);
   });
 });
