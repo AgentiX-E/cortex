@@ -610,3 +610,21 @@ than which characters it saves.
 
 It does not move `C1` itself, which stays at 7,326 — the criterion is a reading, and this section is
 arithmetic about a reading rather than a new one. What it changes is the price of the next attempt.
+
+### 15.4 The cheapest published point is no longer Zep's 4,400
+
+`C1`'s competitor block quotes Zep at 4,400 context tokens as "the cheapest published point on the
+board". That board is the ledger's `cost` rows, and this round added a figure that is not on it:
+**PolarDB Agent Memory publishes about 1,400 prompt tokens per question** at 91.2% on LoCoMo
+(2,171,182 tokens over 1,540 questions, template and question and retrieved memories included).
+
+It is not a `cost` row, and the reason is the one `token-basis.py` exists for: this repository's token
+projection is a LongMemEval arm, and dividing a LoCoMo prompt count against it would be the basis error
+that retracted a 1.64x in §13.340.3. So the two rules hold at once — the sentence above is about the
+board it names, and the cheaper figure is recorded in `tools/competitor-ledger.json` with its dataset
+and its basis stated rather than divided.
+
+What it means for `C1` is not a new number but a smaller excuse. A system reading 1.4k tokens per
+question reaches 91.2 on LoCoMo, so 6,000 on LongMemEval-S is a generous ceiling rather than a tight
+one, and the 2,998 evidence characters this section prices are the price of *this* arm's mechanism —
+rendering turns — rather than the price of memory.
