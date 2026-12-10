@@ -42,7 +42,7 @@ import {
 } from '../bench-memory-arm.js';
 import { formatAblationReport, type AblationReport, type MemoryArmConfig } from '../report.js';
 
-import type { BenchmarkDataset, MemorySystem } from '../types.js';
+import type { BenchmarkDataset, ExtractionCensusReading, MemorySystem } from '../types.js';
 
 /** The arm switched on, which is the state every dispatch to `benchmark-cortex-memory.yml` is in. */
 const ARM_ON = { CORTEX_MEMORY: '1' } as const;
@@ -104,7 +104,12 @@ async function runWith(options: {
         ...GATE,
         ...(options.extraction === undefined ? {} : { extraction: options.extraction }),
       },
-      ...(options.census === undefined ? {} : { extractionCensus: options.census }),
+      // Cast rather than typed, and deliberately: two tests below hand a payload the type forbids
+      // (`turns: -1`, a string, a bare number) because that is what a JavaScript caller can do and what the
+      // arm's field-by-field validation exists to survive. Typing the fixture would delete the test.
+      ...(options.census === undefined
+        ? {}
+        : { extractionCensus: options.census as () => ExtractionCensusReading }),
     },
   );
   return result.report;
