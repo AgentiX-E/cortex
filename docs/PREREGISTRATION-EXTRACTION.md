@@ -113,3 +113,57 @@ pass the bar on the worst possible evidence.
 3. **A gain that is all `IE` and all losses elsewhere.** The registration is on `IE` because that is
    where the mechanism is aimed; a full-500 dispatch that gains 9 on `IE` and loses 9 on `MR` would
    pass bar 1 and be a regression, so the full-500 read is the *next* step and not a formality.
+
+## 5. The first dispatch, which died, and what it corrected
+
+`48575420551` is the registration's first dispatch and it produced **no reading**. It was killed by the
+provider at question 100 of 150 in the first of eight passes:
+
+```
+LLM request failed: 402 Payment Required — {"error":{"message":"Insufficient Balance"}}
+48,928 calls · 49.97M prompt tokens · 6.29M completion tokens · 3h44m
+balance at dispatch 94.78 CNY -> 0
+```
+
+That is not a bar that failed. It is an instrument that spent 15-22 CNY's registration against 94.78 CNY of
+account to reach two thirds of one pass, and the correction is recorded here because a registration that
+moves after seeing a number is not a registration. **No bar moved.** What moved is the implementation, and
+the reason is that the implementation did not do what §2 says it does.
+
+### 5.1 The bill was the haystack, not the prompt
+
+§2's sentence is "the bill becomes proportional to what is printed". Printed is a decision the **width**
+makes. The arm asked the proposer about every turn the route admitted, before the width ran, so it bought
+atoms for text the reader never sees — the waste §2's own paragraph exists to avoid, reintroduced by the
+order of two statements. Measured: 48,928 calls against 96 questions is ~506 calls per question, where a
+prompt of 7,326 tokens carries tens of turns.
+
+The fix is a placement: substitute over `AssembledPrompt.carried` (the turns the prompt prints) and assemble
+again over exactly those identities. The control arm still assembles once, so its prompt is the registered
+one byte for byte.
+
+### 5.2 The treatment was two variables
+
+A substituted turn is shorter, and the width funds a share of relevance mass measured in rendered
+characters — so shortening turns let the same budget carry more of them. On the 120-turn fixture in
+`assemble-extraction.test.ts` the control prints 39 turns and the arm that substituted first printed 120.
+The delta of such a run would have been "distillation **plus** 3x the evidence", and §2 registers a
+rendering.
+
+Both defects are the same defect seen from two sides: the substitution happened before the thing that
+decides what the reader sees. Both are now asserted, not intended — `the reach is the prompt, not the
+route` measures the call count against the turns the reader was actually shown, on the delivered prompt.
+
+### 5.3 What the next dispatch's projection rests on
+
+The 15-22 CNY band is unchanged, and it is now a consequence of the pipeline rather than an estimate about
+it: at `maxPromptChars` 48,000 with the 400-character turn cap, a question prints on the order of 72-120
+turns, each costing one proposer call served once across four repetitions from the memo. The next dispatch
+reports `extraction.calls` in its own artifact, which is the number that confirms or refutes this paragraph —
+and `PartialAblation.extraction` now carries the same reading on the failure path, so the confirmation does
+not depend on the run finishing.
+
+**A dispatch that cannot be priced is a dispatch whose bill is the account.** The account was the ceiling
+here: nothing in the arm refused a call, and the provider was the first thing to say no. A spend ceiling
+derived from the artifact's own `extraction.calls` is the next instrument, and it is deliberately not
+invented here — a made-up ceiling is a number that would have to be trusted rather than checked.

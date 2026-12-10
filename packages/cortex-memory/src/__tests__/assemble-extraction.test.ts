@@ -198,6 +198,115 @@ describe('the reader is shown the atoms', () => {
   });
 });
 
+describe('the reach is the prompt, not the route', () => {
+  /**
+   * The defect this measures, and why it is the expensive one.
+   *
+   * `DESIGN-EXTRACTION-PATH.md` §2 moved the call from ingest to render so the bill would be
+   * "proportional to what is printed" rather than to the corpus. The implementation asked the proposer
+   * about every turn the **route admits**, before the width decides which turns fit -- so on LongMemEval-S,
+   * where a haystack is hundreds of turns and the registered arm prints tens of them, the bill was
+   * proportional to the haystack after all.
+   *
+   * `48575420551` priced it: 48,928 calls, 49.97M prompt tokens, and a 94.78 CNY balance emptied at
+   * question 100 of 150 in the **first** of eight passes. The registration budgeted 15-22 CNY for all
+   * eight. So this is not a slowdown; it is the arm spending the corpus's bill on the prompt's evidence.
+   *
+   * The assertion is on the delivered prompt rather than on the census, because the census can only be
+   * compared to itself: the count that matters is *how many turns the reader was shown*, and the only
+   * place that number exists is the text handed to the reader.
+   */
+  it('asks the proposer about the turns the reader is shown, and about no others', async () => {
+    const asked: string[] = [];
+    const reader = stub('reach');
+    // 120 turns of 600 characters against a 48,000-character room: the builder cannot carry them all, and
+    // the difference between "carried" and "admitted" is the whole width of this defect.
+    const turns = Array.from(
+      { length: 120 },
+      (_, index) => `Entry ${index}: ${`detail-${index} `.repeat(60)}`,
+    );
+
+    const assembled = assembleMemory({
+      llm: reader,
+      now: NOW,
+      storage: new SqliteStorage(),
+      extraction: {
+        propose: async (text: string): Promise<ProposalResult> => {
+          asked.push(text);
+          // No atoms, so every turn prints as it was written: the reach is measured without the
+          // substitution moving which turns fit.
+          return {
+            ok: true,
+            proposal: {
+              facts: [],
+              withheld: [],
+              promptVersion: 'triage-proposer/v4',
+              model: null,
+              provider: null,
+              candidates: 0,
+            },
+          };
+        },
+      },
+    });
+
+    await assembled.memory.answer('What did entry seven say?', turns);
+
+    const prompt = reader.seen[0] ?? '';
+    const printed = turns.filter((turn) => prompt.includes(turn));
+    // The premise of the test: the room binds, so the two sets differ. Without this the assertion below
+    // would pass on a build with no width at all.
+    expect(printed.length).toBeGreaterThan(0);
+    expect(printed.length).toBeLessThan(turns.length);
+    expect(asked).toHaveLength(printed.length);
+  });
+
+  it('holds the evidence set still, so the only thing that moves is the text', async () => {
+    // The second half of the same defect, and the one that would have made the reading uninterpretable
+    // even if it had been affordable: extracting before the width shortens every turn, which lets the
+    // budget carry *more* turns, so the treatment changed the evidence **and** its rendering. The
+    // registration prices a rendering ("the renderer prints the atoms instead"), so the set has to be the
+    // one the control prints.
+    const turns = Array.from(
+      { length: 120 },
+      (_, index) => `Entry ${index}: ${`detail-${index} `.repeat(60)}`,
+    );
+    const plain = stub('plain');
+    const control = assembleMemory({ llm: plain, now: NOW, storage: new SqliteStorage() });
+    await control.memory.answer('What did entry seven say?', turns);
+    const controlPrompt = plain.seen[0] ?? '';
+
+    const treated = stub('treated');
+    const assembled = assembleMemory({
+      llm: treated,
+      now: NOW,
+      storage: new SqliteStorage(),
+      extraction: {
+        // One atom per sentence, shorter than the sentence, so every extracted turn shrinks.
+        propose: async (text: string): Promise<ProposalResult> => ({
+          ok: true,
+          proposal: {
+            facts: [fact(`${text.slice(0, 12)}.`)],
+            withheld: [],
+            promptVersion: 'triage-proposer/v4',
+            model: null,
+            provider: null,
+            candidates: 1,
+          },
+        }),
+      },
+    });
+    await assembled.memory.answer('What did entry seven say?', turns);
+
+    const prompt = treated.seen[0] ?? '';
+    const carriedByControl = turns.filter((turn) => controlPrompt.includes(turn)).length;
+    // The atom's twelve-character prefix is what a carried turn leaves behind, so counting those counts
+    // the set the treatment printed.
+    const carriedByTreatment = turns.filter((turn) => prompt.includes(turn.slice(0, 12))).length;
+    expect(carriedByTreatment).toBe(carriedByControl);
+  });
+});
+
 describe('erasure reaches the atoms, which is the ninth surface', () => {
   it('answers `held: 0` after forgetting the wording it was derived from', async () => {
     const assembled = assembleMemory({

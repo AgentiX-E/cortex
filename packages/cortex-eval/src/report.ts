@@ -8,6 +8,7 @@ import type {
   AblationResult,
   AggregateStats,
   BenchmarkDataset,
+  ExtractionCensusReading,
   MemorySystem,
   Metrics,
 } from './types.js';
@@ -319,39 +320,11 @@ export type AblationReport = {
    * mechanism look administered and inert, and a run that printed no atoms at all is a different finding
    * from one whose atoms were all slices.
    *
-   * ## Why `verbatimShare` is recomputed and `null`-able
-   *
-   * It is `verbatim / atoms`, derived here from the two counts on the same record so the three cannot
-   * disagree. `null` rather than `0` when no atom was produced: zero would clear `D1`'s bar (≤ 45%) for the
-   * worst possible reason, and `PREREGISTRATION-EXTRACTION.md` §4's void rule exists precisely to stop a
-   * run that extracted nothing from reading as a run that extracted perfectly.
-   *
-   * ## Why `cache.entries` is not here
-   *
-   * It is a **bound**, not a count: it says how full one memo is, and summing it across workers that share
-   * one memo would report three times the texts the run ever held. The four counters beside it are what the
-   * cost argument in the registration's §3 needs -- hits are the memo working, `drifted` is a prompt version
-   * that invalidated its own entries.
+   * The shape lives in `types.ts` because a partial record carries it too: a run that dies mid-flight is the
+   * one whose census a reader most needs, and until that field existed the only place this was written was
+   * the report a dying run never produces.
    */
-  extraction?:
-    | {
-        readonly turns: number;
-        readonly calls: number;
-        readonly atoms: number;
-        readonly verbatim: number;
-        /** `D1`: the share of published atoms that are slices of their source, or `null` if none was published. */
-        readonly verbatimShare: number | null;
-        readonly withoutAtoms: number;
-        readonly failed: { readonly provider: number; readonly malformed: number };
-        readonly refused: { readonly empty: number; readonly unattested: number };
-        readonly cache: {
-          readonly hits: number;
-          readonly misses: number;
-          readonly drifted: number;
-          readonly evicted: number;
-        };
-      }
-    | undefined;
+  extraction?: ExtractionCensusReading | undefined;
   /**
    * The switches this run was configured with, recorded in the report itself.
    *

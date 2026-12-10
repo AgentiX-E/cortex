@@ -55,6 +55,17 @@ import type { AdmittedTurn } from './admission.js';
 /** The one call this module makes, injected so the package stays provider-agnostic. */
 export type ExtractionProposer = (text: string) => Promise<ProposalResult>;
 
+/**
+ * How many proposer calls one render has in flight by default.
+ *
+ * Eight, and the number is a compromise between two measured bounds. `48575420551` was serial and spent
+ * 3h44m reaching question 100 of 150 in the first of eight passes, which is a job that cannot finish
+ * inside its own timeout. At the other end, the same run saw 87 `429` answers across 50,786 requests at
+ * four reader workers, so a width far above the reader's would turn a wall-clock problem into a retry
+ * ladder problem -- the cost of which is wall clock, which is what this constant is trying to buy back.
+ */
+const DEFAULT_CONCURRENCY = 8;
+
 /** The knobs every extraction path takes, whichever way it obtains a proposal. */
 export type ExtractionTuning = {
   /**
@@ -66,6 +77,15 @@ export type ExtractionTuning = {
   readonly cache?: ExtractionCache;
   /** The memo's bound, when this module builds it. */
   readonly maxEntries?: number;
+  /**
+   * How many proposer calls one render may have in flight. Defaults to {@link DEFAULT_CONCURRENCY}.
+   *
+   * A knob rather than a constant because the two things it trades are the deployment's: a provider with a
+   * per-key concurrency limit wants a small number, and a run that has to finish inside a job timeout wants
+   * a large one. What it cannot change is the prompt: every call is about one sentence and the results are
+   * re-attached by the sentence they came from, so the rendered bytes are the same at any width.
+   */
+  readonly concurrency?: number;
 };
 
 export type ExtractionOptions = ExtractionTuning & {
@@ -104,6 +124,7 @@ export class ExtractionPipeline {
   readonly #propose: ExtractionProposer;
   readonly #cache: ExtractionCache;
   readonly #version: string;
+  readonly #concurrency: number;
   #turns = 0;
   #calls = 0;
   #providerFailed = 0;
@@ -117,6 +138,7 @@ export class ExtractionPipeline {
   constructor(options: ExtractionOptions) {
     this.#propose = options.propose;
     this.#version = options.promptVersion ?? PROPOSER_PROMPT_VERSION;
+    this.#concurrency = Math.max(1, Math.trunc(options.concurrency ?? DEFAULT_CONCURRENCY));
     this.#cache =
       options.cache ??
       (options.maxEntries === undefined
@@ -198,17 +220,30 @@ export class ExtractionPipeline {
    * Only the bytes change, which is the entire mechanism.
    */
   async render(turns: readonly AdmittedTurn[]): Promise<AdmittedTurn[]> {
-    const out: AdmittedTurn[] = [];
-    for (const turn of turns) {
-      const { head, body } = splitHead(turn.content);
-      const atoms = await this.atomsFor(body);
-      if (atoms === undefined) {
-        out.push(turn);
-        continue;
-      }
-      out.push({ ...turn, content: `${head}${atoms.map((atom) => atom.text).join(' ')}` });
+    const parsed = turns.map((turn) => splitHead(turn.content));
+    // One entry per distinct sentence, in first-appearance order. Deduplicated rather than passed straight
+    // through because concurrency would otherwise have two calls for the same wording in flight at once,
+    // both finding an empty memo -- the sequential version answered the second one from the first one's
+    // entry, and a concurrent version that kept the duplicates would pay twice for a saving this module
+    // claims. `Set` preserves insertion order, so the order below is the turn order.
+    const bodies = [...new Set(parsed.map((entry) => entry.body))];
+    const atoms = new Map<string, readonly Atom[] | undefined>();
+
+    for (let start = 0; start < bodies.length; start += this.#concurrency) {
+      const batch = bodies.slice(start, start + this.#concurrency);
+      const results = await Promise.all(batch.map((body) => this.atomsFor(body)));
+      batch.forEach((body, index) => atoms.set(body, results[index]));
     }
-    return out;
+
+    return turns.map((turn, index) => {
+      const entry = parsed[index] as { readonly head: string; readonly body: string };
+      const list = atoms.get(entry.body);
+      // Not an empty string: a turn whose extraction produced nothing is a turn the product already knows
+      // how to print, and `atomsFor` returns the same `undefined` for a failure and for a model that said
+      // the sentence carries no fact.
+      if (list === undefined) return turn;
+      return { ...turn, content: `${entry.head}${list.map((atom) => atom.text).join(' ')}` };
+    });
   }
 
   /** Erase the memo entries these sentences occupy. The ninth erasure surface's own half. */

@@ -1110,34 +1110,6 @@ export class CortexMemory implements SessionAwareMemorySystem {
   }
 
   /**
-   * The turns an answer will print, with atoms in place of the text they were derived from.
-   *
-   * ## Why this is the only place the mechanism touches the answer
-   *
-   * It is applied **after the route filter and before the width**, which are the two halves of one
-   * argument: the width is a budget over the turns this route will deliver, so a width computed over
-   * turns that are about to be replaced by shorter text would fund evidence the prompt does not need --
-   * and a substitution applied after the prompt would be a description of a prompt rather than an input
-   * to one. The same sentence `#answerWithBareRetry` already carries for `#widthFor`.
-   *
-   * Everything downstream therefore sees the atoms as the turn: the budget spends their characters, the
-   * prompt prints them, and the evidence record counts what was printed. No second pass rewrites the text
-   * later, which is what keeps "the reader was shown 7,326 tokens" a measurement of the delivered prompt
-   * rather than of the one that was designed.
-   *
-   * ## Why identity survives
-   *
-   * Only `content` changes. `id`, `ordinal`, `value`, `createdAt` and the rest are the turn's, so every
-   * instrument keyed on `turn.id` -- the evidence record, the supersede marks, the turn-window census --
-   * reports the same turn it would have reported without this option. A version that re-identified the
-   * turns would make two arms incomparable in the one way their artifacts are supposed to agree.
-   */
-  async #rendered(turns: readonly AdmittedTurn[]): Promise<readonly AdmittedTurn[]> {
-    if (this.#extraction === undefined) return turns;
-    return this.#extraction.render(turns);
-  }
-
-  /**
    * The turns a route may build its evidence from: the admitted ones, minus the roles the
    * filter excludes.
    *
@@ -2766,7 +2738,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     route: TurnCapRoute,
     questionDate: string | undefined,
   ): Promise<Answer> {
-    const kept = await this.#rendered(this.#turnsForRoute(turns, route));
+    const kept = this.#turnsForRoute(turns, route);
     if (kept.length === 0) return this.#declinedEmpty();
     // §14.126. After the route filter and before the prompt, because both halves of that ordering are
     // load-bearing: a width computed over turns this route will not see would fund evidence the prompt
@@ -2786,23 +2758,48 @@ export class CortexMemory implements SessionAwareMemorySystem {
     // turns this route will deliver, and a mark computed after the assembly would be a description of a
     // prompt rather than an input to one.
     const superseded = this.#supersededMarks(question, kept, route);
-    const assembled = this.#withConflicts(
-      question,
-      kept,
-      route,
-      buildPrompt(
+    const withMarks = {
+      ...options,
+      ...(questionDate === undefined ? {} : { questionDate }),
+      ...(updates.length === 0 ? {} : { knownUpdates: updates }),
+      ...(superseded === undefined ? {} : { superseded }),
+    };
+    // Assembled twice when extraction is on, and the first assembly is the one that decides **which**
+    // turns the reader is shown. Both properties below come from that ordering and both are load-bearing.
+    //
+    // ## The set is held, so the only variable is the text
+    //
+    // `DESIGN-EXTRACTION-PATH.md` §9 prices a *rendering*: "the renderer prints the atoms instead". A
+    // substitution applied before the width is not that, because every turn it shortens lets the budget
+    // carry more of them -- on a 120-turn fixture the control prints 39 turns and the arm that substituted
+    // first printed all 120, so the treatment moved the evidence and its rendering at once and no delta
+    // could be attributed to either. Re-assembling over `carried` makes the printed set the control's by
+    // construction rather than by hope: the second builder is handed the identities the first one chose.
+    //
+    // ## The bill is the prompt, which is what §2 of that design says it is
+    //
+    // The proposer is asked about `carried` and about nothing else. Applied to the route instead, the bill
+    // is the haystack: `48575420551` spent 48,928 calls and 49.97M prompt tokens on the first of eight
+    // passes, emptying a 94.78 CNY balance at question 100 of 150 against a registration that budgeted
+    // 15-22 CNY for all eight. The instrument is the same substitution either way; the difference is that
+    // one of them buys atoms for turns the reader never sees.
+    //
+    // A control arm takes `assembledOnce` untouched, so its prompt is byte-identical to the one every
+    // published number was read under -- the absence of the option is the registered configuration, and
+    // that is an assertion in `assemble-extraction.test.ts` rather than an intention here.
+    const assemble = (candidates: readonly AdmittedTurn[]) =>
+      this.#withConflicts(
         question,
         kept,
-        contract,
-        {
-          ...options,
-          ...(questionDate === undefined ? {} : { questionDate }),
-          ...(updates.length === 0 ? {} : { knownUpdates: updates }),
-          ...(superseded === undefined ? {} : { superseded }),
-        },
-        ordering,
-      ),
-    );
+        route,
+        buildPrompt(question, candidates, contract, withMarks, ordering),
+      );
+    const assembledOnce = assemble(kept);
+    const pipeline = this.#extraction;
+    const assembled =
+      pipeline === undefined
+        ? assembledOnce
+        : assemble(await pipeline.render(assembledOnce.carried));
     this.#recordEvidence(kept, assembled);
     // The order this prompt was cut from, recorded where the prompt is: the builder is the only thing that
     // knows it, and a second resolution here would be a second ranking of the same question. Gated on the

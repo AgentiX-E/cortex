@@ -108,7 +108,14 @@ import { resolveAnchorParameters } from './anchor-recall.js';
 import { classifyTrFailure } from './tr-failure-class.js';
 import type { EmbeddingProvenance } from './embedding-factory.js';
 import type { RunRevision } from './revision.js';
-import type { AblationResult, BenchmarkDataset, GoldOverlap, MemorySystem } from './types.js';
+import type {
+  AblationResult,
+  BenchmarkDataset,
+  ExtractionCensusReading,
+  GoldOverlap,
+  MemorySystem,
+  PartialAblation,
+} from './types.js';
 
 /** The environment variables this arm reads. A subset of `process.env`. */
 export type CortexMemoryArmEnv = Readonly<Record<string, string | undefined>>;
@@ -4053,7 +4060,7 @@ export type CortexMemoryArmRunOptions = {
    * So the caller that owns the pipeline hands the arm a reader for it, exactly as `toMemoryArmConfig`'s
    * `embedding` and `reader` parameters are handed in by the only layer that can see what it built.
    */
-  extractionCensus?: (() => unknown) | undefined;
+  extractionCensus?: (() => ExtractionCensusReading | undefined) | undefined;
   /**
    * Optional per-question progress sink, forwarded to the report runner.
    *
@@ -4737,44 +4744,55 @@ export async function runCortexMemoryArm(
     options.pool === undefined
       ? undefined
       : tracedPool(options.pool, usageLedger, auditTrace, supersessionTrace);
-  const report = await runAblationReport(
-    dataset,
-    traceUsage(baseline, 'baseline', usageLedger),
-    traceSupersession(
-      traceAuditPass(
-        traceReviewMechanisms(traceUsage(feature, 'feature', usageLedger), recoveryTrace),
-        auditTrace,
+  // The run is wrapped so a failure record can carry the extraction census. `runAblation` writes the partial
+  // from what it can see, and it cannot see this: the pipeline is built by the arm's caller and reaches the
+  // arm as a reader. `48575420551` is the case -- 48,928 proposer calls, 96 questions reached, and a failure
+  // record that priced the bill without naming what bought it, so the one reading that would have explained
+  // the spend was the one field the artifact did not have.
+  let report: Awaited<ReturnType<typeof runAblationReport>>;
+  try {
+    report = await runAblationReport(
+      dataset,
+      traceUsage(baseline, 'baseline', usageLedger),
+      traceSupersession(
+        traceAuditPass(
+          traceReviewMechanisms(traceUsage(feature, 'feature', usageLedger), recoveryTrace),
+          auditTrace,
+        ),
+        supersessionTrace,
       ),
-      supersessionTrace,
-    ),
-    {
-      ...(options.runs === undefined ? {} : { runs: options.runs }),
-      ...(options.alpha === undefined ? {} : { alpha: options.alpha }),
-      ...(options.readerPacing === undefined ? {} : { readerPacing: options.readerPacing }),
-      ...(options.scorer === undefined ? {} : { scorer: options.scorer }),
-      // Stamped inside `runAblationReport`, after the ablation returns -- never here.
-      //
-      // This was `generatedAt: options.generatedAt ?? new Date().toISOString()`, which is an
-      // ARGUMENT: it is evaluated when the call is made, so the stamp landed before the first
-      // question and `runAblationReport`'s own post-run default never ran. Run `40722772896`
-      // wrote `16:08:38Z` into a report whose artifact was uploaded at `18:15:55Z`, and a reader
-      // auditing that run's duration from the artifact alone gets 92 seconds for 2h08m of work.
-      // `PREREGISTRATION` §13.118.5 is where the wrong number was first read.
-      ...(options.generatedAt === undefined ? {} : { generatedAt: options.generatedAt }),
-      ...(options.datasetFingerprint === undefined
-        ? {}
-        : { datasetFingerprint: options.datasetFingerprint }),
-      ...(options.revision === undefined ? {} : { revision: options.revision }),
-      ...(options.population === undefined ? {} : { population: options.population }),
-      ...(options.featureConfig === undefined ? {} : { featureConfig: options.featureConfig }),
-      memoryArmConfig: options.memoryArmConfig,
-      ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
-      ...(options.budgetMs === undefined ? {} : { budgetMs: options.budgetMs }),
-      // The traced pool, not the caller's: a pooled run answers through this one, and passing the
-      // original here is exactly the defect §13.259 registers.
-      ...(usagePool === undefined ? {} : { pool: usagePool }),
-    },
-  );
+      {
+        ...(options.runs === undefined ? {} : { runs: options.runs }),
+        ...(options.alpha === undefined ? {} : { alpha: options.alpha }),
+        ...(options.readerPacing === undefined ? {} : { readerPacing: options.readerPacing }),
+        ...(options.scorer === undefined ? {} : { scorer: options.scorer }),
+        // Stamped inside `runAblationReport`, after the ablation returns -- never here.
+        //
+        // This was `generatedAt: options.generatedAt ?? new Date().toISOString()`, which is an
+        // ARGUMENT: it is evaluated when the call is made, so the stamp landed before the first
+        // question and `runAblationReport`'s own post-run default never ran. Run `40722772896`
+        // wrote `16:08:38Z` into a report whose artifact was uploaded at `18:15:55Z`, and a reader
+        // auditing that run's duration from the artifact alone gets 92 seconds for 2h08m of work.
+        // `PREREGISTRATION` §13.118.5 is where the wrong number was first read.
+        ...(options.generatedAt === undefined ? {} : { generatedAt: options.generatedAt }),
+        ...(options.datasetFingerprint === undefined
+          ? {}
+          : { datasetFingerprint: options.datasetFingerprint }),
+        ...(options.revision === undefined ? {} : { revision: options.revision }),
+        ...(options.population === undefined ? {} : { population: options.population }),
+        ...(options.featureConfig === undefined ? {} : { featureConfig: options.featureConfig }),
+        memoryArmConfig: options.memoryArmConfig,
+        ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
+        ...(options.budgetMs === undefined ? {} : { budgetMs: options.budgetMs }),
+        // The traced pool, not the caller's: a pooled run answers through this one, and passing the
+        // original here is exactly the defect §13.259 registers.
+        ...(usagePool === undefined ? {} : { pool: usagePool }),
+      },
+    );
+  } catch (error) {
+    attachExtractionCensus(error, extractionOf(options.extractionCensus).extraction);
+    throw error;
+  }
 
   // The census is read BEFORE the Markdown is rendered, and put into the report
   // rather than returned beside it. That ordering is the whole point of this
@@ -6632,6 +6650,34 @@ function voteCountsAcross(systems: readonly MemorySystem[]): {
  * `null` rather than `0` when no atom was produced: `D1`'s bar is "at most 45%", which zero clears in the
  * best possible way for the worst possible reason.
  */
+/**
+ * Put the extraction census on a failure record, when there is a failure record to put it on.
+ *
+ * ## Why the arm decorates the error instead of `runAblation` writing the field
+ *
+ * `runAblation` is generic over systems: it knows a dataset, two sides and a scorer, and the census of one
+ * system's optional stage is not one of those. Threading it through `AblationOptions` would make every caller
+ * of a package-agnostic runner carry a field only one arm can produce. The arm already owns the reader and
+ * already sits between the runner and the caller, so the decoration belongs here.
+ *
+ * ## Why it is silent when there is nothing to attach
+ *
+ * Three states reach it and none is an error: no reader (every control arm), a thrown value that is not an
+ * object, and an error that carries no partial because the run measured nothing at all. Writing a field for
+ * any of them would make "not measured" indistinguishable from "measured zero", which is the distinction
+ * `verbatimShare: null` exists to keep on the success path.
+ */
+export function attachExtractionCensus(
+  error: unknown,
+  census: ExtractionCensusReading | undefined,
+): void {
+  if (census === undefined) return;
+  if (error === null || typeof error !== 'object') return;
+  const partial = (error as { partial?: PartialAblation }).partial;
+  if (partial === undefined) return;
+  partial.extraction = census;
+}
+
 function extractionOf(reader: (() => unknown) | undefined): {
   extraction?: NonNullable<AblationReport['extraction']>;
 } {

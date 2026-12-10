@@ -304,3 +304,109 @@ describe('erasure reaches the memo by wording', () => {
     expect(calls).toBe(2);
   });
 });
+
+describe('the render is concurrent, and its output is not', () => {
+  /**
+   * `48575420551` ran 3h44m and reached question 100 of 150 in the first of eight passes. The cause was
+   * not the provider: `render` awaited one proposer call at a time, so a question that prints a hundred
+   * turns paid a hundred round trips end to end, and eight passes of that is a job no timeout survives.
+   *
+   * Concurrency here cannot move a byte, and that is why it is safe where it is: each call is about one
+   * sentence, and the results are re-attached by the sentence they came from rather than by arrival. A
+   * version that pushed into `out` as replies landed would have made the prompt's evidence order a
+   * function of network timing -- the arm would still run, and every reading it produced would be about a
+   * different prompt.
+   */
+  it('has more than one call in flight, and puts the atoms back in the turns order', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const pipeline = prepareExtraction({
+      concurrency: 4,
+      propose: async (text: string) => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        inFlight -= 1;
+        return proposal(`atom of ${text}`);
+      },
+    });
+
+    const turns = Array.from({ length: 24 }, (_, index) => turn(`sentence ${index}`, `t${index}`));
+    const rendered = await pipeline.render(turns);
+
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(4);
+    expect(rendered.map((entry) => entry.content)).toEqual(
+      turns.map((entry) => `atom of ${entry.content}`),
+    );
+    expect(pipeline.census()).toMatchObject({ turns: 24, calls: 24, atoms: 24 });
+  });
+
+  it('asks once for a sentence that appears twice in one render', async () => {
+    // A prompt can carry the same wording twice -- a repeated line in a haystack, or the same turn reached
+    // by two sessions. Sequential rendering answered the second from the memo; concurrent rendering would
+    // have had both in flight before either wrote an entry, so the dedupe is what keeps the bill at one
+    // call rather than a hope that the two miss each other.
+    let calls = 0;
+    const pipeline = prepareExtraction({
+      concurrency: 4,
+      propose: async () => {
+        calls += 1;
+        return proposal('I have 1250 followers on Instagram.');
+      },
+    });
+
+    const rendered = await pipeline.render([turn(SOURCE, 'a'), turn(SOURCE, 'b')]);
+
+    expect(calls).toBe(1);
+    expect(rendered.map((entry) => entry.content)).toEqual([
+      'I have 1250 followers on Instagram.',
+      'I have 1250 followers on Instagram.',
+    ]);
+  });
+});
+
+describe('a proposal that is not ok, by reason', () => {
+  /**
+   * `TriageProposer` reports two failures as values rather than as throws, and the pipeline's own census
+   * has to tell them apart because the remedies differ: `provider-error` is a statement about the network
+   * and is not cached (the sentence may well succeed next time), `malformed` is a statement about the reply
+   * and *is* cached only when the model answered something interpretable. Merging them would let a run
+   * that never reached the model read as one that reached it and was refused.
+   */
+  it('counts a provider error and does not cache the sentence', async () => {
+    let calls = 0;
+    const pipeline = prepareExtraction({
+      propose: async (): Promise<ProposalResult> => {
+        calls += 1;
+        return { ok: false, failure: { reason: 'provider-error', message: 'upstream 502' } };
+      },
+    });
+
+    expect(await pipeline.atomsFor(SOURCE)).toBeUndefined();
+    expect(await pipeline.atomsFor(SOURCE)).toBeUndefined();
+
+    expect(calls).toBe(2);
+    expect(pipeline.census()).toMatchObject({
+      calls: 2,
+      atoms: 0,
+      failed: { provider: 2, malformed: 0 },
+    });
+  });
+
+  it('counts a malformed reply as its own kind', async () => {
+    const pipeline = prepareExtraction({
+      propose: async (): Promise<ProposalResult> => ({
+        ok: false,
+        failure: { reason: 'malformed', message: 'expected an object' },
+      }),
+    });
+
+    expect(await pipeline.atomsFor(SOURCE)).toBeUndefined();
+    expect(pipeline.census()).toMatchObject({
+      calls: 1,
+      failed: { provider: 0, malformed: 1 },
+      withoutAtoms: 0,
+    });
+  });
+});

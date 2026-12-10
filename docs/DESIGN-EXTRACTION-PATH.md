@@ -190,3 +190,64 @@ decisions in that wiring are load-bearing rather than tidy:
 `extraction.verbatimShare` is `null` when no atom was produced (a share of `0` would clear the 45% bar for
 the worst possible reason) and `verbatim / atoms` otherwise. The `none` state is printed on the config line
 of every run, so "ran the control" and "predates the field" are different bytes.
+
+## 10. Where in the pipeline the substitution sits, and the run that priced the answer
+
+§2 argued the call must be lazy "so the bill becomes proportional to what is printed". That sentence has a
+premise the first implementation did not honour: **what is printed is decided by the width**, and the
+substitution was applied before it.
+
+Two things were wrong with that, and one dispatch measured both.
+
+`48575420551` (`172d0bf8`, `CORTEX_MEMORY_AB=extraction`, `capability=IE`, `ablation_runs=4`) was the
+registration's first dispatch. It died after 3h44m at question 100 of 150 in the **first of eight passes**:
+
+| reading | value |
+| --- | ---: |
+| LLM calls | 48,928 |
+| prompt tokens | 49.97M |
+| completion tokens | 6.29M |
+| balance at dispatch | 94.78 CNY |
+| balance at death | 0 (`402 Insufficient Balance`) |
+| registration's budget for all eight passes | 15-22 CNY |
+
+**The bill was the haystack.** The arm asked the proposer about every turn the route admitted, before the
+width chose which of them fit, so it paid for atoms for text the reader never sees — the exact waste §2's
+own paragraph says the design avoids. The census that would have shown it was written only to the report a
+finishing run produces, so the failure record carried the price and not the reason.
+
+**And the treatment was not single-variable.** A substituted turn is shorter, and the width funds a *share of
+the relevance mass* measured in the characters each turn contributes, so shortening every turn let the same
+budget carry more of them. On the 120-turn fixture in `assemble-extraction.test.ts` the control prints 39
+turns and the arm that substituted first printed **all 120**: the arm moved the evidence set and its
+rendering at once, and no delta from it could have been attributed to either.
+
+The substitution therefore moved **after** the width, over `AssembledPrompt.carried` — the turns the prompt
+actually prints — and the prompt is assembled a second time over exactly those identities:
+
+- the printed set is the control's **by construction**, because the second builder is handed the identities
+  the first one chose rather than re-deriving them from shorter text;
+- the bill is the prompt, because the proposer is asked about `carried` and nothing else;
+- the second assembly cannot add evidence, because its only candidates are the turns already chosen.
+
+What this does **not** change is a byte of the control arm: with no pipeline the first assembly is the one
+used, which is the property `assemble-extraction.test.ts` asserts against the published prompt.
+
+Two supporting changes came with it, both measured by the same failure:
+
+1. **The render is concurrent, and its output is not.** `ExtractionPipeline.render` awaited one proposer call
+   at a time, so a question that prints a hundred turns paid a hundred round trips end to end. Batches of
+   `concurrency` (default 8) are dispatched together and the atoms are re-attached **by the sentence they came
+   from**, never by arrival order — a version that pushed as replies landed would have made the prompt's
+   evidence order a function of network timing, and every reading it produced would be about a different
+   prompt. The same wording appearing twice in one prompt is answered once, because concurrency would
+   otherwise have both copies in flight before either wrote a memo entry.
+2. **A run that dies reports what the proposer cost.** `AblationReport.extraction` was only ever written on
+   the success path; `PartialAblation.extraction` now carries the same reading, attached by the arm at the
+   throw (the runner is generic over systems and cannot know one system's optional stage). Without it, the
+   next failure of this shape is again a bill with no explanation.
+
+The cost model the registration quotes is unchanged as a number and now has a mechanism behind it: at
+`maxPromptChars` 48,000 and a 400-character turn cap, a question prints on the order of 72-120 turns, so the
+proposer bill is a function of the prompt rather than of the haystack — which is what the 15-22 CNY band
+assumed and what 94.78 CNY disproved.

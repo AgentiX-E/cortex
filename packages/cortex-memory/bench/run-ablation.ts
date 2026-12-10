@@ -183,6 +183,8 @@ import {
   // than from a copy of the gates: `prepareExtraction` is the seam `assembleMemory` uses for `{ propose }`, so a
   // dispatch and a customer take the same path into `atom.ts`'s four gates.
   prepareExtraction,
+  // The type the arm's census reader returns, named so the reader cannot drift from the record it feeds.
+  type ExtractionPipeline,
   type EvidenceAsk,
   type PromptContract,
   type RelevanceUnits,
@@ -1138,7 +1140,9 @@ async function main(): Promise<void> {
   // The reader the arm takes, as a value rather than a `!` inside a closure: the arm validates the payload and
   // recomputes the share, so nothing here can make the meter disagree with the counts it is derived from.
   const extractionCensusReader =
-    extractionPipeline === undefined ? undefined : (): unknown => extractionPipeline.census();
+    extractionPipeline === undefined
+      ? undefined
+      : (): ReturnType<ExtractionPipeline['census']> => extractionPipeline.census();
 
   // The two readers the product asks for. Absent unless the run named it, so a dispatch of any other
   // configuration hands the product nothing it could reorder by.

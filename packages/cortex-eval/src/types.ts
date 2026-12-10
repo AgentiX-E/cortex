@@ -268,6 +268,65 @@ export type PartialAblation = {
    * nothing".
    */
   llmUsage?: UsageSnapshot | undefined;
+  /**
+   * What the extraction path did before the failure, read at the moment of the throw.
+   *
+   * `48575420551` is why: it and the report it did not write are one record apart, and the record it DID
+   * write could not say that the arm had asked the proposer 48,928 times to render 96 questions. The bill
+   * was there (`llmUsage`), the reason was not, and the reason is what turns a price into a repair.
+   *
+   * Absent when the run carried no pipeline, which is every control arm: `calls: 0` on a run that never
+   * held a proposer would read as a mechanism administered and idle rather than as one that was never built.
+   */
+  extraction?: ExtractionCensusReading | undefined;
+};
+
+/**
+ * What the extraction path did, as the arm measured it: the meter `D1` reads.
+ *
+ * ## Why it is a named type rather than a field of the report
+ *
+ * It appears in two records with two readers and one meaning. `AblationReport` carries it so a finished run
+ * can be judged, and `PartialAblation` carries it so a run that DIES can be -- `48575420551` drove the
+ * proposer 48,928 times, advanced to question 100 of 150, and left a failure record that could not say how
+ * many of those calls bought atoms for text the reader never saw. The defect was in the arm, but the reason
+ * nobody could see it from the artifact is that the census was only ever written on the success path.
+ *
+ * ## Why `verbatimShare` is recomputed and `null`-able
+ *
+ * It is `verbatim / atoms`, derived by the arm from the two counts on the same record so the three cannot
+ * disagree. `null` rather than `0` when no atom was produced: zero would clear `D1`'s bar (<= 45%) for the
+ * worst possible reason, and `PREREGISTRATION-EXTRACTION.md` section 4's void rule exists precisely to stop a
+ * run that extracted nothing from reading as a run that extracted perfectly.
+ *
+ * ## Why `cache.entries` is not here
+ *
+ * It is a **bound**, not a count: it says how full one memo is, and summing it across workers that share one
+ * memo would report three times the texts the run ever held. The four counters beside it are what the cost
+ * argument in the registration's section 3 needs -- hits are the memo working, `drifted` is a prompt version
+ * that invalidated its own entries.
+ */
+export type ExtractionCensusReading = {
+  /** Distinct sentences asked about, memo hits included. */
+  readonly turns: number;
+  /** Calls actually spent. */
+  readonly calls: number;
+  /** Atoms handed to the renderer. */
+  readonly atoms: number;
+  /** Of those, the ones that are slices rather than distillations. */
+  readonly verbatim: number;
+  /** `D1`: the share of published atoms that are slices of their source, or `null` if none was published. */
+  readonly verbatimShare: number | null;
+  /** Sentences the model answered with nothing usable. */
+  readonly withoutAtoms: number;
+  readonly failed: { readonly provider: number; readonly malformed: number };
+  readonly refused: { readonly empty: number; readonly unattested: number };
+  readonly cache: {
+    readonly hits: number;
+    readonly misses: number;
+    readonly drifted: number;
+    readonly evicted: number;
+  };
 };
 
 /** One finished repetition, both sides, in dataset order. */
