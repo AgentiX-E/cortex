@@ -1251,8 +1251,18 @@ this name.
 A comparison row is two numbers, and the adapter could state neither of them until it forwarded two options:
 
 ```ts
+import type { LLM } from '@agentix-e/cortex-core';
+import { CortexProductProvider } from '@agentix-e/cortex-memory';
+import { SqliteStorage } from '@agentix-e/cortex-storage/sqlite';
+
+declare const llm: LLM;
+declare const embedder: { embed(texts: string[]): Promise<readonly Float64Array[]> };
+
 const provider = new CortexProductProvider({
-  llm, now, embed, storage,
+  llm,
+  now: Date.now(),
+  embed: (texts) => embedder.embed(texts),
+  storage: () => new SqliteStorage(),
   // The retrieval knobs of §6.9, minus the two the assembly owns.
   index: { channels: ['lexical'], lexicalWeighting: 'idf' },
   // The room, which is this row's cost dimension.
