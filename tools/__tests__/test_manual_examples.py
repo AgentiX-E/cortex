@@ -74,7 +74,12 @@ def test_the_real_manual_compiles_and_its_tables_match_the_option_types() -> Non
 
 def test_an_option_removed_from_the_table_is_reported_at_the_table(tmp_path: Path) -> None:
     # The direction that loses information: the type still accepts `ask`, the page no longer says so.
-    target = mutated(tmp_path, lambda text: re.sub(r'^\| `ask` \|.*\n', '', text, count=1, flags=re.M))
+    # The pipe layout is Prettier's, not this file's: a row is `| name` padded to the column, so the spacing
+    # between the name and the next pipe is not a thing to match on -- it moved the first time the manual was
+    # formatted, and the mutation silently stopped mutating.
+    target = mutated(
+        tmp_path, lambda text: re.sub(r'^\| `ask`\s*\|.*\n', '', text, count=1, flags=re.M)
+    )
     result = run('--file', str(target))
     assert result.returncode == 1
     assert 'CortexMemoryOptions.ask is declared in the type and not documented' in result.stderr
@@ -83,7 +88,7 @@ def test_an_option_removed_from_the_table_is_reported_at_the_table(tmp_path: Pat
 def test_an_option_invented_by_the_table_is_reported_at_the_row(tmp_path: Path) -> None:
     # The other direction, and the more embarrassing one: a documented option that does not exist.
     def add_row(text: str) -> str:
-        anchor = '| `llm` | `LLM` |'
+        anchor = '| `llm`'
         index = text.index(anchor)
         end = text.index('\n', index) + 1
         return text[:end] + '| `temperature` | `number` | `0` | A knob that was removed. |\n' + text[end:]
@@ -94,14 +99,14 @@ def test_an_option_invented_by_the_table_is_reported_at_the_row(tmp_path: Path) 
     assert 'CortexMemoryOptions.temperature is documented and not declared' in result.stderr
     # It must name the row's own line, not the table's opening marker.
     text = target.read_text(encoding='utf8')
-    assert f':{line_of(text, "| `temperature` |")}:' in result.stderr
+    assert f':{line_of(text, "| `temperature`")}:' in result.stderr
 
 
 def test_a_duplicate_row_is_refused(tmp_path: Path) -> None:
     # A duplicate is how a table loses a row while looking complete: the set comparison still passes
     # only because the other row is counted twice.
     def duplicate(text: str) -> str:
-        anchor = '| `now` | `number` |'
+        anchor = '| `now`'
         index = text.index(anchor)
         end = text.index('\n', index) + 1
         return text[:end] + text[index:end] + text[end:]
