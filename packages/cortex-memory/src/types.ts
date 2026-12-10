@@ -11,6 +11,7 @@ import type { LLM, ValueFunction } from '@agentix-e/cortex-core';
 import type { Corpus } from './corpus.js';
 import type { EvidenceAsk, PromptContract, RelevanceUnits, TurnCutMarker } from './prompt.js';
 import type { ReaderSearchOptions } from './reader-search.js';
+import type { ExtractionPipeline } from './extraction.js';
 import type { SearchIndexOptions } from './retrieval/search-index.js';
 import type { SupersededRendering } from './superseded.js';
 import type { WidthPlanOptions } from './width.js';
@@ -537,6 +538,15 @@ export type CortexMemoryOptions = {
    * so the second look spends ordering and no characters. Absent means the first pass alone, byte for byte.
    */
   readerSearch?: ReaderSearchOptions | undefined;
+
+  /**
+   * The extraction path: print atoms instead of the turns they were derived from.
+   *
+   * The **pipeline** and not its options, because the renderer asks it per turn and the erasure reaches it
+   * by wording; both need the same memo, and two constructions of one would be two memos. Absent means the
+   * prompt is byte-identical to the one every published number was read under.
+   */
+  extraction?: ExtractionPipeline | undefined;
 
   /**
    * The unit the evidence room is spent in. Absent means `'turn'`.

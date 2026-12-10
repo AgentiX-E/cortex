@@ -1,18 +1,15 @@
 # Pre-registration — the reader is shown atoms instead of turns
 
-**Status:** pending. Blocked on the option it names.
+**Status:** pending. Dispatchable, not dispatched.
 
-**Blocked on:** `extraction` -- `assembleMemory` has no such key, so no arm can carry it and nothing
-below can be dispatched. `DESIGN-EXTRACTION-PATH.md` is the design that would remove the block.
+**The block is gone.** This registration said `Blocked on: extraction` for one round, because
+`assembleMemory` had no such key. It has one now -- `extraction: { llm }` builds the shipped gates and
+`extraction: { propose }` takes a caller's -- so an arm can carry this treatment. Ledger rows 37 and 38
+are `product` (gated on the option's absence), and `guard:prereg-knobs` reads this registration
+`buildable` for a reason that is now true: `extraction` is a name the composition root accepts.
 
-**How this block is known, and how it is not.** `guard:prereg-knobs` reads this registration
-`buildable`, and that reading is wrong in the direction that matters: the word `extraction` occurs in
-the dispatch path as *data* -- a workflow `description:`, a JSON blob in a comparison script, a tuple of
-axis names -- and the knob census searches text. The comments and docstrings that also carried it no
-longer count (`tools/prereg-knobs.mjs` strips those; three tests in `test_prereg_knobs.py` are the
-boundary), but a name that survives as vocabulary cannot be told from a knob by any search. So the
-block is **declared here rather than detected there**, which is the same distinction the ledger makes
-between a row and a derivation, and it is why this paragraph exists instead of an issue.
+**What is still missing is the dispatch, and it is the only thing missing.** Pricing in §3, the bars in
+§2 and the void rule in §4 are unchanged.
 
 ## 0. What is being tested, and why now
 

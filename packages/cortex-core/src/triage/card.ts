@@ -149,6 +149,18 @@ export type CardQueueOptions = {
    * Absent is honest: a queue that was never given a transcript holds none, and reporting zero is true.
    */
   turns?: TextEraser | undefined;
+  /**
+   * The extraction memo, when this queue's owner keeps one.
+   *
+   * A third eraser rather than a second use of {@link turns}, and for the reason those two are separate
+   * from each other: the counts have to stay separate. A turn is a sentence a person said; an atom is a
+   * sentence a model derived from it. Folding them into one eraser would make `removed.turns` a sum of two
+   * different quantities, and the record's job is to say how much of each surface went.
+   *
+   * Absent is honest: a queue whose owner never ran the extraction path holds no atoms, and reporting
+   * zero is true.
+   */
+  atoms?: TextEraser | undefined;
 };
 
 const DEFAULT_DECAY_MS = 180 * 24 * 60 * 60 * 1000;
@@ -198,6 +210,7 @@ export class CardQueue {
   private readonly vectors: VectorEraser | undefined;
   /** The transcript this queue can erase, when the caller supplied one. */
   private readonly turns: TextEraser | undefined;
+  private readonly atoms: TextEraser | undefined;
 
   constructor(federation: FederatedStorage, writer: TriageWriter, options: CardQueueOptions = {}) {
     this.federation = federation;
@@ -207,6 +220,7 @@ export class CardQueue {
     this.table = options.table ?? 'facts';
     this.vectors = options.vectors;
     this.turns = options.turns;
+    this.atoms = options.atoms;
     this.eraseLog = new ErasureLog(federation);
   }
 
@@ -560,6 +574,9 @@ export class CardQueue {
     // closed last and a retry erases what is left.
     const vectors = this.vectors?.forget(plan.texts) ?? 0;
     const turns = (await this.turns?.forget(plan.texts)) ?? 0;
+    // The ninth surface, beside the transcript and for the same reason: an atom is derived from a turn,
+    // so a turn that is gone while its paraphrase is still in a memo is an erasure that left a copy.
+    const atoms = (await this.atoms?.forget(plan.texts)) ?? 0;
     const record = await this.eraseLog.complete(
       opened,
       {
@@ -568,6 +585,7 @@ export class CardQueue {
         releases: removed.releases,
         vectors,
         turns,
+        atoms,
       },
       at,
     );
@@ -588,6 +606,7 @@ export class CardQueue {
     releases: number;
     vectors: number;
     turns: number;
+    atoms: number;
     texts: readonly string[];
   }> {
     const card = await this.get(id);
@@ -617,6 +636,7 @@ export class CardQueue {
       // store had nothing would be a number this file made up.
       vectors: this.vectors?.held(texts) ?? 0,
       turns: (await this.turns?.held(texts)) ?? 0,
+      atoms: (await this.atoms?.held(texts)) ?? 0,
       texts,
     };
   }

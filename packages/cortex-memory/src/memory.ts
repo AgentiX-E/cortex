@@ -75,6 +75,7 @@ import {
   planAbstentionRecovery,
 } from './abstention-recovery.js';
 import { planReplyRepair } from './reply-repair.js';
+import type { ExtractionCensus, ExtractionPipeline } from './extraction.js';
 import {
   buildSecondLookPrompt,
   digestOf,
@@ -325,6 +326,14 @@ export class CortexMemory implements SessionAwareMemorySystem {
    * against every total. The refusal happens once, at the place the value was chosen.
    */
   readonly #secondLookOptions: ReaderSearchOptions | undefined;
+
+  /**
+   * The extraction pipeline, when the caller named one.
+   *
+   * Read per answer rather than per turn, because it is the object the composition root also hands to the
+   * erasure: a copy made here would be a second memo holding bytes nobody can erase.
+   */
+  readonly #extraction: ExtractionPipeline | undefined;
 
   /**
    * What the second look did, across every question this instance answered.
@@ -1052,6 +1061,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     // absent, which is the first pass alone.
     this.#secondLookOptions =
       options.readerSearch === undefined ? undefined : readerSearchOptions(options.readerSearch);
+    this.#extraction = options.extraction;
     this.#corpus = options.corpus;
 
     // The retrieval stack is resolved once, here, rather than per question, because one of the two things
@@ -1097,6 +1107,34 @@ export class CortexMemory implements SessionAwareMemorySystem {
     if (filter === undefined) return undefined;
     if (filter.routes !== undefined && !filter.routes.includes(route)) return undefined;
     return filter;
+  }
+
+  /**
+   * The turns an answer will print, with atoms in place of the text they were derived from.
+   *
+   * ## Why this is the only place the mechanism touches the answer
+   *
+   * It is applied **after the route filter and before the width**, which are the two halves of one
+   * argument: the width is a budget over the turns this route will deliver, so a width computed over
+   * turns that are about to be replaced by shorter text would fund evidence the prompt does not need --
+   * and a substitution applied after the prompt would be a description of a prompt rather than an input
+   * to one. The same sentence `#answerWithBareRetry` already carries for `#widthFor`.
+   *
+   * Everything downstream therefore sees the atoms as the turn: the budget spends their characters, the
+   * prompt prints them, and the evidence record counts what was printed. No second pass rewrites the text
+   * later, which is what keeps "the reader was shown 7,326 tokens" a measurement of the delivered prompt
+   * rather than of the one that was designed.
+   *
+   * ## Why identity survives
+   *
+   * Only `content` changes. `id`, `ordinal`, `value`, `createdAt` and the rest are the turn's, so every
+   * instrument keyed on `turn.id` -- the evidence record, the supersede marks, the turn-window census --
+   * reports the same turn it would have reported without this option. A version that re-identified the
+   * turns would make two arms incomparable in the one way their artifacts are supposed to agree.
+   */
+  async #rendered(turns: readonly AdmittedTurn[]): Promise<readonly AdmittedTurn[]> {
+    if (this.#extraction === undefined) return turns;
+    return this.#extraction.render(turns);
   }
 
   /**
@@ -1759,6 +1797,20 @@ export class CortexMemory implements SessionAwareMemorySystem {
   } | null {
     if (this.#secondLookOptions === undefined) return null;
     return { ...this.#secondLookCensus };
+  }
+
+  /**
+   * What the extraction path did, or `null` when this memory prints turns.
+   *
+   * `null` rather than a zeroed census for the reason {@link readerSearchCensus} answers `null`: a build
+   * that never carried the path must say so by omission, or its artifact claims a treatment the index
+   * never issued. `verbatimShare` is the reading `D1` is defined on -- the share of atoms that are slices
+   * of their turn rather than distillations -- and it is computed here, from the atoms the reader was
+   * shown, rather than by a script over a reviewed page.
+   */
+  extractionCensus(): ExtractionCensus | null {
+    if (this.#extraction === undefined) return null;
+    return this.#extraction.census();
   }
 
   /**
@@ -2714,7 +2766,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     route: TurnCapRoute,
     questionDate: string | undefined,
   ): Promise<Answer> {
-    const kept = this.#turnsForRoute(turns, route);
+    const kept = await this.#rendered(this.#turnsForRoute(turns, route));
     if (kept.length === 0) return this.#declinedEmpty();
     // §14.126. After the route filter and before the prompt, because both halves of that ordering are
     // load-bearing: a width computed over turns this route will not see would fund evidence the prompt

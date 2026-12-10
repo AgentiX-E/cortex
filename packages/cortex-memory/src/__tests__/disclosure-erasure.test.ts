@@ -133,13 +133,17 @@ describe('erasing through the session', () => {
       releases: 0,
       vectors: 0,
       turns: 0,
+      atoms: 0,
     });
+    // `atoms: 0` is the truthful count for a boundary whose owner ran no extraction path: the erasure
+    // could not reach a memo, and zero is what it found there.
     expect(erasedHealth.record.removed).toEqual({
       facts: 1,
       cards: 0,
       releases: 1,
       vectors: 0,
       turns: 0,
+      atoms: 0,
     });
 
     // 1. The four read paths a person and a colleague actually use.

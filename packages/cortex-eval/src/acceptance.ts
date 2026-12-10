@@ -625,7 +625,12 @@ export const CRITERIA: readonly Criterion[] = [
     kind: 'aim',
     source: {
       kind: 'unrun',
-      reason: 'the distillation reading needs an A3 run; see docs/MEASURE-DISTILLATION.md',
+      reason:
+        'the meter is now in the product -- `CortexMemory.extractionCensus()` reports `verbatimShare` over the atoms ' +
+        'a reader was actually shown -- and the reading is still unrun: it needs a dispatch of ' +
+        'PREREGISTRATION-EXTRACTION.md, which is priced there at 12-18 CNY for the pair. Until then the only ' +
+        'measurement of this quantity is the offline census over the 20 A3 pairs in docs/MEASURE-DISTILLATION.md ' +
+        '(44.1% on prompt v4), and that is a reading about a reviewed page rather than about a run',
     },
     onMiss:
       'Above 45% the proposer is cutting sentences rather than extracting facts, which is the complaint that started this line of work.',

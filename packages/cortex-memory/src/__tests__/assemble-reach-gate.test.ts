@@ -145,6 +145,29 @@ describe('every gated capability names an option the composition root accepts', 
         (match) => match[1] as string,
       ),
     );
+    // A third shape, added when row 38 caught this file being too narrow again: the field is **resolved into a
+    // local** and the local is forwarded by shorthand.
+    //
+    //     const extraction = options.extraction === undefined ? undefined : resolveExtraction(options.extraction);
+    //     ...(extraction === undefined ? {} : { extraction }),
+    //
+    // This is the same widening as the second shape one level out, and it exists for the same reason: the
+    // object that travels is the pipeline, not the options, because two objects have to share one memo. A gate
+    // that only recognised `{ x: <anything> options.x }` would report a real forward as missing, and the lesson
+    // this file already carries is that a false negative here teaches exemptions rather than reading.
+    const resolved = new Set(
+      [...source.matchAll(/const\s+([A-Za-z][A-Za-z0-9]*)\s*=[^;]*?\boptions\.\1\b/gsu)].map(
+        (match) => match[1] as string,
+      ),
+    );
+    const shorthand = new Set(
+      [
+        ...source.matchAll(
+          /\.\.\.\(\s*([A-Za-z][A-Za-z0-9]*)\s*===\s*undefined\s*\?\s*\{\}\s*:\s*\{\s*\1\s*\}\s*\)/gu,
+        ),
+      ].map((match) => match[1] as string),
+    );
+    for (const name of shorthand) if (resolved.has(name)) forwarded.add(name);
     const unforwarded: string[] = [];
     for (const row of declarations()) {
       if (typeof row.gate !== 'string') continue;

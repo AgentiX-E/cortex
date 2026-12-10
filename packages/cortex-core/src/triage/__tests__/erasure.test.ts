@@ -203,7 +203,7 @@ describe('what one erasure removes, surface by surface', () => {
 
     expect(record.reason).toBe('user-request');
     expect(record.completedAt).toBe(START);
-    expect(record.removed).toEqual({ facts: 1, cards: 1, releases: 0, vectors: 0, turns: 0 });
+    expect(record.removed).toEqual({ facts: 1, cards: 1, releases: 0, vectors: 0, turns: 0, atoms: 0 });
 
     // The tombstone: identity and timeline survive, every copy of the wording does not.
     expect(erased?.state).toBe('forgotten');
@@ -269,7 +269,7 @@ describe('what one erasure removes, surface by surface', () => {
       acknowledge: ERASURE_TOKEN,
       reason: 'user-request',
     });
-    expect(record.removed).toEqual({ facts: 1, cards: 0, releases: 1, vectors: 0, turns: 0 });
+    expect(record.removed).toEqual({ facts: 1, cards: 0, releases: 1, vectors: 0, turns: 0, atoms: 0 });
 
     const [kept] = await w.writer.releases();
     expect(kept?.text).toBe(null);
@@ -332,7 +332,7 @@ describe('the record', () => {
       acknowledged: ERASURE_TOKEN,
       requestedAt: START,
       completedAt: START,
-      removed: { facts: 1, cards: 1, releases: 0, vectors: 0, turns: 0 },
+      removed: { facts: 1, cards: 1, releases: 0, vectors: 0, turns: 0, atoms: 0 },
     });
   });
 
@@ -447,7 +447,7 @@ describe('the record', () => {
     expect(record.requestedAt).toBe(START - 5);
     expect(record.completedAt).toBe(START + 1_000);
     expect(record.reason).toBe('retention-policy');
-    expect(record.removed).toEqual({ facts: 1, cards: 1, releases: 0, vectors: 0, turns: 0 });
+    expect(record.removed).toEqual({ facts: 1, cards: 1, releases: 0, vectors: 0, turns: 0, atoms: 0 });
     for (const reading of await residue(w, 'Falcon')) expect(reading.hits).toBe(0);
   });
 });
@@ -604,3 +604,64 @@ class Reversing implements Storage {
     await this.inner.close();
   }
 }
+
+/**
+ * The ninth surface: text nobody wrote.
+ *
+ * An atom is a sentence the model derived from a turn. It is a copy of what the person said in the only
+ * sense that matters after an erasure — someone can read it — and until this surface existed the memo would
+ * have gone on answering with a paraphrase of a withdrawn sentence while the record reported a complete
+ * erasure. The two counts are asserted separately because they are different quantities: folding them into
+ * one number would make `removed.turns` a sum of sentences a person said and sentences a model wrote.
+ */
+describe('the ninth surface', () => {
+  function eraser(held: Set<string>) {
+    return {
+      forget(texts: readonly string[]): number {
+        let removed = 0;
+        for (const text of new Set(texts)) if (held.delete(text)) removed += 1;
+        return removed;
+      },
+      held(texts: readonly string[]): number {
+        return new Set(texts).size === 0 ? 0 : [...new Set(texts)].filter((text) => held.has(text)).length;
+      },
+    };
+  }
+
+  it('erases the memo entries and counts them apart from the transcript', async () => {
+    const w = world();
+    const memo = new Set([SECRET]);
+    const queue = new CardQueue(w.federation, w.writer, {
+      now: () => START,
+      decayMs: 1_000,
+      atoms: eraser(memo),
+    });
+    const admission = await w.writer.admit(SECRET, { id: 'f1', now: START });
+    await queue.open(admission);
+
+    // The consent prompt names the surface, so nobody agrees to an erasure that leaves a copy.
+    await expect(
+      queue.forget('f1', { acknowledge: 'yes', reason: 'user-request' }),
+    ).rejects.toThrow(/derived atoms:\s+1/);
+
+    const { record } = await queue.forget('f1', {
+      acknowledge: ERASURE_TOKEN,
+      reason: 'user-request',
+    });
+
+    expect(record.removed.atoms).toBe(1);
+    expect(record.removed.turns).toBe(0);
+    expect(memo.size).toBe(0);
+  });
+
+  it('reports zero for a queue that was never given a memo', async () => {
+    const w = world();
+    await say(w, SECRET, 'f1');
+    const { record } = await w.queue.forget('f1', {
+      acknowledge: ERASURE_TOKEN,
+      reason: 'user-request',
+    });
+    // Zero and not absent: this erasure could reach no atom cache, and the record says what it found there.
+    expect(record.removed.atoms).toBe(0);
+  });
+});

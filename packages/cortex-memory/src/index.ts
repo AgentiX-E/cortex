@@ -247,6 +247,17 @@ export {
   type SecondLookVerdict,
 } from './reader-search.js';
 
+// The extraction path: the caller `buildProposerPrompt` did not have. Exported because an arm has to build
+// it from a proposer and hand it to `assembleMemory`, and because a deployment that erases needs to ask it
+// how many derived atoms it still holds -- a reader for `removed.atoms`.
+export {
+  ExtractionPipeline,
+  prepareExtraction,
+  type ExtractionCensus,
+  type ExtractionOptions,
+  type ExtractionProposer,
+} from './extraction.js';
+
 // composition
 export { CortexMemory } from './memory.js';
 

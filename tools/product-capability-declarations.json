@@ -332,11 +332,22 @@
     {
       "id": 37,
       "capability": "the extraction proposer: atoms from a frame rather than sentences",
-      "expect": "product-blocked",
-      "symbol": "buildProposerPrompt",
+      "expect": "product",
+      "symbol": "TriageProposer",
       "site": "packages/cortex-core/src/triage/proposer.ts",
       "d3": "declared: states the frame, the caps and the redaction vocabulary the model must answer in, so what comes back is extracted against the caller's own schema rather than summarised freely",
-      "reason": "Exported from `cortex-core`'s barrel and called by nothing: the only importers in the tree are `proposer.test.ts` and the barrel itself, so the extraction path is a prompt builder with no sender -- in `src/`, in `tools/`, or in the harness. D1 would therefore read the fidelity of a prompt nothing sends. Recorded as debt for the reason the state means \"implemented, tested, unreachable\": the capability is real, the caller is the part nobody wrote, and S10 is the criterion that says what it is worth -- a system can beat a verbatim window by choosing what text it prints, and this product still prints the window."
+      "reason": "Reachable since the extraction path shipped: `assembleMemory({ extraction: { llm } })` constructs a `TriageProposer` and hands its `propose` to `ExtractionPipeline`, which asks it about every turn a question is about to print -- so the prompt at `buildProposerPrompt` is sent, and D1 measures atoms a reader was shown rather than atoms a test built. The row was written against `buildProposerPrompt`, the helper that had no caller; the symbol is the class because that is the unit a caller constructs, and a row naming an internal helper would stay `blocked` while the capability shipped. Absent the option, the prompt is byte-identical to every published reading; `assemble-extraction.test.ts` asserts that with a proposer that throws.",
+      "gate": "options.extraction === undefined"
+    },
+    {
+      "id": 38,
+      "capability": "the extraction path: atoms printed instead of the turns they came from",
+      "expect": "product",
+      "symbol": "prepareExtraction",
+      "site": "packages/cortex-memory/src/extraction.ts",
+      "gate": "options.extraction === undefined",
+      "d3": "declared: asks the proposer once per distinct sentence (memoised by wording and prompt version), projects each statement to the offsets it cites in its turn, and hands the renderer the atoms -- so a question pays for what it prints rather than for the corpus",
+      "reason": "The mechanism `S10` (turn window, +3) is the cheap half of: a window inside a turn. This is the other half -- text nobody wrote -- and DESIGN-EXTRACTION-PATH.md is its design. Off by default because every published number was read without it, and gated on the option rather than defaulted on for the same reason. Censused per answer: calls, failures by kind, atoms, verbatim share (the quantity D1 is defined on, now read from the product's own atoms rather than from a script over a reviewed page), refusals by cause, and the memo's hits/evictions. ERASURE: the memo is the ninth surface, reached from the disclosure boundary, so an atom derived from a withdrawn turn goes with it."
     }
   ],
   "boundary": [
@@ -392,7 +403,6 @@
         "createLocalLLM",
         "describeProfile",
         "OpenAICompatibleLLM",
-        "PROPOSER_PROMPT_VERSION",
         "ProfileError",
         "readApiKey",
         "resolveLlmProfile"

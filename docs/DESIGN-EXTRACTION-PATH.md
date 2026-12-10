@@ -3,8 +3,10 @@
 `buildProposerPrompt` is exported from `cortex-core` and called by nothing.
 `AUDIT-LEDGER-COMPLETENESS.md` §4 records that; this document is the design that would end it.
 
-**Status:** design. No code, no reading. The registration is `PREREGISTRATION-EXTRACTION.md`, and it
-is blocked on the option it names.
+**Status:** implemented, unrun. The option, the pipeline, the renderer branch and the ninth erasure
+surface exist; the registration in `PREREGISTRATION-EXTRACTION.md` is dispatchable and has not been
+dispatched, so there is no reading and `D1` stays `unrun`. §8 records the three places the shipped code
+differs from this design, and why.
 
 ## 1. The gap, stated as a measurement rather than as an absence
 
@@ -34,12 +36,12 @@ Two consequences follow, and both are currently true:
 
 ## 2. What extraction would change, and the one thing it must not
 
-| | today | with the path |
-| --- | --- | --- |
-| what the reader sees | turns, cut to a window | atoms, each citing the turn and span it came from |
-| when the model is called | once per question | once per turn, **at ingest**, memoised by `(turn, prompt version)` |
-| what a question costs | the prompt | the prompt — the extraction calls are not on it |
-| what erasure has to reach | eight surfaces | the atoms, which are a ninth |
+|                           | today                  | with the path                                                      |
+| ------------------------- | ---------------------- | ------------------------------------------------------------------ |
+| what the reader sees      | turns, cut to a window | atoms, each citing the turn and span it came from                  |
+| when the model is called  | once per question      | once per turn, **at ingest**, memoised by `(turn, prompt version)` |
+| what a question costs     | the prompt             | the prompt — the extraction calls are not on it                    |
+| what erasure has to reach | eight surfaces         | the atoms, which are a ninth                                       |
 
 The bill is the point. Extraction moves cost from **read time to write time**, and a question asked
 twice pays for the turns' atoms once. That is what a 6.8K-token, 94.4% competitor is doing, and it is
@@ -53,14 +55,14 @@ what the store actually returned); the extraction cache is the same pattern with
 
 ## 3. Where it lives
 
-| layer | module | what it owns |
-| --- | --- | --- |
-| `cortex-core` | `src/triage/proposer.ts` (exists) | the prompt, the version, the caps, the redaction vocabulary |
-| `cortex-core` | `src/extraction/atom.ts` (new) | `Atom` — the derived text, its turn, its span, its kind — and the projection from a `ProposedFact` |
-| `cortex-core` | `src/extraction/cache.ts` (new) | the memo: `(turnId, promptVersion)` → atoms, `forget`, `held`, `stats`, refusal on version drift |
-| `cortex-ai` | `src/llm.ts` (exists) | the one call; no new provider surface |
-| `cortex-memory` | `src/extraction.ts` (new) | `prepareExtraction({ propose, store, promptVersion })`, the batching, the failure policy |
-| `cortex-memory` | `src/prompt.ts` (exists) | a renderer that prints atoms when the arm carries them, turns when it does not |
+| layer           | module                            | what it owns                                                                                       |
+| --------------- | --------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `cortex-core`   | `src/triage/proposer.ts` (exists) | the prompt, the version, the caps, the redaction vocabulary                                        |
+| `cortex-core`   | `src/extraction/atom.ts` (new)    | `Atom` — the derived text, its turn, its span, its kind — and the projection from a `ProposedFact` |
+| `cortex-core`   | `src/extraction/cache.ts` (new)   | the memo: `(turnId, promptVersion)` → atoms, `forget`, `held`, `stats`, refusal on version drift   |
+| `cortex-ai`     | `src/llm.ts` (exists)             | the one call; no new provider surface                                                              |
+| `cortex-memory` | `src/extraction.ts` (new)         | `prepareExtraction({ propose, store, promptVersion })`, the batching, the failure policy           |
+| `cortex-memory` | `src/prompt.ts` (exists)          | a renderer that prints atoms when the arm carries them, turns when it does not                     |
 
 `assembleMemory` gains one option:
 
@@ -97,11 +99,11 @@ default would silently redefine the arm those numbers describe.
 
 `S10` is the criterion the path is aimed at, and `D1` is its guard rail:
 
-| criterion | today | after the path |
-| --- | --- | --- |
-| `D1` share of atoms that are verbatim runs of their frame, ≤ 45% | **unrun** — no sender | runnable: the A3 pairs feed a prod function instead of a prompt |
-| `S10` turn window, net correct answers ≥ −5 | **pass** at +3 | unchanged unless the arm carries atoms; the registered arm does not |
-| a new criterion for atoms on `IE` | — | registered in `PREREGISTRATION-EXTRACTION.md` §2, +9 of 120 |
+| criterion                                                        | today                 | after the path                                                      |
+| ---------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------- |
+| `D1` share of atoms that are verbatim runs of their frame, ≤ 45% | **unrun** — no sender | runnable: the A3 pairs feed a prod function instead of a prompt     |
+| `S10` turn window, net correct answers ≥ −5                      | **pass** at +3        | unchanged unless the arm carries atoms; the registered arm does not |
+| a new criterion for atoms on `IE`                                | —                     | registered in `PREREGISTRATION-EXTRACTION.md` §2, +9 of 120         |
 
 `IE` (120 of the 500 questions) is where it is aimed and `MR` (121) is where it is not: `IE`'s gold is a fact stated in one turn, so
 printing the fact rather than the turn is strictly less text for the same answer. `MR`'s gold is a
@@ -119,9 +121,34 @@ because `IE` is where a fact is the answer.
 
 ## 7. The order of work
 
-1. `atom.ts` + `cache.ts` + `extraction.ts`, with the refusal and the span check (tests first).
+1. `atom.ts` + `cache.ts` + `extraction.ts`, with the refusal and the span check (tests first). **Done.**
 2. The renderer branch, behind `extraction`, with a test that asserts the **registered** prompt is
    byte-identical when the option is absent — the `promptDigest` instrument from §16.7 is the check.
-3. The erasure surface, with `C7`/`C8` re-read at `0`.
-4. Dispatch the registration. Until step 4, ledger row 37 stays `blocked` and `D1` stays `unrun`, and
-   neither is allowed to be reported as anything else.
+   **Done, as byte equality against a memory assembled without the option and against one whose
+   proposer throws**; the digest instrument is for two dispatched arms, and this is cheaper and stricter
+   for the same claim.
+3. The erasure surface, with `C7`/`C8` re-read at `0`. **Done**: the memo is `removed.atoms`, counted
+   apart from `removed.turns`, and `held` reads `0` after `forget`.
+4. Dispatch the registration. Until step 4, ledger row **38** is the path (`product`, gated) and `D1`
+   stays `unrun`, and neither is allowed to be reported as anything else.
+
+## 8. Where the shipped code differs from this design
+
+Three differences, each a measurement rather than a preference.
+
+1. **The call is at render, not at ingest.** §2 said ingest, on the argument that extraction moves cost
+   from read time to write time. It does — and at ingest it also pays for every turn in the haystack, of
+   which the registered arm prints about forty. Atoms are a function of `(text, prompt version)`, so the
+   two placements produce identical atoms; the lazy one produces them for a tenth of the bill. The memo
+   survives across questions, so a repeated sentence is still paid for once.
+2. **The prompt is `triage-proposer/v4`, unchanged.** A new prompt for extraction would need its own
+   fidelity dataset before `D1` could be read on it. Reusing the proposer means `D1`'s existing 20-pair
+   dataset (and its 44.1% reading, `MEASURE-DISTILLATION.md`) is a reading about the atoms the product
+   prints. The four gates come with it: content grounding, the rule re-check, `retention: 'never'` and the
+   span bounds — which is why `assembleMemory({ extraction: { llm } })` is the arm to use and
+   `{ propose }` is the escape hatch for a deployment with its own.
+3. **The memo is keyed by wording, not by turn identity.** §3 said `(turnId, promptVersion)`. Wording is
+   the key erasure already uses on every other surface (`Corpus.forget`, `SearchIndex.forget`,
+   `EmbeddingMemo.forget`), it makes two identical turns cost one call, and it needs no identity the
+   boundary never sees. The version stays part of the entry, so a prompt change **refuses** rather than
+   misses — `drifted` is counted.

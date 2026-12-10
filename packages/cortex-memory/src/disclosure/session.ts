@@ -108,6 +108,14 @@ export type DisclosureSessionOptions = {
    * records report `turns: 0` truthfully.
    */
   readonly turns?: TextEraser | undefined;
+  /**
+   * The extraction memo, when the deployment keeps one.
+   *
+   * Forwarded to the queue rather than held here, because the queue is what writes the erasure record and
+   * a surface the record does not count is a surface the consent prompt under-reports. Absent is honest --
+   * a boundary whose owner never ran the extraction path holds no derived text.
+   */
+  readonly atoms?: TextEraser | undefined;
 };
 
 export type SayResult = {
@@ -144,6 +152,7 @@ export class DisclosureSession {
       ...(options.table === undefined ? {} : { table: options.table }),
       ...(options.vectors === undefined ? {} : { vectors: options.vectors }),
       ...(options.turns === undefined ? {} : { turns: options.turns }),
+      ...(options.atoms === undefined ? {} : { atoms: options.atoms }),
     });
     this.assembler = new ReadSideAssembler(federation);
     this.proposer = options.proposer;

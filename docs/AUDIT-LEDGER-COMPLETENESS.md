@@ -20,16 +20,16 @@ saying 24/33.
 
 That is not a hypothetical. `packages/cortex-memory/src/reader-search.ts` is a mechanism with:
 
-| fact | where |
-| --- | --- |
-| a public option on the composition root | `assemble.ts`, `readonly readerSearch?: ReaderSearchOptions` |
-| a resolved field and a per-question census in the class | `memory.ts`, `#secondLookOptions`, `readerSearchCensus()` |
-| two barrels exporting its pure functions | `index.ts`, and `memory.ts` importing four of them |
-| a pre-registration and a decided reading | `PREREGISTRATION-MULTI-STEP.md`, run `45989342121`, **−1.65 points at p = 0.2266** on 121 paired `MR` questions |
-| a row in this ledger | **none** |
+| fact                                                    | where                                                                                                           |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| a public option on the composition root                 | `assemble.ts`, `readonly readerSearch?: ReaderSearchOptions`                                                    |
+| a resolved field and a per-question census in the class | `memory.ts`, `#secondLookOptions`, `readerSearchCensus()`                                                       |
+| two barrels exporting its pure functions                | `index.ts`, and `memory.ts` importing four of them                                                              |
+| a pre-registration and a decided reading                | `PREREGISTRATION-MULTI-STEP.md`, run `45989342121`, **−1.65 points at p = 0.2266** on 121 paired `MR` questions |
+| a row in this ledger                                    | **none**                                                                                                        |
 
 The ledger's own boundary check did not see it either, and the reason is exact: the boundary is the set
-of product exports whose callers are *only* the instrument, computed from `callerCount > 0`. A
+of product exports whose callers are _only_ the instrument, computed from `callerCount > 0`. A
 mechanism called by the product, with no row, is invisible to both halves.
 
 ## 2. What the census does
@@ -54,7 +54,7 @@ Three exclusions, each with a reason that is not "it was convenient":
 
 The first version of this change also got the exclusion wrong in the direction that always hides: it
 excluded **every** entry, and there are seven. Five of them — `opfs.ts`, `idb.ts`, `sqlite.ts`,
-`pg.ts`, and the `cortex-ai/agent` barrel — are `exports` subpaths whose files *declare* what an
+`pg.ts`, and the `cortex-ai/agent` barrel — are `exports` subpaths whose files _declare_ what an
 installer imports, so they are mechanisms that happen to be entry points. Excluding them made the line
 read `20 named by a row` against a ledger with 24 product rows; the four storage rows were naming
 modules the denominator had thrown away. The fraction stayed plausible and the numerator was wrong,
@@ -74,11 +74,11 @@ module without a row moves a number people already read.
 
 ## 3. The three rows it found
 
-| # | capability | state | why it existed unwritten |
-| ---: | --- | --- | --- |
-| 34 | the second look: one query written after the first pass has ranked | `product (gated)` | shipped behind `readerSearch`, measured, decided closed, declared nowhere |
-| 35 | a decline that contradicts its own list | `product (gated)` | behind `reviewPass: 'recover'`, carrying criterion `R1` at −1 of a bar of +1 |
-| 37 | the extraction proposer: atoms from a frame rather than sentences | **`blocked`** | exported from `cortex-core`'s barrel and called by nothing |
+|   # | capability                                                         | state             | why it existed unwritten                                                     |
+| --: | ------------------------------------------------------------------ | ----------------- | ---------------------------------------------------------------------------- |
+|  34 | the second look: one query written after the first pass has ranked | `product (gated)` | shipped behind `readerSearch`, measured, decided closed, declared nowhere    |
+|  35 | a decline that contradicts its own list                            | `product (gated)` | behind `reviewPass: 'recover'`, carrying criterion `R1` at −1 of a bar of +1 |
+|  37 | the extraction proposer: atoms from a frame rather than sentences  | **`blocked`**     | exported from `cortex-core`'s barrel and called by nothing                   |
 
 Row 34 and row 35 are corrections: both are product capabilities with a reading, and the ledger named
 neither. Row 35 is the worse of the two, because `R1` is an acceptance criterion — the matrix has been
@@ -97,7 +97,7 @@ packages/cortex-core/src/index.ts:285
 ```
 
 Nothing in `src/` calls it. Nothing in `tools/` calls it. The harness does not call it. So the
-distillation path that `D1` measures — *share of atoms that are verbatim runs of their frame*, on "A3
+distillation path that `D1` measures — _share of atoms that are verbatim runs of their frame_, on "A3
 round 2, 20 pairs, prompt v4" — is a prompt builder **with no sender**.
 
 Two consequences, and the second one matters more than the first:
@@ -105,9 +105,9 @@ Two consequences, and the second one matters more than the first:
 1. `D1` cannot be run as registered. An A3 run would measure the fidelity of a prompt nothing sends,
    which is why the row is `blocked` and not `unrun`.
 2. The product has no extraction at all. It prints turns, and the `S10` row's own competitor recipe is
-   where that cost is written down: *a system can beat a verbatim window by choosing what text it
+   where that cost is written down: _a system can beat a verbatim window by choosing what text it
    prints, and the cheapest version of that choice is a window inside a turn rather than an extraction
-   call per turn.* The window-inside-a-turn half shipped (`excerpt.ts`, row 4). The other half is this
+   call per turn._ The window-inside-a-turn half shipped (`excerpt.ts`, row 4). The other half is this
    module, and it has no caller in the product.
 
 Recorded as debt rather than repaired here: wiring a proposer into `assembleMemory` is a mechanism
@@ -118,14 +118,14 @@ change with its own pre-registration, and this round's subject is the count.
 The 71 are listed in the generated document. Most are helpers (`math/*`, `interfaces/*`, `types.ts`,
 `browser/rpc.ts`). The ones that are mechanisms rather than helpers are a to-do list with a shape:
 
-| module | criterion it already answers | row today |
-| --- | --- | --- |
-| `prompt.ts` | the prompt every published number is read from | none — the room and the window are rows 3 and 4 |
-| `resolution.ts` | §15's *print the same events in fewer characters* | none |
-| `sessionize.ts` | the session unit `MR` is scored in | none |
-| `relevance.ts`, `relevance-order.ts` | `S11` (`relevanceSignal: none`) | none |
-| `supersede.ts`, `conflict.ts` | `T1`-`T4`, `S12` | partial (row 19) |
-| `feedback/*` | `S19`, the adoption loop | none |
+| module                               | criterion it already answers                      | row today                                       |
+| ------------------------------------ | ------------------------------------------------- | ----------------------------------------------- |
+| `prompt.ts`                          | the prompt every published number is read from    | none — the room and the window are rows 3 and 4 |
+| `resolution.ts`                      | §15's _print the same events in fewer characters_ | none                                            |
+| `sessionize.ts`                      | the session unit `MR` is scored in                | none                                            |
+| `relevance.ts`, `relevance-order.ts` | `S11` (`relevanceSignal: none`)                   | none                                            |
+| `supersede.ts`, `conflict.ts`        | `T1`-`T4`, `S12`                                  | partial (row 19)                                |
+| `feedback/*`                         | `S19`, the adoption loop                          | none                                            |
 
 The rule that decides promotion, written now so a later round does not relitigate it per module: **a
 module needs a row when its behaviour changes what the reader is shown or what the caller must
@@ -147,3 +147,27 @@ the record and the code agree
 
 `the record and the code agree` is still the line that matters, and it now means something narrower and
 truer than it did last round.
+
+## 8. Closed one round later: the row this audit filed as `blocked` is `product`
+
+The audit's §4 named three rows. Two were bookkeeping; the third was a **missing pipeline**, and the
+round after this one built it:
+
+| row                                           | then                                | now                                                         |
+| --------------------------------------------- | ----------------------------------- | ----------------------------------------------------------- |
+| 34, the second look                           | `product (gated)`                   | unchanged                                                   |
+| 35, the decline that contradicts its own list | `product (gated)`                   | unchanged                                                   |
+| 37, the extraction proposer                   | **`blocked`** — exported, no caller | **`product (gated)`** on `options.extraction === undefined` |
+| 38, the extraction path                       | did not exist                       | `product (gated)`, `prepareExtraction`                      |
+
+The chain is `assembleMemory({ extraction: { llm } })` → `TriageProposer` → `ExtractionPipeline` →
+the renderer, so `D1` now measures atoms a reader was shown rather than atoms a test built. The ledger
+reads **38 rows, 29 product (11 gated), 0 blocked** — the first round in which the blocked count is
+zero — and the module census reads 102 reached / 29 named / 73 named by none.
+
+What the census could not see, and why the row's symbol changed: `buildProposerPrompt` is called
+**inside** `proposer.ts` by `TriageProposer.propose`, and the reach walk credits the names a file
+imports, not the names a file uses internally. So the row names `TriageProposer` — the unit a caller
+constructs — and the helper it was written against is its internals. That is a row changed toward the
+code, which is the direction this ledger requires; the alternative was a row that stays `blocked` while
+the capability ships.

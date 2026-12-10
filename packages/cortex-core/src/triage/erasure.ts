@@ -227,6 +227,16 @@ export type ErasureRecord = {
      * several sessions, and "some turns" is the kind of statement that reads as an erasure without being one.
      */
     readonly turns: number;
+    /**
+     * Derived atoms erased, from the extraction memo. Absent when the erasure owned no extraction path.
+     *
+     * The ninth surface, and the first one whose text **nobody wrote**: an atom is a sentence the model
+     * derived from a turn, so erasing the turn has to reach it or the memory goes on answering with a
+     * paraphrase of what the person withdrew. Optional rather than zeroed because records written before
+     * this surface existed, so a reader treats an absent value as "this erasure could not reach an atom
+     * cache" rather than as zero. Every record written since carries it.
+     */
+    readonly atoms: number;
   };
 };
 
@@ -263,7 +273,14 @@ export type TextEraser = {
 /** The message a caller is shown before anything is deleted, and the one an auditor reads after. */
 export function erasureWarning(
   id: string,
-  found: { facts: number; cards: number; releases: number; vectors: number; turns: number },
+  found: {
+    facts: number;
+    cards: number;
+    releases: number;
+    vectors: number;
+    turns: number;
+    atoms: number;
+  },
 ): string {
   return [
     `erasing ${JSON.stringify(id)} is permanent, and it removes every copy this store holds:`,
@@ -272,6 +289,7 @@ export function erasureWarning(
     `  release records:  ${String(found.releases)} (the wording and its digest are redacted; the override stays)`,
     `  cached vectors:   ${String(found.vectors)} (a vector cannot be read back as text, but it answers "was this stored?")`,
     `  transcript turns: ${String(found.turns)} (the same wording, anywhere it appears in the corpus)`,
+    `  derived atoms:    ${String(found.atoms)} (text the model derived from a turn, which erases with it)`,
     'nothing of the wording is kept -- not a copy, not a hash: a hash of a guessable sentence is an',
     'oracle, not a redaction. The id is burned, so a later admission cannot reuse it.',
     `to proceed, pass acknowledge: ${JSON.stringify(ERASURE_TOKEN)}`,
@@ -324,7 +342,7 @@ export class ErasureLog {
       acknowledged: record.acknowledged,
       requestedAt: record.at,
       completedAt: null,
-      removed: { facts: 0, cards: 0, releases: 0, vectors: 0, turns: 0 },
+      removed: { facts: 0, cards: 0, releases: 0, vectors: 0, turns: 0, atoms: 0 },
     };
     await this.federation.put(`private/${this.table}`, opened.id, opened);
     return opened;
