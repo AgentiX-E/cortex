@@ -65,6 +65,7 @@ import type {
   ProviderSearchOptions,
   ProviderSession,
 } from './provider.js';
+import type { SearchIndexOptions } from './retrieval/search-index.js';
 
 /**
  * How the adapter is wired, and the four things only the caller can know.
@@ -110,6 +111,36 @@ export type CortexProductProviderOptions = {
     readonly promptTokens: number;
     readonly completionTokens: number;
   };
+  /**
+   * Retrieval knobs other than the embedder and the store, forwarded to the assembly unchanged.
+   *
+   * ## Why the adapter has to carry these, and `embed` was not enough
+   *
+   * `SearchIndexOptions` has priced term weighting (`lexicalWeighting: 'idf'`) and channel selection
+   * (`channels`) since those options landed, and before this field the only configuration that could
+   * reach them was the arm's own bench. A product assembled by `assembleMemory` ran `flat` over both
+   * channels no matter what a deployment wanted, so an installed system could not be the system a
+   * reading was taken on — the difference between a measurement the product has and one it does not.
+   *
+   * `embed` and `store` are excluded rather than accepted-and-ignored: the assembly owns both, because
+   * the store has to be the one the erasure boundary also reaches. Accepting them here would offer a
+   * second way to set each, and the wrong one would look like it worked.
+   */
+  readonly index?: Omit<SearchIndexOptions, 'embed' | 'store'>;
+  /**
+   * The character room every route is assembled under, forwarded to the assembly unchanged.
+   *
+   * This is the cost dimension of a comparison row and it was the one knob a caller could not state: a
+   * column reporting tokens per question for an arm whose room the adapter had fixed would describe the
+   * adapter's choice rather than the configuration on trial. Absent is the registered table, which is
+   * what every archived reading was taken at.
+   *
+   * Named here rather than as `maxPromptCharsByRoute` because the two compose the wrong way for a
+   * per-route map to be a convenience: `assembleMemory` lets the map win over the flat value, so a caller
+   * who set both would find the flat one silently ignored on five routes. One knob that always applies
+   * is the honest shape for a comparison row; a per-route arm is the registration's business.
+   */
+  readonly maxPromptChars?: number;
   /** Row label in a comparison table. Defaults to `cortex-product`. */
   readonly label?: string;
 };
@@ -350,6 +381,13 @@ export class CortexProductProvider {
       // and the corpus holds text. See point 4 in the module comment. `undefined` for a text this adapter never
       // stored is the filter's "cannot read", which keeps the turn.
       roleOf: (turn: string) => this.#roles.get(turn),
+      // Forwarded rather than resolved here, and `undefined` when the caller named neither: the assembly's
+      // own defaults are the registered arm, and a second place that decided a default would be a second
+      // arm. See the two option docblocks for what each one buys a comparison row.
+      ...(this.#options.index === undefined ? {} : { index: this.#options.index }),
+      ...(this.#options.maxPromptChars === undefined
+        ? {}
+        : { maxPromptChars: this.#options.maxPromptChars }),
     });
   }
 }

@@ -186,3 +186,70 @@ describe('SearchIndex.lexicalWeighting: the product ranks with the corpus it hol
     expect(stepwise).toEqual(together);
   });
 });
+
+/**
+ * Naming a channel has to *save* the other one, not merely tolerate it.
+ *
+ * `channels: ['lexical']` is the configuration a deployment without an embedding quota runs, and its whole
+ * value is the bill it does not pay. Nothing asserted that: every existing test of the option built an index
+ * with **no** embedder, where the vector channel was absent anyway, so an index that read the option and
+ * ignored it would have passed all of them — while charging an embedder to a user who asked for none.
+ *
+ * The counterfactual is the second half rather than a separate assertion. A test that only proved "zero
+ * calls with one channel" would pass on an index that never embeds at all, which is the defect the option
+ * exists to be told apart from.
+ */
+describe('SearchIndex.channels: one channel named is the other one unspent', () => {
+  /** An embedder that records how many batches reached it, and answers vectors of a fixed shape. */
+  function countingEmbedder() {
+    let calls = 0;
+    let texts = 0;
+    return {
+      get calls() {
+        return calls;
+      },
+      get texts() {
+        return texts;
+      },
+      embed: (batch: readonly string[]): Promise<readonly Float64Array[]> => {
+        calls += 1;
+        texts += batch.length;
+        return Promise.resolve(batch.map(() => Float64Array.from([1, 0, 0, 0])));
+      },
+    };
+  }
+
+  it('never reaches the embedder when only `lexical` is named, on an index that has one', async () => {
+    const embedder = countingEmbedder();
+    const index = new SearchIndex({
+      channels: ['lexical'],
+      lexicalWeighting: 'idf',
+      embed: embedder.embed,
+    });
+    index.add(CORPUS);
+    await index.prime();
+
+    expect(embedder.calls).toBe(0);
+    expect(embedder.texts).toBe(0);
+    // The census is the artifact-visible half: a run reporting `embedCalls: 0` is how a reader learns the
+    // bill was not paid, and a counter that agreed with the ledger only by both being wrong is the shape
+    // `foldIndexCost` already guards against.
+    expect(index.census().embedCalls).toBe(0);
+
+    // And it still ranks: an index that withheld the embedder *and* the ranking would satisfy the two
+    // assertions above while being useless.
+    const hits = await index.search(QUESTION, CORPUS.length);
+    expect(hits[0]?.turn).toBe(GOLD);
+  });
+
+  it('does reach the embedder when both channels are named, so the assertion above is not vacuous', async () => {
+    const embedder = countingEmbedder();
+    const index = new SearchIndex({ channels: ['lexical', 'vector'], embed: embedder.embed });
+    index.add(CORPUS);
+    await index.prime();
+
+    expect(embedder.calls).toBeGreaterThan(0);
+    expect(embedder.texts).toBe(CORPUS.length);
+    expect(index.census().embedCalls).toBeGreaterThan(0);
+  });
+});

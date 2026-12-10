@@ -16,6 +16,7 @@ import { assembleMemory } from '../assemble.js';
 import { ABSTAIN_TOKEN } from '../parse.js';
 import { CortexProductProvider } from '../product-provider.js';
 import type { ProviderSession } from '../provider.js';
+import type { SearchIndexOptions } from '../retrieval/search-index.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const T0 = Date.UTC(2026, 0, 1);
@@ -98,6 +99,8 @@ function providerOf(
       readonly promptTokens: number;
       readonly completionTokens: number;
     };
+    readonly index?: Omit<SearchIndexOptions, 'embed' | 'store'>;
+    readonly maxPromptChars?: number;
   } = {},
 ): CortexProductProvider {
   const embed = overrides.embed ?? countingEmbed().embed;
@@ -107,6 +110,8 @@ function providerOf(
     embed,
     storage: overrides.store ?? (() => new SqliteStorage()),
     ...(overrides.usage === undefined ? {} : { usage: overrides.usage }),
+    ...(overrides.index === undefined ? {} : { index: overrides.index }),
+    ...(overrides.maxPromptChars === undefined ? {} : { maxPromptChars: overrides.maxPromptChars }),
   });
 }
 
@@ -280,6 +285,124 @@ describe('CortexProductProvider: the assembled product as a provider', () => {
     await provider.reset();
     expect(await provider.answer('Where did I move?')).toBe(ABSTAIN_TOKEN);
   });
+  /**
+   * Four sessions of one turn each, long enough that a 760-character room holds exactly one of them.
+   *
+   * `travel` appears in three of the four and `albatross` in one, which is the whole of the experiment: a
+   * flat count prefers the turn that repeats the common term, and an inverse-document-frequency weight
+   * prefers the turn that carries the rare one. Same corpus, same room, one option apart.
+   */
+  const FILLER =
+    'lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt ut labore';
+  const WEIGHTED_SESSIONS: readonly ProviderSession[] = [
+    {
+      id: 'w1',
+      at: T0,
+      turns: [
+        {
+          role: 'user',
+          content: `[2023/02/15 (Wed) 03:14] user: travel travel ${FILLER} ${FILLER}`,
+        },
+      ],
+    },
+    {
+      id: 'w2',
+      at: T0,
+      turns: [
+        {
+          role: 'user',
+          content: `[2023/02/15 (Wed) 03:15] user: travel travel ${FILLER} ${FILLER}`,
+        },
+      ],
+    },
+    {
+      id: 'w3',
+      at: T0,
+      turns: [
+        {
+          role: 'user',
+          content: `[2023/02/15 (Wed) 03:16] user: travel travel ${FILLER} ${FILLER}`,
+        },
+      ],
+    },
+    {
+      id: 'w4',
+      at: T0,
+      turns: [
+        { role: 'user', content: `[2023/02/15 (Wed) 03:17] user: albatross ${FILLER} ${FILLER}` },
+      ],
+    },
+  ];
+
+  /** The terms the delivered evidence opens with, in delivery order. */
+  function deliveredTerms(prompt: string): string {
+    const tail = prompt.slice(prompt.indexOf('EVIDENCE:'));
+    return [...tail.matchAll(/user: (travel|albatross)/g)].map((match) => match[1]).join(',');
+  }
+
+  it('carries the caller’s retrieval knobs, so a term-weighted index reaches an installed arm', async () => {
+    // The seam this closes is not a convenience. `SearchIndexOptions` has priced term weighting since
+    // `idf` landed, and the only configuration that could reach it was the arm's own bench — a product
+    // assembled by `assembleMemory` had no way to ask for it, so an installed deployment ran `flat` while
+    // the reading that justified the option was taken on a different assembly. A knob the product cannot
+    // reach is a measurement the product does not have.
+    const delivered = async (
+      index: Omit<SearchIndexOptions, 'embed' | 'store'>,
+    ): Promise<string> => {
+      const provider = providerOf({ index, maxPromptChars: 760 });
+      await provider.ingest(WEIGHTED_SESSIONS);
+      await provider.answer('albatross travel', { limit: 10, capability: 'IE' });
+      return deliveredTerms(provider.lastPromptText() ?? '');
+    };
+
+    // Lexical only, because the embedder in this file encodes text length: with both channels open the
+    // vector score is identical for turns of identical length and the term weighting is diluted to
+    // invisibility. That is not a limitation of the test — it is the finding, and it is why `idf` is a
+    // lever for a deployment without an embedder rather than for the registered arm.
+    expect(await delivered({ channels: ['lexical'] })).toBe('travel');
+    expect(await delivered({ channels: ['lexical'], lexicalWeighting: 'idf' })).toBe('albatross');
+  });
+
+  it('delivers the same prompt `assembleMemory` does when it carries those knobs', async () => {
+    // The first test in this file holds the adapter to a bare assembly. This one holds it to the assembly
+    // it was asked for: two literals would be two chances for one of them to drop a field, which is this
+    // package's most repeated defect, so the adapter is compared against the entry point it delegates to
+    // rather than against a second copy of its own wiring.
+    const index = { channels: ['lexical'], lexicalWeighting: 'idf' } as const;
+    const provider = providerOf({
+      index: { channels: ['lexical'], lexicalWeighting: 'idf' },
+      maxPromptChars: 760,
+    });
+    await provider.ingest(WEIGHTED_SESSIONS);
+    await provider.answer('albatross travel', { limit: 10, capability: 'IE' });
+    const throughAdapter = provider.lastPromptText();
+
+    const direct = assembleMemory({
+      llm: countingLlm(),
+      now: T0 + 30 * DAY,
+      storage: new SqliteStorage(),
+      embed: countingEmbed().embed,
+      index: { ...index },
+      maxPromptChars: 760,
+    });
+    const contents = WEIGHTED_SESSIONS.flatMap((session) =>
+      session.turns.map((turn, ordinal) => ({
+        sessionId: session.id,
+        ordinal,
+        text: turn.content,
+        at: session.at,
+      })),
+    );
+    await direct.memory.remember(contents);
+    await direct.memory.answer(
+      'albatross travel',
+      contents.map((row) => row.text),
+    );
+
+    expect(throughAdapter).not.toBeNull();
+    expect(throughAdapter).toBe(direct.memory.lastPromptText());
+  });
+
   it('reports the spend its caller metered, and leaves it unreported when nobody did', async () => {
     // `usage` absent is the artifact's "not measured", which is a different statement from a cost of zero: a
     // row whose bill is unknown and a row that cost nothing must not print the same thing. The product package
