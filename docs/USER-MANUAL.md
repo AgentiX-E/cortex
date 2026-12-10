@@ -1207,7 +1207,8 @@ console.log(answer);
 Four properties are worth knowing before you wire it up, because each one is a decision rather than a default:
 
 - **`assembleMemory` with nothing named.** Every argument above is one a user supplies; every other field is
-  `REGISTERED_ARM`. Passing the registered values explicitly would make the adapter agree with a composition root
+  `REGISTERED_ARM` unless the row you are measuring prices a different one — see *Two knobs the adapter will
+  carry* below. Passing the registered values explicitly would make the adapter agree with a composition root
   that had stopped applying them, so it does not: `product-provider.test.ts` compares the prompt bytes with a
   direct assembly instead.
 - **`search` returns nothing.** The product's retrieval and its answer are one act; there is no context list a
@@ -1244,6 +1245,33 @@ recommendation composed from what the user said. This repository counts what tha
 The adapter declares `build: 'embedding'`, because the registered arm is `self-index` with an injected embedder.
 If you assemble without one you get a lexical system, which is a different arm and should not be reported under
 this name.
+
+#### Two knobs the adapter will carry
+
+A comparison row is two numbers, and the adapter could state neither of them until it forwarded two options:
+
+```ts
+const provider = new CortexProductProvider({
+  llm, now, embed, storage,
+  // The retrieval knobs of §6.9, minus the two the assembly owns.
+  index: { channels: ['lexical'], lexicalWeighting: 'idf' },
+  // The room, which is this row's cost dimension.
+  maxPromptChars: 24_000,
+});
+```
+
+- **`index`** reaches everything `SearchIndexOptions` publishes except `embed` and `store`, which are excluded
+  because the assembly owns both — the store has to be the one the erasure boundary also reaches, and offering a
+  second way to set either would look like it worked. Before this field the only configuration that could reach
+  `lexicalWeighting` or `channels` was this repository's own bench, so an installed product ran `flat` over both
+  channels no matter what a deployment asked for.
+- **`maxPromptChars`** is the cost axis of a row. Named as a single room rather than `maxPromptCharsByRoute`
+  because the two compose one way only: the map wins over the flat value inside `assembleMemory`, so a caller who
+  set both would find the flat one silently ignored on five of six routes.
+
+Both are absent by default, which is the registered arm — the configuration every published reading was taken on.
+A row that moves either one is a different row, and the artifact records which, because `memoryArmConfig` carries
+`lexicalWeighting` and the route's `effectivePromptChars`.
 
 ### 6.7 Marking the statement a later turn replaces
 
