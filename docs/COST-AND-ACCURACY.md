@@ -675,17 +675,36 @@ session-level scores rather than by turn order, and `ABS` cannot move at all: it
 declining, and both weightings decline. A mechanism whose gain is a tie on `MR` and a gain on `IE` is a lever
 on one route, which is a narrower claim than "term weighting is better" and the only one this table supports.
 
-### 16.4 The probe behind the tests found the reason the registered arm does not move
+### 16.4 What was already measured, and the sentence this section had to retract
 
-Before any of this was dispatched, a local probe ran the same corpus under four configurations. With both
-channels open, `flat` and `idf` deliver **the same turns**, because the vector score is computed over the
-same texts and dilutes the lexical difference; with `channels: ['lexical']` the two weightings deliver
-different turns on the same corpus and the same room.
+A local probe ran the same corpus under four configurations before anything was dispatched. With both
+channels open, `flat` and `idf` delivered **the same turns** on four synthetic turns of identical length;
+with `channels: ['lexical']` they delivered different turns. The first version of this section read that as
+"the option is inert wherever an embedder exists" and wrote it down.
 
-That is why this section prices `idf` against `indexEmbedding: none` rather than against the registered arm,
-and why the registered default stays `flat`: on a deployment that has an embedder, the option is not free —
-it is inert. The reading it changes is the one a user without an embedding quota gets, which is the reading
-`S14` exists for.
+**That sentence was wrong, and the repository had refuted it three days earlier.** Run `47746919575` is
+`indexEmbedding: injected` with `lexicalWeighting: idf` at 500 questions and four repetitions, and it reads
+**92.35%** — 1.25 points above the registered arm's 91.1%. An option cannot be inert and worth a point and a
+quarter at the same time.
+
+What the 12-07 analysis (`04-execution-tracking-report.md` §236.133) established is narrower and it survived
+this round's evidence exactly: that run moved **two** variables, `idf` *and* `thinking: enabled`, and on `MR`
+it landed on the identical cell —
+
+| run | configuration | `MR` |
+| --- | --- | ---: |
+| `47740312256` | `thinking` off, `flat` | 99/121 = 81.82% |
+| `47746919575` | `thinking` **on**, `idf` | 99/121 = 81.82% |
+
+Two variables moved and one cell did not, which refutes both of them on that population and gives a stronger
+statement than either: **`MR`'s 99/121 is a ceiling that is insensitive to retrieval order and to reasoning
+mode.** §16.8 reaches the same place from a different instrument — 0 of 29 `multi-session` questions were
+delivered a different prompt — and two independent measurements agreeing is worth more than either.
+
+So §16.4's claim survives in one population and dies in the other: `idf` is inert **on `multi-session`**, and
+its effect on the whole 500 is entangled with `thinking` and therefore unattributed. The clean reading this
+round produced is `indexEmbedding: none`, where the only channel that ranks is lexical and `thinking` is held
+at the registered value.
 
 ### 16.5 Two things the product could not reach, and now can
 
@@ -787,6 +806,16 @@ and says nothing about whether it is total on a 550-turn haystack. Changing a re
 evidence would be the same defect this file has retracted twice: a mechanism argued from a shape rather than
 measured on the population it ships to.
 
-So the order is fixed: dispatch `idf` with `indexEmbedding: injected` at 500 × 4, compare its `S1` reading
-(91.1% at 7,326 tokens) against the registered arm, and only then move the default. At 17.16 CNY that is the
-cheapest remaining way to reach `S14`'s 88.0% — and the only one that does not also pay in tokens.
+So the order is fixed, and it is not the dispatch this section originally proposed. `idf` with
+`indexEmbedding: injected` has **already** been run (`47746919575`) and its 92.35% cannot be attributed
+because `thinking` moved with it. The single-variable pair that would decide the default is one of:
+
+1. `idf` with `injected` at the **registered** `thinking` value (both routes off), against the registered
+   arm's 91.1%; or
+2. `flat` with `injected` at `thinking: enabled`, against `47746919575`'s 92.35%.
+
+Either costs 17.16 CNY and either settles it. Option 1 is the one to buy, because its control already exists
+as a registered reading rather than as a second dispatch.
+
+Until then the default stays `flat`, for the reason this file has retracted two claims over: a mechanism
+argued from a shape rather than measured on the population it ships to.
