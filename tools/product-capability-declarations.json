@@ -299,6 +299,44 @@
       "symbol": "PgStorage",
       "site": "packages/cortex-storage/src/storage/pg.ts",
       "d3": "declared: queries the pool the caller owns, and the schema it needs is the one ensurePgSchema creates from its own DDL"
+    },
+    {
+      "id": 34,
+      "capability": "the second look: one query written after the first pass has ranked",
+      "expect": "product",
+      "symbol": "buildSecondLookPrompt",
+      "site": "packages/cortex-memory/src/reader-search.ts",
+      "gate": "#secondLookOptions",
+      "d3": "declared: writes its query from a digest of the turns the first pass already ranked, and searches the same index the first pass ranked with",
+      "reason": "Shipped, off in the registered arm, and measured: 45989342121 ran the stage on 242 multi-session answers (185 wrote a query, and selfIndex.indexes is exactly attempted + queries) and read -1.65 points at p = 0.2266 on 121 paired MR questions. PREREGISTRATION-MULTI-STEP.md closes the axis on bar 1's own failure row, so the mechanism stays in the product behind a knob a deployment can turn and the registered arm is the absence of the key. The row exists because this module shipped, was wired through assemble.ts and exported from two barrels, and was named by no row: the census counted rows against rows, so a mechanism nobody declared did not move the fraction."
+    },
+    {
+      "id": 35,
+      "capability": "a decline that contradicts its own list",
+      "expect": "product",
+      "symbol": "planAbstentionRecovery",
+      "site": "packages/cortex-memory/src/abstention-recovery.ts",
+      "gate": "this.#options.reviewPass === 'recover'",
+      "d3": "declared: reads the reply the reader already produced and re-asks with the list it wrote, which is state the memory holds rather than an argument the caller supplies",
+      "reason": "Shipped behind reviewPass: recover and measured by R1, which reads -1 of a bar of +1 -- the pass consults only on questions that are already wrong, and three archived runs show the population is real (MR declines carrying a non-empty Step 1 list at 8 of 10, 7 of 9, 8 of 9). The row is here for the same reason row 34 is: the mechanism is a product capability with a criterion on it, and the ledger named neither it nor its reading."
+    },
+    {
+      "id": 36,
+      "capability": "the assumption ledger: what a record asserts and has not confirmed",
+      "expect": "product",
+      "symbol": "deriveAssumptions",
+      "site": "packages/cortex-core/src/knowledge/assumption.ts",
+      "d3": "declared: derives open assumptions from the record it is handed and the slot keys it already holds, so a second call sees the first one's slots rather than a fresh derivation",
+      "reason": "K0 reads 100% of 17 on the controlled contradiction set and K1 64.7pp of a 40pp bar; the mechanism behind both is this module, which no row named. Added in the round that made the ledger report how many reached modules it does not name."
+    },
+    {
+      "id": 37,
+      "capability": "the extraction proposer: atoms from a frame rather than sentences",
+      "expect": "product-blocked",
+      "symbol": "buildProposerPrompt",
+      "site": "packages/cortex-core/src/triage/proposer.ts",
+      "d3": "declared: states the frame, the caps and the redaction vocabulary the model must answer in, so what comes back is extracted against the caller's own schema rather than summarised freely",
+      "reason": "Exported from `cortex-core`'s barrel and called by nothing: the only importers in the tree are `proposer.test.ts` and the barrel itself, so the extraction path is a prompt builder with no sender -- in `src/`, in `tools/`, or in the harness. D1 would therefore read the fidelity of a prompt nothing sends. Recorded as debt for the reason the state means \"implemented, tested, unreachable\": the capability is real, the caller is the part nobody wrote, and S10 is the criterion that says what it is worth -- a system can beat a verbatim window by choosing what text it prints, and this product still prints the window."
     }
   ],
   "boundary": [

@@ -473,3 +473,104 @@ def test_a_non_entry_module_is_not_reachable_by_declaring_itself(tmp_path: Path)
     result = ledger(tmp_path, files, decl, '--check')
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'the record and the code agree' in result.stdout
+
+
+class TestModuleCensus:
+    """What the ledger does not name, so that its completeness claim has a denominator.
+
+    The ledger's completeness sentence counted rows against rows: "24 of 33 capabilities are
+    reachable". That is true and unbounded -- the tree can grow a mechanism with no row and the
+    fraction does not move, because the denominator is the list of things somebody already wrote
+    down. `packages/cortex-memory/src/reader-search.ts` is the case: a shipped mechanism behind
+    `readerSearch`, wired through `assemble.ts`, named by no row, and invisible to every check here.
+
+    So the tool counts the modules the entry reaches and reports how many of them a row names. It is
+    a report and not a gate on purpose: `math/kahan.ts` is reached and no row names it, and that is a
+    true statement about a two-function module rather than a defect to be edited away. What the
+    number buys is that the sentence above can say what it does not cover.
+    """
+
+    def test_the_census_counts_a_module_no_row_names(self, tmp_path: Path) -> None:
+        files = dict(BASE_FILES)
+        files['packages/cortex-memory/src/memory.ts'] = (
+            "import { decideWrite } from './admission.js';\n"
+            "import { digest } from './reader.js';\n"
+            'export class CortexMemory { run() { return decideWrite() + digest(); } }\n'
+        )
+        files['packages/cortex-memory/src/reader.ts'] = 'export function digest() { return 2; }\n'
+        result = ledger(tmp_path, files, declarations(row()), '--check')
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert 'module census: 2 reached' in result.stdout
+        assert '1 named by a row' in result.stdout
+        assert '1 named by none' in result.stdout
+        # The count is not enough on its own: the module has to be the one that is unnamed.
+        document = (tmp_path / 'docs/PRODUCT-CAPABILITY-LEDGER.md').read_text(encoding='utf-8')
+        assert '`packages/cortex-memory/src/reader.ts`' in document
+
+    def test_two_rows_in_one_module_count_the_module_once(self, tmp_path: Path) -> None:
+        """`sites`, not `rows`: the denominator is modules, so a second row must not shrink it."""
+        files = dict(BASE_FILES)
+        files['packages/cortex-memory/src/admission.ts'] = (
+            'export function decideWrite() { return 1; }\n'
+            'export function decideSecond() { return 2; }\n'
+        )
+        files['packages/cortex-memory/src/memory.ts'] = (
+            "import { decideWrite, decideSecond } from './admission.js';\n"
+            'export class CortexMemory { run() { return decideWrite() + decideSecond(); } }\n'
+        )
+        decl = declarations(
+            row(),
+            row(
+                id=2,
+                capability='second write gate',
+                symbol='decideSecond',
+                site='packages/cortex-memory/src/admission.ts',
+            ),
+        )
+        result = ledger(tmp_path, files, decl, '--check')
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert 'module census: 1 reached' in result.stdout
+        assert '1 named by a row' in result.stdout
+        assert '0 named by none' in result.stdout
+
+    def test_a_loaded_but_unreferenced_module_is_not_in_the_denominator(self, tmp_path: Path) -> None:
+        """Reached means a reference to a symbol it declares, not "the file was imported".
+
+        The distinction is the walk's own: an import makes the *file* load and leaves its symbols
+        unreachable until something names them. A module nobody names is not a capability the
+        product offers, so counting it would inflate the denominator with code no question reaches.
+        """
+        files = dict(BASE_FILES)
+        files['packages/cortex-memory/src/memory.ts'] = (
+            "import './silent.js';\n"
+            "import { decideWrite } from './admission.js';\n"
+            'export class CortexMemory { run() { return decideWrite(); } }\n'
+        )
+        files['packages/cortex-memory/src/silent.ts'] = 'export function unusedHelper() { return 3; }\n'
+        result = ledger(tmp_path, files, declarations(row()), '--check')
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert 'module census: 1 reached' in result.stdout
+        assert '0 named by none' in result.stdout
+
+    def test_the_composition_root_and_a_test_module_are_outside_the_denominator(self, tmp_path: Path) -> None:
+        """Two exclusions with two reasons, and only one of them is this file's to make.
+
+        `memory.ts` is the surface: a customer starts there and what they get is the class, so listing
+        it as unnamed would put the entry at the head of every list. The test helper is excluded
+        upstream -- `tools/export-census.mjs` drops `src/__tests__/` before the index exists -- so the
+        assertion pins the property rather than a filter here, which is why it stays green when that
+        filter is deleted.
+        """
+        files = dict(BASE_FILES)
+        files['packages/cortex-memory/src/__tests__/helper.ts'] = (
+            'export function testOnlyHelper() { return 4; }\n'
+        )
+        files['packages/cortex-memory/src/memory.ts'] = (
+            "import { decideWrite } from './admission.js';\n"
+            "import { testOnlyHelper } from './__tests__/helper.js';\n"
+            'export class CortexMemory { run() { return decideWrite() + testOnlyHelper(); } }\n'
+        )
+        result = ledger(tmp_path, files, declarations(row()), '--check')
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert 'module census: 1 reached' in result.stdout
+        assert '0 named by none' in result.stdout

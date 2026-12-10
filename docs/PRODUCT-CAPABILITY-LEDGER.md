@@ -22,7 +22,7 @@ as a literal against the product source: a gate removed from the code and a gate
 never there are the same defect. `D3` is **declared, not derived** — see the note below the
 table.
 
-## The ledger (33 rows)
+## The ledger (37 rows)
 
 | # | capability | claim | state | D1 | D2 | D3 (declared) | D4 | product callers | site |
 | ---: | --- | --- | --- | :---: | :---: | --- | :---: | --- | --- |
@@ -59,19 +59,31 @@ table.
 | 31 | browser persistence (IndexedDB) | product | **product** | ✓ | ✓ | declared: opens the database the browser hands it and reads only the records its own transaction wrote | ✓ | `packages/cortex-storage/src/browser/opfs.ts` | `packages/cortex-storage/src/browser/idb.ts` |
 | 32 | node persistence (SQLite) | product | **product** | ✓ | ✓ | declared: opens the database file the caller names and reads only the rows its own statements wrote, purging expired ones after every write | ✓ | — | `packages/cortex-storage/src/storage/sqlite.ts` |
 | 33 | node persistence (PostgreSQL) | product | **product** | ✓ | ✓ | declared: queries the pool the caller owns, and the schema it needs is the one ensurePgSchema creates from its own DDL | ✓ | — | `packages/cortex-storage/src/storage/pg.ts` |
+| 34 | the second look: one query written after the first pass has ranked | product | **product (gated)** | ✓ | ✓ | declared: writes its query from a digest of the turns the first pass already ranked, and searches the same index the first pass ranked with | ✓ | `packages/cortex-memory/src/memory.ts` | `packages/cortex-memory/src/reader-search.ts` |
+| 35 | a decline that contradicts its own list | product | **product (gated)** | ✓ | ✓ | declared: reads the reply the reader already produced and re-asks with the list it wrote, which is state the memory holds rather than an argument the caller supplies | ✓ | `packages/cortex-memory/src/memory.ts` | `packages/cortex-memory/src/abstention-recovery.ts` |
+| 36 | the assumption ledger: what a record asserts and has not confirmed | product | **product** | ✓ | ✓ | declared: derives open assumptions from the record it is handed and the slot keys it already holds, so a second call sees the first one's slots rather than a fresh derivation | ✓ | `packages/cortex-memory/src/semantic-facts.ts` | `packages/cortex-core/src/knowledge/assumption.ts` |
+| 37 | the extraction proposer: atoms from a frame rather than sentences | product-blocked | **blocked** | ✓ | ✓ | declared: states the frame, the caps and the redaction vocabulary the model must answer in, so what comes back is extracted against the caller's own schema rather than summarised freely | ✗ | — | `packages/cortex-core/src/triage/proposer.ts` |
 
 ## Summary
 
 | | rows |
 | --- | ---: |
-| product | 24 |
-| blocked | 0 |
+| product | 27 |
+| blocked | 1 |
 | instrument | 9 |
 | gap | 0 |
-| of the product rows, behind a configuration switch | 7 |
-| **total** | **33** |
+| of the product rows, behind a configuration switch | 9 |
+| **total** | **37** |
 
-Product completeness by this measure: **24/33** capabilities are reachable by a customer. The rest are 0 blocked, 9 owned by the instrument and 0 absent.
+Product completeness by this measure: **27/37** capabilities are reachable by a customer. The rest are 1 blocked, 9 owned by the instrument and 0 absent.
+
+### What that fraction does not cover
+
+The denominator above is this ledger's own rows, so it cannot move when a mechanism is added and nobody declares it. Counted the other way — modules the entry reaches by a reference to a symbol they declare, leaving out the two composition roots and every test file — **99** product modules are reached and **71** of them are named by no row. Most are helpers rather than mechanisms, and the number is reported rather than gated for that reason; it is here so that "27 of 37" is not read as "the product is 73% described".
+
+Modules reached and named by no row:
+
+`packages/cortex-ai/src/agent/compose.ts`, `packages/cortex-ai/src/agent/parse.ts`, `packages/cortex-ai/src/agent/prompt.ts`, `packages/cortex-ai/src/agent/stop.ts`, `packages/cortex-ai/src/agent/trace.ts`, `packages/cortex-ai/src/agent/types.ts`, `packages/cortex-ai/src/retry.ts`, `packages/cortex-core/src/cache/sha256.ts`, `packages/cortex-core/src/context/assemble.ts`, `packages/cortex-core/src/credit/eligibility.ts`, `packages/cortex-core/src/domain/fact.ts`, `packages/cortex-core/src/domain/memory.ts`, `packages/cortex-core/src/federation/federated-storage.ts`, `packages/cortex-core/src/federation/read-side.ts`, `packages/cortex-core/src/feedback/adoption.ts`, `packages/cortex-core/src/feedback/ingest.ts`, `packages/cortex-core/src/feedback/provenance.ts`, `packages/cortex-core/src/graph/memory-graph.ts`, `packages/cortex-core/src/interfaces/embedding.ts`, `packages/cortex-core/src/interfaces/llm.ts`, `packages/cortex-core/src/interfaces/storage.ts`, `packages/cortex-core/src/interfaces/vector.ts`, `packages/cortex-core/src/knowledge/edge.ts`, `packages/cortex-core/src/knowledge/frame.ts`, `packages/cortex-core/src/knowledge/markers.ts`, `packages/cortex-core/src/knowledge/revision.ts`, `packages/cortex-core/src/knowledge/taxonomy.ts`, `packages/cortex-core/src/knowledge/temporality.ts`, `packages/cortex-core/src/knowledge/unit.ts`, `packages/cortex-core/src/math/fsrs.ts`, `packages/cortex-core/src/math/kahan.ts`, `packages/cortex-core/src/math/platt.ts`, `packages/cortex-core/src/math/vector.ts`, `packages/cortex-core/src/protocol/memory-system.ts`, `packages/cortex-core/src/retrieval/fuse.ts`, `packages/cortex-core/src/retrieval/rerank.ts`, `packages/cortex-core/src/retrieval/typed.ts`, `packages/cortex-core/src/triage/claims.ts`, `packages/cortex-core/src/triage/echo-corpus.ts`, `packages/cortex-core/src/triage/erasure.ts`, `packages/cortex-core/src/triage/grounding.ts`, `packages/cortex-core/src/triage/output-guard.ts`, `packages/cortex-core/src/triage/release.ts`, `packages/cortex-core/src/triage/rules.ts`, `packages/cortex-core/src/triage/writer.ts`, `packages/cortex-core/src/value/calibration.ts`, `packages/cortex-memory/src/admission.ts`, `packages/cortex-memory/src/aggregation/authorization.ts`, `packages/cortex-memory/src/aggregation/execute.ts`, `packages/cortex-memory/src/aggregation/keywords.ts`, `packages/cortex-memory/src/aggregation/plan-prompt.ts`, `packages/cortex-memory/src/aggregation/render.ts`, `packages/cortex-memory/src/aggregation/spec.ts`, `packages/cortex-memory/src/conflict.ts`, `packages/cortex-memory/src/prompt.ts`, `packages/cortex-memory/src/registered-arm.ts`, `packages/cortex-memory/src/relevance-order.ts`, `packages/cortex-memory/src/relevance.ts`, `packages/cortex-memory/src/resolution.ts`, `packages/cortex-memory/src/rooms.ts`, `packages/cortex-memory/src/sessionize.ts`, `packages/cortex-memory/src/supersede.ts`, `packages/cortex-memory/src/temporal-intent.ts`, `packages/cortex-memory/src/types.ts`, `packages/cortex-storage/src/browser/open-policy.ts`, `packages/cortex-storage/src/browser/rpc.ts`, `packages/cortex-storage/src/browser/storage-failure.ts`, `packages/cortex-storage/src/browser/writer-claim.ts`, `packages/cortex-storage/src/storage/errors.ts`, `packages/cortex-storage/src/storage/sql-storage.ts`, `packages/cortex-storage/src/storage/sql.ts`
 
 ## Why `D3` is declared and not derived
 

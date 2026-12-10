@@ -619,6 +619,79 @@ function boundaryOf(report) {
   return names;
 }
 
+/**
+ * The two entries that are a surface rather than a mechanism. See `moduleCensus`.
+ *
+ * Spelled as a pair of literals rather than derived from `ENTRY_FILES`, because the list below is a
+ * list of places a customer's code starts and this one is a judgement about what those places *are*.
+ * Deriving it would have excluded the four storage implementations with the two composition roots, and
+ * that is the defect the docblock records.
+ */
+const SURFACE_ENTRIES = new Set([
+  'packages/cortex-memory/src/memory.ts',
+  'packages/cortex-memory/src/assemble.ts',
+]);
+
+/**
+ * The modules the entry reaches that no row names.
+ *
+ * ## The claim this makes describable instead of total
+ *
+ * The document's completeness sentence counts rows against rows -- "24 of 33 capabilities are
+ * reachable" -- which is true and unbounded: the tree can grow a mechanism with no row and the
+ * fraction does not move, because the denominator is the list of things somebody already wrote down.
+ * `packages/cortex-memory/src/reader-search.ts` is the case that produced this function: a shipped
+ * mechanism behind `CortexMemoryOptions.readerSearch`, wired through `assemble.ts`, exported from two
+ * barrels, named by no row, and therefore invisible to every check in this file for as long as it had
+ * existed.
+ *
+ * ## Why it is a report and not a gate
+ *
+ * `math/kahan.ts` is reached and no row names it. That is a true statement about a two-function module
+ * and not a defect to be edited away by writing a row that says "compensated summation", and a gate
+ * over module *names* cannot tell the two apart. What the number buys is smaller and worth having: the
+ * sentence above can say what it does not cover, and a reader diffing two rounds sees the count move
+ * when a module appears.
+ *
+ * ## What "reached" means here
+ *
+ * A module that declares a symbol the walk found reachable, which is narrower than "a file the entry
+ * imported" and is the narrower thing on purpose. An import makes a file load and leaves its symbols
+ * unreachable until something names them; a module nothing names is not a capability the product
+ * offers, so counting it would inflate the denominator with code no question reaches.
+ *
+ * ## Which entries are excluded, and why it is two and not seven
+ *
+ * `memory.ts` and `assemble.ts` are the surface: a customer starts there and what they get is the
+ * class and the constructor, so neither is a mechanism and listing them as unnamed would be noise at
+ * the head of a seventy-line list. The other five entries are **not** surfaces and excluding them was
+ * an arithmetic error this function shipped for exactly one run: `opfs.ts`, `idb.ts`, `sqlite.ts` and
+ * `pg.ts` are `exports` subpaths whose files *declare* what an installer imports, so they are
+ * mechanisms that happen to be entry points, and the census read "20 named by a row" against a ledger
+ * with 24 product rows. The four storage rows were naming modules the denominator had thrown away,
+ * which is the shape of every denominator bug: the fraction stays plausible and the numerator is wrong.
+ *
+ * Test files need no exclusion here, and writing one would have been a branch no test can enter:
+ * `tools/export-census.mjs` drops `src/__tests__/` before the index exists, so a symbol declared in a
+ * test is not a name this loop can meet. `test_a_test_file_module_never_enters_the_denominator` pins
+ * the property rather than the filter, which is the only thing worth pinning when the filter is
+ * somebody else's.
+ */
+function moduleCensus(index, reach, rows) {
+  const named = new Set(rows.map(({ row }) => row.site).filter((site) => site != null));
+  const reached = new Set();
+  for (const name of reach.reachable) {
+    for (const entry of index.get(name) ?? []) {
+      const file = entry.symbol.file;
+      if (!isProductPath(file)) continue;
+      if (SURFACE_ENTRIES.has(file)) continue;
+      reached.add(file);
+    }
+  }
+  const unnamed = [...reached].filter((file) => !named.has(file)).sort();
+  return { reached: [...reached].sort(), named: reached.size - unnamed.length, unnamed };
+}
+
 /** The rows, derived, judged, with every fact the table prints. */
 function buildLedger(declarations, censusPayload, texts) {
   const index = new Map();
@@ -661,7 +734,7 @@ function buildLedger(declarations, censusPayload, texts) {
     counts[resolved.state] += 1;
     if (row.gate !== undefined) counts.gated += 1;
   }
-  return { rows, counts, boundary, recorded, boundaryProblems, reach };
+  return { rows, counts, boundary, recorded, boundaryProblems, reach, modules: moduleCensus(index, reach, rows) };
 }
 
 /** The ledger as a markdown table, and the legend that says what each column proves. */
@@ -744,6 +817,25 @@ function render(ledger, declarations) {
       `${ledger.counts.absent} absent.`,
   );
   lines.push('');
+  lines.push('### What that fraction does not cover');
+  lines.push('');
+  lines.push(
+    `The denominator above is this ledger's own rows, so it cannot move when a mechanism is added and` +
+      ` nobody declares it. Counted the other way — modules the entry reaches by a reference to a symbol` +
+      ` they declare, leaving out the two composition roots and every test file —` +
+      ` **${ledger.modules.reached.length}** product modules are reached and` +
+      ` **${ledger.modules.unnamed.length}** of them are named by no row. Most are helpers rather than` +
+      ` mechanisms, and the number is reported rather than gated for that reason; it is here so that` +
+      ` "${ledger.counts.product} of ${ledger.rows.length}" is not read as "the product is` +
+      ` ${Math.round((ledger.counts.product / ledger.rows.length) * 100)}% described".`,
+  );
+  lines.push('');
+  if (ledger.modules.unnamed.length > 0) {
+    lines.push('Modules reached and named by no row:');
+    lines.push('');
+    lines.push(ledger.modules.unnamed.map((file) => `\`${file}\``).join(', '));
+    lines.push('');
+  }
   lines.push('## Why `D3` is declared and not derived');
   lines.push('');
   lines.push(
@@ -822,6 +914,7 @@ function main() {
           })),
           boundary: [...ledger.boundary].sort(),
           boundaryProblems: ledger.boundaryProblems,
+          modules: ledger.modules,
         },
         null,
         2,
@@ -868,6 +961,13 @@ function main() {
     `instrument reach: ${tally('every-question')} every-question, ${tally('never')} never, ` +
       `${tally('active') + tally('inactive')} conditional (${tally('active')} active in the ` +
       `registered arm, ${tally('inactive')} waiting for a knob)\n`,
+  );
+  // Reported, never a failure: see `moduleCensus` for why a name list cannot be a gate. Printed on the
+  // same line as the counts so that a round which adds a module without a row shows up in the diff of a
+  // file people already read.
+  process.stdout.write(
+    `module census: ${ledger.modules.reached.length} reached, ${ledger.modules.named} named by a row, ` +
+      `${ledger.modules.unnamed.length} named by none (reported, not gated)\n`,
   );
 
   if (check) {
