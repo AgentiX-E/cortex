@@ -198,8 +198,8 @@ target it can adjudicate, so the target becomes three lines with explicit compar
 
 | line | reading | status | comparison rule |
 | --- | --- | --- | --- |
-| **T1** reproducible A-grade first | 90.15% against memoricai's 85.8% | **met** | same-harness, A grade only |
-| **T2** parity at the same reader grade | 90.15 / 90.40 against Recallium's 90.2 (GPT-4o) | **met** | judge differs; claim is "not behind", not "ahead" |
+| **T1** reproducible A-grade first | 93.05% against memoricai's 85.8% | **met** | same-harness, A grade only |
+| **T2** parity at the same reader grade | 93.05 / 90.40 against Recallium's 90.2 (GPT-4o) | **met** | judge differs; claim is "not behind", not "ahead" |
 | **T3** `MR` inside the reference-pipeline pair | 81.82% against 85.12%, **−3.30** | **open** | one artifact, same reader, same judge, same questions |
 
 T3 is the only line where the project is behind something it controls end to end, and it is the only

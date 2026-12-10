@@ -163,12 +163,16 @@ The row is now `48098500569` at **93.05%** — the registration's own record, fo
 is a reading of the control, and it is the number that prices the rendering (`raw` 91.20 against `layered`
 93.05 is the 2.2 points `45543010618` bought).
 
-**Two documents still quote `90.15` as cortex's reading** — `docs/DECISION-MEME-AND-TARGETS.md` (`T1`,
-`T2`) and `docs/LANDSCAPE-CONTROLLED-BOARD.md` — and this round names the gap rather than repairing it from
-here: each quotes the number inside an argument whose other side was measured at that level, so the repair
-is a reading of each argument rather than a search-and-replace. It is the next documentation fix, and it is
-the reason `docs/COMMITTED-READINGS.md` is **not** named above: that file is a census of the *file* readings
-`pnpm check` re-derives, and a run score has no row there. An earlier version of this section said it did.
+**Two more documents quoted `90.15` as cortex's reading** — `docs/DECISION-MEME-AND-TARGETS.md` (`T1`,
+`T2`) and `docs/LANDSCAPE-CONTROLLED-BOARD.md` — and both are corrected in the same commit rather than named
+and left. Each quoted the number inside an argument about a *distance*, so the second number moved with it:
+the gap to Agent Zero's 95.60 becomes **−2.55** and to Mastra's 94.87 **−1.82**, against −5.45 and −4.72
+before. `T3` is the one row not touched, because it is a pair against the reference pipeline on one artifact
+and neither side of that pair is the headline.
+
+`docs/COMMITTED-READINGS.md` is **not** the home of any of these numbers: it is a census of the *file*
+readings `pnpm check` re-derives, and a run score has no row there. An earlier version of this section said
+the superseded `90.15` was kept in it, which was untrue when it was written.
 
 **A second row of this table is worth stating explicitly, because it decides what "SOTA" means here.**
 `Maximem Synap` at `95.6` is self-reported and closed; `Recallium` at `98.4` runs Claude Opus 5.5 and reads

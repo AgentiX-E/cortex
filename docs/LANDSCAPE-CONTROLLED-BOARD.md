@@ -65,13 +65,14 @@ means every one of them may motivate work and none may appear in a gap claim.
 figure is **95.60% — Zero Labs, Agent Zero Memory** (August 2026), and the paper does not name the setting,
 so it is not even known to be LongMemEval-S. The tightest figure that *does* state the setting is
 **94.87% — Mastra Observational Memory with a `gpt-5-mini` reader**, vendor-run. Against those, Cortex's
-90.15 is **−5.45 and −4.72**, and neither difference may be claimed as a gap in the technical sense,
+93.05 is **−2.55 and −1.82**, and neither difference may be claimed as a gap in the technical sense,
 because both rows were produced by a different reader, a different judge, or both. The honest form is:
 
 > Cortex is **not** SOTA on LongMemEval-S. The published leader is **Agent Zero Memory (Zero Labs) at
 > 95.60%**, a figure whose setting is undisclosed; the best disclosed-setting figure is **Mastra
-> Observational Memory at 94.87%**. Cortex reads 90.15 at its own configuration. The distance is real and
-> its decomposition is unknown, which is exactly why `T3` exists and a leaderboard comparison does not.
+> Observational Memory at 94.87%**. Cortex reads 93.05 at its own configuration (`48098500569`, four
+> repetitions). The distance is real and its decomposition is unknown, which is exactly why `T3` exists and
+> a leaderboard comparison does not.
 
 ---
 
