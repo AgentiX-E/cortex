@@ -628,3 +628,82 @@ What it means for `C1` is not a new number but a smaller excuse. A system readin
 question reaches 91.2 on LoCoMo, so 6,000 on LongMemEval-S is a generous ceiling rather than a tight
 one, and the 2,998 evidence characters this section prices are the price of *this* arm's mechanism —
 rendering turns — rather than the price of memory.
+
+## 16. What term weighting is worth, measured as a pair
+
+§15 closed the rendering family by arithmetic. The lever it left open was `resolution.ts`'s own sentence —
+*print the same events in fewer characters* — and this section prices the other lever that costs nothing to
+try: `SearchIndexOptions.lexicalWeighting`.
+
+### 16.1 The two arms
+
+One commit, one sampler, 200 questions, two repetitions, `indexEmbedding: none` on both so the only channel
+that can rank is the lexical one:
+
+| arm | `lexicalWeighting` | correct | accuracy |
+| --- | --- | ---: | ---: |
+| control `48480237393` | `flat` | 167 / 200 | **83.5%** |
+| treatment `48477206053` | `idf` | 172 / 200 | **86.0%** |
+
+### 16.2 The pair, not the percentages
+
+162 questions both arms answer correctly and 33 both answer wrongly. Those 195 cannot inform the choice, and
+a comparison of two accuracy figures treats them as evidence anyway. The sixteen that can:
+
+| | count | questions |
+| --- | ---: | --- |
+| only `flat` correct | 5 | `1c0ddc50`, `46a3abf7`, `6071bd76`, `gpt4_2ba83207`, `gpt4_7fce9456` |
+| only `idf` correct | 10 | `06878be2`, `195a1a1b`, `1a1907b4`, `38146c39`, `3a704032`, `6b168ec8`, `6d550036`, `b0479f84`, `c4ea545c`, `gpt4_2f8be40d` |
+
+McNemar's exact test over those sixteen gives **p = 0.3018**. Five questions of net gain on 200 questions is
+a direction, not a reading, and the honest statement of this table is that it licenses a confirmation run
+rather than a conclusion.
+
+### 16.3 Where the gain sits, and why that is the prediction rather than a surprise
+
+| capability | n | `flat` | `idf` | gained | lost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `IE` | 86 | 67 | 72 | **6** | 1 |
+| `MR` | 29 | 24 | 24 | 3 | 3 |
+| `KU` | 28 | 22 | 22 | 1 | 1 |
+| `TR` | 28 | 25 | 25 | 0 | 0 |
+| `ABS` | 29 | 29 | 29 | 0 | 0 |
+
+The whole net gain is `IE`, and §15 predicted exactly that from the other side. `IE` is the flat route, where
+the lexical channel is what ranks. `MR` is a tie because its budget is spent by `selectSessionBudget` over
+session-level scores rather than by turn order, and `ABS` cannot move at all: its 29 questions are answered by
+declining, and both weightings decline. A mechanism whose gain is a tie on `MR` and a gain on `IE` is a lever
+on one route, which is a narrower claim than "term weighting is better" and the only one this table supports.
+
+### 16.4 The probe behind the tests found the reason the registered arm does not move
+
+Before any of this was dispatched, a local probe ran the same corpus under four configurations. With both
+channels open, `flat` and `idf` deliver **the same turns**, because the vector score is computed over the
+same texts and dilutes the lexical difference; with `channels: ['lexical']` the two weightings deliver
+different turns on the same corpus and the same room.
+
+That is why this section prices `idf` against `indexEmbedding: none` rather than against the registered arm,
+and why the registered default stays `flat`: on a deployment that has an embedder, the option is not free —
+it is inert. The reading it changes is the one a user without an embedding quota gets, which is the reading
+`S14` exists for.
+
+### 16.5 Two things the product could not reach, and now can
+
+The probe also found that no configuration outside this repository's own bench could set `lexicalWeighting`
+at all: `CortexProductProvider` assembled through `assembleMemory` without passing `index`, so an installed
+product ran `flat` over both channels whatever a deployment asked for. `index` and `maxPromptChars` are now
+forwarded, and the test that pins them observes delivery rather than options — four sessions of one long turn,
+a 760-character room, `travel` in three and `albatross` in one. Flat delivers a `travel` turn; idf delivers
+the `albatross` turn.
+
+`channels: ['lexical']` had a second gap: every test of that option built an index with no embedder, where the
+vector channel was absent anyway, so an index that read the option and ignored it passed them all while
+charging a user who asked for none. `lexical-weighting.test.ts` now asserts zero embed calls with one channel
+named and a non-zero count with both.
+
+### 16.6 What this costs
+
+**17.16 CNY** for the confirmation and **6.86 CNY** for the pair above. Both arms of the screening carry the
+same prompt shape, so `idf` is a zero-token change: the bill is identical and the only difference is which
+turn the budget spends its room on. That is the shape a cheap lever should have, and it is why it is worth a
+confirmation run at `S14`'s own scale.
