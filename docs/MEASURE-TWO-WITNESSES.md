@@ -191,6 +191,57 @@ It needed 88% conversion of seven questions; it converted five and broke five. A
 under a byte-identical prompt is already **5 of 121 questions** (`MEASURE-PAIRED-POWER.md` §1), so a
 five-question movement in the right direction would not have been distinguishable from nothing.
 
+### §3.1 The same bar read on institutions, which is where the queue was mis-ordered
+
+The table above prices **mechanisms**. The census prices **institutions**, and §4 of
+`AUDIT-FAILURE-CLASSES.md` is the note that made that unit the dispatch target: three numeric classes are
+three faults of one faculty, so a mechanism aimed at what the reader does with an operand can move them
+together. That regrouping was never carried into this table, and it changes the order.
+
+`tools/queue-floor.mjs --census tools/failure-census.json` already reads it, from the arm the product
+ships (`45760081761`, 35 failures):
+
+```
+target                                       id        class  pop  ceiling  gains  floor  verdict
+numeric institution, bundled (suite)         numeric     20  500     4.00      6   1.20 certifiable
+numeric institution, bundled (MR)            numeric     14  121    11.57      6   4.96 certifiable
+derived-number alone (suite)                 numeric     10  500     2.00      6   1.20 certifiable
+delivery, suite                              12           6  500     1.20      6   1.20 certifiable
+preference (flat)                            16           5   94     5.32      6   6.38     refused
+```
+
+Restated in this section's units, the comparison the queue should have been ordered by is **how much of
+the class has to convert**, at `c = 0` and at 80% power:
+
+| target | population | R | gains needed | conversion, single realisation | conversion, 80% power |
+| --- | --- | --: | --: | --: | --: |
+| **numeric, bundled** | suite | 20 | 6 | **30.0%** | **36.7%** |
+| numeric, bundled | `MR` | 14 | 6 | 42.9% | 50.6% |
+| `derived-number` alone | suite | 10 | 6 | 60.0% | 67.3% |
+| `H2` stale-value + decline | `KU` | 7 | 6 | 85.7% | 88.0% (dispatched twice) |
+| delivery institution | suite | 6 | 6 | 100% | 96.3% |
+
+The last two rows are the ones this section already had, and they reproduce: `H2` needs 88.0% against the
+seven it was given, and the delivery institution needs a perfect six of six. **The first row needs 30% of
+twenty.** It is the cheapest certifiable reading in the campaign by a factor of 2.4 in conversion rate, and
+it is not in the mechanism table because nobody had priced an institution there.
+
+Two things this does **not** say, both of which the dispatch has to answer rather than assume:
+
+1. **`R = 20` is an upper bound on one mechanism, not a promise.** The twenty are an operand to compute
+   (10), an operand delivered and not chosen (7), and an operand never delivered (3). The bar needs six of
+   the twenty and not twenty, which is why the row is buyable; a mechanism that reaches only one of the
+   three faults and converts none of the other seventeen is the `derived-number`-alone row, and that row
+   needs 60%.
+2. **`under-count repair` was cancelled on reach at 2.25 of 6 on `MR`** — before this regrouping, on
+   `derived-number` alone. The cancellation stands as a reading of *that* mechanism; it is not a reading
+   of the institution.
+
+What would falsify the row: a registered mechanism that names fewer than six of the twenty as reachable
+before it is dispatched. That is the same pre-dispatch census `PREREG-TRUNCATION-SHORT-ROUTES.md` used, and
+it is the one that would have stopped the `derived-number` mechanism from ever being priced as a 4.00-point
+row.
+
 ### What the corrected split does to the census
 
 The fix in §1 is not cosmetic, and the re-frozen census says how much. On `45760081761`:
