@@ -89,6 +89,17 @@ const UNIT_PAIRING_CONTROL = 'turn';
  *   **inside** a turn rather than which turns are carried, which is why `DESIGN-MULTI-STEP-RETRIEVAL.md`
  *   §6.1's oracle-evidence ceiling (C − S = 1.00 point, `p = 0.44`) does not bound it: that ceiling is a
  *   statement about the **set** of turns in the prompt, and this key leaves the set alone.
+ * - `extraction`: the same cognitive system twice, the reader shown **atoms** instead of the turns those
+ *   atoms were drawn from. `PREREGISTRATION-EXTRACTION.md` §2 registers the treatment and its §4 first row
+ *   writes the control as "the registered arm dispatched at the same commit" -- a second run, on a corpus
+ *   whose between-run drift this file's opening paragraph prices at 1.7-2.1pp (8.5-10.5 questions on 500)
+ *   against a bar of nine. This value is what turns that document's instrument from a hope into a pair.
+ *
+ *   It differs from every key above in **what it can change**: the others move which turns are carried, or
+ *   the bytes inside one. This one replaces the sentence with a statement derived from it, so it is the only
+ *   treatment in the list that can make a prompt both shorter and less true -- which is why the registration
+ *   pairs its accuracy bar with a fidelity bar (`D1`, the share of atoms that are slices of their source),
+ *   and why the arm publishes that meter on the same artifact (`AblationReport.extraction`).
  *
  * Every key above is one instrument with one key each, and that is why they live here rather than in one
  * file apiece: each asks "what is this one switch worth", each is built by calling the same constructor
@@ -111,7 +122,15 @@ const UNIT_PAIRING_CONTROL = 'turn';
  * type nothing names. The union travels in the function's signature, which is where a caller reads it.
  */
 type ArmPairing =
-  'reference' | 'carry' | 'clock' | 'resolution' | 'ask' | 'units' | 'reader' | 'superseded';
+  | 'reference'
+  | 'carry'
+  | 'clock'
+  | 'resolution'
+  | 'ask'
+  | 'units'
+  | 'reader'
+  | 'superseded'
+  | 'extraction';
 
 /**
  * The pairing this environment asks for. Absent and blank mean `reference`.
@@ -135,8 +154,9 @@ export function readArmPairing(raw: string | undefined): ArmPairing {
   if (trimmed === 'units') return 'units';
   if (trimmed === 'reader') return 'reader';
   if (trimmed === 'superseded') return 'superseded';
+  if (trimmed === 'extraction') return 'extraction';
   throw new Error(
-    `${PAIRING_VARIABLE} does not name a pairing: got ${JSON.stringify(raw)}. The eight are ` +
+    `${PAIRING_VARIABLE} does not name a pairing: got ${JSON.stringify(raw)}. The nine are ` +
       '`reference` (the reference pipeline against the cognitive one, which is the registered ' +
       'pair and what an unset variable means), `carry` (the cognitive system against itself ' +
       "with `semanticCarry` off, which is `S12`'s instrument), `clock` (the cognitive system " +
@@ -148,10 +168,12 @@ export function readArmPairing(raw: string | undefined): ArmPairing {
       'against itself with the registered `turn` evidence unit on the control side, which is the pair ' +
       '`PREREG-TURN-FILL.md` was written against and could not be dispatched to), `reader` (the ' +
       'cognitive system against itself with the second look off, which is the pair ' +
-      '`PREREGISTRATION-MULTI-STEP.md` priced and barred and then had no instrument for) and ' +
+      '`PREREGISTRATION-MULTI-STEP.md` priced and barred and then had no instrument for), ' +
       '`superseded` (the cognitive system against itself with the inline superseded rendering off, ' +
       'which is the only pair whose treatment changes the bytes **inside** a turn rather than which ' +
-      'turns are carried). A value that ' +
+      'turns are carried) and `extraction` (the cognitive system against itself printing atoms instead ' +
+      'of turns, which is the pair `PREREGISTRATION-EXTRACTION.md` needs and the only one that can ' +
+      'make a prompt shorter and less true at once). A value that ' +
       'named none of them would publish a delta between two systems the dispatch never described.',
   );
 }
@@ -209,6 +231,20 @@ export type PairingTreatment = {
    * on a dispatch error.
    */
   readonly superseded: string;
+  /**
+   * Whether the **feature** side prints atoms instead of the turns they were drawn from.
+   *
+   * A boolean, like `reader` and for the same reason: the control is the **absence** of the pipeline rather
+   * than a named value, because `CortexMemory` without an `extraction` option is the composition every
+   * archived artifact was produced by, and `false` is how a treatment record spells that.
+   *
+   * The refusal below exists because a `extraction` pair with the switch off on both sides prints every turn
+   * byte-identically, and `PREREGISTRATION-EXTRACTION.md` §2's bar 2 (a bill at most 0.85x the control's)
+   * would then be satisfied trivially at a delta of exactly zero -- which the registration's §4 reads as
+   * "extraction moved work from read time to write time without making the prompt cheaper", the wrong
+   * conclusion drawn from a dispatch that never extracted anything.
+   */
+  readonly extraction: boolean;
 };
 
 /**
@@ -225,8 +261,8 @@ export type PairingTreatment = {
  * ## Why each pairing refuses rather than defaulting
  *
  * A pair that never administered its treatment publishes a **null**, and a null is read as "this lever is
- * worth nothing" -- the branch every criterion in this campaign treats as a finding. The four cases are
- * not equally dangerous:
+ * worth nothing" -- the branch every criterion in this campaign treats as a finding. The rungs are not
+ * equally dangerous, and the two shapes are worth separating:
  *
  * - `carry`, `clock` and `resolution` split a switch whose **default is the control**, so a dispatcher who
  *   names the pairing and forgets the switch gets two controls, and the artifact at least records the flag
@@ -235,6 +271,9 @@ export type PairingTreatment = {
  *   `CORTEX_MEMORY_ASK`, which defaults to `route` — the same block. So a bare `pairing=ask` dispatch
  *   produces a zero delta **with an ask named on both sides of the record**, and `§13.291`'s adoption
  *   (93.50% against 91.70%) would be re-read as evidence that the instruction block does not matter.
+ *   `units`, `reader`, `superseded` and `extraction` are that shape rather than the first: each one's
+ *   control is a **named state** (`turn`, off, `off`, `none`) that the dispatcher can leave in place while
+ *   naming the pairing, so the record claims a treatment both sides did not take.
  *
  * ## Why the messages name the variable and the value
  *
@@ -330,5 +369,17 @@ export function pairingViolation(pairing: ArmPairing, treatment: PairingTreatmen
       // The registered pair compares two systems, so there is no one key to require: `buildBaseline` and
       // `buildCortex` are different constructions rather than one construction with a flag between them.
       return null;
+    case 'extraction':
+      if (treatment.extraction) return null;
+      // The `reader` rung's shape: the control is an absence, so a dispatcher who names the pairing and
+      // forgets the switch gets two runs that print identical turns.
+      return (
+        'CORTEX_MEMORY_AB=extraction pairs the cognitive system against itself printing atoms instead of ' +
+        'turns, so the feature side must be the side that extracts: set CORTEX_MEMORY_EXTRACTION=atoms. ' +
+        'Without it both sides print the same turns, the delta is zero by construction, and §2 bar 2 of ' +
+        'PREREGISTRATION-EXTRACTION.md -- a bill at most 0.85x the control -- would be reported as satisfied ' +
+        'by a dispatch that never administered the treatment, which its §4 then reads as "extraction does ' +
+        'not make the prompt cheaper".'
+      );
   }
 }

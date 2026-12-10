@@ -1012,6 +1012,9 @@ describe('source trust reaches the artifact', () => {
       // The evidence source is stated on every artifact, so an exact-object assertion carries it.
       // Its absence would mean "the artifact predates the field", which no run from now on does.
       evidenceSource: 'corpus',
+      // PREREGISTRATION-EXTRACTION.md §2. Stated on every artifact for the same reason: `none` is a
+      // state this campaign dispatches as its control, so the field cannot be expressed by absence.
+      extraction: 'none',
       // `goldAccount` is absent here by design: it is a count of what the run's records held, so the
       // arm writes it after the pass and the configuration cannot state it. `gold-account.test.ts`
       // asserts both of its product values through `runCortexMemoryArm`.
@@ -1565,6 +1568,8 @@ describe('runCortexMemoryArm', () => {
       });
       expect(config).toEqual({
         evidenceSource: 'corpus',
+        // PREREGISTRATION-EXTRACTION.md §2, stated for the reason the evidence source is.
+        extraction: 'none',
         // `goldAccount` is absent here by design, for the reason the assertion above gives: it is
         // counted from the run's records rather than derived from the signal.
         // §13.352. Stated on every artifact for the same reason the evidence source is: `false`
@@ -2027,6 +2032,10 @@ describe('blank values from unfilled dispatch inputs', () => {
       // only truthful value is the one that says so.
       turnCutMarker: 'none',
       resolution: 'raw',
+      // PREREGISTRATION-EXTRACTION.md §2. Projected on a disabled arm for the reason `turnCutMarker` is: it
+      // rendered no prompt, so no turn was replaced by atoms and reading the variable here would put a
+      // treatment on the record of a run that assembled nothing.
+      extraction: 'none',
       // §E6. Projected on a disabled arm for the reason `turnCutMarker` is: it answered no question, so no
       // window carried anything, and `true` here would put a treatment on the record of a run that never
       // consulted a model.
@@ -2055,6 +2064,9 @@ describe('blank values from unfilled dispatch inputs', () => {
       // The evidence source is stated on every artifact, so an exact-object assertion carries it.
       // Its absence would mean "the artifact predates the field", which no run from now on does.
       evidenceSource: 'corpus',
+      // PREREGISTRATION-EXTRACTION.md §2. Stated on every artifact for the same reason: `none` is a
+      // state this campaign dispatches as its control, so the field cannot be expressed by absence.
+      extraction: 'none',
       // `goldAccount` is absent here by design: it is a count of what the run's records held, so the
       // arm writes it after the pass and the configuration cannot state it. `gold-account.test.ts`
       // asserts both of its product values through `runCortexMemoryArm`.

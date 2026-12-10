@@ -57,6 +57,18 @@ describe('readArmPairing', () => {
     expect(readArmPairing('reader')).toBe('reader');
   });
 
+  it('reads the extraction pairing, which is the first pair whose treatment changes what the prompt *contains*', () => {
+    // `PREREGISTRATION-EXTRACTION.md` §2 registers the treatment as `extraction: { propose, promptVersion }`
+    // and its §4 first row writes the control as "the registered arm dispatched at the same commit" -- which
+    // is a second dispatch, on a corpus whose between-run drift is 1.7-2.1pp, against a bar of +9. The
+    // document asked for a pairing without knowing the harness had eight of them; this value is the ninth.
+    //
+    // Every key above changes *which* turns are carried or how one is rendered. This one changes what a turn
+    // becomes before it is carried at all -- the reader sees atoms rather than the sentences they were drawn
+    // from -- so it is the only pair whose treatment can make the prompt shorter and *say less*.
+    expect(readArmPairing('extraction')).toBe('extraction');
+  });
+
   it('folds case and space, because the value is typed by hand into a dispatch', () => {
     expect(readArmPairing(' CARRY ')).toBe('carry');
     expect(readArmPairing('Reference')).toBe('reference');
@@ -66,6 +78,7 @@ describe('readArmPairing', () => {
     expect(readArmPairing(' UNITS ')).toBe('units');
     expect(readArmPairing(' Reader ')).toBe('reader');
     expect(readArmPairing(' Superseded ')).toBe('superseded');
+    expect(readArmPairing(' Extraction ')).toBe('extraction');
   });
 
   it('refuses a pairing it cannot build, and names every one it can', () => {
@@ -81,13 +94,15 @@ describe('readArmPairing', () => {
     expect(() => readArmPairing('two-window')).toThrow(/`units`/);
     expect(() => readArmPairing('two-window')).toThrow(/`reader`/);
     expect(() => readArmPairing('two-window')).toThrow(/`superseded`/);
+    expect(() => readArmPairing('two-window')).toThrow(/`extraction`/);
     // The count is asserted in prose as well as by enumeration: "The three are" survived a fourth
     // member once already in this campaign's sibling selector, "The four are" survived a fifth one three
-    // rounds ago, "The five are" survived a sixth, and "The six are" would have survived this seventh --
-    // the prose count is the sentence a reader trusts first, and it has now been wrong four times.
-    // Asserted as a number so an eighth member has to edit this line rather than append a branch.
-    expect(() => readArmPairing('two-window')).toThrow(/The eight are/);
-    expect(() => readArmPairing('two-window')).not.toThrow(/The seven are/);
+    // rounds ago, "The five are" survived a sixth, "The six are" would have survived this seventh, and
+    // "The eight are" survived `extraction` for exactly one round -- a count in prose is the sentence a
+    // reader trusts first, and it has now been wrong five times. Asserted as a number so a further member
+    // has to edit this line rather than append a branch.
+    expect(() => readArmPairing('two-window')).toThrow(/The nine are/);
+    expect(() => readArmPairing('two-window')).not.toThrow(/The eight are/);
   });
 });
 
@@ -108,6 +123,7 @@ describe('pairingViolation', () => {
     units: 'turn-fill',
     reader: true,
     superseded: 'mark',
+    extraction: true,
   };
 
   it('has nothing to require of the registered pair', () => {
@@ -123,6 +139,7 @@ describe('pairingViolation', () => {
         units: 'turn',
         reader: false,
         superseded: 'off',
+        extraction: false,
       }),
     ).toBeNull();
   });
@@ -144,20 +161,31 @@ describe('pairingViolation', () => {
     expect(pairingViolation('reader', { ...base, reader: false })).toContain(
       'CORTEX_MEMORY_READER_SEARCH=1',
     );
+    expect(pairingViolation('extraction', { ...base, extraction: false })).toContain(
+      'CORTEX_MEMORY_EXTRACTION=atoms',
+    );
   });
 
-  it('says what the reading would be misread as, and the five are not the same misreading', () => {
+  it('says what the reading would be misread as, and the rungs are not the same misreading', () => {
     // The messages are the only place a dispatcher learns that a zero is not a finding. A message that said
     // "incoherent pairing" would cost a second dispatch to interpret, which is the whole expense the
     // refusal exists to avoid.
     //
-    // The five are NOT one sentence with a variable substituted, and asserting that they are would have
-    // made this test the thing that flattened a real distinction. Three say the artifact **publishes a null**
-    // (`carry`, `ask`, `units`: the delta is zero and the accuracy is real); two say a quantity **reads zero**
-    // (`clock`: the paired criterion's movement; `resolution`: `F1`'s mechanism census, which is why that
-    // run is void rather than null). The wording is the difference between "we measured nothing" and "we
-    // measured a zero", and both are failures a dispatcher has to be able to tell apart from a result.
-    for (const pairing of ['carry', 'clock', 'resolution', 'ask', 'units', 'reader'] as const) {
+    // The rungs are NOT one sentence with a variable substituted, and asserting that they are would have
+    // made this test the thing that flattened a real distinction. Some say the artifact **publishes a null**
+    // (`carry`, `ask`, `units`, `extraction`: the delta is zero and the accuracy is real); some say a quantity
+    // **reads zero** (`clock`: the paired criterion's movement; `resolution`: `F1`'s mechanism census, which is
+    // why that run is void rather than null). The wording is the difference between "we measured nothing" and
+    // "we measured a zero", and both are failures a dispatcher has to be able to tell apart from a result.
+    for (const pairing of [
+      'carry',
+      'clock',
+      'resolution',
+      'ask',
+      'units',
+      'reader',
+      'extraction',
+    ] as const) {
       const message = pairingViolation(pairing, {
         carry: false,
         clock: false,
@@ -166,6 +194,7 @@ describe('pairingViolation', () => {
         units: 'turn',
         reader: false,
         superseded: 'off',
+        extraction: false,
       });
       expect({ pairing, saysWhatZeroMeans: /\b(null|zero)\b/.test(message ?? '') }).toEqual({
         pairing,
@@ -183,6 +212,7 @@ describe('pairingViolation', () => {
         units: 'turn',
         reader: false,
         superseded: 'off',
+        extraction: false,
       }),
     ).toContain('F1');
     // `units` names the pre-registration section whose falsification rule it protects (§5.1: "`promptChars`
@@ -196,6 +226,7 @@ describe('pairingViolation', () => {
         units: 'turn',
         reader: false,
         superseded: 'off',
+        extraction: false,
       }),
     ).toContain('PREREG-TURN-FILL.md');
   });
@@ -203,12 +234,12 @@ describe('pairingViolation', () => {
   it('requires exactly the one key its pairing splits, and nothing else', () => {
     // The Cartesian product, because the defect this catches is a condition that reads a SECOND key: a
     // `carry` rung that also demanded the clock would pass every single-axis test above and refuse three
-    // quarters of the dispatches that ran. 8 x 288 = 2,304 readings, each compared as a whole object so a
-    // failure prints which combination disagreed rather than which boolean did.
+    // quarters of the dispatches that ran. Each combination is compared as a whole object so a failure prints
+    // which one disagreed rather than which boolean did.
     //
-    // The product grew a third state per key twice (`ask`, then `superseded`), which is why the number above
-    // is written as a product rather than as a total: the axes are what the loop below enumerates, and a
-    // total that is not the product of them is a number nobody can re-derive.
+    // The product grew a third state per key twice (`ask`, then `superseded`), which is why the size is
+    // written as the axes the loop below enumerates rather than as a total: a total that is not the product
+    // of them is a number nobody can re-derive.
     const satisfactions: Record<string, (treatment: PairingTreatment) => boolean> = {
       carry: (treatment) => treatment.carry,
       clock: (treatment) => treatment.clock,
@@ -226,6 +257,10 @@ describe('pairingViolation', () => {
       // `collapse` -- which is a different product decision about how a transcript is shown, not a weaker
       // version of the same one.
       superseded: (treatment) => treatment.superseded !== 'off',
+      // A boolean again, and it is the one whose control is a state the product *ships*: `none` is what every
+      // archived artifact printed, so a rung that accepted `false` would let a dispatch publish an
+      // extraction delta from a pair with no extraction on either side.
+      extraction: (treatment) => treatment.extraction,
     };
     for (const [pairing, satisfied] of Object.entries(satisfactions)) {
       for (const carry of [true, false]) {
@@ -235,12 +270,23 @@ describe('pairingViolation', () => {
               for (const units of ['turn', 'turn-fill']) {
                 for (const reader of [true, false]) {
                   for (const superseded of ['off', 'mark', 'collapse']) {
-                    const treatment = { carry, clock, resolution, ask, units, reader, superseded };
-                    expect({
-                      pairing,
-                      ...treatment,
-                      refused: pairingViolation(pairing as 'carry', treatment) !== null,
-                    }).toEqual({ pairing, ...treatment, refused: !satisfied(treatment) });
+                    for (const extraction of [true, false]) {
+                      const treatment = {
+                        carry,
+                        clock,
+                        resolution,
+                        ask,
+                        units,
+                        reader,
+                        superseded,
+                        extraction,
+                      };
+                      expect({
+                        pairing,
+                        ...treatment,
+                        refused: pairingViolation(pairing as 'carry', treatment) !== null,
+                      }).toEqual({ pairing, ...treatment, refused: !satisfied(treatment) });
+                    }
                   }
                 }
               }

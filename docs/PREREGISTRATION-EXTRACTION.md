@@ -8,8 +8,20 @@
 are `product` (gated on the option's absence), and `guard:prereg-knobs` reads this registration
 `buildable` for a reason that is now true: `extraction` is a name the composition root accepts.
 
+**The instrument is gone too, and that was the second block.** §2 wrote its control column as "the
+registered arm dispatched at the same commit", i.e. a **second run** -- on a corpus whose between-run
+drift this repository prices at 1.7-2.1pp (8.5-10.5 questions on 500), against a bar of nine. A bar
+smaller than the noise of its own control is not a bar, which is the sentence `arm-pairing.ts` was written
+for. `CORTEX_MEMORY_AB=extraction` is now the ninth pairing: one job, one corpus, one key (`atoms` vs the
+turn it replaces) between the sides, and `CORTEX_MEMORY_EXTRACTION` is derived from it rather than set
+beside it, so the switch and the pairing cannot disagree.
+
 **What is still missing is the dispatch, and it is the only thing missing.** Pricing in §3, the bars in
-§2 and the void rule in §4 are unchanged.
+§2 and the void rule in §4 are unchanged. The two readings §2 asks for now travel on the artifact the
+dispatch writes: `memoryArmConfig.extraction` says which side was administered, `AblationReport.extraction`
+carries the pipeline's census with `verbatimShare` recomputed from its own two counts (`D1`), and
+`assertExtractionReached` refuses to write an artifact whose label and bill disagree -- a control that
+extracted, or a treatment that did not.
 
 ## 0. What is being tested, and why now
 

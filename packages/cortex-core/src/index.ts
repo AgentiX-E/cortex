@@ -284,11 +284,7 @@ export {
   type AtomProjection,
   type AtomRefusal,
 } from './extraction/atom.js';
-export {
-  DEFAULT_MAX_ENTRIES,
-  ExtractionCache,
-  type ExtractionStats,
-} from './extraction/cache.js';
+export { DEFAULT_MAX_ENTRIES, ExtractionCache, type ExtractionStats } from './extraction/cache.js';
 export {
   MAX_FACTS,
   MAX_FACT_CHARS,

@@ -647,6 +647,19 @@ export type CortexMemoryArmOptions = {
    */
   resolution?: string | undefined;
   /**
+   * The extraction state: `'none'` (the shipped rendering, what every archived artifact printed) or
+   * `'atoms'` (`PREREGISTRATION-EXTRACTION.md`'s treatment).
+   *
+   * A `string` rather than a boolean for the reason `resolution` is one: the control is a **named state** the
+   * artifact has to be able to spell, and a boolean's `false` cannot be distinguished from "predates the
+   * field" on an archived record.
+   *
+   * Optional on the type and always written by `cortextMemoryArmOptions`, for the reason every field in this
+   * block is: partial objects are built by hand in tests and by any future entry point, and
+   * `toMemoryArmConfig` defaults an absent one to `none` -- the state those callers were in.
+   */
+  extraction?: string | undefined;
+  /**
    * The evidence budget in UTF-16 code units, or absent for the product default.
    *
    * What the default *is* has moved (24,000 before §13.82, 48,000 after), which is why an absent
@@ -1480,6 +1493,9 @@ export function cortextMemoryArmOptions(env: CortexMemoryArmEnv): CortexMemoryAr
       // so the variable reached nothing and no treatment was administered. `raw` is the state, not the
       // treatment, which is why it is a value rather than an absence.
       resolution: DEFAULT_RESOLUTION,
+      // Projected as the state for the reason `resolution` is: a disabled arm renders no prompt, so no turn
+      // was replaced by atoms and `none` is the only truthful statement about it.
+      extraction: DEFAULT_EXTRACTION,
       // Absent, not zero and not `Infinity`: no cap is the state every archived run was
       // produced under, and a present key would let an artifact claim a treatment on a run
       // that administered none. `exactOptionalPropertyTypes` keeps the two distinguishable.
@@ -1578,6 +1594,11 @@ export function cortextMemoryArmOptions(env: CortexMemoryArmEnv): CortexMemoryAr
     // as its control, so an artifact that spelled nothing would leave "ran the control" and "predates the
     // field" as the same bytes.
     resolution: readResolution(env[RESOLUTION_VARIABLE]),
+    // PREREGISTRATION-EXTRACTION.md §2. Always present for the reason `resolution` is: `none` is the state
+    // every archived artifact was printed under, so an artifact that spelled nothing would leave "ran the
+    // control" and "predates the field" as the same bytes -- and this is the one field whose treatment can
+    // make a prompt shorter and less true at once, which is why its fidelity meter travels beside it.
+    extraction: readExtraction(env[EXTRACTION_VARIABLE]),
   };
 }
 
@@ -2269,6 +2290,16 @@ const READER_SEARCH_VARIABLE = 'CORTEX_MEMORY_READER_SEARCH';
 const SUPERSEDED_VARIABLE = 'CORTEX_MEMORY_SUPERSEDED';
 
 /**
+ * The variable this arm reads for the extraction path: whether the reader is shown atoms instead of turns.
+ *
+ * A dispatching knob rather than a constant, and the reason is the one `PREREGISTRATION-EXTRACTION.md` §4
+ * gives for the revert rule: the treatment's whole claim is that *choosing what to print* beats printing the
+ * turn, and that claim is only measurable as a **pair** -- the same system twice, one difference. A product
+ * default would make the control unreachable, so the registration could never be dispatched again.
+ */
+const EXTRACTION_VARIABLE = 'CORTEX_MEMORY_EXTRACTION';
+
+/**
  * The variable this arm reads for §19's index channel: whether the product's own index is handed the
  * arm's embedder.
  *
@@ -2358,6 +2389,50 @@ const SUPERSEDED_RENDERINGS = {
 
 /** The rendering a run gets when it names none, which is what every archived artifact carried. */
 const DEFAULT_SUPERSEDED_RENDERING = SUPERSEDED_RENDERINGS.off;
+
+/**
+ * The extraction states this arm can dispatch.
+ *
+ * Two values, and `none` is the whole point of listing it: every archived artifact printed turns, so
+ * "ran the control" and "predates the field" have to be different bytes on the record or the first
+ * extraction artifact cannot be compared with anything.
+ *
+ * The list is local rather than imported from `cortex-memory`, for the reason `SUPERSEDED_RENDERINGS` is:
+ * `cortex-eval` imports the product type-only, so the arm validates the name at parse time and the cast at
+ * the boundary states a checked fact.
+ */
+const EXTRACTIONS = {
+  /** The shipped state: the reader is shown the turns the transcript holds. */
+  none: 'none',
+  /** The reader is shown the statements the proposer drew out of those turns (`atom.ts`, `extraction.ts`). */
+  atoms: 'atoms',
+} as const;
+
+/** The state a run gets when it names none, which is what every archived artifact was printed under. */
+const DEFAULT_EXTRACTION = EXTRACTIONS.none;
+
+/**
+ * The extraction state this run asks for, refusing a name the product cannot apply.
+ *
+ * Strict in the `readSuperseded` shape and for the same reason: a dispatch that asked for atoms and kept
+ * printing turns would publish the registered arm's own accuracy as the extraction path's price, and the
+ * registration's revert rule would then delete the option on the strength of a run that never exercised it.
+ */
+function readExtraction(raw: string | undefined): string {
+  if (raw === undefined || raw.trim() === '') return DEFAULT_EXTRACTION;
+
+  const value = raw.trim();
+  const known = Object.keys(EXTRACTIONS);
+  if (!known.includes(value)) {
+    throw new Error(
+      `${EXTRACTION_VARIABLE} must be one of ${known.map((k) => JSON.stringify(k)).join(', ')} ` +
+        `or unset, got ${JSON.stringify(raw)}. An unrecognised state is rejected rather than ` +
+        'defaulted to none: the arm it would silently become is the control, and every number the ' +
+        'dispatch then produced would be filed under the treatment.',
+    );
+  }
+  return value;
+}
 
 /**
  * The rendering this run asks for, refusing a name the product cannot apply.
@@ -3646,6 +3721,10 @@ export function toMemoryArmConfig(
     // dispatched to, so the artifact has to be able to say it. Projected from the option rather than parsed
     // again, so the configuration line and the prompt cannot disagree about which forms were rendered.
     resolution: options.resolution ?? DEFAULT_RESOLUTION,
+    // PREREGISTRATION-EXTRACTION.md §2. Always present for the reason `resolution` is, and defaulted rather
+    // than spread so that a hand-built option object -- a test, a future entry point -- records the state it
+    // was actually in instead of an absent field a reader would have to interpret.
+    extraction: options.extraction ?? DEFAULT_EXTRACTION,
     // §13.83. Absent means every role, which is what every archived run read; the routes are
     // always present for the reason the cap's are.
     ...(options.evidenceRoles === undefined ? {} : { evidenceRoles: options.evidenceRoles }),
@@ -3958,6 +4037,23 @@ export type CortexMemoryArmRunOptions = {
    */
   relevancePoolFor?: (question: string) => readonly string[] | undefined;
   memoryArmConfig: MemoryArmConfig;
+  /**
+   * A reader for the extraction pipeline's census, when the run carried one.
+   *
+   * ## Why a reader rather than an accessor on the system
+   *
+   * Every other census is read off the feature (`recoveryCensus()`, `readerSearchCensus()`, ...) and summed
+   * over the worker instances, because each worker owns its own counters. The extraction pipeline does not:
+   * it is **one object** built by the caller and handed to every instance, on purpose -- the memo is the cost
+   * argument (`PREREGISTRATION-EXTRACTION.md` §3: one call per distinct sentence, served three of four
+   * repetitions from cache), so a per-worker pipeline would pay four times for the same corpus. Summing an
+   * accessor over instances that share one pipeline would then multiply the run's bill by the worker count,
+   * which is `41773546221`'s `census-unit` defect in the opposite direction.
+   *
+   * So the caller that owns the pipeline hands the arm a reader for it, exactly as `toMemoryArmConfig`'s
+   * `embedding` and `reader` parameters are handed in by the only layer that can see what it built.
+   */
+  extractionCensus?: (() => unknown) | undefined;
   /**
    * Optional per-question progress sink, forwarded to the report runner.
    *
@@ -4719,6 +4815,11 @@ export async function runCortexMemoryArm(
     // `attempted: 0` is a stage that reached nothing, while `promoted: 0` on a stage that ran is a different
     // finding -- and neither number means anything without the other.
     ...readerSearchAcross(censusSystems),
+    // PREREGISTRATION-EXTRACTION.md §2's `D1`, read from the pipeline the caller built rather than from the
+    // instances: the memo is shared by design (one call per distinct sentence serves every repetition), so a
+    // per-instance sum would multiply one bill by the worker count. Absent when the run carried no pipeline,
+    // for the reason every census here is: a zeroed record makes an inert mechanism look administered.
+    ...extractionOf(options.extractionCensus),
   };
   const questions = buildArmRoster(
     dataset,
@@ -4774,6 +4875,12 @@ export async function runCortexMemoryArm(
   // treatment the reader never issued a query for. `attempted` is the reach -- a dispatch whose switch is on
   // but whose digest never formed (no signal, no multi-session question) leaves it at zero.
   assertReaderSearchReached(report.memoryArmConfig, census.readerSearchCounts, indexCost.selfIndex);
+  // §D1's receipt, read from the same place and for the same reason: an artifact may not claim an extraction
+  // whose pipeline never ran, nor administer one under the control's name. Read from the **options** rather
+  // than from `report.memoryArmConfig`, because the options are the block this arm wrote and are required on
+  // its type -- a report without one is not an arm run at all, and a guard for it would be a branch no test
+  // could reach.
+  assertExtractionReached(options.memoryArmConfig, census.extraction);
   // The write gate's own census, read here for the same reason: it counts what the gate did
   // rather than what it was configured with, so it can only be taken after the questions were
   // answered. §14.146 records why the counts are over candidates -- a census of admitted turns
@@ -4883,6 +4990,11 @@ export async function runCortexMemoryArm(
     ...(census.readerSearchCounts === undefined
       ? {}
       : { readerSearchCounts: census.readerSearchCounts }),
+    // PREREGISTRATION-EXTRACTION.md §2's `D1`, on the same absence rule and at the same level: a run without a
+    // pipeline writes no field, so "the path printed no atom" and "this build has no path" stay different
+    // bytes. The subtraction is the whole reason it is here rather than in `memoryArmConfig` -- the merge over
+    // the shards of one dispatch refuses a census that differs between jobs that read different corpora.
+    ...(census.extraction === undefined ? {} : { extraction: census.extraction }),
     // `S10`'s `P1`, as a field. The reading this replaces could not be made from the prompt text at all
     // (`MEASURE-TURN-WINDOW.md` §9.3: two parsers, 53 of 200 prompts splitting differently), so the count
     // travels from the code that decides whether to cut. Absent when no question reported one, which is a
@@ -6505,6 +6617,112 @@ function voteCountsAcross(systems: readonly MemorySystem[]): {
   };
   if (counts.unanimous + counts.majority + counts.split === 0) return {};
   return { voteCounts: counts };
+}
+
+/**
+ * The extraction pipeline's census, validated field by field and with its share recomputed.
+ *
+ * The three decisions `recoveryOf` makes are made here too -- a missing reader is a run without a pipeline,
+ * a throwing one is a broken capability rather than a failed run, and a payload that is not the right shape
+ * is discarded rather than coerced -- plus one this census needs and the others do not: `verbatimShare` is
+ * **derived** from `verbatim` and `atoms` rather than copied. A share that arrived as its own field could
+ * disagree with the two counts printed beside it, and a reader would then have to choose which of the three
+ * was the reading.
+ *
+ * `null` rather than `0` when no atom was produced: `D1`'s bar is "at most 45%", which zero clears in the
+ * best possible way for the worst possible reason.
+ */
+function extractionOf(reader: (() => unknown) | undefined): {
+  extraction?: NonNullable<AblationReport['extraction']>;
+} {
+  if (reader === undefined) return {};
+  let payload: unknown;
+  try {
+    payload = reader();
+  } catch {
+    return {};
+  }
+  if (payload === null || typeof payload !== 'object') return {};
+
+  const record = payload as Record<string, unknown>;
+  const whole = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isInteger(value) && value >= 0;
+  const group = (value: unknown, keys: readonly string[]): Record<string, number> | undefined => {
+    if (value === null || typeof value !== 'object') return undefined;
+    const held = value as Record<string, unknown>;
+    const out: Record<string, number> = {};
+    for (const key of keys) {
+      if (!whole(held[key])) return undefined;
+      out[key] = held[key] as number;
+    }
+    return out;
+  };
+
+  const counts = ['turns', 'calls', 'atoms', 'verbatim', 'withoutAtoms'] as const;
+  for (const key of counts) if (!whole(record[key])) return {};
+  const failed = group(record.failed, ['provider', 'malformed']);
+  const refused = group(record.refused, ['empty', 'unattested']);
+  const cache = group(record.cache, ['hits', 'misses', 'drifted', 'evicted']);
+  if (failed === undefined || refused === undefined || cache === undefined) return {};
+
+  const atoms = record.atoms as number;
+  const verbatim = record.verbatim as number;
+  return {
+    extraction: {
+      turns: record.turns as number,
+      calls: record.calls as number,
+      atoms,
+      verbatim,
+      // Recomputed, and `null` rather than zero when there is nothing to divide.
+      verbatimShare: atoms === 0 ? null : verbatim / atoms,
+      withoutAtoms: record.withoutAtoms as number,
+      failed: { provider: failed.provider as number, malformed: failed.malformed as number },
+      refused: { empty: refused.empty as number, unattested: refused.unattested as number },
+      cache: {
+        hits: cache.hits as number,
+        misses: cache.misses as number,
+        drifted: cache.drifted as number,
+        evicted: cache.evicted as number,
+      },
+    },
+  };
+}
+
+/**
+ * The receipt: the artifact may not claim an extraction the pipeline never performed, or perform one it does
+ * not claim.
+ *
+ * The shape `assertIndexEmbeddingReached` has, and for the same reason -- a run whose label and whose bill
+ * disagree is the registered arm wearing the control's name, and every other field of the artifact would
+ * agree with the label. Two directions, because the two failures are different:
+ *
+ * - `atoms` with no pipeline is a **wiring** defect: the option reached the record and not the constructor,
+ *   so the dispatch would publish the control's accuracy under the treatment's name. That is the failure
+ *   `superseded-arm.test.ts` opens with, and here it would be read as "extraction does not help".
+ * - A control with calls is a **dispatch** defect: the pipeline was built and the option was left at `none`,
+ *   which is `PREREGISTRATION-EXTRACTION.md` §4's second row -- work moved to write time without a cheaper
+ *   prompt -- reported against the wrong side of the pair.
+ */
+function assertExtractionReached(
+  config: MemoryArmConfig,
+  extraction: AblationReport['extraction'],
+): void {
+  const claimed = config.extraction === 'atoms';
+  if (claimed && extraction === undefined) {
+    throw new Error(
+      'the artifact claims `extraction=atoms` and the arm was handed no pipeline for it: the option reached ' +
+        'the record and not the constructor, so both sides of this pair printed turns and the delta would ' +
+        'be published under the treatment’s name. Pass `extractionCensus` from the layer that built the ' +
+        'pipeline.',
+    );
+  }
+  if (!claimed && extraction !== undefined && (extraction.calls > 0 || extraction.atoms > 0)) {
+    throw new Error(
+      `the artifact says extraction=${config.extraction ?? 'none'} and its pipeline made ` +
+        `${extraction.calls} call(s) publishing ${extraction.atoms} atom(s): the treatment ran under the ` +
+        'control’s name, and every other field of this artifact would agree with the label.',
+    );
+  }
 }
 
 /**

@@ -400,6 +400,10 @@ describe('an arm variable is nameable from a dispatch or its gap is written down
       'settings and pairing; `vars.` with a `raw` fallback in the A/B workflow, `pairing == resolution` in ' +
       'carry -- and `raw` is the control rendering, which is how a dispatch came to measure an arm it did not name',
     CORTEX_MEMORY_SEMANTIC_CARRY: 'pairing; `pairing == carry` in the carry workflow',
+    CORTEX_MEMORY_EXTRACTION:
+      'setting; a value of `CORTEX_MEMORY_AB` rather than a variable of its own -- the workflow is at 24 of ' +
+      "GitHub's 25 inputs, so `atoms` is spelled by the pass that administers it and the switch cannot " +
+      'disagree with the pairing that measures it',
     CORTEX_MEMORY_EVIDENCE_TURNS: 'literal; `256` in all four workflows that set it',
   };
 

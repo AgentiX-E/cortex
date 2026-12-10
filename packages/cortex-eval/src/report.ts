@@ -312,6 +312,47 @@ export type AblationReport = {
       }
     | undefined;
   /**
+   * What the extraction path did, when the run carried one -- the meter `D1` reads.
+   *
+   * Absent unless the caller handed the arm a reader for its pipeline, for the reason `semanticCarry` is
+   * absent unless the system exposes its census: `atoms: 0` on a control run is the shape that makes a
+   * mechanism look administered and inert, and a run that printed no atoms at all is a different finding
+   * from one whose atoms were all slices.
+   *
+   * ## Why `verbatimShare` is recomputed and `null`-able
+   *
+   * It is `verbatim / atoms`, derived here from the two counts on the same record so the three cannot
+   * disagree. `null` rather than `0` when no atom was produced: zero would clear `D1`'s bar (≤ 45%) for the
+   * worst possible reason, and `PREREGISTRATION-EXTRACTION.md` §4's void rule exists precisely to stop a
+   * run that extracted nothing from reading as a run that extracted perfectly.
+   *
+   * ## Why `cache.entries` is not here
+   *
+   * It is a **bound**, not a count: it says how full one memo is, and summing it across workers that share
+   * one memo would report three times the texts the run ever held. The four counters beside it are what the
+   * cost argument in the registration's §3 needs -- hits are the memo working, `drifted` is a prompt version
+   * that invalidated its own entries.
+   */
+  extraction?:
+    | {
+        readonly turns: number;
+        readonly calls: number;
+        readonly atoms: number;
+        readonly verbatim: number;
+        /** `D1`: the share of published atoms that are slices of their source, or `null` if none was published. */
+        readonly verbatimShare: number | null;
+        readonly withoutAtoms: number;
+        readonly failed: { readonly provider: number; readonly malformed: number };
+        readonly refused: { readonly empty: number; readonly unattested: number };
+        readonly cache: {
+          readonly hits: number;
+          readonly misses: number;
+          readonly drifted: number;
+          readonly evicted: number;
+        };
+      }
+    | undefined;
+  /**
    * The switches this run was configured with, recorded in the report itself.
    *
    * Every number in the report is conditioned on this object, and without it the
@@ -919,6 +960,21 @@ export type MemoryArmConfig = {
    * to name one of them, and the reading is the comparison between them.
    */
   readonly supersededRendering?: string | undefined;
+  /**
+   * Whether the reader was shown the turns the transcript holds (`'none'`) or statements extracted from them
+   * (`'atoms'`) -- the treatment `PREREGISTRATION-EXTRACTION.md` §2 registers.
+   *
+   * Always present, `none` included, for the reason {@link MemoryArmConfig.supersededRendering} is: every
+   * archived artifact printed turns, so an artifact that spelled nothing would make the control and a record
+   * that predates the field the same bytes -- and the whole registration is a comparison against the control.
+   *
+   * The fidelity of that substitution is not on this record and must not be: it is a measurement of the run
+   * (`AblationReport.extraction`), and `MemoryArmConfig` is required to be a function of the configuration --
+   * the shard merge refuses a census that differs between jobs that read different corpora (`45543010618`).
+   * Reading this field without that one is what would let a prompt that is cheap because it is *wrong* be
+   * filed as a cheaper prompt.
+   */
+  readonly extraction?: string | undefined;
   /**
    * Whether the product's own index was handed the arm's embedder: `'injected'` or `'none'` (§19).
    *
@@ -2217,6 +2273,11 @@ export function formatAblationReport(report: AblationReport): string {
         // leave the two indistinguishable on the line a human reads, and the reading is exactly the
         // comparison between them.
         `, \`superseded=${memoryArm.supersededRendering ?? 'off'}\`` +
+        // PREREGISTRATION-EXTRACTION.md §2. On the line for the reason `superseded` is, and as a value rather
+        // than a boolean because `none` is a state this campaign dispatches as its control: a reader comparing
+        // two artifacts has to be able to see whether the reader was shown turns or statements without opening
+        // the JSON, and this is the one field whose treatment can lower the bill by printing less of the truth.
+        `, \`extraction=${memoryArm.extraction ?? 'none'}\`` +
         // §19. Rendered on every run for the reason `superseded` is: the channel is a fact about the
         // run rather than a missing field, and the two arms differ by 51.85 points of *ranking* is not
         // the question this field answers -- it answers whether the ranking had a vector channel, which

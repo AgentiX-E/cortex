@@ -171,7 +171,20 @@ ARM_BASELINE = Path(__file__).resolve().parent / "arm-config-baseline.json"
 # this file is (this is a Python process talking to the API, and an import would make dispatching depend on
 # a TypeScript build). `test_session_clock_wiring.py` holds the two lists to each other in both directions.
 PAIRING_VARIABLE = "CORTEX_MEMORY_AB"
-PAIRINGS = ("reference", "carry", "clock", "resolution", "ask", "units", "reader", "superseded")
+PAIRINGS = (
+    "reference",
+    "carry",
+    "clock",
+    "resolution",
+    "ask",
+    "units",
+    "reader",
+    "superseded",
+    # `PREREGISTRATION-EXTRACTION.md` §2. The workflow derives `CORTEX_MEMORY_EXTRACTION` from this value
+    # rather than reading a variable of its own, so naming the pair is the whole of what a dispatch has to do:
+    # the switch and the pairing cannot disagree, and `pairingViolation` cannot fire from a dispatch.
+    "extraction",
+)
 
 # §13.312's judge pin, reachable from the only workflow that dispatches a **pair** of arms.
 #

@@ -152,3 +152,41 @@ Three differences, each a measurement rather than a preference.
    `EmbeddingMemo.forget`), it makes two identical turns cost one call, and it needs no identity the
    boundary never sees. The version stays part of the entry, so a prompt change **refuses** rather than
    misses — `drifted` is counted.
+
+## 9. The arm, and why it is a pairing rather than two dispatches
+
+Step 4 in §7 is now buildable rather than merely written down, and the shape it took is worth recording
+because the registration asked for something the harness could not yet build.
+
+`PREREGISTRATION-EXTRACTION.md` §2 wrote its control as "the registered arm dispatched at the same
+commit". On this corpus that is a **second run**, and the between-run drift is 1.7-2.1pp — 8.5 to 10.5
+questions on 500, against a bar of nine. A bar smaller than the noise of its own control is not a bar,
+which is the sentence `arm-pairing.ts` opens with and the reason eight pairings already exist.
+
+So the treatment is `CORTEX_MEMORY_AB=extraction`: one job, one corpus, one key between the sides. Four
+decisions in that wiring are load-bearing rather than tidy:
+
+1. **The switch cannot be set separately.** `benchmark-cortex-memory.yml` derives
+   `CORTEX_MEMORY_EXTRACTION` from the pairing name (`atoms` when it is `extraction`, `none` otherwise)
+   instead of declaring an input of its own. The workflow sits at 24 of GitHub's 25 inputs and the suite
+   forbids sitting at the ceiling, so the slot does not exist — and the derivation is stronger than a slot
+   would have been: `pairingViolation`'s refusal for this key can never fire from a dispatch, because the
+   feature side and the switch are one value.
+2. **The pipeline is one object, outside every instance.** The memo is the whole cost argument in §2's
+   pricing (one call per distinct sentence, three of four repetitions served from it), so a per-worker
+   pipeline would pay four times for one corpus.
+3. **The meter therefore arrives as a reader, not as an accessor.** `CortexMemory.extractionCensus()`
+   exists and is the right instrument for a deployment; for this arm it is the wrong one, because summing
+   it over the instances that share one pipeline multiplies the bill by the worker count — `41773546221`'s
+   `census-unit` defect arriving from the other side. `runCortexMemoryArm` takes `extractionCensus` from the
+   layer that built the pipeline, validates the payload field by field, recomputes `verbatimShare` from the
+   two counts it was given, and publishes `AblationReport.extraction`.
+4. **The artifact refuses a label it cannot back.** `assertExtractionReached` runs before the write: a
+   `atoms` arm with no readable census is a wiring defect that would publish the control's accuracy under
+   the treatment's name, and a `none` arm whose pipeline called or printed anything is the treatment
+   running under the control's name. Both are refused, in the shape `assertIndexEmbeddingReached` uses.
+
+`D1` is therefore read on the artifact the dispatch writes rather than by a script over a reviewed page:
+`extraction.verbatimShare` is `null` when no atom was produced (a share of `0` would clear the 45% bar for
+the worst possible reason) and `verbatim / atoms` otherwise. The `none` state is printed on the config line
+of every run, so "ran the control" and "predates the field" are different bytes.

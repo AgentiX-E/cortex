@@ -203,7 +203,14 @@ describe('what one erasure removes, surface by surface', () => {
 
     expect(record.reason).toBe('user-request');
     expect(record.completedAt).toBe(START);
-    expect(record.removed).toEqual({ facts: 1, cards: 1, releases: 0, vectors: 0, turns: 0, atoms: 0 });
+    expect(record.removed).toEqual({
+      facts: 1,
+      cards: 1,
+      releases: 0,
+      vectors: 0,
+      turns: 0,
+      atoms: 0,
+    });
 
     // The tombstone: identity and timeline survive, every copy of the wording does not.
     expect(erased?.state).toBe('forgotten');
@@ -269,7 +276,14 @@ describe('what one erasure removes, surface by surface', () => {
       acknowledge: ERASURE_TOKEN,
       reason: 'user-request',
     });
-    expect(record.removed).toEqual({ facts: 1, cards: 0, releases: 1, vectors: 0, turns: 0, atoms: 0 });
+    expect(record.removed).toEqual({
+      facts: 1,
+      cards: 0,
+      releases: 1,
+      vectors: 0,
+      turns: 0,
+      atoms: 0,
+    });
 
     const [kept] = await w.writer.releases();
     expect(kept?.text).toBe(null);
@@ -447,7 +461,14 @@ describe('the record', () => {
     expect(record.requestedAt).toBe(START - 5);
     expect(record.completedAt).toBe(START + 1_000);
     expect(record.reason).toBe('retention-policy');
-    expect(record.removed).toEqual({ facts: 1, cards: 1, releases: 0, vectors: 0, turns: 0, atoms: 0 });
+    expect(record.removed).toEqual({
+      facts: 1,
+      cards: 1,
+      releases: 0,
+      vectors: 0,
+      turns: 0,
+      atoms: 0,
+    });
     for (const reading of await residue(w, 'Falcon')) expect(reading.hits).toBe(0);
   });
 });
@@ -623,7 +644,9 @@ describe('the ninth surface', () => {
         return removed;
       },
       held(texts: readonly string[]): number {
-        return new Set(texts).size === 0 ? 0 : [...new Set(texts)].filter((text) => held.has(text)).length;
+        return new Set(texts).size === 0
+          ? 0
+          : [...new Set(texts)].filter((text) => held.has(text)).length;
       },
     };
   }

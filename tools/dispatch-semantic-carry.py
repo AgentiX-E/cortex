@@ -162,7 +162,20 @@ DEFAULT_BUDGET_CNY = 120.0
 # while these three are a union the arm throws on. The cost of not checking was measured on this
 # workflow's own family -- a dispatch that is accepted, billed, and then throws before its first
 # question is a round spent on a typo, and the arm's error arrives after the corpus download.
-PAIRINGS = ("reference", "carry", "clock", "resolution", "ask", "units", "reader", "superseded")
+PAIRINGS = (
+    "reference",
+    "carry",
+    "clock",
+    "resolution",
+    "ask",
+    "units",
+    "reader",
+    "superseded",
+    # `PREREGISTRATION-EXTRACTION.md` §2, added here so the two dispatchers keep one vocabulary: this
+    # workflow cannot administer it (its arm is the reference pair), and a name one dispatcher accepts and
+    # the other refuses is a dispatch that fails after it has been billed.
+    "extraction",
+)
 
 
 _TOKEN: str | None = None

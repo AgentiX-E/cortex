@@ -89,6 +89,9 @@ import {
   type Retrieval,
 } from '@agentix-e/cortex-eval';
 import { retryStats, type RetryExhaustion } from '@agentix-e/cortex-ai';
+// The proposer the shipped extraction gates are: `TriageProposer` is what `assembleMemory({ extraction: { llm } })`
+// constructs, so this entry point builds the same object rather than a second implementation of the four gates.
+import { TriageProposer } from '@agentix-e/cortex-core';
 import {
   NaturalLanguageMemorySystem,
   buildRetrievalRelevanceIndex,
@@ -176,6 +179,10 @@ import {
 import {
   CortexMemory,
   confidenceFromLength,
+  // PREREGISTRATION-EXTRACTION.md §2. The pipeline the run administers, built from the arm's own parser rather
+  // than from a copy of the gates: `prepareExtraction` is the seam `assembleMemory` uses for `{ propose }`, so a
+  // dispatch and a customer take the same path into `atom.ts`'s four gates.
+  prepareExtraction,
   type EvidenceAsk,
   type PromptContract,
   type RelevanceUnits,
@@ -1101,7 +1108,37 @@ async function main(): Promise<void> {
     // side **is**: `undefined` says "the key was not passed", and `'off'` says "this side renders nothing
     // special", which is the control the treatment is measured against.
     superseded: armOptions.supersededRendering ?? 'off',
+    // PREREGISTRATION-EXTRACTION.md §2's side of the pair. A `treatment` key rather than a read of
+    // `armOptions` inside `buildCortex`, for the reason `reader` and `superseded` are: under
+    // `pairing=extraction` this same construction is asked for twice with one key between the sides, and a
+    // read of the parsed option there would print atoms on both -- the `resolution` defect, which cost nine
+    // rounds before the pairing existed to expose it.
+    extraction: armOptions.extraction === 'atoms',
   };
+
+  // PREREGISTRATION-EXTRACTION.md §2. The pipeline is built ONCE, outside every instance, and that is the cost
+  // argument rather than a tidiness: the memo is keyed by `(text, promptVersion)` and the same corpus repeats
+  // across the four repetitions, so one pipeline pays for one sentence once while a per-worker pipeline would
+  // pay four times -- the bill §3 prices at 12-18 CNY for the pair.
+  //
+  // It is also why the census is handed to the arm as a reader (`extractionCensus`) instead of being read off
+  // the feature: four instances share this one object, so a per-instance read would report the same counts four
+  // times and the arm's own sum would quadruple the run's bill.
+  //
+  // `TriageProposer` and `prepareExtraction` rather than the two-line `assembleMemory` spelling: this entry point
+  // builds `CortexMemory` directly (it needs per-worker instances and per-option control the composition root
+  // does not expose), so it constructs the same pair the root constructs -- the shipped four gates of
+  // `atom.ts`'s pipeline and the shipped prompt version -- through the public seam rather than a copy of them.
+  const extractionProposer =
+    armTreatment.extraction === true ? new TriageProposer({ llm: featureLlm }) : undefined;
+  const extractionPipeline =
+    extractionProposer === undefined
+      ? undefined
+      : prepareExtraction({ propose: (text: string) => extractionProposer.propose(text) });
+  // The reader the arm takes, as a value rather than a `!` inside a closure: the arm validates the payload and
+  // recomputes the share, so nothing here can make the meter disagree with the counts it is derived from.
+  const extractionCensusReader =
+    extractionPipeline === undefined ? undefined : (): unknown => extractionPipeline.census();
 
   // The two readers the product asks for. Absent unless the run named it, so a dispatch of any other
   // configuration hands the product nothing it could reorder by.
@@ -1245,6 +1282,18 @@ async function main(): Promise<void> {
       ...(treatment.superseded === 'off'
         ? {}
         : { supersededRendering: treatment.superseded as SupersededRendering }),
+      // PREREGISTRATION-EXTRACTION.md §2. `treatment.extraction` rather than `armOptions.extraction`, for the
+      // reason `treatment.superseded` gives one spread up: this is one of the axes `CORTEX_MEMORY_AB` flips
+      // (`pairing=extraction`), and a read of the parsed option here would print atoms on both sides of its own
+      // instrument -- a zero delta and a smaller bill charged to a comparison that never had a control.
+      //
+      // Absent IS the shipped behaviour and is expressed by NOT passing the key, so a run that names nothing
+      // reproduces every archived prompt byte for byte. The pipeline itself is built once above and shared:
+      // this is the object that makes the memo survive the repetition boundary, and therefore the whole of
+      // §3's cost claim.
+      ...(treatment.extraction && extractionPipeline !== undefined
+        ? { extraction: extractionPipeline }
+        : {}),
       // §E6. The semantic layer's carry switch, and the option whose absence is why six rounds recorded
       // "E6 is `unrun`" as though the obstacle were a dispatch: the treatment had no on-switch in any
       // measurement this project can run, so `deltaQuestions` would have been `0` for the same reason a
@@ -1498,6 +1547,15 @@ async function main(): Promise<void> {
         // `superseded` pair that left the key undefined would record the same field two different ways
         // depending on which branch built the instance.
         return buildCortex({ ...armTreatment, superseded: 'off' });
+      case 'extraction':
+        // The control is the **absence** of the pipeline, which `buildCortex` already expresses when
+        // `treatment.extraction` is false -- so this branch flips one boolean and the construction stays one
+        // construction. Not `buildBaseline()`: the registered pair compares two systems, and
+        // `PREREGISTRATION-EXTRACTION.md` §2's comparison is one mechanism of one system. Reading it as the
+        // reference pair is how a gain would be charged to extraction while belonging to the cognitive
+        // layer's whole difference from the reference pipeline -- the same mistake `reader` and `superseded`
+        // document above.
+        return buildCortex({ ...armTreatment, extraction: false });
     }
   };
 
@@ -1741,8 +1799,20 @@ async function main(): Promise<void> {
       // `PAIR_FLAGS` carries the same table on the reading side, and a pairing added here without an entry
       // there is an artifact read as the registered pair -- the failure `readerPair`'s comment documents.
       supersededPair: pairing === 'superseded',
+      // PREREGISTRATION-EXTRACTION.md §2's pair, and the one whose treatment is not a rendering at all: it
+      // changes **what the evidence is**, so the artifact's delta is attributable only while a reader can see
+      // that the two sides were one system printing two different things. `read-merged-population.py`'s
+      // `PAIR_FLAGS` carries the same table on the reading side, and a pairing added here without an entry
+      // there is an artifact read as the registered pair.
+      extractionPair: pairing === 'extraction',
     },
     datasetFingerprint,
+    // PREREGISTRATION-EXTRACTION.md §2's `D1`. Handed in as a reader rather than read off the feature, because
+    // the pipeline is ONE object shared by every worker: reading `extractionCensus()` off each instance would
+    // report one memo's counts once per worker, and the arm's sum would then publish a bill four times the run's
+    // (`41773546221`'s `census-unit` defect, arriving from the other direction). Absent when the run carried no
+    // pipeline, so a control artifact writes no field at all rather than a zeroed one.
+    ...(extractionCensusReader === undefined ? {} : { extractionCensus: extractionCensusReader }),
     // §E6's population, when the run multiplied it or answered one part of a split dispatch. Absent
     // for an unsplit single-window run for the reason every optional field here is absent at its
     // identity: every archived artifact graded one window per corpus, and a `{ windows: 1 }` record

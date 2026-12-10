@@ -753,6 +753,16 @@ jobs:
           # refuses the combination where both sides name `turn`, because that run would publish a null
           # for a comparison in which nothing differed.
           CORTEX_MEMORY_AB: ${{ vars.CORTEX_MEMORY_AB || 'reference' }}
+          # PREREGISTRATION-EXTRACTION.md §2. A value of the pass that administers it rather than a variable
+          # of its own, for the reason `reviewBareDecline` rides `REVIEW_PASS`: 24 of GitHub's 25 inputs are
+          # spoken for, and the suite forbids sitting at the ceiling -- so a slot does not exist to spend.
+          #
+          # Deriving it from `CORTEX_MEMORY_AB` is stronger than spending one would have been: the pairing and
+          # the switch cannot disagree, so `pairingViolation`'s refusal can never fire from this workflow and
+          # the only way to reach `atoms` is to name the pair that measures it. A dispatch that set the switch
+          # alone would compare atoms against the reference pipeline -- two systems, not one flag -- which is
+          # the comparison `arm-pairing.ts` exists to prevent.
+          CORTEX_MEMORY_EXTRACTION: ${{ vars.CORTEX_MEMORY_AB == 'extraction' && 'atoms' || 'none' }}
           # Section 13.83's reach, passed the same way. Blank means every route; the untouched
           # routes are this experiment's control.
           CORTEX_MEMORY_EVIDENCE_ROLES_ROUTES: ${{ github.event.inputs.cortex_memory_evidence_roles_routes }}

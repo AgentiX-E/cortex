@@ -210,6 +210,15 @@ UNPROJECTED: dict[str, tuple[str, str]] = {
         "it -- a timeline on a run whose carry reached nothing is a rendering of an empty list, and no field "
         "other than the reach says so",
     ),
+    "extraction": (
+        "identity",
+        "derived from `CORTEX_MEMORY_AB` rather than from an input or a variable of its own: the workflow at "
+        "`benchmark-cortex-memory.yml` spells `atoms` when the pairing is `extraction` and `none` otherwise, "
+        "because GitHub's input ceiling leaves no slot and because a switch that cannot disagree with the "
+        "pairing is stronger than one that can. The artifact records the state the arm resolved, and the "
+        "`extraction` census beside it (`verbatimShare`, above all) is the independent reading that can "
+        "contradict a claim that the path printed anything at all",
+    ),
     "voteCounts": (
         "census",
         "counted after the questions were answered, so two runs of one configuration disagree here; a "

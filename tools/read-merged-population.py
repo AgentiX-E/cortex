@@ -56,7 +56,20 @@ from math import comb
 # The pairings `arm-pairing.ts` can build. One constant, held to that union by
 # `test_the_pairing_vocabulary_is_the_arms_vocabulary`, because a closed set copied into a reader is a
 # closed set that will fall out of step -- measured, not hypothesised: see this file's header.
-PAIRINGS = ('reference', 'carry', 'clock', 'resolution', 'ask', 'units', 'reader', 'superseded')
+PAIRINGS = (
+    'reference',
+    'carry',
+    'clock',
+    'resolution',
+    'ask',
+    'units',
+    'reader',
+    'superseded',
+    # `PREREGISTRATION-EXTRACTION.md` §2. Kept in step with the two dispatchers and with `arm-pairing.ts`,
+    # because this tuple is what a reader is told can appear in `featureConfig`; a name missing here is an
+    # artifact read as something it is not.
+    'extraction',
+)
 
 # Which `featureConfig` field says the arm built this pairing, for the pairings that put ONE FLAG of the
 # same system between their sides.
@@ -84,6 +97,12 @@ PAIR_FLAGS = {
     # rendering rather than two systems -- and without it an `I6` reading would be filed as a measurement of
     # the registered pair, which is the error `PAIR_FLAGS` exists to make impossible.
     'superseded': 'supersededPair',
+    # `PREREGISTRATION-EXTRACTION.md` §2's instrument, and the first pairing here whose treatment is not a
+    # rendering of the evidence but a **replacement** for it: `extraction=atoms` says the reader was shown
+    # statements, and only this flag says the other side of the same job printed the turns those statements
+    # came from. Without it an `IE` delta would be filed as a measurement of the registered pair -- the
+    # mistake `PAIR_FLAGS` exists to make impossible, and the one the pre-registration prices at 12-18 CNY.
+    'extraction': 'extractionPair',
 }
 
 # Derived rather than restated: a second tuple of the same names would be a second place to forget.
