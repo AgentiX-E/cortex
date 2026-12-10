@@ -83,7 +83,7 @@ six-tuple (dataset | variant | scoring | answer model | judge | harness) from th
 the 500-question product rows — none is sorted against another. Cost is recorded
 in each note in prose (the same pattern as the existing same-harness rows), not
 as a `cost` block, so no token-basis ratio is implied. `competitor-ledger.mjs
---check` passes (62 entries, every group agrees with itself).
+--check` passes (62 entries at the time of this run, every group agrees with itself).
 
 The accuracy×cost figure is at
 `/workspace/charts/competitor-same-llm-100q-47027164906.png`: log-x cost axis,
