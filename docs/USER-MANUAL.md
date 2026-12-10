@@ -21,13 +21,13 @@ of the kept turns are worth answering from**, **when to decline**, and **which p
 of question gets** — and it delegates the storage and the model call to anything that implements two
 small interfaces.
 
-| Package | What it gives you | Runtime dependencies |
-| --- | --- | --- |
-| `@agentix-e/cortex-core` | The contracts (`LLM`, `EmbeddingModel`, `Storage`) and the pure algorithms behind the value gates, consolidation and contradiction resolution. Zero I/O. | none |
-| `@agentix-e/cortex-storage` | Storage backends, one subpath each: `./sqlite`, `./pg`, `./opfs`, `./opfs/worker`, `./idb`. **The package root exports nothing** — §6.2. | optional peers |
-| `@agentix-e/cortex-ai` | Model adapters: OpenAI-compatible HTTP (`.`) , local transformers.js (`./local`), the browser's built-in model (`./web`). | `fetch` for `.` |
-| `@agentix-e/cortex-memory` | `CortexMemory` — the composition that turns a model plus the value gates into something that answers questions. | none |
-| `@agentix-e/cortex-eval` | The measurement harness: dataset types, the memory-system contract, scoring, statistics. | none |
+| Package                     | What it gives you                                                                                                                                        | Runtime dependencies |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `@agentix-e/cortex-core`    | The contracts (`LLM`, `EmbeddingModel`, `Storage`) and the pure algorithms behind the value gates, consolidation and contradiction resolution. Zero I/O. | none                 |
+| `@agentix-e/cortex-storage` | Storage backends, one subpath each: `./sqlite`, `./pg`, `./opfs`, `./opfs/worker`, `./idb`. **The package root exports nothing** — §6.2.                 | optional peers       |
+| `@agentix-e/cortex-ai`      | Model adapters: OpenAI-compatible HTTP (`.`) , local transformers.js (`./local`), the browser's built-in model (`./web`).                                | `fetch` for `.`      |
+| `@agentix-e/cortex-memory`  | `CortexMemory` — the composition that turns a model plus the value gates into something that answers questions.                                          | none                 |
+| `@agentix-e/cortex-eval`    | The measurement harness: dataset types, the memory-system contract, scoring, statistics.                                                                 | none                 |
 
 Code and comments are English throughout. The packages are ESM-only and target Node 22 or any
 browser with `fetch`.
@@ -115,18 +115,18 @@ const llm = new OpenAICompatibleLLM({
 });
 ```
 
-| option | type | default | effect |
-| --- | --- | --- | --- |
-| `baseUrl` | `string` | — (required) | Origin of the OpenAI-compatible API. |
-| `apiKey` | `string` | — (required) | Sent as `Authorization: Bearer`. **Never store it in a repository.** |
-| `model` | `string` | — (required) | Model id, passed through unchanged. |
-| `fetchFn` | `typeof fetch` | `globalThis.fetch` | Injectable transport, for tests and for runtimes without a global. |
-| `maxRetries` | `number` | `8` | Attempts after the first, for `429` and `5xx` only. |
-| `retryBaseDelayMs` | `number` | adapter default | Initial backoff; doubles per attempt. |
-| `retryBudgetMs` | `number` | `120_000` | Wall-clock ceiling for the whole ladder, measured from the first attempt. |
-| `timeoutMs` | `number` | `60_000` | Per-attempt deadline. Must be **below** `retryBudgetMs` or the ladder is unreachable. |
-| `minIntervalMs` | `number` | absent (off) | Minimum gap between request starts, shared process-wide. `0` also means off. |
-| `thinking` | `'off' \| 'low' \| 'medium' \| 'high'` | provider default | Reasoning budget, for providers that expose one. |
+| option             | type                                   | default            | effect                                                                                |
+| ------------------ | -------------------------------------- | ------------------ | ------------------------------------------------------------------------------------- |
+| `baseUrl`          | `string`                               | — (required)       | Origin of the OpenAI-compatible API.                                                  |
+| `apiKey`           | `string`                               | — (required)       | Sent as `Authorization: Bearer`. **Never store it in a repository.**                  |
+| `model`            | `string`                               | — (required)       | Model id, passed through unchanged.                                                   |
+| `fetchFn`          | `typeof fetch`                         | `globalThis.fetch` | Injectable transport, for tests and for runtimes without a global.                    |
+| `maxRetries`       | `number`                               | `8`                | Attempts after the first, for `429` and `5xx` only.                                   |
+| `retryBaseDelayMs` | `number`                               | adapter default    | Initial backoff; doubles per attempt.                                                 |
+| `retryBudgetMs`    | `number`                               | `120_000`          | Wall-clock ceiling for the whole ladder, measured from the first attempt.             |
+| `timeoutMs`        | `number`                               | `60_000`           | Per-attempt deadline. Must be **below** `retryBudgetMs` or the ladder is unreachable. |
+| `minIntervalMs`    | `number`                               | absent (off)       | Minimum gap between request starts, shared process-wide. `0` also means off.          |
+| `thinking`         | `'off' \| 'low' \| 'medium' \| 'high'` | provider default   | Reasoning budget, for providers that expose one.                                      |
 
 `retryBudgetMs` and `timeoutMs` are the pair people get wrong. The budget is measured from the first
 attempt, so a per-attempt deadline longer than the budget makes every retry unreachable — the run
@@ -144,15 +144,15 @@ console.log(describeProfile(profile)); // remote deepseek-chat base=https://api.
 void key; // passed to a client, never into the profile
 ```
 
-| variable | meaning |
-| --- | --- |
-| `CORTEX_LLM_BACKEND` | `remote` or `local`. |
-| `CORTEX_LLM_MODEL` | Remote model id. There is deliberately no default. |
-| `CORTEX_LLM_BASE_URL` | Must be `https`, or `http` on loopback for a local sidecar. |
-| `CORTEX_LLM_API_KEY` | The secret. Read separately from the profile, so it never lands in a record. |
-| `CORTEX_LOCAL_MODEL` | Local checkpoint id, when the caller does not pass one. |
-| `CORTEX_HF_ENDPOINT` | Where transformers.js fetches weights on a cold start. |
-| `CORTEX_LOCAL_DTYPE` | Quantisation of the local weights (`fp32` unless named). |
+| variable              | meaning                                                                      |
+| --------------------- | ---------------------------------------------------------------------------- |
+| `CORTEX_LLM_BACKEND`  | `remote` or `local`.                                                         |
+| `CORTEX_LLM_MODEL`    | Remote model id. There is deliberately no default.                           |
+| `CORTEX_LLM_BASE_URL` | Must be `https`, or `http` on loopback for a local sidecar.                  |
+| `CORTEX_LLM_API_KEY`  | The secret. Read separately from the profile, so it never lands in a record. |
+| `CORTEX_LOCAL_MODEL`  | Local checkpoint id, when the caller does not pass one.                      |
+| `CORTEX_HF_ENDPOINT`  | Where transformers.js fetches weights on a cold start.                       |
+| `CORTEX_LOCAL_DTYPE`  | Quantisation of the local weights (`fp32` unless named).                     |
 
 `resolveLlmProfile` reports **every** missing variable in one message and a `ProfileError` carries
 them as `.missing`. A plain `http://` base URL outside loopback is refused rather than downgraded:
@@ -161,11 +161,11 @@ an API key over cleartext is the one mistake worth failing a startup for.
 Three entry points, three dependency profiles — importing the wrong one is what puts 90 MB of ONNX
 weights in a server image:
 
-| entry | needs | typical caller |
-| --- | --- | --- |
-| `@agentix-e/cortex-ai` | `fetch` | server, edge function |
+| entry                        | needs                                       | typical caller                     |
+| ---------------------------- | ------------------------------------------- | ---------------------------------- |
+| `@agentix-e/cortex-ai`       | `fetch`                                     | server, edge function              |
 | `@agentix-e/cortex-ai/local` | `@huggingface/transformers` (optional peer) | offline Node, browser with weights |
-| `@agentix-e/cortex-ai/web` | `globalThis.LanguageModel` | browser with a built-in model |
+| `@agentix-e/cortex-ai/web`   | `globalThis.LanguageModel`                  | browser with a built-in model      |
 
 ### 4.2 Embeddings and reranking
 
@@ -193,13 +193,17 @@ does not accept 512.
 
 #### Switching embedding models without silently poisoning the store
 
-Width is the *only* difference a vector index can see for itself. Two models with the same width
+Width is the _only_ difference a vector index can see for itself. Two models with the same width
 produce vectors that compare as numbers and mean nothing, so a store that mixes them returns a ranking
 that looks like an answer. `EmbeddingSpace` binds the model to the index and refuses the combinations
 that would mix:
 
 ```ts
-import { BruteForceVectorIndex, EmbeddingSpace, type EmbeddingIdentity } from '@agentix-e/cortex-core';
+import {
+  BruteForceVectorIndex,
+  EmbeddingSpace,
+  type EmbeddingIdentity,
+} from '@agentix-e/cortex-core';
 import { OpenAIEmbedding } from '@agentix-e/cortex-ai';
 
 const embedding = new OpenAIEmbedding({
@@ -227,12 +231,12 @@ const provenance = space.identity;
 
 Four things are refused, by name and with the fields that differ:
 
-| you pass | it refuses because |
-| --- | --- |
-| a non-empty index and no `stored` | the space of those vectors is unknown, and assuming it is the current model is the substitution itself |
-| `stored` and a model that does not report `identity()` | a statement nothing can check |
-| `stored` from a different model, endpoint, provider or width | every field is compared, and all the differing ones are named |
-| a model whose `identity().dimensions` disagrees with `dimension()` | every later width check trusts the identity |
+| you pass                                                           | it refuses because                                                                                     |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| a non-empty index and no `stored`                                  | the space of those vectors is unknown, and assuming it is the current model is the substitution itself |
+| `stored` and a model that does not report `identity()`             | a statement nothing can check                                                                          |
+| `stored` from a different model, endpoint, provider or width       | every field is compared, and all the differing ones are named                                          |
+| a model whose `identity().dimensions` disagrees with `dimension()` | every later width check trusts the identity                                                            |
 
 Two backends ship in this repository and both name themselves: `OpenAIEmbedding` reports
 `openai-compatible` with the endpoint it was configured with, and the offline `HashEmbedding` reports
@@ -331,7 +335,7 @@ console.log(memory.lastIndexCensus()?.memoHits); // 2
 Three things about that option are decisions rather than defaults:
 
 - **`reuse` is `true` and turning it off is the exceptional case.** A memo is only sound in front of a
-  *deterministic* embedder: a model whose vector for one text drifts between calls would make two
+  _deterministic_ embedder: a model whose vector for one text drifts between calls would make two
   questions share a vector neither produced. Setting `reuse: false` is a claim about your embedder, and
   `SearchCensus.reuse` records which claim the run was produced under, so two runs that disagree there
   are not comparable and a reader can see it.
@@ -342,7 +346,7 @@ Three things about that option are decisions rather than defaults:
 - **The store is per instance, never shared.** A bare batch function states no vector space, so one store
   spanning two of them would hand one model's vectors to the other and the only symptom would be a
   retrieval difference between two runs. If you want the memo across instances, wrap your model in
-  `CachingEmbedding` yourself — that surface *does* carry an identity, and that is the difference.
+  `CachingEmbedding` yourself — that surface _does_ carry an identity, and that is the difference.
 
 Where the two live is worth knowing when you read the source: the algorithm is `EmbeddingMemo` in
 `@agentix-e/cortex-core`, `CachingEmbedding` is its `EmbeddingModel`-shaped adapter, and `cortex-ai`
@@ -365,7 +369,7 @@ console.log(tally.snapshot()); // what this side spent
 console.log(usageDelta(before, llmUsage())); // what the whole process spent
 ```
 
-The adapters record usage themselves. `observeUsage` is the hook that says *which* calls belong to
+The adapters record usage themselves. `observeUsage` is the hook that says _which_ calls belong to
 the current measurement — needed because a concurrent pool makes the naive "snapshot before, snapshot
 after, subtract" reading overcount by a measured 3.43×.
 
@@ -381,12 +385,12 @@ const rows = await storage.query<{ text: string }>('turns', { tags: ['place'], l
 await storage.close();
 ```
 
-| backend | import | notes |
-| --- | --- | --- |
-| SQLite | `@agentix-e/cortex-storage/sqlite` | `{ filename }`, default `:memory:`. WAL is set on the file at construction. |
-| PostgreSQL | `@agentix-e/cortex-storage/pg` | `{ pool }` where `pool` is a `pg.Pool`. JSONB values, GIN-indexed tags. |
-| OPFS | `@agentix-e/cortex-storage/opfs` | `openOpfsStorage({ sqliteModuleUrl })` — SQLite compiled to wasm, file in the origin-private filesystem, statements on a worker. |
-| IndexedDB | `@agentix-e/cortex-storage/idb` | `openIdbStorage({ databaseName })` — the fallback tier when OPFS cannot open. |
+| backend    | import                             | notes                                                                                                                            |
+| ---------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| SQLite     | `@agentix-e/cortex-storage/sqlite` | `{ filename }`, default `:memory:`. WAL is set on the file at construction.                                                      |
+| PostgreSQL | `@agentix-e/cortex-storage/pg`     | `{ pool }` where `pool` is a `pg.Pool`. JSONB values, GIN-indexed tags.                                                          |
+| OPFS       | `@agentix-e/cortex-storage/opfs`   | `openOpfsStorage({ sqliteModuleUrl })` — SQLite compiled to wasm, file in the origin-private filesystem, statements on a worker. |
+| IndexedDB  | `@agentix-e/cortex-storage/idb`    | `openIdbStorage({ databaseName })` — the fallback tier when OPFS cannot open.                                                    |
 
 All four implement `Storage`: `put`, `get`, `del`, `query`, `transaction`, `close`. If you have none
 of them, an in-memory object with those six methods is a valid backend, and the packages will use it.
@@ -395,7 +399,7 @@ of them, an in-memory object with those six methods is a valid backend, and the 
 
 `import { SqliteStorage } from '@agentix-e/cortex-storage'` does not exist, on purpose. A package root
 that re-exported both backends would link `better-sqlite3` into every consumer, including browser
-builds; the failure would surface in *your* bundler as an unresolvable module rather than here as a
+builds; the failure would surface in _your_ bundler as an unresolvable module rather than here as a
 design mistake. Subpaths are the surface, and `tools/entry-guard.mjs` fails the build if a native
 module ever becomes reachable from the root.
 
@@ -430,7 +434,7 @@ half-written: check free space first, then the origin's quota.
 **Two tabs and private windows.** A browser origin holds one writable database, so
 `openBrowserStorage` claims it with Web Locks before it opens any tier. A second tab gets
 `BrowserStorageBusy` instead of a second database that would silently diverge; pass
-`onSecondTab: 'allow'` if you *want* the second one, and read the rows as separate from the first.
+`onSecondTab: 'allow'` if you _want_ the second one, and read the rows as separate from the first.
 Closing the first tab releases the claim, and a tab that asks again right afterwards is served — the
 release is observed by the platform one task later, which is why the claim retries briefly rather than
 answering on the first refusal.
@@ -459,7 +463,10 @@ byte equality of two prompts rather than a claim about similarity.
 import { Corpus } from '@agentix-e/cortex-memory';
 import { SqliteStorage } from '@agentix-e/cortex-storage/sqlite';
 
-const corpus = new Corpus({ store: new SqliteStorage({ filename: './corpus.db' }), now: Date.UTC(2026, 0, 1) });
+const corpus = new Corpus({
+  store: new SqliteStorage({ filename: './corpus.db' }),
+  now: Date.UTC(2026, 0, 1),
+});
 
 // A transcript arrives one conversation at a time. `{appended, duplicates}` is the report, not `void`:
 // a restart replays, and a caller that cannot tell a replay from an insert cannot tell whether its
@@ -470,21 +477,21 @@ const report = await corpus.append([
 ]);
 // { appended: 2, duplicates: 0 }
 
-await corpus.context();   // string[]      -- what answer(question, context) takes
-await corpus.sessions();  // string[][]    -- what answerSessions(question, sessions) takes
+await corpus.context(); // string[]      -- what answer(question, context) takes
+await corpus.sessions(); // string[][]    -- what answerSessions(question, sessions) takes
 ```
 
-| what you might expect | what is true |
-| --- | --- |
-| a new `Storage` option on `CortexMemory` | no. A corpus is a data model with an order, an identity and a dedupe rule; a store is a key/value port. `Corpus` takes **any** `Storage` — SQLite or PostgreSQL in Node, OPFS or IndexedDB in a browser — and the order stays in one place |
-| the memory remembers what you `say` to the disclosure session | not automatically. `remember`/`askStored` are the memory's transcript; `DisclosureSession` is the boundary for what a person said *and may withdraw*. `assembleMemory` wires both, which is why it exists |
-| turns survive a restart | they do now, if you gave the memory a corpus. That is the difference this release buys |
-| the index is built once per corpus | the **index** is still built once per **question**; the **vectors** are not. With `index.embed` set, the second question over an unchanged corpus embeds one text and `SearchCensus.memoHits` reports the turns it did not pay for. Postings, fusion and the reranker still run per question, and that cost is CPU rather than model calls |
-| `CachingEmbedding` is how you get reuse | you get it without wrapping anything: pass `index.embed` and the product memoises into the store you gave it. `CachingEmbedding` is for the case where the model is yours and you want the memo *outside* one `CortexMemory` — across instances, or in front of an ingest path that is not this class |
+| what you might expect                                         | what is true                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| a new `Storage` option on `CortexMemory`                      | no. A corpus is a data model with an order, an identity and a dedupe rule; a store is a key/value port. `Corpus` takes **any** `Storage` — SQLite or PostgreSQL in Node, OPFS or IndexedDB in a browser — and the order stays in one place                                                                                                 |
+| the memory remembers what you `say` to the disclosure session | not automatically. `remember`/`askStored` are the memory's transcript; `DisclosureSession` is the boundary for what a person said _and may withdraw_. `assembleMemory` wires both, which is why it exists                                                                                                                                  |
+| turns survive a restart                                       | they do now, if you gave the memory a corpus. That is the difference this release buys                                                                                                                                                                                                                                                     |
+| the index is built once per corpus                            | the **index** is still built once per **question**; the **vectors** are not. With `index.embed` set, the second question over an unchanged corpus embeds one text and `SearchCensus.memoHits` reports the turns it did not pay for. Postings, fusion and the reranker still run per question, and that cost is CPU rather than model calls |
+| `CachingEmbedding` is how you get reuse                       | you get it without wrapping anything: pass `index.embed` and the product memoises into the store you gave it. `CachingEmbedding` is for the case where the model is yours and you want the memo _outside_ one `CortexMemory` — across instances, or in front of an ingest path that is not this class                                      |
 
 **A replay is a duplicate; a rewrite is an error.** The identity of a turn is `(sessionId, ordinal)`.
 Appending the same ordinal with the same text is what a restart does, and it reports `duplicates`.
-Appending it with *different* text is refused, because every number in `docs/MEASURE-*` was taken from a
+Appending it with _different_ text is refused, because every number in `docs/MEASURE-*` was taken from a
 corpus and a corpus that can be edited in place makes those numbers unreproducible in a way no artifact
 records.
 
@@ -510,13 +517,13 @@ Five things to know before you turn `index.embed` on in earnest:
    exact McNemar **p = 2.5e-5**. The loss is not spread evenly and that is what makes it a design
    decision rather than a caveat:
 
-   | capability | questions | lexical | with vectors | delta |
-   | --- | --- | --- | --- | --- |
-   | integration of evidence (`IE`) | 150 | 81.33% | 92.00% | **−10.67** |
-   | knowledge update (`KU`) | 72 | 81.94% | 93.06% | **−11.11** |
-   | temporal reasoning (`TR`) | 127 | 89.76% | 94.49% | −4.72 |
-   | multi-session reasoning (`MR`) | 121 | 84.30% | 82.64% | **+1.65** |
-   | abstention (`ABS`) | 30 | 100.00% | 100.00% | 0.00 |
+   | capability                     | questions | lexical | with vectors | delta      |
+   | ------------------------------ | --------- | ------- | ------------ | ---------- |
+   | integration of evidence (`IE`) | 150       | 81.33%  | 92.00%       | **−10.67** |
+   | knowledge update (`KU`)        | 72        | 81.94%  | 93.06%       | **−11.11** |
+   | temporal reasoning (`TR`)      | 127       | 89.76%  | 94.49%       | −4.72      |
+   | multi-session reasoning (`MR`) | 121       | 84.30%  | 82.64%       | **+1.65**  |
+   | abstention (`ABS`)             | 30        | 100.00% | 100.00%      | 0.00       |
 
    The two populations that lose are the ones where the question's wording does not appear in the
    evidence — the vector channel buys **recall**, not reasoning. `MR`, which reasons over turns the
@@ -562,45 +569,48 @@ Three fields are required and each is required for a reason:
 ### 6.1 `CortexMemoryOptions`
 
 <!-- contract-table: CortexMemoryOptions -->
-| option | type | default | effect |
-| --- | --- | --- | --- |
-| `llm` | `LLM` | — (required) | The reader. Used for every route that `readerByRoute` does not name. |
-| `now` | `number` | — (required) | Epoch milliseconds for every time-stamped decision. |
-| `gate` | `GateOptions` | — (required) | The admission and retrieval gates, §6.2. |
-| `name` | `string` | `'cortex-memory'` | Label written into the report. |
-| `readerByRoute` | `Partial<Record<TurnCapRoute, LLM>>` | absent | A different reader per route; absent routes fall back to `llm`. |
-| `maxPromptChars` | `number` | `48000` | Upper bound on the assembled prompt, in UTF-16 code units. |
-| `maxPromptCharsByRoute` | `Partial<Record<TurnCapRoute, number>>` | absent | The same bound per route; unnamed routes keep `maxPromptChars`. |
-| `widthPlan` | `WidthPlanOptions` | absent | A per-**question** evidence budget: rank the candidates by relevance and fund the shortest prefix that explains `coverage` of the mass. `fitToBudget` spends the smaller of this and the room. |
-| `maxTurnChars` | `number` | absent (no cap) | Upper bound on what one turn may contribute. |
-| `turnCutMarker` | `'none' \| 'ellipsis'` | absent | Whether a turn the cap cut says so. Only forwarded on routes the cap reaches. |
-| `turnWindow` | `'head' \| 'match'` | absent (`'head'`) | Which slice of a long turn the cap keeps. `'match'` spends the same characters on the window around the question's densest lexical match and marks every elision; needs `maxTurnChars` and is refused without it. |
-| `resolution` | `'raw' \| 'layered'` | absent (`'raw'`) | Whether a capped turn prints whole or by one of three forms: a long turn sharing a term with the question keeps a window around its densest match (1.5× the cap), a long turn sharing none becomes one line of its opening plus its sentence-carrying sentences (0.6×), and everything short prints whole. The selector is unchanged, so a denser rendering reaches further down the same ranking. Needs `maxTurnChars`; refused with `turnWindow: 'match'`. **This row is the class's own record, not the shipped default**: `assembleMemory` resolves `'layered'` wherever a width resolves (§6.6), so a caller who names nothing gets the adopted arm, and an absent field here means you built the class by hand and asked for the archived rendering. §6.12. |
-| `maxTurnCharsRoutes` | `readonly TurnCapRoute[]` | absent (all routes) | Which routes the per-turn cap reaches. `[]` reaches none. |
-| `relevanceFor` | `(question, turn) => number` | absent | Ranks which turns the budget is spent on. Wins over `index` when both are given. |
-| `index` | `SearchIndexOptions` | absent | The product's **own** retrieval: postings over the turns of this question, an optional vector channel through `embed`, rank fusion, and an optional `rerank`. Absent keeps the previous behaviour byte for byte. |
-| `relevanceUnits` | `'turn'` \| `'session'` \| `'session-fill'` \| `'anchor-window'` \| `'session-text'` | `'turn'` | The unit the budget is spent in, and — for `'session-text'` — what a session's score is taken from. The first four regroup scores taken **per turn**; `'session-text'` embeds one document per session (its turns joined by newlines), projects that score onto every turn the session owns, and then spends the room with the same whole-session rule `'session'` uses. It therefore needs session boundaries and refuses with an error on a flat route rather than falling back to the turn unit. Costs one embedding per session instead of one per turn. |
-| `windowRadius` | `number` | absent | Same-session turns bought on each side of an anchor, for `'anchor-window'`. |
-| `promptContract` | `'abstention' \| 'abstention-evidence-blocks' \| 'evidence-blocks-instruction-first' \| 'evidence-blocks-unsourced'` | baseline rendering | The instruction block and evidence layout. |
-| `ask` | `EvidenceAsk` | `'route'` | The instruction every route asks with; `'route'` keeps each route's own block. |
-| `evidenceRoles` | `readonly string[]` | absent (no filter) | Which turn roles the evidence may be built from. Requires `roleOf`; must be non-empty. |
-| `evidenceRolesRoutes` | `readonly TurnCapRoute[]` | absent (all routes) | Which routes the role filter reaches. |
-| `roleOf` | `(turn) => string \| undefined` | absent | How to read a turn's role. Required when `evidenceRoles` is set. |
-| `reviewPass` | `'none' \| 'audit' \| 'recover'` | `'none'` | A second consultation on the multi-session route: audit the first answer's list, or retry a bare decline. |
-| `reviewBareDecline` | `boolean` | absent | Give a decline that named nothing one question back, without offering the abstention token. |
-| `replyRepair` | `'off' \| 'commitment' \| 'shape' \| 'both'` | `'off'` | Re-ask once when the reply broke the contract it was given: a refusal in prose, or a list of quotations instead of an answer. Excludes `reviewPass`. |
-| `selfConsistency` | `number` | absent (1) | Consultations per question and majority reduction. Must be a positive integer; refused with `reviewPass: 'audit'`. |
-| `conflicts` | `boolean` | absent (off) | Prints the statements that state one detail twice, in evidence order, between the evidence and the question. Reaches flat, temporal, knowledge-update and assistant; abstention and multi-session are excluded. §6.4. |
-| `readerSearch` | `ReaderSearchOptions` | absent (off) | The second look on the multi-session route, forwarded rather than defaulted: after the first pass ranks, the reader reads a digest of what it is about to see, writes one query, and the product's own index answers it. The union is ordered by the same signal the room is spent with. Five counters ride the artifact and `installation.memory.readerSearchCensus()` reads them. Absent reproduces every archived prompt byte for byte. §6.14.1. |
-| `windowOrdering` | `{ dateOf, windowOf }` | absent | The reference pipeline's time-window reorder as two injections: the date a delivered turn carries, and the window the question names. A resolver that names no window reproduces the unordered prompt byte for byte. |
-| `supersededRendering` | `'off' \| 'mark' \| 'collapse'` | absent (off) | Marks the turn whose own words state a value the evidence later replaces, **inside** that turn's rendering. `'mark'` appends one bracketed clause; `'collapse'` keeps only the sentence at issue. Reaches multi-session and the four flat routes; abstention is excluded. §6.7. |
-| `sessionClock` | `boolean` | absent (off) | Writes each session boundary's own date into the boundary line — `Session 3 (2023-05-21)`, or a range when the block spans days. Reaches multi-session, the only route that draws boundaries. Off by default: absent reproduces every archived prompt byte for byte. §6.11. |
-| `arrivalNote` | `boolean` | **`true`** | Whether the evidence block states that its turns arrived in order because no relevance signal ordered them. Printed only when `relevanceFor` is absent — the same test the selection branches on — so a ranking arm cannot carry the sentence. Charged to the evidence's own room and released if it would leave no turn at all. `false` restores the pre-option prompt byte for byte. §6.16. |
-| `corpus` | `Corpus` | absent | The transcript this instance holds. Present, `remember()` and `askStored()` work and the memory stops being a function of its arguments; absent, every route is byte-identical to before this option existed. §5.3. |
-| `semanticCarry` | `boolean` | absent (off) | Whether a prompt may carry a value change the store has already authorised. When a `knowledge-update` answer is replaced by a later dated span, the pair becomes a typed fact with a `supersedes` edge, and a later question whose window still carries the record the change was read from is told which value is current. Off by default: absent reproduces every archived prompt byte for byte. §6.5. |
-| `factTimeline` | `boolean` | absent (off) | Appends the interval each served fact held — `timeline: 30 dozen [2023/03/12 -> now]` — built from the two record instants the authorisation already returned. No model call. Renders only for facts the exit served, and only when `semanticCarry` is on. Off by default: absent reproduces every archived prompt byte for byte. §6.1.2. |
-| `learning` | `MemoryLearningLoop` | absent (off) | The post-hoc feedback -> credit -> calibration loop, injected and read back through `CortexMemory.learning()`. Absent keeps every answer byte-identical and makes no extra model call. §6.1.3. |
-| `calibratedRetrieval` | `boolean` | absent (off) | Use the learning loop's fitted calibrator for the machine abstention gate. Only takes effect with a `learning` loop that already has a labelled verdict; otherwise the raw-utility gate runs. In calibrated mode `gate.retrievalThreshold` is a minimum calibrated probability in the open interval `(0, 1)` (endpoints and non-finite values are refused at construction). Absent keeps every answer byte-identical. §6.1.3. |
+
+| option                  | type                                                                                                                 | default             | effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `llm`                   | `LLM`                                                                                                                | — (required)        | The reader. Used for every route that `readerByRoute` does not name.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `now`                   | `number`                                                                                                             | — (required)        | Epoch milliseconds for every time-stamped decision.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `gate`                  | `GateOptions`                                                                                                        | — (required)        | The admission and retrieval gates, §6.2.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `name`                  | `string`                                                                                                             | `'cortex-memory'`   | Label written into the report.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `readerByRoute`         | `Partial<Record<TurnCapRoute, LLM>>`                                                                                 | absent              | A different reader per route; absent routes fall back to `llm`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `maxPromptChars`        | `number`                                                                                                             | `48000`             | Upper bound on the assembled prompt, in UTF-16 code units.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `maxPromptCharsByRoute` | `Partial<Record<TurnCapRoute, number>>`                                                                              | absent              | The same bound per route; unnamed routes keep `maxPromptChars`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `widthPlan`             | `WidthPlanOptions`                                                                                                   | absent              | A per-**question** evidence budget: rank the candidates by relevance and fund the shortest prefix that explains `coverage` of the mass. `fitToBudget` spends the smaller of this and the room.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `maxTurnChars`          | `number`                                                                                                             | absent (no cap)     | Upper bound on what one turn may contribute.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `turnCutMarker`         | `'none' \| 'ellipsis'`                                                                                               | absent              | Whether a turn the cap cut says so. Only forwarded on routes the cap reaches.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `turnWindow`            | `'head' \| 'match'`                                                                                                  | absent (`'head'`)   | Which slice of a long turn the cap keeps. `'match'` spends the same characters on the window around the question's densest lexical match and marks every elision; needs `maxTurnChars` and is refused without it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `resolution`            | `'raw' \| 'layered'`                                                                                                 | absent (`'raw'`)    | Whether a capped turn prints whole or by one of three forms: a long turn sharing a term with the question keeps a window around its densest match (1.5× the cap), a long turn sharing none becomes one line of its opening plus its sentence-carrying sentences (0.6×), and everything short prints whole. The selector is unchanged, so a denser rendering reaches further down the same ranking. Needs `maxTurnChars`; refused with `turnWindow: 'match'`. **This row is the class's own record, not the shipped default**: `assembleMemory` resolves `'layered'` wherever a width resolves (§6.6), so a caller who names nothing gets the adopted arm, and an absent field here means you built the class by hand and asked for the archived rendering. §6.12. |
+| `maxTurnCharsRoutes`    | `readonly TurnCapRoute[]`                                                                                            | absent (all routes) | Which routes the per-turn cap reaches. `[]` reaches none.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `relevanceFor`          | `(question, turn) => number`                                                                                         | absent              | Ranks which turns the budget is spent on. Wins over `index` when both are given.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `index`                 | `SearchIndexOptions`                                                                                                 | absent              | The product's **own** retrieval: postings over the turns of this question, an optional vector channel through `embed`, rank fusion, and an optional `rerank`. Absent keeps the previous behaviour byte for byte.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `relevanceUnits`        | `'turn'` \| `'session'` \| `'session-fill'` \| `'anchor-window'` \| `'session-text'`                                 | `'turn'`            | The unit the budget is spent in, and — for `'session-text'` — what a session's score is taken from. The first four regroup scores taken **per turn**; `'session-text'` embeds one document per session (its turns joined by newlines), projects that score onto every turn the session owns, and then spends the room with the same whole-session rule `'session'` uses. It therefore needs session boundaries and refuses with an error on a flat route rather than falling back to the turn unit. Costs one embedding per session instead of one per turn.                                                                                                                                                                                                      |
+| `windowRadius`          | `number`                                                                                                             | absent              | Same-session turns bought on each side of an anchor, for `'anchor-window'`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `promptContract`        | `'abstention' \| 'abstention-evidence-blocks' \| 'evidence-blocks-instruction-first' \| 'evidence-blocks-unsourced'` | baseline rendering  | The instruction block and evidence layout.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `ask`                   | `EvidenceAsk`                                                                                                        | `'route'`           | The instruction every route asks with; `'route'` keeps each route's own block.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `evidenceRoles`         | `readonly string[]`                                                                                                  | absent (no filter)  | Which turn roles the evidence may be built from. Requires `roleOf`; must be non-empty.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `evidenceRolesRoutes`   | `readonly TurnCapRoute[]`                                                                                            | absent (all routes) | Which routes the role filter reaches.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `roleOf`                | `(turn) => string \| undefined`                                                                                      | absent              | How to read a turn's role. Required when `evidenceRoles` is set.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `reviewPass`            | `'none' \| 'audit' \| 'recover'`                                                                                     | `'none'`            | A second consultation on the multi-session route: audit the first answer's list, or retry a bare decline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `reviewBareDecline`     | `boolean`                                                                                                            | absent              | Give a decline that named nothing one question back, without offering the abstention token.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `replyRepair`           | `'off' \| 'commitment' \| 'shape' \| 'both'`                                                                         | `'off'`             | Re-ask once when the reply broke the contract it was given: a refusal in prose, or a list of quotations instead of an answer. Excludes `reviewPass`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `selfConsistency`       | `number`                                                                                                             | absent (1)          | Consultations per question and majority reduction. Must be a positive integer; refused with `reviewPass: 'audit'`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `conflicts`             | `boolean`                                                                                                            | absent (off)        | Prints the statements that state one detail twice, in evidence order, between the evidence and the question. Reaches flat, temporal, knowledge-update and assistant; abstention and multi-session are excluded. §6.4.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `readerSearch`          | `ReaderSearchOptions`                                                                                                | absent (off)        | The second look on the multi-session route, forwarded rather than defaulted: after the first pass ranks, the reader reads a digest of what it is about to see, writes one query, and the product's own index answers it. The union is ordered by the same signal the room is spent with. Five counters ride the artifact and `installation.memory.readerSearchCensus()` reads them. Absent reproduces every archived prompt byte for byte. §6.14.1.                                                                                                                                                                                                                                                                                                               |
+| `windowOrdering`        | `{ dateOf, windowOf }`                                                                                               | absent              | The reference pipeline's time-window reorder as two injections: the date a delivered turn carries, and the window the question names. A resolver that names no window reproduces the unordered prompt byte for byte.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `supersededRendering`   | `'off' \| 'mark' \| 'collapse'`                                                                                      | absent (off)        | Marks the turn whose own words state a value the evidence later replaces, **inside** that turn's rendering. `'mark'` appends one bracketed clause; `'collapse'` keeps only the sentence at issue. Reaches multi-session and the four flat routes; abstention is excluded. §6.7.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `sessionClock`          | `boolean`                                                                                                            | absent (off)        | Writes each session boundary's own date into the boundary line — `Session 3 (2023-05-21)`, or a range when the block spans days. Reaches multi-session, the only route that draws boundaries. Off by default: absent reproduces every archived prompt byte for byte. §6.11.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `arrivalNote`           | `boolean`                                                                                                            | **`true`**          | Whether the evidence block states that its turns arrived in order because no relevance signal ordered them. Printed only when `relevanceFor` is absent — the same test the selection branches on — so a ranking arm cannot carry the sentence. Charged to the evidence's own room and released if it would leave no turn at all. `false` restores the pre-option prompt byte for byte. §6.16.                                                                                                                                                                                                                                                                                                                                                                     |
+| `corpus`                | `Corpus`                                                                                                             | absent              | The transcript this instance holds. Present, `remember()` and `askStored()` work and the memory stops being a function of its arguments; absent, every route is byte-identical to before this option existed. §5.3.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `semanticCarry`         | `boolean`                                                                                                            | absent (off)        | Whether a prompt may carry a value change the store has already authorised. When a `knowledge-update` answer is replaced by a later dated span, the pair becomes a typed fact with a `supersedes` edge, and a later question whose window still carries the record the change was read from is told which value is current. Off by default: absent reproduces every archived prompt byte for byte. §6.5.                                                                                                                                                                                                                                                                                                                                                          |
+| `factTimeline`          | `boolean`                                                                                                            | absent (off)        | Appends the interval each served fact held — `timeline: 30 dozen [2023/03/12 -> now]` — built from the two record instants the authorisation already returned. No model call. Renders only for facts the exit served, and only when `semanticCarry` is on. Off by default: absent reproduces every archived prompt byte for byte. §6.1.2.                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `learning`              | `MemoryLearningLoop`                                                                                                 | absent (off)        | The post-hoc feedback -> credit -> calibration loop, injected and read back through `CortexMemory.learning()`. Absent keeps every answer byte-identical and makes no extra model call. §6.1.3.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `calibratedRetrieval`   | `boolean`                                                                                                            | absent (off)        | Use the learning loop's fitted calibrator for the machine abstention gate. Only takes effect with a `learning` loop that already has a labelled verdict; otherwise the raw-utility gate runs. In calibrated mode `gate.retrievalThreshold` is a minimum calibrated probability in the open interval `(0, 1)` (endpoints and non-finite values are refused at construction). Absent keeps every answer byte-identical. §6.1.3.                                                                                                                                                                                                                                                                                                                                     |
+| `extraction`            | `ExtractionPipeline`                                                                                                 | absent              | The extraction path: print atoms instead of the turns they were derived from, memoised by wording, erased by wording. Built by `assembleMemory`, §6.1.3.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
 <!-- /contract-table -->
 
 ### 6.1.1 Turning on the semantic carry, and what it cannot do
@@ -651,6 +661,40 @@ The reach is bounded by the window, not by a configuration: an update reaches a 
 window still carries the record the change was read from. A workload whose every question brings a fresh corpus
 — a benchmark, for instance — therefore never sees a line, which is the property that makes this switch safe to
 run beside a measurement.
+
+### 6.1.3 The extraction path: print atoms instead of turns
+
+Every number this repository publishes is produced by **rendering turns** — the text a person wrote, cut to a
+window. The extraction path is the other choice: ask a model, once per distinct sentence, for the statements that
+sentence supports, and print those. It is off unless named, because every published reading was taken without it.
+
+```ts
+import { assembleMemory } from '@agentix-e/cortex-memory';
+import type { LLM, Storage } from '@agentix-e/cortex-core';
+
+declare const llm: LLM;
+declare const storage: Storage;
+
+const { memory, extraction } = assembleMemory({
+  llm,
+  now: 1_759_470_000_000,
+  storage,
+  // Naming a model is enough: the shipped gates run over every statement (content grounding against the
+  // sentence, the disclosure table re-checked, `retention: 'never'`, and span bounds), so an atom that
+  // invented a word never reaches a reader. A deployment with its own gates passes `{ propose }` instead.
+  extraction: { llm },
+});
+
+// What it did, beside what it cost: calls spent, failures by kind, atoms handed to the renderer, and the
+// share that are slices of their turn rather than distillations -- the quantity `D1` bounds at 45%.
+console.log(extraction?.census());
+console.log(memory.extractionCensus()?.verbatimShare);
+```
+
+Absent the option, the memory prints turns and the assembled prompt is byte-identical to the one every reading
+in `SOTA-BASELINE.md` was taken under; a proposer that throws produces the same prompt as no proposer at all.
+Erasure reaches the atoms: the memo is the ninth surface, counted as `removed.atoms` beside `removed.turns`, and
+`held` reads `0` after `forget`. The pricing and the bar are in `PREREGISTRATION-EXTRACTION.md`.
 
 ### 6.1.2 Turning on the timeline, and the one thing it will not do
 
@@ -767,18 +811,20 @@ consequences.
 ### 6.2 `GateOptions`
 
 <!-- contract-table: GateOptions -->
-| option | type | default | effect |
-| --- | --- | --- | --- |
-| `threshold` | `number` | — (required) | Admit a turn when its value is at or above this. `0` admits everything; `1` admits nothing. |
-| `retrievalThreshold` | `number` | — (required) | Answer when the best candidate's value is at or above this. `0` means "answer from anything admitted". |
-| `sessionBudget` | `number` | — (required) | How many admitted turns may reach the prompt, counted across all sessions. |
-| `sourceTrust` | `number` | `0.5` | Trust stamped on every admitted turn, in `[0, 1]`. Raises the reachable ceiling, not the shipped value. |
-| `valueFunction` | `ValueFunction` | core default | Replaces the value estimate entirely. |
-| `confidenceFor` | `(turn) => number` | absent (constant `1`) | Per-turn confidence for admission. The only factor with per-turn variation. |
+
+| option               | type               | default               | effect                                                                                                  |
+| -------------------- | ------------------ | --------------------- | ------------------------------------------------------------------------------------------------------- |
+| `threshold`          | `number`           | — (required)          | Admit a turn when its value is at or above this. `0` admits everything; `1` admits nothing.             |
+| `retrievalThreshold` | `number`           | — (required)          | Answer when the best candidate's value is at or above this. `0` means "answer from anything admitted".  |
+| `sessionBudget`      | `number`           | — (required)          | How many admitted turns may reach the prompt, counted across all sessions.                              |
+| `sourceTrust`        | `number`           | `0.5`                 | Trust stamped on every admitted turn, in `[0, 1]`. Raises the reachable ceiling, not the shipped value. |
+| `valueFunction`      | `ValueFunction`    | core default          | Replaces the value estimate entirely.                                                                   |
+| `confidenceFor`      | `(turn) => number` | absent (constant `1`) | Per-turn confidence for admission. The only factor with per-turn variation.                             |
+
 <!-- /contract-table -->
 
-`threshold` and `retrievalThreshold` are separate fields on purpose: *is this turn worth keeping* and
-*is the kept evidence good enough to answer from* are different questions, and collapsing them turned
+`threshold` and `retrievalThreshold` are separate fields on purpose: _is this turn worth keeping_ and
+_is the kept evidence good enough to answer from_ are different questions, and collapsing them turned
 a run into a system that declined 95.4% of every benchmark. `sourceTrust` and `confidenceFor` exist
 because the gate used to be a two-state switch: with a constant `0.5` the maximum observable value was
 `0.5`, so no threshold above it could ever admit anything.
@@ -829,8 +875,8 @@ const session = new DisclosureSession({
 const { admission, card } = await session.say('My landlord is Ana Ruiz; she prefers email.');
 console.log(admission.stored, card?.state); // true, 'proposed' | 'withheld' | ...
 
-await session.accept(card!.id);                       // publish the sentence as-is
-console.log(await session.export());                  // the markdown a person reads
+await session.accept(card!.id); // publish the sentence as-is
+console.log(await session.export()); // the markdown a person reads
 ```
 
 Three properties the object exists to hold, in the order they matter:
@@ -856,7 +902,7 @@ not answer a question from what it stored. The gaps and their criteria are in
 
 Deleting a fact is the easy half and the wrong half. Measured by AfterDeleteBench
 ([arXiv:2610.31366](https://arxiv.org/abs/2610.31366)): delete the record an agent was told about and
-ask it anyway, and a single query recovers the secret in **68%** of cases — because a *derived* copy
+ask it anyway, and a single query recovers the secret in **68%** of cases — because a _derived_ copy
 survived. This store derives four: a card keeps the wording, the turn it was cut from and the turns
 around it; a release record keeps the wording and its SHA-256; a **vector cache** keeps an embedding
 addressed by the text; and the **transcript** keeps the sentence again under an identity — `(sessionId,
@@ -920,16 +966,16 @@ Seven things are true afterwards, and each one is asserted in
 `packages/cortex-memory/src/__tests__/disclosure-erasure.test.ts` and `assemble.test.ts` against real
 files:
 
-| | |
-| --- | --- |
-| Four read paths see nothing | the private evidence, the shared evidence, the export, the release log |
-| The record holds no content | `reason` is one of three values, so the field cannot carry a sentence; there is no digest, because a hash of a guessable sentence is an oracle |
-| The row says **which** erasure | the tombstone's `reason` is one of three fixed sentences chosen by the record's own `reason` — `user-request`, `correction` or `retention-policy` — so a correction no longer prints a sentence claiming the owner asked to be forgotten |
-| The id is burned | a later `say(..., { id })` under that id throws; without an id the store mints one |
-| It survives a restart | the record and the tombstone are rows, not state in memory |
-| It is not undoable | `accept`, `edit`, `dismiss`, `refresh` and `attach` all refuse an erased card |
-| The cache no longer answers for it | `record.removed.vectors` counts the entries removed, and the vectors of a sentence nobody erased are still there |
-| The transcript no longer holds it | `record.removed.turns` counts the turns removed, and a sentence nobody erased is still there — `tools/erasure-census.mjs` reads the corpus as its eighth surface |
+|                                    |                                                                                                                                                                                                                                          |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Four read paths see nothing        | the private evidence, the shared evidence, the export, the release log                                                                                                                                                                   |
+| The record holds no content        | `reason` is one of three values, so the field cannot carry a sentence; there is no digest, because a hash of a guessable sentence is an oracle                                                                                           |
+| The row says **which** erasure     | the tombstone's `reason` is one of three fixed sentences chosen by the record's own `reason` — `user-request`, `correction` or `retention-policy` — so a correction no longer prints a sentence claiming the owner asked to be forgotten |
+| The id is burned                   | a later `say(..., { id })` under that id throws; without an id the store mints one                                                                                                                                                       |
+| It survives a restart              | the record and the tombstone are rows, not state in memory                                                                                                                                                                               |
+| It is not undoable                 | `accept`, `edit`, `dismiss`, `refresh` and `attach` all refuse an erased card                                                                                                                                                            |
+| The cache no longer answers for it | `record.removed.vectors` counts the entries removed, and the vectors of a sentence nobody erased are still there                                                                                                                         |
+| The transcript no longer holds it  | `record.removed.turns` counts the turns removed, and a sentence nobody erased is still there — `tools/erasure-census.mjs` reads the corpus as its eighth surface                                                                         |
 
 What the tombstone **cannot** say, and this is deliberate: what the card was about. Beyond the rule id
 that claimed it (`rule`, and `null` for a sentence no rule recognised), every candidate field — the
@@ -952,11 +998,11 @@ The class has thirty-five options, and until this release the only assembly know
 `bench/run-ablation.ts` — which the package does not ship (`files: ["dist"]`). An integrator got a class
 and no worked example of which combination runs. `assembleMemory` is that example, in three sizes:
 
-| profile | what it adds over the one before | what it is for | measured (LongMemEval-S, 500 × 4) |
-| --- | --- | --- | --- |
-| `minimal` | nothing: an identity gate and no index | the smallest conformant memory. Answers from the turns it is given, in the order it is given them | **39.55%** — the `relevanceSignal=none` arm |
-| `reader` | the retrieval index — lexical, plus a vector channel when you supply an embedder | the ranking a knowledge-update or count-bearing question needs | **91.25%** with a vector channel at the registered room (7,448 prompt tokens per question); **89.40%** when every route's room is cut to 24,000 characters (`S15`); **85.75%** lexical-only (`S14`, paired −28 questions, p = 2.5e-5). Paired against the harness's own index at −1.5 questions (p = 1.0) |
-| `full` | the disclosure boundary: cards, releases, and erasure over all eight surfaces | a deployment where a person says something and can later withdraw it | the same ranking; the boundary is not an accuracy mechanism |
+| profile   | what it adds over the one before                                                 | what it is for                                                                                    | measured (LongMemEval-S, 500 × 4)                                                                                                                                                                                                                                                                         |
+| --------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `minimal` | nothing: an identity gate and no index                                           | the smallest conformant memory. Answers from the turns it is given, in the order it is given them | **39.55%** — the `relevanceSignal=none` arm                                                                                                                                                                                                                                                               |
+| `reader`  | the retrieval index — lexical, plus a vector channel when you supply an embedder | the ranking a knowledge-update or count-bearing question needs                                    | **91.25%** with a vector channel at the registered room (7,448 prompt tokens per question); **89.40%** when every route's room is cut to 24,000 characters (`S15`); **85.75%** lexical-only (`S14`, paired −28 questions, p = 2.5e-5). Paired against the harness's own index at −1.5 questions (p = 1.0) |
+| `full`    | the disclosure boundary: cards, releases, and erasure over all eight surfaces    | a deployment where a person says something and can later withdraw it                              | the same ranking; the boundary is not an accuracy mechanism                                                                                                                                                                                                                                               |
 
 `reader` is the default. It was `minimal` until the ranking was priced, and the two numbers in the last column
 are one measurement of one difference: without a relevance signal the prompt keeps the head of the transcript
@@ -976,18 +1022,18 @@ calls, and is told the 5.6 points before writing the integration rather than aft
 is how many characters of evidence a route may spend, and it is the single largest term in what a question
 costs. Three points have been measured or registered on the same 500 questions, same reader, same judge:
 
-| room per route | accuracy | reader prompt tokens per question | taken from |
-| --- | --- | --- | --- |
-| `multi-session` 48,460, the other five 24,000 | **91.25%** | **7,448** | **the registered arm** (`S16`, paired −1 question against `S9`, exact McNemar p = 1.0) |
-| `multi-session` 48,460, `temporal` 48,000, the other four 24,000 | 91.40% | 9,074 | `S9`, the table `S16` replaced |
-| 24,000 on all six | 89.40% | 5,861 | `S15`, paired −13 questions, exact McNemar p = 0.0024 |
-| `multi-session` 36,000, the other five 18,000 | 89.40% | **5,559** | `44482224999`, paired **−11 questions (p = 0.027)** against the registered arm |
+| room per route                                                   | accuracy   | reader prompt tokens per question | taken from                                                                             |
+| ---------------------------------------------------------------- | ---------- | --------------------------------- | -------------------------------------------------------------------------------------- |
+| `multi-session` 48,460, the other five 24,000                    | **91.25%** | **7,448**                         | **the registered arm** (`S16`, paired −1 question against `S9`, exact McNemar p = 1.0) |
+| `multi-session` 48,460, `temporal` 48,000, the other four 24,000 | 91.40%     | 9,074                             | `S9`, the table `S16` replaced                                                         |
+| 24,000 on all six                                                | 89.40%     | 5,861                             | `S15`, paired −13 questions, exact McNemar p = 0.0024                                  |
+| `multi-session` 36,000, the other five 18,000                    | 89.40%     | **5,559**                         | `44482224999`, paired **−11 questions (p = 0.027)** against the registered arm         |
 
 The first row and the second are the same instrument reading the same 500 questions, and the difference
 between them is **one entry of the room table**: `temporal` was holding 48,000 characters and delivered
 47,852 of them to answer questions that 23,877 characters answer just as well. Two dispatches measured that
 cut — `S15` lost 2 questions on it (p = 0.63) and `S16` lost 1 (p = 1.0) — and the second one also gave
-`multi-session` its room back, which *gained* a question. So the cheaper table is the one the measurement
+`multi-session` its room back, which _gained_ a question. So the cheaper table is the one the measurement
 cannot tell apart from the dearer one, which is what the shipping default now is: **91.25% at 7,448 prompt
 tokens per question, 19.1% less bill than the table it replaces.**
 
@@ -1003,7 +1049,7 @@ either.
 **The last two rows are the same question asked twice, and they agree: the total is the lever, the shape is
 not.** Moving 12,000 characters off four routes and onto `multi-session` changes the bill by 5.2% and the
 score by 3 questions — inside the spread of a single run's four repetitions — so a per-route table is a way
-to *spend* your budget where it pays, not a way to spend less. What the total charges is now measured on two
+to _spend_ your budget where it pays, not a way to spend less. What the total charges is now measured on two
 segments: the cut from 9,074 to 7,448 cost **1.15 points**, and the cut from 7,448 to 5,559 cost **1.85**.
 The second segment is 1.5× dearer per token, so the cost of another thousand tokens saved rises as the room
 shrinks — budget for roughly **one point per thousand tokens**, and more than that below 7,448. Every route
@@ -1015,47 +1061,50 @@ taken under, and because it is 1,626 tokens per question of context that bought 
 reachable as a default any more; state it per route if you want to reproduce an older reading.
 
 <!-- contract-table: AssembleOptions -->
-| option | type | default | effect |
-| --- | --- | --- | --- |
-| `llm` | `LLM` | — (required) | The reader. Injected, because this package owns no provider and no credential. |
-| `now` | `number` | — (required) | Epoch milliseconds for every time-stamped decision. |
-| `storage` | `Storage` | — (required) | Where the transcript goes, and for `full` the private side of the boundary. Any backend: SQLite, PostgreSQL, OPFS, IndexedDB. |
-| `profile` | `'minimal' \| 'reader' \| 'full'` | `'reader'` | How much of the product to wire up. See the table above for what each one scores. |
-| `embed` | `EmbedFn` | absent | The vector channel, as a batch function over texts. Absent leaves lexical retrieval: the same index, the same ranking, **5.6 points** less accuracy (`S14`, paired −28 of 500 questions, p = 2.5e-5), concentrated in the two populations whose questions are worded differently from their evidence — see §3.5 item 5. Costs no model calls either way when absent. |
-| `embeddingStore` | `EmbeddingCacheStore` | absent (a process-lifetime map) | Where the vectors live between assemblies. Supply `await StorageEmbeddingCache.open(storage)` to keep them across a restart, and flush it after the work. Refused on `minimal` and refused without `embed`, because neither would read or write it. |
-| `maxPromptChars` | `number` | the registered table, per route | One room, in characters, for every route that names none of its own. Stating a number replaces the table on all six routes — you are choosing a shape, not filling a gap. No default here for one release, on the argument that a constant in this file would be a second arm; the argument was sound and its conclusion was inverted, because a call that declined to name the registered arm inherited the class's flat 48,000 instead, which is no cell the campaign priced. |
-| `promptContract` | `'abstention' \| 'evidence-blocks-unsourced' \| …` | `'evidence-blocks-unsourced'` (the registered rendering) | The instruction block and the evidence layout, on every route. The default is the rendering §12.5 adopted and every 500-question reading since `S9` was taken with; `'abstention'` is the reference block a reading before `S9` used, and naming it is how you reproduce one. Until this field existed the option lived only on `CortexMemory`, so the one call this page documents assembled the pre-§12.5 arm while the published number described the adopted one. |
-| `ask` | `EvidenceAsk` | `'verbatim-acts'` (the registered ask) | Which instruction block each route asks with — a separate axis from `promptContract`, because one selects a rendering and the other selects text. The default is §13.291's value, adopted by §13.318; `'route'` is "each route's own block" and is what every artifact before `S9` carried. Before this field existed, the arm's largest single instruction change was unreachable from this function. |
-| `maxPromptCharsByRoute` | `Partial<Record<TurnCapRoute, number>>` | the registered table | Per-route rooms, merged **over** the table: `{ temporal: 8_000 }` moves one route and leaves the other five at their registered widths. A route named here wins over `maxPromptChars` too, because the more specific field is your answer. |
-| `shared` | `Storage` | absent | The public side of the disclosure boundary. Required by `full`, ignored by the other two. |
-| `name` | `string` | `'cortex-memory'` | Attribution label, carried through to the memory. |
-| `readerByRoute` | `Partial<Record<TurnCapRoute, LLM>>` | absent (every route uses `llm`) | A different reader per route. The one axis measured as a **per-route** effect: `§13.197` ran the same 220 questions twice with `thinking` as the only difference, and `temporal` gained four questions with none lost, `knowledge-update` gained two, while `flat` lost sixteen — the mechanism is a route's closing line, and one reader for six routes cannot obey it selectively. A route the map omits falls back to `llm`, so a one-entry map is a complete configuration, and the prompt is byte-identical under either reader: the reader is a field of the call, never of the block. |
-| `relevanceUnits` | `'turn'` \| `'session'` \| `'session-fill'` \| `'anchor-window'` \| `'session-text'` | `'turn'` | What a relevance score buys: one turn, a whole session, a session completed from an anchor, an anchor's same-session neighbourhood, or a session embedded as one document. Reaches `multi-session`, and `anchor-window` the routes that carry boundaries; §13.26 measured the spread it exists for as 14.3% to 66.7% across coverage bands. |
-| `windowRadius` | `number` | `2` when `'anchor-window'` is named | Same-session turns bought on each side of an anchor. Rejected rather than clamped when it is not a non-negative integer: a clamped radius would let an artifact describe a window the run did not use. |
-| `gate` | `Partial<GateOptions>` | identity (`0` / `0` / unbounded) | Overrides for the admission and retrieval gates, §6.2. |
-| `index` | `Omit<SearchIndexOptions, 'embed' \| 'store'>` | absent | Retrieval knobs other than the embedder and the store, which this function owns: `k`, `reuse`, the reranker. |
-| `corpus` | `Corpus` | a new one over `storage` | An existing transcript, when you already have one — a second assembly over a live corpus. |
-| `supersededRendering` | `'off' \| 'mark' \| 'collapse'` | absent (off) | What the rendering does to a turn whose value the evidence later replaces. On the assembly rather than per call, because it is a product decision about how a transcript is shown. §6.7. |
-| `sessionClock` | `boolean` | absent (off) | Whether each session boundary carries the date its block states. On the assembly rather than per call, for the same reason `supersededRendering` is: it is a decision about how a transcript is shown, not about one question. §6.11. |
-| `arrivalNote` | `boolean` | `true` | Forwarded to `CortexMemory`, which owns the default and the reasoning (`§6.16`). Present so the one caller who wants an archived run's bytes can ask for them from this entry rather than by constructing the class. |
-| `maxTurnChars` | `number` | `400` (the registered width) | Upper bound on what one turn may contribute, in UTF-16 code units. The cap is what makes a long narrative's tail stop competing with the turns that answer the question, and `400` is the width every 500-question reading from `S9` onwards was taken at. Naming a width is choosing a shape: it replaces the default, and the reach is then whatever you name beside it. `maxTurnCharsRoutes: []` is how you ask for the pre-cap rendering, in which every turn prints whole. |
-| `maxTurnCharsRoutes` | `readonly TurnCapRoute[]` | `['multi-session', 'temporal']` (the registered reach) | Which routes the width reaches; `[]` reaches none. The default is the two routes §13.67 registered, and the other four are whole because §13.72 measured the global cap at **+13 on `MR` and −30 on `IE`** in one run and did not adopt it. A caller who names only the width gets every route — the same rule `maxPromptChars` follows, where one number is a shape rather than a gap. |
-| `roleOf` | `(turn) => string \| undefined` | absent | How to read a turn's role out of its **text**. The product stores text and a role is a property of your corpus's format — `[date] user: …`, `Assistant: …` and a transcript with one speaker are three formats and this package reads none of them — so the classifier is an input, like `llm` and `embed`. Supplying it enables the census (`lastRoleCensus()`) and, by default, the registered filter below. |
-| `evidenceRoles` | `readonly string[]` | `['user']` when `roleOf` is given; no filter otherwise | Which roles the evidence may be built from. §13.84 adopted user-only on two routes with no capability regressed, and every 500-question reading from `S16` onwards was taken with the filter on — while this entry point had no field for it, so the documented call printed the assistant turns four screening runs paid to exclude. Absent **with** a classifier is the registration; absent **without** one is no filter, and `lastRoleCensus()` returns `null` so the run records which of the two applied. Must name at least one role, and requires `roleOf`. |
-| `evidenceRolesRoutes` | `readonly TurnCapRoute[]` | `['multi-session', 'temporal']` (the registered reach) | Which routes the filter reaches; `[]` reaches none — the opt-out, and the way to keep the census while dropping no evidence. The other four routes are left unfiltered because a `single-session-assistant` question asks *about* an assistant turn, so a filter there would delete the answer: §13.72's split for the width, one mechanism over. Naming it alone names nothing to filter with, exactly as `maxTurnCharsRoutes` is inert without a width. |
-| `turnCutMarker` | `'none' \| 'ellipsis'` | absent | Whether a turn the width cut says so, with one character at the cut. Refused without `maxTurnChars`: a mark on a turn nothing cut is a claim about a prompt that never happened. |
-| `turnWindow` | `'head' \| 'match'` | absent (`'head'`) | Which slice of a long turn the width keeps. `'match'` spends the same characters on the window around the question's densest lexical match and marks every elision. Needs `maxTurnChars`. Cannot be combined with `resolution: 'layered'`, which decides the same thing — and it does not have to be, because naming this window withdraws the defaulted one, so `{maxTurnChars, turnWindow: 'match'}` is still a legal call and still the configuration `C6` measured. |
-| `resolution` | `'raw' \| 'layered'` | `'layered'` **when a width resolves**; `'raw'` is the opt-out | Whether a capped turn prints whole or by form. Since the 500-question pair `45543010618` this is the **shipped** rendering: **91.70% → 93.50%** with `resolution` as the only difference, `MR` **+6.20**, `TR` +0.39, `IE` +1.33, `KU` −1.39. Three criteria were registered before the dispatch and all three passed (`MR` up-down +8; Fisher 0.0872 × 0.0884 → 0.0452; prompt tokens per answer **+0.07%** against a +1.0% ceiling), so the adoption is the rule's own decision rather than a preference (`tools/arm-adoptions.json`). Naming `'raw'` reproduces every prompt measured before it, byte for byte. It needs a width — the three ceilings are ratios of it — and a call that names `turnWindow: 'match'` withdraws the default rather than colliding with it, because those two decide the same characters. The bill did **not** fall: chars −2.8% / tokens +0.18% on the earlier pair, so reach for this when accuracy is what you want from the same room. §6.12. |
-| `reviewPass` | `'none' \| 'audit' \| 'recover' \| 'tally' \| 'spec' \| 'supersede'` | absent (`'none'`) | The second consultation the multi-session route may run, and what it asks for. `'tally'` takes the arithmetic away from the reader (it tags each operand, the product adds them); `'supersede'` authorises a substitution a later turn makes. Five values, five documented readings, and until this field existed none of them was nameable from this function — a customer who wanted one had to rebuild the whole composition and could drift from the registration while doing it. Refused together with `replyRepair`. §6.15. |
-| `reviewBareDecline` | `boolean` | absent (off) | Give a decline that named no token one question back, without offering the answer. Reach is every route except `abstention`, whose gold is a decline. Costs one extra prompt on the questions it fires. |
-| `selfConsistency` | `number` | absent (1) | Consultations per question on the multi-session route, reduced by majority vote. Trades money for stability: three consultations cost three prompts and can only move a question the reader answers inconsistently. A non-integer or a value below one is rejected, and so is `> 1` beside `reviewPass: 'audit'`. |
-| `replyRepair` | `'off' \| 'commitment' \| 'echo' \| 'shape' \| 'both'` | absent (`'off'`) | What the product does with a reply that broke the contract above it: a refusal in prose, a list of quotations where an answer was asked for. At most one extra consultation per question, only on questions that already answered in a broken shape. §6.15. |
-| `semanticCarry` | `boolean` | absent (off) | Whether a prompt may carry a fact the record later replaced, beside the one that replaced it. Needs `reviewPass: 'supersede'` to have authorised the substitution, so on its own it renders nothing. §6.15. |
-| `factTimeline` | `boolean` | absent (off) | Whether a carried fact also gets its interval — the two record instants its supersession authorised — as one `timeline: <value> [<from> -> <to>]` line. Inert without `semanticCarry`, because an interval describes a fact the prompt does not carry. §6.15. |
-| `widthPlan` | `{ coverage, floorChars, renderMargin }` | absent (the route's room is the only bound) | A per-**question** evidence budget: the share of the question's relevance mass the delivered evidence must explain. The one option here that exists to spend less — `§14.126` priced the fixed room at 9,168 prompt tokens per question and 3,703 at twice the gold evidence. Its registered negative form closes the family, so naming it is an experiment and `lastWidth()` says so. |
-| `windowOrdering` | `{ dateOf, windowOf }` | absent | The reference pipeline's time-window reorder as two injections: the date a delivered turn carries, and the window the question names. A resolver that names no window reproduces the unordered prompt byte for byte. |
-| `conflicts` | `boolean` | absent (off) | Insert the related-statements block: the earliest and the latest statement of one detail that the question also matches, printed in evidence order between the evidence and the question, each with its date. It reaches `flat`, `knowledge-update`, `temporal` and `assistant`; `abstention` is excluded because its gold is a decline, and `multi-session` because a block that flattened the sessions back into one order would undo the boundaries that builder exists for. The registered arm is **off** and the mechanism has a reach reading rather than an accuracy reading — four of the seven `KU` questions that fail in all four repetitions of run `42355323615` carry the replacing statement inside the delivered window (`MEASURE-CONFLICT-SURFACING.md` §2) — so naming it buys those characters and no measured point yet. The evidence, the question and the instruction block are byte-identical with it on: only the block is inserted. |
-| `readerSearch` | `ReaderSearchOptions` | absent (off) | The second look on the multi-session route, forwarded rather than defaulted: after the first pass ranks, the reader reads a digest of what it is about to read, writes one query, and the product's own index answers it. The union is ordered by the same signal the room is spent with, so the stage spends ordering and no characters. Five counters ride the artifact and `installation.memory.readerSearchCensus()` reads them. Absent reproduces every archived prompt byte for byte. §6.14.1. |
+
+| option                  | type                                                                                 | default                                                       | effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `llm`                   | `LLM`                                                                                | — (required)                                                  | The reader. Injected, because this package owns no provider and no credential.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `now`                   | `number`                                                                             | — (required)                                                  | Epoch milliseconds for every time-stamped decision.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `storage`               | `Storage`                                                                            | — (required)                                                  | Where the transcript goes, and for `full` the private side of the boundary. Any backend: SQLite, PostgreSQL, OPFS, IndexedDB.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `profile`               | `'minimal' \| 'reader' \| 'full'`                                                    | `'reader'`                                                    | How much of the product to wire up. See the table above for what each one scores.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `embed`                 | `EmbedFn`                                                                            | absent                                                        | The vector channel, as a batch function over texts. Absent leaves lexical retrieval: the same index, the same ranking, **5.6 points** less accuracy (`S14`, paired −28 of 500 questions, p = 2.5e-5), concentrated in the two populations whose questions are worded differently from their evidence — see §3.5 item 5. Costs no model calls either way when absent.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `embeddingStore`        | `EmbeddingCacheStore`                                                                | absent (a process-lifetime map)                               | Where the vectors live between assemblies. Supply `await StorageEmbeddingCache.open(storage)` to keep them across a restart, and flush it after the work. Refused on `minimal` and refused without `embed`, because neither would read or write it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `maxPromptChars`        | `number`                                                                             | the registered table, per route                               | One room, in characters, for every route that names none of its own. Stating a number replaces the table on all six routes — you are choosing a shape, not filling a gap. No default here for one release, on the argument that a constant in this file would be a second arm; the argument was sound and its conclusion was inverted, because a call that declined to name the registered arm inherited the class's flat 48,000 instead, which is no cell the campaign priced.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `promptContract`        | `'abstention' \| 'evidence-blocks-unsourced' \| …`                                   | `'evidence-blocks-unsourced'` (the registered rendering)      | The instruction block and the evidence layout, on every route. The default is the rendering §12.5 adopted and every 500-question reading since `S9` was taken with; `'abstention'` is the reference block a reading before `S9` used, and naming it is how you reproduce one. Until this field existed the option lived only on `CortexMemory`, so the one call this page documents assembled the pre-§12.5 arm while the published number described the adopted one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `ask`                   | `EvidenceAsk`                                                                        | `'verbatim-acts'` (the registered ask)                        | Which instruction block each route asks with — a separate axis from `promptContract`, because one selects a rendering and the other selects text. The default is §13.291's value, adopted by §13.318; `'route'` is "each route's own block" and is what every artifact before `S9` carried. Before this field existed, the arm's largest single instruction change was unreachable from this function.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `maxPromptCharsByRoute` | `Partial<Record<TurnCapRoute, number>>`                                              | the registered table                                          | Per-route rooms, merged **over** the table: `{ temporal: 8_000 }` moves one route and leaves the other five at their registered widths. A route named here wins over `maxPromptChars` too, because the more specific field is your answer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `shared`                | `Storage`                                                                            | absent                                                        | The public side of the disclosure boundary. Required by `full`, ignored by the other two.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `name`                  | `string`                                                                             | `'cortex-memory'`                                             | Attribution label, carried through to the memory.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `readerByRoute`         | `Partial<Record<TurnCapRoute, LLM>>`                                                 | absent (every route uses `llm`)                               | A different reader per route. The one axis measured as a **per-route** effect: `§13.197` ran the same 220 questions twice with `thinking` as the only difference, and `temporal` gained four questions with none lost, `knowledge-update` gained two, while `flat` lost sixteen — the mechanism is a route's closing line, and one reader for six routes cannot obey it selectively. A route the map omits falls back to `llm`, so a one-entry map is a complete configuration, and the prompt is byte-identical under either reader: the reader is a field of the call, never of the block.                                                                                                                                                                                                                                                                                                                                                                                       |
+| `relevanceUnits`        | `'turn'` \| `'session'` \| `'session-fill'` \| `'anchor-window'` \| `'session-text'` | `'turn'`                                                      | What a relevance score buys: one turn, a whole session, a session completed from an anchor, an anchor's same-session neighbourhood, or a session embedded as one document. Reaches `multi-session`, and `anchor-window` the routes that carry boundaries; §13.26 measured the spread it exists for as 14.3% to 66.7% across coverage bands.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `windowRadius`          | `number`                                                                             | `2` when `'anchor-window'` is named                           | Same-session turns bought on each side of an anchor. Rejected rather than clamped when it is not a non-negative integer: a clamped radius would let an artifact describe a window the run did not use.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `gate`                  | `Partial<GateOptions>`                                                               | identity (`0` / `0` / unbounded)                              | Overrides for the admission and retrieval gates, §6.2.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `index`                 | `Omit<SearchIndexOptions, 'embed' \| 'store'>`                                       | absent                                                        | Retrieval knobs other than the embedder and the store, which this function owns: `k`, `reuse`, the reranker.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `corpus`                | `Corpus`                                                                             | a new one over `storage`                                      | An existing transcript, when you already have one — a second assembly over a live corpus.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `supersededRendering`   | `'off' \| 'mark' \| 'collapse'`                                                      | absent (off)                                                  | What the rendering does to a turn whose value the evidence later replaces. On the assembly rather than per call, because it is a product decision about how a transcript is shown. §6.7.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `sessionClock`          | `boolean`                                                                            | absent (off)                                                  | Whether each session boundary carries the date its block states. On the assembly rather than per call, for the same reason `supersededRendering` is: it is a decision about how a transcript is shown, not about one question. §6.11.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `arrivalNote`           | `boolean`                                                                            | `true`                                                        | Forwarded to `CortexMemory`, which owns the default and the reasoning (`§6.16`). Present so the one caller who wants an archived run's bytes can ask for them from this entry rather than by constructing the class.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `maxTurnChars`          | `number`                                                                             | `400` (the registered width)                                  | Upper bound on what one turn may contribute, in UTF-16 code units. The cap is what makes a long narrative's tail stop competing with the turns that answer the question, and `400` is the width every 500-question reading from `S9` onwards was taken at. Naming a width is choosing a shape: it replaces the default, and the reach is then whatever you name beside it. `maxTurnCharsRoutes: []` is how you ask for the pre-cap rendering, in which every turn prints whole.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `maxTurnCharsRoutes`    | `readonly TurnCapRoute[]`                                                            | `['multi-session', 'temporal']` (the registered reach)        | Which routes the width reaches; `[]` reaches none. The default is the two routes §13.67 registered, and the other four are whole because §13.72 measured the global cap at **+13 on `MR` and −30 on `IE`** in one run and did not adopt it. A caller who names only the width gets every route — the same rule `maxPromptChars` follows, where one number is a shape rather than a gap.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `roleOf`                | `(turn) => string \| undefined`                                                      | absent                                                        | How to read a turn's role out of its **text**. The product stores text and a role is a property of your corpus's format — `[date] user: …`, `Assistant: …` and a transcript with one speaker are three formats and this package reads none of them — so the classifier is an input, like `llm` and `embed`. Supplying it enables the census (`lastRoleCensus()`) and, by default, the registered filter below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `evidenceRoles`         | `readonly string[]`                                                                  | `['user']` when `roleOf` is given; no filter otherwise        | Which roles the evidence may be built from. §13.84 adopted user-only on two routes with no capability regressed, and every 500-question reading from `S16` onwards was taken with the filter on — while this entry point had no field for it, so the documented call printed the assistant turns four screening runs paid to exclude. Absent **with** a classifier is the registration; absent **without** one is no filter, and `lastRoleCensus()` returns `null` so the run records which of the two applied. Must name at least one role, and requires `roleOf`.                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `evidenceRolesRoutes`   | `readonly TurnCapRoute[]`                                                            | `['multi-session', 'temporal']` (the registered reach)        | Which routes the filter reaches; `[]` reaches none — the opt-out, and the way to keep the census while dropping no evidence. The other four routes are left unfiltered because a `single-session-assistant` question asks _about_ an assistant turn, so a filter there would delete the answer: §13.72's split for the width, one mechanism over. Naming it alone names nothing to filter with, exactly as `maxTurnCharsRoutes` is inert without a width.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `turnCutMarker`         | `'none' \| 'ellipsis'`                                                               | absent                                                        | Whether a turn the width cut says so, with one character at the cut. Refused without `maxTurnChars`: a mark on a turn nothing cut is a claim about a prompt that never happened.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `turnWindow`            | `'head' \| 'match'`                                                                  | absent (`'head'`)                                             | Which slice of a long turn the width keeps. `'match'` spends the same characters on the window around the question's densest lexical match and marks every elision. Needs `maxTurnChars`. Cannot be combined with `resolution: 'layered'`, which decides the same thing — and it does not have to be, because naming this window withdraws the defaulted one, so `{maxTurnChars, turnWindow: 'match'}` is still a legal call and still the configuration `C6` measured.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `resolution`            | `'raw' \| 'layered'`                                                                 | `'layered'` **when a width resolves**; `'raw'` is the opt-out | Whether a capped turn prints whole or by form. Since the 500-question pair `45543010618` this is the **shipped** rendering: **91.70% → 93.50%** with `resolution` as the only difference, `MR` **+6.20**, `TR` +0.39, `IE` +1.33, `KU` −1.39. Three criteria were registered before the dispatch and all three passed (`MR` up-down +8; Fisher 0.0872 × 0.0884 → 0.0452; prompt tokens per answer **+0.07%** against a +1.0% ceiling), so the adoption is the rule's own decision rather than a preference (`tools/arm-adoptions.json`). Naming `'raw'` reproduces every prompt measured before it, byte for byte. It needs a width — the three ceilings are ratios of it — and a call that names `turnWindow: 'match'` withdraws the default rather than colliding with it, because those two decide the same characters. The bill did **not** fall: chars −2.8% / tokens +0.18% on the earlier pair, so reach for this when accuracy is what you want from the same room. §6.12. |
+| `reviewPass`            | `'none' \| 'audit' \| 'recover' \| 'tally' \| 'spec' \| 'supersede'`                 | absent (`'none'`)                                             | The second consultation the multi-session route may run, and what it asks for. `'tally'` takes the arithmetic away from the reader (it tags each operand, the product adds them); `'supersede'` authorises a substitution a later turn makes. Five values, five documented readings, and until this field existed none of them was nameable from this function — a customer who wanted one had to rebuild the whole composition and could drift from the registration while doing it. Refused together with `replyRepair`. §6.15.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `reviewBareDecline`     | `boolean`                                                                            | absent (off)                                                  | Give a decline that named no token one question back, without offering the answer. Reach is every route except `abstention`, whose gold is a decline. Costs one extra prompt on the questions it fires.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `selfConsistency`       | `number`                                                                             | absent (1)                                                    | Consultations per question on the multi-session route, reduced by majority vote. Trades money for stability: three consultations cost three prompts and can only move a question the reader answers inconsistently. A non-integer or a value below one is rejected, and so is `> 1` beside `reviewPass: 'audit'`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `replyRepair`           | `'off' \| 'commitment' \| 'echo' \| 'shape' \| 'both'`                               | absent (`'off'`)                                              | What the product does with a reply that broke the contract above it: a refusal in prose, a list of quotations where an answer was asked for. At most one extra consultation per question, only on questions that already answered in a broken shape. §6.15.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `semanticCarry`         | `boolean`                                                                            | absent (off)                                                  | Whether a prompt may carry a fact the record later replaced, beside the one that replaced it. Needs `reviewPass: 'supersede'` to have authorised the substitution, so on its own it renders nothing. §6.15.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `factTimeline`          | `boolean`                                                                            | absent (off)                                                  | Whether a carried fact also gets its interval — the two record instants its supersession authorised — as one `timeline: <value> [<from> -> <to>]` line. Inert without `semanticCarry`, because an interval describes a fact the prompt does not carry. §6.15.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `widthPlan`             | `{ coverage, floorChars, renderMargin }`                                             | absent (the route's room is the only bound)                   | A per-**question** evidence budget: the share of the question's relevance mass the delivered evidence must explain. The one option here that exists to spend less — `§14.126` priced the fixed room at 9,168 prompt tokens per question and 3,703 at twice the gold evidence. Its registered negative form closes the family, so naming it is an experiment and `lastWidth()` says so.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `windowOrdering`        | `{ dateOf, windowOf }`                                                               | absent                                                        | The reference pipeline's time-window reorder as two injections: the date a delivered turn carries, and the window the question names. A resolver that names no window reproduces the unordered prompt byte for byte.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `conflicts`             | `boolean`                                                                            | absent (off)                                                  | Insert the related-statements block: the earliest and the latest statement of one detail that the question also matches, printed in evidence order between the evidence and the question, each with its date. It reaches `flat`, `knowledge-update`, `temporal` and `assistant`; `abstention` is excluded because its gold is a decline, and `multi-session` because a block that flattened the sessions back into one order would undo the boundaries that builder exists for. The registered arm is **off** and the mechanism has a reach reading rather than an accuracy reading — four of the seven `KU` questions that fail in all four repetitions of run `42355323615` carry the replacing statement inside the delivered window (`MEASURE-CONFLICT-SURFACING.md` §2) — so naming it buys those characters and no measured point yet. The evidence, the question and the instruction block are byte-identical with it on: only the block is inserted.                       |
+| `readerSearch`          | `ReaderSearchOptions`                                                                | absent (off)                                                  | The second look on the multi-session route, forwarded rather than defaulted: after the first pass ranks, the reader reads a digest of what it is about to read, writes one query, and the product's own index answers it. The union is ordered by the same signal the room is spent with, so the stage spends ordering and no characters. Five counters ride the artifact and `installation.memory.readerSearchCensus()` reads them. Absent reproduces every archived prompt byte for byte. §6.14.1.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `extraction`            | `{ llm }` or `{ propose }`                                                           | absent                                                        | The extraction path, resolved into a pipeline at assembly. `{ llm }` uses the shipped gates; `{ propose }` takes a caller's. §6.1.3.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+
 <!-- /contract-table -->
 
 ```ts
@@ -1094,9 +1143,20 @@ const sameArm = assembleMemory({
   ask: 'verbatim-acts',
 });
 void sameArm;
-const referenceArm = assembleMemory({ llm, now, storage, promptContract: 'abstention', ask: 'route' });
+const referenceArm = assembleMemory({
+  llm,
+  now,
+  storage,
+  promptContract: 'abstention',
+  ask: 'route',
+});
 void referenceArm;
-const quietTemporal = assembleMemory({ llm, now, storage, maxPromptCharsByRoute: { temporal: 8_000 } });
+const quietTemporal = assembleMemory({
+  llm,
+  now,
+  storage,
+  maxPromptCharsByRoute: { temporal: 8_000 },
+});
 void quietTemporal;
 
 // The same corpus, ranked. `embed` is optional; without it the index is lexical and costs no model call.
@@ -1126,7 +1186,14 @@ const second = assembleMemory({ llm, now, storage, corpus: install.corpus, profi
 void second;
 
 // The same transcript, with the statement a later turn replaces marked where the reader meets it.
-const marked = assembleMemory({ llm, now, storage, profile: 'full', shared, supersededRendering: 'mark' });
+const marked = assembleMemory({
+  llm,
+  now,
+  storage,
+  profile: 'full',
+  shared,
+  supersededRendering: 'mark',
+});
 void marked;
 void smallest;
 void reader;
@@ -1207,8 +1274,8 @@ console.log(answer);
 Four properties are worth knowing before you wire it up, because each one is a decision rather than a default:
 
 - **`assembleMemory` with nothing named.** Every argument above is one a user supplies; every other field is
-  `REGISTERED_ARM` unless the row you are measuring prices a different one — see *Two knobs the adapter will
-  carry* below. Passing the registered values explicitly would make the adapter agree with a composition root
+  `REGISTERED_ARM` unless the row you are measuring prices a different one — see _Two knobs the adapter will
+  carry_ below. Passing the registered values explicitly would make the adapter agree with a composition root
   that had stopped applying them, so it does not: `product-provider.test.ts` compares the prompt bytes with a
   direct assembly instead.
 - **`search` returns nothing.** The product's retrieval and its answer are one act; there is no context list a
@@ -1227,15 +1294,15 @@ Four properties are worth knowing before you wire it up, because each one is a d
 different instruction contract over the same evidence, so the two fields are worth supplying when your
 front end already knows the shape of the question it is asking:
 
-| what you state | route | what the contract does |
-| --- | --- | --- |
-| `capability: 'MR'` | `answerSessions` | enumerates across preserved session boundaries |
-| `capability: 'TR'` | `answerTemporal` | resolves relative expressions against the question's date |
-| `capability: 'ABS'` | `answerAbstention` | declines on `decideRetrieval`'s below-threshold result |
-| `questionType: 'single-session-assistant'` | `answerAssistant` | reads evidence that lives in assistant turns |
-| `questionType: 'knowledge-update'` | `answerKnowledgeUpdate` | prefers the later of two statements |
-| `questionType: 'single-session-preference'` | `answerPreference` | composes a recommendation instead of extracting a fact |
-| nothing | `answer` | the extractive contract, which answers from one statement |
+| what you state                              | route                   | what the contract does                                    |
+| ------------------------------------------- | ----------------------- | --------------------------------------------------------- |
+| `capability: 'MR'`                          | `answerSessions`        | enumerates across preserved session boundaries            |
+| `capability: 'TR'`                          | `answerTemporal`        | resolves relative expressions against the question's date |
+| `capability: 'ABS'`                         | `answerAbstention`      | declines on `decideRetrieval`'s below-threshold result    |
+| `questionType: 'single-session-assistant'`  | `answerAssistant`       | reads evidence that lives in assistant turns              |
+| `questionType: 'knowledge-update'`          | `answerKnowledgeUpdate` | prefers the later of two statements                       |
+| `questionType: 'single-session-preference'` | `answerPreference`      | composes a recommendation instead of extracting a fact    |
+| nothing                                     | `answer`                | the extractive contract, which answers from one statement |
 
 The preference row is the one to notice if you are migrating: a preference question answered by the
 flat route is answered under a contract that asks for "the answer alone", and its gold is a
@@ -1306,16 +1373,16 @@ const memory = new CortexMemory({
 });
 ```
 
-| value | the reader sees | what it costs |
-| --- | --- | --- |
-| `'off'` (absent) | the turn, unchanged | nothing; the prompt is byte-identical to the one before this option existed |
-| `'mark'` | the turn, then `[this states a value a later turn replaces]` | the marker's length per marked turn |
-| `'collapse'` | `[replaced value] ` and the one sentence at issue | the sentence instead of the turn |
+| value            | the reader sees                                              | what it costs                                                               |
+| ---------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `'off'` (absent) | the turn, unchanged                                          | nothing; the prompt is byte-identical to the one before this option existed |
+| `'mark'`         | the turn, then `[this states a value a later turn replaces]` | the marker's length per marked turn                                         |
+| `'collapse'`     | `[replaced value] ` and the one sentence at issue            | the sentence instead of the turn                                            |
 
 Three properties are worth stating because they are the ones an integrator would otherwise discover:
 
-- **It is not `conflicts`.** `conflicts` adds a section *after* the evidence; this appends to a turn
-  *inside* it. The section was priced on the `KU` twin questions at **-4.75** over four repetitions (all
+- **It is not `conflicts`.** `conflicts` adds a section _after_ the evidence; this appends to a turn
+  _inside_ it. The section was priced on the `KU` twin questions at **-4.75** over four repetitions (all
   four negative, monotone deepening), and the reading is that a block read after the answer is formed
   asks the reader to re-decide. The mark names no value and asks no question, so it is a different
   treatment with a different hypothesis — it is off by default and its own dispatch decides.
@@ -1418,7 +1485,11 @@ declare const embed: EmbedFn;
 const PHRASES: JsonSchema = {
   type: 'object',
   properties: {
-    phrases: { type: 'array', items: { type: 'string' }, description: 'activity phrases, at most four' },
+    phrases: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'activity phrases, at most four',
+    },
   },
   required: ['phrases'],
 };
@@ -1470,13 +1541,19 @@ declare const embed: EmbedFn;
 // Dense only: no postings are built, so the memory a corpus costs is its vector table, and `census().terms`
 // reads 0.
 assembleMemory({
-  llm, now: Date.now(), storage: new SqliteStorage(), embed,
+  llm,
+  now: Date.now(),
+  storage: new SqliteStorage(),
+  embed,
   index: { channels: ['vector'] },
 });
 
 // Lexical only: the embedder is never called -- not for the corpus, and not for a query.
 assembleMemory({
-  llm, now: Date.now(), storage: new SqliteStorage(), embed,
+  llm,
+  now: Date.now(),
+  storage: new SqliteStorage(),
+  embed,
   index: { channels: ['lexical'] },
 });
 ```
@@ -1491,7 +1568,7 @@ lexical index and the census says the vector channel did not run.
 `channels` decides which rankings pay; `lexicalWeighting` decides what the lexical one charges for a word.
 The default, `flat`, counts every content term as one, so coverage is the share of the question's words a
 turn contains. That is a defensible reading of "this turn mentions what was asked", and it has a measured
-failure: three matched *generic* words outrank one matched *noun*. On a five-hundred-question corpus, of the
+failure: three matched _generic_ words outrank one matched _noun_. On a five-hundred-question corpus, of the
 twenty-one questions whose evidence contained no gold turn at all, twenty had a gold turn that scored above
 zero and lost to a turn repeating the question's common words:
 
@@ -1515,13 +1592,19 @@ declare const embed: EmbedFn;
 // Terms are priced by ln(1 + (N - df + 0.5) / (df + 0.5)) over the turns this index holds: a word in every
 // turn is worth almost nothing, a word in one turn of five hundred about 5.8, and no word is worth zero.
 assembleMemory({
-  llm, now: Date.now(), storage: new SqliteStorage(), embed,
+  llm,
+  now: Date.now(),
+  storage: new SqliteStorage(),
+  embed,
   index: { lexicalWeighting: 'idf' },
 });
 
 // The default, stated: what every reading in this repository was measured under.
 assembleMemory({
-  llm, now: Date.now(), storage: new SqliteStorage(), embed,
+  llm,
+  now: Date.now(),
+  storage: new SqliteStorage(),
+  embed,
   index: { lexicalWeighting: 'flat' },
 });
 ```
@@ -1541,7 +1624,7 @@ Three properties, and the first two are why this is a weighting rather than a mo
   `remember()`, on a store that may already hold your data, while the typo is in the call in front of you.
 
 The order after fusion is still a rank, not a score: with a reranker or a second channel the fused number
-is a position, and `lexicalWeighting` therefore changes *which* turns arrive, not how they are sorted.
+is a position, and `lexicalWeighting` therefore changes _which_ turns arrive, not how they are sorted.
 
 ### 6.11 Telling the reader when each conversation happened
 
@@ -1564,7 +1647,9 @@ declare const llm: LLM;
 declare const sessions: string[][];
 
 const install = assembleMemory({
-  llm, now: Date.now(), storage: new SqliteStorage(),
+  llm,
+  now: Date.now(),
+  storage: new SqliteStorage(),
   // Every boundary now reads `Session 3 (2023-05-21)` instead of `Session 3`.
   sessionClock: true,
 });
@@ -1599,18 +1684,22 @@ import { CortexMemory } from '@agentix-e/cortex-memory';
 import type { LLM } from '@agentix-e/cortex-core';
 
 declare const llm: LLM;
-const memory = new CortexMemory({ llm, now: 0, gate: { threshold: 0, retrievalThreshold: 0, sessionBudget: 8 } });
+const memory = new CortexMemory({
+  llm,
+  now: 0,
+  gate: { threshold: 0, retrievalThreshold: 0, sessionBudget: 8 },
+});
 
-void memory.lastRawOutput();        // the model's text before parsing; null if no call yet
-void memory.lastPromptText();       // the assembled prompt, byte for byte
+void memory.lastRawOutput(); // the model's text before parsing; null if no call yet
+void memory.lastPromptText(); // the assembled prompt, byte for byte
 void memory.lastAdmittedEvidence(); // { turns, chars } that reached it
 void memory.lastPromptEvidenceChars();
-void memory.abstentionReasons();    // { empty, threshold, llm, answered } -- four distinct outcomes
-void memory.voteCounts();           // { unanimous, majority, split }
-void memory.recoveryCensus();       // { attempted, answered }
-void memory.auditCensus();          // { attempted, changed }, or null when no audit ran
-void memory.lastIndexCensus();      // the last question's index: turns, embedTexts, memoHits, rerank*
-void memory.indexCost();            // the run so far, summed: indexes, turns, embedTexts, memoHits, reuse
+void memory.abstentionReasons(); // { empty, threshold, llm, answered } -- four distinct outcomes
+void memory.voteCounts(); // { unanimous, majority, split }
+void memory.recoveryCensus(); // { attempted, answered }
+void memory.auditCensus(); // { attempted, changed }, or null when no audit ran
+void memory.lastIndexCensus(); // the last question's index: turns, embedTexts, memoHits, rerank*
+void memory.indexCost(); // the run so far, summed: indexes, turns, embedTexts, memoHits, reuse
 void memory.rankingCensusOf('How many cities did I live in?'); // the pool it ranked, best first
 ```
 
@@ -1657,25 +1746,25 @@ console.log(memory.indexCost());
 
 Prompt length is the whole bill. Four knobs, in decreasing order of leverage:
 
-| knob | unit | what it buys |
-| --- | --- | --- |
-| `maxPromptChars` / `maxPromptCharsByRoute` | characters | The evidence room. One number for all routes, or one per route. |
-| `sessionBudget` | turns | How many admitted turns compete for that room. |
-| `maxTurnChars` + `maxTurnCharsRoutes` | characters per turn | A per-turn cap, so one long turn cannot eat the room. |
-| `relevanceFor` + `relevanceUnits` | score over turns | Which turns the room is spent on. |
+| knob                                       | unit                | what it buys                                                    |
+| ------------------------------------------ | ------------------- | --------------------------------------------------------------- |
+| `maxPromptChars` / `maxPromptCharsByRoute` | characters          | The evidence room. One number for all routes, or one per route. |
+| `sessionBudget`                            | turns               | How many admitted turns compete for that room.                  |
+| `maxTurnChars` + `maxTurnCharsRoutes`      | characters per turn | A per-turn cap, so one long turn cannot eat the room.           |
+| `relevanceFor` + `relevanceUnits`          | score over turns    | Which turns the room is spent on.                               |
 
 The trap is that **a character room is not a depth**. At a 48,000-character budget the same room
 becomes five different depths, because routes differ in how long their turns are:
 
-| route | characters per delivered turn | delivered turns in 48,000 |
-| --- | ---: | ---: |
-| `flat` | 723 | 61 |
-| `knowledge-update` | 717 | 62 |
-| `abstention` | 596 | 72 |
-| `multi-session` | 215 | 174 |
-| `temporal` | 205 | 179 |
+| route              | characters per delivered turn | delivered turns in 48,000 |
+| ------------------ | ----------------------------: | ------------------------: |
+| `flat`             |                           723 |                        61 |
+| `knowledge-update` |                           717 |                        62 |
+| `abstention`       |                           596 |                        72 |
+| `multi-session`    |                           215 |                       174 |
+| `temporal`         |                           205 |                       179 |
 
-So `multi-session` and `temporal` are not short of room, they are short of *relevance* — they already
+So `multi-session` and `temporal` are not short of room, they are short of _relevance_ — they already
 read 174 turns for 46,264 characters. Raising those two costs nothing in depth and everything in
 tokens; lowering `maxPromptCharsByRoute['multi-session']` is the cheap direction, and it is why the
 option is per route rather than global.
@@ -1703,11 +1792,11 @@ not just the part of it the room bought.** `lastRetrievedContext()` is the deliv
 read. The order is what the room was shopping from, and the difference between the two is the difference
 between two repairs that look identical in an accuracy number:
 
-| observation | what it means | what to change |
-| --- | --- | --- |
-| a gold turn's rank is `-1` | it was not among the candidates this window considered at all — a role filter (`evidenceRoles`) or a route filter removed it | the filter, not the ranking |
-| its rank is at or beyond the number of delivered turns | the order placed it, and the room stopped before reaching it | `maxPromptChars` on that route |
-| its rank is inside the delivery | the room bought it and the answer is about the reading | neither |
+| observation                                            | what it means                                                                                                                | what to change                 |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| a gold turn's rank is `-1`                             | it was not among the candidates this window considered at all — a role filter (`evidenceRoles`) or a route filter removed it | the filter, not the ranking    |
+| its rank is at or beyond the number of delivered turns | the order placed it, and the room stopped before reaching it                                                                 | `maxPromptChars` on that route |
+| its rank is inside the delivery                        | the room bought it and the answer is about the reading                                                                       | neither                        |
 
 The order is the **selection's**, so a rank is a position in exactly the list the budget walked. That
 matters more than it sounds: the index's own order is a different one — scores are rounded to a `1e-4`
@@ -1753,7 +1842,7 @@ Two properties are worth knowing before you wire it:
 ## 9. Recipes
 
 **Two statements of one detail, side by side.** A memory that says "class on Thursday" in June and
-"class on Fridays" a fortnight later answers *"what day is my class"* with whichever of the two the
+"class on Fridays" a fortnight later answers _"what day is my class"_ with whichever of the two the
 reader happened to anchor on. Measured on five questions that fail this way in every repetition, the
 later statement is in the window every time and the reader answers with the earlier one -- the
 comparison is one it has to find inside 23k characters before it can perform it.
@@ -1774,7 +1863,10 @@ const memory = new CortexMemory({
   conflicts: true,
 });
 
-const answer = await memory.answer('What day of the week do I take a cocktail-making class?', turns);
+const answer = await memory.answer(
+  'What day of the week do I take a cocktail-making class?',
+  turns,
+);
 ```
 
 The block is inserted after the budget decided which turns are carried, so it costs the evidence
@@ -1846,7 +1938,7 @@ void memory;
 Three numbers, and each one changes what the cut means. `coverage` is the share of the
 question's relevance mass the delivered evidence must explain -- `1` is the identity, where the
 plan looks and declines on every question. `floorChars` is the smallest budget it will fund,
-which exists so a reading measures *less evidence* rather than *a prompt too small to work*.
+which exists so a reading measures _less evidence_ rather than _a prompt too small to work_.
 `renderMargin` inflates a raw prefix length to the rendered one; below `1` the selector is
 handed less room than the plan reports and the turns the plan counted as delivered are dropped.
 
@@ -2006,30 +2098,30 @@ void memory;
 
 A decline is `null` from an answer method, and on the wire it is the literal token:
 
-| name | value | where |
-| --- | --- | --- |
+| name            | value                   | where                                               |
+| --------------- | ----------------------- | --------------------------------------------------- |
 | `ABSTAIN_TOKEN` | `INSUFFICIENT_EVIDENCE` | the prompt asks for it; `parseAnswer` recognises it |
-| `DECLINE_TOKEN` | `INSUFFICIENT_EVIDENCE` | the recovery prompt's decline |
+| `DECLINE_TOKEN` | `INSUFFICIENT_EVIDENCE` | the recovery prompt's decline                       |
 
 ```ts
 import { ABSTAIN_TOKEN, isAbstention, parseAnswer } from '@agentix-e/cortex-memory';
 
 console.log(parseAnswer(`Some reasoning.\nAnswer: ${ABSTAIN_TOKEN}`)); // null
-console.log(isAbstention('  insufficient_evidence '));                // true
-console.log(parseAnswer('Answer: Lisbon'));                           // 'Lisbon'
+console.log(isAbstention('  insufficient_evidence ')); // true
+console.log(parseAnswer('Answer: Lisbon')); // 'Lisbon'
 ```
 
 `parseAnswer` reads the **last non-empty line**, strips an `Answer:`-style label, and compares with
 the token case-insensitively. It never searches the body: a model that reasons "the evidence is
-insufficient for the second city, but the first is Lisbon" is answering *Lisbon*, and a substring
+insufficient for the second city, but the first is Lisbon" is answering _Lisbon_, and a substring
 match would turn that into a decline.
 
 ### 6.12 When one turn is too long to print whole
 
 A per-turn width is the cheapest way to keep one long narrative from spending a whole window, and it has a
 cost that is easy to miss: the characters it keeps are **the first ones**, which are the ones that happen to
-be first. `turnWindow: 'match'` fixes the *position* of that cut and keeps the width. `resolution: 'layered'`
-fixes the *width* instead — and it is the one option here whose saving is measured in characters rather than
+be first. `turnWindow: 'match'` fixes the _position_ of that cut and keeps the width. `resolution: 'layered'`
+fixes the _width_ instead — and it is the one option here whose saving is measured in characters rather than
 in money: two dispatches measured the bill and it did not fall (see the table's row for this field), so reach
 for it when accuracy is what you want from the same room, not when the invoice is:
 
@@ -2040,7 +2132,8 @@ import { CortexMemory } from '@agentix-e/cortex-memory';
 declare const llm: LLM;
 
 const memory = new CortexMemory({
-  llm, now: Date.now(),
+  llm,
+  now: Date.now(),
   gate: { threshold: 0, retrievalThreshold: 0, sessionBudget: 64 },
   // The width stops bounding a turn and becomes the base the three form ceilings are ratios of:
   // 400 for a short turn, 600 for the excerpt of a turn that shares a term with the question,
@@ -2053,10 +2146,10 @@ const memory = new CortexMemory({
 Three things to know before turning it on:
 
 - **The selector does not change.** The budget takes the largest prefix of the ranking that fits the room
-  *after rendering*, so cheaper turns mean a longer prefix — density, not a different selection. A build
+  _after rendering_, so cheaper turns mean a longer prefix — density, not a different selection. A build
   that also re-ordered or skipped turns would make the two indistinguishable.
 - **It replaces the width rather than stacking on it.** The cap still sets the scale, but no turn is bounded
-  by it: the excerpt ceiling is half again as large, which is what makes a matching turn *gain* by being
+  by it: the excerpt ceiling is half again as large, which is what makes a matching turn _gain_ by being
   matched. At the composition root the field is now **defaulted** (`45543010618`), so a call that names a
   width and no rendering gets the forms; `resolution: 'raw'` is how you get back the head cut, and it
   reproduces every prompt measured before that dispatch byte for byte. Constructing `CortexMemory` directly
@@ -2073,13 +2166,13 @@ was taken under without constructing the class.
 ### 6.13 The same corpus and the same question produce the same prompt
 
 A prompt is a function of the corpus, the question and the options. That sounds like a property you get for
-free, and it is not: it is a property of the *ordering*, because the last turn the room can afford is chosen
+free, and it is not: it is a property of the _ordering_, because the last turn the room can afford is chosen
 by comparing scores, and the scores arrive from an embedding provider as floating-point numbers.
 
 Two candidates whose similarity differs by less than the provider can resolve are, to the room, the same
 candidate — but a comparison that looks at the last bit will pick a different one on a different day, and
 then two runs of one configuration carry prompts that differ by a turn. The evidence is not wrong in either
-run; it is *not reproducible*, which is enough to make an A/B measurement say something the experiment did
+run; it is _not reproducible_, which is enough to make an A/B measurement say something the experiment did
 not.
 
 So the ordering compares scores rounded to `1e-4` and breaks ties by arrival — the order the context had
@@ -2087,7 +2180,7 @@ them in. The grid is four orders of magnitude above the arithmetic error of a 1,
 two orders below the difference at which a cosine similarity separates two turns about which the signal has
 anything to say. If you inject your own `relevanceFor`, this is what it means for you:
 
-- a score whose *difference* from a neighbour is smaller than `1e-4` will not reorder them; arrival decides;
+- a score whose _difference_ from a neighbour is smaller than `1e-4` will not reorder them; arrival decides;
 - the ranking never gets worse — rounding is monotone, so a score that beats another by more than `1e-4`
   still wins;
 - a provider whose own noise is larger than `1e-4` can still move a boundary, and no client-side rule can
@@ -2190,13 +2283,18 @@ declare const llm: LLM;
 declare const sessions: string[][];
 
 const memory = assembleMemory({
-  llm, now: Date.now(), storage: new SqliteStorage(),
+  llm,
+  now: Date.now(),
+  storage: new SqliteStorage(),
   // The registered configuration: 16 digest lines of 120 characters, a 16-turn second ranking, one query of
   // at most 120 characters, and 32 output tokens for the deciding call.
   readerSearch: readerSearchOptions(),
 });
 
-const answer = await memory.memory.answerSessions('How many projects did I lead last year?', sessions);
+const answer = await memory.memory.answerSessions(
+  'How many projects did I lead last year?',
+  sessions,
+);
 // What the stage did, or `null` when this assembly does not carry it.
 console.log(memory.memory.readerSearchCensus());
 ```
@@ -2224,7 +2322,7 @@ Four properties are worth knowing before you turn it on:
 
 **Off by default, like every option in this manual.** The mechanism has a registration
 (`docs/PREREGISTRATION-MULTI-STEP.md`) with a bar, a price and a control run, and no accuracy reading yet —
-`S17` measured the *blind* version of it (`queryExpansion: 'llm'`) at +1.75 points against a bar of +5. A
+`S17` measured the _blind_ version of it (`queryExpansion: 'llm'`) at +1.75 points against a bar of +5. A
 default changed before the reading exists is the rule this page states in §6.11 and this repository has
 paid for twice.
 
@@ -2235,10 +2333,10 @@ until this release four of those fields — `reviewPass`, `replyRepair`, `semant
 nameable only on the class. A caller who wanted one had to rebuild the whole composition, and in doing so had
 every opportunity to drift from the arm that has a published number.
 
-They were on the wrong side of a sentence this page's sibling makes about three *profiles*: "a caller who needs
+They were on the wrong side of a sentence this page's sibling makes about three _profiles_: "a caller who needs
 a fourth composes `CortexMemory` directly, which is what the fields are for." That sentence is about profiles.
-Read against the field-level argument in the same file — *a capability that exists in `CortexMemory` and not in
-the one function an installer calls is a capability the published package does not have* — it says the
+Read against the field-level argument in the same file — _a capability that exists in `CortexMemory` and not in
+the one function an installer calls is a capability the published package does not have_ — it says the
 opposite, and the ledger was claiming reachability the documented path did not have.
 
 ```ts
@@ -2310,9 +2408,7 @@ const llm: LLM = {
   },
 };
 
-const sessions = [
-  ['I moved to Berlin in 2024.', 'Then Lisbon in 2025.'],
-];
+const sessions = [['I moved to Berlin in 2024.', 'Then Lisbon in 2025.']];
 
 // The shipped behaviour: a memory with no ranking says so in the block it prints.
 const unranked = new CortexMemory({
@@ -2353,8 +2449,8 @@ value so you never restate them:
 ```ts
 import { ASK_ROUTES, PROMPT_CONTRACTS, TURN_CAP_ROUTES } from '@agentix-e/cortex-memory';
 
-console.log(TURN_CAP_ROUTES);        // multi-session, temporal, flat, knowledge-update, abstention, assistant
-console.log(PROMPT_CONTRACTS);       // abstention, abstention-evidence-blocks, evidence-blocks-instruction-first, evidence-blocks-unsourced
+console.log(TURN_CAP_ROUTES); // multi-session, temporal, flat, knowledge-update, abstention, assistant
+console.log(PROMPT_CONTRACTS); // abstention, abstention-evidence-blocks, evidence-blocks-instruction-first, evidence-blocks-unsourced
 console.log(Object.keys(ASK_ROUTES)); // every ask name, which is the vocabulary `ask` accepts
 ```
 
@@ -2369,10 +2465,10 @@ internal control: if they move when you change `ask`, the change reached further
 instruction block against another. Two of them are worth knowing as a user, because they are the ones
 this project still reads:
 
-| `ask` | what it tells the reader | when it wins |
-| --- | --- | --- |
-| `'route'` (default) | nothing beyond the route's own contract | the safe default; it is what every published number before the aggregation campaign was measured under |
-| `'verbatim-acts'` | the reader counts an act described under a different verb, and pairs one event mentioned twice | counting questions, which is most of what `multi-session` is for; it is the value every published number since §13.290 was measured under |
+| `ask`               | what it tells the reader                                                                       | when it wins                                                                                                                              |
+| ------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `'route'` (default) | nothing beyond the route's own contract                                                        | the safe default; it is what every published number before the aggregation campaign was measured under                                    |
+| `'verbatim-acts'`   | the reader counts an act described under a different verb, and pairs one event mentioned twice | counting questions, which is most of what `multi-session` is for; it is the value every published number since §13.290 was measured under |
 
 There is a third value you will find in the table, `'verbatim-scope'`, and it is **measured and
 rejected** rather than recommended: it adds a bound on the period and the actor, and on the same 121
@@ -2394,39 +2490,39 @@ them is a recommendation.
 
 ## 12. Troubleshooting
 
-| symptom | cause | fix |
-| --- | --- | --- |
-| `Cannot find module 'better-sqlite3'` | imported the `./sqlite` subpath without the peer | `pnpm add better-sqlite3`, or import `./pg` instead |
-| `the storage worker failed to start` | bundled build without a worker entry (§5.2) | add `.../opfs/worker` as a build entry and pass `workerUrl` |
-| `no storage tier could be opened: opfs: ...` | OPFS unavailable (private mode, quota) | catch `BrowserStorageUnavailable` and use `openIdbStorage` |
-| every question declines | `retrievalThreshold` above the reachable ceiling | check `abstentionReasons()`: `threshold` means the gate, `llm` means the model |
-| `400` from an embeddings call | `dimensions` omitted on a variable-dimension model | pass the width you built the index with |
-| `the remote backend needs CORTEX_LLM_MODEL, ...` | missing environment | the message lists every missing name at once |
-| a run is slow with no errors | `minIntervalMs` pacing, or thinking mode on a 48k prompt | lower `thinking`, or raise `retryBudgetMs` above `timeoutMs` |
-| answers are right but the score is not | the judge, not the reader | see the harness's judge audit; a 0-false-accept record is reported separately |
-| `429` with `insufficient_quota` or `余额不足` in the body | the account cannot pay, which no retry can fix | top up, or pass no `embed` and run the lexical index (§12.1) |
-| the vector channel stopped ranking halfway through a run | the embedder started failing | see §12.1: the default is to throw, and `onEmbedFailure: 'lexical'` is the documented alternative |
+| symptom                                                   | cause                                                    | fix                                                                                               |
+| --------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `Cannot find module 'better-sqlite3'`                     | imported the `./sqlite` subpath without the peer         | `pnpm add better-sqlite3`, or import `./pg` instead                                               |
+| `the storage worker failed to start`                      | bundled build without a worker entry (§5.2)              | add `.../opfs/worker` as a build entry and pass `workerUrl`                                       |
+| `no storage tier could be opened: opfs: ...`              | OPFS unavailable (private mode, quota)                   | catch `BrowserStorageUnavailable` and use `openIdbStorage`                                        |
+| every question declines                                   | `retrievalThreshold` above the reachable ceiling         | check `abstentionReasons()`: `threshold` means the gate, `llm` means the model                    |
+| `400` from an embeddings call                             | `dimensions` omitted on a variable-dimension model       | pass the width you built the index with                                                           |
+| `the remote backend needs CORTEX_LLM_MODEL, ...`          | missing environment                                      | the message lists every missing name at once                                                      |
+| a run is slow with no errors                              | `minIntervalMs` pacing, or thinking mode on a 48k prompt | lower `thinking`, or raise `retryBudgetMs` above `timeoutMs`                                      |
+| answers are right but the score is not                    | the judge, not the reader                                | see the harness's judge audit; a 0-false-accept record is reported separately                     |
+| `429` with `insufficient_quota` or `余额不足` in the body | the account cannot pay, which no retry can fix           | top up, or pass no `embed` and run the lexical index (§12.1)                                      |
+| the vector channel stopped ranking halfway through a run  | the embedder started failing                             | see §12.1: the default is to throw, and `onEmbedFailure: 'lexical'` is the documented alternative |
 
 ### 12.1 When the embedder stops answering
 
 A retrieval stack has one input it cannot supply itself, and it is the only one that can fail for a
 reason the caller cannot fix by adjusting a parameter. Two events arrive as the same `429`:
 
-| the body says | what it means | what this product does |
-| --- | --- | --- |
-| `rate_limit_exceeded`, `rate_limit_error` | you are asking too fast | retries with backoff, honouring `Retry-After` |
-| `insufficient_quota`, `quota_exhausted`, `billing_hard_limit_reached`, `余额不足`, `code 1113` | the account cannot pay | stops at once — a wait cannot make this true |
+| the body says                                                                                  | what it means           | what this product does                        |
+| ---------------------------------------------------------------------------------------------- | ----------------------- | --------------------------------------------- |
+| `rate_limit_exceeded`, `rate_limit_error`                                                      | you are asking too fast | retries with backoff, honouring `Retry-After` |
+| `insufficient_quota`, `quota_exhausted`, `billing_hard_limit_reached`, `余额不足`, `code 1113` | the account cannot pay  | stops at once — a wait cannot make this true  |
 
 The second row is not a tuning problem, so it is not retried: `EmbeddingQuotaExhaustedError` carries the
 provider's own words and the status, and a caller can tell it from a rejected request with `instanceof`.
 Wrapping it in a retry ladder spends the whole allowance and then fails anyway.
 
-What happens to the *retrieval* is your decision, and it is stated once:
+What happens to the _retrieval_ is your decision, and it is stated once:
 
-| `onEmbedFailure` | behaviour |
-| --- | --- |
+| `onEmbedFailure`   | behaviour                                                                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | `'fail'` (default) | the error propagates. A deployment that asked for a vector channel and silently got lexical scoring would believe the channel was working. |
-| `'lexical'` | this retrieval is scored lexically, `lastIndexCensus().embedDegraded` counts it, and `embedFailure` keeps the provider's message |
+| `'lexical'`        | this retrieval is scored lexically, `lastIndexCensus().embedDegraded` counts it, and `embedFailure` keeps the provider's message           |
 
 The fallback is a real configuration rather than a broken one — it is the same index the product runs
 when you pass no `embed` at all — and its cost is measured: **85.75% against 91.40%** on
@@ -2483,11 +2579,11 @@ The packages are `0.x`. What that means concretely:
 
 ## 14. Where to read more
 
-| document | what it answers |
-| --- | --- |
-| [`ARCHITECTURE.md`](../ARCHITECTURE.md) | The layer map, the dependency rules, and what is wired to what. |
-| [`SOTA-BASELINE.md`](../SOTA-BASELINE.md) | The published numbers this repository compares itself against, with the settings. |
-| [`docs/DESIGN-CORTEX-MEMORY.md`](DESIGN-CORTEX-MEMORY.md) | Why the gates are shaped the way they are. |
-| [`docs/ACCEPTANCE-MATRIX.md`](ACCEPTANCE-MATRIX.md) | The acceptance criteria each capability is held to. |
-| [`RETRACTIONS.md`](../RETRACTIONS.md) | Every published number that was later corrected, and why. |
-| [`docs/README.md`](README.md) | Index of the design and audit records. |
+| document                                                  | what it answers                                                                   |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [`ARCHITECTURE.md`](../ARCHITECTURE.md)                   | The layer map, the dependency rules, and what is wired to what.                   |
+| [`SOTA-BASELINE.md`](../SOTA-BASELINE.md)                 | The published numbers this repository compares itself against, with the settings. |
+| [`docs/DESIGN-CORTEX-MEMORY.md`](DESIGN-CORTEX-MEMORY.md) | Why the gates are shaped the way they are.                                        |
+| [`docs/ACCEPTANCE-MATRIX.md`](ACCEPTANCE-MATRIX.md)       | The acceptance criteria each capability is held to.                               |
+| [`RETRACTIONS.md`](../RETRACTIONS.md)                     | Every published number that was later corrected, and why.                         |
+| [`docs/README.md`](README.md)                             | Index of the design and audit records.                                            |
