@@ -238,9 +238,10 @@ Two things this does **not** say, both of which the dispatch has to answer rathe
    of the institution.
 
 What would falsify the row: a registered mechanism that names fewer than six of the twenty as reachable
-before it is dispatched. That is the same pre-dispatch census `PREREG-TRUNCATION-SHORT-ROUTES.md` used, and
-it is the one that would have stopped the `derived-number` mechanism from ever being priced as a 4.00-point
-row.
+*before* the money is spent, which is the instrument `PREREG-TRUNCATION-SHORT-ROUTES.md` used -- and that
+registration is **decided**, having lost nine questions while gaining twenty-two points of gold coverage.
+What this row inherits from it is the census, not the plan; it is also the census that would have stopped
+the `derived-number` mechanism from being priced as a 4.00-point row.
 
 ### What the corrected split does to the census
 
