@@ -162,7 +162,7 @@ env:
   CORTEX_MEMORY_RERANK_BASE_URL: https://open.bigmodel.cn/api/paas/v4
   CORTEX_MEMORY_RERANK_MODEL: rerank
   CORTEX_MEMORY_RERANK_MAX_DOCUMENTS: '128'
-  CORTEX_MEMORY_RERANK_MAX_DOCUMENT_CHARS: '4096'
+  CORTEX_MEMORY_RERANK_MAX_DOCUMENT_CHARS: '768'
   RERANK_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
   # The transport numbers the registered artifact carries, read from repository variables for the
   # reason the arm's own workflow gives: they are the pipe, not the experiment. An unset variable

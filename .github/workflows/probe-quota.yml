@@ -55,9 +55,9 @@ on:
         default: '128'
         type: string
       rerank_max_document_chars:
-        description: 'Characters per document, for the ladder below. The default is the limit the arm ships (CORTEX_MEMORY_RERANK_MAX_DOCUMENT_CHARS); the arm clips to it at the boundary'
+        description: 'Characters per document, for the ladder below. The default is the limit the arm ships (CORTEX_MEMORY_RERANK_MAX_DOCUMENT_CHARS, 768); the arm clips to it at the boundary and a full pool then totals 98,304 characters. Raise it to the published 4096 to ask where the endpoint stops accepting a call, which is how the total bound was measured'
         required: false
-        default: '4096'
+        default: '768'
         type: string
       rerank_model:
         description: 'Rerank model to ask for (empty = the name the arm ships)'
@@ -334,21 +334,54 @@ jobs:
 
 
           rows = []
-          print('| rung | documents | chars | status | results | seconds | provider code |')
-          print('|---|---|---|---|---|---|---|')
-          for index, rung in enumerate(rungs):
-              label, documents, chars, long_chars = rung
-              status, body, elapsed = call(documents, passages(documents, chars, long_chars, index))
+
+          def record(label, documents, chars, texts):
+              """Ask once, parse what came back, and append a row. Returns that row."""
+              status, body, elapsed = call(documents, texts)
               try:
                   parsed = json.loads(body)
               except Exception:
                   parsed = None
               results = parsed.get('results') if isinstance(parsed, dict) else None
               error = parsed.get('error') if isinstance(parsed, dict) else None
+              count = len(results) if isinstance(results, list) else -1
               code = str((error or {}).get('code') or '') if isinstance(error, dict) else ''
-              rows.append((label, documents, status, len(results) if isinstance(results, list) else -1, body))
-              print(f'| {label} | {documents} | {chars} | {status} | '
-                    f'{len(results) if isinstance(results, list) else "-"} | {elapsed:.1f} | {code or "-"} |')
+              rows.append((label, len(texts), status, count, body))
+              print(f'| {label} | {len(texts)} | {chars} | {status} | '
+                    f'{count if count >= 0 else "-"} | {elapsed:.1f} | {code or "-"} |')
+              return rows[-1]
+
+
+          def repeated_passages(documents, chars):
+              """A pool whose last passage repeats its first: one turn retrieved twice."""
+              texts = passages(documents, chars, None, 90)
+              texts[-1] = texts[0]
+              return texts
+
+
+          def empty_passages(documents, chars):
+              """A pool with one empty passage, which is what a turn of only whitespace looks like."""
+              texts = passages(documents, chars, None, 91)
+              texts[len(texts) // 2] = ''
+              return texts
+
+
+          print('| rung | documents | chars | status | results | seconds | provider code |')
+          print('|---|---|---|---|---|---|---|')
+          for index, (label, documents, chars, long_chars) in enumerate(rungs):
+              record(label, documents, chars, passages(documents, chars, long_chars, index))
+
+          # Two rungs about the SHAPE of a passage rather than the size of the call. A real pool
+          # carries turns that repeat and turns that are empty, and either can defeat the stage
+          # without exceeding any published limit: a provider that de-duplicates returns fewer scores
+          # than documents (which `parseRerankResponse` refuses as short), and a provider that refuses
+          # an empty document refuses the whole call. Neither is a size, so neither is a column of the
+          # ladder above -- and neither is answered by a pool made of 128 distinct paragraphs.
+          for label, texts in (
+              ('the pool with a repeated passage', repeated_passages(documents_bound, 200)),
+              ('the pool with an empty passage', empty_passages(documents_bound, 200)),
+          ):
+              record(label, len(texts), 200, texts)
 
           for label, documents, status, results, body in rows:
               if status != 200 or results != documents:
@@ -380,19 +413,36 @@ jobs:
                     'name before any dispatch that reranks.')
               sys.exit(1)
 
+          # Independent findings rather than an `elif` chain: a pool can be too wide AND carry a
+          # repeated passage, and a verdict that reported only the first would send the next round
+          # back with half the answer.
+          findings = []
           if refused(at_typical) or short(at_typical):
-              print('::notice::verdict: the pool width, not the account -- the arm\'s own width is '
-                    'already too much for the endpoint at ordinary passage lengths. Narrow '
-                    'relevance_top_k and CORTEX_MEMORY_RERANK_MAX_DOCUMENTS together; the control '
-                    'proves the credit is there.')
+              findings.append('the pool width, not the account -- the arm\'s own width is already too '
+                              'much for the endpoint at ordinary passage lengths. Narrow '
+                              'relevance_top_k and CORTEX_MEMORY_RERANK_MAX_DOCUMENTS together; the '
+                              'control proves the credit is there.')
           elif refused(one_long) or short(one_long):
-              print('::notice::verdict: one long passage, not the total -- 127 short documents and one '
-                    'at the declared ceiling lost the call. Lower '
-                    'CORTEX_MEMORY_RERANK_MAX_DOCUMENT_CHARS; the pool may keep its width.')
+              findings.append('one long passage, not the total -- 127 short documents and one at the '
+                              'declared ceiling lost the call. Lower '
+                              'CORTEX_MEMORY_RERANK_MAX_DOCUMENT_CHARS; the pool may keep its width.')
           elif refused(at_ceiling) or short(at_ceiling):
-              print('::notice::verdict: the total, not the width -- the ceiling the arm permits is above '
-                    'what the endpoint accepts, so a dispatch that meets a run of long turns would lose '
-                    'those questions. Lower the sum the pool may send, or accept clipping.')
+              findings.append('the total, not the width -- the ceiling the arm permits is above what '
+                              'the endpoint accepts, so a dispatch that meets a run of long turns would '
+                              'lose those questions. Lower the sum the pool may send, or accept '
+                              'clipping.')
+
+          for row in rows[4:]:
+              if refused(row) or short(row):
+                  findings.append(f'{row[0]}: the call answered {row[2]} with {row[3]} of {row[1]} '
+                                  'scores. This is a SHAPE the arm sends, not a size it can lower: real '
+                                  'pools carry repeated and empty turns, so the stage has to be defended '
+                                  'in the product -- drop empty passages, de-duplicate before scoring -- '
+                                  'rather than by narrowing the pool.')
+
+          if findings:
+              for finding in findings:
+                  print(f'::notice::verdict: {finding}')
           else:
               print('::notice::verdict: every rung passed, so the four fallbacks were not the width. On '
                     'this evidence they were transient -- a throttle the retry ladder exhausted, or a '

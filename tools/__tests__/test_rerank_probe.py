@@ -298,25 +298,28 @@ class _Response:
         return False
 
 
-def run_probe(monkeypatch, statuses: list[int]) -> tuple[int, str]:
-    """Execute the step's Python with `statuses` as the four replies, and return `(code, output)`.
+def run_probe(monkeypatch, statuses: list, shapes: list = (200, 200)) -> tuple[int, str]:
+    """Execute the step's Python with these replies, and return `(code, output)`.
 
-    A `200` is answered with one score per document asked for -- the probe reads the reply's length
-    as well as its status, so a fake that returned a fixed vector would exercise the short-reply
-    branch by accident and report a refusal that never happened.
+    `statuses` answers the four width rungs, `shapes` the repeated and the empty passage. A `200` is
+    answered with one score per document asked for, because the probe reads the reply's length as well
+    as its status: a fake returning a fixed vector would exercise the short-reply branch by accident
+    and report a refusal that never happened. An entry may be `(status, count)` to answer with a
+    specific number of scores -- which is what a provider that de-duplicates does.
     """
     import contextlib
     import io
     import urllib.error
     import urllib.request
 
-    replies = list(statuses)
+    replies = list(statuses) + list(shapes)
 
     def fake_urlopen(request, timeout=None):  # noqa: ANN001, ARG001 - the transport's signature
         asked = len(json.loads(request.data)['documents'])
-        status = replies.pop(0)
+        item = replies.pop(0)
+        status, count = item if isinstance(item, tuple) else (item, asked if item == 200 else 0)
         if status == 200:
-            body = {'results': [{'index': index, 'relevance_score': 0.5} for index in range(asked)]}
+            body = {'results': [{'index': index, 'relevance_score': 0.5} for index in range(count)]}
             return _Response(200, json.dumps(body).encode())
         refusal = {'error': {'code': '1113', 'message': 'insufficient balance'}}
         raise urllib.error.HTTPError(
@@ -433,3 +436,112 @@ def test_the_filler_tokenises_like_a_turn_and_not_like_a_byte() -> None:
         'tokens, and a repeated byte under-counts them by an order of magnitude'
     )
     assert 'def prose(' in text, 'the filler is not a function of the width, so the rungs disagree'
+
+
+# ---------------------------------------------------------------------------------------------
+# The bound the ladder measured, and the arm's declaration being inside it
+#
+# The ladder is not only a diagnosis; it is the evidence for a number the arm now ships. Both are
+# asserted here, because a measurement recorded in prose is a measurement that stops being true the
+# next time somebody raises the clip to make a long turn fit.
+# ---------------------------------------------------------------------------------------------
+
+# What the endpoint answered, in the order it was asked (128 documents unless stated). Prose, because
+# the limit is counted in tokens. The three `ok` rows are the ladder's own rungs; the rest are the
+# bisection that followed it.
+MEASURED_TOTALS = [
+    (8, 200, True),
+    (128, 400, True),
+    (128, 4096, False),  # the ceiling the arm declared before this file existed
+    (128, 600, True),
+    (128, 800, True),
+    (128, 768, True),
+    (128, 1000, False),
+    (128, 1200, False),
+]
+
+# The largest total the endpoint was seen to accept, and the smallest it refused. The arm's clip has
+# to keep a full pool under the first, and the distance between them is how much margin it has.
+MEASURED_PASS = max(documents * chars for documents, chars, passed in MEASURED_TOTALS if passed)
+MEASURED_FAIL = min(documents * chars for documents, chars, passed in MEASURED_TOTALS if not passed)
+
+
+def declared_bounds(workflow: Path) -> tuple[int, int]:
+    env = yaml.safe_load(workflow.read_text(encoding='utf-8'))['env']
+    return (
+        int(env['CORTEX_MEMORY_RERANK_MAX_DOCUMENTS']),
+        int(env['CORTEX_MEMORY_RERANK_MAX_DOCUMENT_CHARS']),
+    )
+
+
+def test_a_full_pool_fits_inside_what_the_endpoint_accepted() -> None:
+    """`documents x chars` is the quantity the endpoint counts, and the arm declared 524,288 of them.
+
+    The refusal is `400 {"code":"1214","message":"query+document超长"}`, measured at 128,000 and at
+    1,000 characters per document; 102,400 was accepted. The registered `4096` was four to five times
+    the cap, so every question whose pool ran long lost its rerank -- and the pool runs long exactly
+    on the multi-session questions `S7` reads, which makes the loss biased rather than noisy.
+
+    Asserted as a product rather than as a number: the next person who raises the clip to make a long
+    turn fit gets this message instead of a third of a run's questions silently unreranked.
+    """
+    documents, chars = declared_bounds(ARM)
+    total = documents * chars
+    assert total <= MEASURED_PASS, (
+        f'a full pool is {documents} x {chars} = {total} characters, and the endpoint accepted '
+        f'{MEASURED_PASS} and refused {MEASURED_FAIL}. The refusal is 400 code 1214 '
+        '(`query+document超长`), which `rerankHits` degrades to the retrieved order -- so the '
+        'question loses the stage and `fallbacks` reports it as an assembly failure. Lower '
+        'CORTEX_MEMORY_RERANK_MAX_DOCUMENT_CHARS, or bound the sum; raising it is what this '
+        'assertion exists to stop.'
+    )
+
+
+def test_the_three_workflows_declare_one_endpoint() -> None:
+    """The clip is a property of the endpoint, so three copies of it have to be one value.
+
+    `semantic-carry.yml` and `restore-counterfactual.yml` build artifacts that are compared against
+    the arm's, and an artifact whose `rerank.bounds.maxDocumentChars` differs from the arm's is a
+    different configuration being read as the same one -- the two-copies defect, one file further out.
+    """
+    arm = declared_bounds(ARM)
+    for name in ('semantic-carry.yml', 'restore-counterfactual.yml'):
+        other = declared_bounds(ARM.parent / name)
+        assert other == arm, (
+            f'{name} declares {other} and {ARM.name} declares {arm}; the two produce artifacts that '
+            'are read side by side, so the bound is one value or it is two experiments'
+        )
+
+
+def test_a_repeated_passage_is_a_shape_and_not_a_size(monkeypatch) -> None:
+    """A provider that de-duplicates returns fewer scores than documents, and that is a `fallback`.
+
+    This is the hypothesis the length ladder cannot reach: `parseRerankResponse` refuses a reply with
+    an unscored document, so a pool carrying the same turn twice would lose the question with no
+    length involved at all -- and the fix is in the product (de-duplicate before scoring), not in the
+    width.
+    """
+    code, output = run_probe(monkeypatch, [200, 200, 200, 200], shapes=[(200, 127), 200])
+    assert code == 0, output
+    assert 'repeated passage' in output, output
+    assert 'SHAPE' in output or 'shape' in output, output
+    assert '127 of 128' in output, output
+
+
+def test_an_empty_passage_is_the_same_kind_of_finding(monkeypatch) -> None:
+    """A turn of only whitespace is what a provider may refuse outright, one document or not."""
+    code, output = run_probe(monkeypatch, [200, 200, 200, 200], shapes=[200, (400, 0)])
+    assert code == 0, output
+    assert 'empty passage' in output, output
+
+
+def test_the_shape_rungs_do_not_hide_a_size_finding(monkeypatch) -> None:
+    """Independent findings rather than an `elif` chain: a pool can be too wide *and* carry a repeat.
+
+    A verdict that reported only the first would send the next round back with half the answer, and
+    the second half would be discovered as four fallbacks on the pair that cost seventeen yuan.
+    """
+    code, output = run_probe(monkeypatch, [200, 400, 400, 400], shapes=[(200, 127), 200])
+    assert code == 0, output
+    lowered = output.lower()
+    assert 'narrow' in lowered and 'repeated passage' in lowered, output
