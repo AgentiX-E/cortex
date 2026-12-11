@@ -117,6 +117,11 @@ describe('the product reports what its own retrieval cost a run', () => {
       reuse: true,
       rerankCalls: 0,
       rerankDegraded: 0,
+      // No reranker in this arm, so the stage's three counters are zero rather than absent: a census that
+      // omitted them could not be told apart from one produced before the fields existed.
+      rerankPairs: 0,
+      rerankChanged: 0,
+      rerankClipped: 0,
       embedDegraded: 0,
       // One query per retrieval, which is what a run that configures no plan should read: the
       // product's own wording, not the harness's expectation. A run that grew this number without
@@ -174,6 +179,9 @@ function census(overrides: Partial<SearchCensus> = {}): SearchCensus {
     reuse: true,
     rerankCalls: 0,
     rerankDegraded: 0,
+    rerankPairs: 0,
+    rerankChanged: 0,
+    rerankClipped: 0,
     embedDegraded: 0,
     embedFailure: null,
     queries: 1,
@@ -199,6 +207,9 @@ describe('foldIndexCost', () => {
       reuse: true,
       rerankCalls: 0,
       rerankDegraded: 0,
+      rerankPairs: 0,
+      rerankChanged: 0,
+      rerankClipped: 0,
       embedDegraded: 0,
       queries: 1,
     });
@@ -214,6 +225,12 @@ describe('foldIndexCost', () => {
         memoHits: 4,
         rerankCalls: 3,
         rerankDegraded: 1,
+        // The reranker's own three counters, moved together because they are one stage: an arm that reports a
+        // question count and not the pairs it scored cannot price the stage, and one that reports neither
+        // `changed` nor `clipped` cannot say whether the ordering was consulted or merely arrived.
+        rerankPairs: 128,
+        rerankChanged: 2,
+        rerankClipped: 7,
         // One index that fell back to lexical scoring. A field present in the per-question census and
         // missing from this fold would make the two tables disagree about the same run.
         embedDegraded: 1,
@@ -228,6 +245,9 @@ describe('foldIndexCost', () => {
       reuse: true,
       rerankCalls: 3,
       rerankDegraded: 1,
+      rerankPairs: 128,
+      rerankChanged: 2,
+      rerankClipped: 7,
       embedDegraded: 1,
       queries: 2,
     });

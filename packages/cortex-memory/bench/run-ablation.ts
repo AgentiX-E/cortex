@@ -1032,6 +1032,19 @@ async function main(): Promise<void> {
         // line says `lexicalWeighting=flat` cannot be mistaken for one that predates the field.
         lexicalWeighting: armOptions.lexicalWeighting === 'idf' ? 'idf' : 'flat',
         ...(rerank === undefined ? {} : { rerank }),
+        // §13.115's two wire bounds, on the product path. Without them the product sends whole turns to the
+        // endpoint: Zhipu rejects the **whole call** when one document exceeds 4,096 characters, and this
+        // corpus carries turns up to 15,369, so the stage would degrade on a technicality and report
+        // `fallbacks` where the registration calls that an assembly failure. The width bound is the same
+        // rule one level up: the harness refuses an over-wide pool at construction, and a `self-index` arm
+        // has no harness index to refuse it -- `48774999372` is the smoke that found this, a stage configured
+        // on a product index that reported neither the pairs it scored nor the passages it clipped.
+        ...(rerank === undefined || rerankBounds.maxDocumentChars === null
+          ? {}
+          : { rerankMaxDocumentChars: rerankBounds.maxDocumentChars }),
+        ...(rerank === undefined || rerankBounds.maxDocuments === null
+          ? {}
+          : { rerankMaxDocuments: rerankBounds.maxDocuments }),
         // The plan travels only here: a `retrieval*` signal reads the same phrases through
         // `RelevanceCase.queries` above, and handing it a plan as well would issue the queries twice
         // and price one treatment as two.

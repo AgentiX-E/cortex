@@ -174,6 +174,66 @@ describe('SearchIndex rerank', () => {
     expect(census.rerankCalls).toBe(1);
     expect(census.rerankDegraded).toBe(1);
   });
+
+  it('clips a passage the provider would reject, and counts it', async () => {
+    // The wire limit is a property of the endpoint, not of the question. Zhipu's `/rerank` rejects the
+    // whole call when any document exceeds 4,096 characters, and this corpus carries turns up to 15,369 --
+    // so a stage that does not clip fails entire questions on a technicality and reports them as
+    // `fallbacks`, where the registered reading calls that an assembly failure. The product must clip
+    // where the boundary is, count how often it judged a prefix, and still deliver the whole turn.
+    const seen: string[] = [];
+    const index = new SearchIndex({
+      rerankMaxDocumentChars: 10,
+      rerank: (pairs) => {
+        for (const pair of pairs) seen.push(pair.text);
+        return Promise.resolve(pairs.map((_, at) => 1 / (at + 1)));
+      },
+    });
+    const long = 'the car cost twelve thousand and that was the whole of it';
+    index.add([long, 'the car needed tyres']);
+    await index.search('car', 2);
+    expect(seen.every((text) => text.length === 10)).toBe(true);
+    expect(index.census().rerankClipped).toBeGreaterThanOrEqual(1);
+  });
+
+  it('counts the pairs it scored, because that is the quantity a rerank price multiplies', async () => {
+    // `calls` is questions and `pairs` is `(question, passage)` pairs: the first says whether the stage
+    // ran, the second is what the invoice is computed from. A census with one and not the other cannot
+    // price the stage it is describing.
+    const index = new SearchIndex({ rerank: agree });
+    index.add(['the car cost twelve thousand', 'the car needed tyres', 'the car was red']);
+    await index.search('car', 3);
+    const census = index.census();
+    expect(census.rerankCalls).toBe(1);
+    expect(census.rerankPairs).toBe(3);
+  });
+
+  it('counts a question whose order moved, and not one where the scorer agreed', async () => {
+    // `changed` and `fallbacks` are the two halves of "did the stage do anything": 0 and 0 is a
+    // cross-encoder that ran and confirmed the ranking, which is a result, while 500 and 0 is a stage that
+    // never executed. A product that reports only `calls` cannot tell those apart.
+    const reverse = (pairs: readonly { candidateId: string }[]) =>
+      Promise.resolve(pairs.map((_, at) => at));
+    const reverseIndex = new SearchIndex({ rerank: reverse });
+    reverseIndex.add(['the car cost twelve thousand', 'the car needed tyres', 'the car was red']);
+    await reverseIndex.search('car', 3);
+    expect(reverseIndex.census().rerankChanged).toBe(1);
+
+    const agreeIndex = new SearchIndex({ rerank: agree });
+    agreeIndex.add(['the car cost twelve thousand', 'the car needed tyres', 'the car was red']);
+    await agreeIndex.search('car', 3);
+    expect(agreeIndex.census().rerankChanged).toBe(0);
+  });
+
+  it('refuses a pool wider than the endpoint accepts, before any retrieval', async () => {
+    // Batching is not an option: `relevance_score` is normalised per call, so a batch-local winner can
+    // outrank a true winner while every number still looks plausible. The harness refuses this at
+    // construction and the product must refuse it at the same place -- otherwise the product path is the
+    // one configuration in which an over-wide pool silently degrades every question.
+    expect(() => new SearchIndex({ rerank: agree, k: 4, rerankMaxDocuments: 2 })).toThrow(
+      /wider than the reranker accepts/,
+    );
+  });
 });
 
 describe('SearchIndex lookup', () => {

@@ -1314,6 +1314,30 @@ export type MemoryArmConfig = {
         readonly rerankCalls: number;
         readonly rerankDegraded: number;
         /**
+         * Pairs the reranker scored, summed over the run.
+         *
+         * The cost unit of the stage: `rerankCalls` is questions, this is `(question, passage)` pairs, and a
+         * bill computed from the first would be off by the pool width. Present because the product counts it
+         * where the pool is built -- `SearchIndex` is the only place that knows how many passages survived `k`
+         * and the fusion, and a caller outside it can only guess.
+         */
+        readonly rerankPairs: number;
+        /**
+         * Retrievals whose order the reranker moved.
+         *
+         * Beside `rerankDegraded` this is the whole of "did the stage act": `0/0` is a cross-encoder that ran
+         * and agreed, `0 changed` with a non-zero degraded count is a stage that never executed, and both
+         * produce one accuracy.
+         */
+        readonly rerankChanged: number;
+        /**
+         * Passages clipped to the endpoint's declared per-document limit before scoring.
+         *
+         * Zero on an index with no declared limit. Non-zero is not an error: it bounds how much of a long turn
+         * the ordering could have seen, which is a different statement from what the reader was shown.
+         */
+        readonly rerankClipped: number;
+        /**
          * Retrievals that fell back to lexical scoring because the embedder failed.
          *
          * Always present when a product index exists, so `0` and "this artifact predates the field" are
@@ -2714,7 +2738,7 @@ export function formatAblationReport(report: AblationReport): string {
   // Its own section and its own guard, like the two retry passes above: the stage is a property of
   // the arm's ranking rather than of the abstention path, so it must not be nested under a census
   // that a different layer produces.
-  lines.push(...rerankLines(report.memoryArmConfig?.rerank));
+  lines.push(...rerankLines(report.memoryArmConfig?.rerank, report.memoryArmConfig?.selfIndex));
   lines.push('');
   return lines.join('\n');
 }
@@ -2813,11 +2837,39 @@ function rerankLines(
         readonly census?: RerankCensus | undefined;
       }
     | undefined,
+  /**
+   * The product's own bill, which is where the counters live when the **product** built the index.
+   *
+   * `memoryArmConfig.rerank.census` is written by the harness index, so on a `self-index` arm it is absent by
+   * construction -- the stage ran, inside the product, and the numbers are on `indexCost()` instead. Reading
+   * only the first source printed "the index did not report what it did" for an arm whose index reported
+   * everything: `48774999372` is that run, a 128-wide pool with the cross-encoder inside the product and a
+   * section that called the stage unmeasured while five of its counters sat in the same file.
+   */
+  productRerank?:
+    | {
+        readonly rerankCalls: number;
+        readonly rerankPairs: number;
+        readonly rerankDegraded: number;
+        readonly rerankChanged: number;
+        readonly rerankClipped: number;
+      }
+    | undefined,
 ): string[] {
   // No stage configured is not a section, and neither is an artifact that predates the field: both
   // are stated on the configuration line, which is where "this run had none" belongs.
   if (rerank === undefined || rerank.provider === 'none') return [];
-  const census = rerank.census;
+  const fromProduct =
+    rerank.census === undefined && productRerank !== undefined && productRerank.rerankCalls > 0
+      ? {
+          calls: productRerank.rerankCalls,
+          pairs: productRerank.rerankPairs,
+          fallbacks: productRerank.rerankDegraded,
+          changed: productRerank.rerankChanged,
+          clipped: productRerank.rerankClipped,
+        }
+      : undefined;
+  const census = rerank.census ?? fromProduct;
   if (census === undefined) {
     return [
       '',
@@ -2837,6 +2889,12 @@ function rerankLines(
     '| Calls | Pairs scored | Fallbacks | Questions reordered | Passages clipped |',
     '|---|---|---|---|---|',
     `| ${calls} | ${pairs} | ${fallbacks} | ${changed} (${share}) | ${clipped} |`,
+    '',
+    fromProduct === undefined
+      ? 'Counted by the harness index, which built the pool this stage reordered.'
+      : "Counted by the product's own index (`selfIndex` above), which built the pool and called the stage " +
+        'itself: same five counters, a different instrument, and the one that exists on an arm where the ' +
+        'product owns the ranking.',
     '',
     'Calls counts scoring invocations and pairs counts `(question, passage)` pairs, so the second number is the cost',
     'and the first is the population. Fallbacks counts invocations whose reply could not be trusted — a thrown',

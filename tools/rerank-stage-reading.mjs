@@ -63,6 +63,33 @@ export class Refusal extends Error {}
 /** Fields of `memoryArmConfig` that may differ between the two sides without being a second variable. */
 const DECLARED_CONSEQUENCES = new Set(['rerank', 'censusKeys']);
 
+/**
+ * The five counters the stage adds to the product's bill.
+ *
+ * `selfIndex` is the product's own census and it is where the counters live on a `self-index` arm, so the two
+ * sides necessarily differ there -- and only there. Comparing the whole record would refuse every honest pair;
+ * ignoring it would let two runs that embedded different corpora pass as one variable apart. So the rerank
+ * counters are stripped before the comparison and every other field of the bill is still compared.
+ */
+const RERANK_COUNTERS = [
+  'rerankCalls',
+  'rerankPairs',
+  'rerankDegraded',
+  'rerankChanged',
+  'rerankClipped',
+];
+
+/** The arm with the stage's own accounting removed, so what remains is the configuration. */
+function comparableArm(config = {}) {
+  const { censusKeys, selfIndex, ...rest } = config;
+  if (selfIndex === undefined) return rest;
+  const bill = { ...selfIndex };
+  for (const counter of RERANK_COUNTERS) delete bill[counter];
+  // A bill that carried nothing but the stage's counters states nothing about the configuration, so it is
+  // dropped rather than compared as `{}` against an absent field.
+  return Object.keys(bill).length === 0 ? rest : { ...rest, selfIndex: bill };
+}
+
 /** The capability the threshold in `S7` is phrased over. */
 const TREATMENT_CAPABILITY = 'MR';
 
@@ -101,12 +128,26 @@ function correctnessMatrix(report, side) {
 
 /** The arm fields that differ, in a stable order, so the refusal can name them. */
 function differingArmFields(treatment, control) {
-  const left = treatment.memoryArmConfig ?? {};
-  const right = control.memoryArmConfig ?? {};
+  const left = comparableArm(treatment.memoryArmConfig);
+  const right = comparableArm(control.memoryArmConfig);
   const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
   return [...keys].filter((key) => JSON.stringify(left[key]) !== JSON.stringify(right[key])).sort();
 }
 
+/**
+ * The one census the two instruments can produce, from whichever of them ran.
+ *
+ * `memoryArmConfig.rerank.census` is written by the **harness** index, which builds the pool when the signal
+ * is `retrieval-anchored`. A `self-index` arm has no harness index at all: the product builds one per
+ * question and reports the same five counters on `selfIndex`, the bill the report already carries. Reading
+ * only the first source made the smoke `48774999372` say "the index did not report what it did" while five
+ * of its counters sat in the same file -- a configured stage reported as unmeasured, which is the state this
+ * tool must be able to tell from a stage that never ran.
+ *
+ * Both sources are counts of the same events and neither is synthesised: `rerankCalls` is questions,
+ * `rerankPairs` is pairs, `rerankDegraded` is fallbacks, plus `changed` and `clipped`. The `source` travels
+ * with the numbers so a reader can see which instrument produced them.
+ */
 function censusOf(treatment) {
   const rerank = treatment.memoryArmConfig?.rerank;
   if (rerank === undefined || rerank.provider === 'none') {
@@ -115,13 +156,25 @@ function censusOf(treatment) {
         'treatment, so no census could describe a stage that did not run',
     );
   }
-  if (rerank.census === undefined) {
-    throw new Refusal(
-      'treatment: memoryArmConfig.rerank.census is absent -- a stage that reports no counters has ' +
-        'not been observed running, and S6 would be satisfied by the missing field',
-    );
+  if (rerank.census !== undefined) return { ...rerank.census, source: 'harness-index' };
+  const bill = treatment.memoryArmConfig?.selfIndex;
+  // `rerankCalls: 0` on a product that built indexes is an arm whose pool never reached the stage, which is
+  // not a census of the stage: reporting five zeros would be the fabrication `fallbacks: 0` already invites.
+  if (bill !== undefined && bill.rerankCalls > 0) {
+    return {
+      calls: bill.rerankCalls,
+      pairs: bill.rerankPairs,
+      fallbacks: bill.rerankDegraded,
+      changed: bill.rerankChanged,
+      clipped: bill.rerankClipped,
+      source: 'product-index',
+    };
   }
-  return rerank.census;
+  throw new Refusal(
+    'treatment: no rerank census on either instrument -- `memoryArmConfig.rerank.census` is absent and ' +
+      '`memoryArmConfig.selfIndex` reports no rerank call. A stage that reports no counters has not been ' +
+      'observed running, and S6 would be satisfied by the missing field',
+  );
 }
 
 /**
@@ -240,6 +293,7 @@ export function readPair(treatment, control) {
       fallbacks: census.fallbacks,
       changed: census.changed,
       clipped: census.clipped,
+      source: census.source,
     },
     delta: degraded
       ? { multiSession: null, overall: null, perQuestionMean: null, questions: 0, byCapability: {} }
@@ -281,6 +335,7 @@ function artifact({
   topK = 128,
   runId = '1',
   dataset = 'longmemeval',
+  selfIndex,
 }) {
   const questions = capabilitySequence.map((capability, index) => ({
     questionId: `q${index}`,
@@ -290,7 +345,12 @@ function artifact({
     dataset,
     questionCount: questions.length,
     revision: { runId, sha: `sha-${runId}` },
-    memoryArmConfig: { relevanceTopK: topK, rerank, censusKeys: ['admission'] },
+    memoryArmConfig: {
+      relevanceTopK: topK,
+      rerank,
+      censusKeys: ['admission'],
+      ...(selfIndex === undefined ? {} : { selfIndex }),
+    },
     questions,
     ablation: { featureCorrectByRun: outcomes },
   };
@@ -448,6 +508,47 @@ function selfTest() {
       memoryArmConfig: { ...control.memoryArmConfig, relevanceTopK: 256 },
     }),
   );
+  // The product's own bill, which is where the counters live on a `self-index` arm: no harness index wrote
+  // `rerank.census`, and the stage still ran five times over a 128-wide pool.
+  const fromBill = readPair(
+    artifact({
+      capabilitySequence: capabilities,
+      outcomes: treatment.ablation.featureCorrectByRun,
+      rerank: { provider: 'openai-compatible', model: 'rerank' },
+      selfIndex: {
+        rerankCalls: 5,
+        rerankPairs: 640,
+        rerankDegraded: 0,
+        rerankChanged: 4,
+        rerankClipped: 1,
+      },
+    }),
+    control,
+  );
+  check('reads a census the product wrote', fromBill.census.calls === 5);
+  check('names the instrument', fromBill.census.source === 'product-index');
+  check('carries the pairs', fromBill.census.pairs === 640);
+  check('the harness source is named too', reading.census.source === 'harness-index');
+
+  // A product that built indexes and never reached the stage is not a census of the stage.
+  refusal('a product index that never reranked', () =>
+    readPair(
+      artifact({
+        capabilitySequence: capabilities,
+        outcomes: treatment.ablation.featureCorrectByRun,
+        rerank: { provider: 'openai-compatible', model: 'rerank' },
+        selfIndex: {
+          rerankCalls: 0,
+          rerankPairs: 0,
+          rerankDegraded: 0,
+          rerankChanged: 0,
+          rerankClipped: 0,
+        },
+      }),
+      control,
+    ),
+  );
+
   refusal('no census on the treatment', () =>
     readPair(
       artifact({

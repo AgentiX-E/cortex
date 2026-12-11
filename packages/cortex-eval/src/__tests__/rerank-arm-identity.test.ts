@@ -164,7 +164,10 @@ describe('the stage reaches the artifact', () => {
   ): ReturnType<typeof toMemoryArmConfig> =>
     toMemoryArmConfig(GATE, undefined, undefined, undefined, rerank);
 
-  const render = (rerank: ReturnType<typeof toMemoryArmConfig>['rerank']): string => {
+  const render = (
+    rerank: ReturnType<typeof toMemoryArmConfig>['rerank'],
+    selfIndex?: NonNullable<ReturnType<typeof toMemoryArmConfig>['selfIndex']>,
+  ): string => {
     const metrics = {
       total: 0,
       correct: 0,
@@ -202,7 +205,9 @@ describe('the stage reaches the artifact', () => {
         perCapability: {},
       } as never,
       generatedAt: '1970-01-01T00:00:00.000Z',
-      memoryArmConfig: record(rerank),
+      // `selfIndex` is merged the way the report assembly merges it: `toMemoryArmConfig` cannot fill it,
+      // because the bill is only known after the questions were answered.
+      memoryArmConfig: selfIndex === undefined ? record(rerank) : { ...record(rerank), selfIndex },
     });
   };
 
@@ -265,6 +270,60 @@ describe('the stage reaches the artifact', () => {
     const markdown = render({ ...identity });
     expect(markdown).toContain('no count below is available');
     expect(markdown).not.toContain('| 0 | 0 | 0 |');
+  });
+
+  it("reads the product's own bill when the product built the index", () => {
+    // `rerank.census` is written by the harness index. On a `self-index` arm that index does not exist: the
+    // product builds one per question and reports the counters on `indexCost()`. Reading only the first
+    // source printed "the index did not report what it did" for a run whose index reported all five --
+    // `48774999372` is that run, and this is the assertion that would have caught it.
+    const markdown = render(
+      { ...identity, bounds: { maxDocuments: 128, maxDocumentChars: 4096 } },
+      {
+        indexes: 5,
+        turns: 1_204,
+        embedCalls: 0,
+        embedTexts: 0,
+        memoHits: 4_353,
+        reuse: true,
+        rerankCalls: 5,
+        rerankPairs: 640,
+        rerankDegraded: 0,
+        rerankChanged: 4,
+        rerankClipped: 2,
+        embedDegraded: 0,
+        queries: 5,
+      },
+    );
+    expect(markdown).toContain('| 5 | 640 | 0 | 4 (80.0%) |');
+    expect(markdown).toContain('| 2 |');
+    expect(markdown).toContain("Counted by the product's own index");
+    expect(markdown).not.toContain('no count below is available');
+  });
+
+  it('does not read a product index that never reranked as a census', () => {
+    // `rerankCalls: 0` is an index that built itself and never reached the stage: a configured switch on an
+    // arm whose pool was empty is not a measurement, and reporting five zeros would be the fabrication this
+    // section exists to avoid.
+    const markdown = render(
+      { ...identity },
+      {
+        indexes: 5,
+        turns: 1_204,
+        embedCalls: 0,
+        embedTexts: 0,
+        memoHits: 4_353,
+        reuse: true,
+        rerankCalls: 0,
+        rerankPairs: 0,
+        rerankDegraded: 0,
+        rerankChanged: 0,
+        rerankClipped: 0,
+        embedDegraded: 0,
+        queries: 5,
+      },
+    );
+    expect(markdown).toContain('no count below is available');
   });
 
   it('renders the limits on the configuration line, because they change what the counters mean', () => {

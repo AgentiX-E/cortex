@@ -5918,6 +5918,9 @@ const INDEX_COST_COUNTERS = [
   'memoHits',
   'rerankCalls',
   'rerankDegraded',
+  'rerankPairs',
+  'rerankChanged',
+  'rerankClipped',
   'embedDegraded',
   'queries',
 ] as const;
@@ -6068,6 +6071,9 @@ function emptyIndexCost(): IndexCostRecord {
     reuse: true,
     rerankCalls: 0,
     rerankDegraded: 0,
+    rerankPairs: 0,
+    rerankChanged: 0,
+    rerankClipped: 0,
     embedDegraded: 0,
     queries: 0,
   };
@@ -6121,6 +6127,9 @@ function indexCostOf(system: MemorySystem): IndexCostRecord | null {
     reuse: record.reuse,
     rerankCalls: record.rerankCalls as number,
     rerankDegraded: record.rerankDegraded as number,
+    rerankPairs: record.rerankPairs as number,
+    rerankChanged: record.rerankChanged as number,
+    rerankClipped: record.rerankClipped as number,
     embedDegraded: record.embedDegraded as number,
     queries: record.queries as number,
   };

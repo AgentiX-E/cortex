@@ -68,6 +68,9 @@ function cost(overrides: Partial<Cost> = {}): Cost {
     reuse: true,
     rerankCalls: 0,
     rerankDegraded: 0,
+    rerankPairs: 0,
+    rerankChanged: 0,
+    rerankClipped: 0,
     embedDegraded: 0,
     queries: 50,
     ...overrides,
@@ -209,6 +212,9 @@ describe('the product index cost reaches the artifact', () => {
       reuse: true,
       rerankCalls: 0,
       rerankDegraded: 0,
+      rerankPairs: 0,
+      rerankChanged: 0,
+      rerankClipped: 0,
       embedDegraded: 0,
       // One query per retrieval on both workers: this is the control's receipt, and it is what a run
       // with `queryExpansion=llm` has to differ from.

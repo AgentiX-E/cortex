@@ -168,6 +168,29 @@ export type SearchIndexOptions = {
   readonly reuse?: boolean | undefined;
   /** The cross-encoder stage. Absent means the fused order is the final order. */
   readonly rerank?: RerankScoreFn;
+  /**
+   * How many documents the endpoint accepts in one call, when it declares a limit.
+   *
+   * A pool wider than this is **refused at construction** rather than trimmed or batched. Batching is the
+   * tempting repair and it is wrong for the reason `relevance-index.ts` states for the same bound:
+   * `relevance_score` is normalised per call, so a batch-local winner can outrank a true winner while every
+   * number in the artifact still looks plausible. Absent means the endpoint declared no bound.
+   *
+   * The bound lives on the product because the product can build the pool for itself: before this option
+   * existed, the only refusal was in the harness's own ranking, so a `self-index` arm could run a 256-wide
+   * pool against a 128-document endpoint and degrade every question while the artifact reported a
+   * configured stage.
+   */
+  readonly rerankMaxDocuments?: number;
+  /**
+   * The longest passage the endpoint accepts, when it declares a limit.
+   *
+   * Passages above it are clipped at the boundary before scoring and counted in `rerankClipped`; the reader
+   * still receives the whole turn, so clipping bounds how much of a long turn the *ordering* could see and
+   * nothing about what the answer may quote. Refusing the whole call is the endpoint's own behaviour for an
+   * over-long document, which is why a stage that does not clip converts a technicality into `fallbacks`.
+   */
+  readonly rerankMaxDocumentChars?: number;
   /** How many hits a search returns. */
   readonly k?: number;
   /**
@@ -359,6 +382,32 @@ export type SearchCensus = {
   readonly rerankCalls: number;
   readonly rerankDegraded: number;
   /**
+   * `(question, passage)` pairs the reranker scored, summed over this index's retrievals.
+   *
+   * `rerankCalls` is questions and this is the quantity a rerank invoice multiplies, so a census carrying one
+   * without the other cannot price the stage it is describing. It is the product's own count rather than the
+   * caller's because the pool is built here: after `k` and the fusion decided the candidates, only the index
+   * knows how many passages were actually sent.
+   */
+  readonly rerankPairs: number;
+  /**
+   * Retrievals whose order the reranker moved.
+   *
+   * The other half of "did the stage do anything": `0 changed / 0 degraded` is a cross-encoder that ran and
+   * confirmed the ranking, which is a result, while `0 changed / 500 degraded` is a stage that never executed.
+   * Counting the question rather than the positions is deliberate -- a count of moved positions is dominated by
+   * questions with a hundred candidates and says nothing about how much of the run the stage touched.
+   */
+  readonly rerankChanged: number;
+  /**
+   * Passages shortened to the endpoint's declared limit before scoring.
+   *
+   * Not an error, but it bounds how much of a long turn the ordering could have seen. Zero on an index with no
+   * declared limit, which is a different statement from "no passage was long enough" and is why the option is
+   * absent rather than defaulted to infinity.
+   */
+  readonly rerankClipped: number;
+  /**
    * Retrievals whose vector channel failed and were scored lexically instead.
    *
    * Always present, so an artifact cannot say "no failures" and "the field predates this run" with the
@@ -435,6 +484,12 @@ export type IndexCost = {
   readonly reuse: boolean;
   readonly rerankCalls: number;
   readonly rerankDegraded: number;
+  /** Pairs scored, summed over the run. See `SearchCensus.rerankPairs`. */
+  readonly rerankPairs: number;
+  /** Retrievals whose order moved, summed over the run. See `SearchCensus.rerankChanged`. */
+  readonly rerankChanged: number;
+  /** Passages clipped before scoring, summed over the run. See `SearchCensus.rerankClipped`. */
+  readonly rerankClipped: number;
   /** Retrievals across the run that fell back to lexical scoring. See `SearchCensus.embedDegraded`. */
   readonly embedDegraded: number;
   /**
@@ -467,6 +522,9 @@ export function foldIndexCost(previous: IndexCost | undefined, census: SearchCen
     reuse: (previous?.reuse ?? true) && census.reuse,
     rerankCalls: (previous?.rerankCalls ?? 0) + census.rerankCalls,
     rerankDegraded: (previous?.rerankDegraded ?? 0) + census.rerankDegraded,
+    rerankPairs: (previous?.rerankPairs ?? 0) + census.rerankPairs,
+    rerankChanged: (previous?.rerankChanged ?? 0) + census.rerankChanged,
+    rerankClipped: (previous?.rerankClipped ?? 0) + census.rerankClipped,
     embedDegraded: (previous?.embedDegraded ?? 0) + census.embedDegraded,
     queries: (previous?.queries ?? 0) + census.queries,
   };
@@ -583,6 +641,9 @@ export class SearchIndex implements VectorEraser {
   #embedTexts = 0;
   #rerankCalls = 0;
   #rerankDegraded = 0;
+  #rerankPairs = 0;
+  #rerankChanged = 0;
+  #rerankClipped = 0;
   /** Retrievals scored lexically because the embedder failed. See `SearchIndexOptions.onEmbedFailure`. */
   #embedDegraded = 0;
   /** The most recent embedder failure message, or `null`. Kept because the repairs differ by cause. */
@@ -628,6 +689,23 @@ export class SearchIndex implements VectorEraser {
       );
     }
     this.#batch = batch;
+    // Refused at construction rather than batched at retrieval, for the reason `relevance-index.ts` gives for
+    // the same bound: batching splits one normalised call into two, and a batch-local winner can outrank the
+    // true winner while every number still looks plausible. The check is here because the product builds its
+    // own pool -- a `self-index` arm has no harness index to refuse it.
+    const maxDocuments = options.rerankMaxDocuments;
+    if (
+      options.rerank !== undefined &&
+      maxDocuments !== undefined &&
+      (options.k ?? DEFAULT_K) > maxDocuments
+    ) {
+      throw new Error(
+        `SearchIndexOptions.k=${String(options.k ?? DEFAULT_K)} is wider than the reranker accepts in one ` +
+          `call (rerankMaxDocuments=${maxDocuments}), so no search in this index could be reranked and ` +
+          'every one would fall back to the fused order. Lower k to the endpoint bound, or leave the ' +
+          'reranker off.',
+      );
+    }
     const channels = normalizeChannels(options.channels, options.embed !== undefined);
     this.#lexical = channels.lexical;
     this.#vector = channels.vector;
@@ -990,6 +1068,9 @@ export class SearchIndex implements VectorEraser {
       reuse: this.#memo !== undefined,
       rerankCalls: this.#rerankCalls,
       rerankDegraded: this.#rerankDegraded,
+      rerankPairs: this.#rerankPairs,
+      rerankChanged: this.#rerankChanged,
+      rerankClipped: this.#rerankClipped,
       embedDegraded: this.#embedDegraded,
       embedFailure: this.#embedFailure,
       queries: this.#lastQueries,
@@ -1086,6 +1167,21 @@ export class SearchIndex implements VectorEraser {
       text: this.#turns[turn]!,
       score: 0,
     }));
+    this.#rerankPairs += candidates.length;
+    // Clipped here rather than at the caller, because this is the boundary that knows the endpoint's declared
+    // wire limit. The candidate keeps its identity, so the order that comes back still refers to what was
+    // retrieved -- only the text the scorer saw is shortened. A passage above the limit is rejected for the
+    // whole call, not just for that document, which is why a stage that does not clip turns a technicality
+    // into `fallbacks`.
+    const limit = this.#options.rerankMaxDocumentChars;
+    const scored =
+      limit === undefined
+        ? candidates
+        : candidates.map((candidate) => {
+            if (candidate.text.length <= limit) return candidate;
+            this.#rerankClipped += 1;
+            return { ...candidate, text: candidate.text.slice(0, limit) };
+          });
     let degraded = false;
     const counted: RerankScoreFn = async (pairs) => {
       try {
@@ -1098,9 +1194,14 @@ export class SearchIndex implements VectorEraser {
       }
     };
 
-    const reordered = await rerankHits(candidates, question, counted);
+    const reordered = await rerankHits(scored, question, counted);
     if (degraded) this.#rerankDegraded += 1;
-    return reordered.map((candidate) => Number(candidate.id));
+    const ids = reordered.map((candidate) => Number(candidate.id));
+    // `changed` is the other half of "did the stage do anything", and only this frame can see it: the scorer
+    // returns scores, the reorder happens in `rerankHits`, and a degradation that returned the input order
+    // would otherwise be indistinguishable from a cross-encoder that agreed.
+    if (ids.some((turn, position) => turn !== order[position])) this.#rerankChanged += 1;
+    return ids;
   }
 
   /** Score by position in a decided order: `1 / (rrfK + rank + 1)`, monotone and inside `(0, 1]`. */
