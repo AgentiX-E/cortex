@@ -6718,6 +6718,11 @@ function extractionOf(reader: (() => unknown) | undefined): {
 
   const atoms = record.atoms as number;
   const verbatim = record.verbatim as number;
+  const retention = record.entityRetention;
+  if (retention === null || typeof retention !== 'object') return {};
+  const held = retention as Record<string, unknown>;
+  if (!whole(held.tokens) || !whole(held.retained)) return {};
+  if (held.retained > held.tokens) return {};
   return {
     extraction: {
       turns: record.turns as number,
@@ -6726,6 +6731,14 @@ function extractionOf(reader: (() => unknown) | undefined): {
       verbatim,
       // Recomputed, and `null` rather than zero when there is nothing to divide.
       verbatimShare: atoms === 0 ? null : verbatim / atoms,
+      // Recomputed for the same reason, and refused when the pair cannot be a pair: `retained > tokens` is a
+      // payload that disagrees with itself, which is worse than a missing field -- a share derived from it
+      // would be a number nobody could reproduce.
+      entityRetention: {
+        tokens: held.tokens as number,
+        retained: held.retained as number,
+        share: held.tokens === 0 ? null : (held.retained as number) / (held.tokens as number),
+      },
       withoutAtoms: record.withoutAtoms as number,
       failed: { provider: failed.provider as number, malformed: failed.malformed as number },
       refused: { empty: refused.empty as number, unattested: refused.unattested as number },

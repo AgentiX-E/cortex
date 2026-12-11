@@ -190,9 +190,14 @@ Accuracy: control **95.00%** on `IE` (aggregate of four; 143/150 on the first pa
 **No bar moved, and the revert rule fires.** §4 says bar 1 failing removes the option from
 `assembleMemory` rather than defaulting it off, and that is what happens -- as a change of its own,
 because the withdrawal has to relocate the two guards this option's tests hold (`the reach is the prompt,
-not the route` and `holds the evidence set still`) rather than delete them with the seam. Until that
-lands, nothing ships the mechanism: no profile sets the key, the manual has never offered it, and the
-only caller is the instrument.
+not the route` and `holds the evidence set still`) rather than delete them with the seam.
+
+That withdrawal has landed (§6.3), and it corrects a sentence this section carried: **the manual had
+offered it.** `USER-MANUAL.md` §6.1.3 showed a compiling `assembleMemory({ extraction })` example with the
+census readout beside it, so the mechanism was not merely reachable, it was documented -- which is the
+opposite of "nothing ships it" and is the one claim in this registration that was wrong. The example is gone,
+the section now states the reading and refuses the path, and `DESIGN-EXTRACTION-PATH.md` §11.3 keeps the
+correction rather than overwriting it.
 
 ### 6.1 Why it lost, and the number behind it
 
@@ -224,7 +229,21 @@ retention**: of the named entities in a turn, how many survive into the atoms th
 beside the share. That is a `MEASURE-` registration of its own and it is not invented here, because a
 guard invented after seeing the number it would have caught is a bar drawn around a result.
 
-### 6.3 What this does not refute
+### 6.3 The withdrawal, executed
+
+§4's revert rule fires, and it fired as a change of its own rather than as part of this reading: `assembleMemory`
+no longer has the key, and the two guards this option's tests held moved to `memory-extraction.test.ts` rather
+than going with the seam. `DESIGN-EXTRACTION-PATH.md` §12 is the record; the ledger's rows 37 and 38 read
+`product-blocked`, which is the state "the mechanism is reachable by a dispatch and by nothing a deployment is
+offered".
+
+The instrument that would have caught this is now shipped and reading: `ExtractionCensus.entityRetention`,
+defined in `MEASURE-ENTITY-RETENTION.md` before the next dispatch rather than after its number. Its first use
+is a diagnosis of this reading -- does the retention share track the 22.5 questions that went -- and **no bar
+is registered on it here**, because a bar drawn after seeing the number it would have caught is a circle around
+a result.
+
+### 6.4 What this does not refute
 
 The hypothesis in §0 is *"a system can beat a verbatim window by choosing what text it prints"*, and
 `S10`'s +3 is a reading about the same idea at a much weaker strength: a window inside a turn. What this

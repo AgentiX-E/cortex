@@ -171,7 +171,38 @@ def extraction_lines(config: dict, census: object) -> list[str]:
     else:
         verdict = 'within' if share <= D1_VERBATIM_CEILING else 'OVER -- void at any accuracy'
         lines.append(f'  `D1` (<= 45.0% verbatim): {share * 100:.2f}% -- {verdict}')
+    lines.extend(entity_retention_line(census.get('entityRetention')))
     return lines
+
+
+def entity_retention_line(retention: object) -> list[str]:
+    """The other half of `D1`, with the same three states and the same refusal to invent a number.
+
+    `D1` passed at 7.1% on a run that lost 15 points of accuracy, which is what an atom-to-turn comparison
+    cannot see: a paraphrase is as far from a slice as it is from the turn, and the thing it drops is the
+    name. This line is the quantity that would have seen it, and it is printed beside the share rather than
+    instead of it because the two failures are different -- slices are a bad renderer, dropped names are a
+    bad prompt.
+
+    A census written before this field existed has no entry, and that is a *third* state: not "kept every
+    name" (100%) and not "kept none" (0%). `MEASURE-ENTITY-RETENTION.md` is the registration that defines the
+    quantity; every artifact archived before it reads as absent.
+    """
+    if retention is None:
+        return ['  entity retention: no field in this census -- the artifact predates the reading']
+    if not isinstance(retention, dict):
+        return [f'  entity retention: unreadable -- it is {retention!r}, not an object']
+    share = retention.get('share')
+    tokens = retention.get('tokens')
+    retained = retention.get('retained')
+    if share is None:
+        return [
+            '  entity retention: no replaced turn carried a name, so there is no share to read '
+            f'(tokens {tokens}, retained {retained})'
+        ]
+    if not isinstance(share, (int, float)) or isinstance(share, bool):
+        return [f'  entity retention: unreadable -- `share` is {share!r}, not a number']
+    return [f'  entity retention: {share * 100:.2f}% ({retained} of {tokens} name(s) kept by the atoms)']
 
 
 #: The summary's own version, so a consumer can refuse a shape it does not know.

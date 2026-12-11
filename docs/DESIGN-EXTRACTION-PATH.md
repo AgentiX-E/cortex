@@ -275,9 +275,40 @@ Three things follow, and none of them is a parameter change:
    retention -- of the named entities in a turn, how many survive into its atoms -- is the quantity, and
    it is a `MEASURE-` registration rather than a number invented after the result.
 3. **The composition root does not offer this.** §4 of the registration obliges the option's removal from
-   `assembleMemory`; until that lands, no profile sets it and the manual has never mentioned it.
+   `assembleMemory`, and §12 records the execution. This paragraph said "the manual has never mentioned it" and
+   that was **wrong**: `USER-MANUAL.md` §6.1.3 carried a compiling example of `assembleMemory({ extraction })`
+   with a census readout beside it, which is how a customer would have found the path. §12's withdrawal is what
+   made the sentence true, and the correction is recorded here rather than overwritten, because a document that
+   quietly edits a false claim cannot be used to date the change.
 
 What survives unchanged is everything in §3 and §10: the substitution sits after the width, the bill is
 the prompt, the render is concurrent with a deterministic order, and a dead run still reports what the
 proposer cost. Those were the defects that cost 94.78 CNY, and the run that produced this reading spent
 **5.90 CNY in 16 minutes** -- 16x cheaper and 14x faster than the failure that found them.
+
+## 12. Withdrawal: what the product no longer offers, and what the code still holds
+
+`PREREGISTRATION-EXTRACTION.md` §6 read the registration at **80.00% against a 95.00% control** (−22.5
+questions of `IE`, exact McNemar p = 1.1e-4) while halving the bill. §4 of that registration obliged the
+option's **removal** rather than its defaulting, and this is the change that executes it:
+
+- `assembleMemory` has no `extraction` key. `AssembleExtraction`, `resolveExtraction` and
+  `Installation.extraction` are gone with it, and so is the `atoms` argument the `full` profile was passing to
+  the disclosure boundary -- a boundary that erases atoms is meaningful only for a memory that holds them.
+- `CortexMemory` still takes a pipeline. It is the seam a **dispatch** constructs, it is not offered by any
+  profile, and `tools/product-capability-ledger.mjs` records the mechanism's two rows as `product-blocked`
+  rather than as debt: what would move them is a new registration, not a caller.
+- The mechanism's two load-bearing guards moved with the seam, one layer down and one file over, into
+  `memory-extraction.test.ts`: *the reach is the prompt, not the route*, and *the evidence set is still*. They
+  are properties of `memory.ts`'s ordering rather than of the composition root, and testing them at the class is
+  more precise than testing them at a convenience that obtains the class.
+
+What this does **not** withdraw is the machinery the next attempt needs: the census (calls, failures by kind,
+atoms, verbatim share, refusals, the memo, and now entity retention), the concurrency with a deterministic
+order, the prompt-is-the-bill ordering, and the erasure surface. Those cost 94.78 CNY to learn and they are
+the reason the dispatch that refuted the mechanism cost 5.90 CNY in sixteen minutes.
+
+The lesson §11 states is the design consequence and it is unchanged by this section: **the axis is coverage,
+not reduction.** A renderer that prints the turn *and* its atoms, or one whose prompt asks for every fact
+rather than for the memorable ones, is a new mechanism with a new bill, and it needs a new registration with
+new bars before it needs a caller.

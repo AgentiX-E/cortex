@@ -336,18 +336,16 @@
       "symbol": "TriageProposer",
       "site": "packages/cortex-core/src/triage/proposer.ts",
       "d3": "declared: states the frame, the caps and the redaction vocabulary the model must answer in, so what comes back is extracted against the caller's own schema rather than summarised freely",
-      "reason": "Reachable since the extraction path shipped: `assembleMemory({ extraction: { llm } })` constructs a `TriageProposer` and hands its `propose` to `ExtractionPipeline`, which asks it about every turn a question is about to print -- so the prompt at `buildProposerPrompt` is sent, and D1 measures atoms a reader was shown rather than atoms a test built. The row was written against `buildProposerPrompt`, the helper that had no caller; the symbol is the class because that is the unit a caller constructs, and a row naming an internal helper would stay `blocked` while the capability shipped. Absent the option, the prompt is byte-identical to every published reading; `assemble-extraction.test.ts` asserts that with a proposer that throws.",
-      "gate": "options.extraction === undefined"
+      "reason": "Reachable, and the path changed under the row. It read `product` from `assembleMemory({ extraction })` until `PREREGISTRATION-EXTRACTION.md` §6 read that path at 80.00% against a 95.00% control (−22.5 questions on `IE`, exact McNemar p = 1.1e-4) and §4 obliged the option's removal, which is what `assemble.ts` no longer has. What keeps this row `product` is the other construction the class already had: `DisclosureSession` takes a `TriageProposer` and `publish` splits a card into the atoms the proposer attests, so the four gates still run over text a person is about to publish rather than over text a reader is about to see. `PUBLISH`'s split path is tested and reachable; the manual's §6.4 shows the session without it, which is the documentation gap this row now names rather than hides."
     },
     {
       "id": 38,
       "capability": "the extraction path: atoms printed instead of the turns they came from",
-      "expect": "product",
+      "expect": "product-blocked",
       "symbol": "prepareExtraction",
       "site": "packages/cortex-memory/src/extraction.ts",
-      "gate": "options.extraction === undefined",
       "d3": "declared: asks the proposer once per distinct sentence (memoised by wording and prompt version), projects each statement to the offsets it cites in its turn, and hands the renderer the atoms -- so a question pays for what it prints rather than for the corpus",
-      "reason": "The mechanism `S10` (turn window, +3) is the cheap half of: a window inside a turn. This is the other half -- text nobody wrote -- and DESIGN-EXTRACTION-PATH.md is its design. Off by default because every published number was read without it, and gated on the option rather than defaulted on for the same reason. Censused per answer: calls, failures by kind, atoms, verbatim share (the quantity D1 is defined on, now read from the product's own atoms rather than from a script over a reviewed page), refusals by cause, and the memo's hits/evictions. ERASURE: the memo is the ninth surface, reached from the disclosure boundary, so an atom derived from a withdrawn turn goes with it."
+      "reason": "WITHDRAWN, NOT OWED. The census this row exists for is complete -- calls, failures by kind, atoms, verbatim share, refusals by cause, the memo's hits -- and it is what `D1` now reads (7.1% on `48704774588`). What the registration refuted is the mechanism the census measured: printing atoms *instead of* the turns they came from lost 15 points of `IE` accuracy while halving the bill, because an admission prompt asked what is worth remembering and the questions ask what was said. §4 of `PREREGISTRATION-EXTRACTION.md` removes the option rather than defaulting it off; the root no longer has the key and nothing in `src/` constructs a pipeline, so `blocked` is the derived state and the intended one. `DESIGN-EXTRACTION-PATH.md` §11 has the consequence: the axis is coverage, not reduction, and a variant that prints the turn *and* its atoms needs a new registration with new bars before it needs a caller."
     }
   ],
   "boundary": [

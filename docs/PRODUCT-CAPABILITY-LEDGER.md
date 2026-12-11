@@ -62,25 +62,25 @@ table.
 | 34 | the second look: one query written after the first pass has ranked | product | **product (gated)** | ✓ | ✓ | declared: writes its query from a digest of the turns the first pass already ranked, and searches the same index the first pass ranked with | ✓ | `packages/cortex-memory/src/memory.ts` | `packages/cortex-memory/src/reader-search.ts` |
 | 35 | a decline that contradicts its own list | product | **product (gated)** | ✓ | ✓ | declared: reads the reply the reader already produced and re-asks with the list it wrote, which is state the memory holds rather than an argument the caller supplies | ✓ | `packages/cortex-memory/src/memory.ts` | `packages/cortex-memory/src/abstention-recovery.ts` |
 | 36 | the assumption ledger: what a record asserts and has not confirmed | product | **product** | ✓ | ✓ | declared: derives open assumptions from the record it is handed and the slot keys it already holds, so a second call sees the first one's slots rather than a fresh derivation | ✓ | `packages/cortex-memory/src/semantic-facts.ts` | `packages/cortex-core/src/knowledge/assumption.ts` |
-| 37 | the extraction proposer: atoms from a frame rather than sentences | product | **product (gated)** | ✓ | ✓ | declared: states the frame, the caps and the redaction vocabulary the model must answer in, so what comes back is extracted against the caller's own schema rather than summarised freely | ✓ | 3, e.g. `packages/cortex-memory/bench/run-ablation.ts` | `packages/cortex-core/src/triage/proposer.ts` |
-| 38 | the extraction path: atoms printed instead of the turns they came from | product | **product (gated)** | ✓ | ✓ | declared: asks the proposer once per distinct sentence (memoised by wording and prompt version), projects each statement to the offsets it cites in its turn, and hands the renderer the atoms -- so a question pays for what it prints rather than for the corpus | ✓ | 2, e.g. `packages/cortex-memory/bench/run-ablation.ts` | `packages/cortex-memory/src/extraction.ts` |
+| 37 | the extraction proposer: atoms from a frame rather than sentences | product | **product** | ✓ | ✓ | declared: states the frame, the caps and the redaction vocabulary the model must answer in, so what comes back is extracted against the caller's own schema rather than summarised freely | ✓ | 2, e.g. `packages/cortex-memory/bench/run-ablation.ts` | `packages/cortex-core/src/triage/proposer.ts` |
+| 38 | the extraction path: atoms printed instead of the turns they came from | product-blocked | **blocked** | ✓ | ✓ | declared: asks the proposer once per distinct sentence (memoised by wording and prompt version), projects each statement to the offsets it cites in its turn, and hands the renderer the atoms -- so a question pays for what it prints rather than for the corpus | ✗ | unreachable: 1 via `packages/cortex-memory/bench/run-ablation.ts` | `packages/cortex-memory/src/extraction.ts` |
 
 ## Summary
 
 | | rows |
 | --- | ---: |
-| product | 29 |
-| blocked | 0 |
+| product | 28 |
+| blocked | 1 |
 | instrument | 9 |
 | gap | 0 |
-| of the product rows, behind a configuration switch | 11 |
+| of the product rows, behind a configuration switch | 9 |
 | **total** | **38** |
 
-Product completeness by this measure: **29/38** capabilities are reachable by a customer. The rest are 0 blocked, 9 owned by the instrument and 0 absent.
+Product completeness by this measure: **28/38** capabilities are reachable by a customer. The rest are 1 blocked, 9 owned by the instrument and 0 absent.
 
 ### What that fraction does not cover
 
-The denominator above is this ledger's own rows, so it cannot move when a mechanism is added and nobody declares it. Counted the other way — modules the entry reaches by a reference to a symbol they declare, leaving out the two composition roots and every test file — **102** product modules are reached and **73** of them are named by no row. Most are helpers rather than mechanisms, and the number is reported rather than gated for that reason; it is here so that "29 of 38" is not read as "the product is 76% described".
+The denominator above is this ledger's own rows, so it cannot move when a mechanism is added and nobody declares it. Counted the other way — modules the entry reaches by a reference to a symbol they declare, leaving out the two composition roots and every test file — **102** product modules are reached and **73** of them are named by no row. Most are helpers rather than mechanisms, and the number is reported rather than gated for that reason; it is here so that "28 of 38" is not read as "the product is 74% described".
 
 Modules reached and named by no row:
 

@@ -1,0 +1,106 @@
+# Measuring entity retention
+
+**Status:** instrument shipped (`ExtractionPipeline.census().entityRetention`), reading **unrun**. No bar is
+registered here, and that is deliberate: §4 says why.
+
+## 0. The question
+
+`D1` asks a question about *shape*: is a published atom a verbatim slice of the turn it came from, or a
+distillation? It was written for the failure `MEASURE-DISTILLATION.md` priced -- an "atom" that is the first 240
+characters of a turn, a window wearing a different name -- and its ceiling is 45%.
+
+The extraction registration read **7.1%** on its own dispatch and **lost 22.5 questions of `IE` accuracy**
+doing it (80.00% against a 95.00% control, exact McNemar p = 1.1e-4). A guard passed, hard, on a mechanism
+that failed, hard. That is not a bad bar; it is a bar on a different axis:
+
+> An atom that paraphrases is as far from a slice as it is from the turn, and a paraphrase drops the **name**
+> without anything in the census noticing.
+
+The exhibit is question `51a45a95`, *"Where did I redeem a $5 coupon on coffee creamer?"*, whose gold answer is
+`Target`. The evidence set contained the turn *"Target sends exclusive coupons and promotions to Target's email
+subscribers."* The arm answered **"in my email inbox"**. The act survived the rewrite; the store did not. No
+count in that artifact could see it: the atom was not a slice, the turn was delivered, and the answer was
+wrong.
+
+So this is the complementary quantity, defined **before** the next dispatch rather than after the number it
+would have caught.
+
+## 1. The quantity
+
+> Of the named things in a turn that the renderer replaced, how many appear in the atoms that replaced it.
+
+Three counts, in `ExtractionCensus.entityRetention`:
+
+| field | meaning |
+| --- | --- |
+| `tokens` | distinct name-bearing tokens across the replaced turns, case-folded |
+| `retained` | of those, the ones whose token appears in the atoms that replaced their turn |
+| `share` | `retained / tokens`, or **`null`** when no replaced turn carried a name |
+
+`null` rather than `1` follows `verbatimShare`'s rule one field over: a pipeline that replaced no name-bearing
+sentence has no opinion about retention, and `1` would read as "kept everything". A missing opinion formatted as
+a perfect score is the failure mode this repository has now recorded three times.
+
+## 2. The recogniser, and why it is deliberately narrow
+
+A token is a **name** when
+
+- it starts with a capital and is **not the first token of its sentence**, or
+- it carries a digit.
+
+Then three exclusions, each chosen so that a false positive is harder than a false negative:
+
+1. **Sentence-initial capitals are grammar.** `Target sends ...` is capitalized by position. The cost is real
+   and is stated: a name that appears exactly once, at the start of its only sentence, is invisible. The
+   exhibit mentions its name twice, the second time mid-sentence (`... to Target's ...`), so the cost is paid
+   where it is cheap.
+2. **A closed list of function words is not a name** even mid-sentence -- pronouns, determiners, auxiliaries,
+   openers. It is short on purpose. It is not a vocabulary of English; it is the set of tokens that would
+   otherwise be counted in almost every turn.
+3. **A possessive is its noun.** `Target's` folds to `target`. An atom that keeps the store and drops the
+   apostrophe has kept the thing the question asked about.
+
+Numerals are included wherever they appear, because a date, a count and an amount are what `TR`, `IE` and `KU`
+questions ask for. A rewrite that turns `1,250` into `about 1,200` has dropped the entity.
+
+## 3. Where it is counted
+
+Per **distinct body**, on the fresh path of `ExtractionPipeline.atomsFor` -- the same place `atoms` and
+`verbatim` are incremented, and for the same reason: a memo hit returns text that was already counted, and
+counting it again would weight the repetitions rather than the corpus. The atom side is the set of all words
+the atoms print, case-folded; membership is all that is asked of it, since atoms are fragments and position
+means nothing there.
+
+The projection carries it, recomputed from the pair rather than copied, and the rotation arm **refuses** a
+payload where `retained > tokens`: the retained set is a subset by construction, so that pair is a reader or a
+pipeline disagreeing with itself, and a share printed from it (141%) is worse than a missing field because
+nobody can reproduce it.
+
+`tools/readout-arm-run.py` prints it beside `D1` with the same three states -- a share, `no replaced turn
+carried a name`, and `no field in this census` for an artifact older than the reading.
+
+## 4. Why there is no bar here
+
+A bar drawn after seeing the number it would have caught is a circle around a result. This document defines
+what is counted and how; **the bar belongs to the next registration**, which will also have to say what
+mechanism it is testing -- and the mechanism is already visible from the reading above:
+
+`triage-proposer/v4` is an **admission** prompt. It asks what is worth remembering. A renderer has to ask what
+is *there*. Between those two questions sits everything an `IE` question asks for, and no threshold on this
+instrument changes which question was asked.
+
+So the first use of this count is a **diagnosis** of the withdrawn mechanism: re-read the same 150 questions ×
+4 with the census in place and see whether the retention share tracks the 22.5 questions that went. If it
+does, the instrument is calibrated and the next registration can price a prompt that answers the other
+question. If it does not, the loss was somewhere else and the next experiment must be chosen differently --
+which is the outcome worth paying 6 CNY to learn.
+
+## 5. What would make this measure wrong
+
+- **A name-bearing turn whose atoms print a pronoun.** `Target sends ...` replaced by `They send ...` reads as
+  a drop here and is one: the question asked *who*.
+- **A name the recogniser cannot see.** All-caps headlines, CamelCase product names and names that are only
+  ever sentence-initial are all invisible. A reading taken from this instrument is a **lower bound on loss**,
+  never an upper bound: it can under-report drops and cannot invent them.
+- **A rewriting that keeps the token and loses the referent** -- `Target` kept in a sentence that now says the
+  coupons come from a different store. This instrument would pass it, and only a reader can see it.

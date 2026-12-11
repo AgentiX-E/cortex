@@ -89,8 +89,10 @@ import {
   type Retrieval,
 } from '@agentix-e/cortex-eval';
 import { retryStats, type RetryExhaustion } from '@agentix-e/cortex-ai';
-// The proposer the shipped extraction gates are: `TriageProposer` is what `assembleMemory({ extraction: { llm } })`
-// constructs, so this entry point builds the same object rather than a second implementation of the four gates.
+// The proposer the shipped extraction gates are: `TriageProposer` is what the composition root constructed for
+// `extraction: { llm }` until `PREREGISTRATION-EXTRACTION.md` §4 withdrew it, so this entry point builds the same
+// object rather than a second implementation of the four gates. The withdrawal is why this is now the only
+// construction of it outside a test: the mechanism's reader is a dispatch, not a deployment.
 import { TriageProposer } from '@agentix-e/cortex-core';
 import {
   NaturalLanguageMemorySystem,
@@ -1127,10 +1129,11 @@ async function main(): Promise<void> {
   // the feature: four instances share this one object, so a per-instance read would report the same counts four
   // times and the arm's own sum would quadruple the run's bill.
   //
-  // `TriageProposer` and `prepareExtraction` rather than the two-line `assembleMemory` spelling: this entry point
-  // builds `CortexMemory` directly (it needs per-worker instances and per-option control the composition root
-  // does not expose), so it constructs the same pair the root constructs -- the shipped four gates of
-  // `atom.ts`'s pipeline and the shipped prompt version -- through the public seam rather than a copy of them.
+  // `TriageProposer` and `prepareExtraction` rather than a spelling of the composition root, which no longer has
+  // one: this entry point builds `CortexMemory` directly (it needs per-worker instances and per-option control
+  // the root does not expose, and since §4 of the registration the root does not offer this option at all), so
+  // it constructs the shipped four gates of `atom.ts`'s pipeline and the shipped prompt version through the
+  // public seam rather than a copy of them.
   const extractionProposer =
     armTreatment.extraction === true ? new TriageProposer({ llm: featureLlm }) : undefined;
   const extractionPipeline =

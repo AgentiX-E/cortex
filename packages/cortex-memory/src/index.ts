@@ -247,15 +247,16 @@ export {
   type SecondLookVerdict,
 } from './reader-search.js';
 
-// The extraction path: the caller `buildProposerPrompt` did not have. Exported because an arm has to build
-// it from a proposer and hand it to `assembleMemory`, and because a deployment that erases needs to ask it
-// how many derived atoms it still holds -- a reader for `removed.atoms`.
+// The extraction path: the caller `buildProposerPrompt` did not have. Exported because an arm has to build it
+// from a proposer and hand it to `CortexMemory`, which is the only seam it has had since
+// `PREREGISTRATION-EXTRACTION.md` §4 withdrew the composition root's option -- the registration read the path at
+// 80.00% against a 95.00% control on `IE`. What remains exported is the mechanism and its census, so a dispatch
+// can measure it and so a deployment that builds its own boundary can ask it how many derived atoms it holds.
 export {
   ExtractionPipeline,
   prepareExtraction,
   type ExtractionCensus,
   type ExtractionOptions,
-  type ExtractionProposer,
 } from './extraction.js';
 
 // composition

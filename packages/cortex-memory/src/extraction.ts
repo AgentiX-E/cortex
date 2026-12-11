@@ -53,7 +53,7 @@ import { PROPOSER_PROMPT_VERSION, type ProposalResult } from '@agentix-e/cortex-
 import type { AdmittedTurn } from './admission.js';
 
 /** The one call this module makes, injected so the package stays provider-agnostic. */
-export type ExtractionProposer = (text: string) => Promise<ProposalResult>;
+type ExtractionProposer = (text: string) => Promise<ProposalResult>;
 
 /**
  * How many proposer calls one render has in flight by default.
@@ -67,7 +67,7 @@ export type ExtractionProposer = (text: string) => Promise<ProposalResult>;
 const DEFAULT_CONCURRENCY = 8;
 
 /** The knobs every extraction path takes, whichever way it obtains a proposal. */
-export type ExtractionTuning = {
+type ExtractionTuning = {
   /**
    * Part of every cache key. Defaults to the proposer's own version, and a deployment that keeps its own
    * prompt must name its own — two prompts sharing entries make a comparison measure the cache.
@@ -99,6 +99,22 @@ export type ExtractionOptions = ExtractionTuning & {
   readonly propose: ExtractionProposer;
 };
 
+/**
+ * How much of a turn's named content the atoms kept.
+ *
+ * `share` is `null` rather than `1` when no turn carried a name: a pipeline that replaced no name-bearing
+ * sentence has no opinion about retention, and `1` would read as "kept everything" -- the same reason
+ * `verbatimShare` is `null` rather than `0` when no atom was published.
+ */
+type EntityRetention = {
+  /** Distinct name-bearing tokens across the turns that were replaced, case-folded. */
+  readonly tokens: number;
+  /** Of those, the ones whose token appears in the atoms that replaced their turn. */
+  readonly retained: number;
+  /** `retained / tokens`, or `null` when no replaced turn carried a name. */
+  readonly share: number | null;
+};
+
 /** What this pipeline did, in the shape the other stages' censuses use: counts beside calls. */
 export type ExtractionCensus = {
   /** Distinct sentences asked about (hits included: this is what the prompt looked up). */
@@ -115,6 +131,22 @@ export type ExtractionCensus = {
   readonly verbatim: number;
   /** The share `D1` reads, or `null` when no atom was produced. */
   readonly verbatimShare: number | null;
+  /**
+   * Of the named things in the turns this pipeline replaced, how many survived into the atoms.
+   *
+   * ## Why this exists, given a guard that passed
+   *
+   * `D1` asks whether an atom is a **slice** of its turn, and the registration read 7.1% -- maximally distant
+   * from a slice -- while the arm lost 15 points of accuracy. An atom that paraphrases is far from a slice and
+   * can still be wrong, and the thing a paraphrase drops is the name: question `51a45a95` asks where a coupon
+   * was redeemed, the evidence says `Target sends exclusive coupons ... to Target's email subscribers`, and the
+   * atom kept the act and dropped the store. Verbatim share cannot see that, by construction.
+   *
+   * So this is the other quantity, defined **before** the next dispatch rather than after the number it would
+   * have caught: of the proper names in a turn, how many appear in the atoms that replaced it. `MEASURE-
+   * ENTITY-RETENTION.md` is the registration; the counts here are what a reading is computed from.
+   */
+  readonly entityRetention: EntityRetention;
   /** Atoms the projection refused, by cause. */
   readonly refused: { readonly empty: number; readonly unattested: number };
   readonly cache: ExtractionStats;
@@ -134,6 +166,8 @@ export class ExtractionPipeline {
   #verbatim = 0;
   #refusedEmpty = 0;
   #refusedUnattested = 0;
+  #entityTokens = 0;
+  #entityRetained = 0;
 
   constructor(options: ExtractionOptions) {
     this.#propose = options.propose;
@@ -198,6 +232,7 @@ export class ExtractionPipeline {
 
     this.#atoms += projected.atoms.length;
     this.#verbatim += projected.atoms.filter((atom) => atom.verbatim).length;
+    this.#countRetention(body, projected.atoms);
     this.#cache.put(body, this.#version, projected.atoms);
     return projected.atoms;
   }
@@ -256,6 +291,22 @@ export class ExtractionPipeline {
     return this.#cache.held(keysOf(texts));
   }
 
+  /**
+   * Add one replaced turn's names, and how many of them the atoms still carry.
+   *
+   * Counted per **distinct body** rather than per printed turn, because `atomsFor` is the only place that knows
+   * a body was newly replaced: a memo hit returns text that was already counted, and counting it again would
+   * make the share weight the repetitions rather than the corpus -- the same reason `atoms` is incremented on
+   * the fresh path only.
+   */
+  #countRetention(body: string, atoms: readonly Atom[]): void {
+    const names = namesIn(body);
+    if (names.size === 0) return;
+    this.#entityTokens += names.size;
+    const printed = tokensOf(atoms.map((atom) => atom.text).join(' '));
+    for (const name of names) if (printed.has(name)) this.#entityRetained += 1;
+  }
+
   census(): ExtractionCensus {
     return {
       turns: this.#turns,
@@ -265,6 +316,11 @@ export class ExtractionPipeline {
       atoms: this.#atoms,
       verbatim: this.#verbatim,
       verbatimShare: this.#atoms === 0 ? null : this.#verbatim / this.#atoms,
+      entityRetention: {
+        tokens: this.#entityTokens,
+        retained: this.#entityRetained,
+        share: this.#entityTokens === 0 ? null : this.#entityRetained / this.#entityTokens,
+      },
       refused: { empty: this.#refusedEmpty, unattested: this.#refusedUnattested },
       cache: this.#cache.stats(),
     };
@@ -301,6 +357,214 @@ function keysOf(texts: readonly string[]): string[] {
  * it is left whole and extracted as one piece. The narrowness is the point: a greedy head-splitter would
  * quietly start extracting only the tail of some turns.
  */
+/**
+ * The named things in a sentence: the tokens a paraphrase can drop without anything else noticing.
+ *
+ * ## The rule, and why it is deliberately narrow
+ *
+ * A token is a **name** when it starts with a capital and is **not the first token of its sentence**, or when
+ * it carries a digit. Three exclusions, each of which is the conservative direction:
+ *
+ *   - **sentence-initial capitals are grammar, not names.** `Target sends ...` would be counted on a rule that
+ *     only looked at the capital; `Thank you` and `My sister` would be counted with it. The cost is that a name
+ *     mentioned exactly once, at the start of its only sentence, is invisible -- and the exhibit this guard was
+ *     written for mentions its name twice, the second time mid-sentence, so the cost is paid where it is cheap
+ *     and avoided where it would produce noise.
+ *   - **pronouns and function words are not names** even mid-sentence: they are capitalized only by position or
+ *     by the speaker's habit, and a token like `I` would otherwise count in every turn.
+ *   - **a possessive is its noun**: `Target's` folds to `target`, because the atom that keeps the store and
+ *     drops the apostrophe has kept the thing the question asked about.
+ *
+ * Numerals are included wherever they appear, because a date, a count and an amount are the entities `TR`,
+ * `IE` and `KU` questions actually ask for, and a rewrite that rounds `1,250` to `about 1,200` is exactly the
+ * loss this reading is built to see.
+ */
+function namesIn(text: string): Set<string> {
+  const names = new Set<string>();
+  let sentenceStart = true;
+  for (const raw of text.split(/(\s+)/)) {
+    const token = raw.trim();
+    if (token === '') continue;
+    const sentenceEnds = /[.!?]$/.test(token);
+    const first = sentenceStart;
+    sentenceStart = sentenceEnds;
+    if (/\d/.test(token)) {
+      // The numeric core: `$5`, `1,250`, `12th` and `2023/05/20` each reduce to their digits and separators.
+      // No emptiness test, because a token that reached this line carries a digit and the two strips only
+      // remove characters that are not one -- a guard here would be a branch nothing can take, and an
+      // unreachable branch is a claim coverage cannot check.
+      names.add(
+        token
+          .replace(/^[^\d]+/, '')
+          .replace(/[^\d,.]*$/, '')
+          .toLowerCase(),
+      );
+      continue;
+    }
+    if (!/^[A-Z]/.test(token)) continue;
+    if (first) continue;
+    const word = fold(token);
+    if (word !== undefined) names.add(word);
+  }
+  return names;
+}
+
+/** Every word of a text, folded for comparison. The atoms are fragments, so position says nothing here. */
+function tokensOf(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const raw of text.split(/[^\p{L}\p{N}]+/u)) {
+    const token = raw.trim();
+    if (token === '') continue;
+    const word = fold(token);
+    if (word !== undefined) out.add(word);
+  }
+  return out;
+}
+
+/** A token as the key it is counted under, or `undefined` when it is not a name at all. */
+function fold(token: string): string | undefined {
+  // Trailing punctuation belongs to the sentence, and a possessive belongs to its noun.
+  const bare = token.replace(/['’]s$/i, '').replace(/[^\p{L}\p{N}'’-]+$/u, '');
+  if (bare.length < 2) return undefined;
+  const word = bare.toLowerCase();
+  return FUNCTION_WORDS.has(word) ? undefined : word;
+}
+
+/**
+ * Words a capital does not make a name: pronouns, determiners, auxiliaries, common sentence openers.
+ *
+ * Closed and short on purpose. It is not a vocabulary of English -- it is the list of tokens that would
+ * otherwise be counted in almost every turn, and a longer list would start excluding the names the reading
+ * exists to count (`Hope`, `Grace` and `Mark` are names; `Hope` is also a sentence opener, and the rule that
+ * keeps it out is the sentence-initial one rather than this list).
+ */
+const FUNCTION_WORDS = new Set([
+  'a',
+  'an',
+  'the',
+  'and',
+  'but',
+  'or',
+  'so',
+  'if',
+  'then',
+  'than',
+  'that',
+  'this',
+  'these',
+  'those',
+  'i',
+  'me',
+  'my',
+  'mine',
+  'we',
+  'us',
+  'our',
+  'ours',
+  'you',
+  'your',
+  'yours',
+  'he',
+  'him',
+  'his',
+  'she',
+  'her',
+  'hers',
+  'it',
+  'its',
+  'they',
+  'them',
+  'their',
+  'theirs',
+  'who',
+  'whom',
+  'whose',
+  'what',
+  'when',
+  'where',
+  'why',
+  'how',
+  'which',
+  'there',
+  'here',
+  'not',
+  'no',
+  'yes',
+  'do',
+  'does',
+  'did',
+  'done',
+  'is',
+  'are',
+  'was',
+  'were',
+  'be',
+  'been',
+  'being',
+  'have',
+  'has',
+  'had',
+  'can',
+  'could',
+  'should',
+  'would',
+  'will',
+  'shall',
+  'may',
+  'might',
+  'must',
+  'just',
+  'also',
+  'very',
+  'really',
+  'still',
+  'even',
+  'only',
+  'well',
+  'okay',
+  'ok',
+  'oh',
+  'hi',
+  'hello',
+  'hey',
+  'thanks',
+  'thank',
+  'please',
+  'sorry',
+  'sure',
+  'actually',
+  'anyway',
+  'because',
+  'since',
+  'while',
+  'after',
+  'before',
+  'during',
+  'about',
+  'from',
+  'with',
+  'without',
+  'into',
+  'onto',
+  'over',
+  'under',
+  'between',
+  'again',
+  'now',
+  'today',
+  'tomorrow',
+  'yesterday',
+  'totally',
+  'definitely',
+  'maybe',
+  'perhaps',
+  'however',
+  'although',
+  'though',
+  'instead',
+  'otherwise',
+]);
+
 function splitHead(content: string): { readonly head: string; readonly body: string } {
   const match = /^(\[[^\]]{0,64}\]\s+[A-Za-z][\w-]{0,23}:\s*)/.exec(content);
   if (match === null) return { head: '', body: content };

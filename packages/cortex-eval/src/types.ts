@@ -317,6 +317,20 @@ export type ExtractionCensusReading = {
   readonly verbatim: number;
   /** `D1`: the share of published atoms that are slices of their source, or `null` if none was published. */
   readonly verbatimShare: number | null;
+  /**
+   * The other half of `D1`: of the named things in a replaced turn, how many the atoms kept.
+   *
+   * `D1` passed at 7.1% on a run that lost 15 points of accuracy, because an atom that paraphrases is as far
+   * from a slice as it is from the turn and a paraphrase drops the name. This is the quantity that would have
+   * seen it, defined in `MEASURE-ENTITY-RETENTION.md` before the next dispatch rather than after its number.
+   * `share` is `null` rather than `1` when no replaced turn carried a name -- the `verbatimShare` rule, one
+   * field over: a run that replaced nothing name-bearing has no opinion about retaining names.
+   */
+  readonly entityRetention: {
+    readonly tokens: number;
+    readonly retained: number;
+    readonly share: number | null;
+  };
   /** Sentences the model answered with nothing usable. */
   readonly withoutAtoms: number;
   readonly failed: { readonly provider: number; readonly malformed: number };

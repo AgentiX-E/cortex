@@ -2784,9 +2784,12 @@ export class CortexMemory implements SessionAwareMemorySystem {
     // 15-22 CNY for all eight. The instrument is the same substitution either way; the difference is that
     // one of them buys atoms for turns the reader never sees.
     //
-    // A control arm takes `assembledOnce` untouched, so its prompt is byte-identical to the one every
-    // published number was read under -- the absence of the option is the registered configuration, and
-    // that is an assertion in `assemble-extraction.test.ts` rather than an intention here.
+    // A memory built without a pipeline takes `assembledOnce` untouched, so its prompt is byte-identical to
+    // the one every published number was read under -- no pipeline is the registered configuration, and that
+    // is an assertion in `memory-extraction.test.ts` rather than an intention here. That file is also where
+    // the mechanism's two guards live since the composition root stopped offering it: the registration read
+    // this path at 80.00% against a 95.00% control, and `PREREGISTRATION-EXTRACTION.md` §4 obliged the
+    // option's removal rather than its default. What the class still accepts is what the instrument builds.
     const assemble = (candidates: readonly AdmittedTurn[]) =>
       this.#withConflicts(
         question,

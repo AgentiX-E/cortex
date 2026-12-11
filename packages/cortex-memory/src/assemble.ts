@@ -72,7 +72,7 @@
  * says nothing about which. This function is named for what it does to the parts it is given.
  */
 import type { EmbedFn, EmbeddingCacheStore, LLM, Storage } from '@agentix-e/cortex-core';
-import { EmbeddingMemo, MemoryEmbeddingCacheStore, TriageProposer } from '@agentix-e/cortex-core';
+import { EmbeddingMemo, MemoryEmbeddingCacheStore } from '@agentix-e/cortex-core';
 
 import { Corpus } from './corpus.js';
 import { REGISTERED_ROOMS } from './rooms.js';
@@ -92,12 +92,6 @@ import type { EvidenceAsk, PromptContract, RelevanceUnits, TurnCutMarker } from 
 import type { TurnWindow } from './excerpt.js';
 import type { ResolutionMode } from './resolution.js';
 import { readerSearchOptions, type ReaderSearchOptions } from './reader-search.js';
-import {
-  prepareExtraction,
-  type ExtractionPipeline,
-  type ExtractionProposer,
-  type ExtractionTuning,
-} from './extraction.js';
 import type { WidthPlanOptions } from './width.js';
 
 /** How much of the product one call wires up. See the table in the module comment. */
@@ -631,77 +625,7 @@ export type AssembleOptions = {
    * repository has shipped that shape twice (`readerByRoute`, and the three options above this one).
    */
   readonly readerSearch?: ReaderSearchOptions | undefined;
-  /**
-   * The extraction path: print atoms instead of turns.
-   *
-   * Absent is the registered configuration, and that is not caution for its own sake. Every number in
-   * `SOTA-BASELINE.md` was read from a build without this key, so a composition root that turned it on by
-   * default would silently redefine the arm those numbers describe. A deployment that wants it names it,
-   * exactly as it names `readerSearch`.
-   *
-   * It is a `propose` function rather than an `LLM`, so this package still owns no provider and reads no
-   * key: the arm passes `(text) => proposer.propose(text)` and the four gates in `proposer.ts` run over
-   * every atom a reader is shown. `docs/DESIGN-EXTRACTION-PATH.md` §3 is the design;
-   * `docs/PREREGISTRATION-EXTRACTION.md` is what it costs and what would make it wrong.
-   */
-  readonly extraction?: AssembleExtraction | undefined;
 };
-
-/**
- * The extraction path as the composition root offers it: the shipped gates, or a caller's own.
- *
- * ## Why this is a union rather than one optional field of each kind
- *
- * `assembleMemory` already has an `llm`, so `extraction: { llm }` would be a second spelling of a field the
- * caller has already given; and `extraction: { propose }` is the seam a deployment with its own gates needs.
- * Offering both with both optional would let a caller pass neither, and the failure would surface as a
- * pipeline that never produced an atom. So the union has two arms and each names exactly one way to obtain a
- * proposal, which makes "you gave it nothing" a type error rather than a run that reads 0%.
- *
- * ## Why the gates are built here and not by the caller
- *
- * A caller holding an `LLM` should not have to know that the extraction path wants `TriageProposer` rather
- * than the raw model: the four gates (content grounding, the rule re-check, `retention: 'never'`, span
- * bounds) are the reason to use that proposer at all, and a caller who wired the model straight in would be
- * shown atoms nothing validated. With this arm the shipped gates are what `extraction: { llm }` means, and
- * the product has a caller for `buildProposerPrompt` — the condition ledger row 37 was `blocked` on.
- */
-export type AssembleExtraction = ExtractionTuning &
-  (
-    | {
-        /** The model to extract with. Defaults to nothing: absent means the caller names a proposal instead. */
-        readonly llm: LLM;
-        readonly propose?: never;
-      }
-    | {
-        /** A proposal function this package does not build. For a deployment with its own gates. */
-        readonly propose: ExtractionProposer;
-        readonly llm?: never;
-      }
-  );
-
-/**
- * Resolve the union into a pipeline, building the shipped gates when the caller named a model.
- *
- * The proposer is constructed **once**, not per call: it holds the model and the caps, and rebuilding it per
- * sentence would rebuild the same object a few hundred thousand times for no observable difference.
- */
-function resolveExtraction(
-  extraction: AssembleExtraction | undefined,
-): ExtractionPipeline | undefined {
-  if (extraction === undefined) return undefined;
-  const { promptVersion, cache, maxEntries } = extraction;
-  const tuning = {
-    ...(promptVersion === undefined ? {} : { promptVersion }),
-    ...(cache === undefined ? {} : { cache }),
-    ...(maxEntries === undefined ? {} : { maxEntries }),
-  };
-  if (extraction.propose !== undefined) {
-    return prepareExtraction({ ...tuning, propose: extraction.propose });
-  }
-  const proposer = new TriageProposer({ llm: extraction.llm });
-  return prepareExtraction({ ...tuning, propose: (text: string) => proposer.propose(text) });
-}
 
 /** What a profile wires up, as the objects themselves rather than as a bag of booleans. */
 export type Installation = {
@@ -719,14 +643,6 @@ export type Installation = {
    * asked for a profile without a boundary.
    */
   readonly disclosure: DisclosureSession | undefined;
-  /**
-   * The extraction pipeline, when the caller named one, as the object rather than as a boolean.
-   *
-   * Exposed for the same reason `disclosure` is: erasure has to reach the atoms, and the object that holds
-   * them is the only thing that can say how many it dropped. A caller assembling without `extraction` gets
-   * `undefined`, which is the truth about a memory that prints turns.
-   */
-  readonly extraction: ExtractionPipeline | undefined;
 };
 
 /**
@@ -789,17 +705,7 @@ export function assembleMemory(options: AssembleOptions): Installation {
           ...(embed === undefined || vectors === undefined ? {} : { embed, store: vectors }),
         };
 
-  // Built before the boundary and before the memory, because two objects have to share one memo: the
-  // renderer asks it, and the erasure reaches it. A pipeline created inside the constructor could not be
-  // the one the boundary was handed, which is the defect this file already records for the vector store.
-  // The comparison is written out rather than folded into `resolveExtraction` for the reason every other
-  // option in this file states it: the gate a ledger row names has to be a literal somebody can grep, and
-  // `options.extraction === undefined` is the configuration every published number was read under.
-  const extraction =
-    options.extraction === undefined ? undefined : resolveExtraction(options.extraction);
-
-  const disclosure =
-    profile === 'full' ? boundary(options, corpus, embed, vectors, extraction) : undefined;
+  const disclosure = profile === 'full' ? boundary(options, corpus, embed, vectors) : undefined;
 
   // The room the six routes are assembled under. Three cases, and each one is a shape rather than a gap:
   //
@@ -1000,12 +906,9 @@ export function assembleMemory(options: AssembleOptions): Installation {
     ...(options.readerSearch === undefined
       ? {}
       : { readerSearch: readerSearchOptions(options.readerSearch) }),
-    // As it was given: the pipeline, not its options. Rebuilding it here would give the renderer one memo
-    // and the erasure another, which is the defect `assemble.ts` already records for the vector store.
-    ...(extraction === undefined ? {} : { extraction }),
   });
 
-  return { profile, memory, corpus, disclosure, extraction };
+  return { profile, memory, corpus, disclosure };
 }
 
 /**
@@ -1019,7 +922,6 @@ function boundary(
   corpus: Corpus,
   embed: EmbedFn | undefined,
   vectors: EmbeddingCacheStore | undefined,
-  extraction: ExtractionPipeline | undefined,
 ): DisclosureSession {
   const shared = options.shared;
   if (shared === undefined) {
@@ -1043,8 +945,5 @@ function boundary(
     // The eighth surface. Without it `forget()` empties five tables and a cache and leaves the same sentence
     // in the transcript, which is the defect class this repository has already shipped once.
     turns: corpus,
-    // The ninth, and the only one whose text nobody wrote. An atom is derived from a turn, so a corpus that
-    // loses the sentence while a memo keeps its paraphrase is the same defect a third time.
-    ...(extraction === undefined ? {} : { atoms: extraction }),
   });
 }

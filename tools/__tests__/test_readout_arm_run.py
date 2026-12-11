@@ -4591,6 +4591,7 @@ class TestTheExtractionCensusAndD1:
             'atoms': 412,
             'verbatim': 181,
             'verbatimShare': 181 / 412,
+            'entityRetention': {'tokens': 1204, 'retained': 807, 'share': 807 / 1204},
             'withoutAtoms': 23,
             'failed': 0,
             'refused': 1,
@@ -4644,6 +4645,34 @@ class TestTheExtractionCensusAndD1:
         assert 'no atom was published, so there is no share to read' in r.stdout
         assert '0.00%' not in r.stdout
         assert 'within' not in r.stdout
+
+    def test_the_retention_share_is_printed_beside_the_verbatim_share(self, tmp_path: Path) -> None:
+        # Two failures, two numbers. 43.93% verbatim says the atoms are not slices; 67.03% retention says the
+        # atoms kept two thirds of the names, which is the half of the fidelity question `D1` cannot answer.
+        r = self._run(tmp_path, self._report())
+        assert r.returncode == 0, r.stderr
+        assert 'entity retention: 67.03% (807 of 1204 name(s) kept by the atoms)' in r.stdout
+
+    def test_a_census_without_the_retention_field_reads_as_absent(self, tmp_path: Path) -> None:
+        # Every artifact archived before the reading existed carries no such key, and the honest projection of
+        # an absent field is its absence: printing 100% would say "kept every name" about a run that never
+        # counted one, and printing 0% would say the opposite. The line names the state and moves on.
+        report = self._report()
+        report['extraction'].pop('entityRetention')
+        r = self._run(tmp_path, report)
+        assert r.returncode == 0, r.stderr
+        assert 'no field in this census -- the artifact predates the reading' in r.stdout
+
+    def test_a_retention_share_of_null_is_not_printed_as_zero(self, tmp_path: Path) -> None:
+        # `share` is `null` when no replaced turn carried a name -- a pipeline that replaced only pleasantries
+        # has no opinion about retaining names. 0.00% would be the opposite claim, and it is the one a reader
+        # would act on.
+        r = self._run(
+            tmp_path, self._report(entityRetention={'tokens': 0, 'retained': 0, 'share': None})
+        )
+        assert r.returncode == 0, r.stderr
+        assert 'no replaced turn carried a name' in r.stdout
+        assert '0.00%' not in r.stdout
 
     def test_a_share_that_is_not_a_number_is_not_formatted_as_one(self, tmp_path: Path) -> None:
         # A foreign or hand-edited report can carry a string here, and `'0.44' * 100` raises TypeError -- a

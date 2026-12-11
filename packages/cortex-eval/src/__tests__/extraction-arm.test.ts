@@ -67,6 +67,8 @@ const CENSUS = {
   atoms: 120,
   verbatim: 20,
   verbatimShare: 0.16666666666666666,
+  // One name-bearing turn of two: the exhibit's shape, at the size of a census rather than of a question.
+  entityRetention: { tokens: 24, retained: 17, share: 17 / 24 },
   refused: { empty: 0, unattested: 2 },
   cache: { hits: 10, misses: 30, drifted: 0, evicted: 0, entries: 30 },
 } as const;
@@ -188,6 +190,9 @@ describe('the D1 meter is read from the run, not from a reviewed page', () => {
       verbatim: 20,
       // 20 / 120, and it is `D1`'s numerator and denominator: the registration's bar is 45%.
       verbatimShare: 20 / 120,
+      // Recomputed from the pair, not copied: a share that arrived on its own could disagree with the counts
+      // printed beside it, and the count is the one a reader can reproduce.
+      entityRetention: { tokens: 24, retained: 17, share: 17 / 24 },
       withoutAtoms: 5,
       failed: { provider: 1, malformed: 0 },
       refused: { empty: 0, unattested: 2 },
@@ -262,6 +267,14 @@ describe('a census the arm cannot read is discarded, not coerced', () => {
       { ...CENSUS, failed: null },
       { ...CENSUS, refused: { empty: 0 } },
       { ...CENSUS, cache: { hits: 10 } },
+      // The retention pair, in the three ways a payload can fail it. `retained > tokens` is the one worth
+      // naming: the recogniser counts distinct names in a turn and asks how many the atoms still carry, so the
+      // retained set is a subset by construction, and a payload that says otherwise is a reader or a pipeline
+      // disagreeing with itself. A share printed from it (141%) is worse than a missing field, because nobody
+      // can reproduce it.
+      { ...CENSUS, entityRetention: null },
+      { ...CENSUS, entityRetention: { tokens: 10, retained: 14, share: 1.4 } },
+      { ...CENSUS, entityRetention: { tokens: 10 } },
       { turns: 1 },
     ];
     for (const payload of payloads) {
@@ -310,6 +323,7 @@ describe('a run that dies still reports what the proposer cost', () => {
     atoms: 9_180,
     verbatim: 3_211,
     verbatimShare: 3_211 / 9_180,
+    entityRetention: { tokens: 12_400, retained: 9_680, share: 9_680 / 12_400 },
     withoutAtoms: 411,
     failed: { provider: 0, malformed: 0 },
     refused: { empty: 3, unattested: 17 },

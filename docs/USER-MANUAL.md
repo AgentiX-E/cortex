@@ -609,7 +609,7 @@ Three fields are required and each is required for a reason:
 | `factTimeline`          | `boolean`                                                                                                            | absent (off)        | Appends the interval each served fact held — `timeline: 30 dozen [2023/03/12 -> now]` — built from the two record instants the authorisation already returned. No model call. Renders only for facts the exit served, and only when `semanticCarry` is on. Off by default: absent reproduces every archived prompt byte for byte. §6.1.2.                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `learning`              | `MemoryLearningLoop`                                                                                                 | absent (off)        | The post-hoc feedback -> credit -> calibration loop, injected and read back through `CortexMemory.learning()`. Absent keeps every answer byte-identical and makes no extra model call. §6.1.3.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `calibratedRetrieval`   | `boolean`                                                                                                            | absent (off)        | Use the learning loop's fitted calibrator for the machine abstention gate. Only takes effect with a `learning` loop that already has a labelled verdict; otherwise the raw-utility gate runs. In calibrated mode `gate.retrievalThreshold` is a minimum calibrated probability in the open interval `(0, 1)` (endpoints and non-finite values are refused at construction). Absent keeps every answer byte-identical. §6.1.3.                                                                                                                                                                                                                                                                                                                                     |
-| `extraction`            | `ExtractionPipeline`                                                                                                 | absent              | The extraction path: print atoms instead of the turns they were derived from, memoised by wording, erased by wording. Built by `assembleMemory`, §6.1.3.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `extraction`            | `ExtractionPipeline`                                                                                                 | absent              | The instrument's rendering seam, not a deployment option: it prints atoms instead of turns and was measured at 80.00% against a 95.00% control on `IE`. Kept because a dispatch has to build it, absent from every profile and from `assembleMemory`; §6.1.3 has the numbers.                                                                                                       |
 
 <!-- /contract-table -->
 
@@ -662,39 +662,55 @@ window still carries the record the change was read from. A workload whose every
 — a benchmark, for instance — therefore never sees a line, which is the property that makes this switch safe to
 run beside a measurement.
 
-### 6.1.3 The extraction path: print atoms instead of turns
+### 6.1.3 The extraction path, which was measured and withdrawn
 
 Every number this repository publishes is produced by **rendering turns** — the text a person wrote, cut to a
-window. The extraction path is the other choice: ask a model, once per distinct sentence, for the statements that
-sentence supports, and print those. It is off unless named, because every published reading was taken without it.
+window. The alternative is to ask a model, once per distinct sentence, for the statements that sentence
+supports, and print those instead. It was built, it was dispatched, and it is **not in the product**.
+
+On 150 `IE` questions × 4 repetitions, paired by question at one commit, printing atoms scored **80.00%
+against a 95.00% control** — 27 questions sold against 5 bought, exact McNemar p = 1.1e-4 — while halving the
+bill (2,799 prompt tokens per question against 5,161). The atoms were not slices of their turns (7.1% verbatim,
+the guard's ceiling is 45%): they were paraphrases, and a paraphrase drops the named entity a question asks
+about while keeping the verb. So there is no configuration in which this path is worth switching on, and the
+composition root does not offer it. `docs/DESIGN-EXTRACTION-PATH.md` §§1–11 carry the design, the registration
+carries the reading, and §12 records what would have to be true before a variant is dispatched again.
+
+What a deployment loses by its absence is nothing it had: the default, `memory.answer`, prints turns, and the
+prompt is byte-identical to the one every reading in `SOTA-BASELINE.md` was taken under.
+
+The seam survives on the class, because a dispatch has to build the mechanism to measure it, and that is the only
+reason it survives:
 
 ```ts
-import { assembleMemory } from '@agentix-e/cortex-memory';
+import { CortexMemory, prepareExtraction } from '@agentix-e/cortex-memory';
 import type { LLM, Storage } from '@agentix-e/cortex-core';
 
 declare const llm: LLM;
 declare const storage: Storage;
 
-const { memory, extraction } = assembleMemory({
+// Read this as documentation of an instrument, not as a recipe: the pipeline below scored 80.00% where the
+// default scores 95.00% on the same questions, because an extraction prompt asked what is worth remembering
+// and the questions ask what was said. `assembleMemory` does not offer it and no profile sets it.
+const pipeline = prepareExtraction({
+  // A proposer is injected, so this package still owns no provider: the arm supplies
+  // `(text) => new TriageProposer({ llm }).propose(text)` and the shipped gates run over what comes back.
+  propose: async () => ({
+    ok: true,
+    proposal: { facts: [], withheld: [], promptVersion: 'triage-proposer/v4', model: null, provider: null, candidates: 0 },
+  }),
+});
+const memory = new CortexMemory({
   llm,
   now: 1_759_470_000_000,
-  storage,
-  // Naming a model is enough: the shipped gates run over every statement (content grounding against the
-  // sentence, the disclosure table re-checked, `retention: 'never'`, and span bounds), so an atom that
-  // invented a word never reaches a reader. A deployment with its own gates passes `{ propose }` instead.
-  extraction: { llm },
+  gate: { threshold: 0, retrievalThreshold: 0, sessionBudget: Number.POSITIVE_INFINITY },
+  extraction: pipeline,
 });
 
-// What it did, beside what it cost: calls spent, failures by kind, atoms handed to the renderer, and the
-// share that are slices of their turn rather than distillations -- the quantity `D1` bounds at 45%.
-console.log(extraction?.census());
-console.log(memory.extractionCensus()?.verbatimShare);
+// The census is what a dispatch reads: calls spent, atoms printed, the share that are slices of their turn
+// (`D1` bounds it at 45%), and the memo's hits. It is `null` on a memory built without the seam.
+console.log(memory.extractionCensus()?.verbatimShare, pipeline.census().calls);
 ```
-
-Absent the option, the memory prints turns and the assembled prompt is byte-identical to the one every reading
-in `SOTA-BASELINE.md` was taken under; a proposer that throws produces the same prompt as no proposer at all.
-Erasure reaches the atoms: the memo is the ninth surface, counted as `removed.atoms` beside `removed.turns`, and
-`held` reads `0` after `forget`. The pricing and the bar are in `PREREGISTRATION-EXTRACTION.md`.
 
 ### 6.1.2 Turning on the timeline, and the one thing it will not do
 
@@ -1103,7 +1119,6 @@ reachable as a default any more; state it per route if you want to reproduce an 
 | `windowOrdering`        | `{ dateOf, windowOf }`                                                               | absent                                                        | The reference pipeline's time-window reorder as two injections: the date a delivered turn carries, and the window the question names. A resolver that names no window reproduces the unordered prompt byte for byte.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `conflicts`             | `boolean`                                                                            | absent (off)                                                  | Insert the related-statements block: the earliest and the latest statement of one detail that the question also matches, printed in evidence order between the evidence and the question, each with its date. It reaches `flat`, `knowledge-update`, `temporal` and `assistant`; `abstention` is excluded because its gold is a decline, and `multi-session` because a block that flattened the sessions back into one order would undo the boundaries that builder exists for. The registered arm is **off** and the mechanism has a reach reading rather than an accuracy reading — four of the seven `KU` questions that fail in all four repetitions of run `42355323615` carry the replacing statement inside the delivered window (`MEASURE-CONFLICT-SURFACING.md` §2) — so naming it buys those characters and no measured point yet. The evidence, the question and the instruction block are byte-identical with it on: only the block is inserted.                       |
 | `readerSearch`          | `ReaderSearchOptions`                                                                | absent (off)                                                  | The second look on the multi-session route, forwarded rather than defaulted: after the first pass ranks, the reader reads a digest of what it is about to read, writes one query, and the product's own index answers it. The union is ordered by the same signal the room is spent with, so the stage spends ordering and no characters. Five counters ride the artifact and `installation.memory.readerSearchCensus()` reads them. Absent reproduces every archived prompt byte for byte. §6.14.1.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `extraction`            | `{ llm }` or `{ propose }`                                                           | absent                                                        | The extraction path, resolved into a pipeline at assembly. `{ llm }` uses the shipped gates; `{ propose }` takes a caller's. §6.1.3.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 <!-- /contract-table -->
 
