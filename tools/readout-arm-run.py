@@ -5706,6 +5706,68 @@ def dispatch_inputs() -> dict:
     return dict(inputs)
 
 
+# ---------------------------------------------------------------------------------------------
+# The one input that is a **switch**, and the one field of the artifact that records it.
+#
+# `cortex_memory_rerank` is `none` or `on` (§13.115). The block it produces is not one value:
+#
+#     rerank.provider          openai-compatible | llm | local | none
+#     rerank.model, .host      the identity the backend variables resolved to
+#     rerank.bounds.*          the wire limits `CORTEX_MEMORY_RERANK_MAX_*` declared, or null
+#     rerank.census.*          what the stage did -- calls, pairs, changed, fallbacks, clipped
+#
+# Comparing the registered string against that subtree one-to-one is three mistakes at once. It is
+# `int('none')` on the first integer, which is what turned the first reranking smoke (`48781032069`)
+# into a red step on a run whose numbers were fine; it is `rerank.model: none -> rerank-2` as a
+# departure on every reranking dispatch if the coercion happened to succeed; and its two obvious
+# repairs are both worse -- a swallowed `ValueError` would compare **zero** of the nine fields and
+# print *"this run is the registered configuration, field for field"* (§13.191's shape, on the one
+# run whose numbers are about to be quoted), while widening the registration to name all nine would
+# teach every writer to paste a census into a declaration.
+#
+# `none` is not a value for a model. It is a statement about a switch. So the switch is compared
+# where it is recorded, in the artifact's own vocabulary, and in both directions:
+#
+#     registered   the block               verdict
+#     ----------   ---------------------   ------------------------------------------------
+#     `none`       absent, or `none`      agreement -- no stage was built
+#     `none`       a provider             departure -- the treatment ran
+#     `on`         a provider             agreement; identity and bounds are derived below
+#     `on`         absent, or `none`      departure -- the control ran
+#
+# Everything behind the switch is counted as **derived** and printed path by path, because the count
+# in the header is the only thing standing between "six fields I did not compare" and "six fields
+# that agreed".
+RERANK_SWITCH_INPUT = 'cortex_memory_rerank'
+RERANK_SWITCH_PATH = 'rerank.provider'
+# Where the rest of the block comes from. A path absent from this map is still printed (never
+# silently dropped) under the run-time sentence, which is what the census is: a count of what
+# happened rather than a value that was dispatched.
+RERANK_DERIVED_FROM = {
+    'rerank.model': 'CORTEX_MEMORY_RERANK_MODEL',
+    'rerank.host': 'CORTEX_MEMORY_RERANK_BASE_URL',
+    'rerank.bounds.maxDocuments': 'CORTEX_MEMORY_RERANK_MAX_DOCUMENTS',
+    'rerank.bounds.maxDocumentChars': 'CORTEX_MEMORY_RERANK_MAX_DOCUMENT_CHARS',
+}
+# `rerank-factory.ts`'s `DISABLED_VALUES`, copied because Python cannot import a TypeScript set and
+# pinned by `test_registration_diff.py::test_the_off_vocabulary_is_the_products_own`. A copy that
+# drifted would read `off` as a run the arm ran on, which is a false pass on the switch itself.
+RERANK_OFF_VALUES = frozenset({'', 'none', 'off', '0', 'false', 'no', 'disabled'})
+
+
+def switch_state(value: object) -> str:
+    """A switch's state from either side's spelling: `'on'` or `'off'`.
+
+    The sides do not share a vocabulary -- the dispatch says `on` and the artifact says
+    `openai-compatible` -- so the comparison happens on the state and the **print** keeps both
+    original spellings. `ABSENT` reads as `off`: `rerank` is an optional block, so an artifact that
+    carries none is one produced before §13.115, and the arm shipped the stage off throughout.
+    """
+    if value is ABSENT or value is None:
+        return 'off'
+    return 'off' if str(value).strip().lower() in RERANK_OFF_VALUES else 'on'
+
+
 def two_field_expectation(name: str, raw: str) -> dict | None:
     """The inputs whose one value writes two fields, and what each field must read.
 
@@ -5832,6 +5894,7 @@ def registration_section(report: dict, departed: list[str]) -> tuple[str, int]:
 
     compared: list[tuple[str, str, object, object]] = []
     derived: list[tuple[str, str]] = []
+    derived_elsewhere: list[tuple[str, str]] = []
     harness: list[str] = []
     presence: list[str] = []
 
@@ -5842,6 +5905,16 @@ def registration_section(report: dict, departed: list[str]) -> tuple[str, int]:
             continue
         if name in PRESENCE_INPUTS:
             presence.append(name)
+            continue
+        if name == RERANK_SWITCH_INPUT:
+            # Compared at the switch and nowhere else; the rest of the block is this run's own
+            # arithmetic about the stage. Both spellings go into the tuple so a refusal prints the
+            # provider that actually ran rather than the word `on`.
+            compared.append((name, RERANK_SWITCH_PATH, raw, flat.get(RERANK_SWITCH_PATH, ABSENT)))
+            root = f'{RERANK_SWITCH_PATH.split(".")[0]}.'
+            for path in sorted(path for path in flat if path.startswith(root)):
+                if path != RERANK_SWITCH_PATH:
+                    derived_elsewhere.append((name, path))
             continue
         aliases = DISPATCH_FIELD_ALIASES.get(name)
         if aliases is None:
@@ -5877,7 +5950,18 @@ def registration_section(report: dict, departed: list[str]) -> tuple[str, int]:
                     )
                 compared.append((name, path, expected, flat[path]))
 
-    def differs(expected: object, actual: object) -> bool:
+    def differs(entry: tuple[str, str, object, object]) -> bool:
+        """Whether this entry is a departure, read in the vocabulary the field is compared in.
+
+        Two fields are switches rather than values (`RERANK_SWITCH_PATH`, and any future input
+        added to this branch): their two sides do not share a vocabulary, so `on` against
+        `openai-compatible` is an **agreement** and `on` against `none` is not. Comparing those as
+        text would make every reranking dispatch a departure; comparing them as state is the only
+        reading that means what the input means.
+        """
+        _name, path, expected, actual = entry
+        if path == RERANK_SWITCH_PATH:
+            return switch_state(expected) != switch_state(actual)
         if expected is ABSENT or actual is ABSENT:
             return expected is not actual
         return _value_text(expected) != _value_text(actual)
@@ -5891,15 +5975,16 @@ def registration_section(report: dict, departed: list[str]) -> tuple[str, int]:
             (name, path, registered, CONDITION_ABSENCE.get(name, registered) if actual is ABSENT else actual)
         )
 
-    moved = [(name, path, expected, actual) for name, path, expected, actual in compared if differs(expected, actual)]
+    moved = [entry for entry in compared if differs(entry)]
     undeclared = [entry for entry in moved if entry[0] not in departed]
     idle = [name for name in departed if not any(entry[0] == name for entry in moved)]
     unknown = [name for name in departed if name not in inputs and name not in REGISTERED_CONDITIONS]
 
     lines: list[str] = []
     lines.append(
-        f'  registration: {len(compared)} field(s) compared, {len(derived)} derived (no dispatch '
-        f'input of their own), {len(harness)} harness, {len(presence)} presence'
+        f'  registration: {len(compared)} field(s) compared, '
+        f'{len(derived) + len(derived_elsewhere)} derived (no dispatch input of their own), '
+        f'{len(harness)} harness, {len(presence)} presence'
     )
     lines.append(f'  same         {len(compared) - len(moved)} field(s)')
     for name, path, expected, actual in moved:
@@ -5907,6 +5992,14 @@ def registration_section(report: dict, departed: list[str]) -> tuple[str, int]:
         lines.append(f'    {mark}  {path}: {_value_text(expected)} (registered) -> {_value_text(actual)} (ran)')
     for name, alias in derived:
         lines.append(f'    derived     {alias} is computed from {name} and is not compared here')
+    for _name, path in derived_elsewhere:
+        source = RERANK_DERIVED_FROM.get(path)
+        reason = (
+            f'is read from {source}, which no dispatch input sends'
+            if source is not None
+            else 'is what the stage did at run time, not what it was told to do'
+        )
+        lines.append(f'    derived     {path} {reason}')
 
     if unknown:
         lines.append(

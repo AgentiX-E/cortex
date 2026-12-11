@@ -49,6 +49,21 @@ on:
         required: false
         default: '30'
         type: string
+      rerank_max_documents:
+        description: 'Documents per rerank call, for the ladder below. The default is the width the arm ships (CORTEX_MEMORY_RERANK_MAX_DOCUMENTS); set it to a candidate to probe a narrower pool before changing the arm'
+        required: false
+        default: '128'
+        type: string
+      rerank_max_document_chars:
+        description: 'Characters per document, for the ladder below. The default is the limit the arm ships (CORTEX_MEMORY_RERANK_MAX_DOCUMENT_CHARS); the arm clips to it at the boundary'
+        required: false
+        default: '4096'
+        type: string
+      rerank_model:
+        description: 'Rerank model to ask for (empty = the name the arm ships)'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -59,11 +74,15 @@ env:
 
 jobs:
   probe:
-    name: Provider quota probe (balance, one chat call, one embedding)
+    name: Provider quota probe (balance, one chat call, one embedding, one rerank ladder)
     runs-on: ubuntu-latest
-    # No checkout, no install, no build: three curls against two services. Two minutes is the point
+    # No checkout, no install, no build: three curls against two services, plus a four-rung ladder.
+    # Two minutes was enough for three curls and is not enough for the ladder: four requests at a
+    # 90-second socket bound is six minutes of worst case, and a job killed at 120 seconds would
+    # report the ladder as a hung step rather than as four statuses. Eight minutes bounds a hung
+    # socket without reporting a slow endpoint as a failed probe.
     # at which a hung socket becomes a failed run rather than a run someone waits on.
-    timeout-minutes: 2
+    timeout-minutes: 8
     steps:
       - name: Read the balance the provider reports
         run: |
@@ -207,3 +226,156 @@ jobs:
               exit 1
               ;;
           esac
+
+      # The stage whose counter cannot say why it failed.
+      #
+      # Smoke `48781032069` ran twelve reranking invocations and four returned nothing usable. The
+      # artifact registers that as an assembly failure rather than a null result, which is the right
+      # reading and not an actionable one: `fallbacks` counts a thrown request, a short reply and a
+      # non-finite score together, and the three need opposite next steps. The counters cannot
+      # separate them because the wrapper that counts rethrows without reading why -- and the arm's
+      # own artifact says so in exactly those words.
+      #
+      # So the provider is asked instead. Four requests, priced in hundredths of a yuan, against the
+      # four hypotheses. The status is not enough on this provider: Zhipu answers **429** both for a
+      # throttle and for an empty balance, which is the same status that was read as the wrong one in
+      # the `402` round this file was written for. The body's `code` is printed for that reason.
+      #
+      # The ladder is a ladder because a refusal at the arm's ceiling is a fact about a limit the arm
+      # *permits*, not one it usually reaches: `clipped: 8` of 1,536 documents in that smoke, so
+      # almost every passage sent was short. The control rung is what separates "the account refused
+      # us" from "the request was too big", and it is the only rung that fails the job -- a probe that
+      # treats a dial as an outage teaches its operator to ignore it.
+      - name: Four rerank calls, from the control to the ceiling the arm permits
+        env:
+          MAX_DOCUMENTS: ${{ github.event.inputs.rerank_max_documents }}
+          MAX_DOCUMENT_CHARS: ${{ github.event.inputs.rerank_max_document_chars }}
+          RERANK_MODEL: ${{ github.event.inputs.rerank_model }}
+        run: |
+          set -o pipefail
+          python3 - "$MAX_DOCUMENTS" "$MAX_DOCUMENT_CHARS" "$RERANK_MODEL" <<'PY' | tee /tmp/rerank-ladder.md
+          import json
+          import os
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+
+          documents_bound = int(sys.argv[1] or 128)
+          chars_bound = int(sys.argv[2] or 4096)
+          model = (sys.argv[3] or '').strip() or 'rerank'
+          url = 'https://open.bigmodel.cn/api/paas/v4/rerank'
+          key = os.environ['ZHIPU_API_KEY']
+          # Every document carries this, so no two requests are the same bytes. A cached answer to a
+          # repeated request would report a width that was never exercised, and the whole point of the
+          # ceiling rung is that it is exercised.
+          nonce = os.environ.get('GITHUB_RUN_ID') or str(int(time.time()))
+
+          # (label, documents, chars, long_chars). `long_chars` shortens every document but the last,
+          # which is the arm's own shape: it clips per document, so one long passage can travel with
+          # 127 short ones and the answer for that one is what costs the question.
+          rungs = [
+              ('the control', 8, 200, None),
+              ('the pool at typical turns', documents_bound, 400, None),
+              ('the pool with one long passage', documents_bound, 400, chars_bound),
+              ('the pool at the declared ceiling', documents_bound, chars_bound, None),
+          ]
+
+
+          def passages(documents, chars, long_chars, index):
+              out = []
+              for position in range(documents):
+                  width = chars if long_chars is None or position < documents - 1 else long_chars
+                  head = f'{nonce}-{index}-{position} '
+                  out.append(head + 'x' * max(0, width - len(head)))
+              return out
+
+
+          def call(documents, texts):
+              body = json.dumps({
+                  'model': model,
+                  'query': f'{nonce}: what did we decide about the cache eviction policy?',
+                  'documents': texts,
+                  'top_n': len(texts),
+              }).encode()
+              request = urllib.request.Request(url, data=body, headers={
+                  'Authorization': f'Bearer {key}',
+                  'Content-Type': 'application/json',
+              })
+              started = time.monotonic()
+              try:
+                  with urllib.request.urlopen(request, timeout=90) as response:
+                      return response.status, response.read(), time.monotonic() - started
+              except urllib.error.HTTPError as error:
+                  return error.code, error.read(), time.monotonic() - started
+              except Exception as error:  # a transport failure is a finding, not a crash
+                  return 0, str(error).encode(), time.monotonic() - started
+
+
+          rows = []
+          print('| rung | documents | chars | status | results | seconds | provider code |')
+          print('|---|---|---|---|---|---|---|')
+          for index, rung in enumerate(rungs):
+              label, documents, chars, long_chars = rung
+              status, body, elapsed = call(documents, passages(documents, chars, long_chars, index))
+              try:
+                  parsed = json.loads(body)
+              except Exception:
+                  parsed = None
+              results = parsed.get('results') if isinstance(parsed, dict) else None
+              error = parsed.get('error') if isinstance(parsed, dict) else None
+              code = str((error or {}).get('code') or '') if isinstance(error, dict) else ''
+              rows.append((label, documents, status, len(results) if isinstance(results, list) else -1, body))
+              print(f'| {label} | {documents} | {chars} | {status} | '
+                    f'{len(results) if isinstance(results, list) else "-"} | {elapsed:.1f} | {code or "-"} |')
+
+          for label, documents, status, results, body in rows:
+              if status != 200 or results != documents:
+                  print()
+                  print(f'{label}: HTTP {status}, {results} of {documents} scores')
+                  print(body[:400].decode('utf-8', 'replace'))
+
+          control = rows[0]
+          at_typical = rows[1]
+          one_long = rows[2]
+          at_ceiling = rows[3]
+          print()
+
+          def refused(row):
+              return row[2] != 200
+
+
+          def short(row):
+              return row[2] == 200 and row[3] != row[1]
+
+
+          # The one failure. A refusal below the control condemns the account, and every dispatch
+          # that reranks depends on the account, so this is the only rung whose failure is news about
+          # the run rather than about the request.
+          control_failed = refused(control) or short(control)
+          if control_failed:
+              print('::error::the smallest request failed, so nothing above it was tested. The account, '
+                    'the key or the model name refused it: buy credit, check the key, or check the model '
+                    'name before any dispatch that reranks.')
+              sys.exit(1)
+
+          if refused(at_typical) or short(at_typical):
+              print('::notice::verdict: the pool width, not the account -- the arm\'s own width is '
+                    'already too much for the endpoint at ordinary passage lengths. Narrow '
+                    'relevance_top_k and CORTEX_MEMORY_RERANK_MAX_DOCUMENTS together; the control '
+                    'proves the credit is there.')
+          elif refused(one_long) or short(one_long):
+              print('::notice::verdict: one long passage, not the total -- 127 short documents and one '
+                    'at the declared ceiling lost the call. Lower '
+                    'CORTEX_MEMORY_RERANK_MAX_DOCUMENT_CHARS; the pool may keep its width.')
+          elif refused(at_ceiling) or short(at_ceiling):
+              print('::notice::verdict: the total, not the width -- the ceiling the arm permits is above '
+                    'what the endpoint accepts, so a dispatch that meets a run of long turns would lose '
+                    'those questions. Lower the sum the pool may send, or accept clipping.')
+          else:
+              print('::notice::verdict: every rung passed, so the four fallbacks were not the width. On '
+                    'this evidence they were transient -- a throttle the retry ladder exhausted, or a '
+                    'balance that ran out mid-run. Credit is the next thing to check, not the pool, and '
+                    'a rerun of the same shape is what would settle it.')
+          PY
+          cat /tmp/rerank-ladder.md >> "$GITHUB_STEP_SUMMARY"

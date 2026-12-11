@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -420,6 +421,170 @@ class TestTheRefusals:
         module.dispatch_inputs = lambda: {**inputs, "cortex_memory_max_prompt_chars": "big"}
         with pytest.raises(SystemExit):
             module.registration_section(report(REAL_41222844945), [])
+
+
+# The rerank block `48781032069` carried, trimmed to the fields the arm writes. Every integer here
+# is a value `coerce_to_artifact("none", 128)` was asked to read -- which is `int("none")`, so the
+# first reranking smoke failed before it could print a single line of the comparison it exists to
+# print.
+RERANK_STAGE_ON = {
+    "provider": "openai-compatible",
+    "model": "rerank-2",
+    "host": "open.bigmodel.cn",
+    "bounds": {"maxDocuments": 128, "maxDocumentChars": 4096},
+    "census": {"calls": 121, "pairs": 15488, "fallbacks": 0, "changed": 118, "clipped": 0},
+}
+
+
+def table_as_the_fixture_ran(module, **overrides: str) -> None:  # noqa: ANN001 - tool, by path
+    """The dispatch table with the one field §13.279 moved since this artifact ran put back.
+
+    Every test in this class is about the rerank switch, and `41222844945` predates the contract
+    adoption -- so left alone, each of them would carry a second, unrelated departure and assert
+    against a number that has nothing to do with what it names. The alternative, adding the field to
+    `DEPARTS_41222844945`, would claim the artifact departed from a registration it equalled on the
+    day, which is the mistake that list's own comment refuses.
+    """
+    inputs = dict(module.dispatch_inputs())
+    module.dispatch_inputs = lambda: {
+        **inputs,
+        "cortex_memory_prompt_contract": "abstention-evidence-blocks",
+        **overrides,
+    }
+
+
+class TestTheRerankSwitch:
+    """`cortex_memory_rerank` is a switch, and the artifact records more than a switch.
+
+    ## The two wrong repairs
+
+    `none` against `rerank.bounds.maxDocuments` is `int("none")`, and the run that produced that
+    block was a **successful** run -- 121 questions reranked, artifact complete, numbers fine. The
+    crash was in the instrument. Both obvious repairs are worse than the crash:
+
+    * `try: coerce() except ValueError: continue` would compare **zero** of the block's nine fields
+      and print *"this run is the registered configuration, field for field"* -- §13.191's shape,
+      and a false pass on the one run whose numbers are about to be quoted;
+    * comparing every field one-to-one would report `rerank.model: none -> rerank-2` as a
+      departure, so every reranking dispatch would read as an experiment nobody declared, and the
+      gate that fails on every run is the gate that gets ignored.
+
+    `none` is not a value for a model. It is a statement about a switch, and this class is what
+    makes the tool compare it as one -- in both directions, because *"the control ran"* and *"the
+    treatment ran"* are the two readings the switch has to be able to separate.
+    """
+
+    def test_a_reranking_artifact_is_compared_at_the_switch_and_not_at_its_bounds(self) -> None:
+        module = _module()
+        table_as_the_fixture_ran(module)
+        text, failures = module.registration_section(
+            report(REAL_41222844945, rerank=RERANK_STAGE_ON),
+            [*DEPARTS_41222844945, "cortex_memory_rerank"],
+        )
+        assert failures == 0, text
+        assert (
+            'declared    rerank.provider: "none" (registered) -> "openai-compatible" (ran)' in text
+        ), text
+
+    def test_the_bounds_are_never_the_field_that_departed(self) -> None:
+        """The crash's line, asserted as absent rather than as "it did not raise".
+
+        A tool that swallowed the coercion would also stop raising, and would print nothing about
+        the block at all. This asserts the specific shape §13.191 found: a field that cannot be
+        read must be **visible** as derived, never as a silent skip and never as a departure.
+        """
+        module = _module()
+        table_as_the_fixture_ran(module)
+        text, _ = module.registration_section(
+            report(REAL_41222844945, rerank=RERANK_STAGE_ON),
+            [*DEPARTS_41222844945, "cortex_memory_rerank"],
+        )
+        assert "rerank.bounds.maxDocuments:" not in text
+        assert "rerank.census.calls:" not in text
+
+    def test_everything_behind_the_switch_is_printed_and_counted_as_derived(self) -> None:
+        module = _module()
+        table_as_the_fixture_ran(module)
+        text, _ = module.registration_section(
+            report(REAL_41222844945, rerank=RERANK_STAGE_ON),
+            [*DEPARTS_41222844945, "cortex_memory_rerank"],
+        )
+        for path in (
+            "rerank.model",
+            "rerank.host",
+            "rerank.bounds.maxDocuments",
+            "rerank.bounds.maxDocumentChars",
+        ):
+            assert f"derived     {path} is read from CORTEX_MEMORY_RERANK_" in text, (path, text)
+        # The census is neither configuration nor read from a variable: it is what the stage did.
+        assert "derived     rerank.census.pairs is what the stage did at run time" in text, text
+        # And it is in the header's count rather than only under the table, because a comparison
+        # that covers less than it appears to is the defect this whole section exists to prevent.
+        # Eleven: the block's nine fields behind the switch, plus the two shapes §13.327 and
+        # §13.295 make exclusive of each other.
+        assert "11 derived" in text, text
+
+    def test_a_run_that_built_the_stage_is_undeclared_until_it_says_so(self) -> None:
+        module = _module()
+        table_as_the_fixture_ran(module)
+        text, failures = module.registration_section(
+            report(REAL_41222844945, rerank=RERANK_STAGE_ON), DEPARTS_41222844945
+        )
+        assert failures == 1, text
+        assert (
+            'UNDECLARED  rerank.provider: "none" (registered) -> "openai-compatible" (ran)' in text
+        ), text
+
+    def test_a_stage_registered_on_agrees_with_a_block_that_carries_a_provider(self) -> None:
+        module = _module()
+        table_as_the_fixture_ran(module, cortex_memory_rerank="on")
+        text, failures = module.registration_section(
+            report(REAL_41222844945, rerank=RERANK_STAGE_ON), DEPARTS_41222844945
+        )
+        assert failures == 0, text
+        assert "rerank.provider" not in text, text
+
+    def test_a_stage_registered_on_that_ran_the_control_is_a_departure(self) -> None:
+        """The other direction, which is the one that would have published a control as a treatment."""
+        module = _module()
+        table_as_the_fixture_ran(module, cortex_memory_rerank="on")
+        text, failures = module.registration_section(report(REAL_41222844945), DEPARTS_41222844945)
+        assert failures == 1, text
+        assert 'UNDECLARED  rerank.provider: "on" (registered) -> "none" (ran)' in text, text
+
+    def test_an_artifact_with_no_block_ran_without_the_stage(self) -> None:
+        """`rerank` is optional, and every artifact before §13.115 omits it.
+
+        Those runs had no stage, which is what the registered `none` says, so they agree. Reading
+        an absent block as "not recorded, so not comparable" would refuse every archived artifact
+        on a stage that did not exist yet.
+        """
+        module = _module()
+        table_as_the_fixture_ran(module)
+        config = {key: value for key, value in REAL_41222844945.items() if key != "rerank"}
+        text, failures = module.registration_section(report(config), DEPARTS_41222844945)
+        assert failures == 0, text
+        assert "rerank" not in text, text
+
+    def test_the_off_vocabulary_is_the_products_own(self) -> None:
+        """`CORTEX_MEMORY_RERANK` reads `DISABLED_VALUES`, and this tool reads a copy of it.
+
+        Python cannot import a TypeScript set, so the copy is pinned by reading the source -- the
+        technique `test_prompt_budget_parity.py` uses for a number. A copy that drifted would make
+        the tool call `off` a run the arm ran on, or the reverse, and either one is a false pass on
+        the switch rather than on a field nobody reads.
+        """
+        module = _module()
+        source = (REPO / "packages" / "cortex-eval" / "src" / "rerank-factory.ts").read_text(
+            encoding="utf-8"
+        )
+        match = re.search(r"const DISABLED_VALUES = new Set\(\[(?P<body>[^\]]*)\]\)", source)
+        assert match is not None, "rerank-factory.ts no longer declares DISABLED_VALUES inline"
+        product = {part.strip().strip("'\"") for part in match.group("body").split(",") if part.strip()}
+        assert product == set(module.RERANK_OFF_VALUES), (
+            "the tool's off-vocabulary and the product's DISABLED_VALUES have parted: one of them "
+            "would call the stage off while the other ran it on"
+        )
 
 
 class TestWhatIsCounted:
