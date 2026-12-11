@@ -1174,7 +1174,10 @@ export const CRITERIA: readonly Criterion[] = [
       'LongMemEval-S, 500 questions, one dispatch per signal, the per-question mean of four repetitions compared across the two',
     comparator: 'at-least',
     threshold: -15,
-    unit: 'count',
+    // A mean over four repetitions, so it keeps its decimals: `S8`'s `-3.75` and `S17`'s `1.75` are the same
+    // unit, and a `count` here printed `+3.25` as `3` -- a reading rounded into a form that reads like an
+    // integer count of questions when it is a quarter-question average.
+    unit: 'count-mean',
     kind: 'aim',
     source: {
       kind: 'artifact',
