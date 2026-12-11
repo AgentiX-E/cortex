@@ -282,12 +282,33 @@ jobs:
           ]
 
 
+          # The filler is prose rather than a repeated character because the limit this measures is
+          # counted in **tokens**: `1214 query+document 超长`. A run of one character tokenises at a
+          # few tokens per hundred characters, so a ladder filled with `x` would pass rungs that real
+          # turns fail and the probe would clear the arm of a fault it kept. Prose costs the same to
+          # send and tokenises like the corpus, which is the only property the ladder needs.
+          PROSE = (
+              'The session log records a decision about the cache eviction policy: the team agreed '
+              'that entries older than thirty days leave the hot tier, that the warm tier keeps the '
+              'last thousand reads, and that anything written during a deploy stays pinned until the '
+              'next successful health check. Nobody wrote down who owned the follow-up, which is why '
+              'the question comes back every few weeks. '
+          )
+
+
+          def prose(width):
+              """`width` characters of English prose, the corpus's own register rather than one repeated byte."""
+              if width <= 0:
+                  return ''
+              return (PROSE * (width // len(PROSE) + 1))[:width]
+
+
           def passages(documents, chars, long_chars, index):
               out = []
               for position in range(documents):
                   width = chars if long_chars is None or position < documents - 1 else long_chars
                   head = f'{nonce}-{index}-{position} '
-                  out.append(head + 'x' * max(0, width - len(head)))
+                  out.append(head + prose(width - len(head)))
               return out
 
 

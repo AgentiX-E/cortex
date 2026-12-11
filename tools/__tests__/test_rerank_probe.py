@@ -416,3 +416,20 @@ def test_a_short_reply_is_a_refusal_even_when_the_status_is_200(monkeypatch) -> 
     )
     assert '0 of 8 scores' in output.getvalue(), output.getvalue()
 
+
+
+def test_the_filler_tokenises_like_a_turn_and_not_like_a_byte() -> None:
+    """The limit is counted in tokens, so a ladder filled with one repeated character measures nothing.
+
+    The first version of this ladder sent `'x' * 400`, which tokenises at a fraction of what 400
+    characters of a turn cost -- so it would pass rungs that real passages fail, and it would clear
+    the arm of the fault the arm's own `fallbacks` had already reported. The filler is prose for the
+    same reason the corpus is prose.
+    """
+    text = code_only()
+    assert "PROSE = (" in text, 'the ladder has no prose filler, so its sizes are not comparable to turns'
+    assert "'x' *" not in text, (
+        'the ladder still builds its passages from a repeated character; the measured limit is on '
+        'tokens, and a repeated byte under-counts them by an order of magnitude'
+    )
+    assert 'def prose(' in text, 'the filler is not a function of the width, so the rungs disagree'
