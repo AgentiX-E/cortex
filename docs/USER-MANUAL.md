@@ -670,10 +670,17 @@ supports, and print those instead. It was built, it was dispatched, and it is **
 
 On 150 `IE` questions × 4 repetitions, paired by question at one commit, printing atoms scored **80.00%
 against a 95.00% control** — 27 questions sold against 5 bought, exact McNemar p = 1.1e-4 — while halving the
-bill (2,799 prompt tokens per question against 5,161). The atoms were not slices of their turns (7.1% verbatim,
-the guard's ceiling is 45%): they were paraphrases, and a paraphrase drops the named entity a question asks
-about while keeping the verb. So there is no configuration in which this path is worth switching on, and the
-composition root does not offer it. `docs/DESIGN-EXTRACTION-PATH.md` §§1–11 carry the design, the registration
+reader's prompt (2,799 tokens per question against 5,161). The atoms were not slices of their turns (7.1%
+verbatim, the guard's ceiling is 45%): they were paraphrases, and a paraphrase drops what a question asks about
+while keeping the verb.
+
+A second dispatch asked the *other* question — `extraction-proposer/v1`, which says write down what the message
+says and keep every name, number, date and amount in the message's own words — and read **80.50% against 94.33%
+(−13.83 points, 26 sold, 3 bought, p = 1.5e-5)**. The atoms changed (0.99 per turn against 0.79, 18.0% of them
+slices against 7.0%) and the names did not: **35.6% kept on both runs**. So neither the wording nor the aim of the
+prompt is what this path needs, and the total bill is **2.7×** the control's even though the reader reads half as
+much, because extraction is paid at write time and loses the prefix cache. There is no configuration in which this
+path is worth switching on, and the composition root does not offer it. `docs/DESIGN-EXTRACTION-PATH.md` §§1–11 carry the design, the registration
 carries the reading, and §12 records what would have to be true before a variant is dispatched again.
 
 What a deployment loses by its absence is nothing it had: the default, `memory.answer`, prints turns, and the
@@ -689,9 +696,9 @@ import type { LLM, Storage } from '@agentix-e/cortex-core';
 declare const llm: LLM;
 declare const storage: Storage;
 
-// Read this as documentation of an instrument, not as a recipe: the pipeline below scored 80.00% where the
-// default scores 95.00% on the same questions, because an extraction prompt asked what is worth remembering
-// and the questions ask what was said. `assembleMemory` does not offer it and no profile sets it.
+// Read this as documentation of an instrument, not as a recipe: the pipeline below scored 80.50% where the
+// default scores 94.33% on the same questions, under BOTH questions a prompt can ask (`triage-proposer/v4`,
+// then `extraction-proposer/v1`). `assembleMemory` does not offer it and no profile sets it.
 const pipeline = prepareExtraction({
   // A proposer is injected, so this package still owns no provider: the arm supplies
   // `(text) => new TriageProposer({ llm }).propose(text)` and the shipped gates run over what comes back.

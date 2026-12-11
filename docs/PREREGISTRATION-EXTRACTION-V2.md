@@ -1,7 +1,8 @@
 # Pre-registration — the renderer asks what is there
 
-**Status:** pending. The bars in §2 are fixed before the dispatch; §3 prices it; §4 says what would make it
-wrong. Nothing in §2 may move after the reading arrives.
+**Status:** decided. Dispatched 2026-12-11 as `48738429745` on the tree of `d9616736` and read in §6: bar 1
+**failed** at 0.3562 against 0.70, bar 2 **failed** at −23 against −3, bar 3 passed at 0.483 (and the *total*
+bill, which bar 3 does not measure, is 2.7×). §7 is what that closes: the extraction line, at the renderer.
 
 **What changed since the last registration, and what did not.** `PREREGISTRATION-EXTRACTION.md` dispatched a
 renderer that printed atoms instead of turns and it lost: 80.00% against a 95.00% control on `IE`
@@ -140,3 +141,94 @@ reproducible) and `cortex-eval/src/__tests__/extraction-arm.test.ts` (the third 
 printed, and refuses a census that names the other question). Three mutants were run against the first file --
 ignoring the template, defaulting it to coverage, deleting the entity rule -- and each turns exactly one test
 red.
+
+## 6. Result — the reading
+
+Run `48738429745` executed the registration as written: `capability=IE` (all 150 questions), four repetitions,
+`pairing=extraction`, `extraction=atoms-coverage`, the registered reader, judge and room table. It finished in
+**9m25s** and billed **7.89 CNY** at list price (8,313,160 prompt tokens, 69.0% of them cached, 529,001
+completion tokens; 4,625 calls of which 2,968 were the proposer). The census reports
+`promptVersion: extraction-proposer/v1`, so the label and the bytes the model was sent agree.
+
+| bar | what it asked | reading | verdict |
+| --- | --- | --- | --- |
+| 1 | entity retention ≥ 0.70 | **0.3562** (11,084 of 31,116 names) | **fail** |
+| 2 | net ≥ −3 correct of 600 | **−23** (26 sold, 3 bought; exact McNemar p = 1.5e-5) | **fail** |
+| 3 | prompt tokens per question ≤ 1.00× the control | **0.483** (2,487 against 5,151) | pass |
+| void | `D1` verbatim share ≤ 45% | **17.99%** (2,120 of 11,786) | pass |
+
+Accuracy: control **94.33%** (566/600: 143, 141, 141, 141), treatment **80.50%** (483/600: 120, 120, 121, 122),
+**−13.83 points / −20.75 questions** per pass. Wilson intervals [92.19, 95.92] and [77.14, 83.47] do not
+overlap. Against the admission prompt's −12.17 the coverage question is **1.7 points worse**, which is inside the
+1.7-2.1pp between-run drift this repository prices, i.e. the two questions are indistinguishable on accuracy.
+
+The mechanism moved, and this is the part that matters:
+
+| | admission `triage-proposer/v4` | coverage `extraction-proposer/v1` |
+| --- | --- | --- |
+| atoms per turn | 0.79 (9,449 / 11,912) | **0.99** (11,786 / 11,912) |
+| `D1` verbatim share | 7.0% | **18.0%** |
+| entity retention | 0.3558 (9,259 / 26,018) | **0.3562** (11,084 / 31,116) |
+| accuracy against control | −12.17 points | **−13.83 points** |
+
+**The prompt changed the atoms and not the names.** Atoms per turn rose a quarter, the share of atoms that are
+slices of their turn went from 7% to 18% -- the model did start quoting -- and retention moved by **0.05
+points**. So the sentence in §2 that made retention the mechanism bar is testable, and it is false: a prompt
+that says *keep every name, number, date and amount in the message's own words* does not make this model keep
+more names than one whose rule 4 already said *keep numbers and names exactly as written*.
+
+### 6.1 What the identical retention means
+
+Two readings of the same 0.35, and they are not the same finding:
+
+1. **The instrument is insensitive.** It counts a name as kept when its token appears anywhere in the atoms that
+   replaced the turn. A statement that names the store and the coupon keeps both, and it kept them in the exhibit
+   too: question `51a45a95` was delivered turn 14 as *"Many retailers, like Target, send exclusive coupons and
+   promotions to their email subscribers"* -- `Target` intact, mid-sentence, in the atom. The arm answered **"in
+   my email inbox"** again, because turn 13 says the coupon *was* in the user's inbox and a bag of statements
+   does not tell a reader which of two statements is the assistant correcting the user.
+2. **The loss is not the names.** It is everything a turn carries that a statement does not: who is speaking,
+   which claim corrects which, the enumeration itself (the lecture turn's topics 1, 2, 6 and 8 are gone from the
+   coverage arm's atoms as they were from the admission arm's), and the fact that a turn is an *utterance* rather
+   than a set of propositions.
+
+Both are consistent with 0.99 atoms per turn. A model told *if the message states five things, return five
+statements* returned one, on average, for the second run in a row -- on turns capped at 400 characters. That is
+the ceiling this reading establishes, and it is a property of the call shape rather than of a sentence in the
+prompt: one call per turn, asking a non-reasoning model to enumerate, produces a condensation.
+
+### 6.2 Bar 3 passed, and the bill the bar does not measure
+
+The registered bar is the reader's prompt, and the reader's prompt halved: 2,487 tokens per question against
+5,151. It is the same quantity the earlier registration read at 0.542, so the two are comparable and this one is
+better.
+
+The **customer's** bill is not that quantity. The proposer is 2,968 calls and 3.1M prompt tokens of the run's
+8.31M, and the total is 13,855 prompt tokens per question against the control's 5,151 -- **2.7×** -- with the
+prompt cache hits falling from 96.1% on the control side to 53.6% on the treatment side, because evidence that
+differs per question cannot share a prefix. So a mechanism that halves what the reader reads doubles what the
+deployment pays, and loses 14 points of accuracy doing it. The bar was written before the number existed and it
+stays as written; what this paragraph adds is that passing it would not have made the mechanism shippable.
+
+## 7. What this closes
+
+§2's decision rule, first row: **bar 1 fails, so there is no third prompt.** Two prompts, two readings, the same
+retention and the same loss. The line closes at the renderer, and the two mechanisms §6.4 of the earlier
+registration left open are answered by this run rather than deferred:
+
+- *"a renderer whose prompt is asked for every fact"* -- measured here, and the model does not answer it. 0.99
+  atoms per turn is the answer of a condensation engine, not of an enumerator.
+- *"a renderer that prints the turn and the atoms"* -- not registered, and this reading is why it is not next:
+  it can only add tokens (bar 3 would fail by construction, §6.2 says the total is already 2.7×), and its claim
+  would be accuracy rather than cost. That is a different product question with a different bill, and it needs
+  its own registration rather than this one's leftovers.
+
+What survives, and what it cost:
+
+| | state after this reading |
+| --- | --- |
+| `assembleMemory` | unchanged: no `extraction` key, since `PREREGISTRATION-EXTRACTION.md` §4 withdrew it |
+| `CortexMemory` + `prepareExtraction` | unchanged: the seam a dispatch constructs, and the only caller |
+| `COVERAGE_TEMPLATE` | shipped in `cortex-core`, reachable by a dispatch, **not** offered by any profile |
+| the census | now carries `promptVersion`, so a label and a run cannot disagree |
+| 94.78 + 5.90 + 6.12 + **7.89** CNY | the four dispatches this line spent, and the reason it is closed rather than tuned |

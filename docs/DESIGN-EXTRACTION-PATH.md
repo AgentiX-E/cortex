@@ -319,3 +319,35 @@ sentence this design has been trying to say since §11 in one number -- the atom
 paraphrases that keep the verb and drop the name -- and it is why the next variant has to be a prompt that answers
 *what is there* rather than a threshold on the old one. `MEASURE-ENTITY-RETENTION.md` §4 has the table;
 `PREREGISTRATION-EXTRACTION.md` §7 has the replication.
+
+## 13. The coverage variant, and why the renderer is not where this problem lives
+
+§12 closed the product offer and left one hypothesis open in the only place a hypothesis can be left: a prompt
+that answers *what is there* instead of *what is worth remembering*. It was built, registered and dispatched --
+`COVERAGE_TEMPLATE` in `cortex-core`, `extraction-proposer/v1`, the same schema and the same four gates, with
+`PREREGISTRATION-EXTRACTION-V2.md` fixing its bars before the run.
+
+**It lost, and it lost the same way.** `48738429745`: 80.50% against 94.33% (−13.83 points, 26 sold, 3 bought,
+p = 1.5e-5), entity retention 0.3562 against the admission prompt's 0.3558, `D1` 17.99% against 7.0%.
+
+Three things that run established, in the order they matter:
+
+1. **The question is not the defect.** A prompt that names names, numbers, dates and amounts explicitly keeps the
+   same share of them as one whose fourth rule already said *keep numbers and names exactly as written*. Retention
+   is not the axis of the loss; `MEASURE-ENTITY-RETENTION.md` §6 is where that is recorded.
+2. **The shape is.** 0.99 atoms per turn against 400-character turns, twice in a row, under two different
+   instructions -- the model answers a request to enumerate with a condensation. The rendering this design wants
+   needs a call shape that forces enumeration (a schema with a minimum, one call per clause, or a summariser over
+   a window rather than a statement list per turn), and that is a different mechanism from the one this file
+   designed. It is not attempted here.
+3. **The bill is not the reader's.** The reader's prompt halved (2,487 tokens per question against 5,151) and the
+   deployment's bill is 2.7× the control's, because the proposer's 3.1M prompt tokens ride on top and evidence
+   that differs per question loses the 96% prefix-cache rate the control side enjoys. A renderer that rewrites is
+   a write-time cost, and this design's §2 argument -- that extraction moves cost from read time to write time --
+   was right about the movement and wrong about the direction of the total.
+
+What this leaves standing is the machinery §12 listed, plus one thing it did not have: **a template seam**. The
+difference between the two attempts is now one value (`COVERAGE_TEMPLATE` vs `TRIAGE_TEMPLATE`), its version travels
+onto every proposal and into the artifact's census, and `assertExtractionReached` refuses a run whose label and
+whose prompt disagree. Any third attempt -- including the turn-plus-atoms variant §12 mentions -- can be priced
+against two readings instead of a guess, and neither of these two registrations' bars may be reused.

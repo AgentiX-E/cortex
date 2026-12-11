@@ -117,3 +117,42 @@ accuracy is read, which is the only use a number like this should have before a 
   never an upper bound: it can under-report drops and cannot invent them.
 - **A rewriting that keeps the token and loses the referent** -- `Target` kept in a sentence that now says the
   coupons come from a different store. This instrument would pass it, and only a reader can see it.
+
+## 6. The second reading, and the sentence in §4 it refutes
+
+`PREREGISTRATION-EXTRACTION-V2.md` dispatched a **coverage** prompt -- *write down what the message says, keep
+every name, number, date and amount in the message's own words* -- with retention as its mechanism bar at 0.70,
+on the belief §4 stated: that the 35.6% was what an admission prompt scores and that the other question would
+move it. Run `48738429745`, same population, same pairing, same reader:
+
+| | admission (`48728455590`) | coverage (`48738429745`) |
+| --- | --- | --- |
+| names in the replaced turns | 26,018 | **31,116** |
+| names the atoms kept | 9,259 | **11,084** |
+| share | 0.3558 | **0.3562** |
+| atoms per turn | 0.79 | **0.99** |
+| `D1` verbatim share | 7.0% | **18.0%** |
+| accuracy against control | −12.17 points | **−13.83 points** |
+
+The prompt changed the atoms a quarter and the names by **0.05 points**. Both readings are far below the 0.70
+bar, and the registration's decision rule fired on the first one: the extraction line is closed at the renderer.
+
+So the instrument answered its own question in the negative, which is worth more than the yes it was built to
+find: **retention is not the axis of the loss.** It is a valid measurement of one thing a rewrite can destroy,
+and it is not a predictor of what destroys accuracy here. §5's third bullet is the mechanism -- *a rewriting that
+keeps the token and loses the referent* -- and the exhibit is the one this document opened with: `51a45a95` was
+delivered an atom containing `Target`, mid-sentence, and the arm answered "in my email inbox" anyway, because
+turn 13 (the user's own words) and turn 14 (the assistant's correction) are two **utterances** and a bag of
+statements does not say which is which.
+
+What follows for this instrument:
+
+1. **It keeps its reading and loses its bar.** `D1` and this share are printed beside each other on every
+   extraction artifact, and neither is a guard on accuracy. A guard would have to measure what a turn does that a
+   statement cannot -- speaker, correction, enumeration -- and that is not a token count.
+2. **A third prompt is not the next experiment.** Retention did not move under an instruction that names it
+   explicitly; the ceiling is the call shape (one call per 400-character turn asking a non-reasoning model to
+   enumerate), and 0.99 atoms per turn is that ceiling measured twice.
+3. **The number in §4 stands and its interpretation does not.** `35.6%` was read before any bar existed, which is
+   why it could be used as a floor; the sentence that treated it as the axis was written before the second
+   reading and is corrected here rather than overwritten.
