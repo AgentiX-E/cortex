@@ -402,3 +402,131 @@ describe('a run that dies still reports what the proposer cost', () => {
     expect(partial !== undefined && 'extraction' in partial).toBe(false);
   });
 });
+
+/**
+ * The coverage question, which is the same rendering with a different question asked of it.
+ *
+ * `PREREGISTRATION-EXTRACTION.md` §6 dispatched the admission question and read 0.79 atoms per turn, 35.6%
+ * of the names kept and −12.17 points of `IE`. `PREREGISTRATION-EXTRACTION-V2.md` §2 dispatches the
+ * coverage question as a third value of the same variable, because the thing that changed is *what the
+ * prompt asks* and not *what the renderer prints*: the reader still sees atoms, so a second variable would
+ * let an artifact say `atoms` with a prompt nobody sent.
+ *
+ * The tests here are the arm's half of that claim -- the grammar, the record, and the receipt that holds the
+ * label to the census. The product's half is `cortex-core/src/triage/__tests__/coverage-prompt.test.ts`
+ * (the template, its version, and the gates that do not fork with it).
+ */
+describe('the arm can be dispatched to ask the coverage question', () => {
+  it('accepts the third value by name and rejects the names around it', () => {
+    expect(
+      cortextMemoryArmOptions({ ...ARM_ON, CORTEX_MEMORY_EXTRACTION: 'atoms-coverage' }).extraction,
+    ).toBe('atoms-coverage');
+    // `/coverage`, `coverage` and `coverage-atoms` are the three misspellings a person writes; each one is
+    // refused rather than defaulted, because a dispatch that silently became the control publishes the
+    // control's accuracy under the treatment's name.
+    for (const bad of ['coverage', 'atoms/coverage', 'coverage-atoms', 'exhaustive']) {
+      expect(() => cortextMemoryArmOptions({ ...ARM_ON, CORTEX_MEMORY_EXTRACTION: bad })).toThrow(
+        /CORTEX_MEMORY_EXTRACTION must be one of/,
+      );
+    }
+  });
+
+  it('records and prints the question on the artifact, so two atom runs are distinguishable', () => {
+    const config = toMemoryArmConfig(
+      cortextMemoryArmOptions({ ...ARM_ON, CORTEX_MEMORY_EXTRACTION: 'atoms-coverage' }),
+    );
+    expect(config.extraction).toBe('atoms-coverage');
+  });
+
+  it('prints the value on the line a human reads', async () => {
+    expect(
+      formatAblationReport(
+        await runWith({
+          extraction: 'atoms-coverage',
+          census: () => ({ ...CENSUS, promptVersion: 'extraction-proposer/v1' }),
+        }),
+      ),
+    ).toContain('extraction=atoms-coverage');
+  });
+
+  it('reads the pipeline’s own question and publishes it', async () => {
+    const report = await runWith({
+      extraction: 'atoms-coverage',
+      census: () => ({ ...CENSUS, promptVersion: 'extraction-proposer/v1' }),
+    });
+    expect(report.extraction?.promptVersion).toBe('extraction-proposer/v1');
+    // And absence stays absent: the artifacts written before the field existed made no claim, and a default
+    // would manufacture one for them.
+    expect(
+      (await runWith({ extraction: 'atoms', census: () => CENSUS })).extraction,
+    ).not.toHaveProperty('promptVersion');
+  });
+
+  it('refuses a label that names one question and a census that names the other', async () => {
+    // The defect this closes is the one no local test can reach: the harness builds the proposer and the
+    // pipeline in a function that needs a dataset, a pool and a key, so a template chosen wrongly there is
+    // invisible to every gate. Filed under coverage, answered by triage, and the registration would read the
+    // admission question's −12 points as the coverage question's result.
+    await expect(
+      runWith({
+        extraction: 'atoms-coverage',
+        census: () => ({ ...CENSUS, promptVersion: 'triage-proposer/v4' }),
+      }),
+    ).rejects.toThrow(/label names one question and the run asked another/);
+    await expect(
+      runWith({
+        extraction: 'atoms',
+        census: () => ({ ...CENSUS, promptVersion: 'extraction-proposer/v1' }),
+      }),
+    ).rejects.toThrow(/label names one question and the run asked another/);
+  });
+
+  it('refuses an artifact with no label and a pipeline that ran, because the two contradict', async () => {
+    // The archive case: an artifact written before `extraction` was a field, carrying counts from a pipeline.
+    // `none` would be a claim the run printed turns, and `undefined` is a claim the field did not exist -- the
+    // counts say a third thing, so the record is refused rather than read as the closest of the two.
+    await expect(runWith({ census: () => CENSUS })).rejects.toThrow(/<absent>/);
+  });
+
+  it('refuses a label it has no question for, rather than passing it through unchecked', async () => {
+    // The fourth direction, and the one that keeps this receipt from being a receipt for two labels only: an
+    // artifact saying `atoms-coverage-v2` would otherwise be written with every check silently skipped, and
+    // the reader comparing it with `atoms` would have nothing to compare but the string.
+    await expect(
+      runWith({
+        extraction: 'atoms-coverage-v2',
+        census: () => ({ ...CENSUS, promptVersion: 'extraction-proposer/v1' }),
+      }),
+    ).rejects.toThrow(/knows no question by that name/);
+  });
+
+  it('tolerates a census with no question on it, because the archive is full of them', async () => {
+    // `atoms` artifacts from `48704774588` and `48728455590` carry no `promptVersion`. Refusing them would
+    // make every reading this campaign has taken unreadable by the code that took it.
+    const report = await runWith({ extraction: 'atoms-coverage', census: () => CENSUS });
+    expect(report.extraction?.atoms).toBe(120);
+  });
+
+  it('holds its prompt-family table to the versions the product actually stamps', async () => {
+    // Duplicated constants with a test holding them, which is the pattern `test_session_clock_wiring.py` uses
+    // across the Python boundary: the arm imports the product type-only, so it cannot ask `cortex-core` what
+    // its versions start with. A rename there has to break something here.
+    // Read off the templates rather than their version constants: the export census refuses a name nothing
+    // outside its module calls, so `COVERAGE_TEMPLATE.version` **is** the only spelling of that string the
+    // package offers -- which makes it the right subject here as well as the available one.
+    const { COVERAGE_TEMPLATE, PROPOSER_PROMPT_VERSION } = await import('@agentix-e/cortex-core');
+    const COVERAGE_PROMPT_VERSION = COVERAGE_TEMPLATE.version;
+    await expect(
+      runWith({
+        extraction: 'atoms-coverage',
+        census: () => ({ ...CENSUS, promptVersion: `${COVERAGE_PROMPT_VERSION}` }),
+      }),
+    ).resolves.toBeDefined();
+    await expect(
+      runWith({
+        extraction: 'atoms',
+        census: () => ({ ...CENSUS, promptVersion: `${PROPOSER_PROMPT_VERSION}` }),
+      }),
+    ).resolves.toBeDefined();
+  });
+});

@@ -117,6 +117,8 @@ type EntityRetention = {
 
 /** What this pipeline did, in the shape the other stages' censuses use: counts beside calls. */
 export type ExtractionCensus = {
+  /** The question this pipeline asked (`triage-proposer/v4`, `extraction-proposer/v1`, ...). */
+  readonly promptVersion: string;
   /** Distinct sentences asked about (hits included: this is what the prompt looked up). */
   readonly turns: number;
   /** Calls actually spent. */
@@ -360,6 +362,13 @@ export class ExtractionPipeline {
 
   census(): ExtractionCensus {
     return {
+      // Which question was asked, reported from the object that keyed its own memo on it. It is here rather
+      // than only on the artifact's configuration line because the two can disagree: `run-ablation.ts`
+      // builds the proposer and the pipeline in one function that no test can call, so a label naming one
+      // question and a pipeline answering another would be invisible to every gate and visible only to a
+      // reader comparing the accuracy with the prompt nobody sent. `assertExtractionReached` refuses that
+      // pair instead, and this field is what it reads.
+      promptVersion: this.#version,
       turns: this.#turns,
       calls: this.#calls,
       failed: { provider: this.#providerFailed, malformed: this.#malformed },

@@ -2411,8 +2411,27 @@ const DEFAULT_SUPERSEDED_RENDERING = SUPERSEDED_RENDERINGS.off;
 const EXTRACTIONS = {
   /** The shipped state: the reader is shown the turns the transcript holds. */
   none: 'none',
-  /** The reader is shown the statements the proposer drew out of those turns (`atom.ts`, `extraction.ts`). */
+  /**
+   * The reader is shown the statements the proposer drew out of those turns (`atom.ts`, `extraction.ts`).
+   *
+   * This spelling means the **archived question** -- `triage-proposer/v4`, *what is worth remembering* --
+   * because that is what `48704774588` and `48728455590` were dispatched under. It is not renamed to say so:
+   * a renamed value would make every artifact already on disk unreadable against the code that produced it.
+   */
   atoms: 'atoms',
+  /**
+   * The same atoms, asked the **coverage** question (`extraction-proposer/v1`: *write down what the message
+   * says*).
+   *
+   * A value of its own rather than a second variable, because a reader deciding whether two artifacts are
+   * comparable asks one question -- *what was printed* -- and two fields would let a run report `atoms` with a
+   * prompt nobody asked for. The dash says which question; the noun says what was rendered.
+   *
+   * `PREREGISTRATION-EXTRACTION-V2.md` §2 is the registration that dispatches it, and §1 there is the reason:
+   * the admission question kept 35.6% of the names in the turns it replaced and sold 12.2 points of `IE`
+   * accuracy doing it.
+   */
+  'atoms-coverage': 'atoms-coverage',
 } as const;
 
 /** The state a run gets when it names none, which is what every archived artifact was printed under. */
@@ -6709,6 +6728,14 @@ function extractionOf(reader: (() => unknown) | undefined): {
     return out;
   };
 
+  // Which question was asked, when the pipeline said. Absent stays absent rather than becoming the triage
+  // version: an artifact written before the field exists made no such claim, and a default would manufacture
+  // one for it -- the rule `verbatimShare`'s `null` follows, applied to a string.
+  const reported =
+    typeof record.promptVersion === 'string' && record.promptVersion.trim() !== ''
+      ? record.promptVersion.trim()
+      : undefined;
+
   const counts = ['turns', 'calls', 'atoms', 'verbatim', 'withoutAtoms'] as const;
   for (const key of counts) if (!whole(record[key])) return {};
   const failed = group(record.failed, ['provider', 'malformed']);
@@ -6725,6 +6752,7 @@ function extractionOf(reader: (() => unknown) | undefined): {
   if (held.retained > held.tokens) return {};
   return {
     extraction: {
+      ...(reported === undefined ? {} : { promptVersion: reported }),
       turns: record.turns as number,
       calls: record.calls as number,
       atoms,
@@ -6767,24 +6795,77 @@ function extractionOf(reader: (() => unknown) | undefined): {
  *   which is `PREREGISTRATION-EXTRACTION.md` §4's second row -- work moved to write time without a cheaper
  *   prompt -- reported against the wrong side of the pair.
  */
+/**
+ * The prompt family each `extraction` label promises. A prefix rather than the whole version, because the
+ * version is bumped for a reworded question and the label is about *which question*, not which draft.
+ *
+ * Duplicated from `cortex-core` rather than imported, and held to it by a test: this package imports the
+ * product type-only (the arm must not need the product to parse its own environment), and a `import` here
+ * would be a runtime dependency from the harness to the thing it measures. `extraction-arm.test.ts` reads
+ * both constants and fails if either stops starting with the prefix written here.
+ */
+const PROMPT_FAMILIES: Readonly<Record<string, string>> = {
+  atoms: 'triage-proposer/',
+  'atoms-coverage': 'extraction-proposer/',
+};
+
 function assertExtractionReached(
   config: MemoryArmConfig,
   extraction: AblationReport['extraction'],
 ): void {
-  const claimed = config.extraction === 'atoms';
-  if (claimed && extraction === undefined) {
-    throw new Error(
-      'the artifact claims `extraction=atoms` and the arm was handed no pipeline for it: the option reached ' +
-        'the record and not the constructor, so both sides of this pair printed turns and the delta would ' +
-        'be published under the treatment’s name. Pass `extractionCensus` from the layer that built the ' +
-        'pipeline.',
-    );
+  // Both atom spellings claim a pipeline: `atoms` is the admission question and `atoms-coverage` is the
+  // coverage one, and which question was asked is not this receipt's business -- that it was asked at all
+  // is, because a labelled arm with no pipeline publishes the control's accuracy under the treatment's name.
+  const label = config.extraction;
+  const claimed = label !== undefined && label !== 'none';
+  if (claimed) {
+    // A label this arm cannot map to a question is a label **no receipt can check**, which is the state the
+    // whole field exists to prevent: the artifact would say `atoms-something` and a reader deciding whether two
+    // runs are comparable would have nothing to compare. Refused rather than skipped, and the wording names
+    // the labels it does know, because the reader of this message is looking at a failed run.
+    const family = PROMPT_FAMILIES[label];
+    if (family === undefined) {
+      throw new Error(
+        `the artifact says extraction=${JSON.stringify(label)} and this arm knows no question by that name: ` +
+          `the labels are ${Object.keys(PROMPT_FAMILIES).join(', ')} (or \`none\`). An unrecognised label ` +
+          'cannot be compared with any reading this campaign has taken.',
+      );
+    }
+    if (extraction === undefined) {
+      throw new Error(
+        `the artifact claims \`extraction=${label}\` and the arm was handed no pipeline for it: the option ` +
+          'reached the record and not the constructor, so both sides of this pair printed turns and the delta ' +
+          'would be published under the treatment’s name. Pass `extractionCensus` from the layer that built ' +
+          'the pipeline.',
+      );
+    }
+    // The direction `V2` needed: the label names a question and the census names another.
+    //
+    // The harness builds the proposer and the pipeline in one function that no test can reach, so a template
+    // chosen wrongly there is invisible to every gate in this repository -- the run would be filed under the
+    // coverage prompt while its atoms came from the admission one, and the registration would then read the
+    // admission question's −12 points as the coverage question's answer. Absent versions are allowed through:
+    // an artifact written before this field exists made no claim, and refusing it would make the whole archive
+    // unreadable.
+    if (extraction.promptVersion !== undefined && !extraction.promptVersion.startsWith(family)) {
+      throw new Error(
+        `the artifact says extraction=${label} and its pipeline reports prompt ` +
+          `${JSON.stringify(extraction.promptVersion)}: the label names one question and the run asked ` +
+          `another, so every number here belongs to neither arm. The families are ` +
+          `${Object.entries(PROMPT_FAMILIES)
+            .map(([name, prefix]) => `${name} -> ${prefix}`)
+            .join(', ')}.`,
+      );
+    }
+    return;
   }
-  if (!claimed && extraction !== undefined && (extraction.calls > 0 || extraction.atoms > 0)) {
+  if (extraction !== undefined && (extraction.calls > 0 || extraction.atoms > 0)) {
     throw new Error(
-      `the artifact says extraction=${config.extraction ?? 'none'} and its pipeline made ` +
+      `the artifact says extraction=${label ?? '<absent>'} and its pipeline made ` +
         `${extraction.calls} call(s) publishing ${extraction.atoms} atom(s): the treatment ran under the ` +
-        'control’s name, and every other field of this artifact would agree with the label.',
+        'control’s name -- or under no name at all, which is the archive case and is refused for the same ' +
+        'reason: an artifact that predates the field and carries a pipeline’s counts is two claims in one ' +
+        'record, and neither can be checked against the other.',
     );
   }
 }

@@ -693,3 +693,83 @@ class TestThePairCheck:
             module.main(['--no-budget', '--pair-with', '44717750493', '--set', 'capability=MR'])
         assert 'refusing to pair' in str(raised.value)
         assert written == []
+
+
+class TestTheExtractionPrompt:
+    """Which question the extraction asks, and why the answer is written on every dispatch.
+
+    `PREREGISTRATION-EXTRACTION.md` §6 read the admission question at −12.17 points of `IE` while keeping
+    35.6% of the names; `PREREGISTRATION-EXTRACTION-V2.md` §2 asks the coverage question under bars of its
+    own. The two runs are one variable apart, so a dispatch that could not say which one it meant would make
+    the second reading indistinguishable from a repeat of the first -- and a stale `coverage` left in the
+    repository variable would silently make the *next* dispatch the wrong experiment.
+    """
+
+    def test_absent_means_the_question_every_archived_artifact_was_asked(self) -> None:
+        module = _module()
+        assert module.extraction_prompt_switch({}) == 'triage'
+        assert module.extraction_prompt_switch({module.EXTRACTION_PROMPT_VARIABLE: ''}) == 'triage'
+
+    def test_every_value_the_arm_implements_round_trips(self) -> None:
+        # The two names are the arm's two label spellings, held here rather than imported because this is a
+        # Python process talking to the API -- the same reason the pairing list is duplicated.
+        module = _module()
+        for name in ('triage', 'coverage'):
+            assert module.extraction_prompt_switch({module.EXTRACTION_PROMPT_VARIABLE: name}) == name
+        assert module.extraction_prompt_switch({module.EXTRACTION_PROMPT_VARIABLE: ' COVERAGE '}) == (
+            'coverage'
+        )
+
+    def test_a_value_the_arm_cannot_read_is_refused_here(self) -> None:
+        # Refused rather than read as triage: a run that fell back would publish the admission question's
+        # accuracy under the coverage question's name, which is the one comparison this variable makes.
+        module = _module()
+        with pytest.raises(SystemExit) as refusal:
+            module.extraction_prompt_switch({module.EXTRACTION_PROMPT_VARIABLE: 'exhaustive'})
+        assert module.EXTRACTION_PROMPT_VARIABLE in str(refusal.value)
+
+    def test_the_variable_is_reset_on_every_dispatch(self, monkeypatch, capsys) -> None:  # noqa: ANN001
+        # The delete is the reset: the workflow falls back to `atoms` for an absent variable, so a dispatch
+        # that says nothing restores the archived question instead of inheriting the last experiment's.
+        module = _module()
+        written: list[tuple[str, str]] = []
+        monkeypatch.setattr(module, 'req', lambda *a, **k: {'tree': {'sha': 'b' * 40}})
+        monkeypatch.setattr(module, 'remote_head', lambda: 'a' * 40)
+        monkeypatch.setattr(module, 'local_tree', lambda: 'b' * 40)
+        monkeypatch.setattr(module, 'staleness_refusal', lambda *_: None)
+        monkeypatch.setattr(
+            module,
+            'write_variable',
+            lambda name, value: written.append((name, value)) or value,
+        )
+        monkeypatch.delenv(module.EXTRACTION_PROMPT_VARIABLE, raising=False)
+        monkeypatch.setenv(module.PAIRING_VARIABLE, 'extraction')
+
+        assert module.main(['--no-budget', '--set', 'model=deepseek:deepseek-chat']) == 0
+        assert (module.EXTRACTION_PROMPT_VARIABLE, '') in written, written
+        out = capsys.readouterr().out
+        # The composed value, not the variable: `atoms` is what the artifact will say, and it is what a
+        # reader compares against the previous artifact before this run finishes.
+        assert 'extraction=atoms' in out
+        assert 'extraction=atoms-coverage' not in out
+
+    def test_a_coverage_dispatch_says_which_artifact_label_it_will_produce(
+        self, monkeypatch, capsys
+    ) -> None:  # noqa: ANN001
+        module = _module()
+        written: list[tuple[str, str]] = []
+        monkeypatch.setattr(module, 'req', lambda *a, **k: {'tree': {'sha': 'b' * 40}})
+        monkeypatch.setattr(module, 'remote_head', lambda: 'a' * 40)
+        monkeypatch.setattr(module, 'local_tree', lambda: 'b' * 40)
+        monkeypatch.setattr(module, 'staleness_refusal', lambda *_: None)
+        monkeypatch.setattr(
+            module,
+            'write_variable',
+            lambda name, value: written.append((name, value)) or value,
+        )
+        monkeypatch.setenv(module.PAIRING_VARIABLE, 'extraction')
+        monkeypatch.setenv(module.EXTRACTION_PROMPT_VARIABLE, 'coverage')
+
+        assert module.main(['--no-budget', '--set', 'model=deepseek:deepseek-chat']) == 0
+        assert (module.EXTRACTION_PROMPT_VARIABLE, 'coverage') in written, written
+        assert 'extraction=atoms-coverage' in capsys.readouterr().out

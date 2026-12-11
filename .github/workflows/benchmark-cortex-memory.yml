@@ -762,7 +762,16 @@ jobs:
           # the only way to reach `atoms` is to name the pair that measures it. A dispatch that set the switch
           # alone would compare atoms against the reference pipeline -- two systems, not one flag -- which is
           # the comparison `arm-pairing.ts` exists to prevent.
-          CORTEX_MEMORY_EXTRACTION: ${{ vars.CORTEX_MEMORY_AB == 'extraction' && 'atoms' || 'none' }}
+          #
+          # `PREREGISTRATION-EXTRACTION-V2.md` §2 adds the third value on the same channel. The question the
+          # prompt asks is *not* a second pairing: both values print atoms, so the graph of sides is the same
+          # and the only thing that differs is the bytes the model is sent. It therefore has to ride inside the
+          # one value the artifact prints -- a separate `EXTRACTION_PROMPT` variable would let a run record
+          # `atoms` with a prompt nobody dispatched, which is the `resolution` defect (§13.313) one axis over.
+          #
+          # The fallback stays `atoms` rather than `atoms-coverage`: every artifact on disk that says `atoms`
+          # was the admission question, and a reader checking out this commit must get that configuration back.
+          CORTEX_MEMORY_EXTRACTION: ${{ vars.CORTEX_MEMORY_AB == 'extraction' && (vars.CORTEX_MEMORY_EXTRACTION_PROMPT == 'coverage' && 'atoms-coverage' || 'atoms') || 'none' }}
           # Section 13.83's reach, passed the same way. Blank means every route; the untouched
           # routes are this experiment's control.
           CORTEX_MEMORY_EVIDENCE_ROLES_ROUTES: ${{ github.event.inputs.cortex_memory_evidence_roles_routes }}

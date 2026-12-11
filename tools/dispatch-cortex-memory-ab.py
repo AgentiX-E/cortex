@@ -187,6 +187,20 @@ PAIRINGS = (
     "extraction",
 )
 
+# Which question the extraction asks, when the pairing above selects one at all.
+#
+# A variable of its own rather than a tenth pairing, because both values print atoms: the graph of sides is
+# identical, and the only thing that differs is the bytes the model is sent. It is therefore metadata about the
+# treatment -- like the pairing, and like the pairing it does not enter the departure list, which diffs the
+# arm's *inputs* against the registration -- but unlike the pairing it does appear in the artifact, because
+# `memoryArmConfig.extraction` composes the two into one value (`atoms`, `atoms-coverage`).
+#
+# `PREREGISTRATION-EXTRACTION.md` §6 read the admission question and lost 12.17 points of `IE` while keeping
+# 35.6% of the names; `PREREGISTRATION-EXTRACTION-V2.md` §2 dispatches the coverage question under bars of its
+# own. The two are one hypothesis apart, so the dispatch has to be able to name which one it means.
+EXTRACTION_PROMPT_VARIABLE = "CORTEX_MEMORY_EXTRACTION_PROMPT"
+EXTRACTION_PROMPTS = ("triage", "coverage")
+
 # §13.312's judge pin, reachable from the only workflow that dispatches a **pair** of arms.
 #
 # `llm-factory.ts` has read `CORTEX_JUDGE_MODEL` since §13.312 and `judge-audit.yml` exposes it as an
@@ -1407,6 +1421,30 @@ def reply_repair_switch(environ: dict[str, str] | None = None) -> str:
     return raw
 
 
+def extraction_prompt_switch(environ: dict[str, str] | None = None) -> str:
+    """Which question this dispatch asks of the extraction, `triage` when it names nothing.
+
+    Strict, and for the reason every switch here is: the arm's `readExtraction` would refuse a typo, but it
+    would refuse it inside a job that has already paid for a dataset read -- and a value that fell back to
+    `triage` would publish the admission question's accuracy under the coverage question's name, which is the
+    one comparison this variable exists to make.
+
+    `triage` rather than `coverage` as the default, because it is what every archived artifact was dispatched
+    under: a reader who reruns this script without arguments must get the registered arm back.
+    """
+    raw = ((environ if environ is not None else os.environ).get(EXTRACTION_PROMPT_VARIABLE) or "").strip().lower()
+    if raw == "":
+        return "triage"
+    if raw not in EXTRACTION_PROMPTS:
+        raise SystemExit(
+            f"{EXTRACTION_PROMPT_VARIABLE} must be one of "
+            f"{', '.join(repr(name) for name in EXTRACTION_PROMPTS)} or unset in the dispatcher's "
+            f"environment, got {raw!r}. An unrecognised value is refused rather than read as triage, "
+            "because the run it would produce asks the admission question while the dispatch named another."
+        )
+    return raw
+
+
 def admission_threshold_switch(environ: dict[str, str] | None = None) -> str:
     """The value the admission gate cuts at, `'0'` when the dispatcher names nothing.
 
@@ -2110,6 +2148,21 @@ def main(argv: list[str] | None = None) -> int:
     pairing = arm_pairing()
     write_variable(PAIRING_VARIABLE, pairing)
     print(f"{PAIRING_VARIABLE} = {pairing}{' *' if pairing != 'reference' else ''}")
+    # Written unconditionally beside the pairing, and empty -- a delete -- when it names the archived question:
+    # the workflow falls back to `atoms` for an absent variable, so the reset is "the question every artifact on
+    # disk was asked", and a stale `coverage` cannot leak into the next dispatch.
+    prompt = extraction_prompt_switch()
+    write_variable(EXTRACTION_PROMPT_VARIABLE, "" if prompt == "triage" else prompt)
+    if pairing == "extraction":
+        print(
+            f"{EXTRACTION_PROMPT_VARIABLE} = {prompt}"
+            f"{' *' if prompt != 'triage' else ''} -> extraction="
+            f"{'atoms-coverage' if prompt == 'coverage' else 'atoms'}"
+        )
+    else:
+        print(
+            f"{EXTRACTION_PROMPT_VARIABLE} = {prompt} (not read: pairing={pairing} prints no atoms)"
+        )
     print(
         f"{INDEX_EMBEDDING_VARIABLE} = {index_embedding}"
         f"{' *' if index_embedding != 'injected' else ''}"

@@ -307,6 +307,16 @@ export type PartialAblation = {
  * that invalidated its own entries.
  */
 export type ExtractionCensusReading = {
+  /**
+   * The question the pipeline asked (`triage-proposer/v4`, `extraction-proposer/v1`).
+   *
+   * Optional because artifacts written before the field exist and must stay readable; **not** defaulted,
+   * because the default would be a claim about a run that never made one. `PREREGISTRATION-EXTRACTION-V2`
+   * added it so the artifact can be held to its own label: the harness builds the proposer and the pipeline
+   * in a function no test calls, so "the label says coverage and the pipeline asked triage" is a pairing
+   * only the artifact can refuse.
+   */
+  readonly promptVersion?: string;
   /** Distinct sentences asked about, memo hits included. */
   readonly turns: number;
   /** Calls actually spent. */

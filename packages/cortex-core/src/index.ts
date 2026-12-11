@@ -286,9 +286,11 @@ export {
 } from './extraction/atom.js';
 export { DEFAULT_MAX_ENTRIES, ExtractionCache, type ExtractionStats } from './extraction/cache.js';
 export {
+  COVERAGE_TEMPLATE,
   MAX_FACTS,
   MAX_FACT_CHARS,
   PROPOSER_PROMPT_VERSION,
+  TRIAGE_TEMPLATE,
   TriageProposer,
   buildProposerPrompt,
   type ProposalFailure,

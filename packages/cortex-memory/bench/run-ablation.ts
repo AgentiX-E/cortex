@@ -93,7 +93,7 @@ import { retryStats, type RetryExhaustion } from '@agentix-e/cortex-ai';
 // `extraction: { llm }` until `PREREGISTRATION-EXTRACTION.md` §4 withdrew it, so this entry point builds the same
 // object rather than a second implementation of the four gates. The withdrawal is why this is now the only
 // construction of it outside a test: the mechanism's reader is a dispatch, not a deployment.
-import { TriageProposer } from '@agentix-e/cortex-core';
+import { COVERAGE_TEMPLATE, TRIAGE_TEMPLATE, TriageProposer } from '@agentix-e/cortex-core';
 import {
   NaturalLanguageMemorySystem,
   buildRetrievalRelevanceIndex,
@@ -446,6 +446,18 @@ type ArmTreatment = PairingTreatment & {
    * branch and the feature branch take the same path to the constructor.
    */
   readonly units: RelevanceUnits;
+  /**
+   * Whether the extraction asks the **coverage** question (`extraction-proposer/v1`) rather than the archived
+   * admission one (`triage-proposer/v4`).
+   *
+   * Here rather than in `PairingTreatment`, because it is not something a pairing can require: both atom
+   * spellings print atoms, so the two sides of `pairing=extraction` are the same two and the only thing that
+   * differs is the bytes the model is sent. It is still a side-level fact rather than a read of `armOptions`
+   * inside the constructor, for the reason `reader` and `superseded` are -- under any other pairing the
+   * baseline branch spreads this record with one key rewritten, and a value read from the environment would
+   * travel across that branch and put the treatment on both sides.
+   */
+  readonly coverage: boolean;
 };
 
 /**
@@ -1117,7 +1129,12 @@ async function main(): Promise<void> {
     // `pairing=extraction` this same construction is asked for twice with one key between the sides, and a
     // read of the parsed option there would print atoms on both -- the `resolution` defect, which cost nine
     // rounds before the pairing existed to expose it.
-    extraction: armOptions.extraction === 'atoms',
+    extraction: armOptions.extraction !== undefined && armOptions.extraction !== 'none',
+    // Which question the extraction asks. A second key rather than part of the boolean, because the two
+    // sides of `pairing=extraction` differ in *whether* the renderer runs, while `V2`'s dispatch differs in
+    // *what it asks* -- and a variant spelled as `extraction: true` with a different prompt would let the
+    // pairing's own guard pass for a treatment it does not administer.
+    coverage: armOptions.extraction === 'atoms-coverage',
   };
 
   // PREREGISTRATION-EXTRACTION.md §2. The pipeline is built ONCE, outside every instance, and that is the cost
@@ -1134,12 +1151,27 @@ async function main(): Promise<void> {
   // the root does not expose, and since §4 of the registration the root does not offer this option at all), so
   // it constructs the shipped four gates of `atom.ts`'s pipeline and the shipped prompt version through the
   // public seam rather than a copy of them.
+  //
+  // The template is chosen from the label rather than from a variable of its own, so the artifact's
+  // `extraction=atoms-coverage` and the bytes the model was sent cannot disagree -- the failure
+  // `arm-pairing.ts` calls the `resolution` defect, one axis over. `promptVersion` is read off the proposer
+  // for the third time in the same spirit: the memo is keyed by `(text, promptVersion)`, so a pipeline that
+  // defaulted to the triage version while a coverage proposer filled it would file two different questions
+  // under one cache entry.
   const extractionProposer =
-    armTreatment.extraction === true ? new TriageProposer({ llm: featureLlm }) : undefined;
+    armTreatment.extraction === true
+      ? new TriageProposer({
+          llm: featureLlm,
+          template: armTreatment.coverage === true ? COVERAGE_TEMPLATE : TRIAGE_TEMPLATE,
+        })
+      : undefined;
   const extractionPipeline =
     extractionProposer === undefined
       ? undefined
-      : prepareExtraction({ propose: (text: string) => extractionProposer.propose(text) });
+      : prepareExtraction({
+          propose: (text: string) => extractionProposer.propose(text),
+          promptVersion: extractionProposer.promptVersion,
+        });
   // The reader the arm takes, as a value rather than a `!` inside a closure: the arm validates the payload and
   // recomputes the share, so nothing here can make the meter disagree with the counts it is derived from.
   const extractionCensusReader =
@@ -1562,7 +1594,9 @@ async function main(): Promise<void> {
         // reference pair is how a gain would be charged to extraction while belonging to the cognitive
         // layer's whole difference from the reference pipeline -- the same mistake `reader` and `superseded`
         // document above.
-        return buildCortex({ ...armTreatment, extraction: false });
+        // `coverage: false` beside it: the control asks no question at all, and a record that kept `true` there
+        // would say the baseline side was dispatched for a prompt it never sent.
+        return buildCortex({ ...armTreatment, extraction: false, coverage: false });
     }
   };
 
