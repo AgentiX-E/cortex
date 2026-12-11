@@ -145,7 +145,10 @@ describe('the memo is a thing a caller can hold', () => {
 });
 
 describe('every failure falls back to the turn the product already knows how to print', () => {
-  it('counts a provider that throws, and does not cache it', async () => {
+  it('counts a provider that throws, and prints the turn on every later ask', async () => {
+    // The count is the census' job; the *decision* is what has to be stable. A throw that was re-asked on the
+    // next pass printed one prompt when it failed and another when it succeeded, which is how `48725554115`
+    // moved question `8464fc84` across three of its four passes.
     let calls = 0;
     const pipeline = prepareExtraction({
       propose: async () => {
@@ -157,9 +160,9 @@ describe('every failure falls back to the turn the product already knows how to 
     expect(await pipeline.atomsFor(SOURCE)).toBeUndefined();
     expect(await pipeline.atomsFor(SOURCE)).toBeUndefined();
 
-    // Two calls: a network failure is a fact about the network, not about the sentence.
-    expect(calls).toBe(2);
-    expect(pipeline.census().failed).toEqual({ provider: 2, malformed: 0 });
+    expect(calls).toBe(1);
+    expect(pipeline.census().failed).toEqual({ provider: 1, malformed: 0 });
+    expect(pipeline.census().cache).toMatchObject({ hits: 1, misses: 1 });
   });
 
   it('counts a malformed reply separately, because the fixes are different', async () => {
@@ -374,7 +377,7 @@ describe('a proposal that is not ok, by reason', () => {
    * and *is* cached only when the model answered something interpretable. Merging them would let a run
    * that never reached the model read as one that reached it and was refused.
    */
-  it('counts a provider error and does not cache the sentence', async () => {
+  it('counts a provider error and settles the sentence, so a later pass prints the same thing', async () => {
     let calls = 0;
     const pipeline = prepareExtraction({
       propose: async (): Promise<ProposalResult> => {
@@ -386,11 +389,11 @@ describe('a proposal that is not ok, by reason', () => {
     expect(await pipeline.atomsFor(SOURCE)).toBeUndefined();
     expect(await pipeline.atomsFor(SOURCE)).toBeUndefined();
 
-    expect(calls).toBe(2);
+    expect(calls).toBe(1);
     expect(pipeline.census()).toMatchObject({
-      calls: 2,
+      calls: 1,
       atoms: 0,
-      failed: { provider: 2, malformed: 0 },
+      failed: { provider: 1, malformed: 0 },
     });
   });
 
@@ -407,6 +410,34 @@ describe('a proposal that is not ok, by reason', () => {
       calls: 1,
       failed: { provider: 0, malformed: 1 },
       withoutAtoms: 0,
+    });
+  });
+});
+
+describe('a failure is a decision, not an event', () => {
+  it('renders the same bytes whether the provider failed and then recovered, or failed throughout', async () => {
+    // The property `48725554115` violated: pass 1 saw a provider error and printed the turn, pass 3 got atoms
+    // and printed those, so the question was shown two different prompts. Caching the decision makes the second
+    // render identical to the first -- and the census still says the sentence was one the provider failed on.
+    let calls = 0;
+    const pipeline = prepareExtraction({
+      propose: async () => {
+        calls += 1;
+        if (calls === 1)
+          return { ok: false, failure: { reason: 'provider-error', detail: 'upstream 502' } };
+        return proposal(SOURCE.slice(0, 24));
+      },
+    });
+    const turns = [turn(SOURCE, 'a')];
+
+    const [first, second] = await Promise.all([pipeline.render(turns), pipeline.render(turns)]);
+
+    expect(first.map((entry) => entry.content)).toEqual([SOURCE]);
+    expect(second.map((entry) => entry.content)).toEqual([SOURCE]);
+    expect(pipeline.census()).toMatchObject({
+      calls: 1,
+      atoms: 0,
+      failed: { provider: 1, malformed: 0 },
     });
   });
 });

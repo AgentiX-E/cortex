@@ -231,8 +231,12 @@ export class ExtractionPipeline {
     try {
       result = await this.#propose(body);
     } catch {
-      // A throw is a caller's proposer misbehaving, not a fact about the sentence: counted, not cached.
+      // A throw is a caller's proposer misbehaving rather than a fact about the sentence, and it is still
+      // counted as such -- but it is cached as "print the turn", for the reason the block below records: a
+      // second pass that gets a different answer prints a different prompt, and a prompt that moves between
+      // repetitions voids the pairing this arm exists to produce.
       this.#providerFailed += 1;
+      this.#cache.put(body, this.#version, []);
       return undefined;
     }
 
@@ -240,6 +244,22 @@ export class ExtractionPipeline {
       if (result.failure.reason === 'provider-error' || result.failure.reason === 'malformed') {
         if (result.failure.reason === 'provider-error') this.#providerFailed += 1;
         else this.#malformed += 1;
+        // Cached as "print the turn", and the reversal is deliberate.
+        //
+        // ## Why a failure is now a decision rather than a non-event
+        //
+        // The first version left a provider error uncached, on the argument that it is a statement about the
+        // network rather than about the sentence, so a later ask should try again. That is right for a product
+        // and wrong for a measurement: `48725554115` re-asked a sentence that had failed, got atoms the second
+        // time, and printed a **different prompt** for question `8464fc84` in three of its four passes. A prompt
+        // that moves between repetitions is a repetition that measured a different experiment, which is the one
+        // thing a paired delta cannot survive -- and it was one question in 150, so nothing else in the artifact
+        // could have noticed.
+        //
+        // What is not cached is the **counting**: `failed.provider` still reports this sentence as one the
+        // provider failed on, so a run that restarted the pipeline on a bad network is visible in the census
+        // rather than laundered into a mechanism that "chose" to print turns.
+        this.#cache.put(body, this.#version, []);
         return undefined;
       }
       // `empty` and `all-withheld`: the model answered, and the answer is "nothing usable".
