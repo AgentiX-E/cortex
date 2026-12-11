@@ -31,6 +31,63 @@ magnitude above the resolution at R = 2. A third and fourth repetition buy preci
 cannot use, at 17.16 CNY each. If the delta lands between 2 and 4 anyway, the answer is a larger
 cohort, not more repetitions of this one, and that is a different registration.
 
+## 1a. The amendment of 2026-12-11: the endpoint's third limit, and the clip it forces
+
+**Written after the treatment dispatch (`48790866579`) and before any accuracy number was read, and it
+moves no bar.** It records a measurement that did not exist when this file was written, and the one
+configuration value that measurement forces. The bars in §2 are unchanged, and no number in §3 was
+edited.
+
+`§13.115` and §1 above both rest on two published limits -- 128 documents per call, 4,096 characters
+per document. There is a third, which the provider does not publish and its gateway enforces: the
+**total** of `query` plus `documents` in one call. `probe-quota.yml` measured it on 2026-12-11 with a
+four-rung ladder and then a bisection, on English prose (the limit is counted in tokens, so a filler of
+one repeated character under-counts it by an order of magnitude):
+
+| rung | documents x characters | total | answer |
+| --- | ---: | ---: | --- |
+| control | 8 x 200 | 1,600 | `200`, 8 scores |
+| typical | 128 x 400 | 51,200 | `200`, 128 scores |
+| one long passage | 127 x 400 + 1 x 4096 | 55,296 | `200`, 128 scores |
+| **the new clip** | **128 x 768** | **98,304** | **`200`, 128 scores** |
+| — | 128 x 800 | 102,400 | `200`, 128 scores |
+| — | 128 x 1,000 | 128,000 | `400 {"code":"1214","message":"query+document超长"}` |
+| — | 128 x 1,200 | 153,600 | `400 1214` |
+| the registered clip | 128 x 4,096 | 524,288 | `400 1214` |
+| a repeated passage | 128 x 200, last one repeats the first | 25,600 | `200`, 128 scores -- no de-duplication |
+| an empty passage | 128 x 200, one empty | 25,600 | `200`, 128 scores -- an empty document is accepted |
+| a model that does not exist | 8 x 200, `rerank-2` | 1,600 | `400 1211 模型不存在` (and `1214` above it: the length check runs first) |
+
+**What that means for this pair.** The registered per-document clip of 4,096 allows a full pool of
+**524,288** characters -- four to five times the cap, so the clip was never a bound on the call at all:
+a question whose 128 retrieved turns averaged 1,000 characters was refused outright. Smoke
+`48781032069` lost **4 of 12** questions to it and reported the registered assembly failure:
+
+> **Assembly failure, not a null result.** 4 of 12 invocations returned nothing usable...
+
+and the loss is not noise. The pool runs long exactly on the multi-session questions `S7` reads, so the
+questions that lost the stage are the ones the stage exists for, and a delta read across them would be
+biased against the capability this pair was registered to measure.
+
+**The configuration.** `CORTEX_MEMORY_RERANK_MAX_DOCUMENT_CHARS` is **768**, which makes a full pool
+98,304 characters -- under the 102,400 the endpoint accepted, with 4% margin for the query. It costs a
+turn longer than 768 characters its prefix, which is the mechanism `§13.115` already registered and
+counts: `clipped` said how often the ordering judged one, and the reader still sees the whole turn. The
+same value is declared in all three workflows that speak to this endpoint, because an artifact whose
+`rerank.bounds.maxDocumentChars` differs from the arm's is a different configuration read as the same
+one.
+
+**The evidence that it works, in the order it arrived.** The second smoke (`48790056886`, 6 questions x
+2 passes, the same shape as the first) reports `calls 12`, `pairs 1536`, **`fallbacks 0`**,
+`changed 12 (100.0%)`, `clipped 422`. The first smoke at the 4,096 clip reported `fallbacks 4`,
+`changed 8`, `clipped 8`. Nothing else moved between them, so the clip is the difference, and 27% of
+passages being judged on a 768-character prefix is the price.
+
+**What this amendment does not do.** It does not change bar 1. `fallbacks = 0` still has to hold over
+500 questions, and a transient throttle over four times as many calls is still a possible failure --
+the smoke proves the configuration can reach zero, not that it will. If `fallbacks > 0` the decision is
+§3's first: fix the call and re-dispatch, and nothing else in this document is read.
+
 ## 2. The bars
 
 | # | bar | value | where it comes from |
