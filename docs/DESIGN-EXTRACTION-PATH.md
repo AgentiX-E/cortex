@@ -312,3 +312,10 @@ The lesson §11 states is the design consequence and it is unchanged by this sec
 not reduction.** A renderer that prints the turn *and* its atoms, or one whose prompt asks for every fact
 rather than for the memorable ones, is a new mechanism with a new bill, and it needs a new registration with
 new bars before it needs a caller.
+
+And the instrument the withdrawal shipped has now been read, on the same population: **entity retention 35.6%**
+(9,259 of 26,018 names kept) beside **−12.17 points** of `IE` accuracy, with `D1` at 7.0% and passing. That is the
+sentence this design has been trying to say since §11 in one number -- the atoms are not slices, they are
+paraphrases that keep the verb and drop the name -- and it is why the next variant has to be a prompt that answers
+*what is there* rather than a threshold on the old one. `MEASURE-ENTITY-RETENTION.md` §4 has the table;
+`PREREGISTRATION-EXTRACTION.md` §7 has the replication.

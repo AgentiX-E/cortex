@@ -251,3 +251,44 @@ dispatch refutes is the **strong** form built on the admission prompt -- extract
 one atom per turn. It does not refute a renderer that prints the turn *and* the atoms, or one whose
 prompt is asked for every fact rather than for the memorable ones. Both are new registrations, and
 neither may reuse this one's bars: this one is spent.
+
+## 7. The diagnosis: what the retention reading says
+
+The instrument `MEASURE-ENTITY-RETENTION.md` defines was read on the same population, the same pairing and the
+same registration, three commits later (`48728455590`, dispatched 2026-12-11T06:26Z, tree of `6c9a8907`).
+
+| | first dispatch `48704774588` | diagnosis `48728455590` |
+| --- | --- | --- |
+| control | 95.00% | **94.83%** (142/150 on the first pass) |
+| treatment | 80.00% | **82.67%** (125/150) |
+| delta | −15.00 points (−22.5 questions) | **−12.17 points (−18.25 questions)** |
+| sold / bought | 27 / 5 | 22 / 5 |
+| exact McNemar | 1.1e-4 | **1.5e-3** |
+| `D1` verbatim share | 7.1% | **7.0%** (670 of 9,578) |
+| entity retention | *not measured* | **35.6%** (9,259 of 26,018 names) |
+| proposer calls | 2,974 | **2,968** |
+| provider failures | 8 | **4** |
+
+Three readings, and the third is the one this section exists for:
+
+1. **The direction replicates.** A second run of the same registration loses 12.2 points where the first lost
+   15.0. Both are significant; neither is a fluke of one afternoon's network.
+2. **`D1` passes in both.** 7.0% against a 45% ceiling: the atoms are still maximally unlike slices, which is
+   why a guard on shape could never have caught this.
+3. **Entity retention is 35.6%.** The atoms kept one name in three. Across 11,912 turns the proposer was handed
+   26,018 name-bearing tokens and printed 9,259 of them, and the accuracy that went with the other 16,759 was
+   12.2 points. The instrument and the failure are on the same axis, which is the property the first dispatch
+   could not establish and the reason the measure was defined before this run rather than after it.
+
+What follows for the next registration is stated in `DESIGN-EXTRACTION-PATH.md` §11 and is not new here: the
+axis is **coverage**, not reduction. `triage-proposer/v4` is an admission prompt -- it answers *what is worth
+remembering* -- and a renderer has to answer *what is there*. A prompt that asks the second question is a new
+mechanism, dispatched under new bars, and 35.6% is the floor it has to clear before its accuracy is read.
+
+The two determinism fixes this dispatch also paid for are recorded in §6.3's commit trail rather than here,
+because they are about the arm rather than the mechanism: `render` de-duplicated within one call and the arm
+builds one pipeline for all workers, so two workers could ask about the same sentence at the same time and print
+different atoms for it; and a provider error was not cached, so a sentence that failed in pass 1 and answered in
+pass 3 printed the turn in one pass and atoms in another. `48723144975` and `48725554115` failed repeat identity
+on 2 and 1 questions respectively because of those two, and this dispatch is the first whose four passes are the
+same experiment.

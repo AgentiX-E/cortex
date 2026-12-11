@@ -1,7 +1,8 @@
 # Measuring entity retention
 
-**Status:** instrument shipped (`ExtractionPipeline.census().entityRetention`), reading **unrun**. No bar is
-registered here, and that is deliberate: §4 says why.
+**Status:** instrument shipped (`ExtractionPipeline.census().entityRetention`) and **read once: 35.6%** on
+`48728455590` (9,259 of 26,018 names kept, beside 82.67% accuracy against a 94.83% control). No bar is registered
+here, and that is deliberate: §4 says why.
 
 ## 0. The question
 
@@ -79,21 +80,33 @@ nobody can reproduce it.
 `tools/readout-arm-run.py` prints it beside `D1` with the same three states -- a share, `no replaced turn
 carried a name`, and `no field in this census` for an artifact older than the reading.
 
-## 4. Why there is no bar here
+## 4. Why there is no bar here, and what the first reading bought
 
-A bar drawn after seeing the number it would have caught is a circle around a result. This document defines
-what is counted and how; **the bar belongs to the next registration**, which will also have to say what
-mechanism it is testing -- and the mechanism is already visible from the reading above:
+A bar drawn after seeing the number it would have caught is a circle around a result. This document defines what
+is counted and how; **the bar belongs to the next registration**, which will also have to say what mechanism it is
+testing.
 
-`triage-proposer/v4` is an **admission** prompt. It asks what is worth remembering. A renderer has to ask what
-is *there*. Between those two questions sits everything an `IE` question asks for, and no threshold on this
-instrument changes which question was asked.
+The first reading, on the registration's own population three commits after the withdrawal
+(`48728455590`, 150 `IE` questions × 4):
 
-So the first use of this count is a **diagnosis** of the withdrawn mechanism: re-read the same 150 questions ×
-4 with the census in place and see whether the retention share tracks the 22.5 questions that went. If it
-does, the instrument is calibrated and the next registration can price a prompt that answers the other
-question. If it does not, the loss was somewhere else and the next experiment must be chosen differently --
-which is the outcome worth paying 6 CNY to learn.
+| | |
+| --- | --- |
+| names in the replaced turns | **26,018** over 11,912 turns (2.2 per turn) |
+| names the atoms kept | **9,259** |
+| share | **35.6%** |
+| accuracy beside it | 82.67% treatment, 94.83% control, **−12.17 points** |
+| `D1` on the same run | 7.0% |
+
+So the answer to the question §3 was built for is **yes**: the retention share tracks the loss. Two thirds of the
+names were dropped and twelve points of accuracy went with them, while the shape guard read 7% and passed. The
+instrument is calibrated against a failure it did not cause, which is the only kind of calibration that means
+anything.
+
+What it also shows is where the next experiment has to aim. `triage-proposer/v4` is an **admission** prompt: it
+asks what is worth remembering. A renderer has to ask what is *there*, and 35.6% is what an admission prompt
+scores when it is asked to render. That is a mechanism change -- a prompt that answers the other question -- not a
+parameter, and it needs its own registration with its own bars. 35.6% is the floor it has to clear before its
+accuracy is read, which is the only use a number like this should have before a bar exists.
 
 ## 5. What would make this measure wrong
 
