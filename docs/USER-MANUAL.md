@@ -1045,6 +1045,13 @@ calls, and is told the 5.6 points before writing the integration rather than aft
 is how many characters of evidence a route may spend, and it is the single largest term in what a question
 costs. Three points have been measured or registered on the same 500 questions, same reader, same judge:
 
+> **These rows are the room table at the archived rendering, and the shipped arm is no longer rendered that
+> way.** A call that resolves a per-turn width resolves `resolution: 'layered'` with it (§6.12), and the same
+> room table reads **93.05% at 7,326 reader prompt tokens per question** over four repetitions of
+> `48098500569` (93.50% over the two passes of `45543010618`). The rows below are still the measurement that
+> chose the *room*; the rendering is a second axis and the two are not additive, so do not add the differences
+> together — a caller who builds the class by hand and names neither gets `raw` (§6.12).
+
 | room per route                                                   | accuracy   | reader prompt tokens per question | taken from                                                                             |
 | ---------------------------------------------------------------- | ---------- | --------------------------------- | -------------------------------------------------------------------------------------- |
 | `multi-session` 48,460, the other five 24,000                    | **91.25%** | **7,448**                         | **the registered arm** (`S16`, paired −1 question against `S9`, exact McNemar p = 1.0) |
