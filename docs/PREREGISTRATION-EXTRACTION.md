@@ -1,6 +1,6 @@
 # Pre-registration — the reader is shown atoms instead of turns
 
-**Status:** pending. Dispatchable, not dispatched.
+**Status:** decided. Dispatched 2026-12-11 as `48704774588` and read in §6: bar 1 **failed** by 34.5 questions (−22.5 against +12), bar 2 passed at 0.542, `D1` passed at 7.1%. The bars in §2 and the void rule in §4 are unchanged; §6 records what the reading obliges.
 
 **The block is gone.** This registration said `Blocked on: extraction` for one round, because
 `assembleMemory` had no such key. It has one now -- `extraction: { llm }` builds the shipped gates and
@@ -167,3 +167,68 @@ not depend on the run finishing.
 here: nothing in the arm refused a call, and the provider was the first thing to say no. A spend ceiling
 derived from the artifact's own `extraction.calls` is the next instrument, and it is deliberately not
 invented here — a made-up ceiling is a number that would have to be trusted rather than checked.
+
+## 6. Result — the reading
+
+Run `48704774588` executed the registration as written: `capability=IE` (all 150 questions), four repetitions,
+`pairing=extraction`, the registered reader, judge and room table. It finished in **16 minutes** and
+billed **5.90 CNY** at list price (8,128,999 prompt tokens, 79.6% of them cached, 429,016 completion
+tokens). The dispatch before it, `48575420551`, spent 94.78 CNY and 3h44m to reach two thirds of one
+pass and `402`; §5's placement fix is **16x cheaper and 14x faster** than the run that failed, and that
+is the first thing this dispatch measures.
+
+| bar | what it asked | reading | verdict |
+| --- | --- | --- | --- |
+| 1 | net ≥ +12 correct on `IE` | **−22.5** (27 sold, 5 bought; exact McNemar p = 1.1e-4) | **fail** |
+| 2 | prompt tokens per question ≤ 0.85× the control | **0.542** (2,799 against 5,161) | pass |
+| 3 | the control's prompts byte-identical to the registered arm's | **unread** — `48098500569`'s artifact has expired, so no digest pair exists | unread |
+| `D1` | `verbatimShare` ≤ 45% | **7.1%** (671 of 9,449) | pass |
+
+Accuracy: control **95.00%** on `IE` (aggregate of four; 143/150 on the first pass), treatment **80.00%**
+(121/150). Wilson intervals [90.68, 97.72] and [73.61, 86.19] do not overlap; Welch p = 6.2e-8.
+
+**No bar moved, and the revert rule fires.** §4 says bar 1 failing removes the option from
+`assembleMemory` rather than defaulting it off, and that is what happens -- as a change of its own,
+because the withdrawal has to relocate the two guards this option's tests hold (`the reach is the prompt,
+not the route` and `holds the evidence set still`) rather than delete them with the seam. Until that
+lands, nothing ships the mechanism: no profile sets the key, the manual has never offered it, and the
+only caller is the instrument.
+
+### 6.1 Why it lost, and the number behind it
+
+The census is the explanation: **9,449 atoms from 11,912 turns -- 0.79 atoms per turn**, with 6.9% of
+turns printing whole because no atom came back. The proposer is `triage-proposer/v4`, which is an
+**admission** prompt: it decides what is worth remembering. What an admission filter discards is exactly
+the incidental detail an `IE` question asks about.
+
+The exhibit is question `51a45a95`, *"Where did I redeem a $5 coupon on coffee creamer?"*, gold
+**Target**. The delivered evidence contained the turn *"Target sends exclusive coupons and promotions to
+Target's email subscribers."* The arm answered **"in my email inbox"** -- the action survived the
+rewrite, the entity did not. That is not a retrieval failure and not a truncation: the turn was in the
+evidence set, and the atom that replaced it named the channel instead of the store.
+
+It is offered as an exhibit rather than as a measurement, because this artifact does not carry the atom
+text; what it carries is the count, and the count says the same thing in the aggregate -- the prompt
+halved and ten points of accuracy went with it.
+
+### 6.2 `D1` passed, and that is the finding
+
+7.1% is far below the 45% ceiling, so the atoms are **not** slices. The guard was written for the
+failure `MEASURE-DISTILLATION.md` priced -- an "atom" that is the first 240 characters of a turn, a
+window with extra steps -- and the arm is maximally distant from that. It failed the other way: an atom
+that paraphrases is as far from a slice as it is from the turn, and a paraphrase is where a named entity
+is dropped without anything in the census noticing.
+
+So the next guard cannot be verbatim share. The quantity that would have caught this is **entity
+retention**: of the named entities in a turn, how many survive into the atoms that replace it, printed
+beside the share. That is a `MEASURE-` registration of its own and it is not invented here, because a
+guard invented after seeing the number it would have caught is a bar drawn around a result.
+
+### 6.3 What this does not refute
+
+The hypothesis in §0 is *"a system can beat a verbatim window by choosing what text it prints"*, and
+`S10`'s +3 is a reading about the same idea at a much weaker strength: a window inside a turn. What this
+dispatch refutes is the **strong** form built on the admission prompt -- extraction as a lossy rewrite,
+one atom per turn. It does not refute a renderer that prints the turn *and* the atoms, or one whose
+prompt is asked for every fact rather than for the memorable ones. Both are new registrations, and
+neither may reuse this one's bars: this one is spent.

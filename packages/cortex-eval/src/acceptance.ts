@@ -618,19 +618,26 @@ export const CRITERIA: readonly Criterion[] = [
     id: 'D1',
     capability: 'extraction fidelity',
     metric: 'share of atoms that are verbatim runs of their frame',
-    dataset: 'A3 round 2 (20 pairs, prompt v4)',
+    dataset: 'LongMemEval-S `IE`, 150 questions x 4 repetitions, dispatch 48704774588, `pairing=extraction`',
     comparator: 'at-most',
     threshold: 0.45,
     unit: 'ratio',
     kind: 'aim',
+    // Read at **7.1%** on the registration's own dispatch: 671 of 9,449 published atoms are verbatim runs of
+    // the turn they came from. The bar was written for the failure `MEASURE-DISTILLATION.md` priced -- an
+    // "atom" that is the first 240 characters of a turn, i.e. a window with extra steps -- and 7.1% says the
+    // proposer is not doing that.
+    //
+    // The reading is worth more than its verdict, because the arm that produced it lost 22.5 questions of
+    // accuracy while passing this guard. A guard aimed at slicing cannot see paraphrase, and paraphrase is
+    // the direction this arm failed in: an atom that keeps the action and drops the entity ('coupons are sent
+    // to email subscribers' from 'Target sends coupons to Target's email subscribers') is maximally distant
+    // from a slice and equally distant from the turn. `PREREGISTRATION-EXTRACTION.md` §6 records the reading
+    // and what the next guard has to measure instead -- entity retention, not verbatim share.
     source: {
-      kind: 'unrun',
-      reason:
-        'the meter is now in the product -- `CortexMemory.extractionCensus()` reports `verbatimShare` over the atoms ' +
-        'a reader was actually shown -- and the reading is still unrun: it needs a dispatch of ' +
-        'PREREGISTRATION-EXTRACTION.md, which is priced there at 12-18 CNY for the pair. Until then the only ' +
-        'measurement of this quantity is the offline census over the 20 A3 pairs in docs/MEASURE-DISTILLATION.md ' +
-        '(44.1% on prompt v4), and that is a reading about a reviewed page rather than about a run',
+      kind: 'artifact',
+      path: 'cortex-docs/evidence/longmemeval/extraction-ie.json',
+      key: 'extraction.verbatimShare',
     },
     onMiss:
       'Above 45% the proposer is cutting sentences rather than extracting facts, which is the complaint that started this line of work.',

@@ -251,3 +251,33 @@ The cost model the registration quotes is unchanged as a number and now has a me
 `maxPromptChars` 48,000 and a 400-character turn cap, a question prints on the order of 72-120 turns, so the
 proposer bill is a function of the prompt rather than of the haystack — which is what the 15-22 CNY band
 assumed and what 94.78 CNY disproved.
+
+## 11. What the first reading says, and what this design still owes
+
+`PREREGISTRATION-EXTRACTION.md` §6 has the numbers; the design consequence belongs here. On the
+registration's own dispatch the mechanism **halved the prompt and lost 22.5 questions** of `IE`
+accuracy (95.00% → 80.00%, exact McNemar p = 1.1e-4). The bar that was written to catch a bad
+extraction -- `D1`, verbatim share ≤ 45% -- read **7.1%** and passed.
+
+So the guard and the failure were orthogonal, and the reason is in the census: **0.79 atoms per turn**.
+The proposer is `triage-proposer/v4`, an *admission* prompt. Admission asks what is worth remembering;
+a renderer has to ask what is *there*. Between those two questions sits everything an `IE` question
+asks for -- the store a coupon was redeemed at, the day a sister visited, the brand in a preference --
+and the second question is the one this design never asked.
+
+Three things follow, and none of them is a parameter change:
+
+1. **Extraction is not the axis; coverage is.** A renderer that prints atoms *and* the turn they came
+   from is a different mechanism with a different bill, and it is the cheapest test of whether the loss
+   is the rewrite or the reduction.
+2. **The guard has to measure entities, not verbatim runs.** An atom that paraphrases is maximally far
+   from a slice and can still be wrong, which is exactly what 7.1% beside −22.5 questions says. Entity
+   retention -- of the named entities in a turn, how many survive into its atoms -- is the quantity, and
+   it is a `MEASURE-` registration rather than a number invented after the result.
+3. **The composition root does not offer this.** §4 of the registration obliges the option's removal from
+   `assembleMemory`; until that lands, no profile sets it and the manual has never mentioned it.
+
+What survives unchanged is everything in §3 and §10: the substitution sits after the width, the bill is
+the prompt, the render is concurrent with a deterministic order, and a dead run still reports what the
+proposer cost. Those were the defects that cost 94.78 CNY, and the run that produced this reading spent
+**5.90 CNY in 16 minutes** -- 16x cheaper and 14x faster than the failure that found them.
