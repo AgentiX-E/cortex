@@ -618,7 +618,8 @@ export const CRITERIA: readonly Criterion[] = [
     id: 'D1',
     capability: 'extraction fidelity',
     metric: 'share of atoms that are verbatim runs of their frame',
-    dataset: 'LongMemEval-S `IE`, 150 questions x 4 repetitions, dispatch 48704774588, `pairing=extraction`',
+    dataset:
+      'LongMemEval-S `IE`, 150 questions x 4 repetitions, dispatch 48704774588, `pairing=extraction`',
     comparator: 'at-most',
     threshold: 0.45,
     unit: 'ratio',
