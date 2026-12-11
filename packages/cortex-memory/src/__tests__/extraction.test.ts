@@ -410,3 +410,60 @@ describe('a proposal that is not ok, by reason', () => {
     });
   });
 });
+
+describe('one call per sentence, across concurrent renders', () => {
+  /**
+   * The defect `48723144975` showed: the artifact passed every audit and failed repeat identity on two of 150
+   * questions, each sent two different prompts across four passes.
+   *
+   * `render` de-duplicates within one call, and the arm builds **one** pipeline for all workers, so two workers
+   * asking about the same wording at the same moment both missed the memo and both called the proposer. A model
+   * at temperature 0 still returns two different sentences often enough that the prompt a question is shown
+   * depended on which worker answered first -- and a prompt that moves between repetitions is a repetition that
+   * measured a different experiment.
+   */
+  it('asks once when two calls reach the same sentence together', async () => {
+    let calls = 0;
+    const pipeline = prepareExtraction({
+      propose: async () => {
+        calls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        // An attested prefix, so the projection publishes it -- and a different length per call, so two calls
+        // produce two different prompts. An unattested atom would be refused and the two renders would agree
+        // for the wrong reason.
+        return proposal(SOURCE.slice(0, 10 + calls * 5));
+      },
+    });
+
+    const [first, second] = await Promise.all([
+      pipeline.atomsFor(SOURCE),
+      pipeline.atomsFor(SOURCE),
+    ]);
+
+    expect(calls).toBe(1);
+    expect(first).toEqual(second);
+    expect(pipeline.census()).toMatchObject({ calls: 1, atoms: 1 });
+  });
+
+  it('renders the same bytes from two renders that overlap', async () => {
+    // The property the repetition check actually reads, at the size of one turn: identical input, identical
+    // output, whatever the interleaving.
+    let calls = 0;
+    const pipeline = prepareExtraction({
+      propose: async () => {
+        calls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        // An attested prefix, so the projection publishes it -- and a different length per call, so two calls
+        // produce two different prompts. An unattested atom would be refused and the two renders would agree
+        // for the wrong reason.
+        return proposal(SOURCE.slice(0, 10 + calls * 5));
+      },
+    });
+    const turns = [turn(SOURCE, 'a'), turn(SOURCE, 'b')];
+
+    const [left, right] = await Promise.all([pipeline.render(turns), pipeline.render(turns)]);
+
+    expect(calls).toBe(1);
+    expect(left.map((entry) => entry.content)).toEqual(right.map((entry) => entry.content));
+  });
+});

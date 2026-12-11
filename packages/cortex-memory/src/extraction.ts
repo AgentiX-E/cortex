@@ -168,6 +168,7 @@ export class ExtractionPipeline {
   #refusedUnattested = 0;
   #entityTokens = 0;
   #entityRetained = 0;
+  readonly #inFlight = new Map<string, Promise<readonly Atom[] | undefined>>();
 
   constructor(options: ExtractionOptions) {
     this.#propose = options.propose;
@@ -195,6 +196,36 @@ export class ExtractionPipeline {
     const memo = this.#cache.get(body, this.#version);
     if (memo !== undefined) return memo.length === 0 ? undefined : memo;
 
+    // One call per sentence, including across concurrent renders.
+    //
+    // ## The defect this closes, and how it was found
+    //
+    // `render` de-duplicates within one call, so a single prompt never asks about the same sentence twice. It
+    // cannot see a second render: the arm builds ONE pipeline and hands it to one instance per worker, so two
+    // workers asking about the same wording at the same time both miss the memo, both call the proposer, and
+    // both put a reply in the cache -- and a model at temperature 0 still returns two different sentences for
+    // the same input often enough to matter. The prompt a question is shown then depends on which worker
+    // answered first, which is the one thing a paired measurement cannot tolerate.
+    //
+    // `48723144975` is the run that showed it: the artifact passed every audit and failed repeat identity on
+    // **two** of 150 questions, each sent two different prompts across the four passes. The share is small and
+    // the consequence is not -- a prompt that moves between repetitions is a repetition that measured a
+    // different experiment.
+    //
+    // The promise is the memo entry rather than the result, which is also why this is cheaper: the second
+    // caller waits for the first call instead of paying for a second one.
+    const running = this.#inFlight.get(body);
+    if (running !== undefined) return running;
+
+    const pending = this.#extract(body).finally(() => {
+      this.#inFlight.delete(body);
+    });
+    this.#inFlight.set(body, pending);
+    return pending;
+  }
+
+  /** The proposer round trip for one body, and the only place `calls` is incremented. */
+  async #extract(body: string): Promise<readonly Atom[] | undefined> {
     this.#calls += 1;
     let result: ProposalResult;
     try {
