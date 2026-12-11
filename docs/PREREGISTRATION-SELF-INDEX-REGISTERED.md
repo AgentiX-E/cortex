@@ -28,8 +28,8 @@ apart from `cortex_memory_relevance`, at the same commit, on the same day. That 
 Both sides: `limit = 0` (all 500 questions), `ablation_runs = 4`, `model = deepseek-chat`, judge follows the
 reader (no pin), temperature 0, `relevance_top_k = 256`, `relevance_units = turn`, `ask = verbatim-acts`,
 `prompt_contract = evidence-blocks-unsourced`, `max_turn_chars = 400` on `multi-session,temporal`, the
-registered room map, `index_embedding = injected`, `resolution = layered`, `threshold = 0`,
-`retrieval_threshold = 0`, `source_trust = 0.5`, `pairing = reference`, `extraction = none`.
+registered room map, `index_embedding = injected`, `resolution = layered`, `pairing = reference`,
+`extraction = none`. The two gate thresholds stay at the registered 0 and 0.5, and nothing here moves them.
 
 **One variable moves.** The control dispatch departs from the registered table in exactly
 `cortex_memory_relevance` and declares that field; the treatment dispatch is the registered arm and declares
