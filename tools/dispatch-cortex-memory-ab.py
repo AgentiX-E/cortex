@@ -43,6 +43,7 @@ import urllib.error
 import urllib.request
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from typing import NamedTuple
 
 REPO = "AgentiX-E/cortex"
 WORKFLOW = "benchmark-cortex-memory.yml"
@@ -1502,6 +1503,11 @@ def declare_departures(names: list[str]) -> str:
 SPEND_TOOL = Path(__file__).resolve().parent / "spend-projection.mjs"
 SPEND_BASELINE = Path(__file__).resolve().parent / "spend-baseline.json"
 
+#: The line `spend-projection.mjs` ends a projection with: `  TOTAL           5.15 CNY   (...)`.
+#: Parsed rather than recomputed for the reason the quote carries its own label: one arithmetic, one
+#: opinion. The figure is the number the operator read in the log above it.
+TOTAL_LINE = re.compile(r"TOTAL\s+([0-9]+(?:\.[0-9]+)?)\s+CNY")
+
 # What a dispatch may cost without anyone saying so.
 #
 # Four CNY is the screening configuration's own price at the **registered** rendering (200 questions x
@@ -1693,13 +1699,65 @@ def judge_follow_refusal(reader_model: str, judge: str, default_reader: str) -> 
     return None
 
 
-def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = True) -> float | None:
-    """Print this dispatch's projected bill and refuse when it breaches `budget`.
+class SpendQuote(NamedTuple):
+    """What the projection printed, and which kind of statement it is.
 
-    Returns the projection so the caller can print it beside the inputs, or `None` when the
-    baseline is missing. A missing baseline does not block the dispatch: the gate is an instrument,
-    and an instrument that cannot run is not a reason to stop working -- but the log says the run
-    was unmeasured rather than priced.
+    `lower_bound` is true only when the tool labelled the total `LOWER BOUND`, which it does for a
+    population-scoped selection: the census knows how many questions a capability asks and nothing about
+    what each one costs, and per-question cost is route-scoped (`MR` measured 0.0243 CNY per question-run
+    against the file's 0.0064 at `raw`, §13.348). A total with that label is an underestimate by an
+    amount nobody has measured, and the gate must not read it as a price.
+    """
+
+    total: float
+    lower_bound: bool
+
+
+def projection_for(quote: 'SpendQuote | None', budget: float | None) -> float | None:
+    """The CNY figure to write where the workflow's balance gate reads it.
+
+    A measured total is written as itself. A **floor** is written as the operator's stated ceiling,
+    because the ceiling is the only number in the process that is above the run rather than below it:
+    the floor under-shoots by an unmeasured factor, and the gate it feeds exists to answer *can this
+    account pay for this run*, which a number below the run answers wrongly in the expensive direction.
+
+    No budget is the `--no-budget` path, where there is deliberately no ceiling to write; `None` is an
+    unpriced dispatch, and a deletion is what tells the workflow to use its own floor.
+    """
+    if quote is None:
+        return None
+    if quote.lower_bound and budget is not None:
+        return max(quote.total, budget)
+    return quote.total
+
+
+def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = True) -> 'SpendQuote | None':
+    """Print this dispatch's projected bill, refuse when it breaches `budget`, and return the figure.
+
+    Returns the projection so the caller can print it beside the inputs and write it where the
+    workflow reads it, or `None` when nothing could be priced. A missing baseline does not block the
+    dispatch: the gate is an instrument, and an instrument that cannot run is not a reason to stop
+    working -- but the log says the run was unmeasured rather than priced.
+
+    ## Why this returns the number, and the round that found it did not
+
+    It printed a total and returned `None` on every path that did not raise, so
+    `CORTEX_DISPATCH_PROJECTION` was written as a **deletion** on every dispatch and the workflow's
+    balance pre-flight fell back to `--min-cny 10`. `48575420551` is the bill that followed: dispatched
+    into a 94.78 CNY account, the gate logged *"balance 94.78 CNY covers the 10.00 CNY this dispatch is
+    projected to spend"*, and the run died at question 100 of 150 with `402 Insufficient Balance` after
+    billing all of it. The constant forty lines above says this variable is what the workflow reads;
+    nothing fed it, which is the same defect class as an export with no caller and it cost a full
+    experiment's budget to find.
+
+    ## Why the figure travels with the claim it makes
+
+    A projection and a lower bound are different statements. `capability=IE` prices at 5.15 CNY because
+    per-question cost is route-scoped and the census scales by count, while the same dispatch also buys
+    one proposer call per printed turn -- so 5.15 is not a price, it is a floor under one. Writing a
+    floor into a gate that decides whether to start is how the account became the ceiling the first
+    time. `SpendQuote.lower_bound` carries the distinction to the caller instead of leaving it in a
+    string nobody parses.
     """
     if not SPEND_BASELINE.exists():
         print(f"spend: no baseline at {SPEND_BASELINE.name}, this dispatch is not priced")
@@ -1843,7 +1901,15 @@ def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = 
                 "the workflow will actually send."
             )
         raise SystemExit(f"{detail}{ladder}")
-    return None
+    # The total the tool printed, parsed rather than recomputed: a second arithmetic here would be a
+    # second opinion about the same run, and the number the operator read is the number the gate must
+    # check. `LOWER BOUND` is the tool's own word for "this is a floor", and it is carried rather than
+    # swallowed -- see `projection_for` for what the caller does with the difference.
+    match = TOTAL_LINE.search(completed.stdout)
+    if match is None:
+        print("spend: the projection printed no total, this dispatch is not priced")
+        return None
+    return SpendQuote(total=float(match.group(1)), lower_bound='LOWER BOUND' in completed.stdout)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1883,7 +1949,12 @@ def main(argv: list[str] | None = None) -> int:
     # failure leaves no trace: a rejected configuration produces an artifact that says what it did,
     # a dispatch nobody could afford produces a bill. The gate runs on the values actually about to
     # be sent, so `--screening` and a hand-set pair of `--set` flags are priced identically.
-    projection = projected_spend(inputs, finance["budget"], finance["named"])
+    quote = projected_spend(inputs, finance["budget"], finance["named"])
+    # The figure the workflow's gate checks, not the figure the projection printed: a floor under a run
+    # is not a price for it, and the round that discovered the variable was never written also discovered
+    # what a ten-yuan floor does to a 95-yuan account. `projection_for` is where that difference is
+    # decided, once.
+    projection = projection_for(quote, finance["budget"])
 
     # Before the dispatch, because the workflow reads the variable when the job starts: written
     # after, it would describe the next run rather than this one, and the gate §13.220.5 installed
@@ -2009,7 +2080,19 @@ def main(argv: list[str] | None = None) -> int:
     # pre-flight reads the variable when the job starts, and a figure written afterwards would describe the
     # next run. An empty value is a delete, which is how the workflow learns this run was unpriced.
     write_variable(PROJECTION_VARIABLE, "" if projection is None else f"{projection:.2f}")
-    print(f"{PROJECTION_VARIABLE} = " + ("<unpriced>" if projection is None else f"{projection:.2f}"))
+    print(
+        f"{PROJECTION_VARIABLE} = "
+        + (
+            "<unpriced>"
+            if projection is None
+            else f"{projection:.2f}"
+            + (
+                f" (the projected {quote.total:.2f} is a floor, so the gate checks the stated ceiling)"
+                if quote is not None and quote.lower_bound and projection != quote.total
+                else ""
+            )
+        )
+    )
     # Written unconditionally for the reason the line above is: a stale `on` from the previous experiment
     # would label the boundaries of a run that asked for the control, and the artifact would accurately
     # record a treatment nobody dispatched.

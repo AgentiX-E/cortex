@@ -189,14 +189,31 @@ def test_the_workflow_runs_the_check_before_the_arm_on_the_quoted_number() -> No
 
 
 def test_the_dispatcher_records_the_projection_it_quoted() -> None:
+    """The write has to be fed by a **figure**, which this test could not tell until it was rewritten.
+
+    Its first version asserted that the string `projection = projected_spend(` appears in the
+    dispatcher and that it appears before the write. Both were true for a year while `projected_spend`
+    returned `None` on every path that did not raise -- so the variable was deleted on every dispatch
+    and the workflow's gate fell back to `--min-cny 10`. That is `48575420551`: a 94.78 CNY account
+    passed a gate that logged *"covers the 10.00 CNY this dispatch is projected to spend"* and died at
+    question 100 of 150 with `402 Insufficient Balance`.
+
+    A text assertion can check that a call is written; only a behaviour test can check that it returns
+    something. `test_dispatch_spend.py::TestTheGateIsFedWhatTheOperatorWasShown` runs `main` and
+    asserts the value on the write path. What stays here is the ordering, which is about the file.
+    """
     text = DISPATCHER.read_text(encoding='utf-8')
     assert 'CORTEX_DISPATCH_PROJECTION' in text
-    # The write has to consume the projection's return value, so the figure the workflow compares is the
-    # one the operator was quoted rather than a constant.
-    assert 'projection = projected_spend(' in text
+    # The quote is taken, converted to the figure the gate checks, and only then written.
+    assert 'quote = projected_spend(' in text
+    assert 'projection = projection_for(quote, finance["budget"])' in text
+    quoted = text.index('quote = projected_spend(')
+    converted = text.index('projection = projection_for(quote')
     write = text.index('write_variable(PROJECTION_VARIABLE')
-    spend = text.index('projection = projected_spend(')
-    assert spend < write, 'the variable has to be written from the projection, not before it'
+    assert quoted < converted < write, (
+        'the variable has to be written from the projection, through the figure the gate should '
+        'check, and not before either of them'
+    )
 
 
 def test_the_cli_says_which_variable_is_missing_when_the_credential_is(monkeypatch, capsys) -> None:

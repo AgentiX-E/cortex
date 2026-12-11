@@ -116,7 +116,7 @@ class TestProjectedSpend:
         # Returns rather than raises: 3.43 CNY at the registered rendering is under the 4.00 ceiling,
         # which is what that ceiling is for -- the screening run has to pass *without* a typed budget,
         # or every cheap dispatch would need one and the gate would stop being a default.
-        assert dispatch.projected_spend(inputs, dispatch.DEFAULT_BUDGET_CNY) is None
+        assert dispatch.projected_spend(inputs, dispatch.DEFAULT_BUDGET_CNY) is not None
         printed = capsys.readouterr().out
         assert "rendering: layered" in printed
         assert "3.43" in printed
@@ -125,7 +125,7 @@ class TestProjectedSpend:
         inputs = dict(dispatch.INPUTS)
         inputs["limit"] = "0"
         inputs["ablation_runs"] = "4"
-        assert dispatch.projected_spend(inputs, 20.0) is None
+        assert dispatch.projected_spend(inputs, 20.0) is not None
 
     def test_an_unreadable_baseline_does_not_block_the_dispatch(self, dispatch, tmp_path, monkeypatch):
         # An instrument that cannot run is not a reason to stop working -- but the log has to say
@@ -164,7 +164,7 @@ class TestCapabilityScopedPricing:
         inputs["limit"] = "0"
         inputs["ablation_runs"] = "2"
         inputs["capability"] = "MR"
-        assert dispatch.projected_spend(inputs, 20.0) is None
+        assert dispatch.projected_spend(inputs, 20.0) is not None
         printed = capsys.readouterr().out
         assert "capability MR" in printed
         assert "500 questions" not in printed
@@ -182,7 +182,7 @@ class TestCapabilityScopedPricing:
         inputs["limit"] = "0"
         inputs["ablation_runs"] = "2"
         inputs["capability"] = "MR"
-        assert dispatch.projected_spend(inputs, 8.0, named=False) is None
+        assert dispatch.projected_spend(inputs, 8.0, named=False) is not None
         printed = capsys.readouterr().out
         assert "Measured spend for capability MR" in printed
         assert "rendering: raw" in printed
@@ -284,7 +284,7 @@ class TestCapabilityScopedPricing:
         inputs["limit"] = "0"
         inputs["ablation_runs"] = "2"
         inputs["capability"] = "TR"
-        assert dispatch.projected_spend(inputs, 8.0, named=True) is None
+        assert dispatch.projected_spend(inputs, 8.0, named=True) is not None
 
     def test_a_mixed_selection_is_a_floor_because_one_of_its_rows_is(self, dispatch):
         # `MR` is billed and `TR` is not, and the total is one of each. The gate has to refuse it
@@ -364,7 +364,7 @@ class TestPricingModelCoupling:
         inputs["capability"] = "MR"
         # A ceiling generous enough that the assertion is about pricing, not about the number: the
         # point is that a total was computed, and the next test is the one that checks the number.
-        assert dispatch.projected_spend(inputs, 1000.0, named=True) is None
+        assert dispatch.projected_spend(inputs, 1000.0, named=True) is not None
         printed = capsys.readouterr().out
         assert "pricing at 'deepseek:deepseek-v4-pro'" in printed, printed
         assert "deepseek-v4-pro as of" in printed, (
@@ -392,7 +392,7 @@ class TestPricingModelCoupling:
         inputs["limit"] = "0"
         inputs["ablation_runs"] = "2"
         inputs["capability"] = "MR"
-        assert dispatch.projected_spend(inputs, 8.0, named=True) is None
+        assert dispatch.projected_spend(inputs, 8.0, named=True) is not None
         printed = capsys.readouterr().out
         assert "Measured spend for capability MR" in printed
         assert "which is the price the bill was rendered at" in printed
@@ -405,7 +405,7 @@ class TestPricingModelCoupling:
         inputs["limit"] = "0"
         inputs["ablation_runs"] = "2"
         inputs["capability"] = "MR"
-        assert dispatch.projected_spend(inputs, 8.0, named=True) is None
+        assert dispatch.projected_spend(inputs, 8.0, named=True) is not None
 
 
 class TestBaselineIsTheArchivedRun:
@@ -415,3 +415,91 @@ class TestBaselineIsTheArchivedRun:
         assert baseline["questionCount"] == 500
         assert baseline["llmUsage"]["promptTokens"] == 27_233_394
         assert baseline["memoryArmConfig"]["reader"]["thinkingRoutes"] == ["multi-session", "temporal"]
+
+
+class TestTheGateIsFedWhatTheOperatorWasShown:
+    """`CORTEX_DISPATCH_PROJECTION` was deleted on **every** dispatch, so the gate never saw a price.
+
+    ## The defect
+
+    `benchmark-cortex-memory.yml` reads `vars.CORTEX_DISPATCH_PROJECTION` and passes it to
+    `tools/balance-check.py --projection`; when the variable is empty it falls back to
+    `--min-cny 10`. The dispatcher writes that variable from `projected_spend`'s return value, and
+    `projected_spend` printed a total and then returned `None` on every path that did not raise. So the
+    variable was a deletion every time, and the account gate compared the balance against a ten-yuan
+    floor rather than against the run.
+
+    That is not a hypothesis: `48575420551` was dispatched into a 94.78 CNY account, the gate logged
+    *"balance 94.78 CNY covers the 10.00 CNY this dispatch is projected to spend"*, and the run died at
+    question 100 of 150 with `402 Insufficient Balance` after billing all of it. The instrument existed,
+    the workflow read it, and nothing fed it -- the same shape as an export with no caller.
+
+    ## Why a quote object rather than a float
+
+    A projection and a lower bound are different claims, and the floor is the one that under-shoots:
+    `capability=IE` prices at 5.15 CNY because per-question cost is route-scoped, while the same dispatch
+    also buys one proposer call per printed turn. Writing 5.15 into a gate that decides whether to start
+    would certify a run that costs several times that. So the total travels with the claim it makes, and
+    a lower bound is written as the operator's stated ceiling instead of as itself.
+    """
+
+    def test_a_priced_dispatch_returns_the_number_it_printed(self, dispatch, capsys):
+        inputs = dict(dispatch.INPUTS)
+        inputs["limit"] = "200"
+        inputs["ablation_runs"] = "2"
+        quote = dispatch.projected_spend(inputs, dispatch.DEFAULT_BUDGET_CNY)
+        printed = capsys.readouterr().out
+        assert quote is not None, (
+            "the projection printed a total and returned nothing, so the variable the workflow reads "
+            "was deleted and the balance gate fell back to its ten-yuan floor"
+        )
+        assert f"{quote.total:.2f}" in printed, "the quote is a different number than the log printed"
+        assert quote.lower_bound is False
+
+    def test_a_lower_bound_projection_is_written_as_the_stated_ceiling(self, dispatch):
+        inputs = dict(dispatch.INPUTS)
+        inputs["limit"] = "0"
+        inputs["ablation_runs"] = "4"
+        inputs["capability"] = "IE"
+        quote = dispatch.projected_spend(inputs, 25.0, named=True)
+        assert quote is not None
+        assert quote.lower_bound is True, "a capability-scoped total is a floor and must say so"
+        assert dispatch.projection_for(quote, 25.0) == 25.0
+
+    def test_a_measured_projection_is_written_as_itself(self, dispatch):
+        # The ceiling is only substituted for a **floor**. A measured total is a better number than the
+        # budget beside it, and writing the budget would throw away the only figure that prices the run.
+        quote = dispatch.SpendQuote(total=3.43, lower_bound=False)
+        assert dispatch.projection_for(quote, 4.0) == 3.43
+
+    def test_an_unpriced_dispatch_writes_nothing(self, dispatch):
+        # An unreadable baseline and an unpriced model both answer `None`, and a deletion is the honest
+        # statement: the workflow's floor is what remains when nothing could be priced.
+        assert dispatch.projection_for(None, 4.0) is None
+
+    def test_main_writes_the_figure_where_the_gate_reads_it(self, monkeypatch, capsys):
+        # The wiring, not the function: four unit tests around a helper proved nothing about whether the
+        # variable the workflow reads is written, and that is exactly the defect being closed. This
+        # asserts the value on the write path, so deleting the `projection_for` call turns it red.
+        module = _module()
+        written: dict[str, str] = {}
+        monkeypatch.setattr(module, 'remote_head', lambda: 'a' * 40)
+        monkeypatch.setattr(module, 'local_tree', lambda: 'b' * 40)
+        monkeypatch.setattr(module, 'staleness_refusal', lambda *_: None)
+        monkeypatch.setattr(module, 'declare_departures', lambda names: None)
+        monkeypatch.setattr(
+            module,
+            'req',
+            lambda method, path, payload=None, allow_empty=False: (
+                {'workflow_runs': []} if '/runs' in path else {'tree': {'sha': 'b' * 40}}
+            ),
+        )
+        monkeypatch.setattr(
+            module, 'write_variable', lambda name, value: written.__setitem__(name, value) or value
+        )
+        assert module.main(['--budget', '25', '--set', 'capability=IE']) == 0
+        assert written['CORTEX_DISPATCH_PROJECTION'] == '25.00', (
+            "a capability-scoped total is a floor, and a floor under a run is not a price for it: the "
+            "gate must be handed the ceiling the operator stated"
+        )
+        assert 'is a floor' in capsys.readouterr().out
