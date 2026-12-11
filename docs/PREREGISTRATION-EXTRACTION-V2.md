@@ -1,7 +1,7 @@
 # Pre-registration — the renderer asks what is there
 
 **Status:** decided. Dispatched 2026-12-11 as `48738429745` on the tree of `d9616736` and read in §6: bar 1
-**failed** at 0.3562 against 0.70, bar 2 **failed** at −23 against −3, bar 3 passed at 0.483 (and the *total*
+**failed** at 0.3562 against 0.70, bar 2 **failed** at −23 against −3, bar 3 passed at 0.495 (and the *total*
 bill, which bar 3 does not measure, is 2.7×). §7 is what that closes: the extraction line, at the renderer.
 
 **What changed since the last registration, and what did not.** `PREREGISTRATION-EXTRACTION.md` dispatched a
@@ -154,7 +154,7 @@ completion tokens; 4,625 calls of which 2,968 were the proposer). The census rep
 | --- | --- | --- | --- |
 | 1 | entity retention ≥ 0.70 | **0.3562** (11,084 of 31,116 names) | **fail** |
 | 2 | net ≥ −3 correct of 600 | **−23** (26 sold, 3 bought; exact McNemar p = 1.5e-5) | **fail** |
-| 3 | prompt tokens per question ≤ 1.00× the control | **0.483** (2,487 against 5,151) | pass |
+| 3 | prompt tokens per question ≤ 1.00× the control | **0.495** (2,549 against 5,151) | pass |
 | void | `D1` verbatim share ≤ 45% | **17.99%** (2,120 of 11,786) | pass |
 
 Accuracy: control **94.33%** (566/600: 143, 141, 141, 141), treatment **80.50%** (483/600: 120, 120, 121, 122),
@@ -199,9 +199,13 @@ prompt: one call per turn, asking a non-reasoning model to enumerate, produces a
 
 ### 6.2 Bar 3 passed, and the bill the bar does not measure
 
-The registered bar is the reader's prompt, and the reader's prompt halved: 2,487 tokens per question against
-5,151. It is the same quantity the earlier registration read at 0.542, so the two are comparable and this one is
-better.
+The registered bar is the reader's prompt, and the reader's prompt halved: 2,549 tokens per question against
+5,151. Both sides are read the way the earlier registration read them, so the two are comparable and this one is
+better: the treatment is the delivered prompt the artifact records (mean 10,477.5 characters per question) at the
+4.11 characters per token that registration calibrated on this corpus, and the control is the provider's own
+usage (3,090,881 prompt tokens over 150 questions × 4). At the repository's own 3.8528 constant the ratio is
+0.528, which is the same verdict from a different divisor -- worth stating because a bar that passes at one
+constant and fails at another is a bar that was never about the mechanism.
 
 The **customer's** bill is not that quantity. The proposer is 2,968 calls and 3.1M prompt tokens of the run's
 8.31M, and the total is 13,855 prompt tokens per question against the control's 5,151 -- **2.7×** -- with the

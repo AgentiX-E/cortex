@@ -340,7 +340,7 @@ Three things that run established, in the order they matter:
    needs a call shape that forces enumeration (a schema with a minimum, one call per clause, or a summariser over
    a window rather than a statement list per turn), and that is a different mechanism from the one this file
    designed. It is not attempted here.
-3. **The bill is not the reader's.** The reader's prompt halved (2,487 tokens per question against 5,151) and the
+3. **The bill is not the reader's.** The reader's prompt halved (2,549 tokens per question against 5,151) and the
    deployment's bill is 2.7× the control's, because the proposer's 3.1M prompt tokens ride on top and evidence
    that differs per question loses the 96% prefix-cache rate the control side enjoys. A renderer that rewrites is
    a write-time cost, and this design's §2 argument -- that extraction moves cost from read time to write time --
