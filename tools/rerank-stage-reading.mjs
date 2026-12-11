@@ -1,0 +1,542 @@
+#!/usr/bin/env node
+/**
+ * The reranking stage's two readings, from the one pair that can produce them.
+ *
+ * ## Why `S6` and `S7` were `unrun` while the stage was already implemented
+ *
+ * `§13.115` registered the experiment, the arm carries the census, and the workflow has carried the
+ * switch since the day the stage landed -- and the matrix still read `unrun` for both rows, because a
+ * criterion with no instrument is not one row away from a reading. The census lives in
+ * `memoryArmConfig.rerank.census` of the treatment artifact and the gain lives in the difference of
+ * two artifacts' `ablation.featureCorrectByRun`, and neither is a field `acceptance.ts` can read: a
+ * threshold of "≤ 0 fallbacks" over a counter that exists in one file and a delta that exists in none.
+ *
+ * So this file is the instrument. It reads a treatment artifact (stage on, 128-wide pool) and a
+ * control artifact (stage off, the same pool) and writes the one document the two rows name,
+ * `cortex-docs/evidence/longmemeval/rerank-stage.json`.
+ *
+ * ## What it refuses, and why every refusal is a sentence rather than a zero
+ *
+ * Four things make the pair unreadable, and each of them produces a `Refusal` with the reason:
+ *
+ * 1. **Populations that differ.** Two artifacts that disagree about `dataset`, `questionCount` or the
+ *    set of question ids are not a pair. Intersecting them would let "500 questions" and "492
+ *    questions" print the same table, which is the retraction `paired-delta-census.mjs` opens with.
+ * 2. **Arm drift beyond the one variable.** Every top-level field of `memoryArmConfig` is compared and
+ *    anything outside `rerank` is refused. `censusKeys` is exempt and named: it is the accounting
+ *    surface, and a stage that adds counters necessarily changes it -- an exemption for a consequence
+ *    is not an exemption for a knob.
+ * 3. **A repetition count that differs between sides.** The reading is "the per-question mean of R
+ *    repetitions"; two sides with different R are two rulers, and the wider one is cheaper to pass.
+ * 4. **A treatment artifact with no census.** A stage that reports no counters has not been observed
+ *    running, and `S6` would then be satisfied by the absence of the field it is phrased over.
+ *
+ * ## Why `fallbacks > 0` writes a census and refuses the delta
+ *
+ * `§13.115` registers `fallbacks > 0` as an **assembly failure**, not as evidence that reranking does
+ * not help: `rerankHits` degrades to the retrieved order on a thrown request, a short reply or a
+ * non-finite score, so an arm whose endpoint answered `401` five hundred times produces the same
+ * accuracy as one whose cross-encoder agreed with the retriever every time. `S6` is the row that says
+ * so and it is readable from the census alone. `S7` is not: its delta is only a reading when the stage
+ * actually ran on every question, so the delta is written as `null` with `refused: 'fallbacks'` and
+ * the matrix keeps `S7` `unrun` rather than publishing a number that measures a degraded arm.
+ *
+ * ## The unit of the delta, stated because two units are both plausible
+ *
+ * `delta.questions` is the sum over the cohort of `(treatment correct runs − control correct runs) / R`
+ * -- the same unit `S8`'s `-3.75` was reported in, fractional questions summed over the cohort. It is
+ * printed beside `perQuestionMean`, the same number divided by the cohort size, because `S7`'s
+ * threshold is phrased over the cohort ("multi-session correct answers gained") and a reader checking
+ * the arithmetic should not have to guess which division was taken.
+ *
+ * Usage:
+ *
+ *     node tools/rerank-stage-reading.mjs --treatment treat.json --control control.json [--out out.json]
+ *     node tools/rerank-stage-reading.mjs --self-test
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+/** A pair that cannot be read, with the reason it cannot. Never a silently smaller number. */
+export class Refusal extends Error {}
+
+/** Fields of `memoryArmConfig` that may differ between the two sides without being a second variable. */
+const DECLARED_CONSEQUENCES = new Set(['rerank', 'censusKeys']);
+
+/** The capability the threshold in `S7` is phrased over. */
+const TREATMENT_CAPABILITY = 'MR';
+
+/** `S6`: fallbacks must be zero. `S7`: multi-session correct answers gained. */
+const S6_THRESHOLD = 0;
+const S7_THRESHOLD = 3;
+
+/** `S7`'s second condition: no capability may fall by more than this within the same pair. */
+const S7_CAPABILITY_FLOOR = 2;
+
+const identified = (report) => {
+  const revision = report.revision ?? {};
+  return { runId: revision.runId ?? null, sha: revision.sha ?? null };
+};
+
+/** Reads one side's correctness matrix, refusing the shapes that would make a pairing meaningless. */
+function correctnessMatrix(report, side) {
+  const questions = report.questions;
+  if (!Array.isArray(questions) || questions.length === 0) {
+    throw new Refusal(`${side}: no questions[] -- nothing to pair`);
+  }
+  const runs = report.ablation?.featureCorrectByRun;
+  if (!Array.isArray(runs) || runs.length === 0) {
+    throw new Refusal(`${side}: no ablation.featureCorrectByRun -- no per-run correctness`);
+  }
+  for (const [index, run] of runs.entries()) {
+    if (!Array.isArray(run) || run.length !== questions.length) {
+      throw new Refusal(
+        `${side}: run ${index} covers ${Array.isArray(run) ? run.length : 'no'} outcomes for ` +
+          `${questions.length} questions -- the vectors are not aligned with questions[]`,
+      );
+    }
+  }
+  return { questions, runs };
+}
+
+/** The arm fields that differ, in a stable order, so the refusal can name them. */
+function differingArmFields(treatment, control) {
+  const left = treatment.memoryArmConfig ?? {};
+  const right = control.memoryArmConfig ?? {};
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  return [...keys].filter((key) => JSON.stringify(left[key]) !== JSON.stringify(right[key])).sort();
+}
+
+function censusOf(treatment) {
+  const rerank = treatment.memoryArmConfig?.rerank;
+  if (rerank === undefined || rerank.provider === 'none') {
+    throw new Refusal(
+      'treatment: memoryArmConfig.rerank is absent or provider=none -- this artifact is not a ' +
+        'treatment, so no census could describe a stage that did not run',
+    );
+  }
+  if (rerank.census === undefined) {
+    throw new Refusal(
+      'treatment: memoryArmConfig.rerank.census is absent -- a stage that reports no counters has ' +
+        'not been observed running, and S6 would be satisfied by the missing field',
+    );
+  }
+  return rerank.census;
+}
+
+/**
+ * The paired reading of one cohort.
+ *
+ * `delta` is reported in questions: a question answered on `k` of `R` runs contributes `k / R`.
+ */
+function pairedDelta(treatmentSide, controlSide, repetitions) {
+  const controlByIndex = new Map(
+    controlSide.questions.map((question, index) => [question.questionId, index]),
+  );
+  const byCapability = new Map();
+  let total = 0;
+  let count = 0;
+  for (const [index, question] of treatmentSide.questions.entries()) {
+    const other = controlByIndex.get(question.questionId);
+    if (other === undefined) {
+      throw new Refusal(`question ${question.questionId} is in the treatment and not the control`);
+    }
+    let treatmentCorrect = 0;
+    let controlCorrect = 0;
+    for (const run of treatmentSide.runs) {
+      if (run[index] === '1') treatmentCorrect += 1;
+    }
+    for (const run of controlSide.runs) {
+      if (run[other] === '1') controlCorrect += 1;
+    }
+    const difference = (treatmentCorrect - controlCorrect) / repetitions;
+    total += difference;
+    count += 1;
+    const bucket = byCapability.get(question.capability) ?? { delta: 0, questions: 0 };
+    bucket.delta += difference;
+    bucket.questions += 1;
+    byCapability.set(question.capability, bucket);
+  }
+  const capabilities = {};
+  for (const [capability, bucket] of [...byCapability.entries()].sort()) {
+    capabilities[capability] = {
+      questions: bucket.questions,
+      deltaQuestions: Number(bucket.delta.toFixed(4)),
+      perQuestionMean: Number((bucket.delta / bucket.questions).toFixed(4)),
+    };
+  }
+  return {
+    questions: count,
+    deltaQuestions: Number(total.toFixed(4)),
+    perQuestionMean: Number((total / count).toFixed(4)),
+    byCapability: capabilities,
+  };
+}
+
+/**
+ * The reading, or a refusal.
+ *
+ * @param {object} treatment the artifact of the arm with the stage on
+ * @param {object} control the artifact of the same arm with the stage off
+ */
+export function readPair(treatment, control) {
+  if (treatment.dataset !== control.dataset) {
+    throw new Refusal(`dataset differs: ${treatment.dataset} against ${control.dataset}`);
+  }
+  if (treatment.questionCount !== control.questionCount) {
+    throw new Refusal(
+      `questionCount differs: ${treatment.questionCount} against ${control.questionCount}`,
+    );
+  }
+  const drift = differingArmFields(treatment, control).filter(
+    (field) => !DECLARED_CONSEQUENCES.has(field),
+  );
+  if (drift.length > 0) {
+    throw new Refusal(
+      `memoryArmConfig differs in ${drift.join(', ')} besides rerank -- two variables move at once`,
+    );
+  }
+  const treatmentSide = correctnessMatrix(treatment, 'treatment');
+  const controlSide = correctnessMatrix(control, 'control');
+  const repetitions = treatmentSide.runs.length;
+  if (controlSide.runs.length !== repetitions) {
+    throw new Refusal(
+      `repetitions differ: ${repetitions} against ${controlSide.runs.length}. The reading is the ` +
+        'per-question mean of R runs, and two different R are two rulers',
+    );
+  }
+  const census = censusOf(treatment);
+  const poolWidth = treatment.memoryArmConfig?.relevanceTopK ?? null;
+  const controlWidth = control.memoryArmConfig?.relevanceTopK ?? null;
+  if (poolWidth !== controlWidth) {
+    throw new Refusal(
+      `pool width differs: ${poolWidth} against ${controlWidth} -- §13.115 registers the same ` +
+        'width on both sides, so the only thing that moves is the stage',
+    );
+  }
+  const delta = pairedDelta(treatmentSide, controlSide, repetitions);
+  const degraded = census.fallbacks > S6_THRESHOLD;
+  const multiSession = delta.byCapability[TREATMENT_CAPABILITY] ?? null;
+  // `S7`'s `onMiss` adds a second condition: "no capability may fall by more than 2 within the same
+  // pair", because a stage that buys three multi-session questions and loses three temporal ones has
+  // moved the order without improving the answer.
+  const fallen = Object.entries(delta.byCapability)
+    .filter(([, bucket]) => bucket.deltaQuestions < -S7_CAPABILITY_FLOOR)
+    .map(([capability]) => capability);
+  return {
+    generatedAt: new Date().toISOString(),
+    dataset: treatment.dataset,
+    questionCount: treatment.questions.length,
+    pairing: {
+      treatment: identified(treatment),
+      control: identified(control),
+      repetitions,
+      poolWidth,
+      departures: ['rerank'],
+    },
+    census: {
+      calls: census.calls,
+      pairs: census.pairs,
+      fallbacks: census.fallbacks,
+      changed: census.changed,
+      clipped: census.clipped,
+    },
+    delta: degraded
+      ? { multiSession: null, overall: null, perQuestionMean: null, questions: 0, byCapability: {} }
+      : {
+          multiSession: multiSession === null ? null : multiSession.deltaQuestions,
+          overall: delta.deltaQuestions,
+          perQuestionMean: delta.perQuestionMean,
+          questions: delta.questions,
+          byCapability: delta.byCapability,
+        },
+    ...(degraded
+      ? {
+          refused:
+            `${census.fallbacks} rerank replies were discarded, so the stage did not run on every ` +
+            'question. §13.115 registers that as an assembly failure, not as a null result: the ' +
+            'delta would measure a degraded arm, and S7 stays unrun until the stage runs clean',
+        }
+      : {}),
+    verdict: {
+      S6: census.fallbacks <= S6_THRESHOLD ? 'pass' : 'fail',
+      S7:
+        degraded || multiSession === null || fallen.length > 0
+          ? degraded || multiSession === null
+            ? 'unreadable'
+            : 'fail'
+          : multiSession.deltaQuestions >= S7_THRESHOLD
+            ? 'pass'
+            : 'fail',
+      ...(fallen.length > 0 ? { S7fallenCapabilities: fallen } : {}),
+    },
+  };
+}
+
+/** A minimal artifact, so the self-test carries no fixture files. */
+function artifact({
+  capabilitySequence,
+  outcomes,
+  rerank,
+  topK = 128,
+  runId = '1',
+  dataset = 'longmemeval',
+}) {
+  const questions = capabilitySequence.map((capability, index) => ({
+    questionId: `q${index}`,
+    capability,
+  }));
+  return {
+    dataset,
+    questionCount: questions.length,
+    revision: { runId, sha: `sha-${runId}` },
+    memoryArmConfig: { relevanceTopK: topK, rerank, censusKeys: ['admission'] },
+    questions,
+    ablation: { featureCorrectByRun: outcomes },
+  };
+}
+
+const census = (overrides = {}) => ({
+  calls: 5,
+  pairs: 640,
+  fallbacks: 0,
+  changed: 4,
+  clipped: 0,
+  ...overrides,
+});
+
+function selfTest() {
+  const errors = [];
+  let assertions = 0;
+  const check = (label, condition) => {
+    assertions += 1;
+    if (!condition) errors.push(label);
+  };
+  const refusal = (label, run) => {
+    assertions += 1;
+    try {
+      run();
+      errors.push(`${label}: expected a refusal, got a reading`);
+    } catch (error) {
+      if (!(error instanceof Refusal)) errors.push(`${label}: wrong error ${error}`);
+    }
+  };
+
+  const capabilities = ['MR', 'MR', 'TR', 'IE'];
+  const stageOn = { provider: 'openai', model: 'rerank', census: census() };
+  const stageOff = { provider: 'none' };
+
+  // A clean pair. Treatment counts are q0=2/2, q1=1/2, q2=1/2, q3=2/2; control is q0=1/2, q1=1/2,
+  // q2=2/2, q3=2/2 -- so MR gains half a question, TR loses half, and the total is level.
+  const treatment = artifact({
+    capabilitySequence: capabilities,
+    outcomes: [
+      ['1', '1', '0', '1'],
+      ['1', '0', '1', '1'],
+    ],
+    rerank: stageOn,
+  });
+  const control = artifact({
+    capabilitySequence: capabilities,
+    outcomes: [
+      ['0', '1', '1', '1'],
+      ['1', '0', '1', '1'],
+    ],
+    rerank: stageOff,
+  });
+  const reading = readPair(treatment, control);
+  check('delta.multiSession is 0.5', reading.delta.multiSession === 0.5);
+  check('delta.overall is level', reading.delta.overall === 0);
+  check('delta.questions counts the cohort', reading.delta.questions === 4);
+  check('MR per-question mean', reading.delta.byCapability.MR.perQuestionMean === 0.25);
+  check('TR delta is negative', reading.delta.byCapability.TR.deltaQuestions === -0.5);
+  check('census is copied', reading.census.changed === 4 && reading.census.fallbacks === 0);
+  check('S6 passes on zero fallbacks', reading.verdict.S6 === 'pass');
+  check('S7 fails below the threshold', reading.verdict.S7 === 'fail');
+  check('departures name the one variable', reading.pairing.departures.join() === 'rerank');
+  check('pool width is carried', reading.pairing.poolWidth === 128);
+  check('no refusal on a clean pair', reading.refused === undefined);
+
+  // A pair that clears `S7`: four MR questions, all four gained a whole run each.
+  const gained = readPair(
+    artifact({
+      capabilitySequence: ['MR', 'MR', 'MR', 'MR'],
+      outcomes: [['1', '1', '1', '1']],
+      rerank: stageOn,
+    }),
+    artifact({
+      capabilitySequence: ['MR', 'MR', 'MR', 'MR'],
+      outcomes: [['0', '0', '0', '0']],
+      rerank: stageOff,
+    }),
+  );
+  check('four gained questions read as 4', gained.delta.multiSession === 4);
+  check('S7 passes at four', gained.verdict.S7 === 'pass');
+
+  // `S7`'s second condition: a stage that buys the cohort and loses another capability by more than
+  // two fails the row even with `multiSession` above the threshold.
+  const traded = readPair(
+    artifact({
+      capabilitySequence: ['MR', 'MR', 'TR', 'TR'],
+      outcomes: [['1', '1', '0', '0']],
+      rerank: stageOn,
+    }),
+    artifact({
+      capabilitySequence: ['MR', 'MR', 'TR', 'TR'],
+      outcomes: [['0', '0', '1', '1']],
+      rerank: stageOff,
+    }),
+  );
+  check('a two-question loss is inside the floor', traded.verdict.S7 === 'fail');
+  check(
+    'the traded pair names no fallen capability',
+    traded.verdict.S7fallenCapabilities === undefined,
+  );
+  const threeLost = readPair(
+    artifact({
+      capabilitySequence: ['MR', 'MR', 'TR', 'TR', 'TR'],
+      outcomes: [['1', '1', '0', '0', '0']],
+      rerank: stageOn,
+    }),
+    artifact({
+      capabilitySequence: ['MR', 'MR', 'TR', 'TR', 'TR'],
+      outcomes: [['0', '0', '1', '1', '1']],
+      rerank: stageOff,
+    }),
+  );
+  check(
+    'a three-question loss names the capability',
+    threeLost.verdict.S7fallenCapabilities?.join() === 'TR',
+  );
+
+  // Fallbacks: the census is still written, the delta is refused, S6 fails.
+  const degraded = readPair(
+    artifact({
+      capabilitySequence: capabilities,
+      outcomes: treatment.ablation.featureCorrectByRun,
+      rerank: { ...stageOn, census: census({ fallbacks: 2 }) },
+    }),
+    control,
+  );
+  check('degraded writes the census', degraded.census.fallbacks === 2);
+  check('degraded refuses the delta', degraded.delta.multiSession === null);
+  check('degraded says why', typeof degraded.refused === 'string' && degraded.refused.length > 0);
+  check('degraded S6 fails', degraded.verdict.S6 === 'fail');
+  check('degraded S7 is unreadable', degraded.verdict.S7 === 'unreadable');
+
+  refusal('dataset mismatch', () => readPair({ ...treatment, dataset: 'locomo' }, control));
+  refusal('questionCount mismatch', () => readPair({ ...treatment, questionCount: 9 }, control));
+  refusal('drift in a second knob', () =>
+    readPair(
+      { ...treatment, memoryArmConfig: { ...treatment.memoryArmConfig, ask: 'verbatim' } },
+      control,
+    ),
+  );
+  refusal('repetitions differ', () =>
+    readPair(
+      treatment,
+      artifact({
+        capabilitySequence: capabilities,
+        outcomes: [['1', '0', '1', '1']],
+        rerank: stageOff,
+      }),
+    ),
+  );
+  refusal('pool width differs', () =>
+    readPair(treatment, {
+      ...control,
+      memoryArmConfig: { ...control.memoryArmConfig, relevanceTopK: 256 },
+    }),
+  );
+  refusal('no census on the treatment', () =>
+    readPair(
+      artifact({
+        capabilitySequence: capabilities,
+        outcomes: treatment.ablation.featureCorrectByRun,
+        rerank: { provider: 'openai', model: 'rerank' },
+      }),
+      control,
+    ),
+  );
+  refusal('a control with no stage is not a treatment', () =>
+    readPair(
+      artifact({
+        capabilitySequence: capabilities,
+        outcomes: treatment.ablation.featureCorrectByRun,
+        rerank: stageOff,
+      }),
+      control,
+    ),
+  );
+  refusal('no per-run correctness', () => readPair({ ...treatment, ablation: {} }, control));
+  refusal('an empty question list', () =>
+    readPair({ ...treatment, questions: [], ablation: { featureCorrectByRun: [] } }, control),
+  );
+  refusal('a run vector shorter than the cohort', () =>
+    readPair(
+      {
+        ...treatment,
+        ablation: {
+          featureCorrectByRun: [
+            ['1', '1'],
+            ['1', '0'],
+          ],
+        },
+      },
+      control,
+    ),
+  );
+
+  if (errors.length > 0) {
+    console.error(`rerank-stage-reading self-test FAILED\n  ${errors.join('\n  ')}`);
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`rerank-stage-reading self-test: ${assertions} assertions, all passed`);
+}
+
+const invokedDirectly =
+  process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1];
+if (invokedDirectly) {
+  const args = process.argv.slice(2);
+  if (args.includes('--self-test')) {
+    selfTest();
+  } else {
+    const value = (name) => {
+      const at = args.indexOf(name);
+      return at === -1 ? undefined : args[at + 1];
+    };
+    const treatmentPath = value('--treatment');
+    const controlPath = value('--control');
+    if (treatmentPath === undefined || controlPath === undefined) {
+      console.error(
+        'usage: node tools/rerank-stage-reading.mjs --treatment <json> --control <json> ' +
+          '[--out <json>] | --self-test',
+      );
+      process.exitCode = 2;
+    } else {
+      try {
+        const reading = readPair(
+          JSON.parse(readFileSync(treatmentPath, 'utf8')),
+          JSON.parse(readFileSync(controlPath, 'utf8')),
+        );
+        const out = value('--out');
+        if (out === undefined) {
+          console.log(JSON.stringify(reading, null, 2));
+        } else {
+          writeFileSync(out, `${JSON.stringify(reading, null, 2)}\n`);
+          console.log(`written: ${out}`);
+          console.log(`S6 ${reading.verdict.S6} / S7 ${reading.verdict.S7}`);
+          if (reading.refused !== undefined) console.log(`refused: ${reading.refused}`);
+        }
+      } catch (error) {
+        if (error instanceof Refusal) {
+          console.error(`refused: ${error.message}`);
+          process.exitCode = 1;
+        } else {
+          throw error;
+        }
+      }
+    }
+  }
+}
