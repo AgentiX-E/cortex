@@ -212,6 +212,29 @@ function canonicalField(field) {
   return field;
 }
 
+/**
+ * Is this flattened field something the run **measured** rather than something it **was**?
+ *
+ * `tools/arm-config-record.py` is the classification table, and it answers this by name: the four
+ * `census` blocks (`voteCounts`, `selfIndex`, `admission`, `queryExpansionCounts`) are "counted after
+ * the questions were answered, so two runs of one configuration disagree here; a difference is a
+ * measurement, not a departure", and `censusKeys` is `derived` from them -- "comparing it is comparing
+ * the censuses a second time". `configurationFingerprint` below already drops all five for exactly this
+ * reason. `configDelta` did not, and the cost was not cosmetic: two 500-question arms of one
+ * configuration read `selfIndex.embedCalls`, `selfIndex.embedTexts`, `selfIndex.memoHits`,
+ * `selfIndex.queries` and `censusKeys` as differences *beside* the field that actually moved, so the
+ * pair was `confounded` and `summary.matched` -- the block `C3` is made of -- could never be anything
+ * but `null` for an honest pair.
+ *
+ * The census set is read here rather than copied into a second constant so the two readers of that
+ * table (the fingerprint and the delta) cannot drift apart, which is the failure this repository has
+ * already paid for once across the Python/Node boundary.
+ */
+function isRunMeasurement(field) {
+  const top = field.split('.')[0];
+  return CENSUS_FIELDS.has(top) || top === 'censusKeys';
+}
+
 function flattenConfig(config, prefix = '') {
   const flat = {};
   for (const [key, value] of Object.entries(config ?? {})) {
@@ -243,6 +266,9 @@ function configDelta(reference, arm) {
   const differing = new Set();
   for (const field of fields) {
     if (DERIVED_FIELDS.test(field)) continue;
+    // A census block is the run's own bill, not a knob: two dispatches of one configuration disagree
+    // there because the questions were answered twice, not because the arm changed.
+    if (isRunMeasurement(field)) continue;
     if (left[field] === right[field]) continue;
     differing.add(canonicalField(field));
   }

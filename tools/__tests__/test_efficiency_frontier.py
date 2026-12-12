@@ -796,3 +796,52 @@ def test_the_repetition_count_comes_from_the_masks_when_the_report_omits_runs(tm
     assert round(window['promptTokensPerQuestion']) == 12_137
     # Four masks on both sides is four repetitions on both sides, so the bill is admissible.
     assert payload['verdicts'][0]['billComparable'] is True
+
+
+def test_a_census_is_a_measurement_and_not_a_variable(tmp_path: Path) -> None:
+    """Two arms of one configuration disagree on `selfIndex` by construction, and that made every pair confounded.
+
+    `tools/arm-config-record.py` classifies four blocks (`voteCounts`, `selfIndex`, `admission`,
+    `queryExpansionCounts`) as **census** -- "counted after the questions were answered, so two runs of
+    one configuration disagree here; a difference is a measurement, not a departure" -- and `censusKeys`
+    as **derived** from those blocks. `configurationFingerprint` in this file already drops them for that
+    reason. `configDelta` did not: the committed `frontier.json` read **five pairs for five** as
+    `confounded` on eight fields, and a pair of two 500-question arms read
+    `selfIndex.embedCalls`, `selfIndex.embedTexts`, `selfIndex.memoHits`, `selfIndex.queries` and
+    `censusKeys` as variables beside `sessionClock`.
+
+    The consequence is not cosmetic. `summary.matched` is what `C3` reads, and a run counter in the
+    delta means no honest pair can ever be a matched pair: the row stays `unrun` for a reason that is a
+    property of the reader. This fixture is the shape the next dispatch has -- one room differs, the
+    census moved because the room did.
+    """
+    reference_config = {
+        **SHARED_CONFIG,
+        'maxPromptCharsByRoute': {'multi-session': 48460, 'flat': 24000},
+        'selfIndex': {'indexes': 484, 'embedCalls': 1615, 'queries': 484, 'memoHits': 41192},
+        'censusKeys': ['selfIndex'],
+    }
+    reduced_config = {
+        **SHARED_CONFIG,
+        'maxPromptChars': 24000,
+        'selfIndex': {'indexes': 400, 'embedCalls': 0, 'queries': 400, 'memoHits': 0},
+        'censusKeys': ['selfIndex', 'admission'],
+    }
+    reference = write(
+        tmp_path, 'window.json', artifact(runs=4, arm_config=reference_config)
+    )
+    reduced = write(
+        tmp_path,
+        'reduced.json',
+        artifact(name='reduced', runs=4, prompt_tokens=17_000_000, arm_config=reduced_config),
+    )
+    result = run(tmp_path, '--json', str(reference), str(reduced))
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    verdict = payload['verdicts'][0]
+    assert verdict['configDelta'] == ['maxPromptChars'], verdict['configDelta']
+    assert verdict['matched'] is True
+    # And the field `C3` reads is now a number rather than a null with a witness.
+    assert payload['summary']['matched']['arm'] == 'reduced'
+    # The cache share is held on both sides, so the bill falls with the context: 17.0M against 24.274M.
+    assert abs(payload['summary']['matched']['billedTokenRatio'] - 17_000_000 / 24_274_000) < 1e-9
