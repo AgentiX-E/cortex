@@ -41,16 +41,36 @@ import os
 import pathlib
 import sys
 import urllib.request
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import rdflib
-from rdflib import Graph, URIRef, BNode, Literal
+if TYPE_CHECKING:  # The runtime import is inside `rdflib()`; see the note there.
+    from rdflib import BNode, Literal, URIRef
 
-# Literals are the whole point of half these files, and `rdflib` normalises them by default: the
-# suite's `"none"^^xsd:boolean` -- deliberately not a boolean -- comes back as `"false"^^xsd:boolean`,
-# and the constraint it is written to exercise then has nothing to fail on. The conversion has to be
-# a re-serialisation, not a repair.
-rdflib.NORMALIZE_LITERALS = False
+# `rdflib` is imported where it is used, not here. Three reasons, in order of how much they cost:
+#
+# 1. `tools/__tests__/test_tools_import_cleanly.py` imports every script in this directory from an
+#    empty directory with no checkout, and it is right to: a module-level statement that can fail is a
+#    script that cannot be tested on a runner. It failed on CI for exactly this import before the
+#    accessor below existed.
+# 2. The verification path -- no arguments -- does not parse RDF at all. It re-hashes the committed
+#    `.nt` files and compares them with the manifest, so a user who only wants to check the fixture
+#    does not need the dependency installed.
+# 3. A missing optional dependency becomes an error message that names the install command, instead of
+#    an import traceback at startup.
+def rdflib() -> Any:
+    """The `rdflib` module, with literal normalisation turned off."""
+    try:
+        import rdflib as module
+    except ModuleNotFoundError as error:  # pragma: no cover - the message is the test
+        raise SystemExit(
+            "rdflib is required to convert the suite; install it with `pip install rdflib`"
+        ) from error
+    # Literals are the whole point of half these files, and `rdflib` normalises them by default: the
+    # suite's `"none"^^xsd:boolean` -- deliberately not a boolean -- comes back as
+    # `"false"^^xsd:boolean`, and the constraint it is written to exercise then has nothing to fail
+    # on. The conversion has to be a re-serialisation, not a repair.
+    module.NORMALIZE_LITERALS = False
+    return module
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tools" / "fixtures" / "shacl-core"
@@ -113,13 +133,14 @@ def iri_text(term: URIRef) -> str:
 
 def term_raw(term: Any, labels: dict[BNode, str] | None) -> str:
     """One term as N-Triples, with blank nodes replaced by their canonical label."""
-    if isinstance(term, URIRef):
+    module = rdflib()
+    if isinstance(term, module.URIRef):
         return f"<{iri_text(term)}>"
-    if isinstance(term, BNode):
+    if isinstance(term, module.BNode):
         if labels is None:
             return "_:_"
         return f"_:{labels[term]}"
-    if isinstance(term, Literal):
+    if isinstance(term, module.Literal):
         body = f'"{sparql_escape(str(term))}"'
         if term.language:
             return f"{body}@{term.language.lower()}"
@@ -142,14 +163,15 @@ def signatures(triples: list[tuple[Any, Any, Any]], rounds: int = 8) -> dict[BNo
     statements, so the bytes are stable even though the labels are arbitrary. That is the reason the
     loop may stop with a collision instead of raising.
     """
-    nodes = sorted({node for triple in triples for node in triple if isinstance(node, BNode)}, key=str)
+    module = rdflib()
+    nodes = sorted({node for triple in triples for node in triple if isinstance(node, module.BNode)}, key=str)
 
     def round_of(table: dict[BNode, str] | None) -> dict[BNode, str]:
         seen: dict[BNode, list[str]] = {node: [] for node in nodes}
         for subject, predicate, obj in triples:
             line = f"{term_raw(subject, table)} {term_raw(predicate, table)} {term_raw(obj, table)}"
             for node in (subject, obj):
-                if isinstance(node, BNode):
+                if isinstance(node, module.BNode):
                     seen[node].append(line)
         return {
             node: hashlib.sha256("\n".join(sorted(seen[node])).encode()).hexdigest() for node in nodes
@@ -177,7 +199,7 @@ def canonicalise(triples: list[tuple[Any, Any, Any]]) -> list[str]:
 
 
 def convert(path: pathlib.Path, relative: str) -> tuple[str, int]:
-    graph = Graph()
+    graph = rdflib().Graph()
     graph.parse(path, format="turtle", publicID=BASE + relative[: -len(".ttl")])
     lines = canonicalise(list(graph))
     text = "".join(f"{line}\n" for line in lines)
