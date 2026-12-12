@@ -1920,7 +1920,7 @@ export const CRITERIA: readonly Criterion[] = [
     },
     onMiss:
       'A non-zero count is not a measurement problem, it is a shipping problem: an arm that answers at least as well on every gated capability, reads less, and does not cost more has been built and is not the one on the box. The repair is to adopt it or to state in this row what it does not do that the shipping arm does. ' +
-      'Two things this row cannot see, stated so it is not read as more than it is. It counts only arms this project has dispatched, so it says nothing about a competitor. And it inherits the pair rule: `tools/efficiency-frontier.mjs` forces `incomparable` when the two artifacts differ in more than one configuration field, so an arm that would dominate on a two-variable comparison is counted as zero here — the count is conservative, which is the direction a gate may err in.',
+      'Two things this row cannot see, stated so it is not read as more than it is. It counts only arms this project has dispatched, so it says nothing about a competitor. And it inherits the pair rule: `tools/efficiency-frontier.mjs` reports `confounded` when the two artifacts differ in more than one configuration field and `incomparable` when neither records what it ran, so an arm that would dominate on a two-variable comparison — or on none at all — is counted as zero here. The count is conservative, which is the direction a gate may err in.',
   },
 
   // ---- the third cost axis: what the saving costs to run -------------------------------------------
