@@ -96,7 +96,9 @@ function accuracyOf(artifact, path, metrics, capability) {
 
 /** `feature.metrics` on an ablation report, `metrics` on a bare arm report. */
 function metricsOf(artifact, path) {
-  const metrics = artifact?.feature?.metrics ?? artifact?.metrics;
+  const metrics = isProjection(artifact)
+    ? artifact?.feature
+    : (artifact?.feature?.metrics ?? artifact?.metrics);
   if (metrics === undefined || metrics === null) {
     fail(`${path} carries no metrics (looked for feature.metrics and metrics)`);
   }
@@ -106,6 +108,26 @@ function metricsOf(artifact, path) {
     );
   }
   return metrics;
+}
+
+/**
+ * The projection `readout-arm-run.py` writes, which is an artifact with three names changed.
+ *
+ * `feature` holds the metrics directly (`feature.metrics` in a report), the configuration is `config`
+ * (`memoryArmConfig`), and the per-question records are `roster` (`questions`). The schema string is what
+ * makes the reading unambiguous rather than guesswork: a report never carries it, and a projection always
+ * does. Refusing these three names kept a 25 KB pair unread while the 60 MB file it was projected from sat
+ * behind a 9 KB/s transfer, which is the same defect the projection itself was written to fix.
+ */
+const PROJECTION_SCHEMA = 'cortex-readout-summary/1';
+
+function isProjection(artifact) {
+  return artifact?.schema === PROJECTION_SCHEMA;
+}
+
+/** The configuration, under the name the producer uses. */
+function configOf(artifact) {
+  return isProjection(artifact) ? artifact?.config : artifact?.memoryArmConfig;
 }
 
 /** `usageBySide.feature` on a report that split the bill, `usage` on one that did not. */
@@ -776,7 +798,7 @@ function main(argv) {
     );
   const verdicts = profiles.slice(1).map((profile, index) => {
     const verdict = compareEfficiency(profile, reference, policy, pairedByArm[index]);
-    const delta = configDelta(artifacts[0].memoryArmConfig, artifacts[index + 1].memoryArmConfig);
+    const delta = configDelta(configOf(artifacts[0]), configOf(artifacts[index + 1]));
     // A dominance claim needs a pair that differs in one field. Where it does not, the arithmetic is
     // still arithmetic and is still printed -- but it may not promote an arm, because the difference it
     // would promote is not attributable to the variable the comparison is named after.
@@ -850,7 +872,7 @@ function main(argv) {
   const ladder = [];
   for (let left = 0; left < paths.length; left += 1) {
     for (let right = left + 1; right < paths.length; right += 1) {
-      const fields = configDelta(artifacts[left].memoryArmConfig, artifacts[right].memoryArmConfig);
+      const fields = configDelta(configOf(artifacts[left]), configOf(artifacts[right]));
       if (fields === undefined || fields.length !== 1) continue;
       const paired = pairedOf(paths[right], paths[left], artifacts[right], artifacts[left]);
       const verdict = compareEfficiency(profiles[right], profiles[left], policy, paired);
@@ -935,7 +957,7 @@ function main(argv) {
               // registration record, so a row goes `stale` when the arm it names stops being the arm
               // the project registers -- which is the check the label was standing in for.
               configurationFingerprint: configurationFingerprint(
-                artifacts[index].memoryArmConfig,
+                configOf(artifacts[index]),
                 paths[index],
               ),
             };

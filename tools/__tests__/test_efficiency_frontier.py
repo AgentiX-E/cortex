@@ -1070,3 +1070,75 @@ def test_a_sidecar_naming_no_arm_is_refused(tmp_path: Path) -> None:
     result = run(tmp_path, '--bill', str(bill), str(reference), str(economy))
     assert result.returncode == 2, result.stdout
     assert 'names no arm in this set' in result.stderr
+
+
+def readout(name: str, prompt: int, runs: int = 4, config: dict | None = None) -> dict:
+    """The projection `readout-arm-run.py` writes: `feature` *is* the metrics, and `config`, not `memoryArmConfig`."""
+    return {
+        'schema': 'cortex-readout-summary/1',
+        'revision': {'sha': 'a046aa8b' + '0' * 32, 'runId': '48934124252'},
+        'config': dict(SHARED_CONFIG) if config is None else config,
+        'dataset': 'longmemeval',
+        'questionCount': 500,
+        'feature': metrics(460, 500),
+        'ablation': {'featureCorrectByRun': ['1' * 500] * runs},
+        'usageBySide': {
+            'feature': {
+                'calls': 2032,
+                'promptTokens': prompt,
+                'completionTokens': 2_088_410,
+                'cacheHitPromptTokens': int(prompt * 0.782),
+            }
+        },
+        'roster': [{'questionId': f'q{i}', 'capability': 'MR', 'correct': True} for i in range(500)],
+    }
+
+
+def test_a_projection_is_an_artifact(tmp_path: Path) -> None:
+    """25 KB is what a reader has; 60 MB is what the run produced. The tool read only the second shape.
+
+    `readout-arm-run.py` exists because "a measurement whose reading costs fifty minutes is a measurement
+    that will not be read", and it writes a projection with three differences from a report: `feature` holds
+    the metrics directly, the configuration is `config` rather than `memoryArmConfig`, and the roster is
+    `roster`. The frontier tool refused all three by name -- so the pair `C3` needs could be read in 25 KB
+    and was not, and the row stayed `unrun` for a shape rather than for a measurement.
+    """
+    reference = write(tmp_path, 'window.json', readout('window', 24_274_000))
+    economy = write(
+        tmp_path,
+        'economy.json',
+        readout('economy', 17_000_000, config={'ask': 'verbatim', 'maxPromptChars': 24000}),
+    )
+    # A projection carries no arm name (`feature` is the metrics block), so the labels come from the
+    # command line -- which is what `--label` exists for.
+    result = run(
+        tmp_path, '--json', '--label', 'window', '--label', 'economy', str(reference), str(economy)
+    )
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload['verdicts'][0]['configDelta'] == ['maxPromptChars']
+    assert payload['verdicts'][0]['matched'] is True
+    assert payload['summary']['matched']['billedTokenRatio'] is not None
+    window = next(arm for arm in payload['arms'] if arm['arm'] == 'window')
+    assert abs(window['promptTokensPerQuestion'] - 12_137.0) < 1.0
+
+
+def test_a_projection_without_a_configuration_is_still_not_a_matched_pair(tmp_path: Path) -> None:
+    """The shape change must not become a licence: a projection records `config`, and an empty one is empty."""
+    reference = write(tmp_path, 'window.json', readout('window', 24_274_000, config={}))
+    economy = write(tmp_path, 'economy.json', readout('economy', 17_000_000, config={}))
+    result = run(tmp_path, '--json', str(reference), str(economy))
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    assert payload['verdicts'][0]['configDelta'] == []
+    assert payload['verdicts'][0]['matched'] is True
+
+    # No `config` key at all is the unknown case, and it stays `incomparable`.
+    bare = {key: value for key, value in readout('bare', 24_274_000).items() if key != 'config'}
+    other = {key: value for key, value in readout('other', 17_000_000).items() if key != 'config'}
+    first = write(tmp_path, 'bare.json', bare)
+    second = write(tmp_path, 'other.json', other)
+    verdict = json.loads(run(tmp_path, '--json', str(first), str(second)).stdout)['verdicts'][0]
+    assert verdict['configDelta'] is None
+    assert verdict['matched'] is False
+    assert verdict['outcome'] == 'incomparable'
