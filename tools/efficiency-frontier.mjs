@@ -125,6 +125,13 @@ function isProjection(artifact) {
   return artifact?.schema === PROJECTION_SCHEMA;
 }
 
+/** The per-question records, under the name the producer uses: `questions` in a report, `roster` in a projection. */
+function questionsOf(artifact) {
+  if (Array.isArray(artifact?.questions)) return artifact.questions;
+  if (Array.isArray(artifact?.roster)) return artifact.roster;
+  return undefined;
+}
+
 /** The configuration, under the name the producer uses. */
 function configOf(artifact) {
   return isProjection(artifact) ? artifact?.config : artifact?.memoryArmConfig;
@@ -369,7 +376,7 @@ function policyFrom(argv) {
 function repetitionCounts(artifact, path) {
   const aggregate = artifact?.ablation;
   const masks = aggregate?.featureCorrectByRun;
-  const questions = artifact?.questions;
+  const questions = questionsOf(artifact);
   if (!Array.isArray(masks) || masks.length === 0) return undefined;
   if (!Array.isArray(questions) || questions.length === 0) return undefined;
   for (const mask of masks) {
@@ -427,8 +434,10 @@ function repetitionCounts(artifact, path) {
  * different questions while looking correct.
  */
 function pairedOf(pathA, pathB, artifactA, artifactB) {
-  const questionsA = Array.isArray(artifactA?.questions) ? artifactA.questions : undefined;
-  const questionsB = Array.isArray(artifactB?.questions) ? artifactB.questions : undefined;
+  // `roster` is the projection's name for `questions`, and without this fallback a projection pair loses the
+  // per-question pairing entirely -- which is the reading that turns two accuracies into a difference.
+  const questionsA = questionsOf(artifactA);
+  const questionsB = questionsOf(artifactB);
   if (questionsA === undefined || questionsB === undefined) return undefined;
 
   const seriesA = repetitionCounts(artifactA, pathA);
@@ -667,7 +676,7 @@ function repetitionSpreadOf(artifact, path) {
   const masks = artifact?.ablation?.featureCorrectByRun;
   // `roster` is the projection's name for `questions`; without it a projection pair silently loses the
   // noise floor, which is the one number a promotion has to clear.
-  const questions = artifact?.questions ?? (isProjection(artifact) ? artifact?.roster : undefined);
+  const questions = questionsOf(artifact);
   if (!Array.isArray(masks) || masks.length < 2) return undefined;
   if (!Array.isArray(questions) || questions.length === 0) return undefined;
   const accuracies = masks.map((mask) => {

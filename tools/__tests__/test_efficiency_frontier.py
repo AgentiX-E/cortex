@@ -1073,7 +1073,12 @@ def test_a_sidecar_naming_no_arm_is_refused(tmp_path: Path) -> None:
 
 
 def readout(
-    name: str, prompt: int, runs: int = 4, config: dict | None = None, run: str = '48934124252'
+    name: str,
+    prompt: int,
+    runs: int = 4,
+    config: dict | None = None,
+    run: str = '48934124252',
+    masks: list | None = None,
 ) -> dict:
     """The projection `readout-arm-run.py` writes: `feature` *is* the metrics, and `config`, not `memoryArmConfig`."""
     return {
@@ -1083,7 +1088,7 @@ def readout(
         'dataset': 'longmemeval',
         'questionCount': 500,
         'feature': metrics(460, 500),
-        'ablation': {'featureCorrectByRun': ['1' * 500] * runs},
+        'ablation': {'featureCorrectByRun': masks if masks is not None else ['1' * 500] * runs},
         'usageBySide': {
             'feature': {
                 'calls': 2032,
@@ -1109,7 +1114,15 @@ def test_a_projection_is_an_artifact(tmp_path: Path) -> None:
     economy = write(
         tmp_path,
         'economy.json',
-        readout('economy', 17_000_000, config={'ask': 'verbatim', 'maxPromptChars': 24000}, run='48941029998'),
+        readout(
+            'economy',
+            17_000_000,
+            config={'ask': 'verbatim', 'maxPromptChars': 24000},
+            run='48941029998',
+            # One question wrong in every repetition, so the pairing has a discordant pair to count and
+            # the test reports which test it ran.
+            masks=['0' + '1' * 499] * 4,
+        ),
     )
     # A projection carries no arm name (`feature` is the metrics block), so the labels come from the
     # command line -- which is what `--label` exists for.
@@ -1125,6 +1138,11 @@ def test_a_projection_is_an_artifact(tmp_path: Path) -> None:
     assert abs(window['promptTokensPerQuestion'] - 12_137.0) < 1.0
     # And the noise floor survives the shape: it is read off the per-repetition masks and the roster.
     assert payload['policy']['noiseFloor'] is not None
+    # So does the per-question pairing, which is what turns two accuracies into a difference.
+    assert payload['verdicts'][0]['pairedUsed'] is True
+    overall = next(entry for entry in payload['verdicts'][0]['paired'] if entry['label'] == 'overall')
+    assert overall['test'] == 'sign-flip', overall
+    assert overall['pairs'] == 1, overall
 
 
 def test_a_projection_without_a_configuration_is_still_not_a_matched_pair(tmp_path: Path) -> None:
