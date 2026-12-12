@@ -15,22 +15,26 @@
  * | profile | what it adds over the one before | what it is for | measured on the registered instrument |
  * | --- | --- | --- | --- |
  * | `minimal` | nothing — an identity gate and no index | the smallest conformant memory; answers from the turns it is given, in the order it is given them | **39.55%** — the `relevanceSignal=none` arm, 500 questions × 4 passes, measured at the room table `S16` replaced (unranked delivery is a truncation of the same rooms, so this number is the one row here that has not been re-read since) |
- * | `reader` | the retrieval index (lexical, plus a vector channel when an embedder is supplied) | the ranking a count-bearing or superseded-value question needs | **91.25%** at the registered room, **7,448** prompt tokens per question — the `self-index` arm, same instrument, paired against the harness's own index at −1.5 questions (p = 1.0) and against the wider room table at −1 question (p = 1.0, `S16`) |
+ * | `reader` | the retrieval index (lexical, plus a vector channel when an embedder is supplied) | the ranking a count-bearing or superseded-value question needs | **93.05%** at the registered room, **7,326** prompt tokens per question — the arm `registered-arm.ts` pins (`48098500569`, four repetitions at `resolution: 'layered'`; a second four-pass draw read **92.95%**, inside the population's own 3.2-point resolution). The **91.25% / 7,448** this row quoted until §236.186 is the same room table at the archived `'raw'` rendering (`44017278305`), which is not what a caller who names nothing gets |
  * | `full` | the disclosure boundary: cards, releases, and erasure over all eight surfaces | a deployment where a person says something and can later withdraw it | same ranking; the boundary is not an accuracy mechanism |
  *
  * ## Why the default is `reader` and not the cheapest profile
  *
  * It **was** `minimal`, and the sentence that defended it — "the cheapest configuration that conforms" —
- * was true and cost **51.85 points**. The two numbers in the table are one measurement of one difference:
- * the same reader, budget, corpus and judge, with a ranking and without one. The unsignalled prompt is
+ * was true and cost **53.50 points** as the two profiles ship. That gap has two causes and the table used
+ * to state one: the ranking is **51.85** of it, measured at a single rendering (`44017278305`, `91.25%`
+ * against `39.55%`), and the other 1.65 is the `'layered'` rendering `reader` resolves and `minimal`
+ * withholds (§236.152 / §6.12). The unsignalled prompt is
  * `truncateCodePointSafe(render(turns), room)` (`prompt.ts`, `chooseEvidence`'s first branch), so it keeps
  * the head of the transcript and loses the newest turn — which is the turn a knowledge-update question
  * asks about and the turn a count-bearing question's last item sits in. `answerSessions` delivered
  * 48,460 characters of conversation and the answer was cut off the end of it.
  *
- * Two numbers in that table have moved since it was written and the profile has not: the room table is
+ * Three numbers in that table have moved since it was written and the profile has not: the room table is
  * narrower than the one every early reading was taken at (§32 gave `temporal` back its 24,000 characters),
- * and the row now states the bill beside the accuracy because the pair is the claim. `minimal` is quoted
+ * the row now states the bill beside the accuracy because the pair is the claim, and the accuracy is the
+ * **layered** rendering rather than the archived `'raw'` one — the shipped arm changed rendering under a
+ * table that kept quoting the reading from before it. `minimal` is quoted
  * at the room table it was measured at and says so -- an unranked prompt is truncated by the same room, so
  * that row's number is not a property of the profile alone.
  *

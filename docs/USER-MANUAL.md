@@ -1024,14 +1024,16 @@ and no worked example of which combination runs. `assembleMemory` is that exampl
 | profile   | what it adds over the one before                                                 | what it is for                                                                                    | measured (LongMemEval-S, 500 × 4)                                                                                                                                                                                                                                                                         |
 | --------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `minimal` | nothing: an identity gate and no index                                           | the smallest conformant memory. Answers from the turns it is given, in the order it is given them | **39.55%** — the `relevanceSignal=none` arm                                                                                                                                                                                                                                                               |
-| `reader`  | the retrieval index — lexical, plus a vector channel when you supply an embedder | the ranking a knowledge-update or count-bearing question needs                                    | **91.25%** with a vector channel at the registered room (7,448 prompt tokens per question); **89.40%** when every route's room is cut to 24,000 characters (`S15`); **85.75%** lexical-only (`S14`, paired −28 questions, p = 2.5e-5). Paired against the harness's own index at −1.5 questions (p = 1.0) |
+| `reader`  | the retrieval index — lexical, plus a vector channel when you supply an embedder | the ranking a knowledge-update or count-bearing question needs                                    | **93.05%** with a vector channel at the registered room, **7,326** reader prompt tokens per question (`48098500569`, four repetitions; a second four-pass draw read **92.95%**, inside the population's own 3.2-point resolution). The three legacy cells are the same room table at the **archived** rendering (§6.12) and are named as such: **91.25%** at 7,448 tokens, **89.40%** when every route's room is cut to 24,000 characters (`S15`), **85.75%** lexical-only (`S14`, paired −28 questions, p = 2.5e-5). Paired against the harness's own index at −1.5 questions (p = 1.0) |
 | `full`    | the disclosure boundary: cards, releases, and erasure over all eight surfaces    | a deployment where a person says something and can later withdraw it                              | the same ranking; the boundary is not an accuracy mechanism                                                                                                                                                                                                                                               |
 
-`reader` is the default. It was `minimal` until the ranking was priced, and the two numbers in the last column
-are one measurement of one difference: without a relevance signal the prompt keeps the head of the transcript
-and drops the newest turn, which is the turn a knowledge-update question asks about. The gap is **51.85
-points**, so "the cheapest configuration that conforms" was a true sentence with a price nobody had read out
-loud. `minimal` still exists — a conformance check wants a memory that ranks nothing — but you have to name it.
+`reader` is the default. It was `minimal` until the ranking was priced: without a relevance signal the prompt
+keeps the head of the transcript and drops the newest turn, which is the turn a knowledge-update question
+asks about. As the two profiles ship, the gap is **53.50 points** — and it is that large for two reasons, not
+one. The ranking is **51.85** of it, measured at a single rendering (`44017278305`, `91.25%` against
+`39.55%`); the remaining 1.65 is the rendering `reader` resolves and `minimal` deliberately does not (§6.12).
+So "the cheapest configuration that conforms" was a true sentence with a price nobody had read out loud.
+`minimal` still exists — a conformance check wants a memory that ranks nothing — but you have to name it.
 
 The default is the strongest profile that needs **no** extra input. `full` is stronger and is not the default
 because it needs a second store: a default that throws when you name nothing is not a default.
@@ -1065,7 +1067,8 @@ between them is **one entry of the room table**: `temporal` was holding 48,000 c
 cut — `S15` lost 2 questions on it (p = 0.63) and `S16` lost 1 (p = 1.0) — and the second one also gave
 `multi-session` its room back, which _gained_ a question. So the cheaper table is the one the measurement
 cannot tell apart from the dearer one, which is what the shipping default now is: **91.25% at 7,448 prompt
-tokens per question, 19.1% less bill than the table it replaces.**
+tokens per question at that rendering — 93.05% at 7,326 as it ships (§6.12) — and 19.1% less bill than the
+table it replaces.**
 
 Two of the six rooms are cut in the bottom row and **one of them pays**: `multi-session` lost 9 of the 13
 questions (p = 0.012) while `temporal` lost 2 (p = 0.63), and the four routes nobody touched lost 2 between

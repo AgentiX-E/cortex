@@ -165,6 +165,9 @@
   },
   "questionCount": 500,
   "run": "48098500569",
+  "accuracy": 0.9305,
+  "promptTokensPerQuestion": 7326,
+  "readingSource": "cortex-docs/evidence/longmemeval/categories.json#pooled.mean (0.9305, the repetition mean of this run's four passes) and docs/ACCEPTANCE-MATRIX.md C1 (7,326 reader prompt tokens per question). The number the manual prints for the profile this record describes is these two.",
   "runs": 4,
-  "why": "\u00a7236.152: 48098500569 is the registered room table rendered by form -- the first dispatch of the arm the product actually ships, 500 questions x 4 passes at 93.05%, and the dispatch that closes the adoption row 45543010618 priced."
+  "why": "§236.152: 48098500569 is the registered room table rendered by form -- the first dispatch of the arm the product actually ships, 500 questions x 4 passes at 93.05%, and the dispatch that closes the adoption row 45543010618 priced."
 }
