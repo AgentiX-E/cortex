@@ -176,8 +176,15 @@ The number that took the work is `runnable`, not `98`. Before the suite was wire
 claimed six components and could not have run most of the cases; a conformance percentage computed
 over the cases an implementation happens to support is not a claim. `readShapesGraph` therefore
 returns the `sh:` predicates it did not interpret, and a case whose shapes graph names one is counted
-as **blocked** rather than passed or failed. Seven defects were found by running the suite rather
-than by reading the specification, and each is recorded in `docs/SHACL-CONFORMANCE.md` with the case
+as **blocked** rather than passed or failed.
+
+That census is computed, not declared. Every read inside `fill` goes through one recording accessor,
+so "which predicates does this reader interpret" is answered by the reads themselves: a constraint
+cannot be implemented without leaving the census, and the census cannot claim a capability the code
+does not have. The five predicates the specification marks informative are excluded — ignoring a
+`sh:name` does not narrow a report, and a channel that fires on every DASH-generated graph is one a
+caller learns to skip. Twelve defects were found by running the suite rather than by reading the
+specification, and each is recorded in `docs/SHACL-CONFORMANCE.md` with the case
 that catches it. The most expensive was not a wrong answer: a shape reachable only through `sh:node`
 was dropped from the graph, so `sh:node` and `sh:not` silently became no-ops.
 

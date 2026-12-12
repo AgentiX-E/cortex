@@ -309,39 +309,86 @@ export function readComponent(term: Term | undefined): ConstraintComponent | und
     : undefined;
 }
 
-function single(index: QuadIndex, node: Term, property: string): Term | undefined {
-  const values = index.objectsOf(node, iri(property));
-  return values.length === 1 ? values[0] : undefined;
+/**
+ * The values of one `sh:` property on one shape, recording that the property was read.
+ *
+ * Every read in `fill` goes through this, which is what makes the census at the end of `fill` a
+ * fact rather than a second list: "which predicates does this reader interpret" is answered by the
+ * reads themselves, so a constraint cannot be implemented without the census noticing, and cannot
+ * be in the census without something reading it.
+ */
+type Reader = (property: string) => readonly Term[];
+
+/**
+ * The `sh:` predicates a validation report cannot depend on.
+ *
+ * The specification marks these informative: a shape's `sh:name` is a label, not a check, and a
+ * validator that ignores it answers exactly the question it was asked. Reporting them would make
+ * `ignored` non-empty for most real shapes graphs -- every DASH-generated file carries `sh:name` and
+ * `sh:order` -- and a channel that always fires is a channel a caller learns to ignore, which costs
+ * the cases that do matter.
+ */
+const INFORMATIVE_PREDICATES: ReadonlySet<string> = new Set([
+  'name',
+  'description',
+  'order',
+  'group',
+  'defaultValue',
+]);
+
+/**
+ * One unread predicate, named with what reading it would have required.
+ *
+ * The five families below are the ones a shapes graph can state that change the report and that this
+ * build does not implement. Naming the family is the difference between a caller who knows their
+ * file was read partially and one who reads "not interpreted" and goes looking for a typo.
+ */
+function unreadPredicate(property: string): string {
+  switch (property) {
+    case 'sparql':
+      return 'sh:sparql (SPARQL-based constraints are not implemented)';
+    case 'js':
+      return 'sh:js (JavaScript-based constraints are not implemented)';
+    case 'rule':
+      return 'sh:rule (SHACL rules are not implemented, so this graph entails nothing)';
+    case 'expression':
+      return 'sh:expression (SHACL node expressions are not implemented)';
+    case 'target':
+      return 'sh:target (custom targets are not implemented)';
+    case 'entailment':
+      return 'sh:entailment (no entailment regime is applied)';
+    default:
+      return `sh:${property} (not interpreted)`;
+  }
 }
 
-function numberAt(
-  index: QuadIndex,
-  node: Term,
-  property: string,
-  ignored: Set<string>,
-): number | undefined {
-  const term = single(index, node, property);
+function single(read: Reader, property: string): Term | undefined {
+  const found = read(property);
+  return found.length === 1 ? found[0] : undefined;
+}
+
+function numberAt(read: Reader, property: string, ignored: Set<string>): number | undefined {
+  const term = single(read, property);
   if (term === undefined) return undefined;
   const parsed = term.kind === 'literal' ? Number(term.value) : Number.NaN;
   if (!Number.isFinite(parsed)) {
     // A count that is not a number is a constraint that would compare false against everything and
     // pass: `sh:minCount "lots"` reads as "at least lots", which is not a check. Reported, so the
     // shape is known to be smaller than the file says.
-    ignored.add(`sh:${property.slice(SHACL.length)} (value is not a number)`);
+    ignored.add(`sh:${property} (value is not a number)`);
     return undefined;
   }
   return parsed;
 }
 
-function stringAt(index: QuadIndex, node: Term, property: string): string | undefined {
-  const term = single(index, node, property);
+function stringAt(read: Reader, property: string): string | undefined {
+  const term = single(read, property);
   if (term === undefined) return undefined;
   return term.kind === 'blank' ? undefined : term.value;
 }
 
-function iriObjects(index: QuadIndex, node: Term, property: string): readonly string[] {
-  return index
-    .objectsOf(node, iri(property))
+function iriObjects(read: Reader, property: string): readonly string[] {
+  return read(property)
     .filter((term): term is Extract<Term, { kind: 'iri' }> => term.kind === 'iri')
     .map((term) => term.value);
 }
@@ -430,8 +477,9 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   const termOf = new Map<string, Term>();
   for (const quadruple of index.quads) termOf.set(termKey(quadruple.s), quadruple.s);
   for (const key of [...roots].sort(codePointCompare)) {
-    const term = termOf.get(key);
-    if (term !== undefined) parse(term);
+    // No `undefined` arm: every root is a key of `termOf` by construction, since both are built from
+    // the subjects of the same quads. A branch no graph can reach is a branch no test can cover.
+    parse(termOf.get(key) as Term);
   }
 
   const shapes = [...drafts.values()]
@@ -456,7 +504,13 @@ function fill(
   ignored: Set<string>,
   parse: (node: Term) => Draft,
 ): void {
-  const pathValues = index.objectsOf(node, iri(`${SHACL}path`));
+  const consumed = new Set<string>();
+  const read: Reader = (property) => {
+    consumed.add(property);
+    return index.objectsOf(node, iri(`${SHACL}${property}`));
+  };
+
+  const pathValues = read('path');
   const pathTerm = pathValues[0];
   if (pathTerm !== undefined) {
     const read = readPath(index, pathTerm);
@@ -468,16 +522,16 @@ function fill(
     }
   }
 
-  for (const target of index.objectsOf(node, iri(`${SHACL}targetNode`))) {
+  for (const target of read('targetNode')) {
     draft.targets.push({ kind: 'node', node: target });
   }
-  for (const classIri of iriObjects(index, node, `${SHACL}targetClass`)) {
+  for (const classIri of iriObjects(read, 'targetClass')) {
     draft.targets.push({ kind: 'class', classIri });
   }
-  for (const predicate of iriObjects(index, node, `${SHACL}targetSubjectsOf`)) {
+  for (const predicate of iriObjects(read, 'targetSubjectsOf')) {
     draft.targets.push({ kind: 'subjectsOf', predicate });
   }
-  for (const predicate of iriObjects(index, node, `${SHACL}targetObjectsOf`)) {
+  for (const predicate of iriObjects(read, 'targetObjectsOf')) {
     draft.targets.push({ kind: 'objectsOf', predicate });
   }
   if (draft.path === undefined && node.kind === 'iri') {
@@ -493,22 +547,22 @@ function fill(
     if (declared) draft.targets.push({ kind: 'class', classIri: node.value });
   }
 
-  const severity = severityOf(single(index, node, `${SHACL}severity`));
+  const severity = severityOf(single(read, 'severity'));
   if (severity !== undefined) draft.severity = severity;
-  const message = stringAt(index, node, `${SHACL}message`);
+  const message = stringAt(read, 'message');
   if (message !== undefined) draft.message = message;
-  if (isTrue(single(index, node, `${SHACL}deactivated`))) draft.deactivated = true;
+  if (isTrue(single(read, 'deactivated'))) draft.deactivated = true;
 
   const take = (property: string): Term | undefined => {
-    const values = index.objectsOf(node, iri(`${SHACL}${property}`));
+    const values = read(property);
     if (values.length > 1) ignored.add(`sh:${property} (repeated: only the first value is read)`);
     return values[0];
   };
 
-  const minCount = numberAt(index, node, `${SHACL}minCount`, ignored);
+  const minCount = numberAt(read, 'minCount', ignored);
   if (minCount !== undefined)
     draft.constraints.push({ component: 'sh:MinCountConstraintComponent', minCount });
-  const maxCount = numberAt(index, node, `${SHACL}maxCount`, ignored);
+  const maxCount = numberAt(read, 'maxCount', ignored);
   if (maxCount !== undefined)
     draft.constraints.push({ component: 'sh:MaxCountConstraintComponent', maxCount });
 
@@ -531,7 +585,7 @@ function fill(
     else draft.constraints.push({ component: 'sh:NodeKindConstraintComponent', nodeKinds: mapped });
   }
 
-  for (const classIri of iriObjects(index, node, `${SHACL}class`)) {
+  for (const classIri of iriObjects(read, 'class')) {
     draft.constraints.push({ component: 'sh:ClassConstraintComponent', classIri });
   }
 
@@ -547,11 +601,11 @@ function fill(
     draft.constraints.push({ component: 'sh:HasValueConstraintComponent', value: hasValue });
   }
 
-  const minLength = numberAt(index, node, `${SHACL}minLength`, ignored);
+  const minLength = numberAt(read, 'minLength', ignored);
   if (minLength !== undefined) {
     draft.constraints.push({ component: 'sh:MinLengthConstraintComponent', minLength });
   }
-  const maxLength = numberAt(index, node, `${SHACL}maxLength`, ignored);
+  const maxLength = numberAt(read, 'maxLength', ignored);
   if (maxLength !== undefined) {
     draft.constraints.push({ component: 'sh:MaxLengthConstraintComponent', maxLength });
   }
@@ -561,7 +615,7 @@ function fill(
     if (pattern.kind !== 'literal') {
       ignored.add('sh:pattern (value is not a literal)');
     } else {
-      const flags = stringAt(index, node, `${SHACL}flags`);
+      const flags = stringAt(read, 'flags');
       if (flags !== undefined && !/^[ismqu]*$/.test(flags)) {
         ignored.add(`sh:pattern flags ${JSON.stringify(flags)} are not supported`);
       } else if (compilePattern(pattern.value, flags) === null) {
@@ -628,19 +682,22 @@ function fill(
     const members = readList(index, languageIn);
     if (members === null) {
       ignored.add('sh:languageIn (value is not a list)');
-    } else if (members.some((member) => member.kind !== 'literal')) {
-      ignored.add('sh:languageIn (a member is not a literal)');
     } else {
-      draft.constraints.push({
-        component: 'sh:LanguageInConstraintComponent',
-        languages: members.map((member) =>
-          member.kind === 'literal' ? member.value.toLowerCase() : '',
-        ),
-      });
+      const tags = members.filter(
+        (member): member is Extract<Term, { kind: 'literal' }> => member.kind === 'literal',
+      );
+      if (tags.length !== members.length) {
+        ignored.add('sh:languageIn (a member is not a literal)');
+      } else {
+        draft.constraints.push({
+          component: 'sh:LanguageInConstraintComponent',
+          languages: tags.map((tag) => tag.value.toLowerCase()),
+        });
+      }
     }
   }
 
-  const uniqueLang = single(index, node, `${SHACL}uniqueLang`);
+  const uniqueLang = single(read, 'uniqueLang');
   if (isTrue(uniqueLang)) draft.constraints.push({ component: 'sh:UniqueLangConstraintComponent' });
   else if (
     uniqueLang !== undefined &&
@@ -650,9 +707,9 @@ function fill(
     ignored.add('sh:uniqueLang (value is not an xsd:boolean)');
   }
 
-  const closed = single(index, node, `${SHACL}closed`);
+  const closed = single(read, 'closed');
   if (isTrue(closed)) {
-    const ignoredTerm = single(index, node, `${SHACL}ignoredProperties`);
+    const ignoredTerm = single(read, 'ignoredProperties');
     const members = ignoredTerm === undefined ? [] : readList(index, ignoredTerm);
     if (members === null) {
       ignored.add('sh:ignoredProperties (value is not a list)');
@@ -696,32 +753,38 @@ function fill(
     draft.constraints.push({ component: 'sh:NodeConstraintComponent', shape: termKey(nodeShape) });
   }
 
+  // The three qualified counts are read whether or not a value shape is present, because reading is
+  // what the census records. `node/qualified-001` is why they are read and then *not* applied: the
+  // suite's own title is "qualified parameters allowed in node shapes", its expected report contains
+  // only the `sh:class` violation, and the specification therefore says these counts are inert when
+  // `sh:qualifiedValueShape` is absent. Reporting them would fail a case that exists to prove a
+  // validator leaves them alone.
   const qualifiedShape = take('qualifiedValueShape');
+  const disjoint = isTrue(single(read, 'qualifiedValueShapesDisjoint'));
+  const qualifiedMin = numberAt(read, 'qualifiedMinCount', ignored);
+  const qualifiedMax = numberAt(read, 'qualifiedMaxCount', ignored);
   if (qualifiedShape !== undefined) {
     parse(qualifiedShape);
-    const disjoint = isTrue(single(index, node, `${SHACL}qualifiedValueShapesDisjoint`));
     const key = termKey(qualifiedShape);
-    const min = numberAt(index, node, `${SHACL}qualifiedMinCount`, ignored);
-    if (min !== undefined) {
+    if (qualifiedMin !== undefined) {
       draft.constraints.push({
         component: 'sh:QualifiedMinCountConstraintComponent',
         shape: key,
-        count: min,
+        count: qualifiedMin,
         disjoint,
       });
     }
-    const max = numberAt(index, node, `${SHACL}qualifiedMaxCount`, ignored);
-    if (max !== undefined) {
+    if (qualifiedMax !== undefined) {
       draft.constraints.push({
         component: 'sh:QualifiedMaxCountConstraintComponent',
         shape: key,
-        count: max,
+        count: qualifiedMax,
         disjoint,
       });
     }
   }
 
-  for (const child of index.objectsOf(node, iri(`${SHACL}property`))) {
+  for (const child of read('property')) {
     const parsed = parse(child);
     draft.properties.push({
       id: parsed.id,
@@ -733,6 +796,24 @@ function fill(
       constraints: [...parsed.constraints],
       properties: [...parsed.properties],
     });
+  }
+
+  // What this shape states in the SHACL namespace and nothing above read.
+  //
+  // This is the difference between a narrower answer and a wrong one. `sh:sparql` on a shape is a
+  // constraint; a validator that does not implement it and says nothing has reported conformance
+  // over the constraints it happens to support, which is not the question the caller asked. The
+  // census is computed from the predicates the reads above performed, so a constraint cannot be
+  // implemented without leaving this set, and this set cannot drift from the implementation.
+  //
+  // Over shape nodes only, not over the graph: a file that serves as both data and shapes graph
+  // contains data triples in the `sh:` namespace (a W3C fixture writes `ex:Observation1 sh:nodeShape
+  // ...` on an instance), and those are not statements about a shape.
+  for (const quadruple of index.match({ s: node })) {
+    if (quadruple.p.kind !== 'iri' || !quadruple.p.value.startsWith(SHACL)) continue;
+    const property = quadruple.p.value.slice(SHACL.length);
+    if (consumed.has(property) || INFORMATIVE_PREDICATES.has(property)) continue;
+    ignored.add(`${unreadPredicate(property)} on ${draft.id}`);
   }
 }
 

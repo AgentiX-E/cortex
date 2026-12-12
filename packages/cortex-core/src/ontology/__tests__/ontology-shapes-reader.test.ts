@@ -25,6 +25,7 @@ import { parseNTriples } from '../ntriples.js';
 import {
   WELL_KNOWN_SEVERITIES,
   normalizeReportForFullCompliance,
+  readComponent,
   readShapesGraph,
   validateShapes,
   type ShapesGraph,
@@ -644,5 +645,254 @@ describe('two more branches the spec allows and a file can state', () => {
       graph,
     );
     expect(report.results[0]?.message).toBe('no properties allowed');
+  });
+});
+
+/**
+ * The census: what the graph states about a shape and the reader did not use.
+ *
+ * The distinction this block protects is the one the whole layer turns on. A validator has two ways
+ * to be wrong: it can answer `false` where the truth is `true`, or it can answer `true` over a
+ * smaller question than the one asked. The first is visible in a diff. The second is not — the
+ * report is simply shorter — and it is the reason `sh:sparql` may not be dropped in silence.
+ */
+describe('a SHACL predicate the reader does not interpret is counted', () => {
+  const BASE = [
+    `_:shape <${RDF}type> <${SH}NodeShape> .`,
+    `_:shape <${SH}targetNode> <${EX}alice> .`,
+  ] as const;
+
+  function graphOf(...lines: readonly string[]): ShapesGraph {
+    return readShapesGraph(parseNTriples([...BASE, ...lines].join('\n')));
+  }
+
+  const unimplemented: readonly (readonly [string, string])[] = [
+    ['sparql', 'sh:sparql (SPARQL-based constraints are not implemented) on B_:shape'],
+    ['js', 'sh:js (JavaScript-based constraints are not implemented) on B_:shape'],
+    [
+      'rule',
+      'sh:rule (SHACL rules are not implemented, so this graph entails nothing) on B_:shape',
+    ],
+    ['expression', 'sh:expression (SHACL node expressions are not implemented) on B_:shape'],
+    ['target', 'sh:target (custom targets are not implemented) on B_:shape'],
+    ['entailment', 'sh:entailment (no entailment regime is applied) on B_:shape'],
+    ['values', 'sh:values (not interpreted) on B_:shape'],
+  ];
+
+  for (const [property, message] of unimplemented) {
+    it(`reports sh:${property} with what it would have required`, () => {
+      // The value is deliberately a node nothing else uses: the census is about the predicate, so it
+      // must fire whether or not the object is well-formed RDF for that predicate.
+      expect(graphOf(`_:shape <${SH}${property}> _:object .`).ignored).toEqual([message]);
+    });
+  }
+
+  it('produces a report that is still useful, rather than refusing the graph', () => {
+    // Partial is not the same as useless: the constraints the reader does understand still run. A
+    // reader that threw on `sh:sparql` would leave the caller with no report at all.
+    const graph = graphOf(
+      `_:shape <${SH}sparql> _:constraint .`,
+      `_:shape <${SH}property> _:property .`,
+      `_:property <${SH}path> <${EX}name> .`,
+      `_:property <${SH}minCount> "1"^^<${XSD}integer> .`,
+    );
+    expect(graph.ignored).toHaveLength(1);
+    expect(validateShapes([], graph).results).toHaveLength(1);
+    expect(
+      validateShapes([{ s: iri(`${EX}alice`), p: iri(`${EX}name`), o: literal('a') }], graph)
+        .results,
+    ).toEqual([]);
+  });
+
+  it('says nothing about the predicates the specification marks informative', () => {
+    // Every DASH-generated shapes graph carries these. A channel that fires on them is a channel a
+    // caller learns to skip, which costs exactly the cases that matter.
+    const graph = graphOf(
+      `_:shape <${SH}name> "a name" .`,
+      `_:shape <${SH}description> "a description" .`,
+      `_:shape <${SH}order> "1"^^<${XSD}integer> .`,
+      `_:shape <${SH}group> <${EX}group> .`,
+      `_:shape <${SH}defaultValue> "none" .`,
+    );
+    expect(graph.ignored).toEqual([]);
+  });
+
+  it('does not count data triples that happen to use the sh: namespace', () => {
+    // `node/qualifiedValueShape-001` serves as both graphs and writes `ex:Observation1 sh:nodeShape
+    // ex:Shape` on an instance. An instance is not a shape; a census over the whole file would block
+    // that case for a triple the expected report does not mention.
+    const graph = graphOf(`<${EX}alice> <${SH}nodeShape> <${EX}Shape> .`);
+    expect(graph.ignored).toEqual([]);
+  });
+
+  it('counts per shape, so a caller can find the shape that narrowed the answer', () => {
+    const graph = readShapesGraph(
+      parseNTriples(
+        [
+          ...BASE,
+          `_:shape <${SH}sparql> _:constraint .`,
+          `_:other <${RDF}type> <${SH}NodeShape> .`,
+          `_:other <${SH}targetNode> <${EX}alice> .`,
+          `_:other <${SH}js> _:function .`,
+          `_:third <${RDF}type> <${SH}NodeShape> .`,
+          `_:third <${SH}targetNode> <${EX}alice> .`,
+          `_:third <${SH}sparql> _:second .`,
+        ].join('\n'),
+      ),
+    );
+    // Two shapes stating `sh:sparql` give two entries, and the entries are sorted: a census that
+    // collapsed them would report one gap where there are two.
+    expect(graph.ignored).toEqual([
+      'sh:js (JavaScript-based constraints are not implemented) on B_:other',
+      'sh:sparql (SPARQL-based constraints are not implemented) on B_:shape',
+      'sh:sparql (SPARQL-based constraints are not implemented) on B_:third',
+    ]);
+  });
+
+  /**
+   * Every predicate `fill` reads, with a value it accepts.
+   *
+   * This is a lock, not a proof. The proof is structural: `consumed` is recorded by the reads
+   * themselves, so a predicate cannot be implemented without leaving the census. What this table
+   * catches is the other direction — a read that is removed, or moved behind a condition that no
+   * longer holds — which would turn an implemented constraint into a reported gap without failing
+   * anything else.
+   */
+  const INTERPRETED: readonly (readonly [string, readonly string[]])[] = [
+    ['path', [`_:shape <${SH}path> <${EX}name> .`]],
+    ['targetNode', [`_:shape <${SH}targetNode> <${EX}alice> .`]],
+    ['targetClass', [`_:shape <${SH}targetClass> <${EX}Person> .`]],
+    ['targetSubjectsOf', [`_:shape <${SH}targetSubjectsOf> <${EX}knows> .`]],
+    ['targetObjectsOf', [`_:shape <${SH}targetObjectsOf> <${EX}knows> .`]],
+    ['property', [`_:shape <${SH}property> _:child .`, `_:child <${SH}path> <${EX}name> .`]],
+    ['severity', [`_:shape <${SH}severity> <${SH}Warning> .`]],
+    ['message', [`_:shape <${SH}message> "text" .`]],
+    ['deactivated', [`_:shape <${SH}deactivated> "true"^^<${XSD}boolean> .`]],
+    ['minCount', [`_:shape <${SH}minCount> "1"^^<${XSD}integer> .`]],
+    ['maxCount', [`_:shape <${SH}maxCount> "2"^^<${XSD}integer> .`]],
+    ['datatype', [`_:shape <${SH}datatype> <${XSD}string> .`]],
+    ['nodeKind', [`_:shape <${SH}nodeKind> <${SH}IRI> .`]],
+    ['class', [`_:shape <${SH}class> <${EX}Person> .`]],
+    [
+      'in',
+      [
+        `_:shape <${SH}in> _:list .`,
+        `_:list <${RDF}first> <${EX}a> .`,
+        `_:list <${RDF}rest> <${RDF}nil> .`,
+      ],
+    ],
+    ['hasValue', [`_:shape <${SH}hasValue> <${EX}a> .`]],
+    ['minLength', [`_:shape <${SH}minLength> "1"^^<${XSD}integer> .`]],
+    ['maxLength', [`_:shape <${SH}maxLength> "9"^^<${XSD}integer> .`]],
+    ['pattern', [`_:shape <${SH}pattern> "^a" .`]],
+    ['flags', [`_:shape <${SH}pattern> "^a" .`, `_:shape <${SH}flags> "i" .`]],
+    ['minInclusive', [`_:shape <${SH}minInclusive> "1"^^<${XSD}integer> .`]],
+    ['maxInclusive', [`_:shape <${SH}maxInclusive> "9"^^<${XSD}integer> .`]],
+    ['minExclusive', [`_:shape <${SH}minExclusive> "0"^^<${XSD}integer> .`]],
+    ['maxExclusive', [`_:shape <${SH}maxExclusive> "9"^^<${XSD}integer> .`]],
+    ['equals', [`_:shape <${SH}equals> <${EX}name> .`]],
+    ['disjoint', [`_:shape <${SH}disjoint> <${EX}name> .`]],
+    ['lessThan', [`_:shape <${SH}lessThan> <${EX}name> .`]],
+    ['lessThanOrEquals', [`_:shape <${SH}lessThanOrEquals> <${EX}name> .`]],
+    [
+      'languageIn',
+      [
+        `_:shape <${SH}languageIn> _:list .`,
+        `_:list <${RDF}first> "en" .`,
+        `_:list <${RDF}rest> <${RDF}nil> .`,
+      ],
+    ],
+    ['uniqueLang', [`_:shape <${SH}uniqueLang> "true"^^<${XSD}boolean> .`]],
+    ['closed', [`_:shape <${SH}closed> "true"^^<${XSD}boolean> .`]],
+    [
+      'ignoredProperties',
+      [
+        `_:shape <${SH}closed> "true"^^<${XSD}boolean> .`,
+        `_:shape <${SH}ignoredProperties> _:list .`,
+        `_:list <${RDF}first> <${EX}x> .`,
+        `_:list <${RDF}rest> <${RDF}nil> .`,
+      ],
+    ],
+    [
+      'and',
+      [
+        `_:shape <${SH}and> _:list .`,
+        `_:list <${RDF}first> _:member .`,
+        `_:list <${RDF}rest> <${RDF}nil> .`,
+        `_:member <${SH}datatype> <${XSD}string> .`,
+      ],
+    ],
+    [
+      'or',
+      [
+        `_:shape <${SH}or> _:list .`,
+        `_:list <${RDF}first> _:member .`,
+        `_:list <${RDF}rest> <${RDF}nil> .`,
+        `_:member <${SH}datatype> <${XSD}string> .`,
+      ],
+    ],
+    [
+      'xone',
+      [
+        `_:shape <${SH}xone> _:list .`,
+        `_:list <${RDF}first> _:member .`,
+        `_:list <${RDF}rest> <${RDF}nil> .`,
+        `_:member <${SH}datatype> <${XSD}string> .`,
+      ],
+    ],
+    ['not', [`_:shape <${SH}not> _:member .`, `_:member <${SH}datatype> <${XSD}string> .`]],
+    ['node', [`_:shape <${SH}node> _:member .`, `_:member <${SH}datatype> <${XSD}string> .`]],
+    [
+      'qualifiedValueShape',
+      [
+        `_:shape <${SH}qualifiedValueShape> _:member .`,
+        `_:member <${SH}datatype> <${XSD}string> .`,
+      ],
+    ],
+    ['qualifiedMinCount', [`_:shape <${SH}qualifiedMinCount> "1"^^<${XSD}integer> .`]],
+    ['qualifiedMaxCount', [`_:shape <${SH}qualifiedMaxCount> "2"^^<${XSD}integer> .`]],
+    [
+      'qualifiedValueShapesDisjoint',
+      [`_:shape <${SH}qualifiedValueShapesDisjoint> "true"^^<${XSD}boolean> .`],
+    ],
+  ];
+
+  for (const [property, lines] of INTERPRETED) {
+    it(`reads sh:${property} without reporting it`, () => {
+      // An implementation of this predicate is a fact about the code; a *report* of it would mean
+      // the code stopped reading. The value is one the reader accepts, so a well-formed graph is
+      // silent end to end — no census entry and nothing else reported either.
+      expect(graphOf(...lines).ignored).toEqual([]);
+    });
+  }
+});
+
+describe('two readings a hand-built graph can reach and a file cannot', () => {
+  it('reads no component from a value that is not a SHACL IRI', () => {
+    // `readComponent` is the inverse of the rendering the validator performs on
+    // `sh:sourceConstraintComponent`. A literal, a blank node, or an IRI from another vocabulary is
+    // not a component: returning the IRI would make the comparison fail for a reason that is about
+    // the expected report rather than about the data.
+    expect(readComponent(literal('sh:MinCountConstraintComponent'))).toBeUndefined();
+    expect(readComponent(iri(`${EX}MinCountConstraintComponent`))).toBeUndefined();
+    expect(readComponent(undefined)).toBeUndefined();
+  });
+
+  it('treats a reference to a shape it does not hold as stating no constraint', () => {
+    // Unreachable from a file: `readShapesGraph` registers every shape before filling it, so a
+    // `sh:node` target is always in the map. Kept for the documented way of building a graph by
+    // hand, where the vacuous answer is the only one available: no shape, no constraints to fail.
+    const shapes: ShapesGraph = {
+      shapes: [
+        {
+          id: 'a',
+          targets: [{ kind: 'node', node: iri(`${EX}alice`) }],
+          constraints: [{ component: 'sh:NodeConstraintComponent', shape: 'missing' }],
+          properties: [],
+        },
+      ],
+      ignored: [],
+    };
+    expect(validateShapes([], shapes).conforms).toBe(true);
   });
 });

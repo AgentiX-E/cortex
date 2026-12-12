@@ -63,12 +63,20 @@ network. With no arguments the tool verifies the committed files against the man
 | `sh:severity` | any IRI, with the three well-known ones rendered by local name |
 | `sh:message` | carried onto results, compared under the suite's asymmetric rule |
 | `sh:deactivated` | honoured, and the shape still appears in the focus census |
-| shapes read from RDF | `readShapesGraph`, which reports every uninterpreted `sh:` predicate in `ignored` |
+| shapes read from RDF | `readShapesGraph`, which reports every uninterpreted `sh:` predicate it finds on a shape node, naming the shape |
 
-Deliberately not implemented, and therefore counted as **blocked** rather than passed:
+Deliberately not implemented, and therefore counted as **blocked** rather than passed. The
+mechanism is one census rather than six special cases: `fill` records every predicate it reads, and
+`readShapesGraph` subtracts those from what each shape node states in the SHACL namespace. A
+predicate in the difference is reported, per shape, as `sh:sparql (SPARQL-based constraints are not
+implemented) on <shape>`. Because the subtraction is computed from the reads themselves, a constraint
+cannot be implemented without leaving the census, and the census cannot claim a capability the code
+does not have.
 
-- `sh:sparql` and `sh:js` — custom constraint components. Both need a runtime this layer refuses to
-  embed, and the Core suite does not use them.
+- `sh:sparql`, `sh:js`, `sh:rule`, `sh:expression`, `sh:target`, `sh:entailment` — the six families
+  a shape can state that change the report and that this build does not implement. All six need a
+  runtime (SPARQL, JavaScript) or an inference step this layer refuses to embed, and the Core suite
+  uses none of them, which is why the reading below is `blocked 0` with the census on.
 - Nested `sh:details` — a result that contains results. The normalisation removes them, so a
   validator that emits them is not penalised, but this one does not emit them.
 - Graph isomorphism for blank source shapes. A result's `sh:sourceShape` is compared by term key, and
@@ -154,9 +162,16 @@ manifest. Everything the reading depends on — the reader, the validator, the c
 honesty mechanism — is the same code, which is why the number is a claim about the product and not
 about a script.
 
-Two deliberate limits, stated so they are not discovered later: `createShapesGate` reads N-Triples
-and not Turtle (a prefix declaration is a parser, and the fixture pipeline already converts), and
-`sh:sparql` / `sh:js` are absent from `ignored` rather than reported there, because the reader never
-follows those predicates — a shapes graph whose only constraints are those reads as no constraints,
-which is why `ignored` is documented as "what was read and not interpreted" instead of "what is
-missing".
+One deliberate limit, stated so it is not discovered later: `createShapesGate` reads N-Triples and
+not Turtle, because a prefix declaration is a parser and the fixture pipeline already converts.
+
+The other gap is reported rather than documented away. `ignored` is exactly "a shape states this in
+the SHACL namespace and no code path read it", computed from the reads; a shapes graph whose only
+constraints are `sh:sparql` therefore reaches the caller as a non-empty `ignored` and a blocked
+case, not as a graph that conforms to nothing. The five predicates the specification marks
+informative (`sh:name`, `sh:description`, `sh:order`, `sh:group`, `sh:defaultValue`) are excluded,
+because ignoring a label does not narrow a report — and a channel that fires on every
+DASH-generated graph is a channel a caller learns to skip, which costs the cases that matter. The
+census covers shape nodes only: a file that serves as both graphs contains instance triples in the
+`sh:` namespace (`node/qualifiedValueShape-001` writes `ex:Observation1 sh:nodeShape …`), and those
+are not statements about a shape.
