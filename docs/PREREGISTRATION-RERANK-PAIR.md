@@ -88,6 +88,53 @@ passages being judged on a 768-character prefix is the price.
 the smoke proves the configuration can reach zero, not that it will. If `fallbacks > 0` the decision is
 §3's first: fix the call and re-dispatch, and nothing else in this document is read.
 
+## 1b. The confirmation extraction of 2026-12-12, and one prompt that moved
+
+**Written while the confirmation's control side was still running, and it moves no bar.** The pair in
+§2/§3 was read from one extraction per side. A second extraction of the treatment at `101fd7ac`
+(`48917346674`) was dispatched to check that the reading is not a property of that draw. Its control
+(`48922111488`, the same arm at `k = 128` without the stage, the same commit) was dispatched before any
+number below was read, and **its numbers are not in this document**: what follows is the treatment side
+and one instrument finding, and the delta is `tools/rerank-stage-reading.mjs`'s to publish when both
+sides exist.
+
+**Bar 1, second extraction.** `census.calls 1000`, `pairs 128,000`, `degraded 0`, `changed 1000`,
+`clipped 31,430`, `chars 46,396,910`. A full 500-question x 2-pass arm with **zero** fallbacks, for the
+second time and at a fresh set of 1,000 calls -- so the 768-character clip is not a lucky run. The two
+extractions agree on the shape and not on nothing: `clipped` is 24.6% of pairs here against the 27.5%
+the smoke projected, and mean payload is 362 characters per pair, which is why a 768 clip is a bound
+only 24.6% of the time.
+
+**The accuracy, against the extraction in §2.** Published `472/500` (94.40%) over one repetition,
+`477/500` (95.40%) over the second, mean **94.90%**. The first extraction read 94.10%. The two draws
+therefore differ by 0.80 pp -- and this arm's own two passes differ by 5 questions (1.00 pp), so the
+confirmation is closer to the original than the original's passes are to each other. No conclusion in
+§3 depends on a number this run could not reproduce.
+
+**The instrument finding, which is the reason this section exists.** `repeat identity` reports
+`499/500`: question `6613b389` (`TR`) was handed **two different prompts** across the two passes. The
+first extraction reported `500/500`. The arm's evidence order is decided by Zhipu's `/rerank`, a hosted
+cross-encoder: its logits are not bit-reproducible across calls, two candidates swap at a near-tie, and
+the reader receives the same passages in a different order. The treated prompt is therefore a random
+variable at the 0.2% level, and the previous gate -- which reads *any* movement as the arm
+contradicting itself -- was reading a property of the stage as a defect of the arm.
+
+The repair is arithmetic rather than a widened bar, and it is in `tools/repeat-identity.mjs`:
+
+- the exemption is available **only** to an arm whose artifact records an off-process order stage (a
+  `host`, which `local` reranking by construction does not have) -- an arm without one fails on any
+  movement at all, because it promised there would be none;
+- movement is tolerated only when **every capability's** moved count is below the smallest bar the pair
+  is judged by, passed as `--moved-cap 2` from the workflow that knows the bar (`not below -2` on any
+  capability, §2);
+- the bound is printed either way: one moved question is worth `100 / 500 = 0.20 pp`, and a
+  `::warning::` states the count, the stage and the bound.
+
+**What this does not license.** It does not make a moved prompt harmless in general: 0.20 pp is below
+the resolution of every bar in §2, and a movement that reached 2 questions in one capability would fail
+the gate again. It also says nothing about whether the stage is *good* -- §3's decisions are unchanged,
+and `S7`'s reading of +0.50 multi-session questions stands at decision 4.
+
 ## 2. The bars
 
 | # | bar | value | where it comes from |

@@ -1030,13 +1030,30 @@ jobs:
           set +e
           python3 tools/readout-arm-run.py --audit "$report" "${extra[@]}"
           audit=$?
-          node tools/repeat-identity.mjs "$report" --require-one
+          # `--moved-cap 2` is the smallest bar this pair is judged by, in questions: the registered
+          # capability bar is `not below -2` on any capability, so two moved questions inside one
+          # capability are the first count that could overturn a reading the pair publishes. It is
+          # passed only when a stage decided the order off-process (a hosted cross-encoder's scores are
+          # not bit-reproducible across calls: `48917346674` moved 1 of 500 where its own first
+          # extraction moved none), and the tool fails on any movement for an arm without one. See the
+          # header of `tools/repeat-identity.mjs`; no bar moves, and the bound is printed either way.
+          identity=$(node tools/repeat-identity.mjs "$report" --require-one --moved-cap 2)
           repeat=$?
           set -e
+          printf '%s\n' "$identity"
+          tolerated=0
+          if [ "$repeat" -eq 0 ] && printf '%s\n' "$identity" | grep -q '^  \*\*moved\*\*:'; then
+            tolerated=1
+          fi
           {
             echo '### Did the passes repeat themselves'
             echo
-            if [ "$repeat" -eq 0 ]; then
+            if [ "$tolerated" -eq 1 ]; then
+              echo '**one prompt per question, up to a stage that runs off-process.** A remote order'
+              echo 'stage reordered one or more questions between passes, and the movement is smaller'
+              echo 'than the smallest bar this pair is judged by, so the pair still reads -- the bound'
+              echo 'and the capability counts are in the step log.'
+            elif [ "$repeat" -eq 0 ]; then
               echo '**one prompt per question.** Every pass resent the same request, so the majority'
               echo 'vote is over repetitions of one question.'
             else

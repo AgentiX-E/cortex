@@ -162,3 +162,53 @@ def test_the_gated_command_is_the_file_the_guard_self_tests() -> None:
     assert 'node tools/repeat-identity.mjs --self-test' in package, (
         'the path the workflow calls is not the path the guard self-tests'
     )
+
+
+def test_the_movement_cap_is_passed_and_is_the_smallest_bar_the_pair_is_judged_by() -> None:
+    """`--moved-cap 2`, because a moved prompt under a hosted cross-encoder is the stage's property.
+
+    `48917346674` moved 1 of 500 prompts where its own first extraction moved none, and the arm's order is
+    decided by Zhipu `/rerank` -- a hosted model whose logits are not bit-reproducible across calls. Without
+    the cap the gate fails that run for a property of the model; with a cap the workflow has to state the bar,
+    which is the registered `not below -2` on any capability. Two is therefore the first count that could
+    overturn a reading, and a step that passed a larger number would tolerate movement the pair cannot absorb.
+    """
+    block = audit_step()
+    match = re.search(r'--moved-cap (\d+)', block)
+    assert match is not None, (
+        'the step does not pass `--moved-cap`, so the gate refuses every arm whose order comes from a hosted '
+        'model -- which is the arm this campaign is currently measuring'
+    )
+    assert match.group(1) == '2', (
+        f'the cap is {match.group(1)!r}; the smallest registered bar this pair is judged by is 2 questions '
+        '(-2 on any capability), so any larger number tolerates movement that can overturn a reading'
+    )
+
+
+def test_the_gate_is_only_asked_for_when_it_was_declared_in_the_step() -> None:
+    """The tool is asked for `--require-one` and the cap together, never the cap alone.
+
+    The cap is an arithmetic exemption from a gate; a cap with the gate off would be an option that changes
+    nothing, and its presence would read as if a bar had been declared for a reading nobody checked.
+    """
+    block = audit_step()
+    line = next(line for line in block.splitlines() if 'tools/repeat-identity.mjs' in line)
+    assert '--require-one' in line and '--moved-cap' in line, line
+
+
+def test_a_tolerated_movement_is_printed_and_not_summarised_as_clean() -> None:
+    """Three states in the summary, because an exit code cannot carry the middle one.
+
+    A tolerated movement exits 0, so a summary that branched on the code would print "one prompt per
+    question" over a run that moved one -- the sentence a reader would quote when the pair is later
+    questioned. The tool's own reading is printed first for the same reason: the named questions are the
+    only record of which question's vote was over two different prompts.
+    """
+    block = audit_step()
+    assert re.search(r'printf .*"\$identity"', block), (
+        'the tool\'s output is captured but never printed, so the moved questions reach no log'
+    )
+    assert 'tolerated=1' in block, (
+        'the summary has no state for a tolerated movement, so it reports the run as clean'
+    )
+    assert block.count('echo \'**') >= 3, 'the summary does not distinguish the three states'
