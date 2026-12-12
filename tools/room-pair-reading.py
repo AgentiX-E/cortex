@@ -397,6 +397,11 @@ def reading(control: Artifact, treatment: Artifact, row: str, departs: list[str]
                 for capability in capabilities
             },
             'control': {'run': control.run, 'commit': control.commit},
+            # Both ends of the pair, not just the one the reader already knows. `S15`'s reading is a pair
+            # across two builds whenever the control could not be re-run at the treatment's commit, and a
+            # file that names only the control's sha cannot show that -- which is the property a reader of
+            # the row needs first, because a bill and an accuracy are properties of a build.
+            'treatment': {'run': treatment.run, 'commit': treatment.commit},
         },
         'bill': (
             {'control': control_bill, 'treatment': treatment_bill}

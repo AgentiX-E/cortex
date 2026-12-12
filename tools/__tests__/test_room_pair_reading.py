@@ -191,6 +191,9 @@ def test_a_pair_reads_into_the_evidence_file_the_row_wants(tmp_path: Path) -> No
     assert body['control']['run'] == '48934124252'
     assert body['run'] == '48941029998'
     assert body['paired']['control']['run'] == '48934124252'
+    # Both ends, and the same sha twice here because the two projections were written by one build.
+    assert body['paired']['treatment']['run'] == '48941029998'
+    assert body['paired']['treatment']['commit'] == body['paired']['control']['commit']
     assert body['paired']['overall']['won'] == 0
     # q1 loses every repetition and q4 loses three of four: two questions on the majority verdict.
     assert body['paired']['overall']['lost'] == 2
@@ -203,6 +206,55 @@ def test_a_pair_reads_into_the_evidence_file_the_row_wants(tmp_path: Path) -> No
     assert body['configurationFingerprint'] != body['control']['configurationFingerprint']
     assert body['configurationFingerprint'].startswith('sha256:')
     assert 'S15' in result.stdout and '70.83%' in result.stdout
+
+
+def test_the_pair_names_both_builds_when_its_arms_ran_at_two(tmp_path: Path) -> None:
+    """A bill and an accuracy are properties of a build, so a pair across two builds has to say which.
+
+    `S15`'s first reading is that shape: the control could not be re-run at the treatment's commit, so the
+    pair spans `a046aa8b` and `f4404e03`. The file recorded the control's sha and nothing about the
+    treatment's, which left the one property a reader needs first -- whether the two numbers came off one
+    build -- to a document rather than to the instrument.
+    """
+    cut = {
+        **SHARED_CONFIG,
+        'maxPromptCharsByRoute': {**SHARED_CONFIG['maxPromptCharsByRoute'], 'multi-session': 24000},
+        'effectivePromptChars': {'multi-session': 24000, 'temporal': 24000},
+    }
+    control = write(
+        tmp_path, 'control.json', projection(run='48934124252', commit='a046aa8b', right=CONTROL_RIGHT)
+    )
+    treatment = write(
+        tmp_path,
+        'treatment.json',
+        projection(commit='f4404e03', right=TREATMENT_RIGHT, config=cut),
+    )
+    out = tmp_path / 'room.json'
+    result = run(
+        tmp_path,
+        '--control',
+        str(control),
+        '--treatment',
+        str(treatment),
+        '--row',
+        'S15',
+        '--departs',
+        'cortex_memory_max_prompt_chars',
+        '-o',
+        str(out),
+    )
+    assert result.returncode == 0, result.stderr
+    body = json.loads(out.read_text(encoding='utf-8'))
+    assert body['paired']['control']['run'] == '48934124252'
+    # Two builds, named separately: the control's sha says which arm read what, and the treatment's says
+    # the other one, so the pair cannot be mistaken for a re-run of one build.
+    assert body['paired']['control']['commit'].startswith('a046aa8b'), body['paired']['control']
+    assert body['paired']['treatment']['commit'].startswith('f4404e03'), body['paired']['treatment']
+    assert body['paired']['treatment']['run'] == '48941029998'
+    # Two builds and one variable: the row is still a declared departure, and the pair rule does not
+    # become a licence to move the code as well.
+    assert body['declaredDepartures'] == ['maxPromptCharsByRoute']
+    assert body['tier'] == 'declared-departure'
 
 
 def test_the_same_dispatch_on_both_sides_is_refused(tmp_path: Path) -> None:
