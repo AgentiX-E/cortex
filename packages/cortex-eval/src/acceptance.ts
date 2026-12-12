@@ -1055,7 +1055,11 @@ export const CRITERIA: readonly Criterion[] = [
       'LongMemEval-S, 121 multi-session questions, treatment and control paired in one invocation',
     comparator: 'at-least',
     threshold: 3,
-    unit: 'count',
+    // `count-mean` and not `count`: the reading is the per-question mean over R repetitions, so it is
+    // fractional by construction. The first pair read **0.5** and printed as `1` under `count` -- which
+    // looks like a rounding to a reader and is a half-question of overstatement in the one direction
+    // that matters, because `2.5` would print `3` and pass a bar the pair did not clear.
+    unit: 'count-mean',
     kind: 'aim',
     source: {
       kind: 'artifact',

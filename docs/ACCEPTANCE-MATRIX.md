@@ -67,8 +67,8 @@ unrun    no value could be computed — reported, never counted as a pass
 | S3  | <!-- reading:S3 -->89.5%  | ≥ 85.0%   | pass   | multi-session reasoning                | LongMemEval-S, 121 of the 133 published                   |
 | S4  | <!-- reading:S4 -->94.5%  | ≥ 94.0%   | pass   | temporal reasoning                     | LongMemEval-S, 127 of the 133 published                   |
 | S5  | <!-- reading:S5 -->100.0% | ≥ 80.0%   | pass   | abstention                             | LongMemEval-S, 30 questions                               |
-| S6  | <!-- reading:S6 -->—      | ≤ 0       | unrun  | reranking                              | LongMemEval-S, 500 questions, one rerank call each          |
-| S7  | <!-- reading:S7 -->—      | ≥ 3       | unrun  | reranking                              | LongMemEval-S, 121 multi-session questions, paired          |
+| S6  | <!-- reading:S6 -->0      | ≤ 0       | pass   | reranking                              | LongMemEval-S, 500 questions, one rerank call each          |
+| S7  | <!-- reading:S7 -->0.50   | ≥ 3       | fail   | reranking                              | LongMemEval-S, 121 multi-session questions, paired          |
 | S8  | <!-- reading:S8 -->-3.75  | ≥ 9       | aim    | multi-session reasoning                | LongMemEval-S, 121 multi-session questions, four repetitions per side, differenced against a control dispatched at a different room and corrected by the reference arm's own drift between the two runs |
 | S9  | <!-- reading:S9 -->3.25   | ≥ -15     | pass   | self-index retrieval                   | LongMemEval-S, 500 questions, two dispatches paired         |
 | S15 | <!-- reading:S15 -->89.4% | ≥ 91.0%  | aim    | the prompt room, every route cut       | LongMemEval-S, 500 questions, `maxPromptCharsByRoute` at 24,000 on all six routes, paired against `S9` |

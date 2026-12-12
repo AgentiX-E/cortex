@@ -587,7 +587,9 @@ describe('the reranking rows, written before the run that fills them', () => {
     expect(s7?.kind).toBe('aim');
     expect(s7?.comparator).toBe('at-least');
     expect(s7?.threshold).toBe(3);
-    expect(s7?.unit).toBe('count');
+    // A mean over repetitions, so `count-mean`: the first pair read 0.5 and printed as 1, and `2.5` would
+    // have printed `3` -- a failing pair rendered as a passing one.
+    expect(s7?.unit).toBe('count-mean');
   });
 
   it('reads both rows out of one artifact, so a run cannot fill one and not the other', () => {

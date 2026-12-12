@@ -80,14 +80,41 @@ const RERANK_COUNTERS = [
   'rerankChars',
 ];
 
-/** The arm with the stage's own accounting removed, so what remains is the configuration. */
+/**
+ * The bill's count fields, which two honest runs of one arm necessarily disagree on.
+ *
+ * `selfIndex` mixes two kinds of number: the **shape** of the run (`indexes`, `turns`, `reuse`,
+ * `embedDegraded`, `queries` -- one index per question, that many turns, one query each) and what those
+ * indexes **happened to cost**. The cost half is a function of the store's state when the run started: a
+ * warm cache embeds fewer texts and reports more memo hits, and neither is a configuration. Pair
+ * `48790866579`/`48909071621` is the case in point -- `embedTexts` 317,885 against 329,377 and
+ * `memoHits` 52,853 against 41,361, on the same corpus, the same arm and the same fingerprints.
+ *
+ * The rerank counters join them for the same reason one level down: they are what the stage did, not what
+ * it was asked to do. What is left -- the shape -- still has to agree, and the corpus is guarded
+ * separately and more strongly by `datasetFingerprint`. The embedding counts used to be the proxy for
+ * "same corpus"; a proxy that a cache state can move is not a guard, and the fingerprint is exact.
+ */
+const BILL_COUNTERS = [
+  'embedCalls',
+  'embedTexts',
+  'memoHits',
+  'rerankCalls',
+  'rerankPairs',
+  'rerankDegraded',
+  'rerankChanged',
+  'rerankClipped',
+  'rerankChars',
+];
+
+/** The arm with the bill's count fields removed, so what remains is the configuration and the shape. */
 function comparableArm(config = {}) {
   const { censusKeys, selfIndex, ...rest } = config;
   if (selfIndex === undefined) return rest;
   const bill = { ...selfIndex };
-  for (const counter of RERANK_COUNTERS) delete bill[counter];
-  // A bill that carried nothing but the stage's counters states nothing about the configuration, so it is
-  // dropped rather than compared as `{}` against an absent field.
+  for (const counter of BILL_COUNTERS) delete bill[counter];
+  // A bill that carried nothing but counters states nothing about the configuration, so it is dropped
+  // rather than compared as `{}` against an absent field.
   return Object.keys(bill).length === 0 ? rest : { ...rest, selfIndex: bill };
 }
 
@@ -126,7 +153,12 @@ function correctnessMatrix(report, side) {
   if (!Array.isArray(runs) || runs.length === 0) {
     throw new Refusal(`${side}: no ablation.featureCorrectByRun -- no per-run correctness`);
   }
-  for (const [index, run] of runs.entries()) {
+  // Two shapes are the same vector: `cortex-eval` writes `featureCorrectByRun` as a list of `'0'`/`'1'`
+  // strings -- one character per question -- and the projection the workflow publishes carries them
+  // verbatim. `[true, false]`-style arrays are accepted too, because a shape accepted by one reader and
+  // refused by another is the two-copies defect with a serialiser in the middle.
+  const vectors = runs.map((run) => (typeof run === 'string' ? run.split('') : run));
+  for (const [index, run] of vectors.entries()) {
     if (!Array.isArray(run) || run.length !== questions.length) {
       throw new Refusal(
         `${side}: run ${index} covers ${Array.isArray(run) ? run.length : 'no'} outcomes for ` +
@@ -134,7 +166,7 @@ function correctnessMatrix(report, side) {
       );
     }
   }
-  return { questions, runs };
+  return { questions, runs: vectors };
 }
 
 /** The arm fields that differ, in a stable order, so the refusal can name them. */
@@ -252,6 +284,19 @@ export function readPair(treatment, control) {
       `questionCount differs: ${treatment.questionCount} against ${control.questionCount}`,
     );
   }
+  // The corpus, exactly rather than by proxy. Two artifacts that were handed different corpora are not a
+  // pair even when their counts agree, and the embedding bill can no longer be asked to say so: it moves
+  // with the cache. Absent on both is not a refusal -- an artifact that predates the field says nothing --
+  // but one side present and the other absent is, because then nothing establishes that they met.
+  const leftPrint = treatment.datasetFingerprint;
+  const rightPrint = control.datasetFingerprint;
+  if (leftPrint !== rightPrint && (leftPrint !== undefined || rightPrint !== undefined)) {
+    throw new Refusal(
+      `datasetFingerprint differs: ${leftPrint ?? '(absent)'} against ${rightPrint ?? '(absent)'}. ` +
+        'The embedding counts cannot stand in for this: they move with the store, so two runs over the ' +
+        'same corpus disagree there and two runs over different corpora can agree.',
+    );
+  }
   const drift = differingArmFields(treatment, control).filter(
     (field) => !DECLARED_CONSEQUENCES.has(field),
   );
@@ -270,8 +315,8 @@ export function readPair(treatment, control) {
     );
   }
   const census = censusOf(treatment);
-  const poolWidth = treatment.memoryArmConfig?.relevanceTopK ?? null;
-  const controlWidth = control.memoryArmConfig?.relevanceTopK ?? null;
+  const poolWidth = armOf(treatment).relevanceTopK ?? null;
+  const controlWidth = armOf(control).relevanceTopK ?? null;
   if (poolWidth !== controlWidth) {
     throw new Refusal(
       `pool width differs: ${poolWidth} against ${controlWidth} -- §13.115 registers the same ` +
@@ -596,7 +641,61 @@ function selfTest() {
     projected.delta.multiSession === reading.delta.multiSession &&
       projected.delta.overall === reading.delta.overall &&
       projected.census.calls === reading.census.calls &&
-      projected.census.source === reading.census.source,
+      projected.census.source === reading.census.source &&
+      projected.pairing.poolWidth === reading.pairing.poolWidth,
+  );
+
+  // The two shapes the artifact and the projection use for one vector: `'0101'` (what `cortex-eval`
+  // writes) and `['0','1','0','1']` (what a JSON round trip produces). A reader that accepted one and
+  // refused the other would make the same pair readable or unreadable depending on who serialised it.
+  const stringVectors = {
+    ...treatment,
+    ablation: { featureCorrectByRun: treatment.ablation.featureCorrectByRun.map((run) => run.join('')) },
+  };
+  check(
+    'a run vector written as a string reads as the same vector',
+    readPair(stringVectors, control).delta.overall === reading.delta.overall,
+  );
+
+  // The bill's count fields move with the store, not with the arm: pair `48790866579`/`48909071621` had
+  // `embedTexts` 317,885 against 329,377 and `memoHits` 52,853 against 41,361 on one corpus and one arm.
+  // The shape fields still have to agree, and the corpus is guarded by the fingerprint below.
+  const driftedBill = {
+    ...treatment,
+    memoryArmConfig: {
+      ...treatment.memoryArmConfig,
+      selfIndex: { indexes: 500, turns: 371_040, reuse: true, embedDegraded: 0, queries: 500, embedTexts: 317_885 },
+    },
+  };
+  const otherBill = {
+    ...control,
+    memoryArmConfig: {
+      ...control.memoryArmConfig,
+      selfIndex: { indexes: 500, turns: 371_040, reuse: true, embedDegraded: 0, queries: 500, embedTexts: 329_377 },
+    },
+  };
+  check(
+    'a bill that differs only in what the cache charged is not a second variable',
+    readPair(driftedBill, otherBill).delta.overall === reading.delta.overall,
+  );
+  refusal('a bill whose shape differs is still a refusal', () =>
+    readPair(driftedBill, {
+      ...otherBill,
+      memoryArmConfig: {
+        ...otherBill.memoryArmConfig,
+        selfIndex: { ...otherBill.memoryArmConfig.selfIndex, indexes: 501 },
+      },
+    }),
+  );
+
+  // The corpus, exactly. The embedding counts used to stand in for this and they cannot: a cache moves
+  // them on one corpus and two corpora can agree on them.
+  refusal('two fingerprints are two corpora', () =>
+    readPair({ ...treatment, datasetFingerprint: 'sha256:a' }, { ...control, datasetFingerprint: 'sha256:b' }),
+  );
+  check(
+    'an artifact without a fingerprint is not refused for the absence',
+    readPair({ ...treatment }, { ...control }) !== null,
   );
 
   refusal('no per-run correctness', () => readPair({ ...treatment, ablation: {} }, control));
