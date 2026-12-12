@@ -34,10 +34,12 @@
 
 import {
   BENCHMARKS,
+  DATATYPE_MAP,
   IMPLEMENTED_COMPONENTS,
   ONTOLOGY_CAPABILITIES,
   OWL2_RL_DECLARED_RULES,
   OWL2_RL_FALSE_HEADED,
+  OWL2_RL_TABLE_COUNTS,
   RULES,
   capabilityCensus,
   compareReports,
@@ -132,7 +134,11 @@ export type OntologySupport = {
     readonly declared: number;
     readonly falseHeadedImplemented: number;
     readonly falseHeadedDeclared: number;
+    /** The per-table split the 78 is made of. A total without its split cannot be audited. */
+    readonly tables: typeof OWL2_RL_TABLE_COUNTS;
   };
+  /** The datatypes whose values this build compares. Outside it, `dt-*` declines. */
+  readonly datatypes: readonly string[];
   readonly benchmarks: readonly Benchmark[];
   /** How many capability rows this build declares. Counted, not typed. */
   readonly capabilities: number;
@@ -155,7 +161,9 @@ export function ontologySupport(): OntologySupport {
       declared: OWL2_RL_DECLARED_RULES,
       falseHeadedImplemented: RULES.filter((rule) => rule.head === 'false').length,
       falseHeadedDeclared: OWL2_RL_FALSE_HEADED,
+      tables: OWL2_RL_TABLE_COUNTS,
     },
+    datatypes: DATATYPE_MAP,
     benchmarks: Object.values(BENCHMARKS),
     capabilities: ONTOLOGY_CAPABILITIES.length,
   };

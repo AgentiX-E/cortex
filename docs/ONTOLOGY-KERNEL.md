@@ -65,7 +65,7 @@ than prose so that §6 can be generated from it.
 | `quad-index.ts` | An in-memory index over an immutable quad array, as the replacement for a graph store | outlive the call; cache across calls |
 | `shapes.ts` | SHACL Core subset: six constraint components, two target selectors, structured report, W3C normalisation | reach a SPARQL engine or a script runtime |
 | `projection.ts` | `OntologyDocument` → shapes, OWL, SHACL, JSON-LD, fingerprint | read a graph back into the model |
-| `rl.ts` | OWL 2 RL forward closure, coverage arithmetic, inconsistency witnesses | claim completeness for the profile |
+| `rl.ts` | OWL 2 RL forward closure over all 78 rules, coverage arithmetic with its per-table split, a witness for each of the 17 `false`-headed rules | claim completeness beyond those 78 rules, or decide a datatype outside its declared map |
 | `capabilities.ts` | The 90-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus` | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site |
 
 Each of them is dependency-free, clock-free and environment-free; the closure walk refuses `node:`,
@@ -111,10 +111,35 @@ Three further calibration points, each of which changes a threshold rather than 
 | OWL 2 RL profile | **78** rules across Tables 4–9, of which **17** conclude `false` | coverage is `implemented/78`, never `implemented/table.length`; a reasoner that counts only triple-producing rules reports 100% while being unable to detect a contradiction |
 | BEIR | BM25 mean nDCG@10 ≈ 0.429 | a lexical arm must beat that before a model is added, or the model is being credited for the retriever |
 
-The layer's current arithmetic is stated rather than rounded: **18 of 78** RL rules and **5 of 17**
-false-headed rules. The remaining sixty are counted as missing. A hand-copied table of 78 rule ids
-would look complete and could not be verified against the specification, which is worse than a number
-that says 23%.
+**All 78 rules are implemented** — 61 with a triple head and 17 with a `false` head — and the
+per-table split is part of the claim: 9 equality, 20 property, 19 class, 5 class-axiom, 5 datatype,
+20 schema-vocabulary. `ontologySupport().rules.tables` returns those six counts, so a total can be
+checked against its parts instead of trusted.
+
+The table was read from the specification rather than recalled: each rule id is a
+`<span class="name" id="…">` cell in Tables 4–9, the parse produced exactly 78, and a test re-adds the
+split. Four things that a rule table needs beyond a list of triples are worth stating, because each
+one is a way to be silently wrong:
+
+- **Lists.** Ten rules take an RDF list as a premise. `readList` returns `null` for a malformed or
+  cyclic list rather than a prefix, because half a list licenses a conclusion the graph never stated —
+  and the closure cannot tell the difference afterwards.
+- **Equality does not rewrite the list spine.** `eq-rep-o` would otherwise give a list node a second
+  `rdf:first` whenever two of its members are `sameAs` — which is exactly the case (`eq-diff2`,
+  `cls-int1`, `prp-key`) where the equality was the point. The spine is structural vocabulary. This
+  was found by a failing test, not by reading the specification.
+- **Datatypes have a declared map.** `dt-type1`, `dt-type2`, `dt-eq`, `dt-diff` and `dt-not-type`
+  quantify over the literals this layer can compare. A datatype outside `DATATYPE_MAP` is not typed by
+  `dt-type1`, and `dt-not-type` never fires on it; `ontologySupport().datatypes` publishes the list, so
+  the limitation is readable rather than discoverable.
+- **`dt-diff` is quadratic and says so.** It concludes `differentFrom` for every pair of distinct
+  same-datatype literals. The bound is explicit (`datatypePairLimit`, default 512) and a truncated run
+  reports `datatypePairs.truncated` instead of quietly comparing fewer pairs than it claims.
+
+The axiomatic rules (`prp-ap`, `cls-thing`, `cls-nothing1`, `dt-type1`) are **off by default**: they
+derive 74 quads and take a three-quad closure from 8 ms to 107 ms, which is a cost with no reader for a
+caller that asked what its own graph entails. `{ axiomatic: true }` returns the specification's
+closure.
 
 ## 6. The capability inventory
 

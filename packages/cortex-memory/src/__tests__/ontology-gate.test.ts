@@ -103,7 +103,7 @@ describe('createOntologyGate', () => {
     const closure = createOntologyGate(DOCUMENT).infer(conforming);
     expect(closure.reachedFixpoint).toBe(true);
     expect(closure.coverage.declared).toBe(78);
-    expect(closure.coverage.implemented).toBeLessThan(78);
+    expect(closure.coverage.implemented).toBe(78);
     expect(closure.inconsistencies).toEqual([]);
   });
 
@@ -127,9 +127,12 @@ describe('ontologySupport', () => {
     expect(support.capabilities).toBe(90);
     expect(support.census.total).toBe(support.capabilities);
     expect(support.rules.declared).toBe(78);
-    expect(support.rules.implemented).toBe(18);
+    expect(support.rules.implemented).toBe(78);
     expect(support.rules.falseHeadedDeclared).toBe(17);
-    expect(support.rules.falseHeadedImplemented).toBe(5);
+    expect(support.rules.falseHeadedImplemented).toBe(17);
+    // The 78 is a sum of six counts, and a total whose split is unavailable cannot be audited.
+    expect(Object.values(support.rules.tables)).toEqual([9, 20, 19, 5, 5, 20]);
+    expect(support.datatypes).toContain(`${'http://www.w3.org/2001/XMLSchema#'}integer`);
   });
 
   it('lists the six implemented components by their specification names', () => {

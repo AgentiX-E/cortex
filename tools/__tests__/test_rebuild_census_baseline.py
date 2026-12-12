@@ -184,3 +184,81 @@ def test_the_generator_writes_that_same_form() -> None:
     assert re.search(r"json\.dump\(document, handle, indent=1, ensure_ascii=False\)", source), (
         'the generator serialises at another indent, so every rebuild is an unreviewable diff'
     )
+
+
+def test_every_group_in_the_ledger_is_one_the_classifier_can_produce() -> None:
+    """The defect this is written against: a group the generator cannot reproduce.
+
+    `ontology-public-surface` was added to the ledger by hand on 2026-12-12 and never to `GROUP_ORDER` or
+    `category()`. A rebuild would therefore have moved all 23 of its identities into `core-llm-node-surface`,
+    where the paragraph is about LLM node helpers -- and it would have printed a file that passes `--check`,
+    because the tool's output is consistent with itself and not with the ledger it replaces.
+
+    The same edit left `totals.orphaned` at 573 while the groups summed to 572, which is what a hand-maintained
+    count does eventually. That one was caught by the TypeScript gate, one hundred seconds into `pnpm check`;
+    this file is the fast copy of the invariant, and the classifier check is the one nothing else had.
+    """
+    import json
+
+    module = load()
+    ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
+    misfiled = []
+    for group in ledger["groups"]:
+        for site in group["declarationSites"]:
+            produced = module.category(site)
+            if produced != group["category"]:
+                misfiled.append(f"{site} -> {produced} (ledger says {group['category']})")
+    assert not misfiled, "the generator would refile these identities:\n  " + "\n  ".join(misfiled)
+
+
+def test_the_generator_names_every_group_it_wrote() -> None:
+    """A group absent from `GROUP_ORDER` is a group a rebuild silently drops, whichever way it is reached."""
+    import json
+
+    module = load()
+    ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
+    unknown = [group["category"] for group in ledger["groups"] if group["category"] not in module.GROUP_ORDER]
+    assert not unknown, f"GROUP_ORDER does not list {unknown}: a rebuild would delete those groups"
+
+
+def test_every_known_orphan_is_claimed_by_exactly_one_group() -> None:
+    """`knownOrphans` and `declarationSites` are two statements of one set, so they have to agree.
+
+    They disagreed by one on 2026-12-12 in both directions: two identities were in `knownOrphans` and in no
+    group, and one was in a group after the census had stopped reporting it. Each is a different mistake --
+    a count that was incremented without a home, and a home that was not vacated -- and both are invisible to
+    a reader who reads one field.
+    """
+    import json
+
+    module = load()
+    ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
+    claimed: dict[str, list[str]] = {}
+    for group in ledger["groups"]:
+        for site in group["declarationSites"]:
+            claimed.setdefault(module.key(site), []).append(group["category"])
+    known = set(ledger["knownOrphans"])
+    unclaimed = sorted(known - set(claimed))
+    unknown = sorted(set(claimed) - known)
+    doubled = {name: groups for name, groups in claimed.items() if len(groups) > 1}
+    assert not unclaimed, f"in knownOrphans and in no group: {unclaimed}"
+    assert not unknown, f"in a group and not in knownOrphans: {unknown}"
+    assert not doubled, f"claimed by more than one group: {doubled}"
+
+
+def test_the_group_counts_are_the_group_sizes() -> None:
+    """The arithmetic the TypeScript gate checks after a full build, at the speed of a unit test.
+
+    `573 to be 572` cost a hundred-second suite to report; the same assertion here costs milliseconds, and the
+    number it protects is the one every later ratio in this repository divides by.
+    """
+    import json
+
+    ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
+    sizes = {group["category"]: len(group["declarationSites"]) for group in ledger["groups"]}
+    recorded = {group["category"]: group["count"] for group in ledger["groups"]}
+    assert sizes == recorded, f"a count disagrees with its own sites: {sizes} vs {recorded}"
+    assert sum(recorded.values()) == ledger["totals"]["orphaned"], (
+        f"the groups sum to {sum(recorded.values())}, totals.orphaned says {ledger['totals']['orphaned']}"
+    )
+    assert len(ledger["knownOrphans"]) == ledger["totals"]["orphaned"]

@@ -225,8 +225,7 @@ RATIONALE = {
     "mechanism-ablation-instrument-api": """The offline instrument that closes the loop from the three replicated mechanisms to a direction signal, so a runner is only spent where a mechanism actually moves the metric. `mem0RetrievalReading` reorders a fixed hit list through `scoreAndRank` (delegating the audited fusion arithmetic to cortex-core); `hormaRetrievalReading` scores candidate evidence sets by Jaccard and prices them with group-relative advantage; `sfamsRetentionReading` projects a memory pool through composite importance, diversity and one survival step before capacity eviction; `compareMechanism` reports a baseline/treatment recall delta for the reordering mechanism. The nine types are the shapes a host names to pass hits, retention candidates and read the three readings. Every signal is injected -- no model, embedder, clock or I/O -- so the instrument is provider-agnostic and free to run locally. Recorded as debt rather than deleted because this is an instrument, not a shipped answer path: no production harness consumes its reading yet, and the accuracy claim still requires a registered DeepSeek-pinned A/B dispatch. The next runner is justified only by a non-zero delta here. Evidence and method: `docs/AUDIT-MECHANISM-ABLATION.md` and the RED/GREEN/reverse-mutation suite in `mechanism-ablation.test.ts` (100/100/100/100 coverage).""",
     "abstention-calibration-api": """Host-adaptive abstention calibration, the third gap in issue #1's feedback -> credit -> calibration chain. `value/value.ts` documented its threshold as "calibrated" while applying a caller-supplied constant to a raw utility; this module supplies the missing Platt sigmoid (A/B fitted by Newton on labelled (score, outcome) pairs, A constrained non-negative so the mapping stays monotonic) and decides retrieval on the calibrated probability. The five names are the host-facing surface: `fitAbstentionCalibrator` and `fitAbstentionModel` fit from a deployment's own labelled observations (a base rate this repository cannot know), `decideRetrievalCalibrated` applies them, and `Calibrator` and `CalibratedRetrievalDecision` are the types a caller needs to name what it passes and reads. The numerics in `math/platt.ts` are deliberately module-private so they do not add orphans; only the API a host uses is exported. They are recorded as debt rather than deleted because deleting them would delete the capability, and they have no in-repo caller yet: the labelled feedback that would supply the calibration set is gap 1 of the same issue, which is not implemented. The day a host wires its outcomes into `fitAbstentionCalibrator`, this group shrinks and that shrinkage is the signal to look for. Evidence and method: `docs/AUDIT-ABSTENTION-CALIBRATION.md` and the 15 red/green/reverse-mutation tests in `platt-calibration.test.ts`.""",
     "storage-embedding-cache-api": """THE STORE A DEPLOYMENT KEEPS. `StorageEmbeddingCache` is the durable half of the memo in `cortex-core/src/cache/embedding-cache.ts`: the same synchronous four-method interface the capability ledger's row 12 already sells, over the `Storage` a deployment already has. Its construction site cannot be inside the product, and that is a property of the interface rather than a missing wire: `open` is asynchronous because every backend this repository ships is (a SQLite worker behind a `MessageChannel`, `IndexedDB`, a Postgres socket), while `EmbeddingMemo.embed` asks `get(key)` inside the loop that decides hit or miss, so the store itself has to be synchronous. Durability is therefore a pair of edges -- hydrate before the assembly, flush after it -- and both are the caller's to place. The in-repo caller is `packages/cortex-memory/test/browser/corpus-page.html`, a page that drives the built bundle in a real Chromium across a restart; the census excludes test files by design, so this group measures the absence of a shipped application, exactly as `browser-storage-surface` does. The other three exist because a caller has to be able to name what it uses: `StorageEmbeddingCacheOptions` is the constructor's shape (which table, and the width that turns a stale vector into a miss), `StorageEmbeddingCacheReport` is what `report` returns after hydration, and `DEFAULT_EMBEDDING_CACHE_TABLE` is the table name a deployment inspects to confirm the rows are where the product said they would be -- a name rather than a literal copied out of a docblock. What makes them worth keeping is one number: after a browser restart the second assembly hydrated five rows and sent zero texts upstream, with the prompt digest unchanged at 536714097.""",
-
-
+    "ontology-public-surface": """The ontology layer added in this iteration (`@agentix-e/cortex-core/ontology` and the `cortex-memory` gate over it). Every entry here is a type or constructor a consumer reaches through the published subpath: a published surface has no in-repo product caller by design, and the census cannot see a customer. The runtime entries (`createOntologyGate`, `ontologySupport`) gain a product caller at roadmap step P3, when the gate is wired into the write path as an opt-in validator; the type-only entries stay surface, because a type is not callable at all. Recorded as one group rather than eighteen separate justifications so the debt is visible and bounded, and so its retirement is a single decision. The reasoning surface joined the same group when the OWL 2 RL table went from 18 rules to all 78: `RlOptions` is the option bag `rlClosure` takes -- iteration cap, axiomatic emission, the quadratic `dt-diff` pair budget and the list cap -- and `DatatypePairCensus` is what `datatypePairs` returns when a caller needs to know whether that budget truncated the comparison. Both are shapes a caller has to be able to name, and neither has an in-repo caller because the product path reaches them through defaults. `Literal` left this ledger in the same change: `literalValue` stopped being exported, so the type that describes its return had a reader again and is no longer an orphan. That removal is the record that the entry was never about the type.""",
 }
 
 GROUP_ORDER = [
@@ -252,6 +251,7 @@ GROUP_ORDER = [
     "evidence-reward-api",
     "hybrid-retrieval-scoring-api",
     "mechanism-ablation-instrument-api",
+    "ontology-public-surface",
 ]
 
 # The three single-file groups, matched by suffix so a package rename does not silently
@@ -273,6 +273,11 @@ STRATEGIC_FORGETTING_PATH = "cortex-core/src/value/utility-survival.ts"
 EVIDENCE_REWARD_PATH = "cortex-core/src/retrieval/evidence-reward.ts"
 HYBRID_SCORING_PATH = "cortex-core/src/retrieval/hybrid-scoring.ts"
 MECHANISM_ABLATION_PATH = "cortex-eval/src/mechanism-ablation.ts"
+# The ontology kernel is two files wide in the sense that matters: the subpath is the surface and
+# the gate is the one product-side consumer. Matched by prefix and by suffix rather than by listing
+# the seven files, because the eighth file added to the directory is still the same surface.
+ONTOLOGY_DIR = "cortex-core/src/ontology/"
+ONTOLOGY_GATE_PATH = "cortex-memory/src/ontology.ts"
 
 ABLATION_KEYS = (
     "ablation",
@@ -343,6 +348,8 @@ def category(orphan: str) -> str:
         # fused retriever (semantic + BM25 + entity scores), which this repository does not ship.
         # Its own paragraph so the reason it is debt -- no harness wires it into retrieval yet -- survives.
         return "hybrid-retrieval-scoring-api"
+    if ONTOLOGY_DIR in path or path.endswith(ONTOLOGY_GATE_PATH):
+        return "ontology-public-surface"
     if "cortex-eval" in path:
         # The three named groups come first: each is one file whose reason for being
         # exported is its own argument, and folding them into the catch-all would have

@@ -68,12 +68,16 @@ export {
 } from './projection.js';
 
 export {
+  DATATYPE_MAP,
   OWL2_RL_DECLARED_RULES,
   OWL2_RL_FALSE_HEADED,
+  OWL2_RL_TABLE_COUNTS,
   RULES,
   materializeRl,
+  type DatatypePairCensus,
   type Inconsistency,
   type RlClosure,
+  type RlOptions,
   type RlRule,
   type RuleTable,
 } from './rl.js';
