@@ -1,7 +1,36 @@
 # The rerank stage, registered a second time: for the whole cohort and not for multi-session
 
-**Status:** pending — written on 2026-12-12, after pair A's numbers were read and before the
-confirmation dispatch exists.
+**Status:** read on 2026-12-12. Decision 2 was taken: both bars hold, the stage is a measured
+treatment on the overall cohort, and `S1` is re-read at four repetitions with `rerank: on` and
+`k=128`. Adoption is not taken and is not licensed by this pair.
+
+## 0. The reading, and the two draws side by side
+
+Both columns are `all-runs` means over the two repetitions, which is the estimator the bars are stated
+on; the confirmation's levels are given so the arithmetic can be checked without the artifact.
+
+| capability | questions | pair A delta | confirmation: no stage -> stage | confirmation delta |
+| --- | ---: | ---: | --- | ---: |
+| IE | 150 | +5.00 | 94.00% -> 99.00% | **+7.50** |
+| KU | 72 | +1.50 | 92.36% -> 92.36% | 0.00 |
+| MR | 121 | **+0.50** | 88.43% -> 90.91% | **+3.00** |
+| TR | 127 | 0.00 | 94.09% -> 94.09% | 0.00 |
+| ABS | 30 | 0.00 | 100.00% -> 100.00% | 0.00 |
+| **overall** | **500** | **+7.00** (92.70% -> 94.10%) | **92.80% -> 94.90%** | **+10.50** |
+
+Bar 1: `fallbacks 0`, both draws, 1,000 calls each. Bar 2 (`> +5`): **+10.50**, holds. Bar 3 (every
+capability `>= -2`): the smallest is `0.00`, holds. By §3 decision 2 the stage is a measured treatment
+on the overall cohort and the next dispatch is `S1` at four repetitions, `rerank: on`, `k = 128`.
+
+**What the two draws disagree about, stated because it is the interesting part.** `MR` reads +0.50 in
+pair A and **exactly +3.00** here, which is the bar itself. The treated arm's own passes differ by 5
+questions and the two draws differ by 4, so a 2.5-question swing on one capability is inside this
+arm's noise: the confirmation does not establish that the `MR` effect is 3, and it does not refute
+that it is 0.5 either. `PREREGISTRATION-RERANK-PAIR.md`'s decision 4 (does not ship as a default)
+therefore stands unamended, and the `S7` cell stays `fail`. What the two draws *do* agree on is
+where the gain lives: `IE`, +5.00 and +7.50 of +7.00 and +10.50, with `TR`, `KU` and `ABS` unmoved
+in both.
+
 
 ## 1. Why a second registration exists
 
