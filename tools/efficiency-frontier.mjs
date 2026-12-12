@@ -160,8 +160,7 @@ function repetitionCountOf(artifact) {
  * `runs` is not cosmetic: `usageBySide.feature.promptTokens` is a total over every repetition, and
  * dividing it by the question count alone would report four repetitions' spend as one (§13.308).
  */
-function pointOf(path, ordinal, labels) {
-  const artifact = readArtifact(path);
+function pointOf(artifact, path, ordinal, labels) {
   const metrics = metricsOf(artifact, path);
   const usage = usageOf(artifact, path);
   const runs = repetitionCountOf(artifact);
@@ -543,7 +542,52 @@ const VALUED_FLAGS = new Set([
   '--label',
   '--ship',
   '--same-code',
+  '--bill',
 ]);
+
+/**
+ * A bill the artifact does not carry, read from the run that printed it.
+ *
+ * `C3` is a ratio of two bills and needs both sides. A control arm is not re-run for free, and its 60 MB
+ * artifact can be unreadable for a day (9 KB/s on 2026-12-12), while the workflow step summary carries the
+ * same six integers -- `report.ts` prints them from `llmUsage`. `tools/bill-from-log.py` transports that
+ * table, checking the sides against the total and the attribution line before writing anything.
+ *
+ * One source per arm, enforced rather than assumed: an artifact that carries `usageBySide`/`usage` makes a
+ * sidecar for that arm a refusal, because two sources for one number is how a repository ends up with two
+ * answers.
+ */
+function billOf(path) {
+  let document;
+  try {
+    document = JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    fail(`--bill ${path} is not readable JSON: ${error instanceof Error ? error.message : error}`);
+  }
+  for (const field of ['arm', 'promptTokens']) {
+    if (document?.[field] === undefined) fail(`--bill ${path} carries no ${field}`);
+  }
+  if (!Number.isInteger(document.promptTokens) || document.promptTokens <= 0) {
+    fail(`--bill ${path} carries a prompt token count that is not a positive integer`);
+  }
+  const cached = document.cacheHitPromptTokens ?? 0;
+  if (!Number.isInteger(cached) || cached < 0 || cached > document.promptTokens) {
+    fail(`--bill ${path} reports ${cached} cached of ${document.promptTokens} prompt tokens`);
+  }
+  return {
+    usage: {
+      calls: Number.isInteger(document.calls) ? document.calls : 0,
+      promptTokens: document.promptTokens,
+      completionTokens: Number.isInteger(document.completionTokens) ? document.completionTokens : 0,
+      cacheHitPromptTokens: cached,
+    },
+    source: {
+      arm: document.arm,
+      run: document.run ?? null,
+      kind: document.source?.kind ?? 'declared',
+    },
+  };
+}
 
 /**
  * The build each artifact ran, which the tool compared configurations without reading for a year.
@@ -644,7 +688,33 @@ function main(argv) {
   }
   const policy = policyFrom(argv);
   const artifacts = paths.map((path) => readArtifact(path));
-  const points = paths.map((path, index) => pointOf(path, index, labels));
+  // A bill the artifact does not carry, applied before anything reads one: the control arm's 60 MB file
+  // moved at 9 KB/s on the day this path was added, and its bill had already been printed by the run.
+  const billSources = artifacts.map(() => null);
+  const billPaths = argv.reduce((acc, argument, index) => {
+    if (argv[index - 1] === '--bill') acc.push(argument);
+    return acc;
+  }, []);
+  for (const billPath of billPaths) {
+    const bill = billOf(billPath);
+    const armNames = artifacts.map((artifact, index) => labelOf(artifact, index, labels));
+    const index = armNames.indexOf(bill.source.arm);
+    if (index === -1) {
+      fail(
+        `--bill ${billPath} names ${bill.source.arm}, which names no arm in this set (${armNames.join(', ')}); ` +
+          'a bill that cannot be attached is a bill nobody can price',
+      );
+    }
+    if (artifacts[index].usageBySide !== undefined || artifacts[index].usage !== undefined) {
+      fail(
+        `--bill ${billPath} prices ${bill.source.arm}, and that artifact carries its own bill; one source ` +
+          'per arm, because two sources for one number is how a repository gets two answers',
+      );
+    }
+    artifacts[index].usageBySide = { feature: bill.usage };
+    billSources[index] = bill.source;
+  }
+  const points = artifacts.map((artifact, index) => pointOf(artifact, paths[index], index, labels));
   // The floor is the widest per-arm standard error among the arms being compared, because a promotion has
   // to clear the noisiest side of the pair it is read from. With no per-repetition masks anywhere it stays
   // absent, and `compareEfficiency` treats absent as "not measured" rather than as zero.
@@ -750,6 +820,7 @@ function main(argv) {
       configDelta: delta ?? null,
       commits,
       codeDelta,
+      billSource: { reference: billSources[0], arm: billSources[index + 1] },
       ...(declared === null ? {} : { codeDeclaration: declared }),
       matched: attributable,
       outcome,

@@ -1000,3 +1000,73 @@ def test_a_declaration_for_one_build_is_refused(tmp_path: Path) -> None:
     result = run(tmp_path, '--same-code', 'it was the same', str(reference), str(economy))
     assert result.returncode == 2, result.stdout
     assert 'no pair ran two commits' in result.stderr
+
+
+def bill_file(tmp_path: Path, name: str, arm: str, prompt: int, cached: int, run: str = '1') -> Path:
+    document = {
+        'arm': arm,
+        'side': 'feature',
+        'run': run,
+        'calls': 2032,
+        'promptTokens': prompt,
+        'completionTokens': 2_088_410,
+        'cacheHitPromptTokens': cached,
+        'source': {'kind': 'workflow-log', 'attributionCloses': True},
+    }
+    path = tmp_path / name
+    path.write_text(json.dumps(document), encoding='utf-8')
+    return path
+
+
+def test_a_bill_sidecar_prices_an_arm_whose_artifact_carries_none(tmp_path: Path) -> None:
+    """The control arm's 60 MB artifact moved at 9 KB/s on 2026-12-12, and its bill was already printed.
+
+    `C3` is a ratio of two bills and both must come from one place per arm. The control's artifact could not
+    be downloaded in the time the pair took to run, and its workflow step summary carries the same six
+    integers -- written by `report.ts` from `llmUsage`, so a sidecar is a transport and not a second
+    computation. Without this path the row stays `unrun` for a reason that is about a file transfer.
+    """
+    reference = write(tmp_path, 'window.json', artifact(drop_usage=True))
+    economy = write(
+        tmp_path, 'economy.json', artifact(name='economy', prompt_tokens=17_000_000, drop_usage=True)
+    )
+    bills = [
+        '--bill',
+        str(bill_file(tmp_path, 'ref-bill.json', 'window', 24_274_000, 18_982_000, run='48934124252')),
+        '--bill',
+        str(bill_file(tmp_path, 'arm-bill.json', 'economy', 17_000_000, 13_294_000, run='48941029998')),
+    ]
+    result = run(tmp_path, '--json', *bills, str(reference), str(economy))
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    window = next(arm for arm in payload['arms'] if arm['arm'] == 'window')
+    assert abs(window['promptTokensPerQuestion'] - 12_137.0) < 1.0
+    # The two arms carry the same cache share, so the bill ratio is the context ratio to within the
+    # rounding of the printed integers: 17,000,000 / 24,274,000 = 0.70033.
+    assert payload['verdicts'][0]['billComparable'] is True
+    # The two bills' cache shares round slightly differently (78.196% against 78.200%), so the ratio lands
+    # 3e-5 away from the context ratio -- which is the point of pricing rather than dividing context.
+    assert abs(payload['summary']['matched']['billedTokenRatio'] - 17_000_000 / 24_274_000) < 1e-3
+    assert payload['verdicts'][0]['billSource']['reference']['run'] == '48934124252'
+    assert payload['verdicts'][0]['billSource']['arm']['run'] == '48941029998'
+
+
+def test_a_sidecar_for_an_arm_that_carries_its_own_bill_is_refused(tmp_path: Path) -> None:
+    """Two sources for one number is how a repository gets two answers; the artifact wins by refusing."""
+    reference = write(tmp_path, 'window.json', artifact())
+    economy = write(tmp_path, 'economy.json', artifact(name='economy', prompt_tokens=17_000_000))
+    bill = bill_file(tmp_path, 'bill.json', 'window', 24_274_000, 18_982_000)
+    result = run(tmp_path, '--bill', str(bill), str(reference), str(economy))
+    assert result.returncode == 2, result.stdout
+    assert 'carries its own bill' in result.stderr
+
+
+def test_a_sidecar_naming_no_arm_is_refused(tmp_path: Path) -> None:
+    reference = write(tmp_path, 'window.json', artifact(drop_usage=True))
+    economy = write(
+        tmp_path, 'economy.json', artifact(name='economy', prompt_tokens=17_000_000, drop_usage=True)
+    )
+    bill = bill_file(tmp_path, 'bill.json', 'somebody-else', 24_274_000, 18_982_000)
+    result = run(tmp_path, '--bill', str(bill), str(reference), str(economy))
+    assert result.returncode == 2, result.stdout
+    assert 'names no arm in this set' in result.stderr
