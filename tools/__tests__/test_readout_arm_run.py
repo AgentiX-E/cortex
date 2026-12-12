@@ -4416,6 +4416,41 @@ class TestSummaryProjection:
             ['1', '1', '0', '1', '0', '1', '1'],
         ]
 
+    def test_the_projection_carries_the_bill_a_cost_reading_needs(self, tmp_path: Path) -> None:
+        """`C3` is a ratio of two bills, and the bill was the one number the projection dropped.
+
+        Every cost criterion in the matrix reads either the context per question (`C1`, `C2`) or the
+        **billed** prompt tokens (`C3`), and the billed block is `llmUsage` -- six integers. The
+        projection omitted it, so the only way to read a bill was the 60 MB artifact this file
+        exists to avoid, at ~20 KB/s. A projection that supports every reading except the cost ones
+        is a projection for the readers who happened to be written first.
+        """
+        report = _synthetic_report()
+        report['llmUsage'] = {
+            'promptTokens': 9786393,
+            'cacheHitPromptTokens': 9157334,
+            'completionTokens': 1058301,
+            'calls': 4000,
+            'retries': 0,
+        }
+        report['usageBySide'] = {'feature': report['llmUsage'], 'baseline': report['llmUsage']}
+        r, out = self._run(report, tmp_path)
+        assert r.returncode == 0, r.stderr
+        summary = json.loads(out.read_text(encoding='utf-8'))
+        assert summary['usage']['promptTokens'] == 9786393, (
+            'the bill is not in the projection, so a cost reading still needs the full artifact'
+        )
+        assert summary['usage']['cacheHitPromptTokens'] == 9157334
+        assert summary['usageBySide']['feature']['completionTokens'] == 1058301
+
+    def test_a_report_without_a_bill_says_so_by_absence_rather_than_by_zero(self, tmp_path: Path) -> None:
+        # An artifact written before the ledger existed has no `llmUsage`, and a projection that wrote
+        # zeros would price it at nothing -- the same defect as a missing census read as a clean stage.
+        r, out = self._run(_synthetic_report(), tmp_path)
+        assert r.returncode == 0, r.stderr
+        summary = json.loads(out.read_text(encoding='utf-8'))
+        assert 'usage' not in summary, 'a missing bill was projected as a present one'
+
     def test_the_schema_is_versioned_so_a_consumer_can_refuse_it(self, tmp_path: Path) -> None:
         r, out = self._run(_synthetic_report(), tmp_path)
         assert r.returncode == 0, r.stderr

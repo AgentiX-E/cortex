@@ -312,6 +312,14 @@ def summary_of(report: dict) -> dict:
     # artifact would be the artifact's.
     if 'extraction' in report:
         summary['extraction'] = report['extraction']
+    # The bill, copied rather than computed, and present only when the artifact carries it: `C1` and
+    # `C2` read the context per question, and `C3` reads the **billed** prompt tokens, which live in
+    # `llmUsage` -- six integers that used to be reachable only through the 60 MB artifact this
+    # projection exists to avoid. A missing bill is absent here rather than zero, because a
+    # projection that priced an old artifact at nothing would report a total saving.
+    for key in ('llmUsage', 'usageBySide'):
+        if key in report and isinstance(report[key], dict) and report[key]:
+            summary['usage' if key == 'llmUsage' else key] = report[key]
     summary['roster'] = [
         {key: row[key] for key in SUMMARY_ROSTER_FIELDS if key in row}
         for row in roster
