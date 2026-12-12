@@ -1072,11 +1072,13 @@ def test_a_sidecar_naming_no_arm_is_refused(tmp_path: Path) -> None:
     assert 'names no arm in this set' in result.stderr
 
 
-def readout(name: str, prompt: int, runs: int = 4, config: dict | None = None) -> dict:
+def readout(
+    name: str, prompt: int, runs: int = 4, config: dict | None = None, run: str = '48934124252'
+) -> dict:
     """The projection `readout-arm-run.py` writes: `feature` *is* the metrics, and `config`, not `memoryArmConfig`."""
     return {
         'schema': 'cortex-readout-summary/1',
-        'revision': {'sha': 'a046aa8b' + '0' * 32, 'runId': '48934124252'},
+        'revision': {'sha': 'a046aa8b' + '0' * 32, 'runId': run},
         'config': dict(SHARED_CONFIG) if config is None else config,
         'dataset': 'longmemeval',
         'questionCount': 500,
@@ -1107,7 +1109,7 @@ def test_a_projection_is_an_artifact(tmp_path: Path) -> None:
     economy = write(
         tmp_path,
         'economy.json',
-        readout('economy', 17_000_000, config={'ask': 'verbatim', 'maxPromptChars': 24000}),
+        readout('economy', 17_000_000, config={'ask': 'verbatim', 'maxPromptChars': 24000}, run='48941029998'),
     )
     # A projection carries no arm name (`feature` is the metrics block), so the labels come from the
     # command line -- which is what `--label` exists for.
@@ -1121,12 +1123,14 @@ def test_a_projection_is_an_artifact(tmp_path: Path) -> None:
     assert payload['summary']['matched']['billedTokenRatio'] is not None
     window = next(arm for arm in payload['arms'] if arm['arm'] == 'window')
     assert abs(window['promptTokensPerQuestion'] - 12_137.0) < 1.0
+    # And the noise floor survives the shape: it is read off the per-repetition masks and the roster.
+    assert payload['policy']['noiseFloor'] is not None
 
 
 def test_a_projection_without_a_configuration_is_still_not_a_matched_pair(tmp_path: Path) -> None:
     """The shape change must not become a licence: a projection records `config`, and an empty one is empty."""
     reference = write(tmp_path, 'window.json', readout('window', 24_274_000, config={}))
-    economy = write(tmp_path, 'economy.json', readout('economy', 17_000_000, config={}))
+    economy = write(tmp_path, 'economy.json', readout('economy', 17_000_000, config={}, run='2'))
     result = run(tmp_path, '--json', str(reference), str(economy))
     assert result.returncode == 0, result.stderr
     payload = json.loads(result.stdout)
@@ -1134,11 +1138,27 @@ def test_a_projection_without_a_configuration_is_still_not_a_matched_pair(tmp_pa
     assert payload['verdicts'][0]['matched'] is True
 
     # No `config` key at all is the unknown case, and it stays `incomparable`.
-    bare = {key: value for key, value in readout('bare', 24_274_000).items() if key != 'config'}
-    other = {key: value for key, value in readout('other', 17_000_000).items() if key != 'config'}
+    bare = {key: value for key, value in readout('bare', 24_274_000, run='3').items() if key != 'config'}
+    other = {key: value for key, value in readout('other', 17_000_000, run='4').items() if key != 'config'}
     first = write(tmp_path, 'bare.json', bare)
     second = write(tmp_path, 'other.json', other)
     verdict = json.loads(run(tmp_path, '--json', str(first), str(second)).stdout)['verdicts'][0]
     assert verdict['configDelta'] is None
     assert verdict['matched'] is False
     assert verdict['outcome'] == 'incomparable'
+
+
+def test_one_run_cannot_be_a_pair(tmp_path: Path) -> None:
+    """Two paths into one dispatch is one arm, and its "pair" reads p = 1.0 as if that were a result.
+
+    `room-pair-reading.py` refuses this and the frontier tool did not, which is the asymmetry that lets the
+    weaker tool certify a pair the stronger one rejects. The identical-masks case is not caught by the
+    configuration rule either: an arm compared with itself has an empty delta, and the printed sentence
+    ("this pair measures a run and not a variable") then describes a comparison that has no measurement in
+    it at all.
+    """
+    reference = write(tmp_path, 'window.json', readout('window', 24_274_000))
+    same = write(tmp_path, 'same.json', readout('window', 24_274_000))
+    result = run(tmp_path, '--label', 'a', '--label', 'b', str(reference), str(same))
+    assert result.returncode == 2, result.stdout
+    assert 'one dispatch is one arm' in result.stderr

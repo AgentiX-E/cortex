@@ -665,7 +665,9 @@ function commitsOf(reference, arm) {
  */
 function repetitionSpreadOf(artifact, path) {
   const masks = artifact?.ablation?.featureCorrectByRun;
-  const questions = artifact?.questions;
+  // `roster` is the projection's name for `questions`; without it a projection pair silently loses the
+  // noise floor, which is the one number a promotion has to clear.
+  const questions = artifact?.questions ?? (isProjection(artifact) ? artifact?.roster : undefined);
   if (!Array.isArray(masks) || masks.length < 2) return undefined;
   if (!Array.isArray(questions) || questions.length === 0) return undefined;
   const accuracies = masks.map((mask) => {
@@ -781,6 +783,19 @@ function main(argv) {
         'are still read; no cost claim may be taken from this output. The paired test also falls back ' +
         'to the single stored answer on any pair whose counts differ: a count is "right in k of runs" ' +
         'and two denominators are not a difference.\n',
+    );
+  }
+
+  // One dispatch is one arm. A pair of it has identical masks, an empty configuration delta and p = 1.0,
+  // and every printed sentence about it is arithmetically true and evidentially empty. `room-pair-reading.py`
+  // refuses the same shape; a weaker tool certifying what a stronger one rejects is how a campaign ends up
+  // quoting a number nobody can defend.
+  const runIds = artifacts.map((artifact) => artifact?.revision?.runId ?? null);
+  const named = runIds.filter((run) => run !== null);
+  if (named.length > 0 && new Set(named).size < named.length) {
+    fail(
+      `one dispatch is one arm: ${named.join(', ')} appears more than once among the artifacts, so at least ` +
+        'one "pair" compares a run with itself',
     );
   }
 

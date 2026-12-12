@@ -39,7 +39,9 @@ interface Baseline {
 }
 
 function baseline(): Baseline {
-  return JSON.parse(readFileSync(new URL('tools/arm-config-baseline.json', ROOT), 'utf8')) as Baseline;
+  return JSON.parse(
+    readFileSync(new URL('tools/arm-config-baseline.json', ROOT), 'utf8'),
+  ) as Baseline;
 }
 
 function manual(): string {
@@ -58,7 +60,10 @@ function readerRow(): string {
 describe('the manual’s `reader` row', () => {
   it('quotes the reading the arm record holds', () => {
     const record = baseline();
-    expect(record.accuracy, 'the arm record carries no accuracy to check the manual against').toBeDefined();
+    expect(
+      record.accuracy,
+      'the arm record carries no accuracy to check the manual against',
+    ).toBeDefined();
     expect(record.promptTokensPerQuestion).toBeDefined();
     const percent = (100 * (record.accuracy as number)).toFixed(2);
     const tokens = (record.promptTokensPerQuestion as number).toLocaleString('en-US');
@@ -66,9 +71,15 @@ describe('the manual’s `reader` row', () => {
     // The **first** bolded figure in the row, not "somewhere in the row". The row also carries the archived
     // rendering's 91.25% in a labelled cell, so a `toContain` would pass on the stale number after a
     // re-record -- which the mutation check found, and which is the whole defect this file is about.
-    const boldedPercents = [...row.matchAll(/\*\*([0-9]+\.[0-9]{2})%\*\*/g)].map((match) => match[1]);
-    const boldedTokens = [...row.matchAll(/\*\*([0-9]{1,3}(?:,[0-9]{3})+)\*\*/g)].map((match) => match[1]);
-    expect(boldedPercents[0], `the manual must lead with ${percent}% for the shipped arm`).toBe(percent);
+    const boldedPercents = [...row.matchAll(/\*\*([0-9]+\.[0-9]{2})%\*\*/g)].map(
+      (match) => match[1],
+    );
+    const boldedTokens = [...row.matchAll(/\*\*([0-9]{1,3}(?:,[0-9]{3})+)\*\*/g)].map(
+      (match) => match[1],
+    );
+    expect(boldedPercents[0], `the manual must lead with ${percent}% for the shipped arm`).toBe(
+      percent,
+    );
     expect(boldedTokens[0], `the manual must quote ${tokens} prompt tokens per question`).toBe(
       String((record.promptTokensPerQuestion as number).toLocaleString('en-US')),
     );
