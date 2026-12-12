@@ -118,6 +118,9 @@ import {
   restoreArmEmbeddingCache,
   roleOfTurn,
   preflightEmbedding,
+  preflightRerank,
+  type RerankPreflight,
+  type RerankPreflightBounds,
   createAblationPool,
   runCortexMemoryArm,
   sampleInstances,
@@ -936,6 +939,41 @@ async function main(): Promise<void> {
       `Rerank stage: ${rerankIdentity.provider}` +
         `${rerankIdentity.provider === 'none' ? '' : ` (${rerankIdentity.model ?? 'n/a'})`}`,
     );
+  }
+  // One request, before anything that takes time, to learn whether the cross-encoder will serve this arm.
+  //
+  // `48951944700` degraded on 2,000 of 2,000 scoring calls; the artifact said so, the gate refused it, and
+  // both were right -- but the run had already spent about two hours to learn a count, and the count was the
+  // only thing anybody got. The check sends the request the run will make at its widest, because the two
+  // failures are different: a key that cannot call `/rerank` fails a two-pair probe, and an endpoint that
+  // refuses the declared pool fails `maxDocuments x maxDocumentChars`. A one-document check passes the second
+  // and licenses a run that degrades on every call while its endpoint answered the probe.
+  //
+  // Thrown rather than logged and continued, on the embedding preflight's argument one screen above: a run
+  // whose stage cannot act cannot price the stage, and the whole point of moving the discovery earlier is
+  // not to spend the money that follows.
+  if (rerank !== undefined) {
+    // Annotated rather than inferred, so the two types travel with the call that produces them: an export
+    // nothing names is an orphan on the census, and the honest reading of an orphan is that the keyword was
+    // unnecessary -- unless the caller's own declaration is what makes the shape legible, which it is here.
+    const bounds: RerankPreflightBounds | undefined =
+      rerankBounds.maxDocuments === null || rerankBounds.maxDocumentChars === null
+        ? undefined
+        : {
+            maxDocuments: rerankBounds.maxDocuments,
+            maxDocumentChars: rerankBounds.maxDocumentChars,
+          };
+    const checked: RerankPreflight = await preflightRerank(rerank, bounds);
+    if (!checked.ok) {
+      throw new Error(
+        `rerank preflight failed against ${rerankIdentity.provider} ` +
+          // The identity is a discriminated union and `provider: 'none'` has no `model`; narrowed rather
+          // than asserted with `??` on a member the branch does not have, which is what the compiler
+          // refused one line into the first version of this.
+          `(model=${'model' in rerankIdentity ? rerankIdentity.model : 'n/a'}): ${checked.message}`,
+      );
+    }
+    console.log(`Rerank preflight: ok (${checked.scored} of ${checked.pairs} pair(s) scored)`);
   }
   const relevanceOptions: RelevanceIndexOptions = {
     topK: armOptions.relevanceTopK,

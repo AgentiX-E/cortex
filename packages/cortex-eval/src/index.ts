@@ -553,6 +553,11 @@ export {
 export { pairedRows, type PairedRow } from './paired-readout.js';
 
 export { preflightEmbedding, type EmbeddingPreflight } from './embedding-preflight.js';
+export {
+  preflightRerank,
+  type RerankPreflight,
+  type RerankPreflightBounds,
+} from './rerank-preflight.js';
 export { serializeReportOrReduce } from './report-write.js';
 
 export {
