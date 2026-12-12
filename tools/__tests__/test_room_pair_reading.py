@@ -62,6 +62,7 @@ def projection(
     right: list[str] | None = None,
     config: dict | None = None,
     usage: bool = True,
+    prompt_tokens: int | None = None,
     masks: bool = True,
     order: list[int] | None = None,
 ) -> dict:
@@ -113,7 +114,15 @@ def projection(
     if masks is not None:
         document['ablation'] = {'featureCorrectByRun': masks}
     if usage:
-        document['usageBySide'] = {'feature': {'calls': 10, 'promptTokens': 1000}}
+        document['usageBySide'] = {
+            'baseline': {'calls': 0, 'promptTokens': 0, 'cacheHitPromptTokens': 0},
+            'feature': {
+                'calls': 10,
+                'promptTokens': 1000 if prompt_tokens is None else prompt_tokens,
+                'completionTokens': 100,
+                'cacheHitPromptTokens': 900,
+            },
+        }
     return document
 
 
@@ -564,3 +573,48 @@ def test_the_two_languages_agree_on_how_many_fields_moved(tmp_path: Path) -> Non
     assert javascript == ['maxPromptChars'], javascript
     assert python == ['maxPromptCharsByRoute'], python
     assert len(javascript) == len(python) == 1
+
+
+def test_both_bills_land_in_the_file_when_both_artifacts_carry_one(tmp_path: Path) -> None:
+    """`S15` asks what the room cut costs in accuracy; the price of that accuracy belongs beside it.
+
+    A reader who has to open a second file for the bill will not open it, and the pair that prices a room
+    without saying what the room cost is the shape this campaign has been repairing all year. The block is
+    `None` rather than zero-filled when a side is missing -- see `absent`.
+    """
+    control = write(
+        tmp_path,
+        'control.json',
+        projection(run='48934124252', right=CONTROL_RIGHT, prompt_tokens=14_667_201),
+    )
+    treatment = write(
+        tmp_path,
+        'treatment.json',
+        projection(
+            run='48941029998',
+            right=TREATMENT_RIGHT,
+            prompt_tokens=11_000_000,
+            config={**SHARED_CONFIG, 'maxPromptCharsByRoute': {**SHARED_CONFIG['maxPromptCharsByRoute'], 'multi-session': 24000}},
+        ),
+    )
+    out = tmp_path / 'room.json'
+    result = run(
+        tmp_path,
+        '--control',
+        str(control),
+        '--treatment',
+        str(treatment),
+        '--row',
+        'S15',
+        '--departs',
+        'cortex_memory_max_prompt_chars',
+        '-o',
+        str(out),
+    )
+    assert result.returncode == 0, result.stderr
+    bill = json.loads(out.read_text(encoding='utf-8'))['bill']
+    assert bill['control']['promptTokens'] == 14_667_201
+    assert bill['treatment']['promptTokens'] == 11_000_000
+    # Four repetitions over six questions, so the per-question figure divides by 24 -- the same divisor
+    # `efficiency-frontier.mjs` uses, because a total over repetitions is not one repetition's spend.
+    assert bill['control']['promptTokensPerQuestion'] == round(14_667_201 / 24, 2)

@@ -288,6 +288,24 @@ def reading(control: Artifact, treatment: Artifact, row: str, departs: list[str]
     p_value = mcnemar_exact(won, lost)
     capabilities = sorted({row_.get('capability') for row_ in control.roster if row_.get('capability')})
 
+    # The bill, when both artifacts carry one: `S15` asks what the room cut costs in accuracy, and a reader
+    # who then wants the price of that accuracy should not have to open a second file. `usage` holds the
+    # arm's own side under `feature` in both shapes (a report's `usageBySide` and a projection's copy).
+    def bill_of(artifact: Artifact) -> dict | None:
+        side = artifact.usage.get('feature') if isinstance(artifact.usage, dict) else None
+        if not isinstance(side, dict) or not side.get('promptTokens'):
+            return None
+        return {
+            'calls': side.get('calls'),
+            'promptTokens': side.get('promptTokens'),
+            'cacheHitPromptTokens': side.get('cacheHitPromptTokens'),
+            'completionTokens': side.get('completionTokens'),
+            'promptTokensPerQuestion': round(
+                side['promptTokens'] / (artifact.question_count * artifact.runs), 2
+            ),
+        }
+
+    control_bill, treatment_bill = bill_of(control), bill_of(treatment)
     absent: dict[str, str] = {}
     if not control.usage:
         absent['controlPromptTokens'] = (
@@ -380,6 +398,11 @@ def reading(control: Artifact, treatment: Artifact, row: str, departs: list[str]
             },
             'control': {'run': control.run, 'commit': control.commit},
         },
+        'bill': (
+            {'control': control_bill, 'treatment': treatment_bill}
+            if control_bill is not None and treatment_bill is not None
+            else None
+        ),
         'absent': absent,
     }
 
