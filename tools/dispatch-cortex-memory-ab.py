@@ -885,12 +885,16 @@ def token() -> str:
     return _TOKEN
 
 
-def req(method: str, path: str, payload=None, allow_empty: bool = False):
+def req(method: str, path: str, payload=None, allow_empty: bool = False, retry: bool = True):
     """One API call, retried on transient failures.
 
     `allow_empty` exists because the dispatch endpoint answers 204 with no body,
     and `json.load` on an empty body raises. Retrying that parse failure would
     turn one dispatch into several.
+
+    `retry=False` is for a request that is **not idempotent**: the caller wants the failure, not a
+    second attempt, because it knows how to check whether the first one landed. See
+    `dispatch_workflow`.
     """
     body = json.dumps(payload).encode() if payload is not None else None
     request = urllib.request.Request(f"https://api.github.com{path}", data=body, method=method)
@@ -908,17 +912,86 @@ def req(method: str, path: str, payload=None, allow_empty: bool = False):
         except urllib.error.HTTPError as error:
             detail = error.read().decode(errors="replace")
             if error.code in (500, 502, 503, 504) and attempt < 5:
+                if not retry:
+                    raise
                 time.sleep(2 * (attempt + 1))
                 continue
             sys.exit(f"{method} {path} -> {error.code}\n{detail}")
         except json.JSONDecodeError as error:
             sys.exit(f"{method} {path} -> unparseable body: {error}")
         except Exception as error:  # noqa: BLE001 - network layer, retried uniformly
-            if attempt < 5:
+            if attempt < 5 and retry:
                 time.sleep(2 * (attempt + 1))
                 continue
-            sys.exit(f"{method} {path} -> {error}")
+            raise
     sys.exit(f"{method} {path} -> exhausted retries")
+
+
+def newest_run_id() -> int | None:
+    """The newest run of this workflow, or `None` when there is none.
+
+    Read **before** a dispatch so that "did my POST land" is a comparison rather than a guess. Run
+    ids increase monotonically within a repository, so a run whose id is above the baseline was
+    created after the call that recorded it.
+    """
+    payload = req("GET", f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs?per_page=1")
+    runs = payload.get("workflow_runs") or []
+    return int(runs[0]["id"]) if runs else None
+
+
+def run_newer_than(baseline: int | None) -> dict | None:
+    """The run this dispatch created, if it created one."""
+    payload = req("GET", f"/repos/{REPO}/actions/workflows/{WORKFLOW}/runs?per_page=5")
+    for run in payload.get("workflow_runs") or []:
+        if baseline is None or int(run["id"]) > baseline:
+            return run
+    return None
+
+
+def dispatch_workflow(inputs: dict[str, str], ref: str = "master") -> dict | None:
+    """Dispatch one run, and **only** one, even when the answer to the POST is lost.
+
+    `req` retries a failure six times, which is right for a GET and wrong for this POST: a read
+    timeout that arrives after GitHub accepted the request is indistinguishable from one that
+    arrived before, and the retry then creates a second arm. On 2026-12-12 that happened twice in
+    one minute -- one `gh api` call and one script call became two 500-question x 4-repetition arms
+    each, about fifteen CNY of work spent twice, and the duplicates read like replications until
+    their timestamps were compared.
+
+    So the POST is not retried in the dark. Before it, the newest run id is recorded; after an
+    ambiguous failure the tool asks whether a run newer than that exists, and if one does, this call
+    is finished and the run is named. A second POST happens only when the answer is no -- the one
+    situation in which nothing was spent.
+    """
+    baseline = newest_run_id()
+    for attempt in range(6):
+        try:
+            req(
+                "POST",
+                f"/repos/{REPO}/actions/workflows/{WORKFLOW}/dispatches",
+                {"ref": ref, "inputs": inputs},
+                allow_empty=True,
+                retry=False,
+            )
+            return None
+        except SystemExit:
+            raise
+        except Exception as error:  # noqa: BLE001 - ambiguous by construction, reconciled below
+            landed = run_newer_than(baseline)
+            if landed is not None:
+                print(
+                    f"dispatch: the POST failed after the run was created ({error}); "
+                    f"run {landed['id']} is this dispatch -- not retried"
+                )
+                return landed
+            if attempt == 5:
+                raise SystemExit(
+                    f"dispatch failed and no run appeared: {error}. Nothing was spent, so a retry "
+                    "is safe by hand."
+                )
+            time.sleep(2 * (attempt + 1))
+    raise SystemExit("dispatch exhausted retries with no run created")
+
 
 
 def remote_head() -> str:
@@ -2205,13 +2278,11 @@ def main(argv: list[str] | None = None) -> int:
         f"{' *' if judge else ''}"
     )
 
-    req(
-        "POST",
-        f"/repos/{REPO}/actions/workflows/{WORKFLOW}/dispatches",
-        {"ref": "master", "inputs": inputs},
-        allow_empty=True,
-    )
-    print("dispatched")
+    created = dispatch_workflow(inputs, ref="master")
+    if created is not None:
+        print(f"dispatched: run {created['id']}")
+    else:
+        print("dispatched")
     return 0
 
 

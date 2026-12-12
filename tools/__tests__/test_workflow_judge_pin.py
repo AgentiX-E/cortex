@@ -138,7 +138,7 @@ class TheDispatcherOwnsThePin(unittest.TestCase):
                 declared.append(value)
             return value
 
-        def fake_req(method: str, path: str, payload=None, allow_empty: bool = False):  # noqa: ANN001, ANN202
+        def fake_req(method: str, path: str, payload=None, allow_empty: bool = False, **_rest):  # noqa: ANN001, ANN202
             if path.endswith("/dispatches"):
                 events.append(("dispatch", "", ""))
                 return None
@@ -234,7 +234,7 @@ class TheReaderSwapCannotCarryItsJudge(unittest.TestCase):
                 declared.append(value)
             return value
 
-        def fake_req(method: str, path: str, payload=None, allow_empty: bool = False):  # noqa: ANN001, ANN202
+        def fake_req(method: str, path: str, payload=None, allow_empty: bool = False, **_rest):  # noqa: ANN001, ANN202
             if path.endswith("/dispatches"):
                 events.append(("dispatch", "", ""))
                 return None

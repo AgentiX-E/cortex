@@ -77,7 +77,7 @@ class TestWritingTheVariable:
     def _recording(self, module, variables: list[dict]) -> list[tuple]:
         calls: list[tuple] = []
 
-        def fake_req(method: str, path: str, payload=None, allow_empty: bool = False):  # noqa: ANN001, ANN202
+        def fake_req(method: str, path: str, payload=None, allow_empty: bool = False, **_rest):  # noqa: ANN001, ANN202
             # `allow_empty` is recorded, not swallowed. It used to be a parameter this fake
             # accepted and dropped, which made every write path look identical to the test while
             # the PATCH branch was sending `allow_empty=False` to an endpoint that answers 204
@@ -162,7 +162,7 @@ class TestTheOrderOfOperations:
         module = _module()
         order: list[str] = []
 
-        def fake_req(method: str, path: str, payload=None, allow_empty: bool = False):  # noqa: ANN001, ANN202
+        def fake_req(method: str, path: str, payload=None, allow_empty: bool = False, **_rest):  # noqa: ANN001, ANN202
             if 'variables' in path:
                 order.append(f'variable-{method}')
                 return {'variables': []} if method == 'GET' else None
@@ -595,7 +595,7 @@ class TestTheInFlightLock:
         monkeypatch.setattr(
             module,
             'req',
-            lambda method, path, payload=None, allow_empty=False: (
+            lambda method, path, payload=None, allow_empty=False, **_rest: (
                 {'workflow_runs': [{'id': 9, 'status': 'in_progress'}]}
                 if '/runs' in path
                 else {'tree': {'sha': 'b' * 40}}
@@ -619,7 +619,7 @@ class TestTheInFlightLock:
         monkeypatch.setattr(
             module,
             'req',
-            lambda method, path, payload=None, allow_empty=False: (
+            lambda method, path, payload=None, allow_empty=False, **_rest: (
                 {'workflow_runs': [{'id': 9, 'status': 'in_progress'}]}
                 if '/runs' in path
                 else {'tree': {'sha': 'b' * 40}}
@@ -680,7 +680,7 @@ class TestThePairCheck:
         monkeypatch.setattr(
             module,
             'req',
-            lambda method, path, payload=None, allow_empty=False: (
+            lambda method, path, payload=None, allow_empty=False, **_rest: (
                 {'id': 44717750493, 'head_sha': 'c' * 40}
                 if '/runs/' in path
                 else {'workflow_runs': []} if '/runs?' in path else {'tree': {'sha': 'b' * 40}}

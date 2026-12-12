@@ -545,7 +545,7 @@ class TestTheGateIsFedWhatTheOperatorWasShown:
         monkeypatch.setattr(
             module,
             'req',
-            lambda method, path, payload=None, allow_empty=False: (
+            lambda method, path, payload=None, allow_empty=False, **_rest: (
                 {'workflow_runs': []} if '/runs' in path else {'tree': {'sha': 'b' * 40}}
             ),
         )
