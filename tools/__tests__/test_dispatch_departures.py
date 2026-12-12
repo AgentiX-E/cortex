@@ -584,6 +584,29 @@ class TestTheInFlightLock:
         assert 'thirteen repository variables' in refusal
         assert '--allow-concurrent' in refusal
 
+    def test_the_refusal_names_both_channels_it_is_protecting(self) -> None:
+        """The sentence was narrower than the thing it guarded, and that is why it was bypassed.
+
+        On 2026-12-12 two 500-question x 4-repetition arms were dispatched seconds apart because the
+        refusal's reason was *"the channel is thirteen repository variables"* and the operator could
+        show those had already been read. They had -- and the arms still spoiled each other, on a
+        channel the sentence never mentioned: both point at the same hosted `/rerank` endpoint, whose
+        quota is shared. One arm degraded on 1,000 of its 2,000 scoring calls and became unreadable.
+
+        A gate whose stated reason is a subset of what it protects teaches the reader to look for the
+        gap. Both channels are named here, and `--allow-concurrent` says which two things it is
+        risking rather than "the channel".
+        """
+        module = _module()
+        refusal = module.in_flight_refusal(
+            [{'id': 44711018477, 'status': 'in_progress', 'display_title': 'cortex-memory A/B'}]
+        )
+        assert refusal is not None
+        assert 'endpoint' in refusal and 'rerank' in refusal, (
+            'the refusal names only the variable channel, which is the sentence that was used to '
+            'justify dispatching two arms at once'
+        )
+
     def test_main_refuses_before_writing_a_single_variable(self, monkeypatch) -> None:
         # Order is the assertion: a refusal after the first write has already clobbered the run it
         # was trying to protect.

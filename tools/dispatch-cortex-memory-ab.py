@@ -1106,12 +1106,16 @@ def in_flight_refusal(runs: list[dict]) -> str | None:
     )
     return (
         f"refusing to dispatch while {len(busy)} run(s) of this workflow are queued or in progress: "
-        f"{described}. The dispatch channel is thirteen repository variables that the workflow reads "
-        f"when the job starts, so a second dispatch overwrites the first one's switches and the "
-        f"earlier run executes a configuration nobody asked for -- accurately recorded, and therefore "
-        f"unreadable. Wait for the run to finish, then dispatch the second arm at the same sha: that "
-        f"is what makes §13.377.9's pair of arms a pair. Pass --allow-concurrent to share the channel "
-        f"deliberately."
+        f"{described}. Two channels are shared and neither is safe to share. The dispatch channel is "
+        f"thirteen repository variables that the workflow reads when the job starts, so a second "
+        f"dispatch overwrites the first one's switches and the earlier run executes a configuration "
+        f"nobody asked for -- accurately recorded, and therefore unreadable. The second is the "
+        f"provider: every arm here points at the same reader and, when the stage is on, at the same "
+        f"hosted `/rerank` endpoint whose quota is per key, so two arms in flight degrade each other "
+        f"in blocks of passes -- on 2026-12-12 that produced 1,000 fallbacks of 2,000 calls and an "
+        f"artifact that was an assembly failure rather than a reading. Wait for the run to finish, "
+        f"then dispatch the second arm at the same sha: that is what makes section 13.377.9's pair of "
+        f"arms a pair. Pass --allow-concurrent to share both channels deliberately."
     )
 
 
