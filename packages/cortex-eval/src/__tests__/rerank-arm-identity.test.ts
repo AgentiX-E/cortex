@@ -267,7 +267,14 @@ describe('the stage reaches the artifact', () => {
   it('distinguishes "ran and agreed" from "never ran"', () => {
     const agreed = render({
       ...identity,
-      census: { calls: 500, pairs: 128_000, fallbacks: 0, changed: 0, clipped: 0, chars: 24_576_000 },
+      census: {
+        calls: 500,
+        pairs: 128_000,
+        fallbacks: 0,
+        changed: 0,
+        clipped: 0,
+        chars: 24_576_000,
+      },
     });
     expect(agreed).toContain('The stage ran and reordered nothing');
     expect(agreed).not.toContain('Assembly failure');
