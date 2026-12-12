@@ -777,7 +777,10 @@ describe('S15 and S16: the room is priced at the tier that advertises it, and th
     const s15 = row('S15');
     const clauses = s15.source.kind === 'artifact' ? (s15.source.attest ?? []) : [];
     expect(clauses).toContainEqual({ key: 'row', equals: 'S15' });
-    expect(clauses).toContainEqual({ key: 'paired.control.run', equals: '43778036604' });
+    // The control moved with the re-registration of 2026-12-12: the row used to be paired against
+    // `43778036604`, whose `temporal` room was 48,000, so the pair moved two fields. The registered arm
+    // now carries `temporal` at 24,000, which makes `48934124252` the control that moves one field.
+    expect(clauses).toContainEqual({ key: 'paired.control.run', equals: '48934124252' });
   });
 
   it('gives the middle cell the five-question tolerance the window row already uses', () => {

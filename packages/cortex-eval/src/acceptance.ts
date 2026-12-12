@@ -265,7 +265,8 @@ export const CONFIGURATION_COUNTERFACTUAL: readonly {
   {
     path: 'cortex-docs/evidence/longmemeval/room-24k.json',
     key: 'configurationFingerprint',
-    departs: 'maxPromptCharsByRoute: `S15` cut every route to 24,000 and lost 13 questions',
+    departs:
+      'maxPromptCharsByRoute: `S15` cut `multi-session` to 24,000 and lost 1.30 points overall (6.20 on `MR`, 0 won / 6 lost on majority verdicts, p = 0.031)',
   },
   {
     // §236.152. The pair that adopted the room table (`S16` against `S9`), measured when `raw` was the
@@ -1218,7 +1219,16 @@ export const CRITERIA: readonly Criterion[] = [
   // `temporal` -- 9,201 tokens per question, 1.53x the ceiling in the cost row.
   //
   // So the cell is not "is the product cheap": it is "what does the product score at the price it
-  // advertises". The answer is 89.40%, and the route split says the whole fall is one route's.
+  // advertises". The answer is **91.65%** at **5,722** prompt tokens per question, against the
+  // registered arm's 92.95% at 7,334 -- the first pair in this row's history taken at one build
+  // (2026-12-12, `48934124252` against `48941029998`), at four repetitions on both sides, with one
+  // configuration field moved. The earlier reading was 89.40% and its control ran `temporal` at 48,000,
+  // so it moved two fields and priced them together.
+  //
+  // The fall is one route's, and the pairing says so: `MR` loses 6.20 points (4 won / 16 lost over 36
+  // disagreeing questions, p = 0.0013), while `IE` -0.17, `KU` +0.69, `TR` +0.59 and `ABS` 0.00 move
+  // inside their own noise. So the 24,000 room is a *multi-session* statement wearing the name of a
+  // room table, exactly as the route split predicted when the row was written.
   {
     id: 'S15',
     capability: 'the prompt room: the registered arm with every route cut to 24,000 characters',
@@ -1226,10 +1236,10 @@ export const CRITERIA: readonly Criterion[] = [
       'overall LongMemEval-S accuracy with `maxPromptCharsByRoute` at 24,000 on all six routes, read ' +
       'against the registered arm question by question',
     dataset:
-      'LongMemEval-S, 500 questions, one dispatch, four repetitions, `relevanceSignal: self-index` with ' +
-      'the room table cut on `multi-session` (48,460 -> 24,000) and `temporal` (48,000 -> 24,000) and ' +
-      'already at 24,000 on the other four; the same reader, judge and prompt as `S9`, paired against ' +
-      'run `43778036604` on majority verdicts over the four repetitions',
+      'LongMemEval-S, 500 questions, four repetitions on both arms, `relevanceSignal: self-index`, ' +
+      '`multi-session` 48,460 -> 24,000 with the other five routes already at 24,000 -- one field, at ' +
+      'builds `a046aa8b` and `f4404e03` whose difference is confined to the reading tools; paired ' +
+      'against run `48934124252` on majority verdicts over the four repetitions',
     comparator: 'at-least',
     // S1's own threshold, not S1's minus a tolerance. The row asks whether *the room* costs anything,
     // and an arm that is allowed three points of slack answers a different question -- "does the room
@@ -1246,7 +1256,7 @@ export const CRITERIA: readonly Criterion[] = [
       // the mechanism and a different control would change it without changing this file's accuracy.
       attest: [
         { key: 'row', equals: 'S15' },
-        { key: 'paired.control.run', equals: '43778036604' },
+        { key: 'paired.control.run', equals: '48934124252' },
       ],
     },
     competitors: [
@@ -1325,7 +1335,7 @@ export const CRITERIA: readonly Criterion[] = [
       key: 'paired.deltaQuestions',
       attest: [
         { key: 'row', equals: 'S16' },
-        { key: 'paired.control.run', equals: '43778036604' },
+        { key: 'paired.control.run', equals: '48934124252' },
       ],
     },
     competitors: [
@@ -1932,26 +1942,50 @@ export const CRITERIA: readonly Criterion[] = [
   // the window broke the prefix cache (51.07% hits against 78.21%) and a hit is charged at 2% of a miss,
   // so the arm that reads half as much costs 7.4% more to run. `C2` reads that configuration as a met
   // budget with a named accuracy cost; this row says the money went up, and both sentences are true.
+  //
+  // 2026-12-12. The row has a value now, off the first pair that satisfies every condition its `onMiss`
+  // used to list as missing: both arms at four repetitions, one configuration field moved
+  // (`multi-session` 48,460 -> 24,000, the other five routes already at 24,000), and two builds whose
+  // difference is confined to the reading tools rather than to the arm. `48934124252` reads **7,334**
+  // context tokens per question and **357** billed; `48941029998` reads **5,722** and **526** -- 0.780x
+  // on the context and **1.474x** on the bill, because the cache share fell from 97.08% to 92.66% and a
+  // hit is charged at 2% of a miss. Cutting the room by 22% raised the money by 47%.
+  //
+  // `S15` prices the same pair on the accuracy axis and reads 92.95% -> 91.65%, 0 won / 6 lost on
+  // majority verdicts, exact p = 0.031. So the reduced room is worse on all three axes at once -- reads
+  // less, answers less, costs more -- and the registered configuration is the one that ships. The value
+  // is a **failed** aim rather than an unrun one: what the row asked for was a cheaper way to read, and
+  // what it measures is that this is not one.
   {
     id: 'C3',
     capability: 'cost',
     metric:
       'billed prompt tokens per question at a reduced context budget, as a fraction of the registered configuration',
-    dataset: 'LongMemEval-S, 500 questions, `42373407439` against `42310779222`',
+    dataset:
+      'LongMemEval-S, 500 questions, `48934124252` (registered, 2026-12-12) against `48941029998` (all six routes at 24,000)',
     comparator: 'at-most',
     threshold: 1.0,
     unit: 'ratio',
     kind: 'aim',
     source: {
       kind: 'artifact',
-      path: 'cortex-docs/evidence/longmemeval/frontier.json',
+      // Not `frontier.json`: that file's reference arm is `route-room`, and appending an arm measured
+      // against a *different* reference to a board whose verdicts are all computed against the first
+      // path would have re-based five readings to save one file. This is the pair's own board, written
+      // by the same tool, with the registered arm as its reference.
+      path: 'cortex-docs/evidence/longmemeval/frontier-room-24k.json',
       key: 'summary.matched.billedTokenRatio',
+      attest: [
+        { key: 'summary.matched.arm', equals: 'room-24k' },
+        { key: 'reference.arm', equals: 'registered-48k' },
+      ],
     },
     onMiss:
-      'The criterion is registered and the reading is **blocked**, which is the state this row is in rather than a value. The only reduced-budget arm that exists (`42373407439`, 6,077 context tokens per question) ran **two** repetitions against a control that ran **four**, and the cache-hit share is a function of the repetition count: one repetition misses, the rest hit. The two artifacts read 51.07% against 98.34%, and 51.07% is what "one miss, one hit, equal-sized prompts" produces. So the bill they imply is a measurement of `runs` wearing the name of a cost, and `tools/efficiency-frontier.mjs` excludes it (the library reports `billComparable: false`) rather than printing a column a reader would quote. ' +
-      'Equal `runs` is necessary and **not sufficient**, and that is this round finding rather than a caveat. `42310779222` and `42355323615` both ran four repetitions over the same 24.2M prompt tokens and read **78.21%** and **98.34%** hits, which prices as a **0.156x bill on a 1.003x context**. The three-axis order as first written read that pair as `dominates`: a dominance claim manufactured entirely by the prefix cache, on two dispatches of one system. The bill therefore keeps its veto and loses its vote — a risen bill can refuse a context saving, and a fallen bill can never be the reason an arm is called better, because the only thing that would have to be true for it is a stable cache, which those two artifacts disprove. ' +
-      'What unblocks the reading is one dispatch: `A3` (`docs/PLAN-COMPETITOR-ABLATION.md`) at **four repetitions**, which makes `C3` readable, makes `C2` sharp at a room the accuracy registration accepts, and gives the accuracy axis a paired partner at equal `runs`. Until then the honest statement is that this project does not know whether its cheaper-looking configuration is cheaper, and it knows exactly why it does not. ' +
-      'One thing this row does not claim. It is not comparable to a competitor: no vendor publishes a cache-hit share, so `Zep 4.4K` is a context figure and stays on `C1` where it is one.',
+      'The reading is **1.474** and the criterion is 1.0, so what this row reports is a failure rather than a gap in the evidence: the configuration it prices reads 22% less and costs 47% more to run, and `S15` puts the same pair 1.30 points lower on accuracy (0 won / 6 lost, p = 0.031). A cheaper-looking configuration that is dearer and worse is not a trade to be tuned; it is one to be dropped, and the registered room is what ships. ' +
+      'The mechanism is the prefix cache rather than the token count, and that is the finding this row has been accumulating since it was written. `48934124252` bills 357 prompt tokens per question out of 7,334 read (97.08% hits); `48941029998` bills 526 out of 5,722 (92.66%). At the registered normalisation -- a hit charged at **2%** of a miss -- the arm that reads a fifth less pays nearly half again as much, the same shape as the `42373407439` pair that first made this row necessary (0.502x context, 1.074x bill) and four times its size. ' +
+      '**The size of that number is a property of the price ratio, so it is stated at three of them.** 2% is `V4.1-Flash` and is what `CACHE_HIT_PRICE_RATIO` registers; the arms here read with `deepseek-chat` (`V3.2-Exp`), whose published hit and miss prices are $0.028 and $0.28 per million -- a hit at **10%** of a miss -- and at that ratio the same pair reads **1.026**, still over the line but by 2.6% rather than 47%; at a hit priced at a quarter of a miss it reads **0.875** and the aim would pass. The verdict is a failure on the registered parameter and on the price list the arm actually runs against, and the two are three orders of magnitude apart in margin. A row that published only the first of those would be quoting a parameter as if it were a bill. ' +
+      'Two earlier findings stay in the row because they are why its value took a year to arrive. Equal `runs` is necessary and **not sufficient**: `42310779222` and `42355323615` both ran four repetitions over the same 24.2M prompt tokens and read **78.21%** and **98.34%** hits, which prices as a **0.156x bill on a 1.003x context** -- a dominance claim manufactured entirely by the cache, on two dispatches of one system. So the bill keeps its veto and loses its vote: a risen bill can refuse a context saving, and a fallen bill can never be the reason an arm is called better. And the first reduced-budget arm ran **two** repetitions against a control that ran four, which made its 51.07% hit rate a measurement of `runs` wearing the name of a cost; `tools/efficiency-frontier.mjs` refused it (`billComparable: false`) rather than printing a column a reader would quote. ' +
+      'What this row cannot be used for. It is not comparable to a competitor: no vendor publishes a cache-hit share, so `Zep 4.4K` is a context figure and stays on `C1` where it is one. And it prices one variable at one build -- the six commits between the two arms touch only the reading tools, which is the declaration stored in `codeDeclaration` and the licence a later reader audits.',
   },
 
   // ---- two rows the product needs and the campaign has never measured ------------------------------
