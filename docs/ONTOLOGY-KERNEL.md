@@ -1,0 +1,266 @@
+# The ontology layer
+
+What Cortex means by "ontology", what it refuses to mean, and how every claim about it is measured.
+
+This is the external design document: it describes the shipped surface, the acceptance path and the
+open work. The internal analysis — competitive positioning, the audit trail that led here, and the
+iteration log — lives in `cortex-docs`.
+
+---
+
+## 1. The decision, in one paragraph
+
+Cortex does **not** ship an ontology database, and it does not accept one as a dependency. An
+ontology here is a **value**: a declarative document of classes and properties that compiles to
+shapes, projects to OWL, SHACL and JSON-LD, and validates instances by pure function. Persistence,
+query services, reasoners and model calls are host concerns and are absent from the layer by
+construction. The reason is not minimalism for its own sake: a store owns the clock, the transaction
+boundary and the iteration order, and each of those leaks into an answer. The same five-event
+projection rebuilt twice through a store produced two signatures, because one rebuild went through a
+second connection. A value cannot do that.
+
+## 2. What a user gets
+
+```ts
+import { createOntologyGate } from '@agentix-e/cortex-memory';
+
+const gate = createOntologyGate({
+  id: 'hr:model',
+  classes: [{ id: 'https://example.test/Person', label: 'Person' }],
+  properties: [
+    {
+      id: 'https://example.test/name',
+      kind: 'datatype',
+      domain: 'https://example.test/Person',
+      range: 'http://www.w3.org/2001/XMLSchema#string',
+      required: true,
+    },
+  ],
+});
+
+gate.fingerprint;          // SHA-256 over both projections
+gate.validate(quads);      // { conforms, results, focusCensus }
+gate.infer(quads);         // RL closure + coverage + inconsistency witnesses
+gate.owl / gate.shacl / gate.jsonld;  // three projections, regenerable at any time
+```
+
+Three properties of that surface matter:
+
+1. **Nothing is passed in but the document.** No storage, no connection string, no endpoint, no
+   model. There is no configuration in which the layer silently degrades.
+2. **Nothing else in the package imports it.** `Memory`, `assembleMemory`, the disclosure session and
+   the retrieval paths are unchanged; a build that never constructs a gate behaves exactly as before.
+   `tools/ontology-independence.mjs` asserts the import graph, not the intention.
+3. **The same call is the acceptance path.** There is no test-only mode: the W3C cases, the RL
+   closure and a customer's instances all enter through the same methods.
+
+## 3. The six modules
+
+The first five are the layer; the sixth is the layer's own account of itself, and it is data rather
+than prose so that §6 can be generated from it.
+
+| module | responsibility | what it may not do |
+|---|---|---|
+| `terms.ts` | Term and quad values, the one code-point comparator, content-addressed blank nodes, fingerprints | generate an id from a counter; rely on `Array.sort`'s UTF-16 order |
+| `quad-index.ts` | An in-memory index over an immutable quad array, as the replacement for a graph store | outlive the call; cache across calls |
+| `shapes.ts` | SHACL Core subset: six constraint components, two target selectors, structured report, W3C normalisation | reach a SPARQL engine or a script runtime |
+| `projection.ts` | `OntologyDocument` → shapes, OWL, SHACL, JSON-LD, fingerprint | read a graph back into the model |
+| `rl.ts` | OWL 2 RL forward closure, coverage arithmetic, inconsistency witnesses | claim completeness for the profile |
+| `capabilities.ts` | The 90-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus` | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site |
+
+Each of them is dependency-free, clock-free and environment-free; the closure walk refuses `node:`,
+`fs`, `http`, `pg`, `better-sqlite3`, `process.env`, `Date.now`, `Math.random`, `setTimeout` and
+`fetch` anywhere under `src/ontology/`.
+
+## 4. Determinism, and why it is the load-bearing property
+
+Every claim in this layer is compared: two runs against each other, an artifact against a
+fingerprint, an actual report against an expected one. Comparison is equality only if the
+serialisation is canonical, and canonical only if there is one total order. Three decisions follow:
+
+- **Code-point order, not UTF-16.** `Array.prototype.sort()` compares code units; the two orders
+  disagree above the BMP (`U+FF5E` before `U+1F600` by unit, after by code point). Memory turns are
+  prose, so an emoji in a key is ordinary. `codePointCompare` is the only comparator.
+- **Blank nodes are content-addressed.** A label from a counter depends on insertion order, so two
+  projection paths produce equal graphs and unequal bytes. `blankFrom` derives the label from the
+  content that identifies it.
+- **Input order is discarded at the door.** `compileOntology` and `export*` sort by IRI and walk that
+  order; `projectionsAgree` asserts that reversing the document changes nothing.
+
+## 5. What is measured, and by which authority
+
+Two mappings here were wrong in an earlier draft of this work, and both are corrected:
+
+- **Ontology learning is not scored by a validation suite.** SHACL says whether an instance
+  conforms; it says nothing about whether a term was extracted or a taxonomy discovered. Term typing
+  and taxonomy discovery are scored by **LLMs4OL** (ISWC 2024–2026) — published Reuse-task baselines
+  are Term-Typing F1 0.9200, Taxonomy F1 0.8540, and Semantic Graph Similarity 0.8692, with Flagship
+  SGS 0.7416.
+- **Ontology alignment is not scored by GERBIL.** GERBIL evaluates entity linking and NER over NIF.
+  Aligning two ontologies is a different task with its own authority: **OAEI**, whose 2025 Conference
+  track publishes micro precision/recall/F1 over 21 reference alignments and, separately, two logical
+  criteria — consistency-principle and conservativity-principle violations. A matcher that raises F1
+  by merging two disjoint classes into unsatisfiability is a worse matcher, and only those criteria
+  say so.
+
+Three further calibration points, each of which changes a threshold rather than a phrase:
+
+| suite | the number that matters | consequence |
+|---|---|---|
+| W3C SHACL Core test suite | 98 approved cases; **partial** = `sh:conforms` agreement, **full** = normalised report equality | "supports SHACL" and "passes the suite" are two claims; the suite is now the 1.2 draft, so a 1.0-only claim is labelled stale |
+| OWL 2 RL profile | **78** rules across Tables 4–9, of which **17** conclude `false` | coverage is `implemented/78`, never `implemented/table.length`; a reasoner that counts only triple-producing rules reports 100% while being unable to detect a contradiction |
+| BEIR | BM25 mean nDCG@10 ≈ 0.429 | a lexical arm must beat that before a model is added, or the model is being credited for the retriever |
+
+The layer's current arithmetic is stated rather than rounded: **18 of 78** RL rules and **5 of 17**
+false-headed rules. The remaining sixty are counted as missing. A hand-copied table of 78 rule ids
+would look complete and could not be verified against the specification, which is worse than a number
+that says 23%.
+
+## 6. The capability inventory
+
+Ninety capabilities, ten families, in `packages/cortex-core/src/ontology/capabilities.ts`. Each row
+carries the surface a user reaches it through, the tests that exercise it, the benchmarks that score
+it, a binary acceptance criterion with its threshold, and whether it ships now or is specified.
+
+The table below is **generated from the code** (`node tools/ontology-independence.mjs --write`) and
+checked against it on every build. A row here without a row in the code fails the build; so does a
+row in the code that cites a benchmark `BENCHMARKS` does not declare.
+
+<!-- ontology-capabilities:begin -->
+| id | capability | family | surface | benchmark | tier | acceptance | status |
+|---|---|---|---|---|---|---|---|
+| O-01 | Term candidates from text | learning | ModelPropose port (host) | LLMS4OL | runner | Flagship SGS ≥ 0.7416 (published baseline) | specified |
+| O-02 | Term typing | learning | ModelPropose port (host) | LLMS4OL | runner | Term-Typing F1 ≥ 0.92 (published baseline) | specified |
+| O-03 | Taxonomy discovery | learning | ModelPropose port (host) | LLMS4OL | runner | Taxonomy F1 ≥ 0.854 (published baseline) | specified |
+| O-04 | Non-taxonomic relation discovery | learning | ModelPropose port (host) | LLMS4OL | runner | reported per relation; no threshold, the task is open | specified |
+| O-05 | Closed fact type space | learning | core/knowledge/taxonomy.ts: FACT_TYPES | CONTRACT | offline | unknown type refused 1000/1000 | shipped |
+| O-06 | Licence and borrowing typing | learning | core/knowledge/unit.ts: buildKnowledgeUnit | CONTRACT | offline | typed signature identical across 9 configurations | shipped |
+| O-07 | Alignment candidates isolated from the asserted graph | learning | Candidate zone (host) | OAEI | runner | candidate/asserted reference cross-over = 0 | specified |
+| O-08 | Alignment logical criteria | learning | OAEI harness (runner) | OAEI | runner | consistency violations = 0; conservativity reported | specified |
+| O-09 | Candidate TBox cannot activate itself | learning | Approval port (host) | CONTRACT | offline | unapproved activation attempts = 0 | specified |
+| O-10 | Ontology patch conflict detection | learning | evolution patch (specified) | CONTRACT | offline | conflicting patch refused with a reason code | specified |
+| O-11 | sh:minCount | reasoning | core/ontology/shapes.ts: validateShapes | SHACL-1.0, SHACL-1.2 | runner | Core cases for this component pass at full compliance | shipped |
+| O-12 | sh:maxCount | reasoning | core/ontology/shapes.ts: validateShapes | SHACL-1.0, SHACL-1.2 | runner | Core cases for this component pass at full compliance | shipped |
+| O-13 | sh:datatype | reasoning | core/ontology/shapes.ts: validateShapes | SHACL-1.0, SHACL-1.2 | runner | a wrong datatype produces exactly one result per offending value | shipped |
+| O-14 | sh:nodeKind | reasoning | core/ontology/shapes.ts: validateShapes | SHACL-1.0 | runner | iri/literal/blank each distinguishable | shipped |
+| O-15 | sh:class | reasoning | core/ontology/shapes.ts: validateShapes | SHACL-1.0 | runner | membership decided from the same data graph, no second store | shipped |
+| O-16 | sh:in | reasoning | core/ontology/shapes.ts: validateShapes | SHACL-1.0 | runner | a value outside the list produces one result | shipped |
+| O-17 | Target selection | reasoning | core/ontology/shapes.ts: targetClass/targetSubjectsOf | SHACL-1.0 | runner | focus set is a sorted set, duplicates collapsed | shipped |
+| O-18 | Report normalisation for full compliance | reasoning | core/ontology/shapes.ts: normalizeReportForFullCompliance | SHACL-1.0 | runner | rows carry only whitelisted fields and are canonically ordered | shipped |
+| O-19 | Partial vs full compliance verdict | reasoning | core/ontology/shapes.ts: compareReports | SHACL-1.0 | runner | a wrong extra result fails `full` while `partial` may pass | shipped |
+| O-20 | Focus census (anti-vacuous pass) | reasoning | core/ontology/shapes.ts: focusCensus | CONTRACT | offline | a shape with zero focus nodes is reported, not scored as conforming | shipped |
+| O-21 | RL forward closure to a fixed point | reasoning | core/ontology/rl.ts: materializeRl | OWL2-RL | offline | fingerprint stops moving; iteration cap reported, not thrown | shipped |
+| O-22 | RL rule coverage arithmetic | reasoning | core/ontology/rl.ts: coverage | OWL2-RL | offline | implemented/declared computed; denominator is the specification’s 78 | shipped |
+| O-23 | Inconsistency witnesses | reasoning | core/ontology/rl.ts: inconsistencies | OWL2-RL, OWL2-SUITE | runner | each clash names its rule and its premises | shipped |
+| O-24 | Typed multi-hop traversal | reasoning | memory traversal (specified) | LONGMEMEVAL, BEAM | runner | hop-capped, deterministic; adopted only with a paired significance test | specified |
+| O-25 | Single append-only event stream | kernel | core/knowledge/unit.ts | CONTRACT | offline | one source of truth; projection is discardable | shipped |
+| O-26 | kind = fact \| axiom | kernel | core/knowledge/taxonomy.ts | CONTRACT | offline | two kinds, one lifecycle | shipped |
+| O-27 | lifecycleId across write, card, candidate, approval | kernel | core/knowledge/unit.ts | CONTRACT | offline | every stage carries the id it was created under | shipped |
+| O-28 | Typed at write | kernel | core/knowledge/unit.ts: buildKnowledgeUnit | CONTRACT | offline | type, constraint, validity and provenance decided once | shipped |
+| O-29 | Shape projection | kernel | core/ontology/projection.ts: compileOntology | SHACL-1.0 | runner | same document → same shapes → same fingerprint | shipped |
+| O-30 | Graph projection rebuild | kernel | projection rebuild (specified) | CONTRACT | offline | discard and rebuild produces an equal signature | specified |
+| O-31 | Bitemporal projection | kernel | core/knowledge/temporality.ts | LONGMEMEVAL | runner | an interval fact appears in exactly the slices where it holds | shipped |
+| O-32 | In-memory quad index | kernel | core/ontology/quad-index.ts: indexQuads | CONTRACT | offline | match order independent of input order | shipped |
+| O-33 | Code-point canonical ordering | kernel | core/ontology/terms.ts: codePointCompare | CONTRACT | offline | agrees with code points, not UTF-16 units, above the BMP | shipped |
+| O-34 | Content-addressed blank nodes | kernel | core/ontology/terms.ts: blankFrom | CONTRACT | offline | label is a function of content, never of a counter | shipped |
+| O-35 | Ontology document contract | contract | core/ontology/projection.ts: OntologyDocument | CONTRACT | offline | immutable value; input order discarded | shipped |
+| O-36 | Document → shapes compilation | contract | core/ontology/projection.ts: compileOntology | SHACL-1.0 | runner | one shape per class; no shape without a target | shipped |
+| O-37 | OWL projection | contract | core/ontology/projection.ts: exportOWL | OWL2-SUITE | runner | class/property/domain/range/subClassOf emitted, canonically ordered | shipped |
+| O-38 | SHACL projection | contract | core/ontology/projection.ts: exportSHACL | SHACL-1.0 | runner | minCount 0 never emitted; one property shape per property | shipped |
+| O-39 | JSON-LD projection | contract | core/ontology/projection.ts: toJSONLD | CONTRACT | offline | readable without an RDF library; property order canonical | shipped |
+| O-40 | Projection round-trip | contract | core/ontology/projection.ts: projectionsAgree | CONTRACT | offline | reversing the input does not change any projection | shipped |
+| O-41 | Projection fingerprint | contract | core/ontology/projection.ts: CompiledOntology.fingerprint | CONTRACT | offline | SHA-256 over canonical quads of both projections | shipped |
+| O-42 | Action preconditions | contract | semantic contracts (specified) | CONTRACT | offline | all-required policy; a missing precondition names its field path | specified |
+| O-43 | Reject reason algebra | contract | semantic contracts (specified) | CONTRACT | offline | closed enum; no unknown reason can be produced | specified |
+| O-44 | Append-only audit | contract | semantic contracts (specified) | CONTRACT | offline | existing prefix is byte-identical after an append | specified |
+| O-45 | Proposal state machine | approval | approval (specified) | CONTRACT | offline | no undefined transition in the exhaustive table | specified |
+| O-46 | Record before transition | approval | approval (specified) | CONTRACT | offline | a failed transition leaves a record | specified |
+| O-47 | Terminal rejection | approval | approval (specified) | CONTRACT | offline | a rejected proposal cannot be approved afterwards | specified |
+| O-48 | Withdrawal of an active artefact | approval | approval (specified) | CONTRACT | offline | pointer reverts; no data deleted | specified |
+| O-49 | Shadow retention | approval | approval (specified) | CONTRACT | offline | the previous projection remains readable for replay | specified |
+| O-50 | Quorum and lease | approval | governance (specified) | CONTRACT | offline | publish refused below quorum or with a foreign lease | specified |
+| O-51 | Port binding check | compliance | compliance (specified) | CONTRACT | offline | a port missing decide/verify/sign is fail-closed | specified |
+| O-52 | Fail-closed read side | compliance | compliance (specified) | CONTRACT | offline | unbound port refuses the read with engineWriteDelta = 0 | specified |
+| O-53 | Evidence signature | compliance | compliance (specified) | CONTRACT | offline | sign then verify succeeds; tamper and wrong key both refuse | specified |
+| O-54 | Zero probe when absent | compliance | compliance (specified) | CONTRACT | offline | runnerCalls = probes = timers = 0 | specified |
+| O-55 | Code-point parity for signed payloads | compliance | compliance (specified) | CONTRACT | offline | signature is stable across key orderings | specified |
+| O-56 | LinkML-style schema validation | extraction | learning (specified) | SPIRES-GROUNDING | runner | required/range/value-set/prefix violations carry a field path | specified |
+| O-57 | Loose JSON normalisation with trail | extraction | learning (specified) | BC5CDR | runner | every repair is recorded; externalProposal stays true | specified |
+| O-58 | Closed-id grounding | extraction | learning (specified) | SPIRES-GROUNDING, GERBIL | runner | fabricated identifiers = 0 | specified |
+| O-59 | Prefix whitelist | extraction | learning (specified) | SPIRES-GROUNDING | runner | an out-of-list prefix is held with a reason | specified |
+| O-60 | Citation verification | extraction | learning (specified) | RAGCHECKER | runner | citation resolvability = 100% for admitted facts | specified |
+| O-61 | State derived from the session log | extraction | learning (specified) | CONTRACT | offline | replaying a log produces one state | specified |
+| O-62 | canClose requires independent evaluation | extraction | learning (specified) | CONTRACT | offline | open items force canClose = false | specified |
+| O-63 | Self-reported completion denied | extraction | learning (specified) | CONTRACT | offline | a tool schema containing done/completed/status is refused | specified |
+| O-64 | Held reason enum | extraction | learning (specified) | CONTRACT | offline | closed set; no free-text refusal | specified |
+| O-65 | Catalog snapshot contract | compilation | learning (specified) | BIRD | runner | fingerprinted snapshot; no live connection | specified |
+| O-66 | Term, relation and SQL-attribute compilation | compilation | learning (specified) | BIRD | runner | same snapshot → same model fingerprint | specified |
+| O-67 | Bridge-table enumeration | compilation | learning (specified) | BIRD | runner | deterministic name+type rules, every row with provenance | specified |
+| O-68 | Read-only SQL AST firewall | compilation | learning (specified) | BIRD, SPIDER2 | runner | no DDL/DML/SERVICE; LIMIT required; declared tables only | specified |
+| O-69 | Authorisation truth table | compilation | learning (specified) | CONTRACT | offline | no default-allow branch | specified |
+| O-70 | Tiered resolution | compilation | learning (specified) | CONTRACT | offline | metric → structured → agentic, decided by capability | specified |
+| O-71 | Governed metric with zero model calls | compilation | learning (specified) | CONTRACT | offline | modelCalls = 0 and provenance attached | specified |
+| O-72 | Provenance on every compiled artefact | compilation | learning (specified) | CONTRACT | offline | an artefact without provenance cannot be emitted | specified |
+| O-73 | Typed failure attribution | evolution | evolution (specified) | CONTRACT | offline | content/tool/schema classes, no catch-all bucket | specified |
+| O-74 | Local patch with block-level constraints | evolution | evolution (specified) | CONTRACT | offline | a patch that violates a block constraint is refused | specified |
+| O-75 | Paired gate | evolution | evolution (specified) | MCNEMAR, BOOTSTRAP | offline | accept requires p<0.05 and CI lower bound > 0 | specified |
+| O-76 | Draft merge with locked entities | evolution | evolution (specified) | CONTRACT | offline | a locked entity is byte-identical after any merge | specified |
+| O-77 | Stale draft marking | evolution | evolution (specified) | CONTRACT | offline | a changed source fingerprint marks the draft stale | specified |
+| O-78 | Publish state machine | evolution | evolution (specified) | CONTRACT | offline | DRAFT → IN-REVIEW → PUBLISHED only, with a decision log | specified |
+| O-79 | Proposal diff with confirmation | evolution | evolution (specified) | CONTRACT | offline | a non-empty diff cannot apply unconfirmed | specified |
+| O-80 | Published tool allowlist | evolution | evolution (specified) | CONTRACT | offline | a domain exposes only its enumerated tools | specified |
+| O-81 | Benchmark registry | measurement | core/ontology/capabilities.ts: BENCHMARKS | CONTRACT | offline | every cited benchmark is declared, with a tier | shipped |
+| O-82 | Capability census | measurement | core/ontology/capabilities.ts: capabilityCensus | CONTRACT | offline | counts computed from the rows, never typed | shipped |
+| O-83 | Document drift guard | measurement | tools/ontology-independence.mjs | CONTRACT | offline | a row in the document without a row here fails the build | shipped |
+| O-84 | No-store acceptance run | measurement | tools/ontology-independence.mjs | CONTRACT | offline | the whole pipeline runs with no adapter and no storage | shipped |
+| O-85 | Independence closure walk | measurement | tools/ontology-independence.mjs | CONTRACT | offline | no node:/network/store specifier reachable from src/ontology | shipped |
+| O-86 | Determinism fingerprint | measurement | core/ontology/terms.ts: fingerprintQuads | CONTRACT | offline | two runs of one input produce one fingerprint | shipped |
+| O-87 | Paired significance instrument | measurement | eval statistics | MCNEMAR, BOOTSTRAP | offline | exact test only; chi-square refused below 25 discordant pairs | specified |
+| O-88 | Negative-control mutation | measurement | tools/ontology-independence.mjs --self-test | CONTRACT | offline | each guard check is shown failing on a mutated copy | shipped |
+| O-89 | N-Triples serialisation round-trip | contract | host port (specified) | RDF-1.1 | runner | parse(serialise(graph)) is isomorphic to graph, 100% of cases | specified |
+| O-90 | Lexical baseline for term candidates | learning | retrieval (specified) | BEIR | runner | BM25 nDCG@10 ≥ 0.429 (published BEIR mean) before any model is added | specified |
+<!-- ontology-capabilities:end -->
+
+## 7. Acceptance without an ontology database
+
+The acceptance path is four layers, and none of them needs a service:
+
+1. **Contract.** Every module is a total function over values. `fast-check`-style properties and
+   hand-written edge cases cover the comparator, the canonicaliser, the index planner, the six
+   components, the report normaliser and the rule table. Local property tests prove invariants; they
+   never claim a benchmark score.
+2. **Conformance.** `compareReports` computes the two W3C compliance levels directly, so the suite's
+   judgement is a function rather than a ceremony. The suite itself (98 cases, pinned snapshot) runs
+   on an isolated runner; the local proxy is a table of `(data, shapes, expected)` triples.
+3. **Independence.** `tools/ontology-independence.mjs` walks the closure, checks the reverse
+   dependency, drives the whole pipeline with no adapter and no storage, and checks the inventory
+   against the document. `--self-test` mutates five things and requires all five to be caught.
+4. **Statistics.** A claim of improvement is a paired claim: exact McNemar (chi-square refused below
+   25 discordant pairs) plus a paired bootstrap interval at B ≥ 1000 with a fixed seed. Reported
+   together, never one instead of the other.
+
+## 8. Roadmap, and what is deliberately not done yet
+
+| step | work | gate |
+|---|---|---|
+| P0 | land this layer: values, shapes, projections, RL subset, inventory, guard | 5 guard checks green; ≥95% coverage on four dimensions per file |
+| P1 | pin the W3C SHACL 1.0/1.2 Core snapshot on an isolated runner; publish partial and full compliance separately | full compliance on the implemented component subset; the excluded components named |
+| P2 | extend RL to the remaining 60 rules, in table order, with one test per rule | `implemented/78` rises with no rule removed from the denominator |
+| P3 | wire the gate into the write path as an **opt-in** validator, with the same absence semantics | no import from the gate in a non-ontology path; byte-identical output when absent |
+| P4 | LLMs4OL harness: term typing, taxonomy discovery, blind split | Reuse-task F1 at or above the published baseline |
+| P5 | OAEI harness: Conference track, P/R/F1 plus the two logical criteria | consistency violations = 0; conservativity reported |
+
+What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over
+the ontology, or a model call inside a judgement. Each would make the layer need something the
+product cannot guarantee on a customer's machine, which is the coupling this design exists to
+prevent.
+
+## 9. Open questions
+
+- **SHACL 1.2.** The specification moved while this layer was written. The suite is pinned by
+  snapshot; the pin is recorded rather than assumed, and a 1.0 result is labelled as such.
+- **Property paths.** They are excluded, not forgotten. Adding them means a path expression model, a
+  recursion budget and a decision about cycles; the six components do not need any of it.
+- **Closure cost.** The fixpoint is O(iterations × rules × index probe). That is right for a
+  projection of hundreds of quads and wrong for millions; the threshold at which a semi-naive
+  evaluation earns its complexity is not yet measured.

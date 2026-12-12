@@ -26,6 +26,17 @@ export type {
 // and so `test_ask_table_parity.py` has one product-side list to compare against the arm's copy.
 export { TURN_CAP_ROUTES } from './types.js';
 
+// ontology
+// The shipped ontology surface. Deliberately not wired into the write path: a caller opts in by
+// constructing a gate, and a build that never does behaves exactly as it did before. See
+// `ontology.ts` for why the capability lives here rather than behind a store.
+export {
+  createOntologyGate,
+  ontologySupport,
+  type OntologyGate,
+  type OntologySupport,
+} from './ontology.js';
+
 // disclosure
 // The composition root of the boundary: write side, card queue, proposal layer and read side, in the
 // one order that makes "they said it" become "a colleague can read it".

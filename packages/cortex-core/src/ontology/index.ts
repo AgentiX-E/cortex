@@ -1,0 +1,95 @@
+/**
+ * `@agentix-e/cortex-core/ontology` — the ontology layer's public surface.
+ *
+ * A subpath rather than a root export, for the reason `entry-guard` exists: a consumer that never
+ * touches an ontology should not pay for the quad model in its bundle. The root barrel stays as it
+ * was, and nothing here reaches storage, a network, a clock or a model.
+ *
+ * What a consumer gets, in the order they need it:
+ *
+ * 1. `OntologyDocument` and `compileOntology` — declare a model, get shapes and a fingerprint.
+ * 2. `validateShapes` / `compareReports` — check instances against those shapes, and score the
+ *    check the way the W3C suite scores it.
+ * 3. `exportOWL` / `exportSHACL` / `toJSONLD` — hand the model to another tool.
+ * 4. `materializeRl` — derive what follows, with the coverage arithmetic stated.
+ * 5. `ONTOLOGY_CAPABILITIES` — what this build claims, and how each claim is measured.
+ */
+
+export {
+  RDF,
+  RDFS,
+  OWL,
+  SH,
+  XSD,
+  blankFrom,
+  canonicalQuads,
+  codePointCompare,
+  fingerprintQuads,
+  iri,
+  literal,
+  quadKey,
+  termKey,
+  type BlankNode,
+  type Iri,
+  type Literal,
+  type Quad,
+  type Term,
+} from './terms.js';
+
+export { indexQuads, type QuadIndex } from './quad-index.js';
+
+export {
+  IMPLEMENTED_COMPONENTS,
+  compareReports,
+  normalizeReportForFullCompliance,
+  validateShapes,
+  type ComplianceVerdict,
+  type ConstraintComponent,
+  type NodeShape,
+  type NormalizedReport,
+  type PropertyShape,
+  type ShapeSeverity,
+  type ShapesGraph,
+  type ValidationReport,
+  type ValidationResult,
+} from './shapes.js';
+
+export {
+  compileOntology,
+  exportOWL,
+  exportSHACL,
+  projectionsAgree,
+  toJSONLD,
+  type CompiledOntology,
+  type JsonLdClass,
+  type OntologyClass,
+  type OntologyDocument,
+  type OntologyProperty,
+} from './projection.js';
+
+export {
+  OWL2_RL_DECLARED_RULES,
+  OWL2_RL_FALSE_HEADED,
+  RULES,
+  materializeRl,
+  type Inconsistency,
+  type RlClosure,
+  type RlRule,
+  type RuleTable,
+} from './rl.js';
+
+export {
+  BENCHMARKS,
+  ONTOLOGY_CAPABILITIES,
+  capabilityCensus,
+  validateCapabilities,
+  type Benchmark,
+  type BenchmarkId,
+  type BenchmarkTier,
+  type Capability,
+  type CapabilityCensus,
+  type CapabilityStatus,
+  type CapabilityViolation,
+  type OntologyFamily,
+  type OntologyShapes,
+} from './capabilities.js';

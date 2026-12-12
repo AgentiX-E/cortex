@@ -1,0 +1,1278 @@
+/**
+ * The ontology capability inventory, as data the build can check.
+ *
+ * ## Why this is code and not a table in a document
+ *
+ * A capability list in prose is a list nobody can falsify. It drifts from the implementation on the
+ * first commit that renames a function, and the document keeps its row because nothing reads it.
+ * This repository has already paid for that failure once: `AUDIT-CODE-VS-DOCS.md` records a
+ * document claiming a subsystem that had no production callers.
+ *
+ * So the inventory is a value. `ONTOLOGY_CAPABILITIES` is the only list, `validateCapabilities()`
+ * is the only integrity check, and `tools/ontology-independence.mjs` renders the table into the
+ * document and fails the build when the two disagree. A row cannot exist in the document without
+ * existing here, and a row here cannot cite a benchmark that `BENCHMARKS` does not declare.
+ *
+ * ## What each row promises
+ *
+ * - `surface` — where a user reaches it. For `shipped` rows this is a real export in a published
+ *   package, not a plan; `validateCapabilities` refuses a `shipped` row with no surface.
+ * - `tests` — the test files that exercise it. Empty is a violation: a capability with no test is a
+ *   claim, and the point of the row is to make claims checkable.
+ * - `benchmarks` — the authoritative suite that scores it. `NONE` is allowed and meaningful: an
+ *   invariant can be certified by a contract property test without any external suite, and saying
+ *   so is more honest than attaching a suite that measures something else.
+ * - `acceptance` — the binary criterion *with its threshold*, so "done" is not a judgement.
+ *
+ * ## The two mappings that were wrong, and are corrected here
+ *
+ * 1. **Ontology learning is not scored by SHACL.** The W3C suites measure conformance of a
+ *    validator; they say nothing about whether a term was extracted or a taxonomy was discovered.
+ *    Term typing and taxonomy discovery are scored by the **LLMs4OL** challenge (ISWC 2024–2026),
+ *    whose published baselines are Term-Typing F1 0.92 and Taxonomy F1 0.854 on the Reuse task.
+ * 2. **Ontology alignment is not scored by GERBIL.** GERBIL evaluates entity linking and NER over
+ *    NIF; aligning two ontologies is a different task with its own authority, **OAEI**, whose
+ *    Conference track publishes micro P/R/F1 over 21 reference alignments *and* two logical
+ *    criteria — consistency-principle and conservativity-principle violations. A matcher that
+ *    maximises F1 while merging two disjoint classes into unsatisfiability is a worse matcher, and
+ *    only the OAEI criteria can say so.
+ */
+
+import type { ShapesGraph } from './shapes.js';
+
+/** The eleven families an ontology capability can belong to. */
+export type OntologyFamily =
+  | 'learning'
+  | 'reasoning'
+  | 'kernel'
+  | 'contract'
+  | 'approval'
+  | 'compliance'
+  | 'extraction'
+  | 'compilation'
+  | 'evolution'
+  | 'measurement';
+
+export type BenchmarkId =
+  | 'SHACL-1.0'
+  | 'SHACL-1.2'
+  | 'RDF-1.1'
+  | 'OWL2-SUITE'
+  | 'OWL2-RL'
+  | 'LLMS4OL'
+  | 'OAEI'
+  | 'BC5CDR'
+  | 'SPIRES-GROUNDING'
+  | 'GERBIL'
+  | 'LONGMEMEVAL'
+  | 'BEAM'
+  | 'RAGCHECKER'
+  | 'BIRD'
+  | 'SPIDER2'
+  | 'BEIR'
+  | 'MCNEMAR'
+  | 'BOOTSTRAP'
+  | 'CONTRACT';
+
+export type BenchmarkTier = 'offline' | 'runner';
+
+export type Benchmark = {
+  readonly id: BenchmarkId;
+  readonly name: string;
+  readonly metric: string;
+  readonly tier: BenchmarkTier;
+  /** Where the number comes from, or why there is no external number. */
+  readonly note: string;
+};
+
+/**
+ * The declared benchmark set.
+ *
+ * `tier: 'offline'` means the score is computable from values in this repository with no clock, no
+ * network and no model: a contract property test, a rule-count arithmetic, a paired statistic.
+ * `tier: 'runner'` means the number can only come from a pinned snapshot executed on an isolated
+ * runner — and that a local property test may not be reported as if it were that number.
+ */
+export const BENCHMARKS: Readonly<Record<BenchmarkId, Benchmark>> = {
+  'SHACL-1.0': {
+    id: 'SHACL-1.0',
+    name: 'W3C SHACL 1.0 test suite (Core)',
+    metric: 'partial: sh:conforms agreement; full: normalised report equality',
+    tier: 'runner',
+    note: '98 approved Core cases; passing the suite is not complete conformance to the specification.',
+  },
+  'SHACL-1.2': {
+    id: 'SHACL-1.2',
+    name: 'W3C SHACL 1.2 Core test suite (draft)',
+    metric: 'same two levels, against the current draft',
+    tier: 'runner',
+    note: 'The specification moved; a 1.0-only claim is stale by default and is labelled as such.',
+  },
+  'RDF-1.1': {
+    id: 'RDF-1.1',
+    name: 'W3C RDF 1.1 test suite (rdf-tests)',
+    metric: 'Evaluation: graph isomorphism; Positive/Negative syntax: pass/fail',
+    tier: 'runner',
+    note: 'Requires the directory structure as well as the files: base IRIs resolve relatively.',
+  },
+  'OWL2-SUITE': {
+    id: 'OWL2-SUITE',
+    name: 'W3C OWL 2 test suite',
+    metric: 'consistency and entailment cases',
+    tier: 'runner',
+    note: 'RL closure is sound but incomplete for OWL 2 DL; "no clash" is not "consistent".',
+  },
+  'OWL2-RL': {
+    id: 'OWL2-RL',
+    name: 'OWL 2 RL profile, Tables 4–9',
+    metric: 'implemented rules / 78; false-headed rules / 17',
+    tier: 'offline',
+    note: '78 total and 17 false-headed heads, confirmed by two independent implementations.',
+  },
+  LLMS4OL: {
+    id: 'LLMS4OL',
+    name: 'LLMs4OL challenge (ISWC 2024–2026)',
+    metric: 'Term-Typing F1, Taxonomy-Discovery F1, Semantic Graph Similarity',
+    tier: 'runner',
+    note: 'Published Reuse-task baseline: F1 0.92 / 0.854, SGS 0.8692; Flagship SGS 0.7416.',
+  },
+  OAEI: {
+    id: 'OAEI',
+    name: 'Ontology Alignment Evaluation Initiative',
+    metric: 'micro P/R/F1 + consistency- and conservativity-principle violations',
+    tier: 'runner',
+    note: 'Conference track: 21 reference alignments over 7 OntoFarm ontologies.',
+  },
+  BC5CDR: {
+    id: 'BC5CDR',
+    name: 'BioCreative V CDR (SPIRES evaluation)',
+    metric: 'chemical-induces-disease triple P/R/F1, exact match',
+    tier: 'runner',
+    note: '500 abstracts, 1,066 CID triples; zero-shot, so the published figure is a floor.',
+  },
+  'SPIRES-GROUNDING': {
+    id: 'SPIRES-GROUNDING',
+    name: 'SPIRES grounding experiment',
+    metric: 'identifier accuracy over 100 sampled terms per ontology',
+    tier: 'runner',
+    note: 'GO, EMAPA, MONDO; success requires the label resolved, preserved and the id correct.',
+  },
+  GERBIL: {
+    id: 'GERBIL',
+    name: 'GERBIL (AIDA / CoNLL-2003)',
+    metric: 'micro P/R/F1, mention-level and entity-id-level reported apart',
+    tier: 'runner',
+    note: 'Entity linking, not ontology alignment; the two must not be reported as one number.',
+  },
+  LONGMEMEVAL: {
+    id: 'LONGMEMEVAL',
+    name: 'LongMemEval',
+    metric: 'QA accuracy, recall@k, nDCG; five ability dimensions',
+    tier: 'runner',
+    note: '500 curated questions; S and M settings reported separately.',
+  },
+  BEAM: {
+    id: 'BEAM',
+    name: 'BEAM long-context memory benchmark',
+    metric: 'rubric grade + binary verdict, per size (100K…10M)',
+    tier: 'runner',
+    note: 'The name is overloaded in other fields; the memory reading is the one meant here.',
+  },
+  RAGCHECKER: {
+    id: 'RAGCHECKER',
+    name: 'RAGChecker',
+    metric: 'claim recall, context precision, faithfulness, noise sensitivity',
+    tier: 'runner',
+    note: 'Used to attribute a gain to retrieval rather than to the reader.',
+  },
+  BIRD: {
+    id: 'BIRD',
+    name: 'BIRD text-to-SQL',
+    metric: 'execution accuracy',
+    tier: 'runner',
+    note: 'Compare only against the same split and the same external-knowledge setting.',
+  },
+  SPIDER2: {
+    id: 'SPIDER2',
+    name: 'Spider 2.0',
+    metric: 'success rate, reported by difficulty',
+    tier: 'runner',
+    note: 'No single pass mark: Easy/Medium/Hard are separate populations.',
+  },
+  BEIR: {
+    id: 'BEIR',
+    name: 'BEIR / MS MARCO retrieval',
+    metric: 'nDCG@10 (BEIR mean), MRR@10 and Recall@1000 (MS MARCO)',
+    tier: 'runner',
+    note: 'BM25 reference mean is 0.429 nDCG@10; a lexical arm must beat it to be interesting.',
+  },
+  MCNEMAR: {
+    id: 'MCNEMAR',
+    name: "McNemar's exact test",
+    metric: 'two-sided p over discordant pairs',
+    tier: 'offline',
+    note: 'Exact only; the chi-square approximation is refused below 25 discordant pairs.',
+  },
+  BOOTSTRAP: {
+    id: 'BOOTSTRAP',
+    name: 'Paired bootstrap',
+    metric: '95% percentile interval of the paired difference, B ≥ 1000',
+    tier: 'offline',
+    note: 'Fixed seed; the interval is reported with the point estimate, never instead of it.',
+  },
+  CONTRACT: {
+    id: 'CONTRACT',
+    name: 'Contract property tests',
+    metric: 'invariant violations',
+    tier: 'offline',
+    note: 'For a claim that is about internal consistency rather than about a published score.',
+  },
+};
+
+export type CapabilityStatus = 'shipped' | 'specified';
+
+export type Capability = {
+  readonly id: string;
+  readonly name: string;
+  readonly family: OntologyFamily;
+  /** Where a user reaches it: an exported symbol in a published package, or the port that will carry it. */
+  readonly surface: string;
+  readonly tests: readonly string[];
+  readonly benchmarks: readonly BenchmarkId[];
+  readonly acceptance: string;
+  readonly tier: BenchmarkTier;
+  readonly status: CapabilityStatus;
+};
+
+type Row = readonly [
+  id: string,
+  name: string,
+  family: OntologyFamily,
+  surface: string,
+  tests: readonly string[],
+  benchmarks: readonly BenchmarkId[],
+  acceptance: string,
+  status: CapabilityStatus,
+];
+
+const ROWS: readonly Row[] = [
+  // A. Ontology learning
+  [
+    'O-01',
+    'Term candidates from text',
+    'learning',
+    'ModelPropose port (host)',
+    ['ontology-conformance'],
+    ['LLMS4OL'],
+    'Flagship SGS ≥ 0.7416 (published baseline)',
+    'specified',
+  ],
+  [
+    'O-02',
+    'Term typing',
+    'learning',
+    'ModelPropose port (host)',
+    ['ontology-conformance'],
+    ['LLMS4OL'],
+    'Term-Typing F1 ≥ 0.92 (published baseline)',
+    'specified',
+  ],
+  [
+    'O-03',
+    'Taxonomy discovery',
+    'learning',
+    'ModelPropose port (host)',
+    ['ontology-conformance'],
+    ['LLMS4OL'],
+    'Taxonomy F1 ≥ 0.854 (published baseline)',
+    'specified',
+  ],
+  [
+    'O-04',
+    'Non-taxonomic relation discovery',
+    'learning',
+    'ModelPropose port (host)',
+    ['ontology-conformance'],
+    ['LLMS4OL'],
+    'reported per relation; no threshold, the task is open',
+    'specified',
+  ],
+  [
+    'O-05',
+    'Closed fact type space',
+    'learning',
+    'core/knowledge/taxonomy.ts: FACT_TYPES',
+    ['knowledge', 'ontology-capabilities'],
+    ['CONTRACT'],
+    'unknown type refused 1000/1000',
+    'shipped',
+  ],
+  [
+    'O-06',
+    'Licence and borrowing typing',
+    'learning',
+    'core/knowledge/unit.ts: buildKnowledgeUnit',
+    ['knowledge'],
+    ['CONTRACT'],
+    'typed signature identical across 9 configurations',
+    'shipped',
+  ],
+  [
+    'O-07',
+    'Alignment candidates isolated from the asserted graph',
+    'learning',
+    'Candidate zone (host)',
+    ['ontology-conformance'],
+    ['OAEI'],
+    'candidate/asserted reference cross-over = 0',
+    'specified',
+  ],
+  [
+    'O-08',
+    'Alignment logical criteria',
+    'learning',
+    'OAEI harness (runner)',
+    ['ontology-conformance'],
+    ['OAEI'],
+    'consistency violations = 0; conservativity reported',
+    'specified',
+  ],
+  [
+    'O-09',
+    'Candidate TBox cannot activate itself',
+    'learning',
+    'Approval port (host)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'unapproved activation attempts = 0',
+    'specified',
+  ],
+  [
+    'O-10',
+    'Ontology patch conflict detection',
+    'learning',
+    'evolution patch (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'conflicting patch refused with a reason code',
+    'specified',
+  ],
+
+  // B. Ontology reasoning
+  [
+    'O-11',
+    'sh:minCount',
+    'reasoning',
+    'core/ontology/shapes.ts: validateShapes',
+    ['ontology-shapes'],
+    ['SHACL-1.0', 'SHACL-1.2'],
+    'Core cases for this component pass at full compliance',
+    'shipped',
+  ],
+  [
+    'O-12',
+    'sh:maxCount',
+    'reasoning',
+    'core/ontology/shapes.ts: validateShapes',
+    ['ontology-shapes'],
+    ['SHACL-1.0', 'SHACL-1.2'],
+    'Core cases for this component pass at full compliance',
+    'shipped',
+  ],
+  [
+    'O-13',
+    'sh:datatype',
+    'reasoning',
+    'core/ontology/shapes.ts: validateShapes',
+    ['ontology-shapes'],
+    ['SHACL-1.0', 'SHACL-1.2'],
+    'a wrong datatype produces exactly one result per offending value',
+    'shipped',
+  ],
+  [
+    'O-14',
+    'sh:nodeKind',
+    'reasoning',
+    'core/ontology/shapes.ts: validateShapes',
+    ['ontology-shapes'],
+    ['SHACL-1.0'],
+    'iri/literal/blank each distinguishable',
+    'shipped',
+  ],
+  [
+    'O-15',
+    'sh:class',
+    'reasoning',
+    'core/ontology/shapes.ts: validateShapes',
+    ['ontology-shapes'],
+    ['SHACL-1.0'],
+    'membership decided from the same data graph, no second store',
+    'shipped',
+  ],
+  [
+    'O-16',
+    'sh:in',
+    'reasoning',
+    'core/ontology/shapes.ts: validateShapes',
+    ['ontology-shapes'],
+    ['SHACL-1.0'],
+    'a value outside the list produces one result',
+    'shipped',
+  ],
+  [
+    'O-17',
+    'Target selection',
+    'reasoning',
+    'core/ontology/shapes.ts: targetClass/targetSubjectsOf',
+    ['ontology-shapes'],
+    ['SHACL-1.0'],
+    'focus set is a sorted set, duplicates collapsed',
+    'shipped',
+  ],
+  [
+    'O-18',
+    'Report normalisation for full compliance',
+    'reasoning',
+    'core/ontology/shapes.ts: normalizeReportForFullCompliance',
+    ['ontology-shapes'],
+    ['SHACL-1.0'],
+    'rows carry only whitelisted fields and are canonically ordered',
+    'shipped',
+  ],
+  [
+    'O-19',
+    'Partial vs full compliance verdict',
+    'reasoning',
+    'core/ontology/shapes.ts: compareReports',
+    ['ontology-shapes'],
+    ['SHACL-1.0'],
+    'a wrong extra result fails `full` while `partial` may pass',
+    'shipped',
+  ],
+  [
+    'O-20',
+    'Focus census (anti-vacuous pass)',
+    'reasoning',
+    'core/ontology/shapes.ts: focusCensus',
+    ['ontology-shapes'],
+    ['CONTRACT'],
+    'a shape with zero focus nodes is reported, not scored as conforming',
+    'shipped',
+  ],
+  [
+    'O-21',
+    'RL forward closure to a fixed point',
+    'reasoning',
+    'core/ontology/rl.ts: materializeRl',
+    ['ontology-rl'],
+    ['OWL2-RL'],
+    'fingerprint stops moving; iteration cap reported, not thrown',
+    'shipped',
+  ],
+  [
+    'O-22',
+    'RL rule coverage arithmetic',
+    'reasoning',
+    'core/ontology/rl.ts: coverage',
+    ['ontology-rl'],
+    ['OWL2-RL'],
+    'implemented/declared computed; denominator is the specification’s 78',
+    'shipped',
+  ],
+  [
+    'O-23',
+    'Inconsistency witnesses',
+    'reasoning',
+    'core/ontology/rl.ts: inconsistencies',
+    ['ontology-rl'],
+    ['OWL2-RL', 'OWL2-SUITE'],
+    'each clash names its rule and its premises',
+    'shipped',
+  ],
+  [
+    'O-24',
+    'Typed multi-hop traversal',
+    'reasoning',
+    'memory traversal (specified)',
+    ['ontology-conformance'],
+    ['LONGMEMEVAL', 'BEAM'],
+    'hop-capped, deterministic; adopted only with a paired significance test',
+    'specified',
+  ],
+
+  // C. Unified semantic kernel
+  [
+    'O-25',
+    'Single append-only event stream',
+    'kernel',
+    'core/knowledge/unit.ts',
+    ['knowledge'],
+    ['CONTRACT'],
+    'one source of truth; projection is discardable',
+    'shipped',
+  ],
+  [
+    'O-26',
+    'kind = fact | axiom',
+    'kernel',
+    'core/knowledge/taxonomy.ts',
+    ['knowledge'],
+    ['CONTRACT'],
+    'two kinds, one lifecycle',
+    'shipped',
+  ],
+  [
+    'O-27',
+    'lifecycleId across write, card, candidate, approval',
+    'kernel',
+    'core/knowledge/unit.ts',
+    ['knowledge'],
+    ['CONTRACT'],
+    'every stage carries the id it was created under',
+    'shipped',
+  ],
+  [
+    'O-28',
+    'Typed at write',
+    'kernel',
+    'core/knowledge/unit.ts: buildKnowledgeUnit',
+    ['knowledge'],
+    ['CONTRACT'],
+    'type, constraint, validity and provenance decided once',
+    'shipped',
+  ],
+  [
+    'O-29',
+    'Shape projection',
+    'kernel',
+    'core/ontology/projection.ts: compileOntology',
+    ['ontology-projection'],
+    ['SHACL-1.0'],
+    'same document → same shapes → same fingerprint',
+    'shipped',
+  ],
+  [
+    'O-30',
+    'Graph projection rebuild',
+    'kernel',
+    'projection rebuild (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'discard and rebuild produces an equal signature',
+    'specified',
+  ],
+  [
+    'O-31',
+    'Bitemporal projection',
+    'kernel',
+    'core/knowledge/temporality.ts',
+    ['knowledge'],
+    ['LONGMEMEVAL'],
+    'an interval fact appears in exactly the slices where it holds',
+    'shipped',
+  ],
+  [
+    'O-32',
+    'In-memory quad index',
+    'kernel',
+    'core/ontology/quad-index.ts: indexQuads',
+    ['ontology-quad-index'],
+    ['CONTRACT'],
+    'match order independent of input order',
+    'shipped',
+  ],
+  [
+    'O-33',
+    'Code-point canonical ordering',
+    'kernel',
+    'core/ontology/terms.ts: codePointCompare',
+    ['ontology-terms'],
+    ['CONTRACT'],
+    'agrees with code points, not UTF-16 units, above the BMP',
+    'shipped',
+  ],
+  [
+    'O-34',
+    'Content-addressed blank nodes',
+    'kernel',
+    'core/ontology/terms.ts: blankFrom',
+    ['ontology-terms'],
+    ['CONTRACT'],
+    'label is a function of content, never of a counter',
+    'shipped',
+  ],
+
+  // D. Semantic contract and projection
+  [
+    'O-35',
+    'Ontology document contract',
+    'contract',
+    'core/ontology/projection.ts: OntologyDocument',
+    ['ontology-projection'],
+    ['CONTRACT'],
+    'immutable value; input order discarded',
+    'shipped',
+  ],
+  [
+    'O-36',
+    'Document → shapes compilation',
+    'contract',
+    'core/ontology/projection.ts: compileOntology',
+    ['ontology-projection'],
+    ['SHACL-1.0'],
+    'one shape per class; no shape without a target',
+    'shipped',
+  ],
+  [
+    'O-37',
+    'OWL projection',
+    'contract',
+    'core/ontology/projection.ts: exportOWL',
+    ['ontology-projection'],
+    ['OWL2-SUITE'],
+    'class/property/domain/range/subClassOf emitted, canonically ordered',
+    'shipped',
+  ],
+  [
+    'O-38',
+    'SHACL projection',
+    'contract',
+    'core/ontology/projection.ts: exportSHACL',
+    ['ontology-projection'],
+    ['SHACL-1.0'],
+    'minCount 0 never emitted; one property shape per property',
+    'shipped',
+  ],
+  [
+    'O-39',
+    'JSON-LD projection',
+    'contract',
+    'core/ontology/projection.ts: toJSONLD',
+    ['ontology-projection'],
+    ['CONTRACT'],
+    'readable without an RDF library; property order canonical',
+    'shipped',
+  ],
+  [
+    'O-40',
+    'Projection round-trip',
+    'contract',
+    'core/ontology/projection.ts: projectionsAgree',
+    ['ontology-projection'],
+    ['CONTRACT'],
+    'reversing the input does not change any projection',
+    'shipped',
+  ],
+  [
+    'O-41',
+    'Projection fingerprint',
+    'contract',
+    'core/ontology/projection.ts: CompiledOntology.fingerprint',
+    ['ontology-projection'],
+    ['CONTRACT'],
+    'SHA-256 over canonical quads of both projections',
+    'shipped',
+  ],
+  [
+    'O-42',
+    'Action preconditions',
+    'contract',
+    'semantic contracts (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'all-required policy; a missing precondition names its field path',
+    'specified',
+  ],
+  [
+    'O-43',
+    'Reject reason algebra',
+    'contract',
+    'semantic contracts (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'closed enum; no unknown reason can be produced',
+    'specified',
+  ],
+  [
+    'O-44',
+    'Append-only audit',
+    'contract',
+    'semantic contracts (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'existing prefix is byte-identical after an append',
+    'specified',
+  ],
+
+  // E. HITL approval
+  [
+    'O-45',
+    'Proposal state machine',
+    'approval',
+    'approval (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'no undefined transition in the exhaustive table',
+    'specified',
+  ],
+  [
+    'O-46',
+    'Record before transition',
+    'approval',
+    'approval (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'a failed transition leaves a record',
+    'specified',
+  ],
+  [
+    'O-47',
+    'Terminal rejection',
+    'approval',
+    'approval (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'a rejected proposal cannot be approved afterwards',
+    'specified',
+  ],
+  [
+    'O-48',
+    'Withdrawal of an active artefact',
+    'approval',
+    'approval (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'pointer reverts; no data deleted',
+    'specified',
+  ],
+  [
+    'O-49',
+    'Shadow retention',
+    'approval',
+    'approval (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'the previous projection remains readable for replay',
+    'specified',
+  ],
+  [
+    'O-50',
+    'Quorum and lease',
+    'approval',
+    'governance (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'publish refused below quorum or with a foreign lease',
+    'specified',
+  ],
+
+  // F. Compliance
+  [
+    'O-51',
+    'Port binding check',
+    'compliance',
+    'compliance (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'a port missing decide/verify/sign is fail-closed',
+    'specified',
+  ],
+  [
+    'O-52',
+    'Fail-closed read side',
+    'compliance',
+    'compliance (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'unbound port refuses the read with engineWriteDelta = 0',
+    'specified',
+  ],
+  [
+    'O-53',
+    'Evidence signature',
+    'compliance',
+    'compliance (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'sign then verify succeeds; tamper and wrong key both refuse',
+    'specified',
+  ],
+  [
+    'O-54',
+    'Zero probe when absent',
+    'compliance',
+    'compliance (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'runnerCalls = probes = timers = 0',
+    'specified',
+  ],
+  [
+    'O-55',
+    'Code-point parity for signed payloads',
+    'compliance',
+    'compliance (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'signature is stable across key orderings',
+    'specified',
+  ],
+
+  // G. Extraction post-processing
+  [
+    'O-56',
+    'LinkML-style schema validation',
+    'extraction',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['SPIRES-GROUNDING'],
+    'required/range/value-set/prefix violations carry a field path',
+    'specified',
+  ],
+  [
+    'O-57',
+    'Loose JSON normalisation with trail',
+    'extraction',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['BC5CDR'],
+    'every repair is recorded; externalProposal stays true',
+    'specified',
+  ],
+  [
+    'O-58',
+    'Closed-id grounding',
+    'extraction',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['SPIRES-GROUNDING', 'GERBIL'],
+    'fabricated identifiers = 0',
+    'specified',
+  ],
+  [
+    'O-59',
+    'Prefix whitelist',
+    'extraction',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['SPIRES-GROUNDING'],
+    'an out-of-list prefix is held with a reason',
+    'specified',
+  ],
+  [
+    'O-60',
+    'Citation verification',
+    'extraction',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['RAGCHECKER'],
+    'citation resolvability = 100% for admitted facts',
+    'specified',
+  ],
+  [
+    'O-61',
+    'State derived from the session log',
+    'extraction',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'replaying a log produces one state',
+    'specified',
+  ],
+  [
+    'O-62',
+    'canClose requires independent evaluation',
+    'extraction',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'open items force canClose = false',
+    'specified',
+  ],
+  [
+    'O-63',
+    'Self-reported completion denied',
+    'extraction',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'a tool schema containing done/completed/status is refused',
+    'specified',
+  ],
+  [
+    'O-64',
+    'Held reason enum',
+    'extraction',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'closed set; no free-text refusal',
+    'specified',
+  ],
+
+  // H. Semantic compilation
+  [
+    'O-65',
+    'Catalog snapshot contract',
+    'compilation',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['BIRD'],
+    'fingerprinted snapshot; no live connection',
+    'specified',
+  ],
+  [
+    'O-66',
+    'Term, relation and SQL-attribute compilation',
+    'compilation',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['BIRD'],
+    'same snapshot → same model fingerprint',
+    'specified',
+  ],
+  [
+    'O-67',
+    'Bridge-table enumeration',
+    'compilation',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['BIRD'],
+    'deterministic name+type rules, every row with provenance',
+    'specified',
+  ],
+  [
+    'O-68',
+    'Read-only SQL AST firewall',
+    'compilation',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['BIRD', 'SPIDER2'],
+    'no DDL/DML/SERVICE; LIMIT required; declared tables only',
+    'specified',
+  ],
+  [
+    'O-69',
+    'Authorisation truth table',
+    'compilation',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'no default-allow branch',
+    'specified',
+  ],
+  [
+    'O-70',
+    'Tiered resolution',
+    'compilation',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'metric → structured → agentic, decided by capability',
+    'specified',
+  ],
+  [
+    'O-71',
+    'Governed metric with zero model calls',
+    'compilation',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'modelCalls = 0 and provenance attached',
+    'specified',
+  ],
+  [
+    'O-72',
+    'Provenance on every compiled artefact',
+    'compilation',
+    'learning (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'an artefact without provenance cannot be emitted',
+    'specified',
+  ],
+
+  // I. Evolution and governance
+  [
+    'O-73',
+    'Typed failure attribution',
+    'evolution',
+    'evolution (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'content/tool/schema classes, no catch-all bucket',
+    'specified',
+  ],
+  [
+    'O-74',
+    'Local patch with block-level constraints',
+    'evolution',
+    'evolution (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'a patch that violates a block constraint is refused',
+    'specified',
+  ],
+  [
+    'O-75',
+    'Paired gate',
+    'evolution',
+    'evolution (specified)',
+    ['ontology-conformance'],
+    ['MCNEMAR', 'BOOTSTRAP'],
+    'accept requires p<0.05 and CI lower bound > 0',
+    'specified',
+  ],
+  [
+    'O-76',
+    'Draft merge with locked entities',
+    'evolution',
+    'evolution (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'a locked entity is byte-identical after any merge',
+    'specified',
+  ],
+  [
+    'O-77',
+    'Stale draft marking',
+    'evolution',
+    'evolution (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'a changed source fingerprint marks the draft stale',
+    'specified',
+  ],
+  [
+    'O-78',
+    'Publish state machine',
+    'evolution',
+    'evolution (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'DRAFT → IN-REVIEW → PUBLISHED only, with a decision log',
+    'specified',
+  ],
+  [
+    'O-79',
+    'Proposal diff with confirmation',
+    'evolution',
+    'evolution (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'a non-empty diff cannot apply unconfirmed',
+    'specified',
+  ],
+  [
+    'O-80',
+    'Published tool allowlist',
+    'evolution',
+    'evolution (specified)',
+    ['ontology-conformance'],
+    ['CONTRACT'],
+    'a domain exposes only its enumerated tools',
+    'specified',
+  ],
+
+  // J. Measurement and acceptance
+  [
+    'O-81',
+    'Benchmark registry',
+    'measurement',
+    'core/ontology/capabilities.ts: BENCHMARKS',
+    ['ontology-capabilities'],
+    ['CONTRACT'],
+    'every cited benchmark is declared, with a tier',
+    'shipped',
+  ],
+  [
+    'O-82',
+    'Capability census',
+    'measurement',
+    'core/ontology/capabilities.ts: capabilityCensus',
+    ['ontology-capabilities'],
+    ['CONTRACT'],
+    'counts computed from the rows, never typed',
+    'shipped',
+  ],
+  [
+    'O-83',
+    'Document drift guard',
+    'measurement',
+    'tools/ontology-independence.mjs',
+    ['ontology-capabilities'],
+    ['CONTRACT'],
+    'a row in the document without a row here fails the build',
+    'shipped',
+  ],
+  [
+    'O-84',
+    'No-store acceptance run',
+    'measurement',
+    'tools/ontology-independence.mjs',
+    ['ontology-capabilities'],
+    ['CONTRACT'],
+    'the whole pipeline runs with no adapter and no storage',
+    'shipped',
+  ],
+  [
+    'O-85',
+    'Independence closure walk',
+    'measurement',
+    'tools/ontology-independence.mjs',
+    ['ontology-capabilities'],
+    ['CONTRACT'],
+    'no node:/network/store specifier reachable from src/ontology',
+    'shipped',
+  ],
+  [
+    'O-86',
+    'Determinism fingerprint',
+    'measurement',
+    'core/ontology/terms.ts: fingerprintQuads',
+    ['ontology-terms'],
+    ['CONTRACT'],
+    'two runs of one input produce one fingerprint',
+    'shipped',
+  ],
+  [
+    'O-87',
+    'Paired significance instrument',
+    'measurement',
+    'eval statistics',
+    ['ontology-conformance'],
+    ['MCNEMAR', 'BOOTSTRAP'],
+    'exact test only; chi-square refused below 25 discordant pairs',
+    'specified',
+  ],
+  [
+    'O-88',
+    'Negative-control mutation',
+    'measurement',
+    'tools/ontology-independence.mjs --self-test',
+    ['ontology-capabilities'],
+    ['CONTRACT'],
+    'each guard check is shown failing on a mutated copy',
+    'shipped',
+  ],
+  [
+    'O-89',
+    'N-Triples serialisation round-trip',
+    'contract',
+    'host port (specified)',
+    ['ontology-conformance'],
+    ['RDF-1.1'],
+    'parse(serialise(graph)) is isomorphic to graph, 100% of cases',
+    'specified',
+  ],
+  [
+    'O-90',
+    'Lexical baseline for term candidates',
+    'learning',
+    'retrieval (specified)',
+    ['ontology-conformance'],
+    ['BEIR'],
+    'BM25 nDCG@10 ≥ 0.429 (published BEIR mean) before any model is added',
+    'specified',
+  ],
+];
+
+export const ONTOLOGY_CAPABILITIES: readonly Capability[] = ROWS.map((row) => {
+  const [id, name, family, surface, tests, benchmarks, acceptance, status] = row;
+  const tier: BenchmarkTier = benchmarks.some(
+    (benchmark) => BENCHMARKS[benchmark].tier === 'runner',
+  )
+    ? 'runner'
+    : 'offline';
+  return { id, name, family, surface, tests, benchmarks, acceptance, tier, status };
+});
+
+export type CapabilityCensus = {
+  readonly total: number;
+  readonly shipped: number;
+  readonly specified: number;
+  readonly byFamily: Readonly<Record<OntologyFamily, number>>;
+  readonly byTier: Readonly<Record<BenchmarkTier, number>>;
+  readonly benchmarked: number;
+};
+
+/** Counts, computed from the rows. Nothing in this object is typed by hand. */
+export function capabilityCensus(
+  capabilities: readonly Capability[] = ONTOLOGY_CAPABILITIES,
+): CapabilityCensus {
+  const byFamily: Record<OntologyFamily, number> = {
+    learning: 0,
+    reasoning: 0,
+    kernel: 0,
+    contract: 0,
+    approval: 0,
+    compliance: 0,
+    extraction: 0,
+    compilation: 0,
+    evolution: 0,
+    measurement: 0,
+  };
+  const byTier: Record<BenchmarkTier, number> = { offline: 0, runner: 0 };
+  let shipped = 0;
+  let benchmarked = 0;
+  for (const capability of capabilities) {
+    byFamily[capability.family] += 1;
+    byTier[capability.tier] += 1;
+    if (capability.status === 'shipped') shipped += 1;
+    if (!capability.benchmarks.includes('CONTRACT')) {
+      benchmarked += 1;
+    }
+  }
+  return {
+    total: capabilities.length,
+    shipped,
+    specified: capabilities.length - shipped,
+    byFamily,
+    byTier,
+    benchmarked,
+  };
+}
+
+export type CapabilityViolation = { readonly id: string; readonly problem: string };
+
+/**
+ * Integrity of the inventory.
+ *
+ * Returns violations rather than throwing: the guard prints them, a test asserts the list is empty,
+ * and a caller that wants to inspect a draft inventory can do so without an exception. Every
+ * violation is keyed by the row that caused it so a failure names the row rather than the file.
+ */
+export function validateCapabilities(
+  capabilities: readonly Capability[] = ONTOLOGY_CAPABILITIES,
+): readonly CapabilityViolation[] {
+  const violations: CapabilityViolation[] = [];
+  const seen = new Set<string>();
+  for (const capability of capabilities) {
+    if (seen.has(capability.id)) violations.push({ id: capability.id, problem: 'duplicate id' });
+    seen.add(capability.id);
+    if (!/^O-\d{2}$/.test(capability.id)) {
+      violations.push({ id: capability.id, problem: 'id is not O-NN' });
+    }
+    if (capability.tests.length === 0) {
+      violations.push({ id: capability.id, problem: 'no test cited' });
+    }
+    if (capability.benchmarks.length === 0) {
+      violations.push({ id: capability.id, problem: 'no benchmark declared' });
+    }
+    for (const benchmark of capability.benchmarks) {
+      if (BENCHMARKS[benchmark] === undefined) {
+        violations.push({ id: capability.id, problem: `unknown benchmark ${benchmark}` });
+      }
+    }
+    if (capability.status === 'shipped' && capability.surface.trim().length === 0) {
+      violations.push({ id: capability.id, problem: 'shipped without a product surface' });
+    }
+    if (capability.acceptance.trim().length === 0) {
+      violations.push({ id: capability.id, problem: 'no acceptance criterion' });
+    }
+  }
+  return violations;
+}
+
+/** The shapes a caller can validate against, re-exported so a document-only consumer has one import. */
+export type OntologyShapes = ShapesGraph;

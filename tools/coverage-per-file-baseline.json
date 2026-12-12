@@ -81,6 +81,10 @@
     "cortex-storage/src/index.ts": {
       "kind": "nothing-to-execute",
       "reason": "The root exports nothing on purpose (`export {}`), so importing the package root cannot link a native addon or a socket client; each backend is its own subpath. Zero statements by design, not a gap."
+    },
+    "cortex-core/src/ontology/index.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "The `./ontology` subpath entry: `export ... from` statements over the five ontology modules and no runtime code of its own. A re-export produces no counter under the v8 provider, so the file reports 0/0 while each module it names is measured on its own entry."
     }
   },
   "files": {
