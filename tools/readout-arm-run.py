@@ -292,9 +292,20 @@ def summary_of(report: dict) -> dict:
             'discordant',
             'baselineAggregate',
             'featureAggregate',
+            # The per-run correctness vectors, which are what a *paired* reading needs. They are 500
+            # booleans per run -- a kilobyte -- and the alternative is what this file exists to avoid:
+            # a reader who wants a paired delta downloading the 60 MB artifact that carries the
+            # transcripts nobody pairs with anything. `S6`/`S7`'s instrument needed exactly these two
+            # vectors and nothing else in the file.
+            'featureCorrectByRun',
         )
         if key in ablation
     }
+    # The two fields a pairing refuses on: two artifacts that disagree about the dataset or the question
+    # count are not a pair, and a projection that dropped them would make the refusal unanswerable.
+    for key in ('dataset', 'questionCount'):
+        if key in report:
+            summary[key] = report[key]
     # `D1`'s census, at the same level as the report writes it and under the same absence rule: no field in
     # the artifact, no field here. Copying rather than recomputing, for the reason given above -- a projection
     # that recomputed would be a second implementation of the share, and the one that had to agree with the

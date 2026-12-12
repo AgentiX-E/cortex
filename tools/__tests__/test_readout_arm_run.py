@@ -4393,6 +4393,29 @@ class TestSummaryProjection:
         # uses to tell "projected nothing" from "projected an empty run".
         assert '7 roster rows' in r.stdout
 
+    def test_the_projection_keeps_what_a_paired_reading_needs(self, tmp_path: Path) -> None:
+        # A paired reading needs three things the headline numbers do not carry: the dataset's name, the
+        # question count, and the per-run correctness vectors. They were absent, and the rerank pair's
+        # instrument needed exactly those three -- which is how a reading of two vectors came to require
+        # 118 MB of transcripts, twice, at ~90 KB/s. A projection that drops them supports every reading
+        # except the paired ones, and paired is what a delta is.
+        report = _synthetic_report()
+        report['dataset'] = 'longmemeval'
+        report['questionCount'] = 7
+        report['ablation']['featureCorrectByRun'] = [
+            ['1', '0', '0', '1', '0', '1', '1'],
+            ['1', '1', '0', '1', '0', '1', '1'],
+        ]
+        r, out = self._run(report, tmp_path)
+        assert r.returncode == 0, r.stderr
+        summary = json.loads(out.read_text(encoding='utf-8'))
+        assert summary['dataset'] == 'longmemeval'
+        assert summary['questionCount'] == 7
+        assert summary['ablation']['featureCorrectByRun'] == [
+            ['1', '0', '0', '1', '0', '1', '1'],
+            ['1', '1', '0', '1', '0', '1', '1'],
+        ]
+
     def test_the_schema_is_versioned_so_a_consumer_can_refuse_it(self, tmp_path: Path) -> None:
         r, out = self._run(_synthetic_report(), tmp_path)
         assert r.returncode == 0, r.stderr

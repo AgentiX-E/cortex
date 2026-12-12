@@ -106,9 +106,19 @@ const identified = (report) => {
   return { runId: revision.runId ?? null, sha: revision.sha ?? null };
 };
 
+/**
+ * The arm's configuration, from either shape a report arrives in.
+ *
+ * The full artifact carries `memoryArmConfig`; the projection the workflow publishes as
+ * `benchmark-readout-summary.json` carries the same object under `config`, because that file describes one
+ * arm and not the harness's own settings. Reading one name made the cheap artifact unreadable, which is how
+ * a two-vector reading came to need 118 MB of transcripts.
+ */
+const armOf = (report) => report.memoryArmConfig ?? report.config ?? {};
+
 /** Reads one side's correctness matrix, refusing the shapes that would make a pairing meaningless. */
 function correctnessMatrix(report, side) {
-  const questions = report.questions;
+  const questions = report.questions ?? report.roster;
   if (!Array.isArray(questions) || questions.length === 0) {
     throw new Refusal(`${side}: no questions[] -- nothing to pair`);
   }
@@ -129,8 +139,8 @@ function correctnessMatrix(report, side) {
 
 /** The arm fields that differ, in a stable order, so the refusal can name them. */
 function differingArmFields(treatment, control) {
-  const left = comparableArm(treatment.memoryArmConfig);
-  const right = comparableArm(control.memoryArmConfig);
+  const left = comparableArm(armOf(treatment));
+  const right = comparableArm(armOf(control));
   const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
   return [...keys].filter((key) => JSON.stringify(left[key]) !== JSON.stringify(right[key])).sort();
 }
@@ -150,7 +160,7 @@ function differingArmFields(treatment, control) {
  * with the numbers so a reader can see which instrument produced them.
  */
 function censusOf(treatment) {
-  const rerank = treatment.memoryArmConfig?.rerank;
+  const rerank = armOf(treatment).rerank;
   if (rerank === undefined || rerank.provider === 'none') {
     throw new Refusal(
       'treatment: memoryArmConfig.rerank is absent or provider=none -- this artifact is not a ' +
@@ -158,7 +168,7 @@ function censusOf(treatment) {
     );
   }
   if (rerank.census !== undefined) return { ...rerank.census, source: 'harness-index' };
-  const bill = treatment.memoryArmConfig?.selfIndex;
+  const bill = armOf(treatment).selfIndex;
   // `rerankCalls: 0` on a product that built indexes is an arm whose pool never reached the stage, which is
   // not a census of the stage: reporting five zeros would be the fabrication `fallbacks: 0` already invites.
   if (bill !== undefined && bill.rerankCalls > 0) {
@@ -280,7 +290,9 @@ export function readPair(treatment, control) {
   return {
     generatedAt: new Date().toISOString(),
     dataset: treatment.dataset,
-    questionCount: treatment.questions.length,
+    // From the field the artifact states rather than from the roster's length: the projection publishes both,
+    // and a reader comparing two artifacts should see the count each one *declares*.
+    questionCount: treatment.questionCount ?? treatmentSide.questions.length,
     pairing: {
       treatment: identified(treatment),
       control: identified(control),
@@ -570,6 +582,23 @@ function selfTest() {
       control,
     ),
   );
+  // The projection the workflow publishes is a *different shape* for the same two readings: `config`
+  // instead of `memoryArmConfig`, `roster` instead of `questions`, and no transcripts. Reading it is the
+  // difference between a pair costing 118 MB and costing 600 KB, and the two must produce one number --
+  // a projection that answered differently would be a second instrument.
+  const slim = (report) => {
+    const { questions, memoryArmConfig, ...rest } = report;
+    return { ...rest, config: memoryArmConfig, roster: questions };
+  };
+  const projected = readPair(slim(treatment), slim(control));
+  check(
+    'the published projection reads the same pair as the full artifact',
+    projected.delta.multiSession === reading.delta.multiSession &&
+      projected.delta.overall === reading.delta.overall &&
+      projected.census.calls === reading.census.calls &&
+      projected.census.source === reading.census.source,
+  );
+
   refusal('no per-run correctness', () => readPair({ ...treatment, ablation: {} }, control));
   refusal('an empty question list', () =>
     readPair({ ...treatment, questions: [], ablation: { featureCorrectByRun: [] } }, control),
