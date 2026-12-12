@@ -1335,7 +1335,7 @@ export const CRITERIA: readonly Criterion[] = [
       key: 'paired.deltaQuestions',
       attest: [
         { key: 'row', equals: 'S16' },
-        { key: 'paired.control.run', equals: '48934124252' },
+        { key: 'paired.control.run', equals: '43778036604' },
       ],
     },
     competitors: [
