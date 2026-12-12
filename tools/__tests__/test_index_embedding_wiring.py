@@ -88,8 +88,12 @@ def test_the_dispatcher_writes_the_variable_before_it_dispatches() -> None:
     dispatch = read(DISPATCH)
     write = 'write_variable(INDEX_EMBEDDING_VARIABLE, index_embedding)'
     assert write in dispatch, f'{DISPATCH.name} never writes {VARIABLE}.'
+    # The marker is the **call site**, not the URL. The POST moved into `dispatch_workflow` when the
+    # retry loop was found to be duplicating dispatches, so the URL now appears near the top of the
+    # file in that function's body and a check against it would compare two line numbers rather than
+    # the order this test is about: every write happens before the one call that dispatches.
     assert dispatch.index(write) < dispatch.index(
-        'actions/workflows/{WORKFLOW}/dispatches'
+        'dispatch_workflow(inputs, ref="master")'
     ), 'the variable is written after the dispatch, so it describes the next run rather than this one'
 
 
