@@ -1,8 +1,8 @@
 # The rerank stage, registered a second time: for the whole cohort and not for multi-session
 
-**Status:** read on 2026-12-12. Decision 2 was taken: both bars hold, the stage is a measured
-treatment on the overall cohort, and `S1` is re-read at four repetitions with `rerank: on` and
-`k=128`. Adoption is not taken and is not licensed by this pair.
+**Status:** decided. Read on 2026-12-12; section 3 decision 2 was taken -- both bars hold, the stage
+is a measured treatment on the overall cohort, and `S1` is re-read at four repetitions with
+`rerank: on` and `k=128`. Adoption is not taken and is not licensed by this pair.
 
 ## 0. The reading, and the two draws side by side
 
@@ -106,3 +106,20 @@ the overall; the capability rows are there to say where it came from, and in pai
 Two dispatches x 500 questions x 2 repetitions, reader only: **about 17.20 CNY** at the rate the two
 pair A dispatches actually billed (`8.60` each, of which the reranker's own tokens are not on the
 provider's usage block). No embeddings are re-bought: both sides reuse the arm's store.
+
+## 6. Result
+
+The confirmation pair is `run 48917346674` (treatment, `101fd7ac`) against `run 48922111488` (control,
+the same commit), 500 questions x 2 passes, `k = 128`. Read by `tools/rerank-stage-reading.mjs`, which
+writes `census`, `delta` and `verdict` from the two artifacts and refuses a pair whose corpora differ:
+
+| bar | what it read | verdict |
+| --- | --- | --- |
+| `fallbacks = 0` | 0 of 1,000 calls, `changed` 1,000 of 1,000, `clipped` 31,430 | holds |
+| `delta.overall >= +5` | **+10.50** (92.80% -> 94.90%) | holds |
+| every capability `>= -2` | smallest is `0.00`; `IE +7.50`, `MR +3.00`, `KU`, `TR`, `ABS` 0.00 | holds |
+
+By section 3 decision 2 the stage is a measured treatment on the overall cohort and the follow-up is
+the `S1` re-read at four repetitions, `rerank: on`, `k = 128` (`run 48925857293`). **Adoption is not
+taken here** and this result does not license it; what licenses a default is that re-read, and the
+`MR` disagreement in section 0 is why the re-read is the next spend rather than a formality.

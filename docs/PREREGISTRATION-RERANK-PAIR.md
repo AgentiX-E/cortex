@@ -1,6 +1,6 @@
 # The reranking pair: a scale, three bars, and four decisions, all taken before the numbers
 
-**Status:** pending — written before either dispatch. `§13.115` registers *what* the pair is — a 128-wide
+**Status:** decided — written before either dispatch, read on 2026-12-11 and closed by section 5. `§13.115` registers *what* the pair is — a 128-wide
 pool with the cross-encoder on, against the same 128-wide pool with it off, everything else at
 `tools/arm-config-baseline.json`. It does not fix the **scale**, and a scale chosen after a delta is a
 scale chosen to produce one. This file fixes it.
@@ -175,3 +175,21 @@ published when one occurs: `tools/rerank-stage-reading.mjs` writes `census` and 
   would need its own control at 128 against the shipped 256.
 - **Anything about the reader.** Same reader, same judge, same prompt on both sides — the delta is the
   ordering the reader was shown, and no part of it is the reader's.
+
+## 5. Result
+
+Read by `tools/rerank-stage-reading.mjs` from run `48790866579` (treatment) and run `48909071621`
+(control), 500 questions x 2 passes, `k = 128`, the stage the only departure:
+
+| # | bar | what it read | verdict |
+| --- | --- | --- | --- |
+| 1 | `census.fallbacks` = 0 | 0 of 1,000 calls; `changed` 1,000; `clipped` 31,430 | holds |
+| 2 | `delta.multiSession >= 3` | **+0.50** (121 questions) | **fails** |
+| 3 | every other capability `>= -2` | `IE +5.00`, `KU +1.50`, `TR 0`, `ABS 0`, overall **+7.00** | holds |
+
+Section 3 decision 4 applies: `0 < delta.multiSession < 3`, so the stage does not ship as a default.
+The seven questions it bought were bought on `IE`, which bar 2 never named -- that observation is what
+`PREREGISTRATION-RERANK-OVERALL.md` re-registers, and its confirmation pair reads `MR` at +3.00, on a
+fresh draw, which is the bar and not a replication of it. Decision 4 therefore stands: a second draw
+that lands exactly on a bar does not turn a fail into a pass, and the re-read at four repetitions
+(`run 48925857293`) is what would.
