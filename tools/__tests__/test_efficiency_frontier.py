@@ -83,6 +83,7 @@ def artifact(
     drop_config: bool = False,
     masks: list | None = None,
     aggregate: float | None = None,
+    revision: dict | None = None,
 ) -> dict:
     """One ablation report, in the shape `report.ts` actually writes."""
     document: dict = {
@@ -109,6 +110,8 @@ def artifact(
         document['ablation'] = {'featureAggregate': {'avg': aggregate, 'min': 0, 'max': 1}}
     if not drop_config:
         document['memoryArmConfig'] = dict(SHARED_CONFIG) if arm_config is None else arm_config
+    if revision is not None:
+        document['revision'] = revision
     if not drop_usage:
         document['usageBySide'] = {
             'baseline': {'calls': 0, 'promptTokens': 0, 'cacheHitPromptTokens': 0},
@@ -845,3 +848,155 @@ def test_a_census_is_a_measurement_and_not_a_variable(tmp_path: Path) -> None:
     assert payload['summary']['matched']['arm'] == 'reduced'
     # The cache share is held on both sides, so the bill falls with the context: 17.0M against 24.274M.
     assert abs(payload['summary']['matched']['billedTokenRatio'] - 17_000_000 / 24_274_000) < 1e-9
+
+
+def test_a_pair_on_one_commit_attests_the_build_it_read(tmp_path: Path) -> None:
+    """The tool compared configurations and never the code, and it has the field.
+
+    `report.ts` writes `revision` on every arm when the caller passes one and `bench/run-ablation.ts`
+    does pass one, so both artifacts of a pair record the commit they ran. Nothing read it. A pair of
+    two dispatches therefore reported "single variable -- maxPromptChars" whether the two arms ran one
+    build or two builds a week apart, and the number `C3` is built on cannot tell those apart.
+    """
+    reference = write(
+        tmp_path, 'window.json', artifact(revision={'sha': 'a046aa8b' + '0' * 32, 'runId': '1'})
+    )
+    economy = write(
+        tmp_path,
+        'economy.json',
+        artifact(
+            name='economy',
+            prompt_tokens=17_000_000,
+            revision={'sha': 'a046aa8b' + '0' * 32, 'runId': '2'},
+        ),
+    )
+    result = run(tmp_path, '--json', str(reference), str(economy))
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    verdict = payload['verdicts'][0]
+    assert verdict['commits']['reference'] == 'a046aa8b' + '0' * 32
+    assert verdict['commits']['arm'] == 'a046aa8b' + '0' * 32
+    assert verdict['codeDelta'] is False
+    assert verdict['matched'] is True
+    assert 'commit: a046aa8b0 on both arms' in run(tmp_path, str(reference), str(economy)).stdout
+
+
+def test_two_commits_are_not_one_variable(tmp_path: Path) -> None:
+    """Six commits of `tools/` between the two arms is a code delta, and the pair may not certify a knob.
+
+    `C3` is a ratio of two bills, and a bill is a property of a build. Two arms at different commits
+    differ in every line that changed between them as well as in the field the comparison is named
+    after, so the difference is not attributable without someone saying what the diff was. The tool
+    cannot read git, so it must not guess: it reports the pair as `confounded` and leaves
+    `summary.matched` null until the caller declares the code the same.
+    """
+    reference = write(
+        tmp_path, 'window.json', artifact(revision={'sha': 'a046aa8b' + '0' * 32, 'runId': '1'})
+    )
+    later = write(
+        tmp_path,
+        'later.json',
+        artifact(
+            name='later',
+            prompt_tokens=17_000_000,
+            arm_config={'ask': 'verbatim', 'maxPromptChars': 24000},
+            revision={'sha': 'f4404e03' + '0' * 32, 'runId': '2'},
+        ),
+    )
+    result = run(tmp_path, '--json', str(reference), str(later))
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    verdict = payload['verdicts'][0]
+    assert verdict['codeDelta'] is True
+    assert verdict['matched'] is False
+    assert verdict['outcome'] == 'confounded'
+    # The configuration delta is still one field and still printed: what changed is that it is no
+    # longer enough on its own.
+    assert verdict['configDelta'] == ['maxPromptChars']
+    assert payload['summary']['matched'] is None
+    text = run(tmp_path, str(reference), str(later)).stdout
+    assert 'commit: DIFFERENT' in text
+    assert 'a046aa8b0' in text and 'f4404e03' in text
+
+
+def test_the_caller_may_declare_the_code_the_same_and_the_reason_is_recorded(tmp_path: Path) -> None:
+    """The refusal names a way out, and the way out is a sentence in the evidence file.
+
+    A re-dispatch at a later commit is the normal shape of a pair: the control arm cannot be re-run for
+    free, and a round of `tools/` commits does not change the arm. So the declaration exists -- and it
+    has to be *stored*, because the reading's licence is what a reader of `frontier.json` audits three
+    months later. `--allow-stale-tree` prints its flag for the same reason.
+    """
+    reference = write(
+        tmp_path, 'window.json', artifact(revision={'sha': 'a046aa8b' + '0' * 32, 'runId': '1'})
+    )
+    later = write(
+        tmp_path,
+        'later.json',
+        artifact(
+            name='later',
+            prompt_tokens=17_000_000,
+            arm_config={'ask': 'verbatim', 'maxPromptChars': 24000},
+            revision={'sha': 'f4404e03' + '0' * 32, 'runId': '2'},
+        ),
+    )
+    reason = 'no file under packages/ changed between the two commits'
+    result = run(tmp_path, '--json', '--same-code', reason, str(reference), str(later))
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    verdict = payload['verdicts'][0]
+    assert verdict['codeDelta'] is True
+    assert verdict['matched'] is True
+    assert verdict['codeDeclaration'] == {
+        'reason': reason,
+        'reference': 'a046aa8b' + '0' * 32,
+        'arm': 'f4404e03' + '0' * 32,
+    }
+    assert payload['summary']['matched'] is not None
+    text = run(tmp_path, '--same-code', reason, str(reference), str(later)).stdout
+    assert f'code: declared the same by the caller -- {reason}' in text
+
+
+def test_an_artifact_that_records_no_revision_is_not_accused_of_a_code_delta(tmp_path: Path) -> None:
+    """Archived artifacts predate the field, and "unknown" is not "different".
+
+    Every artifact this campaign produced before `run-ablation.ts` threaded `revision` through carries
+    none, and the readings they support are in the matrix. Demanding a commit would void them all; the
+    honest report is that the pair cannot show it ran one build, which is a property of the artifact.
+    """
+    reference = write(tmp_path, 'window.json', artifact())
+    economy = write(tmp_path, 'economy.json', artifact(name='economy', prompt_tokens=17_000_000))
+    result = run(tmp_path, '--json', str(reference), str(economy))
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    verdict = payload['verdicts'][0]
+    assert verdict['commits'] == {'reference': None, 'arm': None}
+    assert verdict['codeDelta'] is None
+    assert verdict['matched'] is True
+    text = run(tmp_path, str(reference), str(economy)).stdout
+    assert 'commit: neither artifact records the revision it ran' in text
+
+
+def test_a_declaration_for_one_build_is_refused(tmp_path: Path) -> None:
+    """`--same-code` on a pair that ran one commit writes a justification into evidence for nothing.
+
+    The flag exists because a control arm cannot be re-dispatched for free. Where both artifacts name the
+    same commit there is no delta to license, and a stored reason would then describe a difference that
+    never existed -- the "declared departure that resolves to no field" defect `readout-arm-run.py`
+    already refuses on the dispatch side, in the place where the licence is written.
+    """
+    reference = write(
+        tmp_path, 'window.json', artifact(revision={'sha': 'a046aa8b' + '0' * 32, 'runId': '1'})
+    )
+    economy = write(
+        tmp_path,
+        'economy.json',
+        artifact(
+            name='economy',
+            prompt_tokens=17_000_000,
+            revision={'sha': 'a046aa8b' + '0' * 32, 'runId': '2'},
+        ),
+    )
+    result = run(tmp_path, '--same-code', 'it was the same', str(reference), str(economy))
+    assert result.returncode == 2, result.stdout
+    assert 'no pair ran two commits' in result.stderr

@@ -21,6 +21,19 @@
  * over `metrics.total` is the pair the module needs, and the reported `accuracy` is a rendering of it
  * at one of two possible populations (`§13.308`); taking the rendering and inventing a denominator
  * for it is the defect that produced a 54%-cheaper-looking arm. The counts or nothing.
+ *
+ * ## The build, which is a third thing a pair can differ in
+ *
+ * Both artifacts record `revision.sha` when the harness is run by the workflow, and for a year this
+ * tool compared configurations without it. A pair of two dispatches then read "single variable --
+ * `maxPromptChars`" whether its arms ran one build or two weeks of `tools/` commits, and a bill is a
+ * property of a build. So a pair at two commits is `confounded` until the caller writes the diff down:
+ * `--same-code "<what changed between them>"` re-admits it and the sentence is stored in the verdict,
+ * because that sentence is the licence a reader of the evidence file audits later.
+ *
+ * "Unknown" is a third state and not a synonym for "different": artifacts produced before the field
+ * existed carry none, and demanding one would void every reading they support. Such a pair prints that
+ * it cannot show it read one build and keeps its configuration verdict.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -169,12 +182,17 @@ function pointOf(path, ordinal, labels) {
   }
   if (perCapability.length === 0) fail(`${path} carries no capability breakdown`);
   const overall = accuracyOf(artifact, path, metrics);
+  const revision = artifact?.revision ?? {};
   return {
     arm: labelOf(artifact, ordinal, labels),
     overall: { correct: overall.correct, total: metrics.total },
     accuracySource: overall.source,
     perCapability,
     runs,
+    // Carried so the pair can say which build it read. `null` is a fact about the artifact, not a
+    // reason to refuse: see `commitsOf`.
+    commit: typeof revision.sha === 'string' ? revision.sha : null,
+    runId: typeof revision.runId === 'string' ? revision.runId : null,
     promptTokensPerQuestion: usage.promptTokens / (questionCount * runs),
     cacheHitShare:
       Number.isFinite(usage.cacheHitPromptTokens) && usage.promptTokens > 0
@@ -518,7 +536,37 @@ function configurationFingerprint(config, path) {
   return `sha256:${createHash('sha256').update(canonical(declarative), 'utf8').digest('hex')}`;
 }
 
-const VALUED_FLAGS = new Set(['--margin', '--tolerance', '--alpha', '--label', '--ship']);
+const VALUED_FLAGS = new Set([
+  '--margin',
+  '--tolerance',
+  '--alpha',
+  '--label',
+  '--ship',
+  '--same-code',
+]);
+
+/**
+ * The build each artifact ran, which the tool compared configurations without reading for a year.
+ *
+ * `report.ts` writes `revision` whenever the caller passes one and `bench/run-ablation.ts` always does,
+ * so both halves of a pair record their commit. Nothing here read it: a pair reported "single variable --
+ * `maxPromptChars`" whether its two arms ran one build or two weeks of commits, and `C3` is a ratio of
+ * two bills, which is a property of a build.
+ *
+ * Three states rather than two, because "unknown" is not "different". Every artifact from before the
+ * field existed carries none, and the readings they support are in the matrix; demanding a commit would
+ * void them all. So a pair with one unknown side reports that it cannot show it ran one build, and the
+ * rule about differing commits applies only where both sides answered.
+ */
+function commitsOf(reference, arm) {
+  const left = typeof reference?.sha === 'string' ? reference.sha : null;
+  const right = typeof arm?.sha === 'string' ? arm.sha : null;
+  const known = left !== null && right !== null;
+  return {
+    commits: { reference: left, arm: right },
+    codeDelta: known ? left !== right : null,
+  };
+}
 
 /**
  * How far one dispatch's own repetitions move — the floor every promotion has to clear.
@@ -583,6 +631,14 @@ function main(argv) {
   }, []);
   const shipIndex = argv.indexOf('--ship');
   const shipLabel = shipIndex === -1 ? undefined : argv[shipIndex + 1];
+  // A declaration that the two commits ran the same code, in the caller's words. It is an assertion
+  // and it is stored with the reading, because the licence for a pair at two commits is what a reader
+  // of `frontier.json` audits three months later -- and a flag that only prints is a flag nobody reads.
+  const codeIndex = argv.indexOf('--same-code');
+  const codeReason = codeIndex === -1 ? undefined : argv[codeIndex + 1];
+  if (codeIndex !== -1 && (codeReason === undefined || codeReason.startsWith('--'))) {
+    fail('--same-code needs a reason: the sentence is the part that gets audited');
+  }
   if (paths.length < 2) {
     fail('needs at least two artifact paths: the reference first, then the arms compared to it');
   }
@@ -660,7 +716,19 @@ function main(argv) {
     // admitted produced `summary.matched.billedTokenRatio = 0.8` off two arms whose configurations are
     // unknown -- the number `C3` is built on, while the text beside the table said "not admissible".
     // `C4` reads the same block, and its own note promises the count errs conservative.
-    const attributable = delta !== undefined && delta.length <= 1;
+    const attributableByConfig = delta !== undefined && delta.length <= 1;
+    // A configuration delta is not a code delta. Two arms at different commits differ in every line
+    // that changed between them as well as in the field the comparison is named after, and this tool
+    // cannot read git -- so it reports the pair as `confounded` and leaves `summary.matched` null
+    // until the caller puts the diff in words. The declaration lands in the JSON, which is where the
+    // licence for a reading has to be if anyone is to audit it later.
+    const { commits, codeDelta } = commitsOf(artifacts[0].revision, artifacts[index + 1].revision);
+    const declared =
+      codeDelta === true && codeReason !== undefined
+        ? { reason: codeReason, reference: commits.reference, arm: commits.arm }
+        : null;
+    const sameCode = codeDelta !== true || declared !== null;
+    const attributable = attributableByConfig && sameCode;
     // A multi-field pair gets its own word. It was `incomparable` for a round, which conflated two findings
     // that call for different work: "the instrument cannot tell these apart" is answered by more repetitions,
     // and "this pair is better but two things moved" is answered by a step that moves one. `confounded` says
@@ -668,18 +736,36 @@ function main(argv) {
     //
     // A pair with no recorded configuration keeps `incomparable`, because that is what it is: nothing says
     // what moved, so nothing can be attributed. It is not `confounded` -- no two variables are known to have
-    // moved, and calling it that would invent a finding.
+    // moved, and calling it that would invent a finding. A pair at two commits joins the `confounded`
+    // class: something moved that is not the knob, and it is nameable (the commits are printed).
     const outcome =
-      delta === undefined ? 'incomparable' : attributable ? verdict.outcome : 'confounded';
+      delta === undefined
+        ? 'incomparable'
+        : attributable
+          ? verdict.outcome
+          : 'confounded';
     return {
       arm: profile.arm,
       ...verdict,
       configDelta: delta ?? null,
+      commits,
+      codeDelta,
+      ...(declared === null ? {} : { codeDeclaration: declared }),
       matched: attributable,
       outcome,
     };
   });
   const frontier = efficiencyFrontier(points, policy);
+
+  // A licence for a case that did not occur is a licence nobody audits. The flag exists because two
+  // dispatches at two commits are the normal shape of a pair; when the commits agree there is nothing
+  // to declare, and accepting the sentence would put an unnecessary justification in the evidence.
+  if (codeReason !== undefined && !verdicts.some((verdict) => verdict.codeDelta === true)) {
+    fail(
+      '--same-code was declared but no pair ran two commits; the sentence would license a delta that ' +
+        'is not there, and the artifacts do not need it',
+    );
+  }
 
   // Every pair in the set that differs in exactly one substantive field, whichever two arms it joins.
   //
@@ -895,6 +981,24 @@ function main(argv) {
         `  config: NOT a single-variable pair, differs on ${verdict.configDelta.join(', ')}; ` +
           'the difference is the pair and not the variable, so nothing is certified',
       );
+    }
+    if (verdict.codeDelta === null) {
+      lines.push('  commit: neither artifact records the revision it ran, so this pair cannot show it read one build');
+    } else if (verdict.codeDelta === false) {
+      lines.push(`  commit: ${verdict.commits.arm.slice(0, 9)} on both arms`);
+    } else {
+      lines.push(
+        `  commit: DIFFERENT -- ${verdict.commits.reference.slice(0, 9)} (reference) vs ` +
+          `${verdict.commits.arm.slice(0, 9)} (arm); a configuration delta is not a code delta`,
+      );
+      if (verdict.codeDeclaration !== undefined) {
+        lines.push(`  code: declared the same by the caller -- ${verdict.codeDeclaration.reason}`);
+      } else {
+        lines.push(
+          '  code: nothing declares the code the same, so this pair is `confounded` and cannot fill a ' +
+            'single-variable reading; pass --same-code "<what the diff was>" once you have looked',
+        );
+      }
     }
   }
   lines.push('');
