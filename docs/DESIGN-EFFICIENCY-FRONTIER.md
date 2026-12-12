@@ -312,15 +312,18 @@ Four properties are deliberate and each has a reason:
 aim that row has carried since 2026-11-07 is reachable on this corpus — by a configuration whose overall
 accuracy fell 2.65 points and whose `TR` fell 4.53. Both halves are on the page.
 
-**Refused.** Reading `C2`'s met budget as a cost win. The order says `incomparable` and blocks on `overall`
-and `TR`; `C2` keeps its 0.487 and gains a neighbour that says what the cut cost.
+**Refused.** Reading `C2`'s met budget as a cost win. The order says `confounded` -- two fields moved with
+the room -- and blocks on `overall` and `TR`; `C2` keeps its 0.487 and gains a neighbour that says what the
+cut cost.
 
-**Blocked, with the reason.** `C3`. Unequal repetition counts. Registered rather than estimated, and the
-blocker is one field.
+**Blocked, with the reason.** `C3`. Two blockers, and only one of them was about the arms: the candidate pair
+ran unequal repetition counts *and* `configDelta` counted run counters as variables, so no registered pair
+could be single-variable at all. Both were reader defects, both are fixed (section 8), and the pair that
+clears them is in flight.
 
 **Settled, in the direction that removes a claim.** `42310779222` against `42355323615` is **1.003x the
 context and 0.156x the bill** on identical token totals, i.e. two dispatches of one system. Before this round
-the order reported `dominates` for that pair. It is now `incomparable`, and the reason is a property of the
+the order reported `dominates` for that pair. It is now `confounded`, and the reason is a property of the
 instrument rather than of the arms.
 
 **A capability-level claim is still unavailable, and the missing piece is no longer McNemar.** The paired test
@@ -350,16 +353,21 @@ The tool reads `questionCount`, `runs`, `ablation.featureAggregate.avg` (falling
 zero would report a 99.9% saving — and it will not pair on position: a record without a `questionId` is an
 error rather than a guess about question order.
 
-`--json` is what `C3` and `C4` read. `summary.matched.billedTokenRatio` is `null` when the single-variable
-pair's arms ran different repetition counts, which is why `C3` is `unrun` rather than 107.4%; and
-`summary.dominating` is the number `C4` gates on. Neither can be typed into a table, which is the point.
+`--json` is what `C3` and `C4` read. `summary.matched.billedTokenRatio` is `null` when there is no
+single-variable pair at all, or when that pair's arms ran different repetition counts or ran different cache
+shares to the point of incomparability -- which is why `C3` is `unrun` rather than 107.4%. `summary.dominating`
+is the number `C4` gates on, and it counts only arms whose configuration is recorded: an arm nobody can
+describe cannot be said to dominate the one on the box. Neither can be typed into a table, which is the point.
 
 Four refusals are part of the reading rather than the plumbing:
 
 | refusal | what it prevents |
 | --- | --- |
 | unequal `runs` → bill excluded | a 6.90x "cost" that is the repetition count |
-| a pair differing in >1 config field → `incomparable` | `MR −6.61` published as the window's cost when it belonged to a two-variable pair |
+| a pair differing in >1 config field → `confounded` | `MR −6.61` published as the window's cost when it belonged to a two-variable pair |
+| a pair with no recorded configuration → `incomparable` | an arm whose knobs are unknown counted as one that dominates the shipping configuration (`C4`), and its bill quoted as `C3` |
+| a census block in the delta → not a variable | `selfIndex.memoHits` reported as a knob: every honest pair `confounded` by construction |
+| a series pairing two repetition counts → the single stored answer | 4/4 against 2/2 read as +2 on every question, p = 1.55e-23 on two arms of equal accuracy |
 | a cache difference → the bill cannot promote | a 0.156x bill on a 1.003x context, i.e. a dominance claim manufactured by the prefix cache |
 | a non-significant pair → not a demotion | the first draft promoted a −3.20-point arm for want of a p-value |
 
@@ -384,3 +392,50 @@ that a wrong divisor fails there rather than in a matrix row.
   described that way in the record, and they differ by `ask` and a route room — 0.26% on context, 1.2 points
   on accuracy. Every row picks one of them and none says so. `provenance` in the evidence file records the
   duplication; resolving it needs a dispatch at equal repetitions, not an edit.
+
+---
+
+## 8. Correction, 2026-12-12: four fields in this reading disagreed with the sentence beside them
+
+The tool was audited against its own output on real artifacts before the next dispatch, because that
+dispatch exists to fill `C3` and `C3` is one field of this file's `--json`. Four defects came out, three of
+them reachable with the artifacts already on disk, and one of them would have made the ¥17 pair unreadable
+while every gate stayed green.
+
+**1. A series was paired across two denominators.** `featureCorrectByRun` holds one mask per repetition, so a
+question's count is "right in k of `runs`" and the mask length is the denominator of the integer the exact
+sign-flip test subtracts. `pairedOf` took `Math.max(seriesA.runs, seriesB.runs)`, manufacturing a common
+scale instead of requiring one: four passes against two reads 4/4 against 2/2 as **+2 on every question**,
+and two arms at 100% and 99.8% came out as 100 lost questions with an exact **p = 1.55e-23**. The sibling
+reader `tools/paired-flip.mjs` already refuses that shape — *"a paired reading needs the same"* — so the rule
+existed one file over. A pair whose counts differ now falls back to the single stored answer, which both
+artifacts carry, and the label says `[mcnemar]` instead of `[sign-flip]`.
+
+**2. A missing configuration read as a matching one.** `matched` was `delta === undefined || delta.length <= 1`,
+and `undefined` means neither artifact records what it ran — the opposite of provenance. Two artifacts with
+no `memoryArmConfig` therefore produced `matched: true`, `outcome: "dominates"` and
+`summary.matched.billedTokenRatio = 0.8` in a run whose own text printed *"the pair is not admissible"* three
+lines above the table. `C4` reads the same block, and its note promises the count errs conservative. Such a
+pair is `incomparable` now: the instrument cannot tell, which is a different finding from *two variables
+moved*.
+
+**3. The repetition count had two authorities.** `pointOf` divided the all-repetitions token total by
+`artifact.runs`, while `report.ts` reads `featureCorrectByRun.length` first — for the stated reason that the
+producer writes a mask per repetition whatever the caller configured and writes `runs` only when a caller
+configured one. An artifact carrying four masks and no `runs` read **48,548** tokens per question where its
+own reading is **12,137**, and two arms of the same four passes were refused a bill. Both the point and the
+`runs` comparison go through `repetitionCountOf` now, which takes the masks first.
+
+**4. Run counters counted as knobs.** `tools/arm-config-record.py` classifies four blocks as `census`
+("counted after the questions were answered, so two runs of one configuration disagree here; a difference is
+a measurement, not a departure") and `censusKeys` as `derived` from them. `configurationFingerprint` drops all
+five for that reason; `configDelta` dropped none. Two 500-question arms of one configuration read
+`selfIndex.embedCalls`, `selfIndex.embedTexts`, `selfIndex.memoHits`, `selfIndex.queries` and `censusKeys` as
+differences *beside* the field that moved, so the pair was `confounded` — which makes `summary.matched` null,
+which is the whole of `C3`. The committed `frontier.json` is five pairs for five `confounded`; the next
+dispatch would have been the sixth, differing in exactly one knob and in every counter the room moves. A
+real pair that reported eleven fields reports six, and all six are knobs.
+
+The tests are four new cases with four mutations killed, and the fixtures now carry the configuration
+`report.ts` writes rather than the simpler shape that used to be read as a match — an artifact the producer
+cannot emit is not a fixture, it is a licence.
