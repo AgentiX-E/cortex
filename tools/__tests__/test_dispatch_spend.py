@@ -387,6 +387,61 @@ class TestPricingModelCoupling:
         assert "zhipu:glm-4.6" in printed
         assert "which is the price the bill was rendered at" not in printed
 
+    def test_a_declared_rate_table_prices_a_provider_this_file_cannot(
+        self, dispatch, tmp_path, monkeypatch, capsys
+    ):
+        """The third option, and the one that keeps the gate alive for other providers.
+
+        Without it, every provider this repository has no dated table for is dispatcheable only as
+        `--no-budget` -- which is the gate not existing for exactly the runs that cost the most. The
+        table is the operator's, so the projection must say so where the total is printed: an
+        estimate carrying a vendor's label is the defect `46652319719` produced.
+        """
+        table = tmp_path / "prices.json"
+        table.write_text(
+            json.dumps(
+                {
+                    "asOf": "2026-12-12",
+                    "source": "open.bigmodel.cn/pricing",
+                    "model": "glm-4.6",
+                    "cacheHitCnyPerMillion": 1,
+                    "cacheMissCnyPerMillion": 4,
+                    "outputCnyPerMillion": 16,
+                }
+            )
+        )
+        monkeypatch.setenv("CORTEX_READER_PRICES", str(table))
+        total = dispatch.projected_spend(self._zhipu_inputs(dispatch), 1000.0, named=True)
+        assert total is not None
+        printed = capsys.readouterr().out
+        assert "declared by the caller" in printed, (
+            "the projection priced the run but did not say the rates were the caller's, so a reader "
+            "cannot tell an operator estimate from a dated vendor table"
+        )
+
+    def test_a_declared_rate_table_is_not_consulted_for_a_model_this_file_prices(
+        self, dispatch, monkeypatch, tmp_path, control_rendering
+    ):
+        # `deepseek-chat` already has a dated table. Handing the tool a declared one as well is an
+        # operator error and must surface as the tool's refusal, not as a silently ignored file.
+        table = tmp_path / "prices.json"
+        table.write_text(
+            json.dumps(
+                {
+                    "asOf": "2026-12-12",
+                    "source": "nowhere",
+                    "model": "deepseek-chat",
+                    "cacheHitCnyPerMillion": 1,
+                    "cacheMissCnyPerMillion": 4,
+                    "outputCnyPerMillion": 16,
+                }
+            )
+        )
+        monkeypatch.setenv("CORTEX_READER_PRICES", str(table))
+        inputs = dict(dispatch.INPUTS)
+        # A named budget that the deepseek rate clears, so the refusal can only be about the table.
+        assert dispatch.projected_spend(inputs, 1000.0, named=True) is not None
+
     def test_the_priced_model_still_passes_unchanged(self, dispatch, capsys, control_rendering):
         inputs = dict(dispatch.INPUTS)
         inputs["limit"] = "0"

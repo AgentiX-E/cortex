@@ -1,0 +1,8 @@
+{
+  "asOf": "2026-12-12",
+  "source": "https://open.bigmodel.cn/pricing (GLM-4.6 list price, read 2026-12-12; three independent resellers on the same day quote 2.00/8.00/0.40, 3.36/13.42 and 3.90/15.60 CNY per million -- this table declares the highest of the three, because a ceiling that under-states the bill certifies an unaffordable run)",
+  "model": "glm-4.6",
+  "cacheHitCnyPerMillion": 0.8,
+  "cacheMissCnyPerMillion": 4,
+  "outputCnyPerMillion": 16
+}

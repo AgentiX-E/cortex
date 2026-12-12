@@ -677,3 +677,193 @@ class TestTheModelSelector:
             "the price line prints the peak rates for an off-peak run, so the record of what was "
             "charged would be wrong by exactly the factor the flag exists to apply"
         )
+
+
+class TestADeclaredPriceTable:
+    """A provider this file has no table for, priced from a table the caller declares.
+
+    The tool refuses to price an unknown model at another model's rate, and that refusal is right:
+    `46652319719` was a `zhipu:glm-4.6` dispatch certified at 5.87 CNY against a bill near 24. The
+    refusal has one consequence the campaign kept tripping over -- a provider whose official rate the
+    repository cannot state offline could not be budgeted at all, so every such dispatch went out
+    `--no-budget` and the gate stopped existing for exactly the runs that cost the most.
+
+    `--prices` is the third option, and it is the one the module's own docstring has named since the
+    table was written: the caller declares three rates **with their source and their date**, and the
+    tool prices at those, printing that it did. The table is not trusted -- it is validated field by
+    field, it must name the model it prices, and it must carry provenance, because a rate with no
+    source is a number and the whole point of this file is that numbers are attributed.
+    """
+
+    DECLARED = {
+        "asOf": "2026-12-12",
+        "source": "the caller's own reading of open.bigmodel.cn/pricing",
+        "model": "glm-4.6",
+        "cacheHitCnyPerMillion": 1,
+        "cacheMissCnyPerMillion": 4,
+        "outputCnyPerMillion": 16,
+    }
+
+    def _table(self, tmp_path, **overrides) -> pathlib.Path:
+        path = tmp_path / "prices.json"
+        body = dict(self.DECLARED)
+        for key, value in overrides.items():
+            if value is None:
+                body.pop(key, None)
+            else:
+                body[key] = value
+        path.write_text(json.dumps(body))
+        return path
+
+    def _report(self, tmp_path) -> pathlib.Path:
+        report = tmp_path / "report.json"
+        report.write_text(
+            json.dumps(
+                {
+                    "questionCount": OBSERVED_QUESTIONS,
+                    "runs": OBSERVED_RUNS,
+                    "llmUsage": OBSERVED,
+                    "ablation": {"questionsByCapability": {"IE": 60, "MR": 40}},
+                    "memoryArmConfig": {"reader": {"thinkingRoutes": []}},
+                }
+            )
+        )
+        return report
+
+    def test_a_declared_table_prices_the_model_it_names(self):
+        body = (
+            "mod.pricesFor('zhipu:glm-4.6', { declared: "
+            + json.dumps(self.DECLARED)
+            + " })"
+        )
+        table = _call(body)
+        assert table["cacheMissCnyPerMillion"] == 4
+        assert table["model"] == "glm-4.6", (
+            "the provider prefix is folded for the lookup and must not leak into the priced model"
+        )
+
+    def test_a_declared_table_for_another_model_is_refused_by_name(self):
+        # The failure this prevents is the one the audit names: a price labelled with the wrong model
+        # is corrupted in the same way a bill with the wrong model is, because neither says what it
+        # actually charged.
+        body = (
+            "mod.pricesFor('zhipu:glm-4.6', { declared: "
+            + json.dumps({**self.DECLARED, "model": "glm-4.5"})
+            + " })"
+        )
+        result = _call_error(body)
+        assert result.returncode != 0
+        assert "glm-4.5" in result.stderr and "glm-4.6" in result.stderr, (
+            "the refusal must name both models, or the operator cannot tell which side is wrong"
+        )
+
+    @pytest.mark.parametrize(
+        ("field", "message"),
+        [
+            ("cacheHitCnyPerMillion", "must be a finite number"),
+            ("cacheMissCnyPerMillion", "must be a finite number"),
+            ("outputCnyPerMillion", "must be a finite number"),
+            ("source", "must carry"),
+            ("asOf", "must carry"),
+        ],
+    )
+    def test_a_table_missing_a_field_is_refused_rather_than_defaulted(self, field, message):
+        # The refusal, not the crash. `table.source.trim()` on an absent field throws a TypeError,
+        # which exits non-zero and whose stack frame happens to contain the field's name -- so a
+        # test that only looked for the name would pass on a table that was never validated. The
+        # message is asserted because it is the difference between "this tool told me what to add"
+        # and "this tool crashed on my file".
+        table = {key: value for key, value in self.DECLARED.items() if key != field}
+        result = _call_error(
+            "mod.pricesFor('glm-4.6', { declared: " + json.dumps(table) + " })"
+        )
+        assert result.returncode != 0
+        assert message in result.stderr, result.stderr
+        assert field in result.stderr, (
+            f"the refusal does not name {field}, so the operator has to guess which of six fields "
+            "is the one that was missing"
+        )
+        assert "TypeError" not in result.stderr, (
+            "the table reached the arithmetic and crashed there: the validation is not load-bearing"
+        )
+
+    @pytest.mark.parametrize("bad", [-1, "2", None, 0])
+    def test_a_rate_that_is_not_a_positive_number_is_refused(self, bad):
+        # Zero is excluded on purpose: a rate of 0 is a claim that the model is free, and it would
+        # certify any budget at once. `"2"` is a string and `null` is absent; both would price at
+        # NaN and print a total that no comparison can be made against.
+        if bad is None:
+            table = {key: value for key, value in self.DECLARED.items()}
+            table.pop("cacheMissCnyPerMillion")
+            table["cacheHitCnyPerMillion"] = None
+        else:
+            table = {**self.DECLARED, "cacheHitCnyPerMillion": bad}
+        result = _call_error(
+            "mod.pricesFor('glm-4.6', { declared: " + json.dumps(table) + " })"
+        )
+        assert result.returncode != 0
+        assert "cacheHitCnyPerMillion" in result.stderr
+
+    def test_the_command_line_prices_at_the_declared_rates(self, tmp_path):
+        # 0.8M cached x 1 + 0.2M uncached x 4 + 0.1M output x 16 = 0.8 + 0.8 + 1.6 = 3.20 CNY.
+        # The same fixture at `deepseek-chat`'s rates is 0.86, so the two totals are 3.7x apart and
+        # a test that passed at the wrong table would be visible.
+        result = _cli(
+            "--report", str(self._report(tmp_path)),
+            "--limit", str(OBSERVED_QUESTIONS), "--runs", str(OBSERVED_RUNS),
+            "--model", "zhipu:glm-4.6", "--prices", str(self._table(tmp_path)),
+        )
+        assert result.returncode == 0, result.stderr
+        assert "3.20 CNY" in result.stdout, result.stdout
+        assert "declared" in result.stdout.lower(), (
+            "the projection does not say the rates came from the caller, so a reader cannot tell a "
+            "vendor table from an operator's estimate"
+        )
+
+    def test_the_prices_line_carries_the_declared_provenance(self, tmp_path):
+        result = _cli(
+            "--report", str(self._report(tmp_path)),
+            "--limit", str(OBSERVED_QUESTIONS), "--runs", str(OBSERVED_RUNS),
+            "--model", "zhipu:glm-4.6", "--prices", str(self._table(tmp_path)),
+        )
+        assert result.returncode == 0, result.stderr
+        assert "2026-12-12" in result.stdout, "the date the rate was read is not printed"
+        assert "open.bigmodel.cn" in result.stdout, "the source the rate was read from is not printed"
+
+    def test_a_declared_table_without_a_model_is_refused(self, tmp_path):
+        # A table that prices nothing in particular is an operator error with a silent failure mode:
+        # it would be applied to whatever the default model is, which is the foreign-rate defect
+        # this whole path exists to prevent.
+        result = _cli(
+            "--report", str(self._report(tmp_path)),
+            "--limit", str(OBSERVED_QUESTIONS), "--runs", str(OBSERVED_RUNS),
+            "--prices", str(self._table(tmp_path)),
+        )
+        assert result.returncode == 1
+        assert "--model" in result.stderr
+
+    def test_an_unknown_model_without_a_table_is_still_refused(self):
+        # The escape hatch must not become a default: `pricesFor` alone still refuses.
+        result = _call_error("mod.pricesFor('zhipu:glm-4.6')")
+        assert result.returncode != 0
+        assert "no price list" in result.stderr
+
+    def test_the_usage_text_names_the_flag_the_parser_accepts(self):
+        # The module's docstring has named `--prices` since the table was written and the parser did
+        # not have it, which is a documented capability that did not exist -- the same defect class as
+        # a criterion `acceptance.ts` has no row for.
+        usage = _cli().stderr
+        assert "--prices" in usage
+
+    def test_a_declared_table_cannot_replace_a_builtin_vendor_rate(self):
+        # The escape hatch is for a provider this file cannot price. Using it on one this file *does*
+        # price would replace a dated, checkable vendor rate with an operator estimate, and the
+        # projection would be uncomparable to the ledger it exists to be checked against.
+        body = (
+            "mod.pricesFor('deepseek-chat', { declared: "
+            + json.dumps({**self.DECLARED, "model": "deepseek-chat"})
+            + " })"
+        )
+        result = _call_error(body)
+        assert result.returncode != 0
+        assert "already" in result.stderr and "deepseek-chat" in result.stderr

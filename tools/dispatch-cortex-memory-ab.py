@@ -1908,6 +1908,15 @@ def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = 
             )
     if model_override is not None:
         arguments.extend(["--model", model_override])
+        # The operator's rate table, if they declared one. An environment variable rather than a
+        # dispatch input, because this is a property of the preflight and not of the run: the
+        # runner never sees it, the artifact never records it, and the input surface sits at 24 of
+        # GitHub's 25. Without this, a provider this repository has no dated table for is
+        # dispatcheable only as `--no-budget`, which is the gate not existing for the runs that
+        # cost the most. The tool validates the table and prints its source beside the total.
+        declared_prices = os.environ.get("CORTEX_READER_PRICES", "").strip()
+        if declared_prices:
+            arguments.extend(["--prices", declared_prices])
     if budget is not None:
         arguments.extend(["--budget", f"{budget}"])
     completed = subprocess.run(arguments, capture_output=True, text=True, check=False)

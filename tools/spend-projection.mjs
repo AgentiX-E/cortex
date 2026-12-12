@@ -75,6 +75,14 @@
  * function of the network, which is the property that makes a spend figure uncomparable to the
  * ledger it is checked against.
  *
+ * `--prices <file>` is the other half of that sentence: a provider this file has no table for can
+ * still be budgeted, from a table the caller declares **with its own source and date**, and the
+ * projection says so on the price line. The table is validated field by field and must name the
+ * model it prices, because a rate labelled with the wrong model is corrupted in exactly the way a
+ * bill with the wrong model is. It may not replace a table this file already carries: a dated
+ * vendor rate is checkable and an operator's estimate is not, so an attempt to override one is
+ * refused rather than obeyed.
+ *
  * ## Why cached and uncached input are priced apart
  *
  * Because they differ by 10x and the mix is a property of the prompt, not of the model. `42467`
@@ -138,12 +146,26 @@ export const DEEPSEEK_V4_PRO_PRICES = Object.freeze({
  * at another model's rate -- the exact failure the dispatch gate refuses -- and the caller who passed
  * the model is the only one who can fix it.
  */
-export function pricesFor(model, { offPeak = false } = {}) {
+export function pricesFor(model, { offPeak = false, declared } = {}) {
   const id = String(model ?? '')
     .split(':')
     .pop()
     .trim()
     .toLowerCase();
+  if (declared !== undefined) {
+    // A declared table is validated before the built-in lookups so that the refusal it earns for a
+    // model this file already prices names the model, rather than the caller discovering after a
+    // dispatch that the file they passed was silently ignored.
+    const table = declaredTable(declared, model);
+    if (id === '' || id === 'deepseek-chat' || id === 'deepseek-v4-pro') {
+      throw new Error(
+        `a declared price table cannot price ${JSON.stringify(String(model))}: this file already ` +
+          'carries a dated vendor rate for it, and replacing a checkable number with an operator ' +
+          'estimate would make the projection uncomparable to the ledger it is checked against',
+      );
+    }
+    return table;
+  }
   if (id === '' || id === 'deepseek-chat') {
     return DEEPSEEK_PRICES;
   }
@@ -158,8 +180,82 @@ export function pricesFor(model, { offPeak = false } = {}) {
   }
   throw new Error(
     `no price list for ${JSON.stringify(String(model))}; this tool prices deepseek-chat and ` +
-      'deepseek-v4-pro and refuses to price anything else at another model\'s rate',
+      'deepseek-v4-pro and refuses to price anything else at another model\'s rate. Declare the ' +
+      'provider\'s three rates in a JSON file and pass it as `--prices <file>` -- the projection ' +
+      'will print the table\'s own source and date beside the total',
   );
+}
+
+/**
+ * A rate table the caller declares, validated field by field.
+ *
+ * Five refusals, each of which is a way the projected number could be right in form and wrong in
+ * meaning: a table with no `model` (it would price whatever the default is), a table naming another
+ * model (a rate wearing this run's label), no `asOf` or no `source` (a number with no provenance, in
+ * a file whose entire purpose is that numbers are attributed), a missing rate (defaulted to zero, so
+ * the line that was omitted is the line that costs most), and a rate that is not a finite number
+ * greater than zero (a string or `null` prices at NaN, and zero is a claim that the model is free,
+ * which certifies any budget at once).
+ *
+ * The provider prefix is folded on both sides for the comparison, so `zhipu:glm-4.6` and `glm-4.6`
+ * are one model -- the same fold `dispatch-cortex-memory-ab.py`'s `bare_model` performs on the other
+ * side of this boundary.
+ */
+export function declaredTable(table, model) {
+  if (table === null || typeof table !== 'object' || Array.isArray(table)) {
+    throw new Error(
+      `--prices must be a JSON object carrying a rate table, got ${JSON.stringify(table)}`,
+    );
+  }
+  const fold = (value) =>
+    String(value ?? '')
+      .split(':')
+      .pop()
+      .trim()
+      .toLowerCase();
+  const named = fold(table.model);
+  if (named === '') {
+    throw new Error(
+      'a declared price table must name the model it prices in a "model" field; a table that ' +
+        'names nothing would be applied to whatever the dispatch runs',
+    );
+  }
+  const wanted = fold(model);
+  if (named !== wanted) {
+    throw new Error(
+      `the declared price table prices ${JSON.stringify(String(table.model))} and this projection ` +
+        `is for ${JSON.stringify(String(model))}; a rate labelled with a model it does not price is ` +
+        'the defect the dispatch gate was written for',
+    );
+  }
+  for (const field of ['asOf', 'source']) {
+    const value = table[field];
+    if (typeof value !== 'string' || value.trim() === '') {
+      throw new Error(
+        `a declared price table must carry "${field}", the ${field === 'asOf' ? 'date it was read' : 'page it was read from'}; ` +
+          'a rate with no provenance is a number, and this file exists so that numbers are attributed',
+      );
+    }
+  }
+  const rates = {};
+  for (const field of ['cacheHitCnyPerMillion', 'cacheMissCnyPerMillion', 'outputCnyPerMillion']) {
+    const value = table[field];
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+      throw new Error(
+        `${field} must be a finite number greater than 0 in a declared price table, got ` +
+          `${JSON.stringify(value ?? null)}; a missing or zero rate prices that line at nothing and ` +
+          'certifies the dispatch at once',
+      );
+    }
+    rates[field] = value;
+  }
+  return {
+    asOf: table.asOf.trim(),
+    source: table.source.trim(),
+    model: named,
+    ...rates,
+    declared: true,
+  };
 }
 
 /**
@@ -650,6 +746,13 @@ export function describe(projection, { limit, runs, capability } = {}) {
   const renderingLine =
     `  rendering: ${projection.rendering ?? 'unstated'}` +
     `${projection.renderingSource ? `  (bill ${projection.renderingSource})` : ''}`;
+  // A declared table is the caller's estimate, not this file's dated vendor rate, and the price line
+  // is where a reader decides whether to trust the total. Printed on both branches so the measured
+  // and the scaled projection cannot disagree about where their rates came from.
+  const declaredNote =
+    projection.prices?.declared === true
+      ? ` -- declared by the caller from ${projection.prices.source}, not a table this file carries`
+      : '';
   // A measured scoped design has no token split to print and does not pretend to one. What it has
   // instead is the bill it came from, which is the more useful thing to show: a rate a reader can
   // check against the run it was taken from, multiplied by a count the baseline states.
@@ -677,7 +780,7 @@ export function describe(projection, { limit, runs, capability } = {}) {
             '    cache behaviour at that count unmeasured -- the same caveat `scoped-spend.mjs` prints.',
           ]
         : []),
-      `  prices: ${projection.prices.model} as of ${projection.prices.asOf}, which is the price the bill was rendered at`,
+      `  prices: ${projection.prices.model} as of ${projection.prices.asOf}, which is the price the bill was rendered at${declaredNote}`,
     ];
   }
   const { cost, usage, factor } = projection;
@@ -706,7 +809,7 @@ export function describe(projection, { limit, runs, capability } = {}) {
     // difference between the two is the embedding line, not the reader.
     `  per 1,000 qs    ${(projection.perQuestionPerRun.total * 1000).toFixed(2)} CNY at list price, reader calls only (embeddings not in the artifact: floor)`,
     `  prices: ${projection.prices.model} as of ${projection.prices.asOf} ` +
-      `(${projection.prices.cacheHitCnyPerMillion}/${projection.prices.cacheMissCnyPerMillion}/${projection.prices.outputCnyPerMillion} CNY per M cached/miss/output)`,
+      `(${projection.prices.cacheHitCnyPerMillion}/${projection.prices.cacheMissCnyPerMillion}/${projection.prices.outputCnyPerMillion} CNY per M cached/miss/output)${declaredNote}`,
     ...(projection.thinkingReachChanged
       ? [
           '  NOTE: the thinking reach differs from the observed run. Reasoning tokens are a property of',
@@ -725,6 +828,25 @@ async function main(argv) {
   if (options.path === undefined) {
     console.error(usage());
     return 2;
+  }
+  // A declared table prices one model, so it is meaningless without `--model`: applied to the
+  // default it would attribute one provider's rate to another provider's run, which is the exact
+  // failure `46652319719` produced when the baseline's rate was reused for a zhipu dispatch.
+  if (options.prices !== undefined && options.model === undefined) {
+    console.error(
+      '--prices declares rates for one model and no --model was named. Pass --model <provider:id>, ' +
+        'because a declared table applied to whatever the default is prices one model at another\'s rate.',
+    );
+    return 1;
+  }
+  let declared;
+  if (options.prices !== undefined) {
+    try {
+      declared = JSON.parse(readFileSync(options.prices, 'utf8'));
+    } catch (error) {
+      console.error(`--prices ${options.prices} is not readable JSON: ${error.message}`);
+      return 1;
+    }
   }
   const report = JSON.parse(readFileSync(options.path, 'utf8'));
   const side = options.side ?? 'llmUsage';
@@ -804,7 +926,10 @@ async function main(argv) {
     // `--model` and a parser that resolved at the first flag would depend on the order.
     prices: options.model === undefined
       ? DEEPSEEK_PRICES
-      : pricesFor(options.model, { offPeak: options.offPeak === true }),
+      : pricesFor(options.model, {
+          offPeak: options.offPeak === true,
+          ...(declared === undefined ? {} : { declared }),
+        }),
     rendering,
     renderingSource,
   });
@@ -868,6 +993,7 @@ function parseArgs(argv) {
       options.budget = value;
     }
     else if (argument === '--model') options.model = next();
+    else if (argument === '--prices') options.prices = next();
     else if (argument === '--rendering') options.rendering = next();
     else if (argument === '--off-peak') options.offPeak = true;
     else if (argument === '--thinking') options.thinking = next();
@@ -886,6 +1012,7 @@ function usage() {
     '                                      [--thinking multi-session+temporal]',
     '                                      [--capability MR|MR,TR]',
     '                                      [--side llmUsage|feature|baseline]',
+    '                                      [--model <provider:id> [--prices <rate-table.json>]]',
     '',
     'Projects what a dispatch will be billed, by scaling a run that already was.',
     '`--rendering` is required when the report is `spend-baseline.json`: that file bills one shape',
@@ -893,6 +1020,9 @@ function usage() {
     'records the rendering it ran, so the flag is only checked against it there.',
     '`--windows` is the two-window population: `--limit 500 --windows 2` is 1,000 questions,',
     'which is `semantic-carry.yml` and is NOT the same input as `--limit 1000`.',
+    '`--prices` declares the three rates, the source and the date for a model this file has no',
+    'table for, and is refused without `--model` because a table that names no model would price',
+    'whatever the default is.',
   ].join('\n');
 }
 
