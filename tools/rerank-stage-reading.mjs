@@ -121,9 +121,15 @@ function comparableArm(config = {}) {
 /** The capability the threshold in `S7` is phrased over. */
 const TREATMENT_CAPABILITY = 'MR';
 
-/** `S6`: fallbacks must be zero. `S7`: multi-session correct answers gained. */
+/**
+ * `S6`: fallbacks must be zero. `S7`: multi-session correct answers gained.
+ *
+ * `S7_THRESHOLD` is exported because a second draw has to be read against the **same** bar, and
+ * `tools/rerank-confirmation.mjs` reads it from here rather than carrying a copy: two files holding
+ * the number is how a bar gets lowered by the file that is easier to edit.
+ */
 const S6_THRESHOLD = 0;
-const S7_THRESHOLD = 3;
+export const S7_THRESHOLD = 3;
 
 /** `S7`'s second condition: no capability may fall by more than this within the same pair. */
 const S7_CAPABILITY_FLOOR = 2;
@@ -650,7 +656,9 @@ function selfTest() {
   // refused the other would make the same pair readable or unreadable depending on who serialised it.
   const stringVectors = {
     ...treatment,
-    ablation: { featureCorrectByRun: treatment.ablation.featureCorrectByRun.map((run) => run.join('')) },
+    ablation: {
+      featureCorrectByRun: treatment.ablation.featureCorrectByRun.map((run) => run.join('')),
+    },
   };
   check(
     'a run vector written as a string reads as the same vector',
@@ -664,14 +672,28 @@ function selfTest() {
     ...treatment,
     memoryArmConfig: {
       ...treatment.memoryArmConfig,
-      selfIndex: { indexes: 500, turns: 371_040, reuse: true, embedDegraded: 0, queries: 500, embedTexts: 317_885 },
+      selfIndex: {
+        indexes: 500,
+        turns: 371_040,
+        reuse: true,
+        embedDegraded: 0,
+        queries: 500,
+        embedTexts: 317_885,
+      },
     },
   };
   const otherBill = {
     ...control,
     memoryArmConfig: {
       ...control.memoryArmConfig,
-      selfIndex: { indexes: 500, turns: 371_040, reuse: true, embedDegraded: 0, queries: 500, embedTexts: 329_377 },
+      selfIndex: {
+        indexes: 500,
+        turns: 371_040,
+        reuse: true,
+        embedDegraded: 0,
+        queries: 500,
+        embedTexts: 329_377,
+      },
     },
   };
   check(
@@ -691,7 +713,10 @@ function selfTest() {
   // The corpus, exactly. The embedding counts used to stand in for this and they cannot: a cache moves
   // them on one corpus and two corpora can agree on them.
   refusal('two fingerprints are two corpora', () =>
-    readPair({ ...treatment, datasetFingerprint: 'sha256:a' }, { ...control, datasetFingerprint: 'sha256:b' }),
+    readPair(
+      { ...treatment, datasetFingerprint: 'sha256:a' },
+      { ...control, datasetFingerprint: 'sha256:b' },
+    ),
   );
   check(
     'an artifact without a fingerprint is not refused for the absence',
