@@ -96,12 +96,21 @@ export { mcnemarExact, signFlipExact };
 import type { Capability } from './types.js';
 
 /**
- * What a cache hit costs relative to a miss, on the provider this arm is measured against.
+ * What a cache hit is charged relative to a miss when a bill is normalised into `billedPromptTokens`.
  *
- * Published pricing for `V4.1-Flash` is $0.006 per million cached input tokens against $0.30 per
- * million uncached, i.e. a hit costs **2%** of a miss. Recorded as a constant rather than as an
- * argument so the discount is one number that a reader can disagree with, and so a provider change
- * shows up as an edit here instead of as a silent drift in every ratio computed downstream.
+ * **This is a registered parameter of `C3`, not the price list this arm runs on**, and on 2026-12-12 that
+ * distinction turned out to be load-bearing. The figure is DeepSeek `V4.1-Flash`'s published ratio -- $0.006
+ * per million cached input against $0.30 uncached, so a hit costs **2%** of a miss -- while the arms here
+ * read with `deepseek-chat`, which is `V3.2-Exp` at **$0.028 against $0.28, a hit at 10% of a miss**. The
+ * constant said "on the provider this arm is measured against" and quoted a different model from the same
+ * provider; that sentence is what is fixed here.
+ *
+ * The value is **not** re-tuned to 0.10, because it was registered before the reading and a yardstick
+ * adjusted after the measurement is not a yardstick. What changes is that the parameter is now stated as a
+ * normalisation with its own provenance, and every row that depends on it says how much the verdict moves
+ * when it is re-priced: `C3` reads 1.474 here, 1.026 on this arm's own price list, and 0.875 at a hit
+ * priced at a quarter of a miss. A constant that decides a verdict has to be a number a reader can
+ * disagree with, and disagreeing with it requires knowing what it is.
  */
 export const CACHE_HIT_PRICE_RATIO = 0.02;
 
