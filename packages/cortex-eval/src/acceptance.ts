@@ -1053,7 +1053,9 @@ export const CRITERIA: readonly Criterion[] = [
     metric:
       'multi-session correct answers gained by the cross-encoder over the same 128-wide pool without it',
     dataset:
-      'LongMemEval-S, 121 multi-session questions, treatment and control paired in one invocation',
+      'LongMemEval-S, 121 multi-session questions, treatment and control paired in one invocation; ' +
+      'the primary draw read +0.50 and a fresh confirmation at the same width read +3.00 exactly, so ' +
+      'the two average +1.75 against a bar of 3',
     comparator: 'at-least',
     threshold: 3,
     // `count-mean` and not `count`: the reading is the per-question mean over R repetitions, so it is
@@ -1066,6 +1068,17 @@ export const CRITERIA: readonly Criterion[] = [
       kind: 'artifact',
       path: 'cortex-docs/evidence/longmemeval/rerank-stage.json',
       key: 'delta.multiSession',
+      // The confirmation block carries its own `verdict.S7 = pass`, computed from that draw alone:
+      // +3.00 against a bar of 3. A reader who stops at that field has the row backwards, because the
+      // row's criterion is the primary draw's delta and a second draw cannot grant a pass it did not
+      // earn on the first. `tools/rerank-confirmation.mjs` derives the row's verdict from both draws
+      // and `guard:rerank-confirmation` re-derives it on every `pnpm check`, so the two numbers this
+      // row is read against -- the verdict and the pooled estimate -- cannot drift from the draws
+      // sitting beside them.
+      attest: [
+        { key: 'confirmation.rowVerdict', equals: 'fail' },
+        { key: 'confirmation.pooled.multiSession', equals: 1.75 },
+      ],
     },
     competitors: [
       {
@@ -1077,7 +1090,8 @@ export const CRITERIA: readonly Criterion[] = [
       },
     ],
     onMiss:
-      'Two ways to miss, and they are different findings. If `changed > 0` and the multi-session category moves by 3 or fewer, **delete the stage**: a mechanism the strongest published pipeline needs and this arm does not is either a difference in the corpus or a difference in what it is reranking, and both are results rather than reasons to keep it. If `changed = 0` with `fallbacks = 0`, the cross-encoder agreed with the fusion on all 500 questions, which settles the reranking question negatively for this corpus at this pool width — also a result, and also a reason to stop paying for it. The row is not reachable by overall accuracy: a stage that buys 3 questions in one category and loses 3 in another has moved the order without improving the answer, so no capability may fall by more than 2 within the same pair.',
+      'Two ways to miss, and they are different findings. If `changed > 0` and the multi-session category moves by 3 or fewer, **delete the stage**: a mechanism the strongest published pipeline needs and this arm does not is either a difference in the corpus or a difference in what it is reranking, and both are results rather than reasons to keep it. If `changed = 0` with `fallbacks = 0`, the cross-encoder agreed with the fusion on all 500 questions, which settles the reranking question negatively for this corpus at this pool width — also a result, and also a reason to stop paying for it. The row is not reachable by overall accuracy: a stage that buys 3 questions in one category and loses 3 in another has moved the order without improving the answer, so no capability may fall by more than 2 within the same pair. ' +
+      'And a second draw of the same size does not re-open the bar. The confirmation read **+3.00** -- the bar itself -- on a fresh extraction, which is the one number that makes this row look passed; the two draws average **+1.75**, and a bar replayed until it lands is a threshold chosen by the draw rather than before it. The registered remedy is four repetitions at one width (`S1`), not another pair of two: a confirmation can withdraw a pass and cannot grant one, and `tools/rerank-confirmation.mjs` is that sentence with an exit code.',
   },
 
   // ---- the product's own retrieval (§13.380) -------------------------------------------------------
