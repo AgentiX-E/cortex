@@ -1328,9 +1328,17 @@ export const CRITERIA: readonly Criterion[] = [
   {
     id: 'S16',
     capability: 'the prompt room: `multi-session` at 48,460 with the other five routes at 24,000',
+    // The 9,201 is **frozen**, and the sentence has to say whose number it is or the row ages into a
+    // falsehood. It was the registered arm's bill when this row was written: six routes at 48,000, 9,201
+    // prompt tokens per question. §32 then adopted this row's own room map, so the registered arm now
+    // reads 7,326 and **is the arm below** -- and a threshold re-derived as `0.85 x 7,326` would fail a
+    // row that met its criterion, because the thing it was 19.1% cheaper than no longer exists. The bar
+    // stays against the predecessor, which is what the row was registered against, and the row no longer
+    // says "the registered arm" as though that were still the 9,201 configuration.
     metric:
       'question-by-question net correct answers against `S9`, **and** a bill at or below 85% of the ' +
-      'registered arm’s 9,201 prompt tokens per question',
+      '9,201 prompt tokens per question the registered arm spent when this row was registered (the ' +
+      'six-route room map adopted since reads 7,326, and this row’s arm is that map)',
     dataset:
       'LongMemEval-S, 500 questions, one dispatch, four repetitions, `relevanceSignal: self-index` with ' +
       '`maxPromptCharsByRoute` at 48,460 on `multi-session` and 24,000 on the other five; the same ' +
