@@ -2036,7 +2036,7 @@ export const CRITERIA: readonly Criterion[] = [
     source: {
       kind: 'unrun',
       reason:
-        '`AUDIT-MODEL-PORTABILITY.md` section 7 has the ratio this needs — between-provider variance against within-provider variance — and states that it has never been measured. Until it is, portability is an architectural claim with a test design and no reading',
+        '`AUDIT-MODEL-PORTABILITY.md` section 7 has the ratio this needs — between-provider variance against within-provider variance — and states that it has never been measured. Until it is, portability is an architectural claim with a test design and no reading. On 2026-12-12 the first dispatch that would have scored it stopped at the provider billing refusal the provider itself returned (`1113`, text generation: balance empty while the embedding pack is not), so the omission is now an account fact rather than a design one: the priced arm, the pinned judge and the probe all exist, and `tools/prices/zhipu-glm-4-6.json` makes the 500-question pair quotable the day the balance is not empty',
     },
     competitors: [
       // This field was empty for two rounds on the argument that every published portability claim in this
