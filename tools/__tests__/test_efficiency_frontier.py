@@ -45,6 +45,12 @@ CAPABILITIES = [
     ('ABS', 29, 30),
 ]
 
+# The configuration `report.ts` writes on every arm it renders. A fixture without one is not a simpler
+# fixture: it is an artifact this repository's own producer cannot emit, and an earlier version of the
+# tool read that shape as a **matched** pair -- which is how two arms of unknown configuration came to
+# fill `summary.matched.billedTokenRatio`. Tests that need the shape ask for it (`drop_config=True`).
+SHARED_CONFIG = {'ask': 'verbatim', 'maxPromptChars': 48000}
+
 
 def metrics(correct: int = 460, total: int = 500, per=CAPABILITIES) -> dict:
     return {
@@ -74,6 +80,7 @@ def artifact(
     bare_metrics: bool = False,
     questions: list | None = None,
     arm_config: dict | None = None,
+    drop_config: bool = False,
     masks: list | None = None,
     aggregate: float | None = None,
 ) -> dict:
@@ -100,8 +107,8 @@ def artifact(
             document['ablation']['featureAggregate'] = {'avg': aggregate, 'min': 0, 'max': 1}
     elif aggregate is not None:
         document['ablation'] = {'featureAggregate': {'avg': aggregate, 'min': 0, 'max': 1}}
-    if arm_config is not None:
-        document['memoryArmConfig'] = arm_config
+    if not drop_config:
+        document['memoryArmConfig'] = dict(SHARED_CONFIG) if arm_config is None else arm_config
     if not drop_usage:
         document['usageBySide'] = {
             'baseline': {'calls': 0, 'promptTokens': 0, 'cacheHitPromptTokens': 0},
@@ -558,8 +565,10 @@ def test_a_derived_field_is_not_a_variable(tmp_path: Path) -> None:
 
 
 def test_an_artifact_with_no_arm_config_cannot_be_admitted(tmp_path: Path) -> None:
-    reference = write(tmp_path, 'window.json', artifact())
-    arm = write(tmp_path, 'arm.json', artifact(name='arm', prompt_tokens=17_000_000))
+    reference = write(tmp_path, 'window.json', artifact(drop_config=True))
+    arm = write(
+        tmp_path, 'arm.json', artifact(name='arm', prompt_tokens=17_000_000, drop_config=True)
+    )
     result = run(tmp_path, str(reference), str(arm))
     assert result.returncode == 0, result.stderr
     assert 'neither artifact records a memoryArmConfig' in result.stdout
@@ -662,12 +671,16 @@ def test_the_shipping_block_carries_the_attestation_the_matrix_reads(tmp_path: P
     """`S1` reads `shipping.accuracy` and checks three fields; this is where they are written."""
     config = {'ask': 'verbatim-acts', 'maxPromptCharsByRoute': {'multi-session': 48460}}
     reference = write(
-        tmp_path, 'a.json', artifact(name='a', arm_config=config, masks=['111', '111', '111'], aggregate=1.0)
+        tmp_path,
+        'a.json',
+        artifact(name='a', arm_config=config, masks=['111', '111', '111', '111'], aggregate=1.0)
     )
     shipped = write(
         tmp_path,
         'b.json',
-        artifact(name='shipped', arm_config=config, masks=['111', '111', '111'], aggregate=1.0),
+        artifact(
+            name='shipped', arm_config=config, masks=['111', '111', '111', '111'], aggregate=1.0
+        ),
     )
     result = run(tmp_path, '--json', '--label', 'a', '--label', 'shipped', '--ship', 'shipped', str(reference), str(shipped))
     assert result.returncode == 0, result.stderr
@@ -688,3 +701,98 @@ def test_a_ship_label_that_is_not_an_arm_is_refused(tmp_path: Path) -> None:
     result = run(tmp_path, '--json', '--ship', 'shipped', str(reference), str(other))
     assert result.returncode == 2
     assert 'which is not one of --label' in result.stderr
+
+
+def test_two_denominators_are_not_a_difference(tmp_path: Path) -> None:
+    """Both arms answer all but one question right in every repetition, and the tool read p = 1.55e-23.
+
+    `featureCorrectByRun` holds one mask per repetition, so a question's count is "right in k of
+    `runs`" -- and the mask length is the denominator of the integer the sign-flip test subtracts.
+    Four passes against two turns 4/4 against 2/2 into a difference of **+2 on every question**, so
+    two arms with 100% and 99.8% accuracy are reported as 100 lost questions and an exact
+    p = 1.55e-23 in favour of whichever arm ran more repetitions. That is a change of units read as a
+    change of behaviour, and the null it rejects was never in the data.
+
+    The denominators are a property of the **pair**. When they differ, the repetition-aware test has
+    no common scale to speak on; the single stored answer does, and the tool already has that path.
+    """
+    reference = write(tmp_path, 'four.json', artifact(questions=questions(), masks=['1' * 500] * 4))
+    two_passes = write(
+        tmp_path,
+        'two.json',
+        artifact(
+            name='two',
+            correct=499,
+            questions=questions(wrong={0}),
+            masks=['0' + '1' * 499] * 2,
+            aggregate=0.998,
+        ),
+    )
+    result = run(tmp_path, str(reference), str(two_passes))
+    assert result.returncode == 0, result.stderr
+    # 4/4 against 2/2 is the same answer twice, so the pairing may not subtract them.
+    assert '[sign-flip]' not in result.stdout, result.stdout
+    assert '[mcnemar]' in result.stdout, result.stdout
+    assert '0 won / 1 lost over 1 disagreeing question(s)' in result.stdout
+    assert '-- resolved' not in result.stdout
+
+
+def test_a_pair_with_no_recorded_configuration_is_not_a_matched_pair(tmp_path: Path) -> None:
+    """The sentence said "not admissible" and the field `C3` reads said `matched`.
+
+    `summary.matched.billedTokenRatio` is the whole of `C3`, and two artifacts carrying no
+    `memoryArmConfig` at all produced it: `matched: true`, `outcome: "dominates"`,
+    `billedTokenRatio: 0.8`. The same run printed "neither artifact records a memoryArmConfig, so the
+    pair is not admissible" three lines above the table. A machine-readable licence that contradicts
+    the sentence beside it is the defect class this repository keeps finding -- whatever reads the
+    field believes the licence, and `C4` reads the same block.
+    """
+    reference = write(tmp_path, 'window.json', artifact(drop_config=True))
+    economy = write(
+        tmp_path, 'economy.json', artifact(name='economy', prompt_tokens=17_000_000, drop_config=True)
+    )
+    result = run(tmp_path, '--json', str(reference), str(economy))
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    verdict = payload['verdicts'][0]
+    assert verdict['configDelta'] is None
+    assert verdict['matched'] is False
+    assert payload['summary']['matchedPairs'] == 0
+    assert payload['summary']['matched'] is None
+    # An arm whose configuration is unknown cannot dominate the shipping one, so the count `C4` gates on
+    # stays at zero -- and the verdict is `incomparable`, which says the instrument cannot tell, rather
+    # than `confounded`, which would say two variables moved and none is known to have.
+    assert verdict['outcome'] == 'incomparable'
+    assert payload['summary']['dominated'] == 0
+    assert payload['summary']['incomparable'] == 1
+    text = run(tmp_path, str(reference), str(economy))
+    assert 'neither artifact records a memoryArmConfig' in text.stdout
+
+
+def test_the_repetition_count_comes_from_the_masks_when_the_report_omits_runs(tmp_path: Path) -> None:
+    """`report.ts` prefers `featureCorrectByRun.length`; this tool divided by the weaker field.
+
+    The producer writes one correctness string per repetition whenever it ran more than one, and
+    writes the top-level `runs` only when a caller configured one -- `report.ts` states that rule and
+    reads the masks first for exactly this reason. So an artifact can carry four masks and no `runs`,
+    and the fallback of 1 reported **48,548** tokens per question for the arm whose own reading is
+    **12,137**: a 4x cost inflation in the column `C1` reads, and `billComparable: false` between two
+    arms that ran the same four passes.
+    """
+    reference = write(tmp_path, 'window.json', artifact(masks=['1' * 500] * 4))
+    economy = write(
+        tmp_path,
+        'economy.json',
+        artifact(name='economy', masks=['1' * 500] * 4, prompt_tokens=17_000_000),
+    )
+    for path in (reference, economy):
+        document = json.loads(path.read_text(encoding='utf-8'))
+        document.pop('runs')
+        path.write_text(json.dumps(document), encoding='utf-8')
+    result = run(tmp_path, '--json', str(reference), str(economy))
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    window = next(arm for arm in payload['arms'] if arm['arm'] == 'window')
+    assert round(window['promptTokensPerQuestion']) == 12_137
+    # Four masks on both sides is four repetitions on both sides, so the bill is admissible.
+    assert payload['verdicts'][0]['billComparable'] is True

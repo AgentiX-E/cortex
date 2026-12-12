@@ -123,6 +123,25 @@ function labelOf(artifact, ordinal, labels) {
 }
 
 /**
+ * How many repetitions a dispatch ran, off the field that records them rather than the one that declares them.
+ *
+ * `report.ts` states the rule and reads the masks first for exactly this reason: the producer writes one
+ * correctness string per repetition whatever the caller configured, and writes the top-level `runs` only
+ * when a caller configured one. So an artifact can carry four masks and no `runs`, and a fallback of 1
+ * divides an all-repetitions token total by one repetition -- §13.308 with the fraction inverted, reported
+ * as **48,548** tokens per question where the arm's own reading is **12,137**. It also makes the bill
+ * inadmissible between two arms that ran the same four passes, which is a refusal manufactured by a reader.
+ *
+ * The masks win because they are the measurement; `runs` is the declaration, and a declaration can be
+ * absent while the thing it declares happened.
+ */
+function repetitionCountOf(artifact) {
+  const masks = artifact?.ablation?.featureCorrectByRun;
+  if (Array.isArray(masks) && masks.length > 0) return masks.length;
+  return Number.isInteger(artifact?.runs) && artifact.runs > 0 ? artifact.runs : 1;
+}
+
+/**
  * The point, in the units the module reads.
  *
  * `runs` is not cosmetic: `usageBySide.feature.promptTokens` is a total over every repetition, and
@@ -132,7 +151,7 @@ function pointOf(path, ordinal, labels) {
   const artifact = readArtifact(path);
   const metrics = metricsOf(artifact, path);
   const usage = usageOf(artifact, path);
-  const runs = Number.isInteger(artifact.runs) && artifact.runs > 0 ? artifact.runs : 1;
+  const runs = repetitionCountOf(artifact);
   const questionCount = Number.isInteger(artifact.questionCount) ? artifact.questionCount : 0;
   if (questionCount <= 0) fail(`${path} carries no questionCount`);
   const perCapability = [];
@@ -328,6 +347,16 @@ function repetitionCounts(artifact, path) {
  * - `discordant` when either artifact stores only one answer per question. The single answer is the
  *   evidence there is, and inventing repetitions for it would divide a p-value by a factor nothing measured.
  *
+ * ## Why a series needs one denominator on both sides
+ *
+ * A count is "right in k of `runs`", so the mask length is the denominator of the integer the sign-flip
+ * test subtracts, and the first version of this function took `Math.max(seriesA.runs, seriesB.runs)` --
+ * manufacturing a common scale instead of requiring one. Four passes against two then reads 4/4 against
+ * 2/2 as a difference of **+2 on every question**, and two arms at 100% and 99.8% accuracy come out as
+ * 100 lost questions and an exact **p = 1.55e-23**. A change of units is not a change of behaviour; when
+ * the denominators differ there is no common scale to speak on, and the single stored answer -- which
+ * both artifacts carry -- is the reading that does have one.
+ *
  * The join is on `questionId` and never on position, for the reason the first version of this function
  * already gave: two dispatches may enumerate in different orders, and a positional join would pair two
  * different questions while looking correct.
@@ -339,7 +368,8 @@ function pairedOf(pathA, pathB, artifactA, artifactB) {
 
   const seriesA = repetitionCounts(artifactA, pathA);
   const seriesB = repetitionCounts(artifactB, pathB);
-  const canPair = seriesA !== undefined && seriesB !== undefined;
+  const canPair =
+    seriesA !== undefined && seriesB !== undefined && seriesA.runs === seriesB.runs;
 
   const byId = new Map();
   for (const record of questionsA) {
@@ -393,7 +423,7 @@ function pairedOf(pathA, pathB, artifactA, artifactB) {
   }
   if (joined === 0) return undefined;
 
-  const runs = canPair ? Math.max(seriesA.runs, seriesB.runs) : 1;
+  const runs = canPair ? seriesA.runs : 1;
   return [...counters.entries()].map(([label, bucket]) =>
     canPair
       ? { kind: 'series', label, runs, questions: bucket.questions }
@@ -568,17 +598,15 @@ function main(argv) {
   // Equal `runs` is also **not sufficient**, which the same pair proves: `42310779222` and
   // `42355323615` both ran four repetitions and read 78.21% and 98.34% cache hits, so the bill stays a
   // reported figure with an admissibility flag rather than a trusted one.
-  const runCounts = new Set(
-    artifacts.map((artifact) =>
-      Number.isInteger(artifact.runs) && artifact.runs > 0 ? artifact.runs : 1,
-    ),
-  );
+  const runCounts = new Set(artifacts.map(repetitionCountOf));
   const runsEqual = runCounts.size === 1;
   if (!runsEqual) {
     process.stderr.write(
       `efficiency-frontier: the artifacts ran ${[...runCounts].join(' and ')} repetitions, so the ` +
         'bill is not admissible as evidence (the cache-hit share moves with it). Accuracy and context ' +
-        'are still read; no cost claim may be taken from this output.\n',
+        'are still read; no cost claim may be taken from this output. The paired test also falls back ' +
+        'to the single stored answer on any pair whose counts differ: a count is "right in k of runs" ' +
+        'and two denominators are not a difference.\n',
     );
   }
 
@@ -600,17 +628,29 @@ function main(argv) {
     // A dominance claim needs a pair that differs in one field. Where it does not, the arithmetic is
     // still arithmetic and is still printed -- but it may not promote an arm, because the difference it
     // would promote is not attributable to the variable the comparison is named after.
-    const matched = delta === undefined || delta.length <= 1;
+    //
+    // `undefined` is **not** "differs in at most one field": it means neither artifact records what it
+    // ran, which is the opposite of provenance. It read as `matched` until this round, and the pair it
+    // admitted produced `summary.matched.billedTokenRatio = 0.8` off two arms whose configurations are
+    // unknown -- the number `C3` is built on, while the text beside the table said "not admissible".
+    // `C4` reads the same block, and its own note promises the count errs conservative.
+    const attributable = delta !== undefined && delta.length <= 1;
     // A multi-field pair gets its own word. It was `incomparable` for a round, which conflated two findings
     // that call for different work: "the instrument cannot tell these apart" is answered by more repetitions,
     // and "this pair is better but two things moved" is answered by a step that moves one. `confounded` says
     // the second, and the `ladder` block is where the steps are.
+    //
+    // A pair with no recorded configuration keeps `incomparable`, because that is what it is: nothing says
+    // what moved, so nothing can be attributed. It is not `confounded` -- no two variables are known to have
+    // moved, and calling it that would invent a finding.
+    const outcome =
+      delta === undefined ? 'incomparable' : attributable ? verdict.outcome : 'confounded';
     return {
       arm: profile.arm,
       ...verdict,
       configDelta: delta ?? null,
-      matched,
-      outcome: matched ? verdict.outcome : 'confounded',
+      matched: attributable,
+      outcome,
     };
   });
   const frontier = efficiencyFrontier(points, policy);
@@ -817,7 +857,8 @@ function main(argv) {
     }
     if (verdict.configDelta === null) {
       lines.push(
-        '  config: neither artifact records a memoryArmConfig, so the pair is not admissible',
+        '  config: neither artifact records a memoryArmConfig, so the pair is not admissible and is read ' +
+          'as `incomparable` rather than counted for or against either arm',
       );
     } else if (verdict.configDelta.length === 0) {
       lines.push('  config: identical, so this pair measures a run and not a variable');
