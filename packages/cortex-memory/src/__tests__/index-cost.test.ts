@@ -122,6 +122,9 @@ describe('the product reports what its own retrieval cost a run', () => {
       rerankPairs: 0,
       rerankChanged: 0,
       rerankClipped: 0,
+      // No reranker, so no characters left this process. Present for the reason above: zero is a stage that
+      // was configured and sent nothing, and an absent field is a census from before the stage existed.
+      rerankChars: 0,
       embedDegraded: 0,
       // One query per retrieval, which is what a run that configures no plan should read: the
       // product's own wording, not the harness's expectation. A run that grew this number without
@@ -182,6 +185,7 @@ function census(overrides: Partial<SearchCensus> = {}): SearchCensus {
     rerankPairs: 0,
     rerankChanged: 0,
     rerankClipped: 0,
+    rerankChars: 0,
     embedDegraded: 0,
     embedFailure: null,
     queries: 1,
@@ -210,6 +214,7 @@ describe('foldIndexCost', () => {
       rerankPairs: 0,
       rerankChanged: 0,
       rerankClipped: 0,
+      rerankChars: 0,
       embedDegraded: 0,
       queries: 1,
     });
@@ -231,6 +236,10 @@ describe('foldIndexCost', () => {
         rerankPairs: 128,
         rerankChanged: 2,
         rerankClipped: 7,
+        // 128 passages of 768 characters is 98,304 -- the quantity the endpoint's own bound is stated in, and
+        // the one a vendor's invoice multiplies. A fold that carried pairs and not the payload would price a
+        // population and not a bill.
+        rerankChars: 98304,
         // One index that fell back to lexical scoring. A field present in the per-question census and
         // missing from this fold would make the two tables disagree about the same run.
         embedDegraded: 1,
@@ -248,6 +257,7 @@ describe('foldIndexCost', () => {
       rerankPairs: 128,
       rerankChanged: 2,
       rerankClipped: 7,
+      rerankChars: 98304,
       embedDegraded: 1,
       queries: 2,
     });

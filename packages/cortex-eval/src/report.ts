@@ -1338,6 +1338,13 @@ export type MemoryArmConfig = {
          */
         readonly rerankClipped: number;
         /**
+         * Characters sent to the stage, after clipping, summed over the run.
+         *
+         * The payload where `rerankPairs` is the population, and the unit the endpoint's own bound is
+         * stated in (`128 x 768` accepted, `128 x 1,000` refused with `code 1214`).
+         */
+        readonly rerankChars: number;
+        /**
          * Retrievals that fell back to lexical scoring because the embedder failed.
          *
          * Always present when a product index exists, so `0` and "this artifact predates the field" are
@@ -2853,6 +2860,7 @@ function rerankLines(
         readonly rerankDegraded: number;
         readonly rerankChanged: number;
         readonly rerankClipped: number;
+        readonly rerankChars: number;
       }
     | undefined,
 ): string[] {
@@ -2867,6 +2875,7 @@ function rerankLines(
           fallbacks: productRerank.rerankDegraded,
           changed: productRerank.rerankChanged,
           clipped: productRerank.rerankClipped,
+          chars: productRerank.rerankChars,
         }
       : undefined;
   const census = rerank.census ?? fromProduct;
@@ -2880,15 +2889,17 @@ function rerankLines(
       'changed nothing.',
     ];
   }
-  const { calls, pairs, fallbacks, changed, clipped } = census;
+  const { calls, pairs, fallbacks, changed, clipped, chars } = census;
   const share = calls === 0 ? 'n/a' : `${((changed / calls) * 100).toFixed(1)}%`;
+  // Plain integers, like the pair count beside them: one table, one number format.
+  const perQuestion = calls === 0 ? 'n/a' : String(Math.round(chars / calls));
   const lines = [
     '',
     '## Rerank stage',
     '',
-    '| Calls | Pairs scored | Fallbacks | Questions reordered | Passages clipped |',
-    '|---|---|---|---|---|',
-    `| ${calls} | ${pairs} | ${fallbacks} | ${changed} (${share}) | ${clipped} |`,
+    '| Calls | Pairs scored | Characters sent | Per question | Fallbacks | Questions reordered | Passages clipped |',
+    '|---|---|---|---|---|---|---|',
+    `| ${calls} | ${pairs} | ${chars} | ${perQuestion} | ${fallbacks} | ${changed} (${share}) | ${clipped} |`,
     '',
     fromProduct === undefined
       ? 'Counted by the harness index, which built the pool this stage reordered.'
@@ -2896,8 +2907,11 @@ function rerankLines(
         'itself: same five counters, a different instrument, and the one that exists on an arm where the ' +
         'product owns the ranking.',
     '',
-    'Calls counts scoring invocations and pairs counts `(question, passage)` pairs, so the second number is the cost',
-    'and the first is the population. Fallbacks counts invocations whose reply could not be trusted — a thrown',
+    'Calls counts scoring invocations and pairs counts `(question, passage)` pairs, so the second number is the',
+    'population and the third is what it cost: characters are the unit in which the endpoint states its bound,',
+    'and `128 x 768` was accepted where `128 x 1,000` was refused. Characters are counted after clipping,',
+    'because the clipped text is what leaves the process, and before the call, because a request that was',
+    'refused was still sent. Fallbacks counts invocations whose reply could not be trusted — a thrown',
     'request, a short reply, a non-finite score — after which the retrieved order stood. Clipped counts passages',
     'shortened to the endpoint declared per-document limit before scoring; the reader still saw the whole turn, so',
     'only the ordering judged a prefix.',

@@ -47,7 +47,14 @@ const GATE = {
   evidenceTurnsPerRecord: 256,
 } as const;
 
-const CENSUS: RerankCensus = { calls: 500, pairs: 128_000, fallbacks: 0, changed: 412, clipped: 3 };
+const CENSUS: RerankCensus = {
+  calls: 500,
+  pairs: 128_000,
+  fallbacks: 0,
+  changed: 412,
+  clipped: 3,
+  chars: 24_576_000,
+};
 
 describe('the arm switch is not the reference pipeline switch', () => {
   it('leaves the arm off when only the reference pipeline is enabled', () => {
@@ -237,11 +244,13 @@ describe('the stage reaches the artifact', () => {
     expect(render({ provider: 'none' })).toContain('`rerank=none`');
   });
 
-  it('renders the four counters in a section of their own', () => {
+  it('renders the stage bill in a section of its own, payload beside population', () => {
     const markdown = render({ ...identity, census: CENSUS });
     expect(markdown).toContain('## Rerank stage');
-    expect(markdown).toContain('| 500 | 128000 | 0 | 412 (82.4%) |');
-    expect(markdown).toContain('| 3 |');
+    // Calls, pairs, characters sent, characters per question, fallbacks, changed, clipped. The two middle
+    // columns are the bill: `128000` is the population and `24576000` is what it cost, and a section that
+    // printed only the population could not be held against the endpoint's own bound.
+    expect(markdown).toContain('| 500 | 128000 | 24576000 | 49152 | 0 | 412 (82.4%) | 3 |');
   });
 
   it('names an assembly failure when the stage fell back, instead of printing a null result', () => {
@@ -249,7 +258,7 @@ describe('the stage reaches the artifact', () => {
     // printed the counters without this sentence would let the delta be read as the reranker's.
     const markdown = render({
       ...identity,
-      census: { calls: 500, pairs: 128_000, fallbacks: 500, changed: 0, clipped: 0 },
+      census: { calls: 500, pairs: 128_000, fallbacks: 500, changed: 0, clipped: 0, chars: 0 },
     });
     expect(markdown).toContain('Assembly failure, not a null result');
     expect(markdown).toContain('500 of 500 invocations');
@@ -258,7 +267,7 @@ describe('the stage reaches the artifact', () => {
   it('distinguishes "ran and agreed" from "never ran"', () => {
     const agreed = render({
       ...identity,
-      census: { calls: 500, pairs: 128_000, fallbacks: 0, changed: 0, clipped: 0 },
+      census: { calls: 500, pairs: 128_000, fallbacks: 0, changed: 0, clipped: 0, chars: 24_576_000 },
     });
     expect(agreed).toContain('The stage ran and reordered nothing');
     expect(agreed).not.toContain('Assembly failure');
@@ -291,12 +300,14 @@ describe('the stage reaches the artifact', () => {
         rerankDegraded: 0,
         rerankChanged: 4,
         rerankClipped: 2,
+        rerankChars: 2048,
         embedDegraded: 0,
         queries: 5,
       },
     );
-    expect(markdown).toContain('| 5 | 640 | 0 | 4 (80.0%) |');
-    expect(markdown).toContain('| 2 |');
+    // 5 calls, 640 pairs, 2,048 characters (410 per question), 0 fallbacks, 4 reordered, 2 clipped. The
+    // characters come from the product's own bill, which is the point: the two instruments count one shape.
+    expect(markdown).toContain('| 5 | 640 | 2048 | 410 | 0 | 4 (80.0%) | 2 |');
     expect(markdown).toContain("Counted by the product's own index");
     expect(markdown).not.toContain('no count below is available');
   });
@@ -319,6 +330,7 @@ describe('the stage reaches the artifact', () => {
         rerankDegraded: 0,
         rerankChanged: 0,
         rerankClipped: 0,
+        rerankChars: 0,
         embedDegraded: 0,
         queries: 5,
       },

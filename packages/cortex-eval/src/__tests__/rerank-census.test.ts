@@ -60,6 +60,8 @@ describe('countedRerank', () => {
       fallbacks: 0,
       changed: 0,
       clipped: 0,
+      // 20 + 13 + 16: the payload, which is what a supplier invoices.
+      chars: 49,
     });
     // The pairs handed over are the candidates the retriever surfaced, in its order.
     expect(inner.calls[0]?.map((pair) => pair.candidateId)).toEqual(['a', 'b', 'c']);
@@ -79,6 +81,7 @@ describe('countedRerank', () => {
       fallbacks: 0,
       changed: 1,
       clipped: 0,
+      chars: 49,
     });
   });
 
@@ -99,6 +102,8 @@ describe('countedRerank', () => {
       fallbacks: 0,
       changed: 0,
       clipped: 0,
+      // 20 + 13 + 16: the payload, which is what a supplier invoices.
+      chars: 49,
     });
   });
 
@@ -114,6 +119,7 @@ describe('countedRerank', () => {
       fallbacks: 1,
       changed: 0,
       clipped: 0,
+      chars: 49,
     });
   });
 
@@ -181,6 +187,8 @@ describe('countedRerank', () => {
       fallbacks: 1,
       changed: 1,
       clipped: 0,
+      // Three questions of the same three passages, one of which was refused after it was sent.
+      chars: 147,
     });
   });
 
@@ -212,6 +220,8 @@ describe('countedRerank', () => {
       fallbacks: 0,
       changed: 0,
       clipped: 1,
+      // The clipped text: 20 + 13 + 16, where the first was 37 characters before the cut.
+      chars: 49,
     });
   });
 

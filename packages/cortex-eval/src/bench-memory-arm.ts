@@ -5921,6 +5921,7 @@ const INDEX_COST_COUNTERS = [
   'rerankPairs',
   'rerankChanged',
   'rerankClipped',
+  'rerankChars',
   'embedDegraded',
   'queries',
 ] as const;
@@ -6074,6 +6075,7 @@ function emptyIndexCost(): IndexCostRecord {
     rerankPairs: 0,
     rerankChanged: 0,
     rerankClipped: 0,
+    rerankChars: 0,
     embedDegraded: 0,
     queries: 0,
   };
@@ -6117,22 +6119,30 @@ function indexCostOf(system: MemorySystem): IndexCostRecord | null {
     if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return null;
   }
   if (typeof record.reuse !== 'boolean') return null;
+  // A counter the product reports and this list does not name would be summed over a shorter field list
+  // than the run produced, and the total would understate the bill while looking exactly like a run that
+  // measured less. Refused by name rather than dropped: the repair is one line here and one in
+  // `emptyIndexCost`, and a failing dispatch is a cheaper way to learn that than a published number.
+  const unknown = Object.keys(record).filter(
+    (key) => key !== 'reuse' && !(INDEX_COST_COUNTERS as readonly string[]).includes(key),
+  );
+  if (unknown.length > 0) {
+    throw new Error(
+      `the product reports index counter(s) this harness does not fold: ${unknown.join(', ')}. ` +
+        'Add them to INDEX_COST_COUNTERS and emptyIndexCost; a bill summed over a shorter list is a ' +
+        'number that looks measured and is not.',
+    );
+  }
 
-  return {
-    indexes: record.indexes as number,
-    turns: record.turns as number,
-    embedCalls: record.embedCalls as number,
-    embedTexts: record.embedTexts as number,
-    memoHits: record.memoHits as number,
-    reuse: record.reuse,
-    rerankCalls: record.rerankCalls as number,
-    rerankDegraded: record.rerankDegraded as number,
-    rerankPairs: record.rerankPairs as number,
-    rerankChanged: record.rerankChanged as number,
-    rerankClipped: record.rerankClipped as number,
-    embedDegraded: record.embedDegraded as number,
-    queries: record.queries as number,
-  };
+  // Copied by spread rather than field by field, because a field-by-field copy is a second copy of the
+  // product's record and the direction it fails in is silent: a counter the product reports and this file
+  // does not name disappears between the product and the artifact, and nothing downstream can tell that
+  // from a counter the product never had. `rerankChars` is the case that found it -- added to `IndexCost`,
+  // absent here, and the artifact priced a population with no payload until this line changed.
+  //
+  // The loop above is still what refuses a malformed bill: every counter this list names must be a
+  // non-negative integer, and `reuse` a boolean, before any of it is written.
+  return { ...(record as unknown as IndexCostRecord) };
 }
 
 /**

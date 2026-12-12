@@ -47,6 +47,7 @@ function bill(overrides: Partial<Bill> = {}): Bill {
     rerankPairs: 0,
     rerankChanged: 0,
     rerankClipped: 0,
+    rerankChars: 0,
     embedDegraded: 0,
     queries: 121,
     ...overrides,

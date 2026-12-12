@@ -391,6 +391,20 @@ export type SearchCensus = {
    */
   readonly rerankPairs: number;
   /**
+   * Characters sent to the stage, after clipping, summed over this index's retrievals.
+   *
+   * The payload where {@link SearchCensus.rerankPairs} is the population. 128 passages at 768 characters is
+   * 98,304 characters, and characters are the unit the endpoint's own bound is stated in -- `128 x 768`
+   * accepted, `128 x 1,000` refused with `code 1214` -- so this is the one number on the census that can be
+   * held against the limit that decides whether a call happens at all.
+   *
+   * Not derived as `pairs x limit`: that product is an upper bound no run reaches, because the average
+   * passage is far shorter than the clip, and a bill computed from a bound is an estimate wearing a count's
+   * name. Counted before the call rather than after it, so a request that was sent and refused is counted
+   * too: the questions a reader is trying to explain are the failed ones.
+   */
+  readonly rerankChars: number;
+  /**
    * Retrievals whose order the reranker moved.
    *
    * The other half of "did the stage do anything": `0 changed / 0 degraded` is a cross-encoder that ran and
@@ -490,6 +504,8 @@ export type IndexCost = {
   readonly rerankChanged: number;
   /** Passages clipped before scoring, summed over the run. See `SearchCensus.rerankClipped`. */
   readonly rerankClipped: number;
+  /** Characters sent to the stage, summed over the run. See `SearchCensus.rerankChars`. */
+  readonly rerankChars: number;
   /** Retrievals across the run that fell back to lexical scoring. See `SearchCensus.embedDegraded`. */
   readonly embedDegraded: number;
   /**
@@ -525,6 +541,7 @@ export function foldIndexCost(previous: IndexCost | undefined, census: SearchCen
     rerankPairs: (previous?.rerankPairs ?? 0) + census.rerankPairs,
     rerankChanged: (previous?.rerankChanged ?? 0) + census.rerankChanged,
     rerankClipped: (previous?.rerankClipped ?? 0) + census.rerankClipped,
+    rerankChars: (previous?.rerankChars ?? 0) + census.rerankChars,
     embedDegraded: (previous?.embedDegraded ?? 0) + census.embedDegraded,
     queries: (previous?.queries ?? 0) + census.queries,
   };
@@ -644,6 +661,15 @@ export class SearchIndex implements VectorEraser {
   #rerankPairs = 0;
   #rerankChanged = 0;
   #rerankClipped = 0;
+  /**
+   * Characters actually sent to the stage, after clipping, summed over this index's retrievals.
+   *
+   * The payload, where `#rerankPairs` is the population: 128 passages of 768 characters is 98,304
+   * characters, and characters are the unit the endpoint's limit is stated in. Counted here rather than
+   * derived from `pairs x limit` because that product is an upper bound that no run reaches -- the
+   * average passage is far shorter than the clip -- and a bill computed from a bound is an estimate.
+   */
+  #rerankChars = 0;
   /** Retrievals scored lexically because the embedder failed. See `SearchIndexOptions.onEmbedFailure`. */
   #embedDegraded = 0;
   /** The most recent embedder failure message, or `null`. Kept because the repairs differ by cause. */
@@ -1071,6 +1097,7 @@ export class SearchIndex implements VectorEraser {
       rerankPairs: this.#rerankPairs,
       rerankChanged: this.#rerankChanged,
       rerankClipped: this.#rerankClipped,
+      rerankChars: this.#rerankChars,
       embedDegraded: this.#embedDegraded,
       embedFailure: this.#embedFailure,
       queries: this.#lastQueries,
@@ -1183,6 +1210,10 @@ export class SearchIndex implements VectorEraser {
             return { ...candidate, text: candidate.text.slice(0, limit) };
           });
     let degraded = false;
+    // Counted where the text that leaves this process is known, and before the call, so a request that was
+    // sent and refused is still counted: the vendor read it, and the questions a reader is trying to explain
+    // are exactly the failed ones.
+    for (const candidate of scored) this.#rerankChars += candidate.text.length;
     const counted: RerankScoreFn = async (pairs) => {
       try {
         const scores = await rerank(pairs);

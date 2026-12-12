@@ -136,7 +136,7 @@ describe('the reranker decides the pool order', () => {
     // Two cases, one question text: the counters are per call, so both are counted even though the
     // lookup is keyed by question. A per-question dedupe here would make the census understate the
     // cost by however many times the arm happened to ask the same text.
-    expect(index.rerank).toEqual({ calls: 2, pairs: 8, fallbacks: 0, changed: 2, clipped: 0 });
+    expect(index.rerank).toEqual({ calls: 2, pairs: 8, fallbacks: 0, changed: 2, clipped: 0, chars: 112 });
   });
 
   it('says nothing at all when no reranker was configured', async () => {
@@ -164,7 +164,7 @@ describe('a degraded call leaves the question as the retriever left it', () => {
     // The cosine, not a ladder position. This is what makes `fallbacks` readable: one run holds one
     // meaning for `relevanceFor`, and the questions that failed are untouched by the stage.
     expect(index.relevanceFor(QUESTION, 'a near turn')).toBeCloseTo(0.8, 10);
-    expect(index.rerank).toEqual({ calls: 1, pairs: 4, fallbacks: 1, changed: 0, clipped: 0 });
+    expect(index.rerank).toEqual({ calls: 1, pairs: 4, fallbacks: 1, changed: 0, clipped: 0, chars: 56 });
   });
 
   it('counts a partial reply as a fallback rather than ranking on the scores it did get', async () => {

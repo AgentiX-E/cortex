@@ -77,6 +77,7 @@ const RERANK_COUNTERS = [
   'rerankDegraded',
   'rerankChanged',
   'rerankClipped',
+  'rerankChars',
 ];
 
 /** The arm with the stage's own accounting removed, so what remains is the configuration. */

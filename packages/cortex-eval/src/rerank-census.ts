@@ -90,6 +90,19 @@ export type RerankCensus = {
    * error but it does bound how much of a long turn the ordering could have seen.
    */
   readonly clipped: number;
+  /**
+   * Characters sent to the scorer, after clipping, summed over the run.
+   *
+   * `pairs` is the population and this is the payload: 128 passages of 768 characters is 98,304
+   * characters, and characters are the unit the endpoint's own bound is stated in -- `128 x 768` was
+   * accepted and `128 x 1,000` refused with `code 1214` on 2026-12-11, which is why the arm's clip is
+   * 768 and not the published 4,096. The two instruments count the same quantity so an artifact can
+   * price the stage whichever index built the pool.
+   *
+   * Counted before the call rather than after it: a request that was sent and refused was still sent,
+   * and the questions a reader is trying to explain are the failed ones.
+   */
+  readonly chars: number;
 };
 
 /** A scorer that reports on itself, plus the one observation only the caller can make. */
@@ -126,6 +139,7 @@ export function countedRerank(
   let fallbacks = 0;
   let changed = 0;
   let clipped = 0;
+  let chars = 0;
   const limit = bounds.maxDocumentChars;
 
   const counted: RerankScoreFn = async (raw) => {
@@ -142,6 +156,10 @@ export function countedRerank(
             clipped += 1;
             return { ...pair, text: pair.text.slice(0, limit) };
           });
+    // After the clip, because the clipped text is what leaves the process; before the call, because a
+    // request that is refused was still sent. `pairs x limit` would be a bound no run reaches: the
+    // average passage is far shorter than the clip, and a bill computed from a bound is an estimate.
+    for (const pair of input) chars += pair.text.length;
 
     let result: readonly number[];
     try {
@@ -176,6 +194,6 @@ export function countedRerank(
         before.length !== after.length || before.some((text, index) => text !== after[index]);
       if (moved) changed += 1;
     },
-    snapshot: () => ({ calls, pairs, fallbacks, changed, clipped }),
+    snapshot: () => ({ calls, pairs, fallbacks, changed, clipped, chars }),
   };
 }

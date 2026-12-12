@@ -71,6 +71,7 @@ function cost(overrides: Partial<Cost> = {}): Cost {
     rerankPairs: 0,
     rerankChanged: 0,
     rerankClipped: 0,
+    rerankChars: 0,
     embedDegraded: 0,
     queries: 50,
     ...overrides,
@@ -184,6 +185,16 @@ describe('self-index is a signal a dispatch can name', () => {
 });
 
 describe('the product index cost reaches the artifact', () => {
+  it('refuses a counter it does not fold, instead of writing a bill summed over a shorter list', async () => {
+    // The failure this replaces is silent: the product starts reporting a sixth counter, this harness sums
+    // the five it knows, and the artifact prices the run at less than it cost while looking exactly like a
+    // run that measured less. `rerankChars` is the counter that found it, one layer up.
+    const future = { ...cost({ indexes: 1 }), unansweredQuestions: 7 } as unknown as Cost;
+    await expect(armRun(2, 1, new CostSystem('cortex-memory', future))).rejects.toThrow(
+      /unansweredQuestions/,
+    );
+  });
+
   it('sums one record across workers', async () => {
     const pool = createAblationPool({
       workers: 2,
@@ -215,6 +226,7 @@ describe('the product index cost reaches the artifact', () => {
       rerankPairs: 0,
       rerankChanged: 0,
       rerankClipped: 0,
+      rerankChars: 0,
       embedDegraded: 0,
       // One query per retrieval on both workers: this is the control's receipt, and it is what a run
       // with `queryExpansion=llm` has to differ from.

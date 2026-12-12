@@ -208,6 +208,48 @@ describe('SearchIndex rerank', () => {
     expect(census.rerankPairs).toBe(3);
   });
 
+  it('counts the characters it sent, because that is the payload the invoice is computed from', async () => {
+    // `rerankPairs` counts the population and this counts what the population cost: 128 passages at 768
+    // characters is 98,304 characters on the wire, and characters are the unit the endpoint's limit is
+    // stated in (`128 x 768 = 98,304` accepted, `128 x 1,000 = 128,000` refused with `code 1214`). A census
+    // that names the population and not the payload cannot be compared with the bound that decides whether
+    // the call happens at all -- which is how a stage ran for a week at four times the cap unnoticed.
+    //
+    // Counted after clipping, because the clipped text is what was sent. Counting the source text would
+    // overstate the bill on exactly the long turns whose prefix the stage judged.
+    const seen: string[] = [];
+    const index = new SearchIndex({
+      rerankMaxDocumentChars: 25,
+      rerank: (pairs) => {
+        for (const pair of pairs) seen.push(pair.text);
+        return Promise.resolve(pairs.map((_, at) => 1 / (at + 1)));
+      },
+    });
+    const long = 'the car cost twelve thousand and that was the whole of it';
+    index.add([long, 'the car needed tyres']);
+    await index.search('car', 2);
+    expect(index.census().rerankCalls).toBe(1);
+    expect(index.census().rerankPairs).toBe(2);
+    expect(index.census().rerankClipped).toBe(1);
+    expect(index.census().rerankChars).toBe(25 + 'the car needed tyres'.length);
+    expect(index.census().rerankChars).toBe(seen.reduce((total, text) => total + text.length, 0));
+  });
+
+  it('counts the characters a failed call was sent, because they were spent', async () => {
+    // A thrown request and a short reply both degrade to the retrieved order, and both were charged for by
+    // the vendor if the vendor saw them. A payload counted only on success would make the failed questions
+    // -- the ones a reader is trying to explain -- look free.
+    const index = new SearchIndex({
+      rerank: () => Promise.reject(new Error('429 from the endpoint')),
+    });
+    index.add(['the car cost twelve thousand', 'the car needed tyres']);
+    await index.search('car', 2);
+    expect(index.census().rerankDegraded).toBe(1);
+    expect(index.census().rerankChars).toBe(
+      'the car cost twelve thousand'.length + 'the car needed tyres'.length,
+    );
+  });
+
   it('counts a question whose order moved, and not one where the scorer agreed', async () => {
     // `changed` and `fallbacks` are the two halves of "did the stage do anything": 0 and 0 is a
     // cross-encoder that ran and confirmed the ranking, which is a result, while 500 and 0 is a stage that
