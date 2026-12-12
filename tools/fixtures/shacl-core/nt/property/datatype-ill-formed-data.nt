@@ -1,0 +1,3 @@
+<http://example.org/shacl-test/i> <http://example.org/shacl-test/p> "300"^^<http://www.w3.org/2001/XMLSchema#byte> .
+<http://example.org/shacl-test/i> <http://example.org/shacl-test/p> "55"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.org/shacl-test/i> <http://example.org/shacl-test/p> "c"^^<http://www.w3.org/2001/XMLSchema#byte> .

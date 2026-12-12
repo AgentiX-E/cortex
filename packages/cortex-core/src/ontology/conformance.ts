@@ -1,0 +1,261 @@
+/**
+ * Reading a W3C data-shapes test suite, so that a conformance reading is a test rather than a
+ * transcript of one.
+ *
+ * ## Why this is in the library and not in the tool that prints it
+ *
+ * The 98 cases were first read by `tools/shacl-conformance.mjs`, and the number it printed was
+ * correct and unguarded in the way that matters: `pnpm check` ran it, but no unit test did, so the
+ * 1,000 lines of reader it exercised — `readShapesGraph`, `readPath`, `parseNTriples` — sat at 45%
+ * coverage while the repository claimed a conformance result. Coverage was the symptom. The cause
+ * was that the only code able to read the suite lived outside the package whose code it measured.
+ *
+ * Moving the reader here makes the suite drivable by a test, which is what turns the reading into
+ * something a change can break.
+ *
+ * ## What it reads
+ *
+ * A suite is a set of N-Triples files, each containing zero or more `sht:Validate` entries. An
+ * entry names an action (`sht:dataGraph`, `sht:shapesGraph`), a result report (`sh:conforms`,
+ * `sh:result`) and a label. The action's graphs default to the entry's own file, per the suite's
+ * specification, which is why `data`/`shapes` are resolved rather than required.
+ *
+ * Two rules are shared with the validator on purpose:
+ *
+ * - `readPath` / `renderPath` define what a `sh:resultPath` means. A second reader could disagree
+ *   with the validator about a composite path, and the comparison would then be between two
+ *   interpretations rather than between a report and the suite's report.
+ * - `readSeverity` / `readComponent` define how an IRI is spelled in a report. Reading an expected
+ *   report by a different rule makes a custom severity fail for a reason about the reader.
+ */
+
+import { indexQuads, type QuadIndex } from './quad-index.js';
+import { iri, termKey, type Quad, type Term } from './terms.js';
+import { parseNTriples, type NTriplesOptions } from './ntriples.js';
+import { readPath, renderPath } from './paths.js';
+import {
+  compareReports,
+  readComponent,
+  readSeverity,
+  readShapesGraph,
+  validateShapes,
+  type ComplianceVerdict,
+  type ShapesGraph,
+  type ValidationReport,
+  type ValidationResult,
+} from './shapes.js';
+
+const RDF = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
+const RDFS = 'http://www.w3.org/2000/01/rdf-schema#';
+const SH = 'http://www.w3.org/ns/shacl#';
+const MF = 'http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#';
+const SHT = 'http://www.w3.org/ns/shacl-test#';
+
+/** One converted suite file. The name is fixture-relative and without its extension. */
+export type ConformanceFile = { readonly name: string; readonly text: string };
+
+/** One `sht:Validate` entry, with its graphs resolved to fixture-relative names. */
+export type ConformanceCase = {
+  /** Fixture-relative file name of the entry, which the suite uses as the case's identity. */
+  readonly id: string;
+  /** The entry's `rdfs:label`, or its file name when it declares none. */
+  readonly label: string;
+  /** The data graph's fixture-relative name. Defaults to the entry's own file. */
+  readonly data: string;
+  /** The shapes graph's fixture-relative name. Defaults to the data graph. */
+  readonly shapes: string;
+  /** The suite's expected report, or `null` when the report could not be read. */
+  readonly expected: ValidationReport | null;
+};
+
+export type ConformanceOutcome =
+  | { readonly id: string; readonly kind: 'ran'; readonly verdict: ComplianceVerdict }
+  | { readonly id: string; readonly kind: 'blocked'; readonly reason: string };
+
+export type ConformanceReading = {
+  readonly cases: number;
+  readonly runnable: number;
+  readonly partial: number;
+  readonly full: number;
+  readonly blocked: number;
+  readonly outcomes: readonly ConformanceOutcome[];
+};
+
+/** Parsed fixture plus the cases it declares, for a caller that wants to inspect before running. */
+export type ConformanceSuite = {
+  readonly cases: readonly ConformanceCase[];
+  readonly graphs: ReadonlyMap<string, readonly Quad[]>;
+};
+
+export type ConformanceOptions = {
+  /**
+   * The absolute IRI the suite's files were converted against.
+   *
+   * Required because the conversion resolved `<>` and `sht:dataGraph <other-file.ttl>` into absolute
+   * IRIs, so the way back to a file name is a prefix strip. A caller that re-parses the original
+   * Turtle with its own base passes that base instead.
+   */
+  readonly base: string;
+  readonly ntriples?: NTriplesOptions;
+};
+
+/** Maps a graph IRI back to the fixture-relative name, or `null` when it points outside the suite. */
+function relativeOf(base: string, value: string): string | null {
+  if (!value.startsWith(base)) return null;
+  return value.slice(base.length).replace(/\.ttl$/, '');
+}
+
+function single(index: QuadIndex, node: Term, predicate: string): Term | undefined {
+  return index.objectsOf(node, iri(predicate))[0];
+}
+
+/**
+ * Reads an expected report out of RDF.
+ *
+ * Returns `null` for anything it cannot read completely, and the reason is then stated by the
+ * caller: a half-read expectation compared against a full report fails every case it touches, which
+ * looks like a validator defect and is a reader gap.
+ */
+function readExpected(index: QuadIndex, node: Term): ValidationReport | null {
+  const conforms = single(index, node, `${SH}conforms`);
+  if (conforms === undefined || conforms.kind !== 'literal') return null;
+  if (conforms.value !== 'true' && conforms.value !== 'false') return null;
+  const results: ValidationResult[] = [];
+  for (const resultNode of index.objectsOf(node, iri(`${SH}result`))) {
+    const focusNode = single(index, resultNode, `${SH}focusNode`);
+    const component = readComponent(single(index, resultNode, `${SH}sourceConstraintComponent`));
+    const sourceShape = single(index, resultNode, `${SH}sourceShape`);
+    const severity = readSeverity(single(index, resultNode, `${SH}resultSeverity`));
+    if (focusNode === undefined || component === undefined) return null;
+    if (sourceShape === undefined || severity === undefined) return null;
+    const pathTerm = single(index, resultNode, `${SH}resultPath`);
+    let resultPath: string | undefined;
+    if (pathTerm !== undefined) {
+      const read = readPath(index, pathTerm);
+      if ('issue' in read) return null;
+      resultPath = renderPath(read.path);
+    }
+    const value = single(index, resultNode, `${SH}value`);
+    const message = single(index, resultNode, `${SH}resultMessage`);
+    results.push({
+      focusNode,
+      ...(resultPath === undefined ? {} : { resultPath }),
+      sourceConstraintComponent: component,
+      sourceShape: termKey(sourceShape),
+      severity,
+      ...(value === undefined ? {} : { value }),
+      ...(message === undefined || message.kind !== 'literal' ? {} : { message: message.value }),
+    });
+  }
+  return { conforms: conforms.value === 'true', results, focusCensus: {} };
+}
+
+/**
+ * Parses the files and collects every `sht:Validate` entry, in fixture-name order.
+ *
+ * The order is the sorted file name, not the order the caller passed the files: a suite whose
+ * reading depended on directory traversal order would print a different list on a different
+ * filesystem, and the first difference between two runs would be the listing.
+ */
+export function readConformanceSuite(
+  files: readonly ConformanceFile[],
+  options: ConformanceOptions,
+): ConformanceSuite {
+  const graphs = new Map<string, readonly Quad[]>();
+  for (const file of files) {
+    const name = file.name.replace(/\.ttl$/, '');
+    graphs.set(name, parseNTriples(file.text, { ...options.ntriples, scope: name }));
+  }
+
+  const cases: ConformanceCase[] = [];
+  for (const name of [...graphs.keys()].sort((left, right) => (left < right ? -1 : 1))) {
+    const quads = graphs.get(name) as readonly Quad[];
+    const index = indexQuads(quads);
+    for (const quadruple of index.match({ p: iri(`${RDF}type`) })) {
+      if (quadruple.o.kind !== 'iri' || quadruple.o.value !== `${SHT}Validate`) continue;
+      const entry = quadruple.s;
+      const action = single(index, entry, `${MF}action`);
+      const result = single(index, entry, `${MF}result`);
+      if (action === undefined || result === undefined) continue;
+      const dataTerm = single(index, action, `${SHT}dataGraph`);
+      const shapesTerm = single(index, action, `${SHT}shapesGraph`);
+      // The suite's defaults: the data graph is the entry's own file, and shapes default to data.
+      const data =
+        dataTerm !== undefined && dataTerm.kind === 'iri'
+          ? (relativeOf(options.base, dataTerm.value) ?? '')
+          : name;
+      const shapes =
+        shapesTerm !== undefined && shapesTerm.kind === 'iri'
+          ? (relativeOf(options.base, shapesTerm.value) ?? '')
+          : data;
+      const label = single(index, entry, `${RDFS}label`);
+      cases.push({
+        id: name,
+        label: label !== undefined && label.kind === 'literal' ? label.value : name,
+        data,
+        shapes,
+        expected: readExpected(index, result),
+      });
+    }
+  }
+  return { cases, graphs };
+}
+
+/**
+ * Runs every case the suite declares and counts what happened.
+ *
+ * Three outcomes, and the third is why this exists: a case whose shapes graph names a predicate
+ * this build does not interpret is **blocked**, not passed and not failed. Counting it either way
+ * would be a lie in one direction or the other — passed claims a check that did not happen, failed
+ * blames the validator for a smaller problem than the suite asked.
+ */
+export function runConformanceSuite(
+  files: readonly ConformanceFile[],
+  options: ConformanceOptions,
+): ConformanceReading {
+  const { cases, graphs } = readConformanceSuite(files, options);
+  const outcomes: ConformanceOutcome[] = [];
+  for (const testCase of cases) {
+    const shapesQuads = graphs.get(testCase.shapes);
+    const dataQuads = graphs.get(testCase.data);
+    if (shapesQuads === undefined || dataQuads === undefined) {
+      outcomes.push({
+        id: testCase.id,
+        kind: 'blocked',
+        reason: `graph ${testCase.shapes} or ${testCase.data} is not in the suite`,
+      });
+      continue;
+    }
+    const shapesGraph: ShapesGraph = readShapesGraph(shapesQuads);
+    if (shapesGraph.ignored.length > 0) {
+      for (const reason of shapesGraph.ignored) {
+        outcomes.push({ id: testCase.id, kind: 'blocked', reason });
+      }
+      continue;
+    }
+    if (testCase.expected === null) {
+      outcomes.push({
+        id: testCase.id,
+        kind: 'blocked',
+        reason: 'the expected report could not be read',
+      });
+      continue;
+    }
+    const actual = validateShapes(dataQuads, shapesGraph);
+    outcomes.push({
+      id: testCase.id,
+      kind: 'ran',
+      verdict: compareReports(actual, testCase.expected),
+    });
+  }
+
+  const ran = outcomes.filter((outcome) => outcome.kind === 'ran');
+  return {
+    cases: cases.length,
+    runnable: ran.length,
+    partial: ran.filter((outcome) => outcome.verdict.partial).length,
+    full: ran.filter((outcome) => outcome.verdict.full).length,
+    blocked: outcomes.length - ran.length,
+    outcomes,
+  };
+}

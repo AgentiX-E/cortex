@@ -111,9 +111,16 @@ def cells(line: str) -> list[str]:
     return [part.strip() for part in out[1:-1]]
 
 
+# A tripwire, not an invariant: the real invariant is the cell count below, and this number exists so
+# that a change to the inventory is a deliberate edit here rather than a silent one there. It has been
+# updated once on purpose -- 90 to 101, when the validator's constraint table stopped being a subset
+# and eleven rows were added for the components and the conformance run.
+EXPECTED_ROWS = 101
+
+
 def test_every_shipped_row_has_the_header_cell_count() -> None:
     rows = shipped_rows()
-    assert len(rows) == 90, f"census moved: {len(rows)} rows"
+    assert len(rows) == EXPECTED_ROWS, f"census moved: {len(rows)} rows"
     table = render(json.dumps(rows))
     lines = [line for line in table.splitlines() if line.strip()]
     assert len(lines) == len(rows) + 2, "header + separator + one line per row"

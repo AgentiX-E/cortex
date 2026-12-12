@@ -1,0 +1,69 @@
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Digit> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Digit> <http://www.w3.org/2000/01/rdf-schema#label> "Digit"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Finger> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Finger> <http://www.w3.org/2000/01/rdf-schema#label> "Finger"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Finger> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Digit> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#FingerAndThumb> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Finger> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#FingerAndThumb> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Thumb> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#FingerAndThumb> <http://www.w3.org/2000/01/rdf-schema#label> "Finger and thumb"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#FingerShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#FingerShape> <http://www.w3.org/2000/01/rdf-schema#label> "Finger shape"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#FingerShape> <http://www.w3.org/ns/shacl#class> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Finger> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Finger_1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Finger> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Finger_1> <http://www.w3.org/2000/01/rdf-schema#label> "Finger 1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Hand> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Hand> <http://www.w3.org/2000/01/rdf-schema#label> "Hand"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape-digit-maxCount4> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#PropertyShape> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape-digit-maxCount4> <http://www.w3.org/ns/shacl#path> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#digit> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape-digit-maxCount4> <http://www.w3.org/ns/shacl#qualifiedMaxCount> "4"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape-digit-maxCount4> <http://www.w3.org/ns/shacl#qualifiedValueShape> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#FingerShape> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape-digit-maxCount4> <http://www.w3.org/ns/shacl#qualifiedValueShapesDisjoint> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape-digit-minCount1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#PropertyShape> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape-digit-minCount1> <http://www.w3.org/ns/shacl#path> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#digit> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape-digit-minCount1> <http://www.w3.org/ns/shacl#qualifiedMinCount> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape-digit-minCount1> <http://www.w3.org/ns/shacl#qualifiedValueShape> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#ThumbShape> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape-digit-minCount1> <http://www.w3.org/ns/shacl#qualifiedValueShapesDisjoint> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape> <http://www.w3.org/2000/01/rdf-schema#label> "Hand shape"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape> <http://www.w3.org/ns/shacl#property> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape-digit-maxCount4> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape> <http://www.w3.org/ns/shacl#property> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape-digit-minCount1> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape> <http://www.w3.org/ns/shacl#targetClass> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Hand> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#InvalidHand1> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#digit> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#FingerAndThumb> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#InvalidHand1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Hand> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#InvalidHand1> <http://www.w3.org/2000/01/rdf-schema#label> "Invalid hand1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Thumb> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Thumb> <http://www.w3.org/2000/01/rdf-schema#label> "Thumb"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Thumb> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Digit> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#ThumbShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#ThumbShape> <http://www.w3.org/2000/01/rdf-schema#label> "Thumb shape"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#ThumbShape> <http://www.w3.org/ns/shacl#class> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Thumb> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Thumb_1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Thumb> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Thumb_1> <http://www.w3.org/2000/01/rdf-schema#label> "Thumb 1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#ValidHand1> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#digit> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Finger_1> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#ValidHand1> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#digit> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Thumb_1> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#ValidHand1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Hand> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#ValidHand1> <http://www.w3.org/2000/01/rdf-schema#label> "Valid hand1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#digit> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/1999/02/22-rdf-syntax-ns#Property> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#digit> <http://www.w3.org/2000/01/rdf-schema#domain> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Hand> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#digit> <http://www.w3.org/2000/01/rdf-schema#label> "digit"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#digit> <http://www.w3.org/2000/01/rdf-schema#range> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#Digit> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Validate> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/2000/01/rdf-schema#label> "Test of sh:qualifiedMinCount with disjoint shapes at property shape 001"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b0 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b2 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> _:b1 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> .
+_:b0 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationReport> .
+_:b1 <http://www.w3.org/ns/shacl#conforms> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+_:b1 <http://www.w3.org/ns/shacl#result> _:b3 .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b3 <http://www.w3.org/ns/shacl#focusNode> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#InvalidHand1> .
+_:b3 <http://www.w3.org/ns/shacl#resultPath> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#digit> .
+_:b3 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b3 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://www.w3.org/ns/shacl#QualifiedMinCountConstraintComponent> .
+_:b3 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/core/property/qualifiedMinCountDisjoint-001.test#HandShape-digit-minCount1> .

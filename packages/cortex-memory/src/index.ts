@@ -32,9 +32,11 @@ export { TURN_CAP_ROUTES } from './types.js';
 // `ontology.ts` for why the capability lives here rather than behind a store.
 export {
   createOntologyGate,
+  createShapesGate,
   ontologySupport,
   type OntologyGate,
   type OntologySupport,
+  type ShapesGate,
 } from './ontology.js';
 
 // disclosure

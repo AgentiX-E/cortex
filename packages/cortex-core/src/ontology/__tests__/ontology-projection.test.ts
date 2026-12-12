@@ -74,11 +74,42 @@ describe('compileOntology', () => {
   it('projects required, bounded, datatype and object constraints', () => {
     const compiled = compileOntology(DOCUMENT);
     const person = compiled.shapes.shapes.find((shape) => shape.id === `${EX}Person#shape`);
-    expect(person?.targetClass).toBe(`${EX}Person`);
-    expect(person?.properties).toEqual([
-      { path: `${EX}age`, maxCount: 1, datatype: `${XSD}integer`, nodeKind: 'literal' },
-      { path: `${EX}employer`, classIri: `${EX}Company`, nodeKind: 'iri' },
-      { path: `${EX}name`, minCount: 1, datatype: `${XSD}string`, nodeKind: 'literal' },
+    expect(person?.targets).toEqual([{ kind: 'class', classIri: `${EX}Person` }]);
+    // One constraint list per property shape, in the order the component table names them, so a
+    // reader can compare the projection to the document field by field.
+    expect(
+      person?.properties.map((shape) => ({
+        id: shape.id,
+        path: shape.path,
+        constraints: shape.constraints,
+      })),
+    ).toEqual([
+      {
+        id: `${EX}Person#${EX}age#shape`,
+        path: { kind: 'predicate', iri: `${EX}age` },
+        constraints: [
+          { component: 'sh:MaxCountConstraintComponent', maxCount: 1 },
+          { component: 'sh:DatatypeConstraintComponent', datatype: `${XSD}integer` },
+          { component: 'sh:NodeKindConstraintComponent', nodeKinds: ['literal'] },
+        ],
+      },
+      {
+        id: `${EX}Person#${EX}employer#shape`,
+        path: { kind: 'predicate', iri: `${EX}employer` },
+        constraints: [
+          { component: 'sh:ClassConstraintComponent', classIri: `${EX}Company` },
+          { component: 'sh:NodeKindConstraintComponent', nodeKinds: ['iri'] },
+        ],
+      },
+      {
+        id: `${EX}Person#${EX}name#shape`,
+        path: { kind: 'predicate', iri: `${EX}name` },
+        constraints: [
+          { component: 'sh:MinCountConstraintComponent', minCount: 1 },
+          { component: 'sh:DatatypeConstraintComponent', datatype: `${XSD}string` },
+          { component: 'sh:NodeKindConstraintComponent', nodeKinds: ['literal'] },
+        ],
+      },
     ]);
   });
 
@@ -86,7 +117,10 @@ describe('compileOntology', () => {
     const compiled = compileOntology(DOCUMENT);
     expect(compiled.shapes.shapes.map((shape) => shape.id)).not.toContain(`${EX}Elsewhere#shape`);
     const person = compiled.shapes.shapes.find((shape) => shape.id === `${EX}Person#shape`);
-    expect(person?.properties.map((property) => property.path)).not.toContain(`${EX}external`);
+    expect(person?.properties.map((shape) => shape.path)).not.toContain({
+      kind: 'predicate',
+      iri: `${EX}external`,
+    });
   });
 
   it('is a function of the set, not of declaration order', () => {

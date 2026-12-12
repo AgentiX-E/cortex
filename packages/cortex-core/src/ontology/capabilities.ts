@@ -1159,11 +1159,11 @@ const ROWS: readonly Row[] = [
     'O-89',
     'N-Triples serialisation round-trip',
     'contract',
-    'host port (specified)',
-    ['ontology-conformance'],
+    'parseNTriples / serializeNTriples',
+    ['ontology-ntriples'],
     ['RDF-1.1'],
-    'parse(serialise(graph)) is isomorphic to graph, 100% of cases',
-    'specified',
+    'parse(serialise(graph)) equals the canonical graph, and every malformed line is refused with its number',
+    'shipped',
   ],
   [
     'O-90',
@@ -1174,6 +1174,116 @@ const ROWS: readonly Row[] = [
     ['BEIR'],
     'BM25 nDCG@10 ≥ 0.429 (published BEIR mean) before any model is added',
     'specified',
+  ],
+  [
+    'O-91',
+    'sh:hasValue',
+    'reasoning',
+    'createOntologyGate().validate',
+    ['ontology-conformance'],
+    ['SHACL-1.0'],
+    'one result per focus node whose value set omits the term; 98/98 partial and full on the pinned suite',
+    'shipped',
+  ],
+  [
+    'O-92',
+    'sh:minLength, sh:maxLength, sh:pattern',
+    'reasoning',
+    'createOntologyGate().validate',
+    ['ontology-conformance'],
+    ['SHACL-1.0'],
+    'length counted in code points, and a blank node is a violation rather than a skip',
+    'shipped',
+  ],
+  [
+    'O-93',
+    'sh:minInclusive, sh:maxInclusive, sh:minExclusive, sh:maxExclusive',
+    'reasoning',
+    'createOntologyGate().validate',
+    ['ontology-conformance'],
+    ['SHACL-1.0'],
+    'an incomparable pair is a violation, not a pass: dates with and without a timezone are unordered',
+    'shipped',
+  ],
+  [
+    'O-94',
+    'sh:equals, sh:disjoint, sh:lessThan, sh:lessThanOrEquals',
+    'reasoning',
+    'createOntologyGate().validate',
+    ['ontology-conformance'],
+    ['SHACL-1.0'],
+    'one result per node in the symmetric difference, not one result per shape',
+    'shipped',
+  ],
+  [
+    'O-95',
+    'sh:languageIn, sh:uniqueLang',
+    'reasoning',
+    'createOntologyGate().validate',
+    ['ontology-conformance'],
+    ['SHACL-1.0'],
+    'tags compared case-insensitively, subtags accepted for languageIn, one result per duplicated tag',
+    'shipped',
+  ],
+  [
+    'O-96',
+    'sh:closed and sh:ignoredProperties',
+    'reasoning',
+    'createOntologyGate().validate',
+    ['ontology-conformance'],
+    ['SHACL-1.0'],
+    'the result names the refused predicate as its path and the object as its value',
+    'shipped',
+  ],
+  [
+    'O-97',
+    'sh:and, sh:or, sh:xone, sh:not',
+    'reasoning',
+    'createOntologyGate().validate',
+    ['ontology-conformance'],
+    ['SHACL-1.0'],
+    'a shape reached only by reference is validated, not treated as conforming',
+    'shipped',
+  ],
+  [
+    'O-98',
+    'sh:node and the qualified value shape family',
+    'reasoning',
+    'createOntologyGate().validate',
+    ['ontology-conformance'],
+    ['SHACL-1.0'],
+    'qualifiedValueShapesDisjoint excludes siblings; without it the count is over-reported',
+    'shipped',
+  ],
+  [
+    'O-99',
+    'Property paths, all six constructors',
+    'reasoning',
+    'evaluatePath / renderPath / readPath',
+    ['ontology-paths'],
+    ['SHACL-1.0'],
+    'canonical results, cycle-safe closures, and oneOrMore differs from zeroOrMore by the start node',
+    'shipped',
+  ],
+  [
+    'O-100',
+    'Shapes read from RDF',
+    'contract',
+    'readShapesGraph',
+    ['ontology-conformance'],
+    ['SHACL-1.0'],
+    'every uninterpreted sh: predicate is reported in `ignored`, never dropped silently',
+    'shipped',
+  ],
+  [
+    'O-101',
+    'SHACL Core conformance run',
+    'measurement',
+    'tools/shacl-conformance.mjs',
+    ['ontology-conformance'],
+    ['SHACL-1.0'],
+    '98/98 partial and full on snapshot f8f2489a46b1, with the blocked count printed beside it',
+    'shipped',
   ],
 ];
 
@@ -1250,8 +1360,11 @@ export function validateCapabilities(
   for (const capability of capabilities) {
     if (seen.has(capability.id)) violations.push({ id: capability.id, problem: 'duplicate id' });
     seen.add(capability.id);
-    if (!/^O-\d{2}$/.test(capability.id)) {
-      violations.push({ id: capability.id, problem: 'id is not O-NN' });
+    // Three digits are allowed because the inventory is no longer bounded by ninety rows: the
+    // constraint table alone is twenty-eight components, and grouping them into ten rows to stay
+    // under an arbitrary ceiling would hide the granularity a reader is here for.
+    if (!/^O-\d{2,3}$/.test(capability.id)) {
+      violations.push({ id: capability.id, problem: 'id is not O-N or O-NNN' });
     }
     if (capability.tests.length === 0) {
       violations.push({ id: capability.id, problem: 'no test cited' });

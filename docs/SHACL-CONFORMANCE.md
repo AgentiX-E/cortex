@@ -1,0 +1,162 @@
+# SHACL Core conformance: the suite, the snapshot, and what it caught
+
+This document exists because "supports SHACL" is not a claim a reader can check. The checkable form is
+a pinned copy of the W3C test suite, a runner that executes every case in it, and a count of cases
+that ran — printed next to the count that passed.
+
+```
+$ node tools/shacl-conformance.mjs
+snapshot f8f2489a46b1  fixture 121 files  digest 512a8e3f4beba453
+cases 98  runnable 98  partial 98/98  full 98/98  blocked 0
+```
+
+`--check` additionally compares those counts against `tools/shacl-conformance-baseline.json` and exits
+non-zero on drift, which is how CI notices that a change moved the number.
+
+## 1. The two levels, as the suite defines them
+
+The suite's own procedure defines two:
+
+- **Partial compliance** — the implementation produces the same boolean for `sh:conforms` that the
+  expected report requires.
+- **Full compliance** — the actual report is isomorphic to the expected graph, after the suite's
+  normalisation: no nested `sh:details`, results as blank nodes, property-path structures cloned per
+  result, every predicate outside the whitelist removed, and `sh:resultMessage` removed unless the
+  expected graph contains that same message.
+
+This repository reports both, because a validator can pass partial and fail full by finding the right
+number of wrong things. The normalisation lives in `normalizeReportForFullCompliance` and the
+message rule in `compareReports`; `docs/ONTOLOGY-KERNEL.md` §5 explains why the second of those has
+to be asymmetric.
+
+## 2. The snapshot, and why it is committed
+
+`tools/shacl-core-snapshot.py` fetches `w3c/data-shapes@gh-pages`, converts the 121 Turtle files
+under `data-shapes-test-suite/tests/core/` to N-Triples, and writes them under
+`tools/fixtures/shacl-core/` with a SHA-256 per file and one digest over the set.
+
+Three decisions in that tool are load-bearing:
+
+- **A fixed base IRI.** Every document is parsed against
+  `https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/`, so `<>` resolves to a stable
+  IRI and `sht:dataGraph <other-file>` resolves to `base + other-file`. Without it the fixture would
+  embed the directory it happened to be built in.
+- **Content-addressed blank nodes.** `rdflib` invents a fresh label per parse, so two conversions of
+  one file produce the same graph in different bytes. Iterative neighbourhood hashing gives each
+  blank node a label derived from the graph, which is what makes a committed hash mean "this graph".
+- **Literals are not normalised.** `rdflib` repairs literals by default: `"none"^^xsd:boolean` comes
+  back as `"false"^^xsd:boolean`. Half these files exist to test ill-formed literals, so the
+  conversion sets `rdflib.NORMALIZE_LITERALS = False`. This was defect 12 below, and the fixture's
+  own hash check could not have found it — the check verifies the converted bytes, not their
+  equivalence to the source.
+
+`--refresh` re-fetches; `--rebuild` re-converts the already-fetched sources without touching the
+network. With no arguments the tool verifies the committed files against the manifest.
+
+## 3. What the claim covers
+
+| feature | state |
+|---|---|
+| constraint components | 28 of 28 in SHACL 1.0 Core, listed in `IMPLEMENTED_COMPONENTS` |
+| target selectors | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, implicit class targets |
+| property paths | all six constructors, with cycle-safe closures and a depth budget |
+| `sh:severity` | any IRI, with the three well-known ones rendered by local name |
+| `sh:message` | carried onto results, compared under the suite's asymmetric rule |
+| `sh:deactivated` | honoured, and the shape still appears in the focus census |
+| shapes read from RDF | `readShapesGraph`, which reports every uninterpreted `sh:` predicate in `ignored` |
+
+Deliberately not implemented, and therefore counted as **blocked** rather than passed:
+
+- `sh:sparql` and `sh:js` — custom constraint components. Both need a runtime this layer refuses to
+  embed, and the Core suite does not use them.
+- Nested `sh:details` — a result that contains results. The normalisation removes them, so a
+  validator that emits them is not penalised, but this one does not emit them.
+- Graph isomorphism for blank source shapes. A result's `sh:sourceShape` is compared by term key, and
+  a blank shape compares as `_`. The row therefore cannot distinguish one blank shape from another;
+  no case in the current suite needs it to.
+
+## 4. The twelve defects the run found
+
+Every entry names the case that catches it. The "silent direction" column is the part worth reading:
+a validator that is wrong in the direction of *more* conformance cannot be found by looking at
+passing tests.
+
+| # | defect | silent direction | caught by |
+|---|---|---|---|
+| 1 | A shape reachable only by reference was dropped from the graph, so `conformsTo` found no shape and returned "conforms" | `sh:node`, `sh:not`, `sh:and`, `sh:or`, `sh:xone` and `sh:qualifiedValueShape` all became no-ops | `node/and-001`, `node/not-001`, `node/or-001`, `node/xone-001`, `property/node-001` |
+| 2 | `sh:class` required an IRI value and compared `rdf:type` directly | a blank node typed with the class, and an instance of a subclass, were both violations | `property/class-001` |
+| 3 | The full-compliance projection dropped `sh:sourceShape` | two reports naming different shapes compared equal | any case with two shapes failing the same path |
+| 4 | `sh:minLength`, `sh:maxLength`, `sh:pattern` skipped blank nodes | three components were no-ops for every blank node value | `node/minLength-001`, `node/maxLength-001`, `node/pattern-001` |
+| 5 | `sh:datatype` compared the datatype but not the lexical form, and the integer family skipped its range bounds | `"aldi"^^xsd:integer` and `"300"^^xsd:byte` both conformed | `property/datatype-ill-formed` |
+| 6 | A boolean parameter accepted `"1"^^xsd:boolean` as `true` | `sh:uniqueLang "1"^^xsd:boolean` activated a constraint the suite says is inactive | `property/uniqueLang-002` |
+| 7 | `sh:qualifiedValueShapesDisjoint` was read into the constraint and never used | the qualified count over-reported, so a violation disappeared | `property/qualifiedMinCountDisjoint-001` |
+| 8 | `sh:inversePath` over a composite inner path returned the empty set | every such path silently selected no values | `path/path-complex-002` |
+| 9 | Dates with and without a timezone were compared as if both were UTC | XSD's ordering is partial; the comparison invented an order | `node/minInclusive-003` |
+| 10 | `sh:severity` was a closed union of three | a custom severity made the case unreadable rather than wrong | `misc/severity-002` |
+| 11 | `sh:resultMessage` was not modelled at all | the case could not pass, only be excluded — which is why it is now a rule, not an exclusion | `misc/message-001` |
+| 12 | The fixture's own converter normalised literals | the data graph under test was not the graph in the file | `property/or-datatypes-001` |
+
+Two more were found by the unit tests rather than the suite, and both are recorded where they live:
+
+- **`datatypeLocal` read a literal with the IRI helper.** The helper returns `undefined` for anything
+  that is not an IRI, so every numeric comparison and every lexical check silently declined. The
+  suite would have reported it as a hundred failures; the unit test reported it as one.
+- **`oneOrMore` seeded its visited set with the start node**, which made a self-loop return the empty
+  set instead of the start node. `core/path/path-oneOrMore-001` catches the cycle case; the unit test
+  catches the self-loop that distinguishes it from `zeroOrMore`.
+
+## 5. What the runner refuses to do
+
+- **It does not filter before counting.** A case whose shapes graph names an unimplemented predicate
+  is counted in `blocked` with the reason, and the reason list is aggregated so the largest entry is
+  the next thing to implement. Filtering first would produce a percentage over a smaller problem.
+- **It does not trust the fixture.** Every file's SHA-256 is checked against the manifest, and the
+  digest over the set is checked against the baseline, before a single case runs.
+- **It does not accept a declared exclusion.** `EXCUSED` exists and is empty: the one case that needed
+  it now passes because the comparison rule was implemented instead. A map that is never empty is a
+  place failures go to be forgotten, so the mechanism is kept visible and unused.
+
+## 6. Re-running
+
+```bash
+pnpm build                          # the runner imports packages/cortex-core/dist
+node tools/shacl-conformance.mjs    # print, exit 1 if a runnable case failed
+node tools/shacl-conformance.mjs --check   # also compare against the baseline
+python3 tools/shacl-core-snapshot.py       # verify the committed fixture
+```
+
+`--check` is wired into `pnpm check` as `guard:shacl`, so the reading below is a build gate rather
+than a measurement someone remembers to take:
+
+```
+snapshot f8f2489a46b1  fixture 121 files  digest 512a8e3f4beba453
+cases 98  runnable 98  partial 98/98  full 98/98  blocked 0
+```
+
+## 7. What a user reaches, and what they do not
+
+The reading above is produced by a tool in this repository. A tool is not a product, and a capability
+that exists only as a harness result is the defect `AUDIT-CODE-VS-DOCS.md` §6.1 records: four gates
+shipped with zero production callers.
+
+So the same reading is reachable through the shipped surface, in the direction a customer actually
+has data for:
+
+| The suite does | A user does | Same code |
+| --- | --- | --- |
+| reads `.nt` case files | `createShapesGate(text)` | `parseNTriples` → `readShapesGraph` |
+| reads `sht:Validate` results | `gate.validate(quads)` | `validateShapes` |
+| compares against the expected report | `gate.score(actual, expected)` on an `OntologyGate` | `compareReports` |
+| counts a case it cannot read as blocked | `gate.ignored` | `ShapesGraph.ignored` |
+
+The one row that has no product analogue is the first: a user's shapes graph does not arrive with a
+manifest. Everything the reading depends on — the reader, the validator, the comparison rule, the
+honesty mechanism — is the same code, which is why the number is a claim about the product and not
+about a script.
+
+Two deliberate limits, stated so they are not discovered later: `createShapesGate` reads N-Triples
+and not Turtle (a prefix declaration is a parser, and the fixture pipeline already converts), and
+`sh:sparql` / `sh:js` are absent from `ignored` rather than reported there, because the reader never
+follows those predicates — a shapes graph whose only constraints are those reads as no constraints,
+which is why `ignored` is documented as "what was read and not interpreted" instead of "what is
+missing".

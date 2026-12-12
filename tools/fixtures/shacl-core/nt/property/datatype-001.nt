@@ -1,0 +1,48 @@
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#InvalidResource1> <http://datashapes.org/sh/tests/core/property/datatype-001.test#dateProperty> "2011-01-01"^^<http://www.w3.org/2001/XMLSchema#dateTime> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#InvalidResource1> <http://datashapes.org/sh/tests/core/property/datatype-001.test#integerProperty> "11.1"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#InvalidResource1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape-dateProperty> <http://www.w3.org/2000/01/rdf-schema#label> "date property"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape-dateProperty> <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#date> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape-dateProperty> <http://www.w3.org/ns/shacl#path> <http://datashapes.org/sh/tests/core/property/datatype-001.test#dateProperty> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape-integerProperty> <http://www.w3.org/2000/01/rdf-schema#label> "integer property"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape-integerProperty> <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#integer> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape-integerProperty> <http://www.w3.org/ns/shacl#path> <http://datashapes.org/sh/tests/core/property/datatype-001.test#integerProperty> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape> <http://www.w3.org/2000/01/rdf-schema#label> "Test shape"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape> <http://www.w3.org/ns/shacl#property> <http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape-dateProperty> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape> <http://www.w3.org/ns/shacl#property> <http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape-integerProperty> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#ValidResource> <http://datashapes.org/sh/tests/core/property/datatype-001.test#dateProperty> "2014-09-01"^^<http://www.w3.org/2001/XMLSchema#date> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#ValidResource> <http://datashapes.org/sh/tests/core/property/datatype-001.test#integerProperty> "0"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#ValidResource> <http://datashapes.org/sh/tests/core/property/datatype-001.test#integerProperty> "1234"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#ValidResource> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape> .
+<http://datashapes.org/sh/tests/core/property/datatype-001.test#ValidResource> <http://www.w3.org/2000/01/rdf-schema#label> "Valid resource"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/datatype-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/datatype-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Validate> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/datatype-001> <http://www.w3.org/2000/01/rdf-schema#label> "Test of sh:datatype at property shape 001"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/datatype-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b1 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/datatype-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b0 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/datatype-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> _:b4 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/datatype-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/datatype-001> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b1 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/datatype-001> .
+_:b1 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/datatype-001> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b2 <http://www.w3.org/ns/shacl#focusNode> <http://datashapes.org/sh/tests/core/property/datatype-001.test#InvalidResource1> .
+_:b2 <http://www.w3.org/ns/shacl#resultPath> <http://datashapes.org/sh/tests/core/property/datatype-001.test#integerProperty> .
+_:b2 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b2 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://www.w3.org/ns/shacl#DatatypeConstraintComponent> .
+_:b2 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape-integerProperty> .
+_:b2 <http://www.w3.org/ns/shacl#value> "11.1"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+_:b3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b3 <http://www.w3.org/ns/shacl#focusNode> <http://datashapes.org/sh/tests/core/property/datatype-001.test#InvalidResource1> .
+_:b3 <http://www.w3.org/ns/shacl#resultPath> <http://datashapes.org/sh/tests/core/property/datatype-001.test#dateProperty> .
+_:b3 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b3 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://www.w3.org/ns/shacl#DatatypeConstraintComponent> .
+_:b3 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/core/property/datatype-001.test#TestShape-dateProperty> .
+_:b3 <http://www.w3.org/ns/shacl#value> "2011-01-01"^^<http://www.w3.org/2001/XMLSchema#dateTime> .
+_:b4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationReport> .
+_:b4 <http://www.w3.org/ns/shacl#conforms> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+_:b4 <http://www.w3.org/ns/shacl#result> _:b2 .
+_:b4 <http://www.w3.org/ns/shacl#result> _:b3 .

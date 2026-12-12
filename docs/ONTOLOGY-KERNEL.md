@@ -42,9 +42,25 @@ gate.fingerprint;          // SHA-256 over both projections
 gate.validate(quads);      // { conforms, results, focusCensus }
 gate.infer(quads);         // RL closure + coverage + inconsistency witnesses
 gate.owl / gate.shacl / gate.jsonld;  // three projections, regenerable at any time
+gate.shaclText;            // the SHACL projection as N-Triples: a file, not an object graph
 ```
 
-Three properties of that surface matter:
+The other direction — shapes you already have, rather than a model you declare:
+
+```ts
+import { createShapesGate } from '@agentix-e/cortex-memory';
+
+const gate = createShapesGate(readFileSync('shapes.nt', 'utf8'));
+gate.ignored;              // sh: predicates this build read and did not interpret, sorted
+gate.validate(quads);      // partial when `ignored` is non-empty, and it says so before you read it
+```
+
+Two constructors rather than one mode, because the directions are different products: a document is
+authored by the caller and compiled here, while a shapes graph is *received* — written by a colleague,
+exported from another tool, already in a file. `gate.shaclText` and `createShapesGate` are inverses on
+the obligation a report states, which is asserted rather than assumed.
+
+Four properties of that surface matter:
 
 1. **Nothing is passed in but the document.** No storage, no connection string, no endpoint, no
    model. There is no configuration in which the layer silently degrades.
@@ -53,20 +69,27 @@ Three properties of that surface matter:
    `tools/ontology-independence.mjs` asserts the import graph, not the intention.
 3. **The same call is the acceptance path.** There is no test-only mode: the W3C cases, the RL
    closure and a customer's instances all enter through the same methods.
+4. **A partial answer is labelled.** `ignored` names what this build did not interpret, so a
+   constraint it cannot evaluate is a shorter report the caller knows about, not a `conforms: true`
+   nobody questions.
 
-## 3. The six modules
+## 3. The nine modules
 
-The first five are the layer; the sixth is the layer's own account of itself, and it is data rather
-than prose so that §6 can be generated from it.
+The first eight are the layer; the ninth is the layer's own account of itself, and it is data rather
+than prose so that §6 can be generated from it. The conformance reader is the eighth because a claim
+measured by a tool outside the package is a claim no test can break — see §5.
 
 | module | responsibility | what it may not do |
 |---|---|---|
 | `terms.ts` | Term and quad values, the one code-point comparator, content-addressed blank nodes, fingerprints | generate an id from a counter; rely on `Array.sort`'s UTF-16 order |
 | `quad-index.ts` | An in-memory index over an immutable quad array, as the replacement for a graph store | outlive the call; cache across calls |
-| `shapes.ts` | SHACL Core subset: six constraint components, two target selectors, structured report, W3C normalisation | reach a SPARQL engine or a script runtime |
+| `paths.ts` | The six SHACL property path constructors, a cycle-safe evaluator, and the one renderer that both a reported path and an expected path go through | iterate a data graph it does not own; recurse without a depth budget |
+| `shapes.ts` | SHACL Core: twenty-eight constraint components, all four target selectors, structured report, the suite's asymmetric rule for `sh:message`, W3C normalisation | reach a SPARQL engine or a script runtime; drop an `sh:` predicate it does not interpret without saying so |
+| `ntriples.ts` | N-Triples in and out, with a line number on every refusal | skip a line it cannot read |
+| `conformance.ts` | Reads a `sht:Validate` suite into cases and outcomes: three of them — ran, blocked, failed — with the blocked reason named | filter a case before counting it; treat an unimplemented component as a wrong answer |
 | `projection.ts` | `OntologyDocument` → shapes, OWL, SHACL, JSON-LD, fingerprint | read a graph back into the model |
 | `rl.ts` | OWL 2 RL forward closure over all 78 rules, coverage arithmetic with its per-table split, a witness for each of the 17 `false`-headed rules | claim completeness beyond those 78 rules, or decide a datatype outside its declared map |
-| `capabilities.ts` | The 90-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus` | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site |
+| `capabilities.ts` | The 101-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus` | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site |
 
 Each of them is dependency-free, clock-free and environment-free; the closure walk refuses `node:`,
 `fs`, `http`, `pg`, `better-sqlite3`, `process.env`, `Date.now`, `Math.random`, `setTimeout` and
@@ -107,7 +130,7 @@ Three further calibration points, each of which changes a threshold rather than 
 
 | suite | the number that matters | consequence |
 |---|---|---|
-| W3C SHACL Core test suite | 98 approved cases; **partial** = `sh:conforms` agreement, **full** = normalised report equality | "supports SHACL" and "passes the suite" are two claims; the suite is now the 1.2 draft, so a 1.0-only claim is labelled stale |
+| W3C SHACL Core test suite | 98 approved cases; **partial** = `sh:conforms` agreement, **full** = normalised report equality | "supports SHACL" and "passes the suite" are two claims. Measured: **98/98 at both levels** on snapshot `f8f2489a46b1`, with 0 blocked — see `docs/SHACL-CONFORMANCE.md` |
 | OWL 2 RL profile | **78** rules across Tables 4–9, of which **17** conclude `false` | coverage is `implemented/78`, never `implemented/table.length`; a reasoner that counts only triple-producing rules reports 100% while being unable to detect a contradiction |
 | BEIR | BM25 mean nDCG@10 ≈ 0.429 | a lexical arm must beat that before a model is added, or the model is being credited for the retriever |
 
@@ -136,6 +159,35 @@ one is a way to be silently wrong:
   same-datatype literals. The bound is explicit (`datatypePairLimit`, default 512) and a truncated run
   reports `datatypePairs.truncated` instead of quietly comparing fewer pairs than it claims.
 
+### The SHACL claim, measured rather than described
+
+The validator implements **twenty-eight** constraint components — from `sh:minCount` to the
+`sh:qualifiedValueShape` family — all four target selectors including the implicit class target, all
+six property path constructors, and shapes read from RDF rather than from a JavaScript literal. That
+is a list, and a list is not a measurement. The measurement is `tools/shacl-conformance.mjs`: it
+loads a pinned snapshot of the W3C suite (121 files, 98 approved cases, digest `512a8e3f4beba453`),
+runs every case, and prints the counts a reader needs in one line.
+
+```
+cases 98  runnable 98  partial 98/98  full 98/98  blocked 0
+```
+
+The number that took the work is `runnable`, not `98`. Before the suite was wired up, the validator
+claimed six components and could not have run most of the cases; a conformance percentage computed
+over the cases an implementation happens to support is not a claim. `readShapesGraph` therefore
+returns the `sh:` predicates it did not interpret, and a case whose shapes graph names one is counted
+as **blocked** rather than passed or failed. Seven defects were found by running the suite rather
+than by reading the specification, and each is recorded in `docs/SHACL-CONFORMANCE.md` with the case
+that catches it. The most expensive was not a wrong answer: a shape reachable only through `sh:node`
+was dropped from the graph, so `sh:node` and `sh:not` silently became no-ops.
+
+The reading is also a **unit test**. `runConformanceSuite` lives in the package
+(`src/ontology/conformance.ts`) and `src/ontology/__tests__/ontology-conformance.test.ts` drives the
+committed fixture through it, asserting `cases 98 / runnable 98 / partial 98 / full 98 / blocked 0`.
+Before that, the suite was only readable by a tool that imports `dist/`, so the 1,000 lines of reader
+the claim depended on sat at 45% statement coverage: the claim was true and no test could break it.
+§7 of `docs/SHACL-CONFORMANCE.md` maps each row of the reading onto the surface a user reaches.
+
 The axiomatic rules (`prp-ap`, `cls-thing`, `cls-nothing1`, `dt-type1`) are **off by default**: they
 derive 74 quads and take a three-quad closure from 8 ms to 107 ms, which is a cost with no reader for a
 caller that asked what its own graph entails. `{ axiomatic: true }` returns the specification's
@@ -143,7 +195,7 @@ closure.
 
 ## 6. The capability inventory
 
-Ninety capabilities, ten families, in `packages/cortex-core/src/ontology/capabilities.ts`. Each row
+One hundred and one capabilities, ten families, in `packages/cortex-core/src/ontology/capabilities.ts`. Each row
 carries the surface a user reaches it through, the tests that exercise it, the benchmarks that score
 it, a binary acceptance criterion with its threshold, and whether it ships now or is specified.
 
@@ -242,8 +294,19 @@ row in the code that cites a benchmark `BENCHMARKS` does not declare.
 | O-86 | Determinism fingerprint | measurement | core/ontology/terms.ts: fingerprintQuads | CONTRACT | offline | two runs of one input produce one fingerprint | shipped |
 | O-87 | Paired significance instrument | measurement | eval statistics | MCNEMAR, BOOTSTRAP | offline | exact test only; chi-square refused below 25 discordant pairs | specified |
 | O-88 | Negative-control mutation | measurement | tools/ontology-independence.mjs --self-test | CONTRACT | offline | each guard check is shown failing on a mutated copy | shipped |
-| O-89 | N-Triples serialisation round-trip | contract | host port (specified) | RDF-1.1 | runner | parse(serialise(graph)) is isomorphic to graph, 100% of cases | specified |
+| O-89 | N-Triples serialisation round-trip | contract | parseNTriples / serializeNTriples | RDF-1.1 | runner | parse(serialise(graph)) equals the canonical graph, and every malformed line is refused with its number | shipped |
 | O-90 | Lexical baseline for term candidates | learning | retrieval (specified) | BEIR | runner | BM25 nDCG@10 ≥ 0.429 (published BEIR mean) before any model is added | specified |
+| O-91 | sh:hasValue | reasoning | createOntologyGate().validate | SHACL-1.0 | runner | one result per focus node whose value set omits the term; 98/98 partial and full on the pinned suite | shipped |
+| O-92 | sh:minLength, sh:maxLength, sh:pattern | reasoning | createOntologyGate().validate | SHACL-1.0 | runner | length counted in code points, and a blank node is a violation rather than a skip | shipped |
+| O-93 | sh:minInclusive, sh:maxInclusive, sh:minExclusive, sh:maxExclusive | reasoning | createOntologyGate().validate | SHACL-1.0 | runner | an incomparable pair is a violation, not a pass: dates with and without a timezone are unordered | shipped |
+| O-94 | sh:equals, sh:disjoint, sh:lessThan, sh:lessThanOrEquals | reasoning | createOntologyGate().validate | SHACL-1.0 | runner | one result per node in the symmetric difference, not one result per shape | shipped |
+| O-95 | sh:languageIn, sh:uniqueLang | reasoning | createOntologyGate().validate | SHACL-1.0 | runner | tags compared case-insensitively, subtags accepted for languageIn, one result per duplicated tag | shipped |
+| O-96 | sh:closed and sh:ignoredProperties | reasoning | createOntologyGate().validate | SHACL-1.0 | runner | the result names the refused predicate as its path and the object as its value | shipped |
+| O-97 | sh:and, sh:or, sh:xone, sh:not | reasoning | createOntologyGate().validate | SHACL-1.0 | runner | a shape reached only by reference is validated, not treated as conforming | shipped |
+| O-98 | sh:node and the qualified value shape family | reasoning | createOntologyGate().validate | SHACL-1.0 | runner | qualifiedValueShapesDisjoint excludes siblings; without it the count is over-reported | shipped |
+| O-99 | Property paths, all six constructors | reasoning | evaluatePath / renderPath / readPath | SHACL-1.0 | runner | canonical results, cycle-safe closures, and oneOrMore differs from zeroOrMore by the start node | shipped |
+| O-100 | Shapes read from RDF | contract | readShapesGraph | SHACL-1.0 | runner | every uninterpreted sh: predicate is reported in `ignored`, never dropped silently | shipped |
+| O-101 | SHACL Core conformance run | measurement | tools/shacl-conformance.mjs | SHACL-1.0 | runner | 98/98 partial and full on snapshot f8f2489a46b1, with the blocked count printed beside it | shipped |
 <!-- ontology-capabilities:end -->
 
 ## 7. Acceptance without an ontology database

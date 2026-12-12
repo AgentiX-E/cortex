@@ -24,10 +24,16 @@ describe('the declared inventory', () => {
   it('is ordered, unique and complete in its numbering', () => {
     const ids = ONTOLOGY_CAPABILITIES.map((capability) => capability.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toEqual([...ids].sort());
+    // Ordered by number, not by string. The two agree only while the inventory fits in two digits:
+    // `'O-99' > 'O-100'` lexicographically, because `'9' > '1'`. The order a reader of the table
+    // relies on is the counting one, so that is the one asserted -- and the padding is deliberately
+    // not extended to three digits, which would rename ninety rows to defend a formatting rule.
+    const numbered = ids.map((id) => Number(id.slice(2)));
+    expect(numbered).toEqual([...numbered].sort((left, right) => left - right));
+    expect(numbered).toEqual(numbered.map((_, index) => index + 1));
     expect(ids[0]).toBe('O-01');
-    expect(ids[ids.length - 1]).toBe('O-90');
-    expect(ids).toHaveLength(90);
+    expect(ids[ids.length - 1]).toBe('O-101');
+    expect(ids).toHaveLength(101);
   });
 
   it('has no integrity violation', () => {
@@ -53,7 +59,7 @@ describe('the declared inventory', () => {
 describe('census', () => {
   it('counts what the rows say, and the counts add up', () => {
     const census = capabilityCensus();
-    expect(census.total).toBe(90);
+    expect(census.total).toBe(101);
     expect(census.shipped + census.specified).toBe(census.total);
     expect(census.byTier.offline + census.byTier.runner).toBe(census.total);
     const byFamily = Object.values(census.byFamily).reduce((sum, count) => sum + count, 0);
@@ -80,10 +86,14 @@ describe('validateCapabilities refuses', () => {
     expect(violations).toEqual([{ id: first.id, problem: 'duplicate id' }]);
   });
 
-  it('an id that is not O-NN', () => {
+  it('an id that is neither O-NN nor O-NNN', () => {
+    // Three digits are accepted because the inventory passed ninety rows and the alternative was to
+    // merge real components to stay under the ceiling -- which is the table deleting work to keep a
+    // count small. One digit is still refused: it is a typo, not a wider namespace.
     expect(validateCapabilities(withRow({ id: 'O-1' }))).toEqual([
-      { id: 'O-1', problem: 'id is not O-NN' },
+      { id: 'O-1', problem: 'id is not O-N or O-NNN' },
     ]);
+    expect(validateCapabilities(withRow({ id: 'O-102' }))).toEqual([]);
   });
 
   it('a row with no test cited', () => {

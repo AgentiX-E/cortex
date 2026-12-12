@@ -49,7 +49,8 @@ import {
   literal,
   type Quad,
 } from './terms.js';
-import type { NodeShape, PropertyShape, ShapesGraph } from './shapes.js';
+import type { Constraint, Shape, ShapesGraph } from './shapes.js';
+import { predicatePath } from './paths.js';
 
 /** A class in the model. `subClassOf` is by IRI and may name a class outside the document. */
 export type OntologyClass = {
@@ -105,24 +106,46 @@ function sortDocument(document: OntologyDocument): OntologyDocument {
  */
 export function compileOntology(document: OntologyDocument): CompiledOntology {
   const ordered = sortDocument(document);
-  const shapes: NodeShape[] = ordered.classes.map((entry) => {
-    const properties: PropertyShape[] = ordered.properties
+  const shapes: Shape[] = ordered.classes.map((entry) => {
+    const properties: Shape[] = ordered.properties
       .filter((property) => property.domain === entry.id)
-      .map((property) => ({
-        path: property.id,
-        ...(property.required === true ? { minCount: 1 } : {}),
-        ...(property.maxCount === undefined ? {} : { maxCount: property.maxCount }),
-        ...(property.kind === 'datatype'
-          ? { datatype: property.range, nodeKind: 'literal' as const }
-          : { classIri: property.range, nodeKind: 'iri' as const }),
-      }));
+      .map((property) => {
+        const constraints: Constraint[] = [];
+        if (property.required === true) {
+          constraints.push({ component: 'sh:MinCountConstraintComponent', minCount: 1 });
+        }
+        if (property.maxCount !== undefined) {
+          constraints.push({
+            component: 'sh:MaxCountConstraintComponent',
+            maxCount: property.maxCount,
+          });
+        }
+        if (property.kind === 'datatype') {
+          constraints.push({
+            component: 'sh:DatatypeConstraintComponent',
+            datatype: property.range,
+          });
+          constraints.push({ component: 'sh:NodeKindConstraintComponent', nodeKinds: ['literal'] });
+        } else {
+          constraints.push({ component: 'sh:ClassConstraintComponent', classIri: property.range });
+          constraints.push({ component: 'sh:NodeKindConstraintComponent', nodeKinds: ['iri'] });
+        }
+        return {
+          id: `${entry.id}#${property.id}#shape`,
+          path: predicatePath(property.id),
+          targets: [],
+          constraints,
+          properties: [],
+        };
+      });
     return {
       id: `${entry.id}#shape`,
-      targetClass: entry.id,
+      targets: [{ kind: 'class', classIri: entry.id }],
+      constraints: [],
       properties,
     };
   });
-  const compiled = { document: ordered, shapes: { shapes } };
+  const compiled = { document: ordered, shapes: { shapes, ignored: [] } };
   return {
     ...compiled,
     fingerprint: fingerprintQuads([...exportOWL(ordered), ...exportSHACL(ordered)]),

@@ -66,9 +66,19 @@ export type Literal = {
   readonly kind: 'literal';
   readonly value: string;
   readonly datatype: string;
+  /**
+   * The language tag of a `rdf:langString` literal, lower-cased, or absent.
+   *
+   * Absent rather than `''` for a plain literal, because that is what decides identity: a literal
+   * with no tag and one tagged with the empty string are not the same term, and a field that
+   * defaults to `''` makes them indistinguishable. It is a separate field rather than part of
+   * `value` because two systems that disagree about whether the tag belongs inside the quotes
+   * would otherwise produce different `value`s for the same term.
+   */
+  readonly language?: string;
 };
 
-/** A blank node. `label` is content-derived; see `blankFrom`. */
+/** A blank node. `label` is content-derived for projections; see `blankFrom`. */
 export type BlankNode = { readonly kind: 'blank'; readonly label: string };
 
 export type Term = Iri | Literal | BlankNode;
@@ -91,6 +101,21 @@ export function iri(value: string): Iri {
 
 export function literal(value: string, datatype: string = `${XSD}string`): Literal {
   return { kind: 'literal', value, datatype };
+}
+
+/**
+ * A language-tagged literal.
+ *
+ * The tag is lower-cased because `RDF 1.1 Concepts` says language tags are compared
+ * case-insensitively; storing the spelling a document happened to use would make `EN` and `en` two
+ * terms, and then `sh:uniqueLang` would find two languages where there is one.
+ */
+export function langLiteral(value: string, language: string): Literal {
+  return { kind: 'literal', value, datatype: `${RDF}langString`, language: language.toLowerCase() };
+}
+
+export function blankNode(label: string): BlankNode {
+  return blank(label);
 }
 
 function blank(label: string): BlankNode {
@@ -126,7 +151,13 @@ export function codePointCompare(a: string, b: string): number {
  */
 export function termKey(term: Term): string {
   if (term.kind === 'iri') return `I<${term.value}>`;
-  if (term.kind === 'literal') return `L"${term.value}"^^<${term.datatype}>`;
+  if (term.kind === 'literal') {
+    // The tag sits between the text and the datatype rather than replacing it: `rdf:langString` is
+    // the datatype of a tagged literal, so dropping it would make `"a"@en` and `"a"` differ only by
+    // a field a consumer might not look at. Keeping both makes every difference visible in one key.
+    const tag = term.language === undefined ? '' : `@${term.language}`;
+    return `L"${term.value}"${tag}^^<${term.datatype}>`;
+  }
   return `B_:${term.label}`;
 }
 

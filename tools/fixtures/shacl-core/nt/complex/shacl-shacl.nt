@@ -1,0 +1,13 @@
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/complex/shacl-shacl> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/complex/shacl-shacl> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Validate> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/complex/shacl-shacl> <http://www.w3.org/2000/01/rdf-schema#label> "frozen eat your own ( eat your own frozen dogfood )"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/complex/shacl-shacl> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b0 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/complex/shacl-shacl> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b2 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/complex/shacl-shacl> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> _:b1 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/complex/shacl-shacl> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/complex/shacl-shacl-data-shapes.ttl> .
+_:b0 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/complex/shacl-shacl-data-shapes.ttl> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationReport> .
+_:b1 <http://www.w3.org/ns/shacl#conforms> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/complex/shacl-shacl> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .

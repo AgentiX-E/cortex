@@ -1,0 +1,46 @@
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#InvalidInstance1> <http://datashapes.org/sh/tests/core/property/pattern-001.test#property> "Maria"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#InvalidInstance1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/core/property/pattern-001.test#TestShape> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#InvalidInstance1> <http://www.w3.org/2000/01/rdf-schema#label> "Invalid instance1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#InvalidInstance2> <http://datashapes.org/sh/tests/core/property/pattern-001.test#property> "john"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#InvalidInstance2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/core/property/pattern-001.test#TestShape> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#InvalidInstance2> <http://www.w3.org/2000/01/rdf-schema#label> "Invalid instance2"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#TestShape-property> <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#TestShape-property> <http://www.w3.org/ns/shacl#path> <http://datashapes.org/sh/tests/core/property/pattern-001.test#property> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#TestShape-property> <http://www.w3.org/ns/shacl#pattern> "Joh"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#TestShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#TestShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#TestShape> <http://www.w3.org/2000/01/rdf-schema#label> "Test shape"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#TestShape> <http://www.w3.org/ns/shacl#property> <http://datashapes.org/sh/tests/core/property/pattern-001.test#TestShape-property> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#ValidInstance1> <http://datashapes.org/sh/tests/core/property/pattern-001.test#property> "Hi Joh"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#ValidInstance1> <http://datashapes.org/sh/tests/core/property/pattern-001.test#property> "John"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#ValidInstance1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://datashapes.org/sh/tests/core/property/pattern-001.test#TestShape> .
+<http://datashapes.org/sh/tests/core/property/pattern-001.test#ValidInstance1> <http://www.w3.org/2000/01/rdf-schema#label> "Valid instance1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/pattern-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/pattern-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Validate> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/pattern-001> <http://www.w3.org/2000/01/rdf-schema#label> "Test of sh:pattern at property shape 001"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/pattern-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b2 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/pattern-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b0 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/pattern-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> _:b4 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/pattern-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/pattern-001> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b1 <http://www.w3.org/ns/shacl#focusNode> <http://datashapes.org/sh/tests/core/property/pattern-001.test#InvalidInstance2> .
+_:b1 <http://www.w3.org/ns/shacl#resultPath> <http://datashapes.org/sh/tests/core/property/pattern-001.test#property> .
+_:b1 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b1 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://www.w3.org/ns/shacl#PatternConstraintComponent> .
+_:b1 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/core/property/pattern-001.test#TestShape-property> .
+_:b1 <http://www.w3.org/ns/shacl#value> "john"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b2 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/pattern-001> .
+_:b2 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/pattern-001> .
+_:b3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b3 <http://www.w3.org/ns/shacl#focusNode> <http://datashapes.org/sh/tests/core/property/pattern-001.test#InvalidInstance1> .
+_:b3 <http://www.w3.org/ns/shacl#resultPath> <http://datashapes.org/sh/tests/core/property/pattern-001.test#property> .
+_:b3 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b3 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://www.w3.org/ns/shacl#PatternConstraintComponent> .
+_:b3 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/core/property/pattern-001.test#TestShape-property> .
+_:b3 <http://www.w3.org/ns/shacl#value> "Maria"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationReport> .
+_:b4 <http://www.w3.org/ns/shacl#conforms> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+_:b4 <http://www.w3.org/ns/shacl#result> _:b1 .
+_:b4 <http://www.w3.org/ns/shacl#result> _:b3 .

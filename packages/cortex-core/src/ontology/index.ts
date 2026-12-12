@@ -40,19 +40,51 @@ export { indexQuads, type QuadIndex } from './quad-index.js';
 
 export {
   IMPLEMENTED_COMPONENTS,
+  DATATYPE_LEXICAL_DECLINED,
+  WELL_KNOWN_SEVERITIES,
   compareReports,
   normalizeReportForFullCompliance,
+  readComponent,
+  readSeverity,
+  readShapesGraph,
+  shapeKeyForRow,
   validateShapes,
   type ComplianceVerdict,
+  type Constraint,
   type ConstraintComponent,
-  type NodeShape,
+  type NodeKind,
   type NormalizedReport,
-  type PropertyShape,
+  type Shape,
   type ShapeSeverity,
+  type ShapeTarget,
   type ShapesGraph,
   type ValidationReport,
   type ValidationResult,
 } from './shapes.js';
+
+export {
+  evaluatePath,
+  predicatePath,
+  readList,
+  readPath,
+  renderPath,
+  type PathIssue,
+  type PathRead,
+  type PropertyPath,
+} from './paths.js';
+
+export { parseNTriples, serializeNTriples, type NTriplesOptions } from './ntriples.js';
+
+export {
+  readConformanceSuite,
+  runConformanceSuite,
+  type ConformanceCase,
+  type ConformanceFile,
+  type ConformanceOptions,
+  type ConformanceOutcome,
+  type ConformanceReading,
+  type ConformanceSuite,
+} from './conformance.js';
 
 export {
   compileOntology,

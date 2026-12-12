@@ -17,9 +17,17 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createOntologyGate, ontologySupport } from '../ontology.js';
-import type { OntologyDocument, Quad } from '@agentix-e/cortex-core/ontology';
-import { RDF, XSD, iri, literal } from '@agentix-e/cortex-core/ontology';
+import { createOntologyGate, createShapesGate, ontologySupport } from '../ontology.js';
+import type { OntologyDocument, Quad, ValidationReport } from '@agentix-e/cortex-core/ontology';
+import {
+  RDF,
+  XSD,
+  iri,
+  literal,
+  parseNTriples,
+  serializeNTriples,
+  termKey,
+} from '@agentix-e/cortex-core/ontology';
 
 const EX = 'https://example.test/';
 const TYPE = iri(`${RDF}type`);
@@ -124,7 +132,7 @@ describe('ontologySupport', () => {
   it('reports an intact inventory with the specification’s denominator', () => {
     const support = ontologySupport();
     expect(support.violations).toEqual([]);
-    expect(support.capabilities).toBe(90);
+    expect(support.capabilities).toBe(101);
     expect(support.census.total).toBe(support.capabilities);
     expect(support.rules.declared).toBe(78);
     expect(support.rules.implemented).toBe(78);
@@ -135,10 +143,37 @@ describe('ontologySupport', () => {
     expect(support.datatypes).toContain(`${'http://www.w3.org/2001/XMLSchema#'}integer`);
   });
 
-  it('lists the six implemented components by their specification names', () => {
+  it('lists every implemented component by its specification name', () => {
     const support = ontologySupport();
-    expect(support.components).toHaveLength(6);
+    // Twenty-eight, and the number is asserted rather than described: a component list that shrank
+    // would make the validator smaller than its claim without failing anything else.
+    expect(support.components).toHaveLength(28);
     expect(support.components).toContain('sh:ClassConstraintComponent');
+    expect(support.components).toContain('sh:MinLengthConstraintComponent');
+    // The three disjunctions count as one component each, not as three.
+    expect(new Set(support.components).size).toBe(28);
+  });
+
+  it('declares the datatypes it declines to check lexically', () => {
+    const support = ontologySupport();
+    // `sh:datatype` over one of these catches the wrong datatype and accepts a malformed literal of
+    // the right one, so the list is published: `"zz"^^xsd:hexBinary` conforms here and a user reading
+    // only the passing report would not know that.
+    expect(support.declinedDatatypes.length).toBeGreaterThan(10);
+    expect(support.declinedDatatypes).toContain(`${XSD}hexBinary`);
+    // The two lists answer different questions — the RL datatype map versus "matched but unspelled" —
+    // so overlap is expected and neither contains the other. What must hold is that the datatypes
+    // whose forms ARE checked are not in this list.
+    expect(support.declinedDatatypes).not.toContain(`${XSD}integer`);
+    expect(support.declinedDatatypes).not.toContain(`${XSD}dateTime`);
+    expect(support.datatypes).toContain(`${XSD}integer`);
+  });
+
+  it('names the severities it renders by local name, and only those', () => {
+    const support = ontologySupport();
+    // A custom severity IRI is carried verbatim rather than coerced to one of these three; the list
+    // is the closed part of an open set, which is the only form the specification allows.
+    expect(support.severities).toEqual(['Violation', 'Warning', 'Info']);
   });
 
   it('declares every benchmark with a tier, so no score can be reported without one', () => {
@@ -151,3 +186,115 @@ describe('ontologySupport', () => {
     ).toBe(true);
   });
 });
+
+/**
+ * The received direction: a shapes graph a caller already has, checked against its own data.
+ *
+ * The distinction this block exists to make is between *our* projection and *their* file. The
+ * tests above exercise a document compiled here; the ones below never construct a document, so
+ * they fail if the reviewed direction is only reachable from the code that produced the shapes.
+ */
+describe('createShapesGate', () => {
+  const SH = 'http://www.w3.org/ns/shacl#';
+  const XSD_INTEGER = `${XSD}integer`;
+
+  /** A shapes graph written by hand, in the syntax a customer would hand us. */
+  const RECEIVED = [
+    `_:node <${RDF}type> <${SH}NodeShape> .`,
+    `_:node <${SH}targetClass> <${EX}Person> .`,
+    `_:node <${SH}property> _:prop .`,
+    `_:prop <${SH}path> <${EX}name> .`,
+    `_:prop <${SH}minCount> "1"^^<${XSD_INTEGER}> .`,
+    `_:prop <${SH}datatype> <${XSD}string> .`,
+  ].join('\n');
+
+  it('reads a graph that arrived as text and validates against it', () => {
+    const gate = createShapesGate(RECEIVED);
+    // Two shapes: the target-bearing node shape and the property shape it points at. Both are
+    // shapes in the graph, and only the first has a target — which is why the node shape is the one
+    // a validator applies and the property shape is applied through it.
+    expect(gate.shapes.shapes).toHaveLength(2);
+    expect(gate.shapes.shapes[0]?.targets).toEqual([{ kind: 'class', classIri: `${EX}Person` }]);
+    expect(gate.shapes.shapes[0]?.properties).toHaveLength(1);
+    expect(gate.shapes.shapes[1]?.targets).toEqual([]);
+    expect(gate.ignored).toEqual([]);
+    expect(gate.validate(conforming).conforms).toBe(true);
+    expect(gate.validate(violating).results[0]?.sourceConstraintComponent).toBe(
+      'sh:DatatypeConstraintComponent',
+    );
+  });
+
+  it('reports what it did not interpret instead of answering as though it had', () => {
+    // `sh:flags "x"` is not a flag this build implements. Dropping the pattern silently would make
+    // the four characters below the model of a validator that answers a narrower question.
+    const gate = createShapesGate(
+      [
+        `_:node <${RDF}type> <${SH}NodeShape> .`,
+        `_:node <${SH}targetClass> <${EX}Person> .`,
+        `_:node <${SH}property> _:prop .`,
+        `_:prop <${SH}path> <${EX}name> .`,
+        `_:prop <${SH}minCount> "1"^^<${XSD_INTEGER}> .`,
+        `_:prop <${SH}pattern> "^A" .`,
+        `_:prop <${SH}flags> "x" .`,
+      ].join('\n'),
+    );
+    expect(gate.ignored).toEqual(['sh:pattern flags "x" are not supported']);
+    // The interpreted constraint still answers: partial is not the same as useless.
+    const report = gate.validate([{ s: alice, p: TYPE, o: person }]);
+    expect(report.conforms).toBe(false);
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]?.sourceConstraintComponent).toBe('sh:MinCountConstraintComponent');
+  });
+
+  it("round-trips the gate's own SHACL projection through text, losing nothing", () => {
+    const gate = createOntologyGate(DOCUMENT);
+    const reread = createShapesGate(gate.shaclText);
+    // The text is a canonical form: parsing and re-serialising it changes no byte. That is what makes
+    // it safe to write to a file, commit, diff and hand to another engine.
+    expect(serializeNTriples(parseNTriples(gate.shaclText))).toBe(gate.shaclText);
+    expect(gate.shapes.ignored).toEqual([]);
+    expect(reread.ignored).toEqual([]);
+    // Equivalence is claimed on the obligation a report states, not on shape identity: the export
+    // names its node shapes in the SHACL namespace and leaves its property shapes blank, so the two
+    // graphs differ in naming and must not differ in what they require.
+    expect(obligations(reread.validate(violating))).toEqual(obligations(gate.validate(violating)));
+    expect(obligations(reread.validate(conforming))).toEqual([]);
+    // The number of shapes is larger on the way back, and that is the difference being documented:
+    // a compiled model nests property shapes inside their class's shape, while a read graph lists
+    // every shape flat, because a shape written by a human may be pointed at from several places.
+    expect(reread.shapes.shapes.length).toBeGreaterThan(gate.shapes.shapes.length);
+  });
+
+  it('accepts quads directly, so a caller holding a graph need not serialise it', () => {
+    const gate = createOntologyGate(DOCUMENT);
+    const direct = createShapesGate(gate.shapes);
+    expect(direct.ignored).toEqual([]);
+    expect(direct.validate(conforming).conforms).toBe(true);
+  });
+
+  it('refuses text that is not N-Triples rather than reading a prefix of it', () => {
+    // A Turtle document is the near miss: it looks like the real thing and would parse as zero
+    // quads, which is a validator over nothing reporting that everything conforms.
+    expect(() => createShapesGate('@prefix sh: <http://www.w3.org/ns/shacl#> .')).toThrow();
+  });
+});
+
+/**
+ * What a report *obliges*, independent of which graph stated the obligation.
+ *
+ * Focus, path, component and value — everything the suite compares except `sh:sourceShape`, which
+ * names the shape that spoke rather than the requirement it stated. Two graphs can name the same
+ * requirement differently; they cannot require different things and be the same graph.
+ */
+function obligations(report: ValidationReport): readonly string[] {
+  return report.results
+    .map((result) =>
+      [
+        termKey(result.focusNode),
+        result.resultPath ?? '',
+        result.sourceConstraintComponent,
+        result.value === undefined ? '' : termKey(result.value),
+      ].join('|'),
+    )
+    .sort();
+}

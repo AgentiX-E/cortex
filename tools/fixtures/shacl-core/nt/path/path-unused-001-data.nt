@@ -1,0 +1,2 @@
+<http://example.org/shacl/tests/i> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/shacl/tests/C> .
+<http://example.org/shacl/tests/j> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/shacl/tests/D> .

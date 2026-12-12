@@ -1,0 +1,3 @@
+<http://example.org/shacl/tests/j> <http://example.org/shacl/tests/p> <http://example.org/shacl/tests/i> .
+<http://example.org/shacl/tests/k> <http://example.org/shacl/tests/p> <http://example.org/shacl/tests/j> .
+<http://example.org/shacl/tests/l> <http://example.org/shacl/tests/p> <http://example.org/shacl/tests/j> .

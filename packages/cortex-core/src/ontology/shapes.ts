@@ -1,18 +1,39 @@
 /**
- * SHACL Core, minus the parts that need a SPARQL engine.
+ * SHACL Core validation, as a value function over two graphs.
  *
- * ## What is implemented, and what is deliberately not
+ * ## What "as a value" buys here
  *
- * Six constraint components: `sh:minCount`, `sh:maxCount`, `sh:datatype`, `sh:nodeKind`,
- * `sh:class` and `sh:in`. Target selection is `sh:targetClass` and `sh:targetSubjectsOf`. That is a
- * *subset*, and the subset is declared in `IMPLEMENTED_COMPONENTS` rather than described in prose,
- * because a conformance claim has to be computable from the artifact.
+ * There is no shapes store, no validation session, no `validate()` that must be followed by
+ * `close()`. `validateShapes(data, shapes)` takes two quad arrays and returns a report; the same two
+ * arguments always produce the same report, in Node and in a browser. That is what makes the
+ * conformance claim checkable: a suite of `(data, shapes, expected)` triples is enough to decide
+ * whether the validator agrees, and nothing in the decision depends on the machine it ran on.
  *
- * The excluded components — `sh:sparql`, `sh:js`, the property-path family (`sh:inversePath`,
- * `sh:alternativePath`, `sh:zeroOrMorePath`), `sh:node`, `sh:qualifiedValueShape` and the
- * arithmetic range pair — are excluded because each of them needs either a query engine, a script
- * runtime, or a second validation pass with its own recursion budget. Adding them is a change to
- * one table; pretending they are supported is a claim that fails the first W3C case that uses one.
+ * ## One evaluator, two shape kinds
+ *
+ * A node shape and a property shape differ in exactly one thing: how the *value nodes* are found.
+ * For a node shape they are the focus node itself; for a property shape they are the nodes reachable
+ * from the focus node along `sh:path`. Every constraint component then applies to value nodes, which
+ * is why this file has one `evaluateShape` and no special case per shape kind. The first version had
+ * property shapes as a separate structure with their own loop, and that is where the `sh:class`
+ * defect lived: the class check was written inside the property loop and assumed every value was an
+ * IRI, so a blank node typed with the class was reported as a violation.
+ *
+ * ## What the reader refuses to guess
+ *
+ * A shapes graph can contain predicates this build does not implement. Dropping them silently would
+ * make the validator *smaller* than the graph it was given and therefore more likely to say
+ * "conforms" — the worst possible failure direction. So `readShapesGraph` returns `ignored`: every
+ * `sh:` predicate it did not interpret, sorted. A caller that needs an honest number filters on
+ * `ignored.length === 0`; a caller that does not still gets an accurate report over the part it
+ * asked about. This is the rule `rl.ts` applies with `datatypePairs.truncated`, one layer up.
+ *
+ * ## Severity does not decide conformance
+ *
+ * `sh:conforms` is `true` only when there are *no* results at all, not when there are none of
+ * severity `Violation`. The suite settles it: `core/misc/severity-001` expects `sh:conforms false`
+ * for a report whose single result is a `sh:Warning`. A validator that filtered by severity would
+ * pass a case written to fail.
  *
  * ## Why the report is a value and not a rendered string
  *
@@ -24,24 +45,37 @@
  * comparison.
  *
  * `normalizeReportForFullCompliance` performs that projection on the value: identity becomes the
- * canonical term key, ordering becomes the layer's one comparator, and every field outside the
- * W3C whitelist is dropped by construction (the type has nowhere to put it). The result is a list of
- * canonical rows, comparable per row — no graph-isomorphism engine, and no way for the comparator
- * to agree for the wrong reason.
+ * canonical term key, ordering becomes the layer's one comparator, and fields outside the whitelist
+ * are dropped by construction (the type has nowhere to put them). What it does *not* do is drop
+ * `sh:sourceShape` — an earlier version did, and a report that named the wrong shape compared equal.
  *
  * ## The defect a report-shaped validator hides
  *
  * A validator that returns `conforms: true` with no results cannot be distinguished from one that
  * returned `conforms: true` because it selected no focus nodes at all. `focusCensus` records the
  * focus count per shape, so a suite case with a non-empty expected report and a zero census is
- * visible as `noFocus` rather than passing quietly. This is the same defect class as a benchmark
- * row reporting 100% over zero questions.
+ * visible as `noFocus` rather than passing quietly. This is the same defect class as a benchmark row
+ * reporting 100% over zero questions.
  */
 
-import { RDF, codePointCompare, type Quad, type Term, termKey } from './terms.js';
+import {
+  RDF,
+  RDFS,
+  SH,
+  XSD,
+  codePointCompare,
+  iri,
+  type Quad,
+  type Term,
+  termKey,
+} from './terms.js';
 import { indexQuads, type QuadIndex } from './quad-index.js';
+import { evaluatePath, readList, readPath, renderPath, type PropertyPath } from './paths.js';
 
-/** The six components this validator implements. Declared so a claim can be counted. */
+const SHACL = SH;
+const OWL = 'http://www.w3.org/2002/07/owl#';
+
+/** The constraint components this build implements, named as the specification names them. */
 export const IMPLEMENTED_COMPONENTS = [
   'sh:MinCountConstraintComponent',
   'sh:MaxCountConstraintComponent',
@@ -49,46 +83,172 @@ export const IMPLEMENTED_COMPONENTS = [
   'sh:NodeKindConstraintComponent',
   'sh:ClassConstraintComponent',
   'sh:InConstraintComponent',
+  'sh:HasValueConstraintComponent',
+  'sh:MinLengthConstraintComponent',
+  'sh:MaxLengthConstraintComponent',
+  'sh:PatternConstraintComponent',
+  'sh:MinInclusiveConstraintComponent',
+  'sh:MaxInclusiveConstraintComponent',
+  'sh:MinExclusiveConstraintComponent',
+  'sh:MaxExclusiveConstraintComponent',
+  'sh:EqualsConstraintComponent',
+  'sh:DisjointConstraintComponent',
+  'sh:LessThanConstraintComponent',
+  'sh:LessThanOrEqualsConstraintComponent',
+  'sh:LanguageInConstraintComponent',
+  'sh:UniqueLangConstraintComponent',
+  'sh:ClosedConstraintComponent',
+  'sh:AndConstraintComponent',
+  'sh:OrConstraintComponent',
+  'sh:XoneConstraintComponent',
+  'sh:NotConstraintComponent',
+  'sh:NodeConstraintComponent',
+  'sh:QualifiedMinCountConstraintComponent',
+  'sh:QualifiedMaxCountConstraintComponent',
 ] as const;
 
 export type ConstraintComponent = (typeof IMPLEMENTED_COMPONENTS)[number];
 
-export type ShapeSeverity = 'Violation' | 'Warning' | 'Info';
+/**
+ * A severity: one of the three the specification names, or a custom IRI.
+ *
+ * `sh:severity` accepts any IRI, and `core/misc/severity-002` uses a custom one. A closed union of
+ * three — the first version — made that case unreadable rather than wrong, which is the better of the
+ * two failure modes but still a case the validator could not run. The three well-known severities are
+ * rendered by local name so a report reads `Violation` rather than the whole namespace, and any other
+ * IRI keeps its full form: there is no local name for it, and inventing one would make two different
+ * severities look alike.
+ */
+export type ShapeSeverity = string;
 
-/** One constraint on one predicate. `path` is an IRI value, not a property path expression. */
-export type PropertyShape = {
-  readonly path: string;
-  readonly minCount?: number;
-  readonly maxCount?: number;
-  readonly datatype?: string;
-  readonly nodeKind?: 'iri' | 'literal' | 'blank';
-  /** The object must carry `rdf:type classIri` in the same data graph. */
-  readonly classIri?: string;
-  /** Allowed lexical values: a literal's form, or an IRI's value. */
-  readonly in?: readonly string[];
-  readonly severity?: ShapeSeverity;
-};
+/** The three severities the specification names, in decreasing order of weight. */
+export const WELL_KNOWN_SEVERITIES = ['Violation', 'Warning', 'Info'] as const;
 
-/** One node shape: a target selector plus the property constraints applied to each focus node. */
-export type NodeShape = {
+export type NodeKind = 'iri' | 'literal' | 'blank';
+
+/** One target selector. A shape may declare several; the focus set is their union. */
+export type ShapeTarget =
+  | { readonly kind: 'node'; readonly node: Term }
+  | { readonly kind: 'class'; readonly classIri: string }
+  | { readonly kind: 'subjectsOf'; readonly predicate: string }
+  | { readonly kind: 'objectsOf'; readonly predicate: string };
+
+/** A constraint as data. The `component` field is what the report names. */
+export type Constraint =
+  | { readonly component: 'sh:MinCountConstraintComponent'; readonly minCount: number }
+  | { readonly component: 'sh:MaxCountConstraintComponent'; readonly maxCount: number }
+  | { readonly component: 'sh:DatatypeConstraintComponent'; readonly datatype: string }
+  | {
+      readonly component: 'sh:NodeKindConstraintComponent';
+      readonly nodeKinds: readonly NodeKind[];
+    }
+  | { readonly component: 'sh:ClassConstraintComponent'; readonly classIri: string }
+  | { readonly component: 'sh:InConstraintComponent'; readonly values: readonly Term[] }
+  | { readonly component: 'sh:HasValueConstraintComponent'; readonly value: Term }
+  | { readonly component: 'sh:MinLengthConstraintComponent'; readonly minLength: number }
+  | { readonly component: 'sh:MaxLengthConstraintComponent'; readonly maxLength: number }
+  | {
+      readonly component: 'sh:PatternConstraintComponent';
+      readonly pattern: string;
+      readonly flags?: string;
+    }
+  | { readonly component: 'sh:MinInclusiveConstraintComponent'; readonly bound: Term }
+  | { readonly component: 'sh:MaxInclusiveConstraintComponent'; readonly bound: Term }
+  | { readonly component: 'sh:MinExclusiveConstraintComponent'; readonly bound: Term }
+  | { readonly component: 'sh:MaxExclusiveConstraintComponent'; readonly bound: Term }
+  | { readonly component: 'sh:EqualsConstraintComponent'; readonly equals: PropertyPath }
+  | { readonly component: 'sh:DisjointConstraintComponent'; readonly disjoint: PropertyPath }
+  | { readonly component: 'sh:LessThanConstraintComponent'; readonly lessThan: PropertyPath }
+  | {
+      readonly component: 'sh:LessThanOrEqualsConstraintComponent';
+      readonly lessThanOrEquals: PropertyPath;
+    }
+  | {
+      readonly component: 'sh:LanguageInConstraintComponent';
+      readonly languages: readonly string[];
+    }
+  | { readonly component: 'sh:UniqueLangConstraintComponent' }
+  | {
+      readonly component: 'sh:ClosedConstraintComponent';
+      readonly ignoredProperties: readonly string[];
+    }
+  | { readonly component: 'sh:AndConstraintComponent'; readonly shapes: readonly string[] }
+  | { readonly component: 'sh:OrConstraintComponent'; readonly shapes: readonly string[] }
+  | { readonly component: 'sh:XoneConstraintComponent'; readonly shapes: readonly string[] }
+  | { readonly component: 'sh:NotConstraintComponent'; readonly shape: string }
+  | { readonly component: 'sh:NodeConstraintComponent'; readonly shape: string }
+  | {
+      readonly component: 'sh:QualifiedMinCountConstraintComponent';
+      readonly shape: string;
+      readonly count: number;
+      readonly disjoint: boolean;
+    }
+  | {
+      readonly component: 'sh:QualifiedMaxCountConstraintComponent';
+      readonly shape: string;
+      readonly count: number;
+      readonly disjoint: boolean;
+    };
+
+/**
+ * A shape: a node shape when `path` is absent, a property shape when it is present.
+ *
+ * `id` is the canonical term key of the shape node, so two reports over the same graph cite a shape
+ * the same way whether it was written inline or referenced by name.
+ */
+export type Shape = {
   readonly id: string;
-  readonly targetClass?: string;
-  readonly targetSubjectsOf?: string;
-  readonly properties: readonly PropertyShape[];
+  readonly path?: PropertyPath;
+  readonly targets: readonly ShapeTarget[];
   readonly severity?: ShapeSeverity;
+  readonly deactivated?: boolean;
+  readonly constraints: readonly Constraint[];
+  /** `sh:message`, carried onto every result this shape produces. */
+  readonly message?: string;
+  /** `sh:property` nodes. Each is itself a shape, so the recursion is uniform. */
+  readonly properties: readonly Shape[];
 };
 
-export type ShapesGraph = { readonly shapes: readonly NodeShape[] };
+/**
+ * A shapes graph, and the list of things the reader had to skip to produce it.
+ *
+ * `shapes` holds every shape node in the graph, including ones reachable only by reference: a shape
+ * named by `sh:node` is validated against but never starts a validation, and a graph that dropped it
+ * would make `sh:node` a constraint that always passes. `validateShapes` iterates only the shapes
+ * that declare a target, which is what keeps `focusCensus` about checks that actually run.
+ */
+export type ShapesGraph = {
+  readonly shapes: readonly Shape[];
+  readonly ignored: readonly string[];
+};
 
 export type ValidationResult = {
   readonly focusNode: Term;
-  readonly resultPath: string;
+  /** Absent for a node shape: the specification puts no `sh:resultPath` on one. */
+  readonly resultPath?: string;
   readonly sourceConstraintComponent: ConstraintComponent;
+  readonly sourceShape: string;
   readonly severity: ShapeSeverity;
   readonly value?: Term;
+  /**
+   * The shape's `sh:message`, when it declares one.
+   *
+   * Not part of the report the normaliser projects, because the suite's comparison rule for messages
+   * is asymmetric — an actual message is kept only when the expected graph contains that same
+   * message. `compareReports` applies that rule; the public projection stays message-free so two
+   * reports that differ only in wording still project to the same rows.
+   */
+  readonly message?: string;
 };
 
 export type ValidationReport = {
+  /**
+   * True only when the report has no results at all.
+   *
+   * Not "no violations": `core/misc/severity-001` expects `sh:conforms false` for a single
+   * `sh:Warning`, and a severity filter would pass it. The distinction matters because the suite
+   * defines the boolean as "the data conforms", and a warning is a finding.
+   */
   readonly conforms: boolean;
   readonly results: readonly ValidationResult[];
   /** Focus nodes selected per shape id. A report over zero focus nodes is not a pass. */
@@ -96,19 +256,752 @@ export type ValidationReport = {
 };
 
 const DEFAULT_SEVERITY: ShapeSeverity = 'Violation';
-const RDF_TYPE = { kind: 'iri', value: `${RDF}type` } as const;
+const RDF_TYPE = iri(`${RDF}type`);
 
-function targetNodes(index: QuadIndex, shape: NodeShape): readonly Term[] {
-  const selected = new Map<string, Term>();
-  if (shape.targetClass !== undefined) {
-    for (const quad of index.match({ p: RDF_TYPE })) {
-      if (quad.o.kind === 'iri' && quad.o.value === shape.targetClass)
-        selected.set(termKey(quad.s), quad.s);
+/** Depth cap for nested shape references (`sh:node`, `sh:and`, ...). */
+const MAX_SHAPE_DEPTH = 64;
+
+function localName(term: Term | undefined, namespace: string): string | undefined {
+  if (term === undefined || term.kind !== 'iri' || !term.value.startsWith(namespace))
+    return undefined;
+  return term.value.slice(namespace.length);
+}
+
+/** The local part of a literal's datatype IRI, or `undefined` for a term that is not a literal. */
+function datatypeLocal(term: Term): string | undefined {
+  if (term.kind !== 'literal' || !term.datatype.startsWith(XSD)) return undefined;
+  return term.datatype.slice(XSD.length);
+}
+
+/**
+ * The severity a `sh:severity` IRI denotes.
+ *
+ * The three well-known ones by local name, every other IRI verbatim. Exported because reading a
+ * report is the inverse of producing one: a suite that states an expected `sh:resultSeverity` must
+ * be read by the same rule, or a custom severity compares two spellings of one value and the case
+ * fails for a reason that is about the reader rather than the validator.
+ */
+export function readSeverity(term: Term | undefined): ShapeSeverity | undefined {
+  if (term === undefined || term.kind !== 'iri') return undefined;
+  const local = localName(term, SHACL);
+  if (local !== undefined && (WELL_KNOWN_SEVERITIES as readonly string[]).includes(local))
+    return local;
+  return term.value;
+}
+
+const severityOf = readSeverity;
+
+/**
+ * The component a `sh:sourceConstraintComponent` IRI names, or `undefined` when this build does not
+ * implement it.
+ *
+ * `undefined` rather than the IRI: a report that says `sh:ExpressionConstraintComponent` describes a
+ * check this build cannot perform, and comparing against it would produce a diff whose cause is a
+ * missing capability — a failure dressed as a wrong answer.
+ */
+export function readComponent(term: Term | undefined): ConstraintComponent | undefined {
+  if (term === undefined || term.kind !== 'iri') return undefined;
+  const local = localName(term, SHACL);
+  if (local === undefined) return undefined;
+  const prefixed = `sh:${local}`;
+  return (IMPLEMENTED_COMPONENTS as readonly string[]).includes(prefixed)
+    ? (prefixed as ConstraintComponent)
+    : undefined;
+}
+
+function single(index: QuadIndex, node: Term, property: string): Term | undefined {
+  const values = index.objectsOf(node, iri(property));
+  return values.length === 1 ? values[0] : undefined;
+}
+
+function numberAt(
+  index: QuadIndex,
+  node: Term,
+  property: string,
+  ignored: Set<string>,
+): number | undefined {
+  const term = single(index, node, property);
+  if (term === undefined) return undefined;
+  const parsed = term.kind === 'literal' ? Number(term.value) : Number.NaN;
+  if (!Number.isFinite(parsed)) {
+    // A count that is not a number is a constraint that would compare false against everything and
+    // pass: `sh:minCount "lots"` reads as "at least lots", which is not a check. Reported, so the
+    // shape is known to be smaller than the file says.
+    ignored.add(`sh:${property.slice(SHACL.length)} (value is not a number)`);
+    return undefined;
+  }
+  return parsed;
+}
+
+function stringAt(index: QuadIndex, node: Term, property: string): string | undefined {
+  const term = single(index, node, property);
+  if (term === undefined) return undefined;
+  return term.kind === 'blank' ? undefined : term.value;
+}
+
+function iriObjects(index: QuadIndex, node: Term, property: string): readonly string[] {
+  return index
+    .objectsOf(node, iri(property))
+    .filter((term): term is Extract<Term, { kind: 'iri' }> => term.kind === 'iri')
+    .map((term) => term.value);
+}
+
+/**
+ * Whether a boolean parameter is `true`.
+ *
+ * Only the lexical form `true`, because the specification's conditions are term comparisons against
+ * `"true"^^xsd:boolean` and `"1"^^xsd:boolean` is a different term. `core/property/uniqueLang-002`
+ * is written for exactly this: a `sh:uniqueLang "1"^^xsd:boolean` must leave the constraint
+ * *inactive*, and a validator that accepted `1` reports a violation the suite says does not exist.
+ */
+function isTrue(term: Term | undefined): boolean {
+  return (
+    term !== undefined &&
+    term.kind === 'literal' &&
+    term.value === 'true' &&
+    term.datatype === `${XSD}boolean`
+  );
+}
+
+function isFalse(term: Term | undefined): boolean {
+  return (
+    term !== undefined &&
+    term.kind === 'literal' &&
+    term.value === 'false' &&
+    term.datatype === `${XSD}boolean`
+  );
+}
+
+/** A shape under construction: the mutable form a cycle needs before it can be frozen. */
+type Draft = {
+  readonly id: string;
+  path?: PropertyPath;
+  readonly targets: ShapeTarget[];
+  severity?: ShapeSeverity;
+  deactivated?: boolean;
+  message?: string;
+  readonly constraints: Constraint[];
+  readonly properties: Shape[];
+};
+
+/**
+ * Reads a shapes graph out of RDF.
+ *
+ * The walk starts from every node that could be a shape and follows references, because a shape can
+ * be reachable only through another shape's constraint (`sh:node`, `sh:and`, ...) and never appear as
+ * a subject of `sh:targetClass`. A reader that started from targets would miss exactly the shapes
+ * that are written inline, which is how most real shapes graphs are written.
+ */
+export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
+  const index = indexQuads(quads);
+  const ignored = new Set<string>();
+  const drafts = new Map<string, Draft>();
+
+  const parse = (node: Term): Draft => {
+    const key = termKey(node);
+    const existing = drafts.get(key);
+    if (existing !== undefined) return existing;
+    // Registered before it is filled, so a shape that references itself finds the draft rather than
+    // recursing. A cycle through `sh:property` is pathological, but a cycle through `sh:node` is an
+    // ordinary recursive shape and must terminate.
+    const draft: Draft = { id: key, targets: [], constraints: [], properties: [] };
+    drafts.set(key, draft);
+    fill(index, node, draft, ignored, parse);
+    return draft;
+  };
+
+  const roots = new Set<string>();
+  for (const property of [
+    'targetNode',
+    'targetClass',
+    'targetSubjectsOf',
+    'targetObjectsOf',
+    'property',
+    'path',
+    'severity',
+  ]) {
+    for (const quadruple of index.match({ p: iri(`${SHACL}${property}`) }))
+      roots.add(termKey(quadruple.s));
+  }
+  for (const quadruple of index.match({ p: RDF_TYPE })) {
+    const local = localName(quadruple.o, SHACL);
+    if (local === 'NodeShape' || local === 'PropertyShape') roots.add(termKey(quadruple.s));
+  }
+  const termOf = new Map<string, Term>();
+  for (const quadruple of index.quads) termOf.set(termKey(quadruple.s), quadruple.s);
+  for (const key of [...roots].sort(codePointCompare)) {
+    const term = termOf.get(key);
+    if (term !== undefined) parse(term);
+  }
+
+  const shapes = [...drafts.values()]
+    .sort((a, b) => codePointCompare(a.id, b.id))
+    .map((draft): Shape => ({
+      id: draft.id,
+      ...(draft.path === undefined ? {} : { path: draft.path }),
+      targets: [...draft.targets],
+      ...(draft.severity === undefined ? {} : { severity: draft.severity }),
+      ...(draft.deactivated === true ? { deactivated: true } : {}),
+      ...(draft.message === undefined ? {} : { message: draft.message }),
+      constraints: [...draft.constraints],
+      properties: [...draft.properties],
+    }));
+  return { shapes, ignored: [...ignored].sort(codePointCompare) };
+}
+
+function fill(
+  index: QuadIndex,
+  node: Term,
+  draft: Draft,
+  ignored: Set<string>,
+  parse: (node: Term) => Draft,
+): void {
+  const pathValues = index.objectsOf(node, iri(`${SHACL}path`));
+  const pathTerm = pathValues[0];
+  if (pathTerm !== undefined) {
+    const read = readPath(index, pathTerm);
+    if ('issue' in read) {
+      const detail = read.issue.kind === 'unsupported' ? `: ${read.issue.detail}` : '';
+      ignored.add(`sh:path (${read.issue.kind}${detail})`);
+    } else {
+      draft.path = read.path;
     }
   }
-  if (shape.targetSubjectsOf !== undefined) {
-    for (const quad of index.match({ p: { kind: 'iri', value: shape.targetSubjectsOf } })) {
-      selected.set(termKey(quad.s), quad.s);
+
+  for (const target of index.objectsOf(node, iri(`${SHACL}targetNode`))) {
+    draft.targets.push({ kind: 'node', node: target });
+  }
+  for (const classIri of iriObjects(index, node, `${SHACL}targetClass`)) {
+    draft.targets.push({ kind: 'class', classIri });
+  }
+  for (const predicate of iriObjects(index, node, `${SHACL}targetSubjectsOf`)) {
+    draft.targets.push({ kind: 'subjectsOf', predicate });
+  }
+  for (const predicate of iriObjects(index, node, `${SHACL}targetObjectsOf`)) {
+    draft.targets.push({ kind: 'objectsOf', predicate });
+  }
+  if (draft.path === undefined && node.kind === 'iri') {
+    // An implicit class target: a node shape that is also a class targets its own instances. This is
+    // how `core/targets/targetClassImplicit-001` is written; a reader that only looked at
+    // `sh:targetClass` would run zero checks and report conformance over an empty focus set.
+    const declared = index
+      .objectsOf(node, RDF_TYPE)
+      .some(
+        (type) =>
+          type.kind === 'iri' && (type.value === `${RDFS}Class` || type.value === `${OWL}Class`),
+      );
+    if (declared) draft.targets.push({ kind: 'class', classIri: node.value });
+  }
+
+  const severity = severityOf(single(index, node, `${SHACL}severity`));
+  if (severity !== undefined) draft.severity = severity;
+  const message = stringAt(index, node, `${SHACL}message`);
+  if (message !== undefined) draft.message = message;
+  if (isTrue(single(index, node, `${SHACL}deactivated`))) draft.deactivated = true;
+
+  const take = (property: string): Term | undefined => {
+    const values = index.objectsOf(node, iri(`${SHACL}${property}`));
+    if (values.length > 1) ignored.add(`sh:${property} (repeated: only the first value is read)`);
+    return values[0];
+  };
+
+  const minCount = numberAt(index, node, `${SHACL}minCount`, ignored);
+  if (minCount !== undefined)
+    draft.constraints.push({ component: 'sh:MinCountConstraintComponent', minCount });
+  const maxCount = numberAt(index, node, `${SHACL}maxCount`, ignored);
+  if (maxCount !== undefined)
+    draft.constraints.push({ component: 'sh:MaxCountConstraintComponent', maxCount });
+
+  const datatype = take('datatype');
+  if (datatype !== undefined) {
+    if (datatype.kind === 'iri') {
+      draft.constraints.push({
+        component: 'sh:DatatypeConstraintComponent',
+        datatype: datatype.value,
+      });
+    } else {
+      ignored.add('sh:datatype (value is not an IRI)');
+    }
+  }
+
+  const nodeKind = take('nodeKind');
+  if (nodeKind !== undefined) {
+    const mapped = nodeKind.kind === 'iri' ? NODE_KINDS.get(nodeKind.value) : undefined;
+    if (mapped === undefined) ignored.add('sh:nodeKind (value is not one of the six node kinds)');
+    else draft.constraints.push({ component: 'sh:NodeKindConstraintComponent', nodeKinds: mapped });
+  }
+
+  for (const classIri of iriObjects(index, node, `${SHACL}class`)) {
+    draft.constraints.push({ component: 'sh:ClassConstraintComponent', classIri });
+  }
+
+  const inList = take('in');
+  if (inList !== undefined) {
+    const members = readList(index, inList);
+    if (members === null) ignored.add('sh:in (value is not a list)');
+    else draft.constraints.push({ component: 'sh:InConstraintComponent', values: members });
+  }
+
+  const hasValue = take('hasValue');
+  if (hasValue !== undefined) {
+    draft.constraints.push({ component: 'sh:HasValueConstraintComponent', value: hasValue });
+  }
+
+  const minLength = numberAt(index, node, `${SHACL}minLength`, ignored);
+  if (minLength !== undefined) {
+    draft.constraints.push({ component: 'sh:MinLengthConstraintComponent', minLength });
+  }
+  const maxLength = numberAt(index, node, `${SHACL}maxLength`, ignored);
+  if (maxLength !== undefined) {
+    draft.constraints.push({ component: 'sh:MaxLengthConstraintComponent', maxLength });
+  }
+
+  const pattern = take('pattern');
+  if (pattern !== undefined) {
+    if (pattern.kind !== 'literal') {
+      ignored.add('sh:pattern (value is not a literal)');
+    } else {
+      const flags = stringAt(index, node, `${SHACL}flags`);
+      if (flags !== undefined && !/^[ismqu]*$/.test(flags)) {
+        ignored.add(`sh:pattern flags ${JSON.stringify(flags)} are not supported`);
+      } else if (compilePattern(pattern.value, flags) === null) {
+        // A pattern this build cannot compile is a constraint that never fires: the validator would
+        // skip it and the graph would conform to a shape it does not satisfy. Reported at read time,
+        // which makes the case blocked instead of quietly passing.
+        ignored.add(
+          `sh:pattern ${JSON.stringify(pattern.value)} is not a valid regular expression`,
+        );
+      } else if (flags === undefined) {
+        draft.constraints.push({
+          component: 'sh:PatternConstraintComponent',
+          pattern: pattern.value,
+        });
+      } else {
+        draft.constraints.push({
+          component: 'sh:PatternConstraintComponent',
+          pattern: pattern.value,
+          flags,
+        });
+      }
+    }
+  }
+
+  const ranges = [
+    ['minInclusive', 'sh:MinInclusiveConstraintComponent'],
+    ['maxInclusive', 'sh:MaxInclusiveConstraintComponent'],
+    ['minExclusive', 'sh:MinExclusiveConstraintComponent'],
+    ['maxExclusive', 'sh:MaxExclusiveConstraintComponent'],
+  ] as const;
+  for (const [property, component] of ranges) {
+    const bound = take(property);
+    if (bound === undefined) continue;
+    draft.constraints.push({ component, bound });
+  }
+
+  const comparisons = [
+    ['equals', 'sh:EqualsConstraintComponent'],
+    ['disjoint', 'sh:DisjointConstraintComponent'],
+    ['lessThan', 'sh:LessThanConstraintComponent'],
+    ['lessThanOrEquals', 'sh:LessThanOrEqualsConstraintComponent'],
+  ] as const;
+  for (const [property, component] of comparisons) {
+    const value = take(property);
+    if (value === undefined) continue;
+    const read = readPath(index, value);
+    if ('issue' in read) {
+      ignored.add(`sh:${property} (path not readable: ${read.issue.kind})`);
+      continue;
+    }
+    if (component === 'sh:EqualsConstraintComponent') {
+      draft.constraints.push({ component, equals: read.path });
+    } else if (component === 'sh:DisjointConstraintComponent') {
+      draft.constraints.push({ component, disjoint: read.path });
+    } else if (component === 'sh:LessThanConstraintComponent') {
+      draft.constraints.push({ component, lessThan: read.path });
+    } else {
+      draft.constraints.push({ component, lessThanOrEquals: read.path });
+    }
+  }
+
+  const languageIn = take('languageIn');
+  if (languageIn !== undefined) {
+    const members = readList(index, languageIn);
+    if (members === null) {
+      ignored.add('sh:languageIn (value is not a list)');
+    } else if (members.some((member) => member.kind !== 'literal')) {
+      ignored.add('sh:languageIn (a member is not a literal)');
+    } else {
+      draft.constraints.push({
+        component: 'sh:LanguageInConstraintComponent',
+        languages: members.map((member) =>
+          member.kind === 'literal' ? member.value.toLowerCase() : '',
+        ),
+      });
+    }
+  }
+
+  const uniqueLang = single(index, node, `${SHACL}uniqueLang`);
+  if (isTrue(uniqueLang)) draft.constraints.push({ component: 'sh:UniqueLangConstraintComponent' });
+  else if (
+    uniqueLang !== undefined &&
+    uniqueLang.kind === 'literal' &&
+    uniqueLang.datatype !== `${XSD}boolean`
+  ) {
+    ignored.add('sh:uniqueLang (value is not an xsd:boolean)');
+  }
+
+  const closed = single(index, node, `${SHACL}closed`);
+  if (isTrue(closed)) {
+    const ignoredTerm = single(index, node, `${SHACL}ignoredProperties`);
+    const members = ignoredTerm === undefined ? [] : readList(index, ignoredTerm);
+    if (members === null) {
+      ignored.add('sh:ignoredProperties (value is not a list)');
+    } else {
+      draft.constraints.push({
+        component: 'sh:ClosedConstraintComponent',
+        ignoredProperties: members
+          .filter((member): member is Extract<Term, { kind: 'iri' }> => member.kind === 'iri')
+          .map((member) => member.value),
+      });
+    }
+  } else if (closed !== undefined && !isFalse(closed)) {
+    ignored.add('sh:closed (value is not a boolean)');
+  }
+
+  const logic = [
+    ['and', 'sh:AndConstraintComponent'],
+    ['or', 'sh:OrConstraintComponent'],
+    ['xone', 'sh:XoneConstraintComponent'],
+  ] as const;
+  for (const [property, component] of logic) {
+    const list = take(property);
+    if (list === undefined) continue;
+    const members = readList(index, list);
+    if (members === null) {
+      ignored.add(`sh:${property} (value is not a list)`);
+      continue;
+    }
+    for (const member of members) parse(member);
+    draft.constraints.push({ component, shapes: members.map(termKey) });
+  }
+
+  const notShape = take('not');
+  if (notShape !== undefined) {
+    parse(notShape);
+    draft.constraints.push({ component: 'sh:NotConstraintComponent', shape: termKey(notShape) });
+  }
+  const nodeShape = take('node');
+  if (nodeShape !== undefined) {
+    parse(nodeShape);
+    draft.constraints.push({ component: 'sh:NodeConstraintComponent', shape: termKey(nodeShape) });
+  }
+
+  const qualifiedShape = take('qualifiedValueShape');
+  if (qualifiedShape !== undefined) {
+    parse(qualifiedShape);
+    const disjoint = isTrue(single(index, node, `${SHACL}qualifiedValueShapesDisjoint`));
+    const key = termKey(qualifiedShape);
+    const min = numberAt(index, node, `${SHACL}qualifiedMinCount`, ignored);
+    if (min !== undefined) {
+      draft.constraints.push({
+        component: 'sh:QualifiedMinCountConstraintComponent',
+        shape: key,
+        count: min,
+        disjoint,
+      });
+    }
+    const max = numberAt(index, node, `${SHACL}qualifiedMaxCount`, ignored);
+    if (max !== undefined) {
+      draft.constraints.push({
+        component: 'sh:QualifiedMaxCountConstraintComponent',
+        shape: key,
+        count: max,
+        disjoint,
+      });
+    }
+  }
+
+  for (const child of index.objectsOf(node, iri(`${SHACL}property`))) {
+    const parsed = parse(child);
+    draft.properties.push({
+      id: parsed.id,
+      ...(parsed.path === undefined ? {} : { path: parsed.path }),
+      targets: [],
+      ...(parsed.severity === undefined ? {} : { severity: parsed.severity }),
+      ...(parsed.deactivated === true ? { deactivated: true } : {}),
+      ...(parsed.message === undefined ? {} : { message: parsed.message }),
+      constraints: [...parsed.constraints],
+      properties: [...parsed.properties],
+    });
+  }
+}
+
+/**
+ * The six node kinds: three atomic and three disjunctive.
+ *
+ * The disjunctions are not a convenience — `core/node/nodeKind-001` uses them, and a reader that
+ * only knew the three atomic values would decline the whole case.
+ */
+const NODE_KINDS: ReadonlyMap<string, readonly NodeKind[]> = new Map<string, readonly NodeKind[]>([
+  [`${SHACL}IRI`, ['iri']],
+  [`${SHACL}Literal`, ['literal']],
+  [`${SHACL}BlankNode`, ['blank']],
+  [`${SHACL}BlankNodeOrIRI`, ['blank', 'iri']],
+  [`${SHACL}BlankNodeOrLiteral`, ['blank', 'literal']],
+  [`${SHACL}IRIOrLiteral`, ['iri', 'literal']],
+]);
+
+/**
+ * The numeric value of a literal, or `null` when the literal is not a number.
+ *
+ * `xsd:integer` and its derived types are integers; `xsd:decimal`, `xsd:float` and `xsd:double` are
+ * reals. Anything else is not comparable with a number, and returning `null` rather than `NaN` keeps
+ * `sh:minInclusive` from silently accepting a string that happened to parse.
+ */
+function numeric(term: Term): number | null {
+  if (term.kind !== 'literal') return null;
+  const local = datatypeLocal(term);
+  if (local === undefined || !NUMERIC_DATATYPES.has(local)) return null;
+  if (INTEGER_DATATYPES.has(local) && !INTEGER_LEXICAL.test(term.value)) return null;
+  const parsed = Number(term.value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+const INTEGER_LEXICAL = /^[+-]?[0-9]+$/;
+/** Whether an `xsd:date`/`xsd:dateTime` lexical form carries a timezone. */
+const HAS_ZONE = /(Z|[+-][0-9]{2}:[0-9]{2})$/;
+const INTEGER_DATATYPES = new Set([
+  'integer',
+  'int',
+  'long',
+  'short',
+  'byte',
+  'nonNegativeInteger',
+  'nonPositiveInteger',
+  'negativeInteger',
+  'positiveInteger',
+  'unsignedLong',
+  'unsignedInt',
+  'unsignedShort',
+  'unsignedByte',
+]);
+const NUMERIC_DATATYPES = new Set([...INTEGER_DATATYPES, 'decimal', 'float', 'double']);
+
+/**
+ * A comparison for the range family and for `sh:lessThan`, or `null` when the terms are not
+ * comparable.
+ *
+ * The specification's range constraints say "must be greater than or equal to", so a pair that
+ * cannot be ordered is a violation rather than a pass, and `sh:lessThan` has the same shape of rule.
+ * Returning `null` and letting the caller decide keeps that policy in one place rather than split
+ * between a comparator and four call sites.
+ */
+function compareTerms(left: Term, right: Term): number | null {
+  const leftNumber = numeric(left);
+  const rightNumber = numeric(right);
+  if (leftNumber !== null && rightNumber !== null) {
+    return leftNumber === rightNumber ? 0 : leftNumber < rightNumber ? -1 : 1;
+  }
+  if (left.kind === 'literal' && right.kind === 'literal' && left.datatype === right.datatype) {
+    if (left.datatype === `${XSD}string` || left.datatype === `${XSD}boolean`) {
+      return codePointCompare(left.value, right.value);
+    }
+    if (left.datatype === `${XSD}date` || left.datatype === `${XSD}dateTime`) {
+      // XSD's ordering over dates is partial: a value with a timezone and one without are
+      // incomparable, not equal and not ordered. `core/node/minInclusive-003` is written for exactly
+      // that pair, and a comparator that assumed UTC would call it conforming.
+      const leftZone = HAS_ZONE.test(left.value);
+      const rightZone = HAS_ZONE.test(right.value);
+      if (leftZone !== rightZone) return null;
+      // A value with no zone is read as UTC: `Date.parse` would read it as local time, which makes
+      // the answer depend on the machine's clock settings.
+      const a = Date.parse(leftZone ? left.value : `${left.value}Z`);
+      const b = Date.parse(rightZone ? right.value : `${right.value}Z`);
+      if (Number.isNaN(a) || Number.isNaN(b)) return null;
+      return a === b ? 0 : a < b ? -1 : 1;
+    }
+  }
+  return null;
+}
+
+/**
+ * The string a length or pattern constraint measures, or `null` for a term with none.
+ *
+ * The specification is explicit that a blank node is a *violation*, not a skip: "For each value node
+ * v where the length ... is less than $minLength, **or where v is a blank node**, there is a
+ * validation result with v as sh:value". The first version of this function returned `null` and the
+ * callers skipped, which turned three components into no-ops for every blank node — visible only in
+ * `core/node/minLength-001`, `maxLength-001` and `pattern-001`, all of which expect a result whose
+ * value is a blank node.
+ */
+function stringForm(term: Term): string | null {
+  return term.kind === 'blank' ? null : term.value;
+}
+
+/**
+ * The lexical check for `sh:datatype`.
+ *
+ * `core/property/datatype-ill-formed` expects a violation for `"aldi"^^xsd:integer`, so datatype
+ * equality alone is not the constraint: the literal must also be well-formed for its datatype. The
+ * table covers the datatypes the suite uses plus the numeric family they derive from. A datatype
+ * outside it is **accepted**, and `DATATYPE_LEXICAL_DECLINED` is exported so a caller can see that
+ * the decision was made by absence rather than by check — the same honesty `rl.ts` applies to
+ * `xsd:hexBinary`.
+ */
+const DATATYPE_LEXICAL: ReadonlyMap<string, (value: string) => boolean> = new Map<
+  string,
+  (value: string) => boolean
+>([
+  [`${XSD}string`, () => true],
+  [`${RDF}langString`, () => true],
+  [`${RDF}HTML`, () => true],
+  [
+    `${XSD}boolean`,
+    (value) => value === 'true' || value === 'false' || value === '1' || value === '0',
+  ],
+  [`${XSD}decimal`, (value) => /^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)$/.test(value)],
+  [
+    `${XSD}float`,
+    (value) =>
+      /^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$/.test(value) ||
+      value === 'INF' ||
+      value === '-INF' ||
+      value === 'NaN',
+  ],
+  [
+    `${XSD}double`,
+    (value) =>
+      /^[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$/.test(value) ||
+      value === 'INF' ||
+      value === '-INF' ||
+      value === 'NaN',
+  ],
+  [
+    `${XSD}date`,
+    (value) => /^-?[0-9]{4,}-[0-9]{2}-[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})?$/.test(value),
+  ],
+  [
+    `${XSD}dateTime`,
+    (value) =>
+      /^-?[0-9]{4,}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$/.test(
+        value,
+      ),
+  ],
+  [
+    `${XSD}time`,
+    (value) => /^[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})?$/.test(value),
+  ],
+]);
+
+const DATATYPE_BOUNDS: ReadonlyMap<string, readonly [number, number]> = new Map<
+  string,
+  readonly [number, number]
+>([
+  [`${XSD}byte`, [-128, 127]],
+  [`${XSD}short`, [-32768, 32767]],
+  [`${XSD}int`, [-2147483648, 2147483647]],
+  [`${XSD}unsignedByte`, [0, 255]],
+  [`${XSD}unsignedShort`, [0, 65535]],
+  [`${XSD}unsignedInt`, [0, 4294967295]],
+  [`${XSD}nonNegativeInteger`, [0, Number.POSITIVE_INFINITY]],
+  [`${XSD}nonPositiveInteger`, [Number.NEGATIVE_INFINITY, 0]],
+  [`${XSD}positiveInteger`, [1, Number.POSITIVE_INFINITY]],
+  [`${XSD}negativeInteger`, [Number.NEGATIVE_INFINITY, -1]],
+]);
+
+/** The datatypes whose lexical form this build does not check. Exported, not hidden. */
+export const DATATYPE_LEXICAL_DECLINED: readonly string[] = Object.freeze([
+  `${XSD}hexBinary`,
+  `${XSD}base64Binary`,
+  `${XSD}anyURI`,
+  `${XSD}duration`,
+  `${XSD}gYear`,
+  `${XSD}gYearMonth`,
+  `${XSD}gMonth`,
+  `${XSD}gMonthDay`,
+  `${XSD}gDay`,
+  `${XSD}normalizedString`,
+  `${XSD}token`,
+  `${XSD}language`,
+  `${XSD}Name`,
+  `${XSD}NCName`,
+  `${XSD}NMTOKEN`,
+]);
+
+function wellFormed(term: Term): boolean {
+  if (term.kind !== 'literal') return false;
+  const check = DATATYPE_LEXICAL.get(term.datatype);
+  if (check === undefined) {
+    // The integer family shares one lexical rule; without this arm `xsd:integer` would fall through
+    // to "declined" and `"aldi"^^xsd:integer` would pass, which is exactly the case the suite has.
+    const local = datatypeLocal(term);
+    if (local === undefined || !INTEGER_DATATYPES.has(local)) return true;
+    if (!INTEGER_LEXICAL.test(term.value)) return false;
+  } else if (!check(term.value)) {
+    return false;
+  }
+  // The bounds live on the datatype, not on the lexical rule: `"300"^^xsd:byte` is a well-formed
+  // numeral and an out-of-range byte, and `core/property/datatype-ill-formed` expects the second.
+  //
+  // Applied once, after either arm, rather than twice — the first version had a copy inside the
+  // integer branch and another after it, and the second copy could not run because every bounded
+  // datatype is an integer. One reachable copy is worth more than two where one is decoration.
+  const bounds = DATATYPE_BOUNDS.get(term.datatype);
+  if (bounds === undefined) return true;
+  const value = Number(term.value);
+  if (!Number.isFinite(value)) return false;
+  return value >= bounds[0] && value <= bounds[1];
+}
+
+type Context = {
+  readonly index: QuadIndex;
+  readonly shapes: ReadonlyMap<string, Shape>;
+};
+
+/** Every class that `classIri` is a subclass of, including itself. */
+function classClosure(index: QuadIndex, classIri: string): ReadonlySet<string> {
+  const classes = new Set([classIri]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const quadruple of index.match({ p: iri(`${RDFS}subClassOf`) })) {
+      if (quadruple.o.kind !== 'iri' || !classes.has(quadruple.o.value)) continue;
+      if (quadruple.s.kind !== 'iri' || classes.has(quadruple.s.value)) continue;
+      classes.add(quadruple.s.value);
+      grew = true;
+    }
+  }
+  return classes;
+}
+
+function isInstance(index: QuadIndex, node: Term, classIri: string): boolean {
+  const classes = classClosure(index, classIri);
+  return index
+    .objectsOf(node, RDF_TYPE)
+    .some((type) => type.kind === 'iri' && classes.has(type.value));
+}
+
+function targetNodes(context: Context, shape: Shape): readonly Term[] {
+  const { index } = context;
+  const selected = new Map<string, Term>();
+  for (const target of shape.targets) {
+    if (target.kind === 'node') {
+      selected.set(termKey(target.node), target.node);
+      continue;
+    }
+    if (target.kind === 'class') {
+      // SHACL instance = `rdf:type` plus `rdfs:subClassOf` closure. Without the closure,
+      // `core/property/class-001` reports a subclass instance as a violation.
+      const classes = classClosure(index, target.classIri);
+      for (const quadruple of index.match({ p: RDF_TYPE })) {
+        if (quadruple.o.kind !== 'iri' || !classes.has(quadruple.o.value)) continue;
+        selected.set(termKey(quadruple.s), quadruple.s);
+      }
+      continue;
+    }
+    for (const quadruple of index.match({ p: iri(target.predicate) })) {
+      const node = target.kind === 'subjectsOf' ? quadruple.s : quadruple.o;
+      selected.set(termKey(node), node);
     }
   }
   return [...selected.entries()]
@@ -116,118 +1009,359 @@ function targetNodes(index: QuadIndex, shape: NodeShape): readonly Term[] {
     .map(([, term]) => term);
 }
 
-/**
- * The canonical spelling of a result's value, or the empty string when it has none.
- *
- * One helper rather than a ternary in two places: the comparator and the normaliser must agree on
- * what "no value" sorts as, and a second copy of that rule is a second chance to disagree. It also
- * puts the `undefined` arm where a test reaches it -- a minCount result has no value, while a
- * datatype result does -- instead of inside a comparator that only ever sees two results of the same
- * component.
- */
+function conformsTo(context: Context, shapeId: string, node: Term, depth: number): boolean {
+  const shape = context.shapes.get(shapeId);
+  if (shape === undefined) return true;
+  return evaluateShape(context, shape, node, depth + 1).length === 0;
+}
+
+function compilePattern(pattern: string, flags: string | undefined): RegExp | null {
+  let source = pattern;
+  let modifiers = '';
+  for (const flag of flags ?? '') {
+    if (flag === 'q') source = source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    else if (flag === 'i' || flag === 's' || flag === 'm' || flag === 'u') modifiers += flag;
+  }
+  try {
+    return new RegExp(source, modifiers);
+  } catch {
+    return null;
+  }
+}
+
 function valueKey(result: ValidationResult): string {
   return result.value === undefined ? '' : termKey(result.value);
 }
 
+/**
+ * Validates one focus node against one shape, and returns the results.
+ *
+ * A shape's own `properties` are evaluated as separate shapes, so a nested property shape reports
+ * its own `sourceShape` and the report stays a flat list — the shape the suite's expected graphs
+ * describe, and the shape a caller wants when it asks "which constraint failed".
+ */
+/** The qualified value shapes a property shape declares, when they ask to be mutually exclusive. */
+function qualifiedDisjointShapes(shape: Shape): readonly string[] {
+  const out: string[] = [];
+  for (const constraint of shape.constraints) {
+    if (
+      constraint.component !== 'sh:QualifiedMinCountConstraintComponent' &&
+      constraint.component !== 'sh:QualifiedMaxCountConstraintComponent'
+    ) {
+      continue;
+    }
+    if (constraint.disjoint === true) out.push(constraint.shape);
+  }
+  return out;
+}
+
+function evaluateShape(
+  context: Context,
+  shape: Shape,
+  focus: Term,
+  depth: number,
+  inherited: ShapeSeverity = DEFAULT_SEVERITY,
+  siblings: readonly string[] = [],
+): ValidationResult[] {
+  if (depth > MAX_SHAPE_DEPTH) return [];
+  if (shape.deactivated === true) return [];
+  const out: ValidationResult[] = [];
+  // A property shape that declares no severity takes the one of the shape that owns it. Without
+  // this, a node shape marked `sh:Info` reports its own constraints as Info and its properties' as
+  // Violation -- two answers for one document.
+  const severity = shape.severity ?? inherited;
+  const path = shape.path;
+  const values = path === undefined ? [focus] : evaluatePath(context.index, focus, path);
+  const resultPath = path === undefined ? undefined : renderPath(path);
+  const message = shape.message;
+  const base = (component: ConstraintComponent, value?: Term): ValidationResult => ({
+    focusNode: focus,
+    ...(resultPath === undefined ? {} : { resultPath }),
+    sourceConstraintComponent: component,
+    sourceShape: shape.id,
+    severity,
+    ...(value === undefined ? {} : { value }),
+    ...(message === undefined ? {} : { message }),
+  });
+
+  for (const constraint of shape.constraints) {
+    switch (constraint.component) {
+      case 'sh:MinCountConstraintComponent':
+        if (values.length < constraint.minCount) out.push(base(constraint.component));
+        break;
+      case 'sh:MaxCountConstraintComponent':
+        if (values.length > constraint.maxCount) out.push(base(constraint.component));
+        break;
+      case 'sh:DatatypeConstraintComponent':
+        for (const value of values) {
+          const ok =
+            value.kind === 'literal' && value.datatype === constraint.datatype && wellFormed(value);
+          if (!ok) out.push(base(constraint.component, value));
+        }
+        break;
+      case 'sh:NodeKindConstraintComponent':
+        for (const value of values) {
+          if (!constraint.nodeKinds.includes(value.kind))
+            out.push(base(constraint.component, value));
+        }
+        break;
+      case 'sh:ClassConstraintComponent':
+        for (const value of values) {
+          // A blank node can be a class instance, and `core/property/class-001` has exactly that
+          // case; requiring an IRI here was a defect, not a simplification.
+          if (!isInstance(context.index, value, constraint.classIri))
+            out.push(base(constraint.component, value));
+        }
+        break;
+      case 'sh:InConstraintComponent': {
+        const allowed = new Set(constraint.values.map(termKey));
+        for (const value of values) {
+          if (!allowed.has(termKey(value))) out.push(base(constraint.component, value));
+        }
+        break;
+      }
+      case 'sh:HasValueConstraintComponent':
+        if (!values.some((value) => termKey(value) === termKey(constraint.value))) {
+          out.push(base(constraint.component));
+        }
+        break;
+      case 'sh:MinLengthConstraintComponent':
+      case 'sh:MaxLengthConstraintComponent':
+        for (const value of values) {
+          const text = stringForm(value);
+          if (text === null) {
+            out.push(base(constraint.component, value));
+            continue;
+          }
+          const length = Array.from(text).length;
+          const bad =
+            constraint.component === 'sh:MinLengthConstraintComponent'
+              ? length < constraint.minLength
+              : length > constraint.maxLength;
+          if (bad) out.push(base(constraint.component, value));
+        }
+        break;
+      case 'sh:PatternConstraintComponent': {
+        const expression = compilePattern(constraint.pattern, constraint.flags);
+        if (expression === null) break;
+        for (const value of values) {
+          const text = stringForm(value);
+          if (text === null || !expression.test(text)) out.push(base(constraint.component, value));
+        }
+        break;
+      }
+      case 'sh:MinInclusiveConstraintComponent':
+      case 'sh:MaxInclusiveConstraintComponent':
+      case 'sh:MinExclusiveConstraintComponent':
+      case 'sh:MaxExclusiveConstraintComponent':
+        for (const value of values) {
+          const order = compareTerms(value, constraint.bound);
+          const bad =
+            order === null ||
+            (constraint.component === 'sh:MinInclusiveConstraintComponent' && order < 0) ||
+            (constraint.component === 'sh:MaxInclusiveConstraintComponent' && order > 0) ||
+            (constraint.component === 'sh:MinExclusiveConstraintComponent' && order <= 0) ||
+            (constraint.component === 'sh:MaxExclusiveConstraintComponent' && order >= 0);
+          if (bad) out.push(base(constraint.component, value));
+        }
+        break;
+      case 'sh:EqualsConstraintComponent': {
+        // The specification's rule is a set equality, and the result is one row per node in the
+        // symmetric difference — not one row for the shape. `core/property/equals-001` has a case
+        // where the shape's own path is empty and the result names a node only the other path has.
+        const other = evaluatePath(context.index, focus, constraint.equals);
+        const ownKeys = new Set(values.map(termKey));
+        const otherKeys = new Set(other.map(termKey));
+        const differing = new Map<string, Term>();
+        for (const value of [...values, ...other]) {
+          const key = termKey(value);
+          if (ownKeys.has(key) && otherKeys.has(key)) continue;
+          differing.set(key, value);
+        }
+        for (const [, value] of [...differing.entries()].sort((a, b) =>
+          codePointCompare(a[0], b[0]),
+        )) {
+          out.push(base(constraint.component, value));
+        }
+        break;
+      }
+      case 'sh:DisjointConstraintComponent': {
+        const otherKeys = new Set(
+          evaluatePath(context.index, focus, constraint.disjoint).map(termKey),
+        );
+        for (const value of values) {
+          if (otherKeys.has(termKey(value))) out.push(base(constraint.component, value));
+        }
+        break;
+      }
+      case 'sh:LessThanConstraintComponent':
+      case 'sh:LessThanOrEqualsConstraintComponent': {
+        const others =
+          constraint.component === 'sh:LessThanConstraintComponent'
+            ? evaluatePath(context.index, focus, constraint.lessThan)
+            : evaluatePath(context.index, focus, constraint.lessThanOrEquals);
+        for (const value of values) {
+          const bad = others.some((other) => {
+            const order = compareTerms(value, other);
+            if (order === null) return true;
+            return constraint.component === 'sh:LessThanConstraintComponent'
+              ? order >= 0
+              : order > 0;
+          });
+          if (bad) out.push(base(constraint.component, value));
+        }
+        break;
+      }
+      case 'sh:LanguageInConstraintComponent':
+        for (const value of values) {
+          if (value.kind !== 'literal' || value.language === undefined) {
+            out.push(base(constraint.component, value));
+            continue;
+          }
+          const tag = value.language;
+          const matched = constraint.languages.some(
+            (language) => tag === language || tag.startsWith(`${language}-`),
+          );
+          if (!matched) out.push(base(constraint.component, value));
+        }
+        break;
+      case 'sh:UniqueLangConstraintComponent': {
+        const seen = new Set<string>();
+        const duplicate = new Set<string>();
+        for (const value of values) {
+          if (value.kind !== 'literal' || value.language === undefined) continue;
+          if (seen.has(value.language)) duplicate.add(value.language);
+          seen.add(value.language);
+        }
+        for (const tag of [...duplicate].sort(codePointCompare)) {
+          void tag;
+          out.push(base(constraint.component));
+        }
+        break;
+      }
+      case 'sh:ClosedConstraintComponent': {
+        if (path !== undefined) break;
+        const allowed = new Set<string>(constraint.ignoredProperties);
+        for (const property of shape.properties) {
+          if (property.path?.kind === 'predicate') allowed.add(property.path.iri);
+        }
+        for (const quadruple of context.index.match({ s: focus })) {
+          if (quadruple.p.kind !== 'iri' || allowed.has(quadruple.p.value)) continue;
+          out.push({
+            focusNode: focus,
+            resultPath: quadruple.p.value,
+            sourceConstraintComponent: constraint.component,
+            sourceShape: shape.id,
+            severity,
+            value: quadruple.o,
+            ...(message === undefined ? {} : { message }),
+          });
+        }
+        break;
+      }
+      case 'sh:AndConstraintComponent':
+      case 'sh:OrConstraintComponent':
+      case 'sh:XoneConstraintComponent':
+        for (const value of values) {
+          const conforming = constraint.shapes.filter((id) =>
+            conformsTo(context, id, value, depth),
+          ).length;
+          const bad =
+            constraint.component === 'sh:AndConstraintComponent'
+              ? conforming !== constraint.shapes.length
+              : constraint.component === 'sh:OrConstraintComponent'
+                ? conforming === 0
+                : conforming !== 1;
+          if (bad) out.push(base(constraint.component, value));
+        }
+        break;
+      case 'sh:NotConstraintComponent':
+        for (const value of values) {
+          if (conformsTo(context, constraint.shape, value, depth))
+            out.push(base(constraint.component, value));
+        }
+        break;
+      case 'sh:NodeConstraintComponent':
+        for (const value of values) {
+          if (!conformsTo(context, constraint.shape, value, depth))
+            out.push(base(constraint.component, value));
+        }
+        break;
+      case 'sh:QualifiedMinCountConstraintComponent':
+      case 'sh:QualifiedMaxCountConstraintComponent': {
+        // With `sh:qualifiedValueShapesDisjoint`, a value counts for this shape only if it does not
+        // also conform to a sibling's qualified value shape. Ignoring the flag — the first version —
+        // over-counts on any hand whose digits satisfy two of the shapes, which is precisely
+        // `core/property/qualifiedMinCountDisjoint-001`.
+        const conforming = values.filter(
+          (value) =>
+            conformsTo(context, constraint.shape, value, depth) &&
+            (constraint.disjoint !== true ||
+              !siblings.some((id) => conformsTo(context, id, value, depth))),
+        ).length;
+        const bad =
+          constraint.component === 'sh:QualifiedMinCountConstraintComponent'
+            ? conforming < constraint.count
+            : conforming > constraint.count;
+        if (bad) out.push(base(constraint.component));
+        break;
+      }
+    }
+  }
+
+  // `sh:property` is a value-node constraint: on a node shape the value node is the focus node, and
+  // on a property shape it is each value. Recursing with `focus` in both cases is the defect that
+  // `core/property/property-001` catches: a `city` constraint nested under an `address` property
+  // shape was checked against the person rather than against the address.
+  for (const property of shape.properties) {
+    const siblings = shape.properties
+      .filter((other) => other !== property)
+      .flatMap((other) => qualifiedDisjointShapes(other));
+    for (const value of values) {
+      out.push(...evaluateShape(context, property, value, depth, severity, siblings));
+    }
+  }
+  return out;
+}
+
 function compareResults(a: ValidationResult, b: ValidationResult): number {
-  const order =
+  return (
     codePointCompare(termKey(a.focusNode), termKey(b.focusNode)) ||
-    codePointCompare(a.resultPath, b.resultPath) ||
+    codePointCompare(a.resultPath ?? '', b.resultPath ?? '') ||
     codePointCompare(a.sourceConstraintComponent, b.sourceConstraintComponent) ||
-    codePointCompare(a.severity, b.severity);
-  if (order !== 0) return order;
-  return codePointCompare(valueKey(a), valueKey(b));
+    codePointCompare(a.sourceShape, b.sourceShape) ||
+    codePointCompare(a.severity, b.severity) ||
+    codePointCompare(valueKey(a), valueKey(b)) ||
+    codePointCompare(a.message ?? '', b.message ?? '')
+  );
 }
 
 /**
  * Validates `data` against `shapes`.
  *
- * Pure: the same two values produce the same report, byte for byte, in Node and in a browser. No
- * clock, no environment, no I/O — which is what makes the no-database acceptance path possible at
- * all: a suite of `(data, shapes, expected)` triples is enough to certify the validator.
+ * Pure: the same two values produce the same report, byte for byte. No clock, no environment, no
+ * I/O — which is what makes the no-database acceptance path possible at all.
  */
 export function validateShapes(data: readonly Quad[], shapes: ShapesGraph): ValidationReport {
   const index = indexQuads(data);
+  const byId = new Map<string, Shape>();
+  const register = (shape: Shape): void => {
+    if (byId.has(shape.id)) return;
+    byId.set(shape.id, shape);
+    for (const property of shape.properties) register(property);
+  };
+  for (const shape of shapes.shapes) register(shape);
+  const context: Context = { index, shapes: byId };
+
   const results: ValidationResult[] = [];
   const focusCensus: Record<string, number> = {};
   for (const shape of shapes.shapes) {
-    const focus = targetNodes(index, shape);
+    // A shape with no target never starts a validation: it exists to be referenced by `sh:node` or
+    // `sh:and`. Counting it in the census would report checks that do not run.
+    if (shape.targets.length === 0) continue;
+    const focus = targetNodes(context, shape);
     focusCensus[shape.id] = focus.length;
-    const severity = shape.severity ?? DEFAULT_SEVERITY;
-    for (const node of focus) {
-      for (const property of shape.properties) {
-        const values = index.objectsOf(node, { kind: 'iri', value: property.path });
-        const propertySeverity = property.severity ?? severity;
-        if (property.minCount !== undefined && values.length < property.minCount) {
-          results.push({
-            focusNode: node,
-            resultPath: property.path,
-            sourceConstraintComponent: 'sh:MinCountConstraintComponent',
-            severity: propertySeverity,
-          });
-        }
-        if (property.maxCount !== undefined && values.length > property.maxCount) {
-          results.push({
-            focusNode: node,
-            resultPath: property.path,
-            sourceConstraintComponent: 'sh:MaxCountConstraintComponent',
-            severity: propertySeverity,
-          });
-        }
-        for (const value of values) {
-          if (property.datatype !== undefined) {
-            const wrong = value.kind !== 'literal' || value.datatype !== property.datatype;
-            if (wrong) {
-              results.push({
-                focusNode: node,
-                resultPath: property.path,
-                sourceConstraintComponent: 'sh:DatatypeConstraintComponent',
-                severity: propertySeverity,
-                value,
-              });
-            }
-          }
-          if (property.nodeKind !== undefined && value.kind !== property.nodeKind) {
-            results.push({
-              focusNode: node,
-              resultPath: property.path,
-              sourceConstraintComponent: 'sh:NodeKindConstraintComponent',
-              severity: propertySeverity,
-              value,
-            });
-          }
-          if (property.classIri !== undefined) {
-            const typed =
-              value.kind === 'iri' &&
-              index.has({ s: value, p: RDF_TYPE, o: { kind: 'iri', value: property.classIri } });
-            if (!typed) {
-              results.push({
-                focusNode: node,
-                resultPath: property.path,
-                sourceConstraintComponent: 'sh:ClassConstraintComponent',
-                severity: propertySeverity,
-                value,
-              });
-            }
-          }
-          if (property.in !== undefined) {
-            // A blank node has no lexical form: `sh:in` compares RDF terms, and a blank node is
-            // equal to nothing but itself. Comparing its label instead would let `_:red` satisfy a
-            // list containing `"red"` -- the kind of leniency that turns a constraint into a hint.
-            const lexical = value.kind === 'blank' ? null : value.value;
-            if (lexical === null || !property.in.includes(lexical)) {
-              results.push({
-                focusNode: node,
-                resultPath: property.path,
-                sourceConstraintComponent: 'sh:InConstraintComponent',
-                severity: propertySeverity,
-                value,
-              });
-            }
-          }
-        }
-      }
-    }
+    for (const node of focus) results.push(...evaluateShape(context, shape, node, 0));
   }
   const ordered = [...results].sort(compareResults);
   return { conforms: ordered.length === 0, results: ordered, focusCensus };
@@ -236,20 +1370,38 @@ export function validateShapes(data: readonly Quad[], shapes: ShapesGraph): Vali
 /**
  * The W3C comparison projection.
  *
- * A row is `focus|path|component|severity|value`, with `value` empty when the result carries none.
- * The W3C whitelist keeps `sh:resultSeverity`, so severity stays in the row: dropping it would make
- * a warning and a violation compare equal, which is a false pass.
+ * A row is `focus|path|component|shape|severity|value`, with `path` empty when the result carries
+ * none and `value` empty when it carries none. The suite's whitelist keeps `sh:resultSeverity` and
+ * `sh:sourceShape`; an earlier version of this function dropped the shape, which made two reports
+ * that disagreed about which shape failed compare equal — a false pass in exactly the mode the suite
+ * exists to detect.
+ *
+ * A blank source shape is written as `_`. The suite compares graphs up to isomorphism and this layer
+ * has no isomorphism engine, so naming a blank node's label would compare two labels that are only
+ * equal when one engine produced both sides. The row therefore cannot distinguish one blank shape
+ * from another, and that is stated rather than papered over.
  */
 export type NormalizedReport = {
   readonly conforms: boolean;
   readonly rows: readonly string[];
 };
 
+export function shapeKeyForRow(id: string): string {
+  return id.startsWith('B_:') ? '_' : id;
+}
+
 export function normalizeReportForFullCompliance(report: ValidationReport): NormalizedReport {
   const rows = report.results
-    .map((result) => {
-      return `${termKey(result.focusNode)}|${result.resultPath}|${result.sourceConstraintComponent}|${result.severity}|${valueKey(result)}`;
-    })
+    .map((result) =>
+      [
+        termKey(result.focusNode),
+        result.resultPath ?? '',
+        result.sourceConstraintComponent,
+        shapeKeyForRow(result.sourceShape),
+        result.severity,
+        valueKey(result),
+      ].join('|'),
+    )
     .sort(codePointCompare);
   return { conforms: report.conforms, rows };
 }
@@ -268,14 +1420,46 @@ export type ComplianceVerdict = {
   readonly unexpected: readonly string[];
 };
 
+/**
+ * The suite's comparison rule for `sh:resultMessage`, which is asymmetric by design.
+ *
+ * > all triples with `sh:resultMessage` as subject need to be removed from the actual graph, except
+ * > those with object `?object` for which the expected graph contains a triple
+ * > `?any sh:resultMessage ?object`
+ *
+ * So a message on the actual side is kept only when the expected side contains that same message
+ * anywhere; a message on the expected side is always kept. Applying the rule symmetrically would
+ * fail `core/misc/message-001`, and dropping messages entirely — the first version — made that case
+ * impossible rather than failing, which is why it appears here as a rule and not as an exclusion.
+ */
+function rowOf(result: ValidationResult, keepMessage: boolean): string {
+  const base = [
+    termKey(result.focusNode),
+    result.resultPath ?? '',
+    result.sourceConstraintComponent,
+    shapeKeyForRow(result.sourceShape),
+    result.severity,
+    valueKey(result),
+  ].join('|');
+  if (!keepMessage || result.message === undefined) return base;
+  return `${base}|${result.message}`;
+}
+
 export function compareReports(
   actual: ValidationReport,
   expected: ValidationReport,
 ): ComplianceVerdict {
-  const left = normalizeReportForFullCompliance(actual);
-  const right = normalizeReportForFullCompliance(expected);
-  const actualRows = new Set(left.rows);
-  const expectedRows = new Set(right.rows);
+  const expectedMessages = new Set(
+    expected.results
+      .map((result) => result.message)
+      .filter((message): message is string => message !== undefined),
+  );
+  const actualRows = new Set(
+    actual.results.map((result) => rowOf(result, expectedMessages.has(result.message ?? '\u0000'))),
+  );
+  const expectedRows = new Set(expected.results.map((result) => rowOf(result, true)));
+  const left = { conforms: actual.conforms };
+  const right = { conforms: expected.conforms };
   const missing = [...expectedRows].filter((row) => !actualRows.has(row)).sort(codePointCompare);
   const unexpected = [...actualRows].filter((row) => !expectedRows.has(row)).sort(codePointCompare);
   return {

@@ -1,0 +1,2 @@
+<http://example.org/shacl-test/i> <http://example.org/shacl-test/message> "HI"@en .
+<http://example.org/shacl-test/i> <http://example.org/shacl-test/message> "Hi"@en .

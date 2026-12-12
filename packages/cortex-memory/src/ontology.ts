@@ -34,6 +34,7 @@
 
 import {
   BENCHMARKS,
+  DATATYPE_LEXICAL_DECLINED,
   DATATYPE_MAP,
   IMPLEMENTED_COMPONENTS,
   ONTOLOGY_CAPABILITIES,
@@ -41,6 +42,7 @@ import {
   OWL2_RL_FALSE_HEADED,
   OWL2_RL_TABLE_COUNTS,
   RULES,
+  WELL_KNOWN_SEVERITIES,
   capabilityCensus,
   compareReports,
   compileOntology,
@@ -48,7 +50,10 @@ import {
   exportSHACL,
   materializeRl,
   normalizeReportForFullCompliance,
+  parseNTriples,
   projectionsAgree,
+  readShapesGraph,
+  serializeNTriples,
   toJSONLD,
   validateCapabilities,
   validateShapes,
@@ -59,6 +64,7 @@ import {
   type CompiledOntology,
   type JsonLdClass,
   type NormalizedReport,
+  type NTriplesOptions,
   type OntologyDocument,
   type Quad,
   type RlClosure,
@@ -92,6 +98,16 @@ export type OntologyGate = {
   readonly owl: readonly Quad[];
   /** The model as SHACL quads. */
   readonly shacl: readonly Quad[];
+  /**
+   * The same SHACL quads as N-Triples text: what a caller writes to a file, and what
+   * `createShapesGate` reads back.
+   *
+   * The round trip is the point. It is the difference between a projection that exists as
+   * objects inside this process and a shapes graph a customer can hand to another engine, edit
+   * and return — and it is asserted, because a serializer whose output this repository cannot
+   * parse is a one-way door nobody notices until a user reports it.
+   */
+  readonly shaclText: string;
   /** The model as JSON-LD, readable without an RDF library. */
   readonly jsonld: readonly JsonLdClass[];
 };
@@ -118,7 +134,61 @@ export function createOntologyGate(document: OntologyDocument): OntologyGate {
     infer: (data: readonly Quad[]) => materializeRl(data),
     owl,
     shacl,
+    shaclText: serializeNTriples(shacl),
     jsonld: toJSONLD(compiled.document),
+  };
+}
+
+/**
+ * A shapes graph a caller received, plus the operations to check data against it.
+ *
+ * ## Why this is a second constructor and not a mode of `createOntologyGate`
+ *
+ * The two directions are different products. A document is *authored* by the caller — classes,
+ * properties, constraints — and compiled here. A shapes graph is *received*: a customer already
+ * has SHACL, in a file, written by a colleague or exported from another tool, and needs it to
+ * mean something. Forcing that caller to first invent an `OntologyDocument` it does not have would
+ * make the received case reachable only by a reader of this source.
+ *
+ * ## Why `ignored` is the most important member
+ *
+ * A validator that silently skips a constraint it does not understand answers "conforms" to a
+ * question the caller did not ask. So the predicates this build read and did not interpret are
+ * returned, sorted, and named — and a caller whose graph contains one knows its answer is partial
+ * before it reads the report, not after a false negative reaches production.
+ */
+export type ShapesGate = {
+  /** The graph as read: shapes, their targets, and what was left uninterpreted. */
+  readonly shapes: ShapesGraph;
+  /**
+   * The `sh:` predicates this build read and did not interpret, sorted and deduplicated.
+   *
+   * Non-empty means every report below is a partial answer. Empty means the graph used only
+   * components this build implements — the same denominator the W3C Core suite is measured on.
+   */
+  readonly ignored: readonly string[];
+  /** Validates instance quads against this graph. */
+  validate(data: readonly Quad[]): ValidationReport;
+};
+
+/**
+ * Reads a shapes graph — from N-Triples text or from quads already in memory.
+ *
+ * Text in, because the overwhelmingly common case is a file: the alternative is asking a caller
+ * who has `shapes.ttl` converted to N-Triples to also write its parser. Quads in, so a caller that
+ * already holds a graph (including the one `createOntologyGate` exported) does not round-trip
+ * through text to get here.
+ */
+export function createShapesGate(
+  source: string | ShapesGraph,
+  options: NTriplesOptions = {},
+): ShapesGate {
+  const shapes =
+    typeof source === 'string' ? readShapesGraph(parseNTriples(source, options)) : source;
+  return {
+    shapes,
+    ignored: shapes.ignored,
+    validate: (data: readonly Quad[]) => validateShapes(data, shapes),
   };
 }
 
@@ -137,8 +207,30 @@ export type OntologySupport = {
     /** The per-table split the 78 is made of. A total without its split cannot be audited. */
     readonly tables: typeof OWL2_RL_TABLE_COUNTS;
   };
-  /** The datatypes whose values this build compares. Outside it, `dt-*` declines. */
+  /**
+   * The datatypes this build knows: every one appears in the RL datatype axiomatisation and is
+   * compared by value. A literal outside this list is still a literal, and `sh:datatype` still
+   * matches it; it is reasoning over the datatype's value space that declines.
+   */
   readonly datatypes: readonly string[];
+  /**
+   * The datatypes whose lexical form this build accepts without checking.
+   *
+   * Not a complement of `datatypes` and not a subset of it either — the two lists answer different
+   * questions. `datatypes` is the OWL 2 RL datatype map, the twenty the `dt-*` rules reason over.
+   * This one is the XSD datatypes `sh:datatype` matches by IRI whose spelling this build does not
+   * verify, so a member accepts a malformed literal of the right datatype. Published because that
+   * gap is otherwise invisible in a passing report: `"zz"^^xsd:hexBinary` conforms here.
+   */
+  readonly declinedDatatypes: readonly string[];
+  /**
+   * The severities a report renders by local name.
+   *
+   * Any severity outside this list is carried verbatim as a full IRI rather than coerced into one
+   * of these three, because the specification allows an arbitrary IRI and a closed union made the
+   * W3C case that uses one unreadable.
+   */
+  readonly severities: typeof WELL_KNOWN_SEVERITIES;
   readonly benchmarks: readonly Benchmark[];
   /** How many capability rows this build declares. Counted, not typed. */
   readonly capabilities: number;
@@ -164,6 +256,8 @@ export function ontologySupport(): OntologySupport {
       tables: OWL2_RL_TABLE_COUNTS,
     },
     datatypes: DATATYPE_MAP,
+    declinedDatatypes: DATATYPE_LEXICAL_DECLINED,
+    severities: WELL_KNOWN_SEVERITIES,
     benchmarks: Object.values(BENCHMARKS),
     capabilities: ONTOLOGY_CAPABILITIES.length,
   };

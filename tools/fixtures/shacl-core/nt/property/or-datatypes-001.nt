@@ -1,0 +1,67 @@
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#InvalidResource1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Resource> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#InvalidResource1> <http://www.w3.org/2000/01/rdf-schema#comment> "42"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#InvalidResource1> <http://www.w3.org/2000/01/rdf-schema#comment> "A string"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#InvalidResource1> <http://www.w3.org/2000/01/rdf-schema#comment> "none"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#InvalidResource1> <http://www.w3.org/2000/01/rdf-schema#comment> <http://www.w3.org/2002/07/owl#Thing> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#InvalidResource1> <http://www.w3.org/2000/01/rdf-schema#label> "Invalid resource1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#TestShape-comment> <http://www.w3.org/ns/shacl#or> _:b11 .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#TestShape-comment> <http://www.w3.org/ns/shacl#path> <http://www.w3.org/2000/01/rdf-schema#comment> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#TestShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#TestShape> <http://www.w3.org/2000/01/rdf-schema#label> "Test shape"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#TestShape> <http://www.w3.org/ns/shacl#property> <http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#TestShape-comment> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#TestShape> <http://www.w3.org/ns/shacl#targetNode> <http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#InvalidResource1> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#TestShape> <http://www.w3.org/ns/shacl#targetNode> <http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#ValidResource1> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#ValidResource1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Resource> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#ValidResource1> <http://www.w3.org/2000/01/rdf-schema#comment> "<div>HTML</div>"^^<http://www.w3.org/1999/02/22-rdf-syntax-ns#HTML> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#ValidResource1> <http://www.w3.org/2000/01/rdf-schema#comment> "A language string"@en .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#ValidResource1> <http://www.w3.org/2000/01/rdf-schema#comment> "A string"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#ValidResource1> <http://www.w3.org/2000/01/rdf-schema#label> "Valid resource1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/or-datatypes-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/or-datatypes-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Validate> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/or-datatypes-001> <http://www.w3.org/2000/01/rdf-schema#label> "Test of sh:or of sh:datatypes at property shape 001"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/or-datatypes-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b2 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/or-datatypes-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b3 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/or-datatypes-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> _:b12 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/or-datatypes-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#boolean> .
+_:b1 <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#string> .
+_:b10 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:b5 .
+_:b10 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:b9 .
+_:b11 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:b1 .
+_:b11 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:b13 .
+_:b12 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationReport> .
+_:b12 <http://www.w3.org/ns/shacl#conforms> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+_:b12 <http://www.w3.org/ns/shacl#result> _:b4 .
+_:b12 <http://www.w3.org/ns/shacl#result> _:b6 .
+_:b12 <http://www.w3.org/ns/shacl#result> _:b7 .
+_:b13 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:b8 .
+_:b13 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:b10 .
+_:b2 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/or-datatypes-001> .
+_:b2 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/or-datatypes-001> .
+_:b3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/property/or-datatypes-001> .
+_:b3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b4 <http://www.w3.org/ns/shacl#focusNode> <http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#InvalidResource1> .
+_:b4 <http://www.w3.org/ns/shacl#resultPath> <http://www.w3.org/2000/01/rdf-schema#comment> .
+_:b4 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b4 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://www.w3.org/ns/shacl#OrConstraintComponent> .
+_:b4 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#TestShape-comment> .
+_:b4 <http://www.w3.org/ns/shacl#value> "none"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+_:b5 <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/1999/02/22-rdf-syntax-ns#langString> .
+_:b6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b6 <http://www.w3.org/ns/shacl#focusNode> <http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#InvalidResource1> .
+_:b6 <http://www.w3.org/ns/shacl#resultPath> <http://www.w3.org/2000/01/rdf-schema#comment> .
+_:b6 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b6 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://www.w3.org/ns/shacl#OrConstraintComponent> .
+_:b6 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#TestShape-comment> .
+_:b6 <http://www.w3.org/ns/shacl#value> "42"^^<http://www.w3.org/2001/XMLSchema#integer> .
+_:b7 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b7 <http://www.w3.org/ns/shacl#focusNode> <http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#InvalidResource1> .
+_:b7 <http://www.w3.org/ns/shacl#resultPath> <http://www.w3.org/2000/01/rdf-schema#comment> .
+_:b7 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b7 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://www.w3.org/ns/shacl#OrConstraintComponent> .
+_:b7 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/core/property/or-datatypes-001.test#TestShape-comment> .
+_:b7 <http://www.w3.org/ns/shacl#value> <http://www.w3.org/2002/07/owl#Thing> .
+_:b8 <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/1999/02/22-rdf-syntax-ns#HTML> .
+_:b9 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:b0 .
+_:b9 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .

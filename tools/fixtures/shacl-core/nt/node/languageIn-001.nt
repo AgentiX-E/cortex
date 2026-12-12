@@ -1,0 +1,46 @@
+<http://datashapes.org/sh/tests/core/node/languageIn-001.test#TestShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://datashapes.org/sh/tests/core/node/languageIn-001.test#TestShape> <http://www.w3.org/2000/01/rdf-schema#label> "Test shape"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/node/languageIn-001.test#TestShape> <http://www.w3.org/ns/shacl#languageIn> _:b0 .
+<http://datashapes.org/sh/tests/core/node/languageIn-001.test#TestShape> <http://www.w3.org/ns/shacl#targetNode> "Deutsch"@de .
+<http://datashapes.org/sh/tests/core/node/languageIn-001.test#TestShape> <http://www.w3.org/ns/shacl#targetNode> "English"@en .
+<http://datashapes.org/sh/tests/core/node/languageIn-001.test#TestShape> <http://www.w3.org/ns/shacl#targetNode> "Francais"@fr .
+<http://datashapes.org/sh/tests/core/node/languageIn-001.test#TestShape> <http://www.w3.org/ns/shacl#targetNode> "Plain String"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://datashapes.org/sh/tests/core/node/languageIn-001.test#TestShape> <http://www.w3.org/ns/shacl#targetNode> <http://www.w3.org/2000/01/rdf-schema#Resource> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/node/languageIn-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/node/languageIn-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Validate> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/node/languageIn-001> <http://www.w3.org/2000/01/rdf-schema#label> "Test of sh:languageIn at node shape 001"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/node/languageIn-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b3 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/node/languageIn-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b7 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/node/languageIn-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> _:b4 .
+<https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/node/languageIn-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> "en"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:b1 .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> "fr"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b2 <http://www.w3.org/ns/shacl#focusNode> "Plain String"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b2 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b2 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://www.w3.org/ns/shacl#LanguageInConstraintComponent> .
+_:b2 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/core/node/languageIn-001.test#TestShape> .
+_:b2 <http://www.w3.org/ns/shacl#value> "Plain String"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b3 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/node/languageIn-001> .
+_:b3 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/node/languageIn-001> .
+_:b4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationReport> .
+_:b4 <http://www.w3.org/ns/shacl#conforms> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+_:b4 <http://www.w3.org/ns/shacl#result> _:b2 .
+_:b4 <http://www.w3.org/ns/shacl#result> _:b5 .
+_:b4 <http://www.w3.org/ns/shacl#result> _:b6 .
+_:b5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b5 <http://www.w3.org/ns/shacl#focusNode> <http://www.w3.org/2000/01/rdf-schema#Resource> .
+_:b5 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b5 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://www.w3.org/ns/shacl#LanguageInConstraintComponent> .
+_:b5 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/core/node/languageIn-001.test#TestShape> .
+_:b5 <http://www.w3.org/ns/shacl#value> <http://www.w3.org/2000/01/rdf-schema#Resource> .
+_:b6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b6 <http://www.w3.org/ns/shacl#focusNode> "Deutsch"@de .
+_:b6 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b6 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://www.w3.org/ns/shacl#LanguageInConstraintComponent> .
+_:b6 <http://www.w3.org/ns/shacl#sourceShape> <http://datashapes.org/sh/tests/core/node/languageIn-001.test#TestShape> .
+_:b6 <http://www.w3.org/ns/shacl#value> "Deutsch"@de .
+_:b7 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/node/languageIn-001> .
+_:b7 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
