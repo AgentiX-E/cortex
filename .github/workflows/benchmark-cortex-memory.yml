@@ -1039,8 +1039,17 @@ jobs:
           # header of `tools/repeat-identity.mjs`; no bar moves, and the bound is printed either way.
           identity=$(node tools/repeat-identity.mjs "$report" --require-one --moved-cap 2)
           repeat=$?
+          # Bar 1 of the registration, evaluated instead of printed. The workflow's own input
+          # description has said since the stage was added that "fallbacks must be zero" and that
+          # "`fallbacks > 0` is registered as an ASSEMBLY FAILURE", and the report prints the counter
+          # and that sentence beside it -- but no step read it, so `48925857293` degraded on 1,000 of
+          # its 2,000 scoring calls and the job that refused it named a *different* gate. Repeat
+          # identity was the symptom (378 questions carried two prompts because half the passes ran
+          # without the stage); this is the cause, and it is the one the registration names.
+          fallback_out=$(node tools/rerank-fallback-gate.mjs "$report")
+          fallback=$?
           set -e
-          printf '%s\n' "$identity"
+          printf '%s\n' "$fallback_out"
           tolerated=0
           if [ "$repeat" -eq 0 ] && printf '%s\n' "$identity" | grep -q '^  \*\*moved\*\*:'; then
             tolerated=1
@@ -1066,9 +1075,19 @@ jobs:
             echo "audit exit $audit, repeat identity exit $repeat"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$audit" -ne 0 ] || [ "$repeat" -ne 0 ]; then
+          {
+            echo
+            echo '### Did the cross-encoder degrade'
+            echo
+            echo '```'
+            echo "$fallback_out"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$audit" -ne 0 ] || [ "$repeat" -ne 0 ] || [ "$fallback" -ne 0 ]; then
             echo "::error::the artifact contradicts itself (audit exit $audit) and/or its passes were not"
             echo "::error::repetitions (repeat identity exit $repeat); both are printed above"
+            echo "::error::and/or its cross-encoder degraded (fallback gate exit $fallback); bar 1 is"
+            echo "::error::'fallbacks = 0' and a degraded stage is an assembly failure (section 13.115)"
             exit 1
           fi
       # Beside the audit, in the same `if: always()` tail as the upload. The artifact carries the
