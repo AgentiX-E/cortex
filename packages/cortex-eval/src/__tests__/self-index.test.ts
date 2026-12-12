@@ -72,6 +72,7 @@ function cost(overrides: Partial<Cost> = {}): Cost {
     rerankChanged: 0,
     rerankClipped: 0,
     rerankChars: 0,
+    rerankFailure: null,
     embedDegraded: 0,
     queries: 50,
     ...overrides,
@@ -227,6 +228,7 @@ describe('the product index cost reaches the artifact', () => {
       rerankChanged: 0,
       rerankClipped: 0,
       rerankChars: 0,
+      rerankFailure: null,
       embedDegraded: 0,
       // One query per retrieval on both workers: this is the control's receipt, and it is what a run
       // with `queryExpansion=llm` has to differ from.
@@ -272,10 +274,40 @@ describe('the product index cost reaches the artifact', () => {
       cost({ embedTexts: -1 }),
       cost({ turns: 1.5 }),
       { ...cost(), reuse: 'yes' },
+      // The message field is a string or `null`, and a number is neither. Coerced with `String(...)` it
+      // would put `"42"` in the artifact under a field whose whole job is to carry the provider's words.
+      { ...cost(), rerankFailure: 42 },
     ]) {
       const result = await armRun(4, 1, new CostSystem('cortex-memory', payload), undefined);
       expect(result.report.memoryArmConfig?.selfIndex).toBeUndefined();
     }
+  });
+
+  it('accepts a record with no message field, which is every artifact before the field existed', async () => {
+    // The product started writing `rerankFailure` on 2026-12-12. A build that predates it reports the same
+    // fifteen counters and no message, and that is a record from before the field rather than a broken one:
+    // refusing it would fail every archived arm the moment this file learned to read the field.
+    const { rerankFailure: _dropped, ...legacy } = cost();
+    const result = await armRun(4, 1, new CostSystem('cortex-memory', legacy), undefined);
+    expect(result.report.memoryArmConfig?.selfIndex?.indexes).toBe(50);
+    expect(result.report.memoryArmConfig?.selfIndex?.rerankFailure).toBeNull();
+  });
+
+  it("keeps the first worker's message when two workers both failed", async () => {
+    // `foldIndexCost` and `indexCostAcross` both keep the first, for the reason the census field gives: the
+    // second failure can be a consequence of the first. Under a pool the two are different instances, so
+    // the rule has to hold across them and not only within one.
+    const pool = createAblationPool({
+      workers: 2,
+      first: {
+        baseline: bareSystem('reference-pipeline'),
+        feature: new CostSystem('f0', cost({ rerankFailure: 'the endpoint said 401' })),
+      },
+      baselineFor: () => bareSystem('reference-pipeline'),
+      featureFor: () => new CostSystem('f1', cost({ rerankFailure: 'the socket closed' })),
+    });
+    const result = await armRun(6, 1, pool.featureInstances()[0]!, pool);
+    expect(result.report.memoryArmConfig?.selfIndex?.rerankFailure).toBe('the endpoint said 401');
   });
 
   it('treats a throwing accessor as a broken capability rather than a failed run', async () => {

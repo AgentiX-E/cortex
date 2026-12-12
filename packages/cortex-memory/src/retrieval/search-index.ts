@@ -414,6 +414,21 @@ export type SearchCensus = {
    */
   readonly rerankChanged: number;
   /**
+   * The first failure the stage reported, in its own words, or `null` when none failed.
+   *
+   * `rerankDegraded` answers "how often" and this answers "saying what", and `48951944700` is the dispatch
+   * that made the difference load-bearing: 2,000 of 2,000 scoring calls degraded, every counter agreed on
+   * the count, and not one field carried the sentence the provider sent. The run had to be re-dispatched to
+   * learn what a single string would have said, which is the cost this field exists to remove.
+   *
+   * The **first** failure rather than the most recent -- deliberately not `embedFailure`'s rule. A reranker
+   * makes one call per retrieval, so the second failure can be a consequence of the first: a spent quota, a
+   * drained connection pool, a backoff that outlasts the deadline. The only observation with no failure
+   * before it is the one that names a cause rather than a symptom, and the reader who needs that cause is
+   * exactly the reader looking at a count of two thousand.
+   */
+  readonly rerankFailure: string | null;
+  /**
    * Passages shortened to the endpoint's declared limit before scoring.
    *
    * Not an error, but it bounds how much of a long turn the ordering could have seen. Zero on an index with no
@@ -502,6 +517,14 @@ export type IndexCost = {
   readonly rerankPairs: number;
   /** Retrievals whose order moved, summed over the run. See `SearchCensus.rerankChanged`. */
   readonly rerankChanged: number;
+  /**
+   * The first failure any index in the run reported, or `null`. See `SearchCensus.rerankFailure`.
+   *
+   * First across indexes as well as within one, on the same argument: an index that failed after another
+   * already had is not the one that names the cause, and four passes over one endpoint report four copies of
+   * one sentence -- which is how a run's failure ends up summarised as whatever the last pass happened to say.
+   */
+  readonly rerankFailure: string | null;
   /** Passages clipped before scoring, summed over the run. See `SearchCensus.rerankClipped`. */
   readonly rerankClipped: number;
   /** Characters sent to the stage, summed over the run. See `SearchCensus.rerankChars`. */
@@ -540,6 +563,7 @@ export function foldIndexCost(previous: IndexCost | undefined, census: SearchCen
     rerankDegraded: (previous?.rerankDegraded ?? 0) + census.rerankDegraded,
     rerankPairs: (previous?.rerankPairs ?? 0) + census.rerankPairs,
     rerankChanged: (previous?.rerankChanged ?? 0) + census.rerankChanged,
+    rerankFailure: previous?.rerankFailure ?? census.rerankFailure,
     rerankClipped: (previous?.rerankClipped ?? 0) + census.rerankClipped,
     rerankChars: (previous?.rerankChars ?? 0) + census.rerankChars,
     embedDegraded: (previous?.embedDegraded ?? 0) + census.embedDegraded,
@@ -670,6 +694,14 @@ export class SearchIndex implements VectorEraser {
    * average passage is far shorter than the clip -- and a bill computed from a bound is an estimate.
    */
   #rerankChars = 0;
+  /**
+   * The first reranker failure of this index's life, or `null`.
+   *
+   * Written by the scorer wrapper in `#rerank`, which is the only frame that sees a score list before the
+   * ordering logic decides what to do with it. Written once and never overwritten. See
+   * `SearchCensus.rerankFailure`.
+   */
+  #rerankFailure: string | null = null;
   /** Retrievals scored lexically because the embedder failed. See `SearchIndexOptions.onEmbedFailure`. */
   #embedDegraded = 0;
   /** The most recent embedder failure message, or `null`. Kept because the repairs differ by cause. */
@@ -1096,6 +1128,7 @@ export class SearchIndex implements VectorEraser {
       rerankDegraded: this.#rerankDegraded,
       rerankPairs: this.#rerankPairs,
       rerankChanged: this.#rerankChanged,
+      rerankFailure: this.#rerankFailure,
       rerankClipped: this.#rerankClipped,
       rerankChars: this.#rerankChars,
       embedDegraded: this.#embedDegraded,
@@ -1184,6 +1217,13 @@ export class SearchIndex implements VectorEraser {
    * the core function's contract is to degrade to the input order, and a degradation that is counted is a
    * reading while one that is not is a guess about which of two runs produced the delta.
    */
+  /**
+   * Record the stage's failure once. See `SearchCensus.rerankFailure` for why the first one wins.
+   */
+  #noteRerankFailure(message: string): void {
+    this.#rerankFailure ??= message;
+  }
+
   async #rerank(order: readonly number[], question: string): Promise<number[] | null> {
     const rerank = this.#options.rerank;
     if (rerank === undefined || order.length === 0) return null;
@@ -1216,11 +1256,35 @@ export class SearchIndex implements VectorEraser {
     for (const candidate of scored) this.#rerankChars += candidate.text.length;
     const counted: RerankScoreFn = async (pairs) => {
       try {
-        const scores = await rerank(pairs);
-        if (scores.length !== pairs.length) degraded = true;
-        return scores;
+        const answer: unknown = await rerank(pairs);
+        // Validated here rather than left to `rerankHits`, because every one of these refusals is answered
+        // there by returning the input order and reporting nothing -- so `changed: 0, degraded: 0` was the
+        // census reading of a cross-encoder that ran and agreed *and* of a stage that answered with `NaN`.
+        // Those two are opposites, and one spelling for both is how a failing stage gets published as a
+        // confirmed ranking. This wrapper is the only frame that sees the numbers before the ordering logic
+        // discards them, which makes it the place where "it answered" becomes "it answered *this*".
+        if (!Array.isArray(answer)) {
+          degraded = true;
+          this.#noteRerankFailure(
+            'the scorer answered with something that is not a list of scores',
+          );
+          // An empty list, so the ordering stage refuses it. Substituting zeroes would pass every later
+          // length and finiteness check and rank the pool by input order while the census read clean.
+          return [];
+        }
+        if (answer.length !== pairs.length) {
+          degraded = true;
+          this.#noteRerankFailure(
+            `the scorer returned ${answer.length} score(s) for ${pairs.length} pair(s)`,
+          );
+        } else if (answer.some((value) => typeof value !== 'number' || !Number.isFinite(value))) {
+          degraded = true;
+          this.#noteRerankFailure('the scorer returned a non-finite score');
+        }
+        return answer as number[];
       } catch (error) {
         degraded = true;
+        this.#noteRerankFailure(error instanceof Error ? error.message : String(error));
         throw error;
       }
     };

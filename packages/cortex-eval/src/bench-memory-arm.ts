@@ -5926,6 +5926,15 @@ const INDEX_COST_COUNTERS = [
   'queries',
 ] as const;
 
+/**
+ * The record's non-count field, named here so the two guards below can read it by name.
+ *
+ * `rerankFailure` is a message rather than a counter -- it does not sum, it is not validated as a
+ * non-negative integer, and folding it means keeping the first rather than adding. Putting it in
+ * `INDEX_COST_COUNTERS` would make the loop above reject every record the product writes.
+ */
+const INDEX_COST_TEXT = ['rerankFailure'] as const;
+
 /** A record with every counter at zero, which is what one instance that built no index contributes. */
 type IndexCostRecord = NonNullable<MemoryArmConfig['selfIndex']>;
 
@@ -6078,6 +6087,7 @@ function emptyIndexCost(): IndexCostRecord {
     rerankChars: 0,
     embedDegraded: 0,
     queries: 0,
+    rerankFailure: null,
   };
 }
 
@@ -6119,12 +6129,25 @@ function indexCostOf(system: MemorySystem): IndexCostRecord | null {
     if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return null;
   }
   if (typeof record.reuse !== 'boolean') return null;
+  // A message, and `null` is its zero. Checked rather than defaulted: a record whose message arrived as
+  // something else is a record this file did not produce, and coercing it would put a string the product
+  // never wrote into an artifact that reads as the stage's own words.
+  if (
+    record.rerankFailure !== null &&
+    record.rerankFailure !== undefined &&
+    typeof record.rerankFailure !== 'string'
+  ) {
+    return null;
+  }
   // A counter the product reports and this list does not name would be summed over a shorter field list
   // than the run produced, and the total would understate the bill while looking exactly like a run that
   // measured less. Refused by name rather than dropped: the repair is one line here and one in
   // `emptyIndexCost`, and a failing dispatch is a cheaper way to learn that than a published number.
   const unknown = Object.keys(record).filter(
-    (key) => key !== 'reuse' && !(INDEX_COST_COUNTERS as readonly string[]).includes(key),
+    (key) =>
+      key !== 'reuse' &&
+      !(INDEX_COST_COUNTERS as readonly string[]).includes(key) &&
+      !(INDEX_COST_TEXT as readonly string[]).includes(key),
   );
   if (unknown.length > 0) {
     throw new Error(
@@ -6142,7 +6165,13 @@ function indexCostOf(system: MemorySystem): IndexCostRecord | null {
   //
   // The loop above is still what refuses a malformed bill: every counter this list names must be a
   // non-negative integer, and `reuse` a boolean, before any of it is written.
-  return { ...(record as unknown as IndexCostRecord) };
+  // `rerankFailure` is normalised rather than spread, because a build that predates the field omits the key
+  // and an artifact whose message is `undefined` would render as a crash in `report.ts`'s inline census
+  // (`undefined.slice`). `null` is the field's zero and the only spelling this file writes.
+  return {
+    ...(record as unknown as IndexCostRecord),
+    rerankFailure: typeof record.rerankFailure === 'string' ? record.rerankFailure : null,
+  };
 }
 
 /**
@@ -6171,6 +6200,9 @@ function indexCostAcross(systems: readonly MemorySystem[]): {
     const one = indexCostOf(system);
     if (one === null) return {};
     for (const key of INDEX_COST_COUNTERS) total[key] += one[key];
+    // The first failure across instances, on `foldIndexCost`'s rule: an instance that failed after another
+    // already had is not the one that names the cause.
+    total.rerankFailure ??= one.rerankFailure;
     if (one.indexes > 0) reuse = reuse && one.reuse;
   }
   if (total.indexes === 0) return {};

@@ -399,6 +399,78 @@ describe('SearchIndex degenerate inputs', () => {
     expect(index.census().rerankCalls).toBe(1);
     expect(index.census().rerankDegraded).toBe(1);
   });
+
+  it("keeps the failure in the endpoint's own words, because a count cannot be repaired", async () => {
+    // `48951944700` degraded on 2,000 of 2,000 scoring calls and its artifact could not say why: every
+    // counter in the census answered "how often", and none answered "what did it say". The sentence a
+    // provider returns is the whole difference between `429` (wait it out) and `{"code":"1113"}` (the
+    // account has no credit), and a two-hour dispatch whose only record of its failure is a count has to be
+    // re-run to learn what one string would have said.
+    const index = new SearchIndex({
+      rerank: () => Promise.reject(new Error('429 Too Many Requests — {"code":"1113"}')),
+    });
+    index.add(['the car cost twelve thousand', 'the car needed tyres']);
+    await index.search('car', 2);
+    expect(index.census().rerankFailure).toContain('1113');
+  });
+
+  it('does not let a later failure overwrite the first one', async () => {
+    // The first failure rather than the most recent, which is where this deliberately differs from
+    // `embedFailure`. A reranker is one call per retrieval, so the second failure can be a consequence of
+    // the first -- a spent quota, a drained connection pool, a backoff that outlasts the deadline -- and the
+    // only observation with no failure before it is the one that names the cause rather than the symptom.
+    let call = 0;
+    const index = new SearchIndex({
+      rerank: () => {
+        call += 1;
+        return Promise.reject(
+          new Error(call === 1 ? 'the endpoint said 401' : 'the socket closed'),
+        );
+      },
+    });
+    index.add(['the car cost twelve thousand', 'the car needed tyres']);
+    await index.search('car', 2);
+    await index.search('car', 2);
+    expect(index.census().rerankDegraded).toBe(2);
+    expect(index.census().rerankFailure).toBe('the endpoint said 401');
+  });
+
+  it('names a short reply as a short reply, because that failure throws nothing', async () => {
+    // A short list is not an exception: the scores arrive, they are simply fewer than the pairs. Nothing
+    // upstream has a `catch` to read, so if the census does not write the sentence itself the one failure
+    // mode that happens against a healthy endpoint is the one left unexplained.
+    const index = new SearchIndex({
+      rerank: (pairs) => Promise.resolve(pairs.slice(0, 1).map(() => 1)),
+    });
+    index.add(['the car cost twelve thousand', 'the car needed tyres']);
+    await index.search('car', 2);
+    expect(index.census().rerankFailure).toBe('the scorer returned 1 score(s) for 2 pair(s)');
+  });
+
+  it('counts a non-finite score as a degradation instead of reading it as agreement', async () => {
+    // `rerankHits` refuses a `NaN` and returns the input order. Before this wrapper validated the values,
+    // that refusal left `rerankCalls: 1, rerankDegraded: 0, rerankChanged: 0` -- which is exactly the
+    // reading of a cross-encoder that ran and confirmed the ranking. The two states are opposites and the
+    // census had one spelling for both; the wrapper is where the distinction has to exist, because it is
+    // the only frame that sees the numbers before the ordering logic discards them.
+    const index = new SearchIndex({
+      rerank: (pairs) => Promise.resolve(pairs.map(() => Number.NaN)),
+    });
+    index.add(['the car cost twelve thousand', 'the car needed tyres']);
+    await index.search('car', 2);
+    expect(index.census().rerankDegraded).toBe(1);
+    expect(index.census().rerankFailure).toBe('the scorer returned a non-finite score');
+  });
+
+  it('leaves the failure null when the stage scored every pair', async () => {
+    // The field has to be absent on a working run, or every artifact carries a message that explains
+    // nothing and the reader learns to skip the one field that matters when it is populated.
+    const index = new SearchIndex({ rerank: agree });
+    index.add(['the car cost twelve thousand', 'the car needed tyres']);
+    await index.search('car', 2);
+    expect(index.census().rerankDegraded).toBe(0);
+    expect(index.census().rerankFailure).toBeNull();
+  });
 });
 
 describe('SearchIndex refusals', () => {

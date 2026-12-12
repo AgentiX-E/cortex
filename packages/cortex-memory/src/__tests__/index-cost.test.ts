@@ -125,6 +125,10 @@ describe('the product reports what its own retrieval cost a run', () => {
       // No reranker, so no characters left this process. Present for the reason above: zero is a stage that
       // was configured and sent nothing, and an absent field is a census from before the stage existed.
       rerankChars: 0,
+      // No reranker, so nothing failed and nothing is explained. Present for the reason the counters above
+      // are: an absent field is a census from before the stage existed, and `null` is a stage that was
+      // configured and answered every pair.
+      rerankFailure: null,
       embedDegraded: 0,
       // One query per retrieval, which is what a run that configures no plan should read: the
       // product's own wording, not the harness's expectation. A run that grew this number without
@@ -184,6 +188,7 @@ function census(overrides: Partial<SearchCensus> = {}): SearchCensus {
     rerankDegraded: 0,
     rerankPairs: 0,
     rerankChanged: 0,
+    rerankFailure: null,
     rerankClipped: 0,
     rerankChars: 0,
     embedDegraded: 0,
@@ -215,6 +220,7 @@ describe('foldIndexCost', () => {
       rerankChanged: 0,
       rerankClipped: 0,
       rerankChars: 0,
+      rerankFailure: null,
       embedDegraded: 0,
       queries: 1,
     });
@@ -258,9 +264,48 @@ describe('foldIndexCost', () => {
       rerankChanged: 2,
       rerankClipped: 7,
       rerankChars: 98304,
+      rerankFailure: null,
       embedDegraded: 1,
       queries: 2,
     });
+  });
+
+  it('keeps the message of the first failing index, not of the last one folded', () => {
+    // Four passes over one endpoint report four copies of one sentence, and the last pass's copy is the one
+    // that would survive a `??` read in the wrong direction. The first is the only one with no failure
+    // before it -- see `SearchCensus.rerankFailure` -- and a run summarised by its last pass is a run whose
+    // 401 is published as a socket timeout, which is a different repair.
+    const census = (failure: string | null): SearchCensus => ({
+      turns: 0,
+      terms: 0,
+      vectors: 0,
+      embedCalls: 0,
+      embedTexts: 0,
+      memoHits: 0,
+      reuse: true,
+      rerankCalls: 1,
+      rerankDegraded: failure === null ? 0 : 1,
+      rerankPairs: 1,
+      rerankChanged: 0,
+      rerankFailure: failure,
+      rerankClipped: 0,
+      rerankChars: 0,
+      embedDegraded: 0,
+      embedFailure: null,
+      queries: 1,
+      pool: 0,
+      k: 1,
+      channels: [],
+    });
+    const first = foldIndexCost(undefined, census('the endpoint said 401'));
+    const second = foldIndexCost(first, census('the socket closed'));
+    expect(second.rerankCalls).toBe(2);
+    expect(second.rerankDegraded).toBe(2);
+    expect(second.rerankFailure).toBe('the endpoint said 401');
+    // A fold that answered a later index with `null` because *that* index had no failure would erase the
+    // only record of one, which is the same defect as overwriting it.
+    const third = foldIndexCost(second, census(null));
+    expect(third.rerankFailure).toBe('the endpoint said 401');
   });
 
   it('reports reuse only when every index had a store', () => {

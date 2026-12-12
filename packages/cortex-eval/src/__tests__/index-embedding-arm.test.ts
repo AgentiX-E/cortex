@@ -75,6 +75,7 @@ function cost(overrides: Partial<Cost> = {}): Cost {
     rerankChanged: 0,
     rerankClipped: 0,
     rerankChars: 0,
+    rerankFailure: null,
     embedDegraded: 0,
     queries: 50,
     ...overrides,

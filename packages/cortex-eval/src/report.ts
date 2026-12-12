@@ -1331,6 +1331,21 @@ export type MemoryArmConfig = {
          */
         readonly rerankChanged: number;
         /**
+         * The stage's first failure in its own words, or `null` when it answered every pair.
+         *
+         * The counterpart of `rerankDegraded` and the reason `48951944700` cost two hours to understand:
+         * 2,000 of 2,000 calls degraded and the artifact could say how many and not what. `429` reads as a
+         * condition to wait out and `{"code":"1113"}` reads as an account with no credit, so a count without
+         * the sentence beside it cannot name a repair.
+         *
+         * This shape is a **second copy** of `IndexCost` in `cortex-memory`, which `cortex-eval` cannot import
+         * -- the dependency runs the other way. The copy is checked structurally at the assignment in
+         * `bench/run-ablation.ts`, which catches a rename and, by construction, cannot catch an addition; so a
+         * field added to one side and not the other is silent here. `rerankFailure` is the fourteenth and the
+         * one that made that gap visible.
+         */
+        readonly rerankFailure: string | null;
+        /**
          * Passages clipped to the endpoint's declared per-document limit before scoring.
          *
          * Zero on an index with no declared limit. Non-zero is not an error: it bounds how much of a long turn
@@ -2348,6 +2363,14 @@ export function formatAblationReport(report: AblationReport): string {
             `+hits:${memoryArm.selfIndex.memoHits}` +
             `+reuse:${memoryArm.selfIndex.reuse}` +
             `+rerank:${memoryArm.selfIndex.rerankCalls}/${memoryArm.selfIndex.rerankDegraded}` +
+            // The stage's own words on the same line as its count, and only when it said something. A run
+            // whose cross-encoder degraded reads `2000/2000` and nothing else today, which is the reading
+            // `48951944700` published: every counter in agreement about a two-hour failure, and no field
+            // anywhere in the artifact carrying the one sentence that would have named its cause and its
+            // repair. Backticks are folded so a provider message cannot close the code span this line sits in.
+            (memoryArm.selfIndex.rerankFailure === null
+              ? ''
+              : `+failed:${memoryArm.selfIndex.rerankFailure.slice(0, 200).replaceAll('`', "'")}`) +
             // The channel's own failure count, on the line, because it is the one number that says whether
             // the accuracy beside it was produced by the configuration the arm names. `0` is a healthy
             // vector channel; anything else is a mixed stack and the run is not the arm.

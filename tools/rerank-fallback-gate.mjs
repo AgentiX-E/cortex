@@ -62,6 +62,7 @@ export function fallbackCensus(report) {
       fallbacks: 0,
       measured: true,
       changed: 0,
+      failures: [],
       provider,
     };
   }
@@ -73,6 +74,10 @@ export function fallbackCensus(report) {
       calls: product.rerankCalls,
       fallbacks: product.rerankDegraded,
       changed: typeof product.rerankChanged === 'number' ? product.rerankChanged : 0,
+      // The stage's own words, carried beside its count. `48951944700` refused on 2,000 of 2,000 calls and
+      // the gate could say how many and not why, so the decision it printed -- "fix and re-dispatch" -- named
+      // no fix. A verdict that cannot name the next action sends its reader back to a two-hour log.
+      failure: typeof product.rerankFailure === 'string' ? product.rerankFailure : null,
     });
   }
   const harness = rerank?.census;
@@ -82,8 +87,13 @@ export function fallbackCensus(report) {
       calls: harness.calls,
       fallbacks: harness.fallbacks,
       changed: typeof harness.changed === 'number' ? harness.changed : 0,
+      failure: typeof harness.failure === 'string' ? harness.failure : null,
     });
   }
+  // De-duplicated and ordered: four passes over one endpoint report one sentence four times, and the reader
+  // who needs it needs it once. Distinct sentences are kept, because two refusals in one run is a second fact
+  // -- a 401 that became a socket timeout is not the 401 explained differently.
+  const failures = [...new Set(sources.map((entry) => entry.failure).filter((entry) => entry !== null))];
   const calls = sources.reduce((total, entry) => total + entry.calls, 0);
   const fallbacks = sources.reduce((total, entry) => total + entry.fallbacks, 0);
   const changed = sources.reduce((total, entry) => total + entry.changed, 0);
@@ -94,6 +104,7 @@ export function fallbackCensus(report) {
     fallbacks,
     changed,
     provider,
+    failures,
     // A configured stage with no counter is not a clean stage. `measured: false` is what the verdict
     // reads, so the distinction cannot be lost by a caller that only looks at `fallbacks`.
     measured: sources.length > 0,
@@ -133,10 +144,16 @@ export function renderFallbackCensus(census) {
   if (census.fallbacks === 0) {
     return `${head} -- ${BAR_SENTENCE.split(',')[0]} holds: the stage ran on every call`;
   }
+  // The provider's words come before the bar's sentence, because the sentence states a decision and the words
+  // state what the decision is about. A reader who stops after the first clause should stop holding a cause.
+  const said =
+    census.failures.length === 0
+      ? ' -- and the artifact carries no message, so the cause is not in it'
+      : ` -- the stage said: ${census.failures.join(' | ')}`;
   return (
-    `${head} -- ${BAR_SENTENCE}. This artifact is not a reading of the stage's effect: it is a record of an ` +
-    'assembly that degraded, and the decision is to fix and re-dispatch rather than to read anything else ' +
-    'in it (PREREGISTRATION-CORTEX-MEMORY-ARM section 3 decision 1)'
+    `${head}${said} -- ${BAR_SENTENCE}. This artifact is not a reading of the stage's effect: it is a record ` +
+    'of an assembly that degraded, and the decision is to fix and re-dispatch rather than to read anything ' +
+    'else in it (PREREGISTRATION-CORTEX-MEMORY-ARM section 3 decision 1)'
   );
 }
 
@@ -164,6 +181,25 @@ function selfTest() {
     },
   });
   assert(fallbackVerdict(dirty) === 1, 'a degraded stage is refused');
+  assert(dirty.failures.length === 0, 'a counter with no message reads as no message, not as a clean run');
+  const named = fallbackCensus({
+    memoryArmConfig: {
+      rerank: { provider: 'openai-compatible' },
+      selfIndex: {
+        rerankCalls: 2000,
+        rerankDegraded: 2000,
+        rerankChanged: 0,
+        rerankFailure: '429 Too Many Requests -- {"code":"1113"}',
+      },
+    },
+  });
+  assert(fallbackVerdict(named) === 1, 'a stage that named its cause is still refused');
+  assert(named.failures[0].includes('1113'), 'the provider words survive the gate');
+  assert(renderFallbackCensus(named).includes('1113'), 'the printed sentence carries the cause');
+  assert(
+    renderFallbackCensus(dirty).includes('carries no message'),
+    'a message-less refusal says so instead of inventing a cause',
+  );
   const both = fallbackCensus({
     memoryArmConfig: {
       rerank: { provider: 'openai-compatible', census: { calls: 100, fallbacks: 0, changed: 100 } },
