@@ -219,7 +219,11 @@ describe('the remote branch is paced', () => {
     createEmbeddingWithProvenanceFromEnv({ ZHIPU_API_KEY: 'k' });
     // The published defaults, transcribed on purpose: this is the specification of what a dispatch
     // that configures nothing emits, so it has to move only when someone decides it should.
-    expect(adaptivePacerReading()).toMatchObject({ floorMs: 100, ceilingMs: 5_000, intervalMs: 100 });
+    expect(adaptivePacerReading()).toMatchObject({
+      floorMs: 100,
+      ceilingMs: 5_000,
+      intervalMs: 100,
+    });
   });
 
   it('takes the floor, the ceiling and the decay run from the environment', () => {
@@ -248,7 +252,11 @@ describe('the remote branch is paced', () => {
       EMBEDDING_MAX_INTERVAL_MS: '  ',
       EMBEDDING_PACING_DECAY_AFTER: '',
     });
-    expect(adaptivePacerReading()).toMatchObject({ floorMs: 100, ceilingMs: 5_000, intervalMs: 100 });
+    expect(adaptivePacerReading()).toMatchObject({
+      floorMs: 100,
+      ceilingMs: 5_000,
+      intervalMs: 100,
+    });
   });
 
   it('refuses an unparseable floor instead of pacing at a rate nobody chose', () => {
