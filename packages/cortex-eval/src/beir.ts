@@ -326,16 +326,16 @@ export function buildBeirDataset(
   const judgements = parseBeirQrels(sources.qrels);
   if (!judgements.ok) return judgements;
 
-  // The title and the body joined once, so the count of blank documents and the text that is declared
-  // are the same expression rather than two that have to agree.
-  const texts = corpus.value.map((record) => ({
-    id: record.id,
-    text: `${record.title} ${record.text}`.trim(),
-  }));
-  const blankDocuments = texts.filter((one) => one.text === '').length;
-  const declared = declareDocuments(
-    texts.map((one) => ({ id: one.id, text: one.text === '' ? NO_TERMS : one.text })),
-  );
+  // The title and the body joined once, into the array that is declared, so the count of blank documents
+  // reads the same string the declaration carries. A second array of texts was the first version and cost
+  // a full copy of the corpus — which matters at `TREC-COVID`'s 171,332 documents rather than at
+  // `SciFact`'s 5,183.
+  const declaredInput = corpus.value.map((record) => {
+    const text = `${record.title} ${record.text}`.trim();
+    return { id: record.id, text: text === '' ? NO_TERMS : text };
+  });
+  const blankDocuments = declaredInput.filter((one) => one.text === NO_TERMS).length;
+  const declared = declareDocuments(declaredInput);
   if (!declared.ok) {
     return {
       ok: false,

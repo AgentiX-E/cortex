@@ -239,8 +239,16 @@ the point of the board.
 **0 CNY.** No model, no embedding, no judge, no credential — the arm is deterministic arithmetic over a
 public corpus, so it is the one measurement in this campaign that can be dispatched while the provider
 account is empty. The only spend is runner minutes, bounded at 180 in `.github/workflows/beir-bm25.yml`
-(dispatch-only, per constraint 15), and a full two-analysis pass over six datasets costs **310 seconds**
-for the three measured here.
+(dispatch-only, per constraint 15), and a two-analysis pass over the three datasets measured here costs
+**310 seconds**.
+
+The six-dataset dispatch this round sent to the runner did not finish, and the reason is worth recording
+because it is not arithmetic: `TREC-COVID`'s 171,332 documents exhausted Node's **four-gigabyte default
+heap** fourteen minutes in (`Ineffective mark-compacts near heap limit`, 4,029 of 4,130 MB). Its posting
+lists are tens of millions of small objects, and the reference implementation's index is not the memory
+model this arm was written for. The step now runs at eight gigabytes and prints a row to stderr as each
+one completes, so a future death says which dataset it reached instead of leaving an empty log — the
+first failure printed nothing at all, because the table is written once, at the end.
 
 ```sh
 # local, with the three datasets already unpacked into /tmp/beir
@@ -250,10 +258,11 @@ node --import tsx bench/beir.ts --data /tmp/beir --only scifact,nfcorpus,arguana
 
 `fiqa` (57 MB), `scidocs` (142 MB) and `trec-covid` (74 MB) are in the anchor table and in the
 workflow's default list. This sandbox fetched them over a link that delivered ~7 KB/s, which is a fact
-about the sandbox rather than about the arm, so the readings for those three come from the runner —
-`SciDocs` 0.1486 is quoted in §3 and the other two are dispatched with this round's artifact and land in
-`cortex-docs/evidence/beir/`. The artifact prints a dataset it did not score as `skipped` with the path
-it looked in, so a partial run cannot be read as a complete one.
+about the sandbox rather than about the arm, so the one reading for those three that is quoted here —
+`SciDocs` 0.1486 on the unanalysed arm — comes from the runner's first artifact. The other two are one
+dispatch away at the corrected heap. The artifact prints a dataset it did not score as `skipped` with
+the path it looked in, and the per-row progress line separates "stopped" from "failed", so a partial run
+cannot be read as a complete one.
 
 ## 11. What this changes, and what it does not
 

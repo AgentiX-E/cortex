@@ -151,6 +151,13 @@ function main(): void {
         continue;
       }
       readings.push(calibrated.value);
+      // Printed as each row completes, not only in the final table. A run that dies — and the first
+      // six-dataset dispatch did, at `TREC-COVID`, with four gigabytes of postings against a four-gigabyte
+      // heap — then still leaves the rows it finished, which is the difference between "the arm failed" and
+      // "the arm scored four datasets and stopped".
+      console.error(
+        `scored ${dataset} (${analyzer}): production ${calibrated.value.production.toFixed(4)}, anchored ${calibrated.value.anchored.toFixed(4)}`,
+      );
     }
   }
 

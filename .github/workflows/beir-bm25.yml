@@ -108,6 +108,13 @@ jobs:
           DATASETS: ${{ github.event.inputs.datasets }}
           TOLERANCE: ${{ github.event.inputs.tolerance }}
           ANALYZERS: ${{ github.event.inputs.analyzers }}
+          # Run 49139553885 died here: `Ineffective mark-compacts near heap limit` at 4,029 of 4,130 MB,
+          # fourteen minutes in, with no row printed because the table is written at the end. The heap that
+          # ran out was Node's default (about four gigabytes), not the runner's memory: `TREC-COVID` is
+          # 171,332 documents and its posting lists are tens of millions of small objects. The ceiling here
+          # is the smallest one comfortably above the measured failure, and the arm now prints a line per
+          # scored row so a future death still says which dataset it reached.
+          NODE_OPTIONS: --max-old-space-size=8192
         run: |
           node --import tsx bench/beir.ts \
             --data "$RUNNER_TEMP/beir" \
