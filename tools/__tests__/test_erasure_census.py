@@ -41,7 +41,18 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / 'tools' / 'erasure-census.mjs'
-COMMITTED = REPO.parent / 'cortex-docs' / 'evidence' / 'erasure' / 'census.json'
+# The sibling repository is in two places depending on who is running this: beside this checkout on a
+# developer's machine (`../cortex-docs`), and nested inside it in CI, because `actions/checkout` resolves
+# `path` against `$GITHUB_WORKSPACE` and refuses to write outside it. Resolving only the first layout is
+# what turned this file red on `a409d1f78` -- with a `FileNotFoundError` on the very file the test exists
+# to prove the tool cannot touch -- while passing locally, where the two repositories sit side by side.
+# `test_semantic_carry_analysis.py` carries the same pair for the same reason.
+# The order is the resolver's (`tools/workspace-root.mjs`): the nested checkout first, the workspace
+# default second. Named in that order rather than in the order a developer happens to see them, so this
+# file cannot disagree with the tool about which repository it is asserting about.
+DOCS_ROOTS = (REPO / 'cortex-docs', REPO.parent / 'cortex-docs')
+DOCS = next((root for root in DOCS_ROOTS if (root / 'evidence' / 'erasure').is_dir()), DOCS_ROOTS[-1])
+COMMITTED = DOCS / 'evidence' / 'erasure' / 'census.json'
 
 # Every run below writes HERE, not to the committed ledger.
 #

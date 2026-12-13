@@ -60,10 +60,11 @@
  * somewhere else are outside this store, and AfterDeleteBench separates exactly those from
  * reconstruction. This counts what the product owns.
  */
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { candidates } from './workspace-root.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /**
@@ -80,9 +81,28 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
  * `CORTEX_ERASURE_CENSUS_OUT` lets the test keep its fault readings in a temporary file. The default
  * is unchanged, so a person running this by hand still writes the ledger.
  */
+/**
+ * The ledger, through the workspace resolver rather than against `../cortex-docs`.
+ *
+ * The documents repository is beside this checkout on a developer's machine and **inside** it on CI,
+ * where `verify.yml` checks it out with `actions/checkout` at `path: cortex-docs` -- a path that resolves
+ * against `$GITHUB_WORKSPACE`, not against the parent. `tools/workspace-root.mjs` exists because every
+ * reader of evidence had this bug at once, and this tool and `embedding-reuse-census.mjs` were the two
+ * that still resolved by hand: on `a409d1f78` the invocation in CI created
+ * `/home/runner/work/cortex-docs/` and wrote the ledger there, while the test that asserts the tool cannot
+ * touch the ledger looked at the same path, found nothing, and threw `FileNotFoundError` on the file it
+ * exists to protect.
+ *
+ * A write needs a destination rather than an existing file, so this takes the first candidate that exists
+ * and otherwise the workspace default -- the layout a developer has when the documents repository has not
+ * been checked out at all.
+ */
+const LEDGER = 'cortex-docs/evidence/erasure/census.json';
+const LEDGER_CANDIDATES = candidates(LEDGER);
+
 const OUT = process.env['CORTEX_ERASURE_CENSUS_OUT']
   ? resolve(process.env['CORTEX_ERASURE_CENSUS_OUT'])
-  : resolve(REPO, '../cortex-docs/evidence/erasure/census.json');
+  : (LEDGER_CANDIDATES.find((file) => existsSync(file)) ?? LEDGER_CANDIDATES.at(-1));
 
 const { ERASURE_TOKEN, RELEASE_TOKEN, EmbeddingMemo } = await import(
   join(REPO, 'packages/cortex-core/dist/index.js')

@@ -26,12 +26,22 @@
  * Wall-clock and money. Both depend on a network and a price list; the count it reports is the thing those
  * two multiply, so a run that moves the count has moved both by the same factor.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { candidates } from './workspace-root.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = resolve(REPO, '../cortex-docs/evidence/embedding-reuse/census.json');
+/**
+ * The ledger, through the workspace resolver rather than against `../cortex-docs`.
+ *
+ * `erasure-census.mjs` carries the long version of this note; the short one is that the documents
+ * repository is inside this checkout on CI and beside it on a developer's machine, and the two tools that
+ * resolved by hand wrote their artifacts into a directory CI did not have while the gates that read them
+ * looked somewhere else.
+ */
+const LEDGER_CANDIDATES = candidates('cortex-docs/evidence/embedding-reuse/census.json');
+const OUT = LEDGER_CANDIDATES.find((file) => existsSync(file)) ?? LEDGER_CANDIDATES.at(-1);
 
 const { CortexMemory } = await import(join(REPO, 'packages/cortex-memory/dist/index.js'));
 
@@ -112,7 +122,8 @@ async function run(index) {
 const warm = await run({ embed: embedder().embed });
 const cold = await run({ embed: embedder().embed, reuse: false });
 
-const promptsIdentical = warm.prompts.length === cold.prompts.length &&
+const promptsIdentical =
+  warm.prompts.length === cold.prompts.length &&
   warm.prompts.every((prompt, position) => prompt === cold.prompts[position]);
 const answersIdentical = JSON.stringify(warm.answers) === JSON.stringify(cold.answers);
 
@@ -154,7 +165,9 @@ writeFileSync(OUT, `${JSON.stringify(census, null, 2)}\n`);
 // A vacuity guard, in the tool rather than in the reader: a corpus of zero turns, or a warm arm that embedded
 // the same number of texts as the cold one, would produce a census that says nothing while looking healthy.
 if (!promptsIdentical || !answersIdentical) {
-  console.error('FAILED: the store moved the prompt or the answer, which is a defect rather than a result');
+  console.error(
+    'FAILED: the store moved the prompt or the answer, which is a defect rather than a result',
+  );
   process.exitCode = 1;
 } else if (census.secondQuestionEmbedTexts >= census.coldSecondQuestionEmbedTexts) {
   console.error(
