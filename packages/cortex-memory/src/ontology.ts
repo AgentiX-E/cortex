@@ -105,38 +105,56 @@ export type {
 } from '@agentix-e/cortex-core/ontology';
 
 /**
- * The evolution and governed-read surface, re-exported for the same reason as the review API.
+ * The evolution, governed-read and proposal-reading surface, re-exported for the same reason as the
+ * review API.
  *
- * The four pieces are one path: `openZone` → `propose` → `decide` → `activate` puts a change into the
- * asserted model, `applyPatch`/`mergeDraft` hold the edit to its base and its locks, and
- * `governedRead` answers from what the model already implies rather than from a probe. A caller who
- * could reach only one of them would build the path twice and differently.
+ * The pieces are one path: `openZone` → `propose` → `decide` → `activate` puts a change into the
+ * asserted model, `applyPatch`/`mergeDraft` hold the edit to its base and its locks, `governedRead`
+ * answers from what the model already implies rather than from a probe, and the three the extraction
+ * family added -- `normaliseLoose` → `validateRecords` → `admitRecords` -- turn what a model wrote
+ * into records that stand, with the liberties recorded and the rest held. `recordAttempt` and its
+ * ledger are the kernel's own account of the five actions it allows. A caller who could reach only
+ * one of them would build the path twice and differently.
  */
 export {
+  EMPTY_LEDGER,
   activate,
+  admitRecords,
+  append,
   applyPatch,
   assertedView,
   bindPort,
+  checkAction,
   diffDocuments,
   draftState,
   governedRead,
   mergeDraft,
+  normaliseLoose,
   openZone,
   propose,
+  recordAttempt,
   signEvidence,
   touchBlocks,
+  validateContracts,
+  validateRecords,
+  validateSchema,
   verifyEvidence,
+  verifyLedger,
 } from '@agentix-e/cortex-core/ontology';
 export type {
   Activation,
   ActivationRefusal,
   ApplyOptions,
+  AuditLedger,
   Candidate,
+  ContractVerdict,
   CandidateZone,
   DraftState,
   GovernancePort,
   GovernedAnswer,
   GovernedRead,
+  HeldRecord,
+  LooseReading,
   MergeOptions,
   MergeResult,
   OntologyChange,
@@ -149,6 +167,10 @@ export type {
   PortField,
   ReadCensus,
   ReadRefusal,
+  Repair,
+  Schema,
+  SchemaReading,
+  SchemaViolation,
 } from '@agentix-e/cortex-core/ontology';
 
 /** A compiled model plus the operations a caller performs with it. Every member returns a value. */

@@ -118,18 +118,22 @@ Four properties of that surface matter:
    constraint it cannot evaluate is a shorter report the caller knows about, not a `conforms: true`
    nobody questions.
 
-## 3. The fourteen modules
+## 3. The seventeen modules
 
-Twelve are the layer; the thirteenth is the layer's own account of itself, and it is data rather
+Sixteen are the layer; the seventeenth is the layer's own account of itself, and it is data rather
 than prose so that §6 can be generated from it. The conformance reader is the sixth because a claim
 measured by a tool outside the package is a claim no test can break — see §5.
 
-Four arrived together in one round, and they are one argument: a change to an ontology has to be
+Seven arrived in two rounds, and each group is one argument. A change to an ontology has to be
 proposable (`candidate.ts`), reviewable (`approval.ts`), applicable against a base it was written for
 (`patch.ts`) and, where the product can already answer, *not* worth a model call (`compliance.ts`,
-`canonical.ts`). Those four are also the reason the layer is no longer import-closed by construction:
-`compliance.ts` signs evidence with HMAC-SHA256 over `cache/sha256.js`, and the guard pins that as the
-single local edge rather than as a prefix it would allow a second one under.
+`canonical.ts`). Then the same question was asked one level down, of the kernel's own actions and of
+the proposals a model writes: `contract.ts` says what each of the five actions must carry and logs
+every attempt, chained; `schema.ts` says what a proposal may contain and holds the records that
+misstate it; `loose.ts` reads the liberties a model takes and records each one. Those two files are
+also why the layer is no longer import-closed by construction: `compliance.ts` and `contract.ts` both
+sign with HMAC-SHA256 over `cache/sha256.js`, and the guard pins that as the single local edge rather
+than as a prefix it would allow a second one under.
 
 | module | responsibility | what it may not do |
 |---|---|---|
@@ -146,6 +150,9 @@ single local edge rather than as a prefix it would allow a second one under.
 | `candidate.ts` | The candidate zone: propose, replace, and activate only with the proposal that published it, checked against three fingerprints | let a read path see a candidate; activate on a state other than `published`; activate bytes the review did not cover |
 | `patch.ts` | Evolution as values: base-identity, block scope, confirmation, append-only applicability, result validation, locked-entity merge, stale drafts | apply a patch to a base it was not written for; let a merge move a locked entity; let a deleted unlocked entity survive |
 | `compliance.ts` | The governed read: a fail-closed port binding, five named refusals, a census typed `0`, and HMAC-SHA256 evidence over the canonical form | fall back to a probe; serve an answer to another question; hand out an unsigned answer |
+| `contract.ts` | The kernel's five actions and their preconditions, the closed refusal algebra behind them, and a chained append-only audit log whose prefix an append cannot rewrite | accept an answer with no evidence, a forget with no reason, a stamp with no offset; log a refusal without its field path |
+| `schema.ts` | A proposal schema: required, type, range, closed set, prefix whitelist; every violation with its field path; a batch read as admitted and held | validate a document without validating the schema first; let one fabricated identifier sink the nineteen good records beside it |
+| `loose.ts` | Reading a model's proposal as loosely as it was written: seven recorded repairs, and `externalProposal` typed `true` | repair a fact nobody supplied; clamp an out-of-range number; decide an ambiguous case fold |
 | `capabilities.ts` | The 101-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus` | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site |
 
 Each of them is clock-free, environment-free and free of external dependencies; the closure walk
@@ -319,9 +326,9 @@ row in the code that cites a benchmark `BENCHMARKS` does not declare.
 | O-39 | JSON-LD projection | contract | core/ontology/projection.ts: toJSONLD | CONTRACT | offline | readable without an RDF library; property order canonical | shipped |
 | O-40 | Projection round-trip | contract | core/ontology/projection.ts: projectionsAgree | CONTRACT | offline | reversing the input does not change any projection | shipped |
 | O-41 | Projection fingerprint | contract | core/ontology/projection.ts: CompiledOntology.fingerprint | CONTRACT | offline | SHA-256 over canonical quads of both projections | shipped |
-| O-42 | Action preconditions | contract | semantic contracts (specified) | CONTRACT | offline | all-required policy; a missing precondition names its field path | specified |
-| O-43 | Reject reason algebra | contract | semantic contracts (specified) | CONTRACT | offline | closed enum; no unknown reason can be produced | specified |
-| O-44 | Append-only audit | contract | semantic contracts (specified) | CONTRACT | offline | existing prefix is byte-identical after an append | specified |
+| O-42 | Action preconditions | contract | core/ontology/contract.ts: checkAction | CONTRACT | offline | all-required policy; a missing precondition names its field path | shipped |
+| O-43 | Reject reason algebra | contract | core/ontology/contract.ts: CONTRACT_REASONS | CONTRACT | offline | closed enum; no unknown reason can be produced | shipped |
+| O-44 | Append-only audit | contract | core/ontology/contract.ts: append/verifyLedger | CONTRACT | offline | existing prefix is byte-identical after an append | shipped |
 | O-45 | Proposal state machine | approval | core/ontology/approval.ts: TRANSITIONS | CONTRACT | offline | no undefined transition in the exhaustive table | shipped |
 | O-46 | Record before transition | approval | core/ontology/approval.ts: decide | CONTRACT | offline | a failed transition leaves a record | shipped |
 | O-47 | Terminal rejection | approval | core/ontology/approval.ts: TRANSITIONS.rejected | CONTRACT | offline | a rejected proposal cannot be approved afterwards | shipped |
@@ -333,10 +340,10 @@ row in the code that cites a benchmark `BENCHMARKS` does not declare.
 | O-53 | Evidence signature | compliance | core/ontology/compliance.ts: signEvidence/verifyEvidence | CONTRACT | offline | sign then verify succeeds; tamper and wrong key both refuse | shipped |
 | O-54 | Zero probe when absent | compliance | core/ontology/compliance.ts: ReadCensus | CONTRACT | offline | runnerCalls = probes = timers = 0 | shipped |
 | O-55 | Code-point parity for signed payloads | compliance | core/ontology/canonical.ts: canonicalJson | CONTRACT | offline | signature is stable across key orderings | shipped |
-| O-56 | LinkML-style schema validation | extraction | learning (specified) | SPIRES-GROUNDING | runner | required/range/value-set/prefix violations carry a field path | specified |
-| O-57 | Loose JSON normalisation with trail | extraction | learning (specified) | BC5CDR | runner | every repair is recorded; externalProposal stays true | specified |
+| O-56 | LinkML-style schema validation | extraction | core/ontology/schema.ts: validateRecords | SPIRES-GROUNDING | runner | required/range/value-set/prefix violations carry a field path | shipped |
+| O-57 | Loose JSON normalisation with trail | extraction | core/ontology/loose.ts: normaliseLoose | BC5CDR | runner | every repair is recorded; externalProposal stays true | shipped |
 | O-58 | Closed-id grounding | extraction | learning (specified) | SPIRES-GROUNDING, GERBIL | runner | fabricated identifiers = 0 | specified |
-| O-59 | Prefix whitelist | extraction | learning (specified) | SPIRES-GROUNDING | runner | an out-of-list prefix is held with a reason | specified |
+| O-59 | Prefix whitelist | extraction | core/ontology/schema.ts: validateSchema (prefixes) | SPIRES-GROUNDING | runner | an out-of-list prefix is held with a reason | shipped |
 | O-60 | Citation verification | extraction | learning (specified) | RAGCHECKER | runner | citation resolvability = 100% for admitted facts | specified |
 | O-61 | State derived from the session log | extraction | learning (specified) | CONTRACT | offline | replaying a log produces one state | specified |
 | O-62 | canClose requires independent evaluation | extraction | learning (specified) | CONTRACT | offline | open items force canClose = false | specified |
@@ -408,6 +415,7 @@ The acceptance path is four layers, and none of them needs a service:
 | P2 | extend RL to the remaining 60 rules, in table order, with one test per rule | `implemented/78` rises with no rule removed from the denominator |
 | P3 | wire the gate into the write path as an **opt-in** validator, with the same absence semantics | no import from the gate in a non-ontology path; byte-identical output when absent |
 | P3b | **done**: the review (`approval.ts`, `O-45`–`O-50`) and the reviewed gate — `createOntologyGate(proposal)` compiles the published contract and refuses an unpublished or withdrawn one | `O-46`–`O-50` green through the package entry point, not through core |
+| P3d | **done**: the semantic contract (`O-42`–`O-44`: preconditions, a closed reason algebra, a chained audit log) and the proposal reader (`O-56`/`O-57`/`O-59`: schema validation with field paths, recorded repairs, a prefix whitelist) | every refusal names its field; a trail that cannot be cleared; three modules at 100% coverage per file |
 | P3c | **done**: evolution as values — the candidate zone (`O-09`), base identity and block scope (`O-10`, `O-74`), the merge that cannot move a lock (`O-76`), staleness (`O-77`), confirmation (`O-79`), and the governed read with HMAC evidence (`O-51`–`O-55`) | seven constant properties green at 100% coverage per file; the layer's one local edge pinned by path |
 | P4 | LLMs4OL harness: term typing, taxonomy discovery, blind split | Reuse-task F1 at or above the published baseline |
 | P5 | OAEI harness: Conference track, P/R/F1 plus the two logical criteria | consistency violations = 0; conservativity reported |

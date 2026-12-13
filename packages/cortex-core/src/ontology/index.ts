@@ -19,7 +19,11 @@
  *    blocks it may touch, and the entities a merge may not move.
  * 8. `governedRead` / `signEvidence` — the read that refuses rather than probing, and the signature
  *    that makes its evidence checkable.
- * 9. `ONTOLOGY_CAPABILITIES` — what this build claims, and how each claim is measured.
+ * 9. `checkAction` / `recordAttempt` — what the kernel's five actions must carry before they may
+ *    happen, and the append-only log of every attempt, including the refused ones.
+ * 10. `validateRecords` / `admitRecords` / `normaliseLoose` — reading a model's proposal against a
+ *    schema, holding what does not stand, and recording every liberty the reading took.
+ * 11. `ONTOLOGY_CAPABILITIES` — what this build claims, and how each claim is measured.
  */
 
 export {
@@ -201,3 +205,57 @@ export {
   type Candidate,
   type CandidateZone,
 } from './candidate.js';
+
+export {
+  ACTION_CONTRACTS,
+  CONTRACT_REASONS,
+  EMPTY_LEDGER,
+  GENESIS,
+  KERNEL_ACTIONS,
+  REASON_MEANING,
+  append,
+  checkAction,
+  recordAttempt,
+  validateContracts,
+  verifyLedger,
+  type ActionContract,
+  type AttemptOutcome,
+  type AuditEntry,
+  type AuditLedger,
+  type AuditRecord,
+  type ContractProblem,
+  type ContractReason,
+  type ContractVerdict,
+  type ContractViolation,
+  type KernelAction,
+  type KernelRequirement,
+  type LedgerVerdict,
+  type RequirementKind,
+} from './contract.js';
+
+export {
+  RULE_MEANING,
+  SCHEMA_RULES,
+  admitRecords,
+  validateRecords,
+  validateSchema,
+  type AcceptedRecord,
+  type HeldRecord,
+  type Schema,
+  type SchemaProblem,
+  type SchemaReading,
+  type SchemaRule,
+  type SchemaVerdict,
+  type SchemaViolation,
+  type Slot,
+  type SlotRange,
+} from './schema.js';
+
+export {
+  LOOSE_RULES,
+  REPAIR_MEANING,
+  normaliseLoose,
+  type LooseReading,
+  type LooseRule,
+  type Repair,
+} from './loose.js';

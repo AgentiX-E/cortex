@@ -32,7 +32,15 @@
  * that has never been seen failing is indistinguishable from a guard that cannot fail.
  */
 
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  mkdirSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -95,7 +103,11 @@ function walk(root, dir, out = []) {
       if (entry === '__tests__' || entry === 'node_modules') continue;
       walk(root, full, out);
     } else if (entry.endsWith('.ts')) {
-      out.push({ path: full, relative: relative(root, full).split(sep).join('/'), text: readFileSync(full, 'utf8') });
+      out.push({
+        path: full,
+        relative: relative(root, full).split(sep).join('/'),
+        text: readFileSync(full, 'utf8'),
+      });
     }
   }
   return out;
@@ -191,7 +203,13 @@ export async function noStoreRun(root) {
     id: 'guard:run',
     classes: [{ id: `${EX}Person` }, { id: `${EX}Company` }],
     properties: [
-      { id: `${EX}name`, kind: 'datatype', domain: `${EX}Person`, range: `${layer.XSD}string`, required: true },
+      {
+        id: `${EX}name`,
+        kind: 'datatype',
+        domain: `${EX}Person`,
+        range: `${layer.XSD}string`,
+        required: true,
+      },
       { id: `${EX}employer`, kind: 'object', domain: `${EX}Person`, range: `${EX}Company` },
     ],
   };
@@ -251,10 +269,7 @@ export async function inventoryProblems(root) {
  * thing `docDrift` never counted.
  */
 function cell(value) {
-  return String(value)
-    .replace(/\\/g, '\\\\')
-    .replace(/\|/g, '\\|')
-    .replace(/\r?\n/g, '<br>');
+  return String(value).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
 }
 
 export function renderTable(capabilities) {
@@ -283,9 +298,18 @@ export function docDrift(root, capabilities) {
   const actual = text.slice(start + BEGIN.length, end).trim();
   const expected = renderTable(capabilities).trim();
   if (actual !== expected) {
-    const actualRows = actual.split('\n').length;
-    const expectedRows = expected.split('\n').length;
-    return [`${DOC}: table has ${actualRows} lines, code renders ${expectedRows}`];
+    // Report the row that moved, not the number of rows. A cell edited in place leaves the count
+    // identical, so a line-count message reads "103 lines, code renders 103" -- a drift report that
+    // names no drift, which is the message a reader learns to skip.
+    const rows = actual.split('\n');
+    const expectedRows = expected.split('\n');
+    const at = rows.findIndex((row, index) => row !== expectedRows[index]);
+    const line = at === -1 ? rows.length : at;
+    return [
+      `${DOC}: table drifts at line ${line + 1}`,
+      `  document: ${rows[line] ?? '<missing>'}`,
+      `  code:     ${expectedRows[line] ?? '<missing>'}`,
+    ];
   }
   return [];
 }
@@ -368,8 +392,10 @@ async function selfTest() {
       mkdirSync(to, { recursive: true });
       copyTree(from, to);
     }
-    mutate(copy, join('packages', 'cortex-core', 'src', 'index.ts'), (text) =>
-      `${text}\nexport * from './ontology/index.js';\n`,
+    mutate(
+      copy,
+      join('packages', 'cortex-core', 'src', 'index.ts'),
+      (text) => `${text}\nexport * from './ontology/index.js';\n`,
     );
     expectFailure('reverse', reverseDependencyProblems(copy));
   } finally {
@@ -379,11 +405,15 @@ async function selfTest() {
   // 3. The no-store detector: an environment read is what a "just this once" database switch looks
   // like, so it is the mutation the closure walk has to catch.
   expectFailure('no-store-detector', [
-    ...closureProblems([{ relative: 'ontology/x.ts', text: 'const flag = process.env.CORTEX_ONTOLOGY_DB;' }]),
+    ...closureProblems([
+      { relative: 'ontology/x.ts', text: 'const flag = process.env.CORTEX_ONTOLOGY_DB;' },
+    ]),
   ]);
 
   // 4. Inventory: a duplicate id is the mutation a hand-edited table produces.
-  const layer = await import(pathToFileURL(join(REPO, 'packages', 'cortex-core', 'dist', 'ontology', 'index.js')).href);
+  const layer = await import(
+    pathToFileURL(join(REPO, 'packages', 'cortex-core', 'dist', 'ontology', 'index.js')).href
+  );
   const duplicated = [...layer.ONTOLOGY_CAPABILITIES, { ...layer.ONTOLOGY_CAPABILITIES[0] }];
   expectFailure(
     'inventory',
@@ -393,6 +423,20 @@ async function selfTest() {
   // 5. Drift: a document table one row shorter than the code.
   const inventory = await inventoryProblems(REPO);
   expectFailure('drift', docDrift(REPO, inventory.capabilities.slice(0, -1)));
+
+  // 5b. Drift in a cell: the row count is unchanged, and the report has to name the row. Before this
+  // message was fixed the mutation passed as a failure with the text "103 lines, code renders 103".
+  const edited = inventory.capabilities.map((capability, index) =>
+    index === 12 ? { ...capability, acceptance: `${capability.acceptance} (edited)` } : capability,
+  );
+  mutations += 1;
+  const driftReport = docDrift(REPO, edited);
+  if (!driftReport.some((line) => line.includes('drifts at line'))) {
+    failures.push('drift-cell: the report does not name the row that moved');
+  }
+  if (!driftReport.some((line) => line.includes('(edited)'))) {
+    failures.push('drift-cell: the report does not show what the document says');
+  }
 
   return { failures, mutations };
 }

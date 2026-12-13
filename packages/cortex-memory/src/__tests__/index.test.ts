@@ -156,3 +156,56 @@ describe('cortex-memory package exports', () => {
     expect(await system.answer('Q?', ['turn'])).toBe('ok');
   });
 });
+
+/**
+ * The ontology path a deployment can actually walk.
+ *
+ * `@agentix-e/cortex-memory` publishes one entry (`package.json`'s `exports` has a single `.`), so a
+ * name reachable only through `./ontology.js` is a name a customer cannot import. That was true of
+ * `activate`/`applyPatch`/`governedRead` for one round, and the product-path test that caught it
+ * imported `../ontology.js` -- inside the package, which is not where a customer stands. These
+ * assertions are the same path through `../index.js`.
+ */
+describe('cortex-memory ontology surface, through the published entry', () => {
+  const schema: memory.Schema = {
+    name: 'Component',
+    prefixes: ['https://example.test/'],
+    slots: [
+      { name: 'id', range: 'iri', required: true, identifier: true },
+      { name: 'label', range: 'string', required: true },
+    ],
+  };
+
+  it('reads a model proposal, admits what stands and holds what does not', () => {
+    const reading = memory.normaliseLoose(
+      { components: [{ id: ' https://example.test/A ', label: 'A' }] },
+      schema,
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.repairs.map((repair) => repair.rule)).toEqual(['unwrap-single-key', 'trim']);
+    const split = memory.admitRecords(schema, reading.records);
+    expect(split.ok).toBe(true);
+    if (!split.ok) return;
+    expect(split.accepted).toHaveLength(1);
+    expect(split.held).toHaveLength(0);
+  });
+
+  it('logs a kernel attempt and verifies the chain it leaves', () => {
+    const outcome = memory.recordAttempt(memory.EMPTY_LEDGER, {
+      action: 'abstain',
+      payload: { question: 'when did it move', reason: 'no turn mentions a move' },
+      actor: 'reader',
+      at: '2026-12-13T15:00:00+08:00',
+    });
+    expect(outcome.verdict.ok).toBe(true);
+    expect(memory.verifyLedger(outcome.ledger)).toEqual({ ok: true });
+  });
+
+  it('refuses an answer with no evidence, which is the raise-an-abstention rule', () => {
+    const verdict = memory.checkAction('answer', { question: 'q', evidence: [] });
+    expect(verdict.ok).toBe(false);
+    if (verdict.ok) return;
+    expect(verdict.violations[0]).toMatchObject({ reason: 'empty-field', path: 'evidence' });
+  });
+});

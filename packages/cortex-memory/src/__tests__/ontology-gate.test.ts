@@ -18,6 +18,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  EMPTY_LEDGER,
+  admitRecords,
   activate,
   applyPatch,
   assertedView,
@@ -26,11 +28,15 @@ import {
   createShapesGate,
   decide,
   governedRead,
+  normaliseLoose,
   openZone,
   ontologySupport,
   propose,
+  recordAttempt,
   signEvidence,
   verifyEvidence,
+  verifyLedger,
+  type Schema,
 } from '../ontology.js';
 import type { OntologyDocument, Quad, ValidationReport } from '@agentix-e/cortex-core/ontology';
 import type { UnreadFamily } from '../ontology.js';
@@ -489,5 +495,83 @@ describe('the published evolution path', () => {
       { confirmed: true },
     );
     expect(stale).toMatchObject({ ok: false, reason: 'base-mismatch' });
+  });
+});
+
+/**
+ * What a model actually sends, read end to end through the one import a customer has.
+ *
+ * The three functions are one path -- `normaliseLoose` records the liberties, `validateRecords` says
+ * what stands, `admitRecords` keeps the ones that do and holds the rest -- and the reason this test
+ * lives here rather than in the layer is that a path whose third step is not re-exported is a path a
+ * customer cannot walk, however green the layer's own tests are.
+ */
+describe('the proposal a model wrote', () => {
+  const schema: Schema = {
+    name: 'ComponentProposal',
+    prefixes: ['https://example.test/'],
+    slots: [
+      { name: 'id', range: 'iri', required: true, identifier: true },
+      { name: 'label', range: 'string', required: true },
+      { name: 'criticality', range: 'integer', min: 1, max: 5 },
+    ],
+  };
+
+  it('records the wrapper, then admits what stands and holds the fabricated identifier', () => {
+    const reading = normaliseLoose(
+      {
+        components: [
+          { id: ' https://example.test/A ', label: 'A', criticality: '3' },
+          { id: 'https://invented.example/B', label: 'B' },
+        ],
+      },
+      schema,
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.repairs.map((repair) => repair.rule)).toEqual([
+      'unwrap-single-key',
+      'trim',
+      'numeric-string',
+    ]);
+    const split = admitRecords(schema, reading.records);
+    expect(split.ok).toBe(true);
+    if (!split.ok) return;
+    expect(split.accepted.map((entry) => entry.index)).toEqual([0]);
+    expect(split.held[0]?.violations[0]).toMatchObject({
+      path: '$[1].id',
+      rule: 'prefix-not-allowed',
+    });
+  });
+
+  it('refuses a value that is not a proposal at all, without pretending the batch was empty', () => {
+    const reading = normaliseLoose('components: none', schema);
+    expect(reading.ok).toBe(false);
+    if (reading.ok) return;
+    expect(reading.reason).toBe('not-proposable');
+    expect(reading.externalProposal).toBe(true);
+  });
+
+  it('logs the refused attempt next to the accepted one, and the chain verifies', () => {
+    const first = recordAttempt(EMPTY_LEDGER, {
+      action: 'remember',
+      payload: { text: 'A is critical', observedAt: '2026-12-13T10:00:00+08:00' },
+      actor: 'writer',
+      at: '2026-12-13T10:00:00+08:00',
+    });
+    const second = recordAttempt(first.ledger, {
+      action: 'answer',
+      payload: { question: 'how critical is A', evidence: [] },
+      actor: 'reader',
+      at: '2026-12-13T10:01:00+08:00',
+    });
+    expect(first.verdict.ok).toBe(true);
+    expect(second.verdict.ok).toBe(false);
+    expect(second.ledger.records).toHaveLength(2);
+    expect(second.ledger.records[1]?.violations[0]).toMatchObject({
+      reason: 'empty-field',
+      path: 'evidence',
+    });
+    expect(verifyLedger(second.ledger)).toEqual({ ok: true });
   });
 });
