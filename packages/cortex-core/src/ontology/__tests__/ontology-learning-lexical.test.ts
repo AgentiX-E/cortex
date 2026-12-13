@@ -1,0 +1,186 @@
+/**
+ * The lexical floor: BM25 with values recomputed by hand, and nDCG as `BEIR` defines it.
+ *
+ * The numbers in this file are the module's contract with a published reading. If `k1`, `b` or the
+ * idf variant drifts, the arithmetic here stops matching the formula written beside it, which is the
+ * only way a "we beat the lexical baseline" claim can be checked at all.
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import { declareDocuments, type DocumentSet } from '../learning/documents.js';
+import {
+  BM25_DEFAULTS,
+  bm25Index,
+  dcgAtK,
+  ndcgAtK,
+  rankByBm25,
+  type LexicalIndex,
+} from '../learning/lexical.js';
+
+// alpha 3 (d1 once, d2 twice), beta 1, gamma 1; five tokens over two documents, average length 2.5.
+const CORPUS = [
+  { id: 'd1', text: 'alpha beta' },
+  { id: 'd2', text: 'alpha gamma alpha' },
+];
+
+function declared(input: unknown = CORPUS): DocumentSet {
+  const reading = declareDocuments(input);
+  if (!reading.ok) throw new Error(JSON.stringify(reading.problems));
+  return reading.documents;
+}
+
+function index(set: DocumentSet = declared()): LexicalIndex {
+  const reading = bm25Index(set);
+  if (!reading.ok) throw new Error(reading.detail);
+  return reading.index;
+}
+
+describe('the index', () => {
+  it('records each document length, its term counts, and the corpus digest', () => {
+    const built = index();
+    expect(built.documents.map((one) => one.id)).toEqual(['d1', 'd2']);
+    expect(built.documents.map((one) => one.length)).toEqual([2, 3]);
+    expect(built.documents[1]?.terms.get('alpha')).toBe(2);
+    expect(built.total).toBe(5);
+    expect(built.averageLength).toBeCloseTo(2.5, 12);
+    expect(built.fingerprint).toBe(declared().fingerprint);
+  });
+
+  it('counts a document once per term however often the term occurs', () => {
+    expect(index().documentFrequency.get('alpha')).toBe(2);
+    expect(index().documentFrequency.get('beta')).toBe(1);
+  });
+
+  it('leaves the average length at zero for an empty corpus instead of dividing by it', () => {
+    const empty = index(declared([]));
+    expect(empty.documents).toHaveLength(0);
+    expect(empty.averageLength).toBe(0);
+    expect(rankByBm25(empty, 'alpha', 5)).toHaveLength(0);
+  });
+
+  it('refuses a saturation constant outside its range', () => {
+    const negative = bm25Index(declared(), { k1: -1 });
+    expect(negative.ok).toBe(false);
+    if (!negative.ok) {
+      expect(negative.reason).toBe('invalid-options');
+      expect(negative.detail).toContain('k1');
+    }
+    const notFinite = bm25Index(declared(), { k1: Number.NaN });
+    expect(notFinite.ok).toBe(false);
+  });
+
+  it('refuses a length-normalisation constant outside [0, 1]', () => {
+    const reading = bm25Index(declared(), { b: 1.5 });
+    expect(reading.ok).toBe(false);
+    if (!reading.ok) {
+      expect(reading.detail).toContain('b:');
+      expect(reading.detail).toContain('[0, 1]');
+    }
+    expect(bm25Index(declared(), { b: Number.POSITIVE_INFINITY }).ok).toBe(false);
+  });
+
+  it('declares the two constants a score was taken at', () => {
+    expect(BM25_DEFAULTS).toEqual({ k1: 1.2, b: 0.75 });
+  });
+});
+
+describe('ranking', () => {
+  it('scores a unique term by the formula written in the module', () => {
+    // df 1 of 2 documents: idf = ln(1 + (2 - 1 + 0.5) / (1 + 0.5)) = ln 2.
+    const idf = Math.log(2);
+    // d1 length 2 against an average of 2.5: 1 + k1 × (1 - b + b × 0.8) = 1 + 1.2 × 0.85.
+    const score = (idf * (1 * (1.2 + 1))) / (1 + 1.2 * (1 - 0.75 + 0.75 * 0.8));
+    const hits = rankByBm25(index(), 'beta', 5);
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.docId).toBe('d1');
+    expect(hits[0]?.score).toBeCloseTo(score, 10);
+    expect(hits[0]?.rank).toBe(1);
+  });
+
+  it('lets a second occurrence help by less than the first, which is what saturation means', () => {
+    // d2 holds alpha twice in three tokens against d1's once in two. It wins, but by 1.2× and not by
+    // 2×: k1 damps the second occurrence while b penalises the longer document.
+    const hits = rankByBm25(index(), 'alpha', 5);
+    expect(hits.map((one) => one.docId)).toEqual(['d2', 'd1']);
+    const [first, second] = hits;
+    const ratio = (first?.score ?? 0) / (second?.score ?? 1);
+    expect(ratio).toBeGreaterThan(1);
+    expect(ratio).toBeLessThan(2);
+  });
+
+  it('counts a repeated query term once', () => {
+    const single = rankByBm25(index(), 'beta', 1);
+    const repeated = rankByBm25(index(), 'beta beta beta', 1);
+    expect(repeated[0]?.score).toBeCloseTo(single[0]?.score ?? 0, 12);
+  });
+
+  it('breaks a tie by document identifier, because two equal scores have no order', () => {
+    const twins = declared([
+      { id: 'b', text: 'alpha beta' },
+      { id: 'a', text: 'alpha beta' },
+    ]);
+    expect(rankByBm25(index(twins), 'alpha', 5).map((one) => one.docId)).toEqual(['a', 'b']);
+  });
+
+  it('returns nothing for an empty query, a depth of zero, or a negative depth', () => {
+    expect(rankByBm25(index(), '', 5)).toHaveLength(0);
+    expect(rankByBm25(index(), '  ,, ', 5)).toHaveLength(0);
+    expect(rankByBm25(index(), 'alpha', 0)).toHaveLength(0);
+    expect(rankByBm25(index(), 'alpha', -3)).toHaveLength(0);
+  });
+
+  it('returns at most the requested depth', () => {
+    expect(rankByBm25(index(), 'alpha', 1)).toHaveLength(1);
+    expect(rankByBm25(index(), 'alpha', 99)).toHaveLength(2);
+  });
+
+  it('scores a document with no tokens without letting a zero average leak in', () => {
+    // `...` is a legal document with no token at all, so the corpus average is 0.5 rather than zero
+    // and the ratio for the empty document is zero. It cannot match, and it cannot poison a score.
+    const withEmpty = declared([
+      { id: 'd1', text: '...' },
+      { id: 'd2', text: 'alpha beta' },
+    ]);
+    const hits = rankByBm25(index(withEmpty), 'alpha', 5);
+    expect(hits.map((one) => one.docId)).toEqual(['d2']);
+    expect(Number.isFinite(hits[0]?.score ?? Number.NaN)).toBe(true);
+  });
+
+  it('does not return a document that shares no term with the query', () => {
+    const hits = rankByBm25(index(), 'gamma', 5);
+    expect(hits.map((one) => one.docId)).toEqual(['d2']);
+    expect(hits[0]?.score).toBeGreaterThan(0);
+  });
+});
+
+describe('nDCG@k', () => {
+  it('scores an ideal ordering at one and discounts a gain that arrives late', () => {
+    expect(ndcgAtK([3, 2, 1], 3)).toBeCloseTo(1, 12);
+    // 7 / log2(3) over the ideal 7 / log2(2).
+    expect(ndcgAtK([0, 3], 2)).toBeCloseTo(7 / Math.log2(3) / 7, 12);
+    expect(ndcgAtK([3, 0], 2)).toBeCloseTo(1, 12);
+  });
+
+  it('computes the discounted gain with 2^rel - 1, not rel', () => {
+    expect(dcgAtK([1], 1)).toBeCloseTo(1, 12);
+    expect(dcgAtK([2], 1)).toBeCloseTo(3, 12);
+    expect(dcgAtK([3, 2], 2)).toBeCloseTo(7 + 3 / Math.log2(3), 12);
+  });
+
+  it('reads no further than the requested depth', () => {
+    expect(dcgAtK([3, 2, 1], 1)).toBeCloseTo(7, 12);
+    expect(dcgAtK([3, 2, 1], 0)).toBe(0);
+    // A negative depth is a depth with no room, which is the empty sum.
+    expect(dcgAtK([3, 2, 1], -2)).toBe(0);
+  });
+
+  it('scores a ranking of nothing relevant at zero rather than one', () => {
+    expect(ndcgAtK([0, 0], 2)).toBe(0);
+    expect(ndcgAtK([], 10)).toBe(0);
+  });
+
+  it('reads every judgement when the depth exceeds the list', () => {
+    expect(ndcgAtK([1, 1], 10)).toBeCloseTo(1, 12);
+  });
+});

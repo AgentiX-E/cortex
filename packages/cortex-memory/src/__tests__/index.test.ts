@@ -388,6 +388,173 @@ describe('cortex-memory extraction surface, through the published entry', () => 
     expect([...memory.CITE_REFUSALS].sort()).toEqual(Object.keys(memory.CITE_MEANING).sort());
   });
 
+  describe('cortex-memory learning surface, through the published entry', () => {
+    const documents = [
+      { id: 'd1', text: 'Kinase is a enzyme. Kinase inhibition treats inflammation.' },
+      { id: 'd2', text: 'Enzyme assays measure kinase activity.' },
+    ];
+    const types = [
+      { id: 'Enzyme', label: 'enzyme', cues: [{ kind: 'suffix', text: 'ase' }] },
+      { id: 'Disease', label: 'disease', cues: [{ kind: 'suffix', text: 'ation' }] },
+    ];
+    // Named rather than indexed: spreading `rules[0]` widens every field to optional under
+    // `noUncheckedIndexedAccess`, which then silently loses the required/optional distinction
+    // the refusal fixture below is meant to isolate.
+    const rule: memory.EdgeRule = {
+      id: 'kind-of',
+      kind: 'subsumption',
+      relation: 'rdfs:subClassOf',
+      cues: ['is a'],
+    };
+    const rules = [rule];
+
+    function open(): memory.LearningGate {
+      const reading = memory.createLearningGate({
+        documents,
+        types,
+        rules,
+        stopwords: ['is', 'a'],
+        minCount: 1,
+        maxWords: 2,
+        minCohesion: 0,
+      });
+      if (!reading.ok) throw new Error(`gate refused at ${reading.stage}`);
+      return reading.gate;
+    }
+
+    it('extracts candidates and types them from the declared cues', () => {
+      const gate = open();
+      expect(gate.candidates.length).toBeGreaterThan(0);
+      const kinase = gate.typed.typed.find((one) => one.key === 'kinase');
+      expect(kinase?.type).toBe('Enzyme');
+      expect(gate.typed.total).toBe(gate.candidates.length);
+    });
+
+    it('opens from the four declared inputs alone, because a default that needs tuning is not one', () => {
+      const reading = memory.createLearningGate({
+        documents,
+        types,
+        rules,
+        stopwords: ['is', 'a'],
+      });
+      expect(reading.ok).toBe(true);
+      if (!reading.ok) return;
+      expect(reading.gate.candidates.every((one) => one.words <= memory.MAX_CANDIDATE_WORDS)).toBe(
+        true,
+      );
+      expect(reading.gate.rank('kinase', 1)).toHaveLength(1);
+    });
+
+    it('admits the lexical arm without a model, and says nothing was fabricated', () => {
+      const decision = open().cue();
+      expect(decision.ok).toBe(true);
+      if (!decision.ok) return;
+      expect(decision.report.fabricated).toBe(0);
+      const kinase = decision.report.terms.find((one) => one.key === 'kinase');
+      expect(kinase?.type).toBe('Enzyme');
+      expect(kinase?.id).toMatch(/^TERM:[0-9a-f]{12}$/);
+      expect(decision.report.total).toBe(gate().typed.typed.length);
+    });
+
+    function gate(): memory.LearningGate {
+      return open();
+    }
+
+    it('holds a proposal whose span does not reproduce the term, whoever produced it', () => {
+      const opened = open();
+      const span = opened.candidates[0]?.span;
+      const decision = opened.admit({
+        terms: [{ key: 'BRCA3', type: 'Enzyme', span }],
+      });
+      expect(decision.ok).toBe(true);
+      if (!decision.ok) return;
+      expect(decision.report.terms).toHaveLength(0);
+      expect(decision.report.held[0]?.reason).toBe('span-does-not-reproduce-key');
+    });
+
+    it('ranks the corpus with the lexical arm, which is the floor a model has to beat', () => {
+      const hits = open().rank('kinase', 5);
+      expect(hits.map((one) => one.docId)).toContain('d1');
+      expect(hits[0]?.score).toBeGreaterThan(0);
+    });
+
+    it('names the declaration a refusal came from, with the evidence that stopped it', () => {
+      const badDocuments = memory.createLearningGate({
+        documents: [{ id: 'd1', text: '  ' }],
+        types,
+        rules,
+        stopwords: [],
+      });
+      expect(badDocuments.ok).toBe(false);
+      if (badDocuments.ok) return;
+      expect(badDocuments.stage).toBe('documents');
+      if (badDocuments.stage !== 'documents') return;
+      const documentProblems: readonly memory.DocumentProblem[] = badDocuments.problems;
+      expect(documentProblems.map((one) => [one.path, one.problem])).toEqual([
+        ['$[0].text', 'empty-text'],
+      ]);
+
+      const badTypes = memory.createLearningGate({
+        documents,
+        types: [{ id: 'Enzyme', label: 'enzyme', cues: [{ kind: 'rhymes', text: 'ase' }] }],
+        rules,
+        stopwords: [],
+      });
+      expect(badTypes.ok).toBe(false);
+      if (badTypes.ok) return;
+      expect(badTypes.stage).toBe('types');
+      if (badTypes.stage !== 'types') return;
+      const typeProblems: readonly memory.TypeProblem[] = badTypes.problems;
+      expect(typeProblems.map((one) => [one.path, one.problem])).toEqual([
+        ['$[0].cues[0].kind', 'unknown-kind'],
+      ]);
+
+      const badRules = memory.createLearningGate({
+        documents,
+        types,
+        rules: [{ ...rule, cues: [] }],
+        stopwords: [],
+      });
+      expect(badRules.ok).toBe(false);
+      if (badRules.ok) return;
+      expect(badRules.stage).toBe('rules');
+      if (badRules.stage !== 'rules') return;
+      const edgeProblems: readonly memory.EdgeProblem[] = badRules.problems;
+      expect(edgeProblems.map((one) => [one.path, one.problem])).toEqual([
+        ['$[0].cues', 'empty-cues'],
+      ]);
+
+      const badOptions = memory.createLearningGate({
+        documents,
+        types,
+        rules,
+        stopwords: [],
+        maxWords: 9,
+      });
+      expect(badOptions.ok).toBe(false);
+      if (badOptions.ok) return;
+      expect(badOptions.stage).toBe('candidates');
+      if (badOptions.stage !== 'candidates') return;
+      expect(badOptions.detail).toContain('9');
+    });
+
+    it('digests the corpus, so two runs over one list of documents agree', () => {
+      expect(open().documents.fingerprint).toBe(open().documents.fingerprint);
+    });
+
+    it('publishes each learned enum with the map that defines it', () => {
+      expect([...memory.LEARN_REASONS].sort()).toEqual(
+        Object.keys(memory.LEARN_REASON_MEANING).sort(),
+      );
+      expect([...memory.TYPE_REFUSALS].sort()).toEqual(
+        Object.keys(memory.TYPE_REFUSAL_MEANING).sort(),
+      );
+      expect([...memory.HELD_EDGE_REASONS].sort()).toEqual(
+        Object.keys(memory.HELD_EDGE_MEANING).sort(),
+      );
+    });
+  });
+
   it('refuses a tool that would let the model declare its own completion', () => {
     const refused = memory.admitTool({ name: 'extract', parameters: [{ name: 'task_done' }] });
     expect(refused.ok).toBe(false);

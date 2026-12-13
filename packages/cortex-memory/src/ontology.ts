@@ -66,8 +66,18 @@ import {
   planAnswer,
   EMPTY_JOURNAL,
   declareCorpus,
+  declareDocuments,
   declareIds,
+  declareTypeSpace,
+  searchEdges,
+  typeClaims,
+  admitLearning,
+  indexDocuments,
+  cueProposal,
+  extractCandidates,
   groundMentions,
+  rankByBm25,
+  validateRules,
   recordFact,
   stateOf,
   verifyCitations,
@@ -88,6 +98,18 @@ import {
   type ShapesGraph,
   type ValidationReport,
   type BridgeEnumeration,
+  type DocumentProblem,
+  type DocumentSet,
+  type EdgeProblem,
+  type EdgeRule,
+  type Hit,
+  type Learning,
+  type LearningContext,
+  type TermCandidate,
+  type TermGraph,
+  type TypeProblem,
+  type TypeSpace,
+  type TypingReport,
   type CatalogSnapshot,
   type CompiledModel,
   type Emission,
@@ -634,6 +656,70 @@ export function createCompilationGate(
  * its own completion.
  */
 export {
+  CANDIDATE_REFUSAL_MEANING,
+  HELD_EDGE_MEANING,
+  HELD_EDGE_REASONS,
+  LEARN_REASON_MEANING,
+  LEARN_REASONS,
+  MAX_CANDIDATE_WORDS,
+  TYPE_REFUSAL_MEANING,
+  TYPE_REFUSALS,
+  admitLearning,
+  assignTypes,
+  bm25Index,
+  cueProposal,
+  dcgAtK,
+  declareDocuments,
+  declareTypeSpace,
+  discoverEdges,
+  searchEdges,
+  extractCandidates,
+  indexDocuments,
+  ndcgAtK,
+  rankByBm25,
+  termId,
+  tokenise,
+  typeClaims,
+  validateRules,
+  type AdmittedTerm,
+  type CandidateOptions,
+  type CandidateReading,
+  type Cue,
+  type DroppedEdge,
+  type Edge,
+  type EdgeDirection,
+  type EdgeProblem,
+  type EdgeRule,
+  type DocumentProblem,
+  type DocumentReading,
+  type DocumentSet,
+  type HeldEdge,
+  type HeldEdgeReason,
+  type HeldLearnTerm,
+  type Hit,
+  type IndexedDocument,
+  type LearnReason,
+  type Learning,
+  type LearningContext,
+  type LearningReport,
+  type LexicalIndex,
+  type Segment,
+  type SourceDocument,
+  type Subject,
+  type TermCandidate,
+  type TermGraph,
+  type TermType,
+  type Token,
+  type TypeEvidence,
+  type TypeProblem,
+  type TypeRefusal,
+  type TypeSpace,
+  type TypedTerm,
+  type Typing,
+  type TypingReport,
+} from '@agentix-e/cortex-core/ontology';
+
+export {
   admitTool,
   canClose,
   declareCorpus,
@@ -761,6 +847,130 @@ export function createExtractionGate(ids: unknown, corpus: unknown): ExtractionG
       },
       state: (): StateReading => stateOf(journal),
       audit: (): CitationCensus => verifyCitations(journal, held),
+    }),
+  };
+}
+
+/**
+ * The learning surface: extract, type, read the edges, and admit — with the corpus holding the pen.
+ *
+ * ## Why the gate owns the whole pipeline and not just the gate function
+ *
+ * `admitLearning` decides whether a claim is real; it cannot tell whether the claim was produced by
+ * the lexical arm or by a model, and that is the point — the two arms are admitted by one rule so a
+ * measurement can attribute a difference to the arm rather than to the door. But a caller assembling
+ * the five steps by hand can pass a graph built over one corpus to an admission step holding another,
+ * and the result would be a term set whose edges point at documents nobody re-read.
+ *
+ * So `createLearningGate` performs the pipeline once and returns the values that agree with each
+ * other: the documents and their digest, the candidates the lexical arm found, the type space, the
+ * graph read from the same text, and two ways in — `cue` for the arm that has no model, and `admit`
+ * for a proposal from anywhere else.
+ *
+ * ## What the weak arm is, and why it is here rather than in a test
+ *
+ * `cue()` runs the cue-typed candidates back through admission, spans and all. It is the arm a
+ * deployment with no model uses, and the one every model-backed run is measured against: if a model's
+ * term set does not beat the cue arm on the same corpus at zero tokens, the model is not paying for
+ * itself. That comparison only exists if the weak arm ships.
+ *
+ * ## What it deliberately does not do
+ *
+ * It does not read a file, call a model, or hold a store. The documents arrive as values, the proposal
+ * arrives as a value, and the gate returns a value. A caller who wants a model in the loop passes its
+ * answer to `admit` and gets the same refusals a lexical run gets.
+ */
+export type LearningGate = {
+  readonly documents: DocumentSet;
+  readonly space: TypeSpace;
+  readonly graph: TermGraph;
+  /** The lexical arm's candidates, ranked for review. */
+  readonly candidates: readonly TermCandidate[];
+  /** Which candidate the cues typed, and which they could not: the arm's own account of itself. */
+  readonly typed: TypingReport;
+  /** What the lexical arm found, typed by cue, shaped as a proposal: the zero-token baseline. */
+  readonly cue: () => Learning;
+  /** Admit a proposal from anywhere — a model, another extractor — against this corpus. */
+  readonly admit: (proposal: unknown) => Learning;
+  /** Rank the documents against a query, which is the retrieval floor the model must beat. */
+  readonly rank: (query: string, k: number) => readonly Hit[];
+};
+
+/** Either the gate, or the problems in the declaration that stopped it. */
+export type LearningGateReading =
+  | { readonly ok: true; readonly gate: LearningGate }
+  | {
+      readonly ok: false;
+      readonly stage: 'documents';
+      readonly problems: readonly DocumentProblem[];
+    }
+  | { readonly ok: false; readonly stage: 'types'; readonly problems: readonly TypeProblem[] }
+  | { readonly ok: false; readonly stage: 'rules'; readonly problems: readonly EdgeProblem[] }
+  | { readonly ok: false; readonly stage: 'candidates'; readonly detail: string };
+
+/** What a learning run is declared with. Everything here is the caller's, including the stopwords. */
+export type LearningGateOptions = {
+  readonly documents: unknown;
+  readonly types: unknown;
+  readonly rules: readonly EdgeRule[];
+  readonly stopwords: readonly string[];
+  readonly minCount?: number;
+  readonly maxWords?: number;
+  readonly minCohesion?: number;
+};
+
+/**
+ * Open a learning run over a corpus, a type space and a set of reading rules.
+ *
+ * The stage is named on refusal because each one is repaired in a different file: a document problem
+ * is a corpus, a type problem is a type or a cue, and a rule problem is a phrase.
+ *
+ * Reading, typing, the edge search and the index each run only after the step they depend on has
+ * agreed, which is why they are called through the `searchEdges`/`typeClaims`/`indexDocuments` forms: those
+ * cannot report a refusal, so this function has exactly four ways to say no — one per declared input —
+ * instead of four plus three branches no caller of this function could ever reach.
+ */
+export function createLearningGate(options: LearningGateOptions): LearningGateReading {
+  const declared = declareDocuments(options.documents);
+  if (!declared.ok) return { ok: false, stage: 'documents', problems: declared.problems };
+  const space = declareTypeSpace(options.types);
+  if (!space.ok) return { ok: false, stage: 'types', problems: space.problems };
+  const rules = validateRules(options.rules);
+  if (rules.length > 0) return { ok: false, stage: 'rules', problems: rules };
+  const documents = declared.documents;
+  const extracted = extractCandidates(documents, {
+    stopwords: options.stopwords,
+    ...(options.minCount === undefined ? {} : { minCount: options.minCount }),
+    ...(options.maxWords === undefined ? {} : { maxWords: options.maxWords }),
+    ...(options.minCohesion === undefined ? {} : { minCohesion: options.minCohesion }),
+  });
+  if (!extracted.ok) return { ok: false, stage: 'candidates', detail: extracted.detail };
+  const typed = typeClaims(
+    space.space,
+    extracted.candidates.map((one) => ({ key: one.key })),
+  );
+  const graph = searchEdges(
+    documents,
+    typed.typed.map((one) => ({ key: one.key, type: one.type })),
+    options.rules,
+  );
+  const context: LearningContext = {
+    documents,
+    typeSpace: space.space,
+    graph,
+  };
+  const index = indexDocuments(documents);
+  return {
+    ok: true,
+    gate: Object.freeze({
+      documents,
+      space: space.space,
+      graph,
+      candidates: extracted.candidates,
+      typed,
+      cue: (): Learning => admitLearning(cueProposal(extracted.candidates, typed), context),
+      admit: (proposal: unknown): Learning => admitLearning(proposal, context),
+      rank: (query: string, k: number): readonly Hit[] => rankByBm25(index, query, k),
     }),
   };
 }

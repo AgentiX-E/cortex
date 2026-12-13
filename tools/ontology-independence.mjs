@@ -224,6 +224,34 @@ export async function noStoreRun(root) {
   const owl = layer.exportOWL(document);
   const shacl = layer.exportSHACL(document);
   const jsonld = layer.toJSONLD(document);
+  // The learning path, driven end to end with no adapter, no network and no store: a corpus, a type
+  // space, a reading rule, the lexical arm's own proposal, and the gate that re-reads its spans.
+  const declared = layer.declareDocuments([{ id: 'guard:doc', text: 'Kinase is a enzyme.' }]);
+  const space = layer.declareTypeSpace([
+    { id: 'Enzyme', label: 'enzyme', cues: [{ kind: 'suffix', text: 'ase' }] },
+  ]);
+  const extracted = layer.extractCandidates(declared.documents, {
+    stopwords: ['is', 'a'],
+    minCount: 1,
+    minCohesion: 0,
+  });
+  const typed = layer.assignTypes(
+    space.space,
+    extracted.candidates.map((one) => ({ key: one.key })),
+  );
+  const graph = layer.discoverEdges(
+    declared.documents,
+    typed.report.typed.map((one) => ({ key: one.key, type: one.type })),
+    [{ id: 'kind-of', kind: 'subsumption', relation: 'rdfs:subClassOf', cues: ['is a'] }],
+  );
+  const learned = layer.admitLearning(
+    layer.cueProposal(extracted.candidates, typed.report),
+    { documents: declared.documents, typeSpace: space.space, graph: graph.graph },
+  );
+  const pairs = [];
+  for (let at = 0; at < 9; at += 1) pairs.push({ baseline: false, feature: true });
+  const paired = layer.admitPairedGate(pairs);
+
   const problems = [];
   if (!report.conforms) problems.push('conforming instance did not conform');
   if (!verdict.partial || !verdict.full) problems.push('a report did not score equal to itself');
@@ -234,6 +262,10 @@ export async function noStoreRun(root) {
   if (compiled.fingerprint !== layer.compileOntology(document).fingerprint) {
     problems.push('fingerprint is not stable across two compilations');
   }
+  if (!learned.ok) problems.push(`the learning path refused its own lexical arm: ${learned.detail}`);
+  if (learned.ok && learned.report.fabricated !== 0) problems.push('a term was fabricated');
+  if (learned.ok && learned.report.terms.length === 0) problems.push('the lexical arm found no term');
+  if (!paired.accepted) problems.push(`the paired gate refused nine gains and no loss: ${paired.reason}`);
   return {
     problems,
     observations: {
@@ -243,6 +275,8 @@ export async function noStoreRun(root) {
       shaclQuads: shacl.length,
       rlDerived: closure.derived.length,
       rlCoverage: `${closure.coverage.implemented}/${closure.coverage.declared}`,
+      learnedTerms: learned.ok ? learned.report.terms.length : 0,
+      pairedPValue: paired.pValue,
     },
   };
 }

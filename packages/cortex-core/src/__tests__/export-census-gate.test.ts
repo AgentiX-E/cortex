@@ -58,6 +58,11 @@ function runCensus(
   const result = spawnSync('node', [SCRIPT, ...args], {
     cwd: root,
     encoding: 'utf8',
+    // `spawnSync` truncates a child's pipes at 1 MiB by default, and the `--json` report crossed that
+    // line when the ontology learning surface added 99 exports: the reading is 1,098,851 B. The cap is
+    // raised rather than the report shrunk, because the report is the evidence and a truncated one
+    // fails as "status null", which reads as a crash instead of a buffer.
+    maxBuffer: 8 * 1024 * 1024,
     // The default is the inherited environment untouched, so the tests that measure this
     // checkout run exactly the command a reader would type.
     env: root === REPO_ROOT ? process.env : { ...process.env, EXPORT_CENSUS_ROOT: root },
