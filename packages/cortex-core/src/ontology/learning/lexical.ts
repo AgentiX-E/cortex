@@ -28,6 +28,7 @@
 
 import { codePointCompare } from '../terms.js';
 import { tokenise, type DocumentSet } from './documents.js';
+import { analyseEnglish, type AnalyzerName } from './english.js';
 
 /** The two constants of BM25. Arguments because a reading has to name its own values. */
 export type LexicalOptions = {
@@ -71,6 +72,16 @@ export type LexicalIndex = {
   readonly postings: ReadonlyMap<string, readonly Posting[]>;
   readonly averageLength: number;
   readonly total: number;
+  /**
+   * The analysis the terms above were reduced by, which is also the analysis a query must be read
+   * through.
+   *
+   * Recorded rather than passed to `rankByBm25`, because the pair has to agree and a caller who passes
+   * the wrong one gets a plausible number instead of an error: stemming an index and querying it
+   * unstemmed scores every query at zero, which reads as a bad corpus. Here the index *is* the record,
+   * and there is no second place to keep in step.
+   */
+  readonly analyzer: AnalyzerName;
   /** The `DocumentSet` digest this index was built from. A score from another corpus is a different one. */
   readonly fingerprint: string;
 };
@@ -103,8 +114,17 @@ export type Hit = {
  * empty documents would divide by zero, so the average is left at `0` and every length ratio is then
  * `0` — the score is still defined, and the fact that the corpus carries no terms is visible in the
  * index rather than thrown at the caller.
+ *
+ * `analyzer` is a third argument rather than a field of {@link LexicalOptions} on purpose. Those options
+ * are also what `rankByBm25` takes, and there the analysis is not a choice — it is whatever built the
+ * index. A field that one function honours and the other must ignore is a field that will eventually be
+ * passed to the wrong one, and the resulting reading (every query at zero) looks like a corpus problem.
  */
-export function bm25Index(set: DocumentSet, options: LexicalOptions = {}): LexicalReading {
+export function bm25Index(
+  set: DocumentSet,
+  options: LexicalOptions = {},
+  analyzer: AnalyzerName = 'none',
+): LexicalReading {
   const k1 = options.k1 ?? BM25_DEFAULTS.k1;
   const b = options.b ?? BM25_DEFAULTS.b;
   if (!Number.isFinite(k1) || k1 < 0) {
@@ -121,7 +141,18 @@ export function bm25Index(set: DocumentSet, options: LexicalOptions = {}): Lexic
       detail: `b: expected a number in [0, 1], found ${b}. ${LEXICAL_REFUSAL_MEANING['invalid-options']}`,
     };
   }
-  return { ok: true, index: indexDocuments(set) };
+  return { ok: true, index: indexDocuments(set, analyzer) };
+}
+
+/**
+ * The terms a text contributes under one analysis.
+ *
+ * One function, both arms, because the index and the ranking have to agree: if `indexDocuments` reduced
+ * a document by stemming and `rankByBm25` read the query unstemmed, every query would score zero and the
+ * reading would be indistinguishable from a corpus that holds no relevant documents.
+ */
+function termsOf(analyzer: AnalyzerName, text: string): readonly string[] {
+  return analyzer === 'english' ? analyseEnglish(text) : tokenise(text).map((token) => token.key);
 }
 
 /**
@@ -131,14 +162,14 @@ export function bm25Index(set: DocumentSet, options: LexicalOptions = {}): Lexic
  * is why nothing here can be refused and why `bm25Index` exists as the checked entry point: it is the
  * caller's constants, not the corpus, that can make a reading incomparable.
  */
-export function indexDocuments(set: DocumentSet): LexicalIndex {
+export function indexDocuments(set: DocumentSet, analyzer: AnalyzerName = 'none'): LexicalIndex {
   const postings = new Map<string, Posting[]>();
   const documents: IndexedDocument[] = [];
   let total = 0;
   for (const document of set.documents) {
     const terms = new Map<string, number>();
-    for (const token of tokenise(document.text)) {
-      terms.set(token.key, (terms.get(token.key) ?? 0) + 1);
+    for (const term of termsOf(analyzer, document.text)) {
+      terms.set(term, (terms.get(term) ?? 0) + 1);
     }
     let length = 0;
     for (const count of terms.values()) length += count;
@@ -160,6 +191,7 @@ export function indexDocuments(set: DocumentSet): LexicalIndex {
     postings,
     averageLength,
     total,
+    analyzer,
     fingerprint: set.fingerprint,
   });
 }
@@ -190,7 +222,15 @@ export function rankByBm25(
   k: number,
   options: LexicalOptions = {},
 ): readonly Hit[] {
-  const terms = [...new Set(tokenise(query).map((token) => token.key))];
+  // The query's terms **with** their repetitions, which is the model and not an oversight. A term that
+  // occurs three times in a query contributes its document score three times, so query-term frequency is
+  // a weight. Deduplicating this list — which is what this line did until a `BEIR` reading disagreed with
+  // its anchor — silently scores a different model: on `ArguAna`, whose queries are two-hundred-token
+  // arguments, removing the dedupe moved nDCG@10 from 0.2504 to 0.2881 at the anchored constants, and on
+  // `SciFact`, whose queries are short questions, it moved 0.6447 to 0.6432. A change of four points on
+  // one corpus and nothing on another is the signature of a term-frequency weight, and it is the reason
+  // the line is a `termsOf` call rather than a `Set`.
+  const terms = termsOf(index.analyzer, query);
   if (terms.length === 0 || k <= 0) return Object.freeze([]);
   const k1 = options.k1 ?? BM25_DEFAULTS.k1;
   const b = options.b ?? BM25_DEFAULTS.b;

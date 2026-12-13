@@ -110,10 +110,32 @@ describe('ranking', () => {
     expect(ratio).toBeLessThan(2);
   });
 
-  it('counts a repeated query term once', () => {
-    const single = rankByBm25(index(), 'beta', 1);
-    const repeated = rankByBm25(index(), 'beta beta beta', 1);
-    expect(repeated[0]?.score).toBeCloseTo(single[0]?.score ?? 0, 12);
+  it('weights a repeated query term by its frequency, because that weight is part of the model', () => {
+    // This assertion said the opposite until a `BEIR` reading disagreed with its anchor: the arm
+    // deduplicated the query, so `beta beta beta` scored what `beta` scored. `BM25` sums over query
+    // terms, and a term occurring twice adds its document score twice. Twice the terms, twice the score,
+    // same document — exact, so it cannot drift into "roughly proportional".
+    const single = rankByBm25(index(), 'beta', 1)[0];
+    const repeated = rankByBm25(index(), 'beta beta', 1)[0];
+    expect(single).toBeDefined();
+    expect(repeated).toBeDefined();
+    expect(repeated?.docId).toBe(single?.docId);
+    expect(repeated?.score).toBeCloseTo((single?.score ?? 0) * 2, 12);
+  });
+
+  it('lets that weight decide which document wins, where the deduplicated model tied', () => {
+    // One document per term, so both terms have the same document frequency and the same length
+    // normalisation: without query frequency the two documents score identically and the identifier
+    // decides, which is `d1`. The repeated term is the only thing that can separate them, and it
+    // separates them the other way round.
+    const twins = declared([
+      { id: 'd1', text: 'alpha' },
+      { id: 'd2', text: 'beta' },
+    ]);
+    expect(rankByBm25(index(twins), 'beta beta alpha', 2).map((one) => one.docId)).toEqual([
+      'd2',
+      'd1',
+    ]);
   });
 
   it('breaks a tie by document identifier, because two equal scores have no order', () => {

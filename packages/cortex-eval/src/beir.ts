@@ -9,21 +9,21 @@
  * harness anyone can re-run: Pyserini's `2cr` page scores `beir-v1.0.0-<dataset>.flat` with
  * `--bm25` (`k1 = 0.9`, `b = 0.4`) and `ndcg_cut.10`. So this module does not ask "is 0.42 good"; it
  * asks whether `cortex-core`'s own lexical arm, run over the same corpus and the same judgements,
- * lands where an anchored `BM25` lands — and reports the two causes of any gap **separately**.
+ * lands where an anchored `BM25` lands — and reports the causes of any gap **separately**.
  *
- * ## The two causes, and why they are separated
+ * ## The three causes, and why they are separated
  *
  * A `BM25` reading is a function of the corpus, the judgements, the scorer's two constants, and the
- * tokeniser. This repository's tokeniser lowercases and splits; it does **not** stem and does not drop
- * stopwords, and the anchored runs do both through Lucene's analyser. A single "ours versus theirs"
- * delta would therefore mix a constant with a tokeniser and leave a reader unable to act on either.
+ * analysis. A single "ours versus theirs" delta would mix all three and leave a reader unable to act on
+ * any of them, so every dataset is scored at two pairs of constants (`1.2`/`0.75` and `0.9`/`0.4`) and
+ * under two analyses (`none`, and the Porter plus stop-list analysis the anchors were read with).
  *
- * So every dataset is scored twice: at this repository's production constants (`k1 = 1.2`,
- * `b = 0.75`) and at the anchored ones (`k1 = 0.9`, `b = 0.4`). The difference between those two is
- * the **constants effect** — a number that can be acted on by changing a default. What remains
- * between the anchored run and the published value is the **analyser residual**: it is not isolated
- * further here because the honest way to isolate it is to implement stemming and re-run, which is a
- * change to a production tokeniser and needs its own paired measurement rather than a comment.
+ * That was not the first design. The analyser term used to be a **residual** — `anchored - published` —
+ * and was attributed to stemming by elimination, with a comment saying that isolating it properly would
+ * need its own paired measurement. When that measurement was finally taken it disagreed by four points
+ * on `ArguAna`, and the residual turned out to be mostly a *third* cause the arm had not noticed: it was
+ * deduplicating query terms, and `BM25` weights them by frequency. The lesson is in the numbers, not the
+ * prose: a residual is a hypothesis until the arm it names exists.
  *
  * ## What this module refuses to do
  *
@@ -42,6 +42,7 @@ import {
   dcgAtK,
   indexDocuments,
   rankByBm25,
+  type AnalyzerName,
   type LexicalIndex,
 } from '@agentix-e/cortex-core/ontology';
 
@@ -254,8 +255,17 @@ function parseBeirQrels(text: string): BeirParse<BeirJudgements> {
 type BeirDataset = {
   readonly name: string;
   readonly index: LexicalIndex;
+  /** The analysis the index was built with, which is also the analysis every query is read through. */
+  readonly analyzer: AnalyzerName;
   readonly queries: readonly BeirQuery[];
   readonly judgements: BeirJudgements;
+  /**
+   * Documents whose title and body were both empty, declared under {@link NO_TERMS}.
+   *
+   * They carry no term and can therefore never be retrieved, but they are still counted in the `idf`
+   * denominator, so they are part of the arithmetic and are reported rather than dropped.
+   */
+  readonly blankDocuments: number;
   /** Queries the judgements never name. Reported, never scored: a mean over them is a mean over nothing. */
   readonly unjudged: number;
 };
@@ -269,6 +279,26 @@ export type BeirSources = {
 };
 
 /**
+ * What a document with no text anywhere is declared as.
+ *
+ * `BEIR` ships documents whose title and body are both empty — 38 of `FiQA`'s 57,638 and one of
+ * `TREC-COVID`'s 171,332 — and `declareDocuments` refuses an empty text, correctly: a span into a
+ * document with no characters can only be a fabrication, and that rule is what keeps a learned term
+ * locatable. A retrieval arm reads no spans, so the rule is protecting something it does not use, and
+ * refusing 99.93% of a corpus over 0.07% of it is the wrong trade: it deletes a reading that is
+ * otherwise measurable and reports the deletion as a failure of the arm.
+ *
+ * The substitution is a single em dash: the tokeniser cannot turn it into a term, so the document enters
+ * the index with no tokens — which is exactly what an empty document *is* to a term index. A no-break
+ * space would be tidier and does not work: `trim()` removes `U+00A0` along with the rest of the Unicode
+ * white space, so the declaration refuses the sentinel exactly as it refused the empty string. That is
+ * how this was found, and it is why the character is a punctuation mark rather than a space. The count is
+ * not invisible either: `blankDocuments` is on every row, because an empty document still enters the
+ * `idf` denominator and a reader has to be able to see how much of that denominator is air.
+ */
+const NO_TERMS = '\u2014';
+
+/**
  * Build a dataset: parse, declare through the core, index once.
  *
  * The document text is the title followed by the body, which is what `BEIR`'s own harness indexes. The
@@ -276,11 +306,19 @@ export type BeirSources = {
  * sentence of its own — the terms are the same either way, and a corpus whose text shape differs from
  * the anchored one for no reason is a difference a reader would have to explain.
  *
- * Indexing happens here, once, because the two readings this arm compares differ only in the two
- * constants and those are applied at query time. Re-indexing for the second reading would double the
- * cost of a run and, worse, would make "the same corpus" a claim about two indexes.
+ * Indexing happens here, once, because the two constant readings this arm compares differ only in `k1`
+ * and `b` and those are applied at query time. Re-indexing for the second reading would double the cost
+ * of a run and, worse, would make "the same corpus" a claim about two indexes.
+ *
+ * `analyzer` is the exception, and it is why the parameter exists: an analysis is a property of the
+ * index, so the two arms *cannot* share one. A run that wants both builds two datasets from the same
+ * sources — the same parsed corpus, the same judgements, the same digest — which is what makes the
+ * difference between their scores the analysis and nothing else.
  */
-export function buildBeirDataset(sources: BeirSources): BeirParse<BeirDataset> {
+export function buildBeirDataset(
+  sources: BeirSources,
+  analyzer: AnalyzerName = 'none',
+): BeirParse<BeirDataset> {
   const corpus = parseBeirCorpus(sources.corpus);
   if (!corpus.ok) return corpus;
   const queries = parseBeirQueries(sources.queries);
@@ -288,11 +326,15 @@ export function buildBeirDataset(sources: BeirSources): BeirParse<BeirDataset> {
   const judgements = parseBeirQrels(sources.qrels);
   if (!judgements.ok) return judgements;
 
+  // The title and the body joined once, so the count of blank documents and the text that is declared
+  // are the same expression rather than two that have to agree.
+  const texts = corpus.value.map((record) => ({
+    id: record.id,
+    text: `${record.title} ${record.text}`.trim(),
+  }));
+  const blankDocuments = texts.filter((one) => one.text === '').length;
   const declared = declareDocuments(
-    corpus.value.map((record) => ({
-      id: record.id,
-      text: `${record.title} ${record.text}`.trim(),
-    })),
+    texts.map((one) => ({ id: one.id, text: one.text === '' ? NO_TERMS : one.text })),
   );
   if (!declared.ok) {
     return {
@@ -306,8 +348,9 @@ export function buildBeirDataset(sources: BeirSources): BeirParse<BeirDataset> {
   // `indexDocuments` rather than `bm25Index`: the checked entry point exists to refuse an inadmissible
   // `k1`/`b`, and neither is passed here because the index does not hold them. Validating them at build
   // time would put a branch in this function that no caller can enter, and the check that matters runs
-  // where the constants are actually applied — in `scoreBeirDataset`.
-  const index = indexDocuments(declared.documents);
+  // where the constants are actually applied — in `scoreBeirDataset`. The analyzer needs no check: it is
+  // a union type, and the string that arrives from a command line is narrowed before it gets here.
+  const index = indexDocuments(declared.documents, analyzer);
   const judged = new Set(judgements.value.keys());
   let unjudged = 0;
   for (const query of queries.value) if (!judged.has(query.id)) unjudged += 1;
@@ -316,8 +359,10 @@ export function buildBeirDataset(sources: BeirSources): BeirParse<BeirDataset> {
     value: Object.freeze({
       name: sources.name,
       index,
+      analyzer,
       queries: queries.value,
       judgements: judgements.value,
+      blankDocuments,
       unjudged,
     }),
   };
@@ -528,6 +573,8 @@ export function anchorVerdict(
 /** The decomposition of one dataset's gap into the part a constant explains and the part it does not. */
 export type BeirCalibration = {
   readonly dataset: string;
+  /** The analysis this row was scored with. Two rows of one dataset differ only in this. */
+  readonly analyzer: AnalyzerName;
   /** `nDCG@10` at this repository's production constants. */
   readonly production: number;
   /** `nDCG@10` at the anchored constants, on the same index. */
@@ -536,8 +583,17 @@ export type BeirCalibration = {
   readonly reference: number | null;
   /** `anchored - production`: what changing the two defaults would buy, on this corpus. */
   readonly constantsEffect: number;
-  /** `anchored - reference`: what the analyser costs, bounded rather than isolated. */
-  readonly analyserResidual: number | null;
+  /**
+   * `anchored - reference`: what the armed harness has that this one still does not.
+   *
+   * Named for where it is measured rather than for its cause. Before the analyzer arm existed, every
+   * point here was attributed to stemming and stopwords by elimination, which was a plausible story and
+   * not a measurement. With a second row at `analyzer: 'english'` the subtraction has an actual
+   * decomposition, and what remains after it is the difference between two `Porter` implementations.
+   */
+  readonly anchoredResidual: number | null;
+  /** Documents that carried no text at all, indexed with no term and counted in the `idf` denominator. */
+  readonly blankDocuments: number;
   readonly scored: number;
   readonly empty: number;
   readonly missed: number;
@@ -567,11 +623,13 @@ export function calibrateBeirDataset(
     ok: true,
     value: Object.freeze({
       dataset: dataset.name,
+      analyzer: dataset.analyzer,
       production: production.value.ndcg10,
       anchored: anchored.ndcg10,
       reference: anchor === undefined ? null : anchor.ndcg10,
       constantsEffect: anchored.ndcg10 - production.value.ndcg10,
-      analyserResidual: anchor === undefined ? null : anchored.ndcg10 - anchor.ndcg10,
+      anchoredResidual: anchor === undefined ? null : anchored.ndcg10 - anchor.ndcg10,
+      blankDocuments: dataset.blankDocuments,
       scored: production.value.scored,
       empty: production.value.empty,
       missed: production.value.missed,

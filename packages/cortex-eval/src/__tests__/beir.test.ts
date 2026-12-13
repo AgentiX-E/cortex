@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { type AnalyzerName } from '@agentix-e/cortex-core/ontology';
+
 import {
   BEIR_DEPTH,
   PYSERINI_BM25,
@@ -40,8 +42,12 @@ function sources(over: Partial<BeirSources>): BeirSources {
 }
 
 /** The calibration of the fixture, or a failure that names why it could not be built. */
-function read(over: Partial<BeirSources> = {}, depth?: number): BeirCalibration {
-  const built = buildBeirDataset(sources(over));
+function read(
+  over: Partial<BeirSources> = {},
+  depth?: number,
+  analyzer: AnalyzerName = 'none',
+): BeirCalibration {
+  const built = buildBeirDataset(sources(over), analyzer);
   if (!built.ok) throw new Error(`fixture refused: ${built.reason} ${built.detail}`);
   const calibrated =
     depth === undefined
@@ -57,6 +63,68 @@ function refusal(over: Partial<BeirSources>): { reason: string; detail: string }
   if (built.ok) throw new Error('expected a refusal and got a dataset');
   return { reason: built.reason, detail: built.detail };
 }
+
+describe('the analysis arm', () => {
+  // One document, one judgement, and a query in the other inflection. Without the analyzer the two are
+  // different terms and the query retrieves nothing; with it they are one term and the query is answered.
+  const INFLECTED = {
+    corpus: '{"_id":"d1","text":"zebras"}',
+    queries: '{"_id":"q1","text":"zebra"}',
+    qrels: 'q1\td1\t1',
+    name: 'custom',
+  };
+
+  it('records the analysis the row was scored with, so two rows of a dataset are distinguishable', () => {
+    expect(read().analyzer).toBe('none');
+    expect(read({}, undefined, 'english').analyzer).toBe('english');
+  });
+
+  it('answers a query in another inflection, which the unanalysed arm cannot', () => {
+    // `0` against `1` on a single query is the whole mechanism in one number: the unanalysed arm does
+    // not rank the document lower, it does not rank it at all.
+    expect(read(INFLECTED).production).toBe(0);
+    expect(read(INFLECTED, undefined, 'english').production).toBe(1);
+  });
+
+  it('changes the outcome and not the population', () => {
+    // Same query scored, and the two counts that say what went wrong say it differently: the plain arm
+    // retrieved nothing for the one query it was asked, the analysed arm missed nothing.
+    const plain = read(INFLECTED);
+    const analysed = read(INFLECTED, undefined, 'english');
+    expect(analysed.scored).toBe(plain.scored);
+    expect([plain.empty, plain.missed]).toEqual([1, 1]);
+    expect([analysed.empty, analysed.missed]).toEqual([0, 0]);
+  });
+});
+
+describe('a document with no text at all', () => {
+  it('is declared and counted instead of refusing the whole dataset', () => {
+    // `FiQA` holds 38 of these and `TREC-COVID` one. Refusing the dataset over them deleted a reading
+    // that 99.93% of the corpus could still support; the document enters with no term — which is what it
+    // is to a term index — and the count says how much of the `idf` denominator carries nothing.
+    const calibration = read({
+      corpus: '{"_id":"a","title":"","text":""}\n{"_id":"b","text":"zebra"}',
+      queries: '{"_id":"q","text":"zebra"}',
+      qrels: 'q\tb\t1',
+      name: 'custom',
+    });
+    expect(calibration.blankDocuments).toBe(1);
+    expect(calibration.production).toBe(1);
+  });
+
+  it('is never retrieved, because it holds no term to match', () => {
+    const calibration = read({
+      corpus: '{"_id":"a","text":""}\n{"_id":"b","text":"zebra"}',
+      queries: '{"_id":"q","text":"zebra"}',
+      qrels: 'q\ta\t1',
+      name: 'custom',
+    });
+    // The judgement names the blank document and the query does not retrieve it: the reading is `0` with
+    // `missed: 1`, which is the difference between "answered wrongly" and "no answer at all".
+    expect(calibration.production).toBe(0);
+    expect(calibration.missed).toBe(1);
+  });
+});
 
 describe('reading the three BEIR files', () => {
   it('runs a corpus with a title, a missing title and a blank line', () => {
@@ -142,10 +210,14 @@ describe('building a dataset', () => {
     expect(calibration.missed).toBe(0);
   });
 
-  it('refuses a document the core declaration refuses rather than dropping it quietly', () => {
-    const refused = refusal({ corpus: '{"_id":"a","text":"x"}\n{"_id":"b","title":"","text":""}' });
+  it('refuses a corpus the core declaration refuses rather than dropping a document quietly', () => {
+    // An empty identifier: the corpus reader accepts a string, and the core declaration is what refuses
+    // one, so the refusal reaches the caller as this arm's rather than as the reader's. `empty-text` used
+    // to be the case here and is not any more: a blank document is a document with no terms, which a
+    // retrieval arm can index, so it is counted instead (see the block after this one).
+    const refused = refusal({ corpus: '{"_id":"","text":"x"}\n{"_id":"b","text":"y"}' });
     expect(refused.reason).toBe('document-refused');
-    expect(refused.detail).toContain('empty-text');
+    expect(refused.detail).toContain('empty-id');
   });
 
   it('propagates the first refusal of the three files', () => {
@@ -283,14 +355,14 @@ describe('calibration', () => {
   it('attributes the gap to the constants and leaves the rest to the analyser', () => {
     const calibration = read();
     expect(calibration.reference).toBe(0.6789);
-    expect(calibration.analyserResidual).toBeCloseTo(calibration.anchored - 0.6789, 10);
+    expect(calibration.anchoredResidual).toBeCloseTo(calibration.anchored - 0.6789, 10);
     expect(calibration.scored).toBe(1);
   });
 
   it('reports no reference for a dataset without an anchor, and no residual with it', () => {
     const calibration = read({ name: 'custom' });
     expect(calibration.reference).toBeNull();
-    expect(calibration.analyserResidual).toBeNull();
+    expect(calibration.anchoredResidual).toBeNull();
   });
 });
 

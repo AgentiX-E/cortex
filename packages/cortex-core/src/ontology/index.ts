@@ -490,6 +490,8 @@ export {
   type Token,
 } from './learning/documents.js';
 
+export { analyseEnglish, type AnalyzerName } from './learning/english.js';
+
 export {
   BM25_DEFAULTS,
   LEXICAL_REFUSAL_MEANING,

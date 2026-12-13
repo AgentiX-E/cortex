@@ -2,6 +2,7 @@
  * Score the lexical floor on `BEIR` and print the reading, with the two causes of any gap separated.
  *
  *     node --import tsx bench/beir.ts --data /tmp/beir [--out report.json] [--only scifact,nfcorpus]
+ *                                       [--analyzer none,english] [--tolerance 0.02]
  *
  * ## Why this is a command and not a workflow input
  *
@@ -27,6 +28,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { type AnalyzerName } from '@agentix-e/cortex-core/ontology';
+
 import {
   BEIR_DEPTH,
   PYSERINI_BM25,
@@ -45,13 +48,39 @@ type Args = {
   readonly out: string | null;
   readonly only: readonly string[];
   readonly tolerance: number;
+  readonly analyzers: readonly AnalyzerName[];
 };
+
+/**
+ * The two analyses this arm can be run with, in the order a table should read them.
+ *
+ * A list and a narrowing function rather than a cast: the flag arrives as text, and the union is what
+ * the rest of the program relies on. Anything else is refused by name, because a run that silently fell
+ * back to `none` would produce a row labelled with an analysis it did not use.
+ */
+const ANALYZERS: readonly AnalyzerName[] = ['none', 'english'];
+
+function parseAnalyzers(value: string): readonly AnalyzerName[] {
+  const wanted: AnalyzerName[] = [];
+  for (const entry of value.split(',')) {
+    const name = entry.trim();
+    if (name === '') continue;
+    const known = ANALYZERS.find((one) => one === name);
+    if (known === undefined) {
+      throw new Error(`--analyzer: ${name} is not one of ${ANALYZERS.join(', ')}`);
+    }
+    if (!wanted.includes(known)) wanted.push(known);
+  }
+  if (wanted.length === 0) throw new Error(`--analyzer: ${value} names no analysis`);
+  return wanted;
+}
 
 function parseArgs(argv: readonly string[]): Args {
   let data = '';
   let out: string | null = null;
   let only: string[] = [];
   let tolerance = 0.02;
+  let analyzers: readonly AnalyzerName[] = ['none'];
   for (let at = 0; at < argv.length; at += 1) {
     const flag = argv[at];
     const value = argv[at + 1];
@@ -70,13 +99,16 @@ function parseArgs(argv: readonly string[]): Args {
     } else if (flag === '--tolerance' && value !== undefined) {
       tolerance = Number(value);
       at += 1;
+    } else if (flag === '--analyzer' && value !== undefined) {
+      analyzers = parseAnalyzers(value);
+      at += 1;
     }
   }
   if (data === '')
     throw new Error('--data <dir> is required: the directory holding <dataset>/ subdirs');
   if (!Number.isFinite(tolerance) || tolerance < 0)
     throw new Error(`--tolerance: ${tolerance} is not a length`);
-  return { data, out, only, tolerance };
+  return { data, out, only, tolerance, analyzers };
 }
 
 /** The three files one dataset directory has to hold, named so a missing one is a message. */
@@ -104,71 +136,135 @@ function main(): void {
       queries: readFileSync(join(dir, 'queries.jsonl'), 'utf8'),
       qrels: readFileSync(join(dir, join('qrels', 'test.tsv')), 'utf8'),
     };
-    const built = buildBeirDataset(sources);
-    if (!built.ok) {
-      failures.push({ dataset, reason: built.reason, detail: built.detail });
-      continue;
+    // One corpus, two indexes, in sequence. The parse is shared because it is the expensive part of a
+    // run and because two parses could disagree; the index cannot be shared, because an analysis is a
+    // property of the index, so the earlier one is dropped before the next is built.
+    for (const analyzer of args.analyzers) {
+      const built = buildBeirDataset(sources, analyzer);
+      if (!built.ok) {
+        failures.push({ dataset, reason: built.reason, detail: built.detail });
+        continue;
+      }
+      const calibrated = calibrateBeirDataset(built.value, { depth: BEIR_DEPTH });
+      if (!calibrated.ok) {
+        failures.push({ dataset, reason: calibrated.reason, detail: calibrated.detail });
+        continue;
+      }
+      readings.push(calibrated.value);
     }
-    const calibrated = calibrateBeirDataset(built.value, { depth: BEIR_DEPTH });
-    if (!calibrated.ok) {
-      failures.push({ dataset, reason: calibrated.reason, detail: calibrated.detail });
-      continue;
-    }
-    readings.push(calibrated.value);
   }
 
-  const anchors = PYSERINI_BM25_ANCHORS.map((one) => {
-    const reading = readings.find((entry) => entry.dataset === one.dataset);
-    const verdict: AnchorVerdict | null =
-      reading === undefined
-        ? null
-        : anchorVerdict(
-            { dataset: reading.dataset, ndcg10: reading.anchored },
-            one,
-            args.tolerance,
-          );
+  // One row per (dataset, analysis), because the anchored comparison is only meaningful inside an
+  // analysis: the anchor was read with `Lucene`'s, and a row that scored without one is a different arm.
+  const anchors = readings.flatMap((reading) => {
+    const one = PYSERINI_BM25_ANCHORS.find((entry) => entry.dataset === reading.dataset);
+    if (one === undefined || reading.reference === null) return [];
+    const verdict: AnchorVerdict = anchorVerdict(
+      { dataset: reading.dataset, ndcg10: reading.anchored },
+      one,
+      args.tolerance,
+    );
+    return [
+      {
+        dataset: reading.dataset,
+        analyzer: reading.analyzer,
+        anchor: one.ndcg10,
+        source: one.source,
+        delta: verdict.delta,
+        tolerance: verdict.tolerance,
+        withinTolerance: verdict.withinTolerance,
+      },
+    ];
+  });
+
+  const means = args.analyzers.map((analyzer) => {
+    const rows = readings.filter((one) => one.analyzer === analyzer);
     return {
-      dataset: one.dataset,
-      anchor: one.ndcg10,
-      source: one.source,
-      // `null` when the dataset was not scored at all, which is a different fact from "scored and
-      // outside tolerance" and must not read as `false` — the one means the comparison happened.
-      withinTolerance: verdict === null ? null : verdict.withinTolerance,
+      analyzer,
+      production: meanNdcg10(rows.map((one) => one.production)),
+      anchored: meanNdcg10(rows.map((one) => one.anchored)),
+      reference: meanNdcg10(
+        rows.map((one) => one.reference).filter((one): one is number => one !== null),
+      ),
     };
   });
+
+  /**
+   * What the analysis buys, per dataset, at each pair of constants.
+   *
+   * The subtraction is sound because both rows were built from one parse of one corpus and scored
+   * against one set of judgements: the only difference left is the index's terms. A dataset scored under
+   * one analysis contributes no row here rather than a row holding a zero — a zero would read as "the
+   * analysis changed nothing", which is a measurement, and this would be an absence.
+   */
+  const analysisEffect = readings
+    .filter((one) => one.analyzer === ANALYZERS[0])
+    .flatMap((baseline) => {
+      const analysed = readings.find(
+        (one) => one.dataset === baseline.dataset && one.analyzer === ANALYZERS[1],
+      );
+      if (analysed === undefined) return [];
+      return [
+        {
+          dataset: baseline.dataset,
+          atProduction: analysed.production - baseline.production,
+          atAnchored: analysed.anchored - baseline.anchored,
+        },
+      ];
+    });
 
   const report = {
     depth: BEIR_DEPTH,
     anchoredConstants: PYSERINI_BM25,
+    analyzers: args.analyzers,
     tolerance: args.tolerance,
     datasets: readings,
     anchors,
-    mean: {
-      production: meanNdcg10(readings.map((one) => one.production)),
-      anchored: meanNdcg10(readings.map((one) => one.anchored)),
-      reference: meanNdcg10(
-        readings.map((one) => one.reference).filter((one): one is number => one !== null),
-      ),
-    },
+    means,
+    analysisEffect,
     skipped,
     failures,
   };
 
   const lines = [
     `# BEIR BM25 arm — depth ${BEIR_DEPTH}, k1 ${PYSERINI_BM25.k1}/b ${PYSERINI_BM25.b} anchored, tolerance ±${args.tolerance}`,
+    `# analyzers: ${args.analyzers.join(', ')}`,
     '',
-    '| dataset | scored | production | anchored | anchor | Δ constants | Δ analyser |',
-    '| --- | --- | --- | --- | --- | --- | --- |',
+    '| dataset | analyzer | scored | blank | production | anchored | anchor | Δ constants | Δ anchored−anchor |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
   ];
+  const signed = (value: number): string => `${value >= 0 ? '+' : ''}${value.toFixed(4)}`;
   for (const reading of readings) {
     const reference = reading.reference === null ? '—' : reading.reference.toFixed(4);
+    const residual = reading.anchoredResidual === null ? '—' : signed(reading.anchoredResidual);
     lines.push(
-      `| ${reading.dataset} | ${reading.scored} | ${reading.production.toFixed(4)} | ${reading.anchored.toFixed(4)} | ${reference} | ${reading.constantsEffect >= 0 ? '+' : ''}${reading.constantsEffect.toFixed(4)} | ${reading.analyserResidual === null ? '—' : `${reading.analyserResidual >= 0 ? '+' : ''}${reading.analyserResidual.toFixed(4)}`} |`,
+      `| ${reading.dataset} | ${reading.analyzer} | ${reading.scored} | ${reading.blankDocuments} | ${reading.production.toFixed(4)} | ${reading.anchored.toFixed(4)} | ${reference} | ${signed(reading.constantsEffect)} | ${residual} |`,
     );
   }
-  lines.push(
-    `| **mean (${report.mean.production.over})** | | ${report.mean.production.mean.toFixed(4)} | ${report.mean.anchored.mean.toFixed(4)} | ${report.mean.reference.mean.toFixed(4)} | | |`,
-  );
+  for (const mean of means) {
+    lines.push(
+      `| **mean (${mean.production.over})** | ${mean.analyzer} | | | ${mean.production.mean.toFixed(4)} | ${mean.anchored.mean.toFixed(4)} | ${mean.reference.mean.toFixed(4)} | | |`,
+    );
+  }
+  if (analysisEffect.length > 0) {
+    lines.push(
+      '',
+      `Δ analysis = ${ANALYZERS[1]} − ${ANALYZERS[0]}, one corpus, one set of judgements:`,
+      '',
+      '| dataset | Δ at production constants | Δ at anchored constants |',
+      '| --- | --- | --- |',
+    );
+    for (const effect of analysisEffect) {
+      lines.push(
+        `| ${effect.dataset} | ${signed(effect.atProduction)} | ${signed(effect.atAnchored)} |`,
+      );
+    }
+    const atProduction = meanNdcg10(analysisEffect.map((one) => one.atProduction));
+    const atAnchored = meanNdcg10(analysisEffect.map((one) => one.atAnchored));
+    lines.push(
+      `| **mean (${atProduction.over})** | ${signed(atProduction.mean)} | ${signed(atAnchored.mean)} |`,
+    );
+  }
   if (skipped.length > 0)
     lines.push('', `skipped: ${skipped.map((one) => `${one.dataset} (${one.reason})`).join('; ')}`);
   if (failures.length > 0)

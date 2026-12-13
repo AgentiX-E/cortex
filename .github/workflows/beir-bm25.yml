@@ -2,11 +2,14 @@
 #
 # ## What this job produces
 #
-# One number per dataset and one macro mean, at two pairs of BM25 constants: this repository's
-# production pair (`k1 = 1.2`, `b = 0.75`) and the pair the anchors were published at (`0.9`, `0.4`).
-# The difference between the two is what changing a default would buy on this corpus; what remains
-# between the second and the published value is what the analyser costs. Both are printed per dataset,
-# so the artifact is a decomposition rather than a score.
+# One row per dataset per analysis and a macro mean for each, at two pairs of BM25 constants: this
+# repository's production pair (`k1 = 1.2`, `b = 0.75`) and the pair the anchors were published at
+# (`0.9`, `0.4`). Three differences are then printed rather than one: what changing a default would buy
+# (`anchored - production`), what an analysis is worth (the `english` row minus the `none` row on the
+# same corpus and the same judgements), and what is left between the best row and the published value
+# (`anchored - anchor`). Before the second analysis existed, that last number was attributed to
+# stemming by elimination; it is now a residual with a measured competitor, and the first run at it
+# moved the attribution by four points on `ArguAna` alone.
 #
 # ## Why it is dispatch-only
 #
@@ -34,9 +37,14 @@ on:
         default: 'scifact,nfcorpus,fiqa,arguana,scidocs,trec-covid'
         type: string
       tolerance:
-        description: 'The band within which a reading counts as the anchor, in nDCG@10. 0.02 is a sanity band, not a pass mark: this arm does not stem and the anchored runs do, so a residual is the expected finding'
+        description: 'The band within which a reading counts as the anchor, in nDCG@10. 0.02 is a sanity band, not a pass mark: a residual against a tuned harness is the expected finding'
         required: false
         default: '0.02'
+        type: string
+      analyzers:
+        description: 'Comma-separated analyses to score. `none` is the arm every earlier reading in this repository was taken with; `english` adds Porter stemming and Lucene''s stop list. Both build their own index from one parse, so the difference between the rows is the analysis and nothing else'
+        required: false
+        default: 'none,english'
         type: string
 
 # Reads the tree, downloads a public corpus, writes an artifact. No token that could write anything.
@@ -47,10 +55,11 @@ jobs:
   beir-bm25:
     name: beir bm25 (no model, no credential)
     runs-on: ubuntu-latest
-    # The largest dataset here is TREC-COVID at 171k documents; every query is scored twice (two
-    # constant pairs) against an index built once. The ceiling is set well above the measured pass so
-    # that a timeout always means something is looping, never that the corpus was bigger than expected.
-    timeout-minutes: 120
+    # The largest dataset here is TREC-COVID at 171k documents. Each analysis builds its own index and
+    # scores every query twice (two constant pairs), so the default run is four passes over the largest
+    # corpus. The ceiling is set well above the measured pass so that a timeout always means something is
+    # looping, never that the corpus was bigger than expected.
+    timeout-minutes: 180
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -98,11 +107,13 @@ jobs:
         env:
           DATASETS: ${{ github.event.inputs.datasets }}
           TOLERANCE: ${{ github.event.inputs.tolerance }}
+          ANALYZERS: ${{ github.event.inputs.analyzers }}
         run: |
           node --import tsx bench/beir.ts \
             --data "$RUNNER_TEMP/beir" \
             --only "$DATASETS" \
             --tolerance "$TOLERANCE" \
+            --analyzer "$ANALYZERS" \
             --out "$RUNNER_TEMP/beir/report.json"
 
       # Uploaded after the run so a failure still leaves the artifact that explains it.

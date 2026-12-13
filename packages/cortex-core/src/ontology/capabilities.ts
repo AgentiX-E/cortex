@@ -1172,7 +1172,7 @@ const ROWS: readonly Row[] = [
     'core/ontology/learning/lexical.ts: rankByBm25',
     ['ontology-learning-lexical'],
     ['BEIR'],
-    'offline: BM25 reproduces the hand-computed nDCG@10 on the fixture at k1=1.2, b=0.75, and the postings rank exactly as a pass over every document does; runner: per-dataset nDCG@10 against the Pyserini flat anchor for that same dataset, with any mean taken only over the datasets both sides cover (`cortex-eval` `beir.ts`)',
+    "offline: BM25 reproduces the hand-computed nDCG@10 on the fixture at k1=1.2, b=0.75, the postings rank exactly as a pass over every document does, and a repeated query term scores twice what a single occurrence scores; runner: per-dataset nDCG@10 against the Pyserini flat anchor for that same dataset, under the anchor's own analysis (`indexDocuments(set, 'english')`) as well as the product's, with any mean taken only over the datasets both sides cover (`cortex-eval` `beir.ts`)",
     'shipped',
   ],
   [
