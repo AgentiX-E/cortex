@@ -104,6 +104,53 @@ export type {
   RefusalReason,
 } from '@agentix-e/cortex-core/ontology';
 
+/**
+ * The evolution and governed-read surface, re-exported for the same reason as the review API.
+ *
+ * The four pieces are one path: `openZone` → `propose` → `decide` → `activate` puts a change into the
+ * asserted model, `applyPatch`/`mergeDraft` hold the edit to its base and its locks, and
+ * `governedRead` answers from what the model already implies rather than from a probe. A caller who
+ * could reach only one of them would build the path twice and differently.
+ */
+export {
+  activate,
+  applyPatch,
+  assertedView,
+  bindPort,
+  diffDocuments,
+  draftState,
+  governedRead,
+  mergeDraft,
+  openZone,
+  propose,
+  signEvidence,
+  touchBlocks,
+  verifyEvidence,
+} from '@agentix-e/cortex-core/ontology';
+export type {
+  Activation,
+  ActivationRefusal,
+  ApplyOptions,
+  Candidate,
+  CandidateZone,
+  DraftState,
+  GovernancePort,
+  GovernedAnswer,
+  GovernedRead,
+  MergeOptions,
+  MergeResult,
+  OntologyChange,
+  OntologyDraft,
+  OntologyPatch,
+  PatchRefusal,
+  PatchResult,
+  PatchScope,
+  PortBinding,
+  PortField,
+  ReadCensus,
+  ReadRefusal,
+} from '@agentix-e/cortex-core/ontology';
+
 /** A compiled model plus the operations a caller performs with it. Every member returns a value. */
 export type OntologyGate = {
   /** SHA-256 over both projections. Two compilations of one document produce one fingerprint. */

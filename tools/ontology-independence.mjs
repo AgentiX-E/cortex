@@ -10,8 +10,10 @@
  * ## The four checks, and the failure each one is aimed at
  *
  * 1. **Closure walk.** No file under `packages/cortex-core/src/ontology/` may import a `node:`
- *    builtin, a network client, a database driver, or this repository's storage package; and none
- *    may read the environment, the clock or a random source. A layer that can reach any of those is
+ *    builtin, a network client, a database driver, or this repository's storage package; none may
+ *    read the environment, the clock or a random source; and no local import may leave the layer
+ *    except the one pinned edge (`cache/sha256.js`), so the signature code borrows a digest instead
+ *    of reimplementing one without turning that into a licence for a second dependency. A layer that can reach any of those is
  *    a layer that needs one of them somewhere, and the claim "works with no database" becomes a
  *    claim about the deployment rather than about the code.
  * 2. **Reverse dependency.** Nothing outside the layer may import it, except the one product surface
@@ -32,7 +34,7 @@
 
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import process from 'node:process';
@@ -114,14 +116,35 @@ function specifiersOf(text) {
   return found;
 }
 
+/**
+ * The one local edge out of the layer, and why it is not an exception but a decision.
+ *
+ * `compliance.ts` signs evidence, and a signature is HMAC over a digest: it needs SHA-256 over bytes.
+ * `cache/sha256.ts` already implements it as a pure function with a differential test against
+ * `node:crypto`, so importing it is the borrowing this repository prefers to reimplementation. The
+ * cost is that the layer is no longer import-closed by construction -- which is why the edge is
+ * pinned to a path instead of allowed by a prefix: a second such import fails, and the failure names
+ * the file that would have to argue for it.
+ */
+const ALLOWED_LOCAL_EDGES = new Set(['packages/cortex-core/src/cache/sha256.js']);
+
 /** Check 1. */
 export function closureProblems(files) {
   const problems = [];
+  const layerPrefix = `${ONTOLOGY_DIR.split(sep).join('/')}/`;
   for (const file of files) {
     const code = stripComments(file.text);
     for (const specifier of specifiersOf(code)) {
       if (FORBIDDEN_SPECIFIERS.some((pattern) => pattern.test(specifier))) {
         problems.push(`${file.relative}: imports forbidden specifier "${specifier}"`);
+      }
+      if (specifier.startsWith('.')) {
+        const target = posix.normalize(posix.join(posix.dirname(file.relative), specifier));
+        if (!target.startsWith(layerPrefix) && !ALLOWED_LOCAL_EDGES.has(target)) {
+          problems.push(
+            `${file.relative}: imports "${specifier}", which leaves the layer (${target}); the only local edge allowed is ${[...ALLOWED_LOCAL_EDGES].join(', ')}`,
+          );
+        }
       }
     }
     for (const [name, pattern] of FORBIDDEN_CONSTRUCTS) {
@@ -308,7 +331,9 @@ function mutate(root, relativePath, transform) {
 
 async function selfTest() {
   const failures = [];
+  let mutations = 0;
   const expectFailure = (label, problems) => {
+    mutations += 1;
     if (problems.length === 0) failures.push(`${label}: the check did not fail on a mutation`);
   };
 
@@ -321,6 +346,18 @@ async function selfTest() {
   // ... and a clock read.
   const clocked = [{ relative: 'x.ts', text: 'const t = Date.now();' }];
   expectFailure('closure-clock', closureProblems(clocked));
+
+  // 1b. Closure again: a second local edge out of the layer. `../cache/sha256.js` is the one allowed
+  // import, so a sibling cache module is the mutation that proves the allowlist is a list and not a
+  // prefix.
+  expectFailure('closure-local-edge', [
+    ...closureProblems([
+      {
+        relative: `${ONTOLOGY_DIR.split(sep).join('/')}/compliance.ts`,
+        text: "import { defaultEmbeddingCacheKey } from '../cache/embedding-cache.js';",
+      },
+    ]),
+  ]);
 
   // 2. Reverse dependency: a copy of the tree with one product file importing the layer.
   const copy = mkdtempSync(join(tmpdir(), 'cortex-ontology-'));
@@ -357,7 +394,7 @@ async function selfTest() {
   const inventory = await inventoryProblems(REPO);
   expectFailure('drift', docDrift(REPO, inventory.capabilities.slice(0, -1)));
 
-  return failures;
+  return { failures, mutations };
 }
 
 function copyTree(from, to) {
@@ -387,12 +424,12 @@ const isMain =
 
 async function main(argv) {
   if (argv.includes('--self-test')) {
-    const failures = await selfTest();
+    const { failures, mutations } = await selfTest();
     if (failures.length > 0) {
       console.error(`ontology-independence --self-test FAILED\n${failures.join('\n')}`);
       process.exit(1);
     }
-    console.log('ontology-independence --self-test: 6 mutations, all detected');
+    console.log(`ontology-independence --self-test: ${mutations} mutations, all detected`);
     return;
   }
 

@@ -83,6 +83,28 @@ from the value rather than from a service's audit table. `at` arrives in the eve
 expiry is compared against that same stamp: a log that read the clock would not replay, and a lease
 compared against "now" would make a publication depend on the machine that asked.
 
+A change that has not been decided yet lives in a **candidate zone**, and the only way out of it is
+the proposal that published it:
+
+```ts
+import { activate, openZone, propose, applyPatch, mergeDraft, governedRead } from '@agentix-e/cortex-memory';
+
+const zone = propose(openZone(asserted), 'c-1', learned);   // `assertedView(zone)` is unchanged
+const next = activate(zone, 'c-1', proposal);              // only a `published` proposal activates
+if (!next.ok) throw new Error(next.reason);                // unknown-candidate | not-published | fingerprint-moved
+
+const patch = { id: 'fix', base: gate.fingerprint, ops: [{ kind: 'class-relabelled', id, label }] };
+applyPatch(document, patch, { confirmed: true });          // refuses a base it was not written against
+mergeDraft(document, draft, { locked: ['https://example.test/Person'] });   // a lock a merge cannot move
+
+governedRead(port, 'how many hosts');                      // served, or one of five named refusals
+```
+
+`governedRead` is the read that does **not** degrade into a probe: a port missing any of
+`decide`/`verify`/`sign` is refused, an answer to another question is refused, and the cost it reports
+is typed `0` rather than measured. Evidence it serves is signed with HMAC-SHA256 over this repository's
+one canonical JSON, so two hosts holding the same document agree on its signature.
+
 Four properties of that surface matter:
 
 1. **Nothing is passed in but the document.** No storage, no connection string, no endpoint, no
@@ -96,11 +118,18 @@ Four properties of that surface matter:
    constraint it cannot evaluate is a shorter report the caller knows about, not a `conforms: true`
    nobody questions.
 
-## 3. The ten modules
+## 3. The fourteen modules
 
-The first nine are the layer; the tenth is the layer's own account of itself, and it is data rather
-than prose so that §6 can be generated from it. The conformance reader is the eighth because a claim
+Twelve are the layer; the thirteenth is the layer's own account of itself, and it is data rather
+than prose so that §6 can be generated from it. The conformance reader is the sixth because a claim
 measured by a tool outside the package is a claim no test can break — see §5.
+
+Four arrived together in one round, and they are one argument: a change to an ontology has to be
+proposable (`candidate.ts`), reviewable (`approval.ts`), applicable against a base it was written for
+(`patch.ts`) and, where the product can already answer, *not* worth a model call (`compliance.ts`,
+`canonical.ts`). Those four are also the reason the layer is no longer import-closed by construction:
+`compliance.ts` signs evidence with HMAC-SHA256 over `cache/sha256.js`, and the guard pins that as the
+single local edge rather than as a prefix it would allow a second one under.
 
 | module | responsibility | what it may not do |
 |---|---|---|
@@ -113,11 +142,17 @@ measured by a tool outside the package is a claim no test can break — see §5.
 | `projection.ts` | `OntologyDocument` → shapes, OWL, SHACL, JSON-LD, fingerprint | read a graph back into the model |
 | `rl.ts` | OWL 2 RL forward closure over all 78 rules, coverage arithmetic with its per-table split, a witness for each of the 17 `false`-headed rules | claim completeness beyond those 78 rules, or decide a datatype outside its declared map |
 | `approval.ts` | The review a change goes through: six states, six actions, an exhaustive table, a decision log that records refusals, quorum, and a lease compared against the event's own stamp | read a clock; count a repeated approval as a second vote; delete the artefact a withdrawal points back to |
+| `canonical.ts` | One canonical JSON: code-point key order at every depth, and a refusal for every value JSON cannot represent exactly | coerce `NaN`, a `Date` or an `undefined` into something that signs the same as a different payload |
+| `candidate.ts` | The candidate zone: propose, replace, and activate only with the proposal that published it, checked against three fingerprints | let a read path see a candidate; activate on a state other than `published`; activate bytes the review did not cover |
+| `patch.ts` | Evolution as values: base-identity, block scope, confirmation, append-only applicability, result validation, locked-entity merge, stale drafts | apply a patch to a base it was not written for; let a merge move a locked entity; let a deleted unlocked entity survive |
+| `compliance.ts` | The governed read: a fail-closed port binding, five named refusals, a census typed `0`, and HMAC-SHA256 evidence over the canonical form | fall back to a probe; serve an answer to another question; hand out an unsigned answer |
 | `capabilities.ts` | The 101-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus` | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site |
 
-Each of them is dependency-free, clock-free and environment-free; the closure walk refuses `node:`,
-`fs`, `http`, `pg`, `better-sqlite3`, `process.env`, `Date.now`, `Math.random`, `setTimeout` and
-`fetch` anywhere under `src/ontology/`.
+Each of them is clock-free, environment-free and free of external dependencies; the closure walk
+refuses `node:`, `fs`, `http`, `pg`, `better-sqlite3`, `process.env`, `Date.now`, `Math.random`,
+`setTimeout` and `fetch` anywhere under `src/ontology/`, and it refuses every local import that leaves
+the directory except `cache/sha256.js` — the one edge named above, pinned by path so that a second one
+has to be argued for.
 
 ## 4. Determinism, and why it is the load-bearing property
 
@@ -251,8 +286,8 @@ row in the code that cites a benchmark `BENCHMARKS` does not declare.
 | O-06 | Licence and borrowing typing | learning | core/knowledge/unit.ts: buildKnowledgeUnit | CONTRACT | offline | typed signature identical across 9 configurations | shipped |
 | O-07 | Alignment candidates isolated from the asserted graph | learning | Candidate zone (host) | OAEI | runner | candidate/asserted reference cross-over = 0 | specified |
 | O-08 | Alignment logical criteria | learning | OAEI harness (runner) | OAEI | runner | consistency violations = 0; conservativity reported | specified |
-| O-09 | Candidate TBox cannot activate itself | learning | Approval port (host) | CONTRACT | offline | unapproved activation attempts = 0 | specified |
-| O-10 | Ontology patch conflict detection | learning | evolution patch (specified) | CONTRACT | offline | conflicting patch refused with a reason code | specified |
+| O-09 | Candidate TBox cannot activate itself | learning | core/ontology/candidate.ts: activate | CONTRACT | offline | unapproved activation attempts = 0 | shipped |
+| O-10 | Ontology patch conflict detection | learning | core/ontology/patch.ts: applyPatch | CONTRACT | offline | conflicting patch refused with a reason code | shipped |
 | O-11 | sh:minCount | reasoning | core/ontology/shapes.ts: validateShapes | SHACL-1.0, SHACL-1.2 | runner | Core cases for this component pass at full compliance | shipped |
 | O-12 | sh:maxCount | reasoning | core/ontology/shapes.ts: validateShapes | SHACL-1.0, SHACL-1.2 | runner | Core cases for this component pass at full compliance | shipped |
 | O-13 | sh:datatype | reasoning | core/ontology/shapes.ts: validateShapes | SHACL-1.0, SHACL-1.2 | runner | a wrong datatype produces exactly one result per offending value | shipped |
@@ -293,11 +328,11 @@ row in the code that cites a benchmark `BENCHMARKS` does not declare.
 | O-48 | Withdrawal of an active artefact | approval | core/ontology/approval.ts: decide (withdraw) | CONTRACT | offline | pointer reverts; no data deleted | shipped |
 | O-49 | Shadow retention | approval | core/ontology/approval.ts: Proposal.shadow | CONTRACT | offline | the previous projection remains readable for replay | shipped |
 | O-50 | Quorum and lease | approval | core/ontology/approval.ts: ApprovalPolicy | CONTRACT | offline | publish refused below quorum or with a foreign lease | shipped |
-| O-51 | Port binding check | compliance | compliance (specified) | CONTRACT | offline | a port missing decide/verify/sign is fail-closed | specified |
-| O-52 | Fail-closed read side | compliance | compliance (specified) | CONTRACT | offline | unbound port refuses the read with engineWriteDelta = 0 | specified |
-| O-53 | Evidence signature | compliance | compliance (specified) | CONTRACT | offline | sign then verify succeeds; tamper and wrong key both refuse | specified |
-| O-54 | Zero probe when absent | compliance | compliance (specified) | CONTRACT | offline | runnerCalls = probes = timers = 0 | specified |
-| O-55 | Code-point parity for signed payloads | compliance | compliance (specified) | CONTRACT | offline | signature is stable across key orderings | specified |
+| O-51 | Port binding check | compliance | core/ontology/compliance.ts: bindPort | CONTRACT | offline | a port missing decide/verify/sign is fail-closed | shipped |
+| O-52 | Fail-closed read side | compliance | core/ontology/compliance.ts: governedRead | CONTRACT | offline | unbound port refuses the read with engineWriteDelta = 0 | shipped |
+| O-53 | Evidence signature | compliance | core/ontology/compliance.ts: signEvidence/verifyEvidence | CONTRACT | offline | sign then verify succeeds; tamper and wrong key both refuse | shipped |
+| O-54 | Zero probe when absent | compliance | core/ontology/compliance.ts: ReadCensus | CONTRACT | offline | runnerCalls = probes = timers = 0 | shipped |
+| O-55 | Code-point parity for signed payloads | compliance | core/ontology/canonical.ts: canonicalJson | CONTRACT | offline | signature is stable across key orderings | shipped |
 | O-56 | LinkML-style schema validation | extraction | learning (specified) | SPIRES-GROUNDING | runner | required/range/value-set/prefix violations carry a field path | specified |
 | O-57 | Loose JSON normalisation with trail | extraction | learning (specified) | BC5CDR | runner | every repair is recorded; externalProposal stays true | specified |
 | O-58 | Closed-id grounding | extraction | learning (specified) | SPIRES-GROUNDING, GERBIL | runner | fabricated identifiers = 0 | specified |
@@ -316,12 +351,12 @@ row in the code that cites a benchmark `BENCHMARKS` does not declare.
 | O-71 | Governed metric with zero model calls | compilation | learning (specified) | CONTRACT | offline | modelCalls = 0 and provenance attached | specified |
 | O-72 | Provenance on every compiled artefact | compilation | learning (specified) | CONTRACT | offline | an artefact without provenance cannot be emitted | specified |
 | O-73 | Typed failure attribution | evolution | evolution (specified) | CONTRACT | offline | content/tool/schema classes, no catch-all bucket | specified |
-| O-74 | Local patch with block-level constraints | evolution | evolution (specified) | CONTRACT | offline | a patch that violates a block constraint is refused | specified |
+| O-74 | Local patch with block-level constraints | evolution | core/ontology/patch.ts: applyPatch (scope) | CONTRACT | offline | a patch that violates a block constraint is refused | shipped |
 | O-75 | Paired gate | evolution | evolution (specified) | MCNEMAR, BOOTSTRAP | offline | accept requires p<0.05 and CI lower bound > 0 | specified |
-| O-76 | Draft merge with locked entities | evolution | evolution (specified) | CONTRACT | offline | a locked entity is byte-identical after any merge | specified |
-| O-77 | Stale draft marking | evolution | evolution (specified) | CONTRACT | offline | a changed source fingerprint marks the draft stale | specified |
+| O-76 | Draft merge with locked entities | evolution | core/ontology/patch.ts: mergeDraft | CONTRACT | offline | a locked entity is byte-identical after any merge | shipped |
+| O-77 | Stale draft marking | evolution | core/ontology/patch.ts: draftState | CONTRACT | offline | a changed source fingerprint marks the draft stale | shipped |
 | O-78 | Publish state machine | evolution | evolution (specified) | CONTRACT | offline | DRAFT → IN-REVIEW → PUBLISHED only, with a decision log | specified |
-| O-79 | Proposal diff with confirmation | evolution | evolution (specified) | CONTRACT | offline | a non-empty diff cannot apply unconfirmed | specified |
+| O-79 | Proposal diff with confirmation | evolution | core/ontology/patch.ts: diffDocuments/applyPatch | CONTRACT | offline | a non-empty diff cannot apply unconfirmed | shipped |
 | O-80 | Published tool allowlist | evolution | evolution (specified) | CONTRACT | offline | a domain exposes only its enumerated tools | specified |
 | O-81 | Benchmark registry | measurement | core/ontology/capabilities.ts: BENCHMARKS | CONTRACT | offline | every cited benchmark is declared, with a tier | shipped |
 | O-82 | Capability census | measurement | core/ontology/capabilities.ts: capabilityCensus | CONTRACT | offline | counts computed from the rows, never typed | shipped |
@@ -373,6 +408,7 @@ The acceptance path is four layers, and none of them needs a service:
 | P2 | extend RL to the remaining 60 rules, in table order, with one test per rule | `implemented/78` rises with no rule removed from the denominator |
 | P3 | wire the gate into the write path as an **opt-in** validator, with the same absence semantics | no import from the gate in a non-ontology path; byte-identical output when absent |
 | P3b | **done**: the review (`approval.ts`, `O-45`–`O-50`) and the reviewed gate — `createOntologyGate(proposal)` compiles the published contract and refuses an unpublished or withdrawn one | `O-46`–`O-50` green through the package entry point, not through core |
+| P3c | **done**: evolution as values — the candidate zone (`O-09`), base identity and block scope (`O-10`, `O-74`), the merge that cannot move a lock (`O-76`), staleness (`O-77`), confirmation (`O-79`), and the governed read with HMAC evidence (`O-51`–`O-55`) | seven constant properties green at 100% coverage per file; the layer's one local edge pinned by path |
 | P4 | LLMs4OL harness: term typing, taxonomy discovery, blind split | Reuse-task F1 at or above the published baseline |
 | P5 | OAEI harness: Conference track, P/R/F1 plus the two logical criteria | consistency violations = 0; conservativity reported |
 

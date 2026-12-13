@@ -13,7 +13,13 @@
  * 3. `exportOWL` / `exportSHACL` / `toJSONLD` — hand the model to another tool.
  * 4. `materializeRl` — derive what follows, with the coverage arithmetic stated.
  * 5. `decide` / `createProposal` — the review a change goes through, and the log it leaves.
- * 6. `ONTOLOGY_CAPABILITIES` — what this build claims, and how each claim is measured.
+ * 6. `openZone` / `propose` / `activate` — where a proposed change waits, and the proposal that
+ *    releases it into the asserted model.
+ * 7. `applyPatch` / `mergeDraft` — what an edit is held to: the base it was written against, the
+ *    blocks it may touch, and the entities a merge may not move.
+ * 8. `governedRead` / `signEvidence` — the read that refuses rather than probing, and the signature
+ *    that makes its evidence checkable.
+ * 9. `ONTOLOGY_CAPABILITIES` — what this build claims, and how each claim is measured.
  */
 
 export {
@@ -150,3 +156,48 @@ export {
   type OntologyFamily,
   type OntologyShapes,
 } from './capabilities.js';
+
+export { canonicalJson } from './canonical.js';
+
+export {
+  bindPort,
+  governedRead,
+  signEvidence,
+  verifyEvidence,
+  type GovernancePort,
+  type GovernedAnswer,
+  type GovernedRead,
+  type PortBinding,
+  type PortField,
+  type ReadCensus,
+  type ReadRefusal,
+} from './compliance.js';
+
+export {
+  applyPatch,
+  diffDocuments,
+  draftState,
+  mergeDraft,
+  touchBlocks,
+  type ApplyOptions,
+  type DraftState,
+  type MergeOptions,
+  type MergeResult,
+  type OntologyChange,
+  type OntologyDraft,
+  type OntologyPatch,
+  type PatchRefusal,
+  type PatchResult,
+  type PatchScope,
+} from './patch.js';
+
+export {
+  activate,
+  assertedView,
+  openZone,
+  propose,
+  type Activation,
+  type ActivationRefusal,
+  type Candidate,
+  type CandidateZone,
+} from './candidate.js';

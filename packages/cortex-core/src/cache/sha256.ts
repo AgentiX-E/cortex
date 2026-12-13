@@ -178,14 +178,14 @@ function compress(message: Uint8Array): Uint32Array {
 }
 
 /**
- * SHA-256 of a string's UTF-8 bytes, lowercase hex.
+ * SHA-256 over bytes, as 32 bytes.
  *
- * Not a general-purpose API: the only caller in this repository is the embedding cache's key function.
- * It is exported because a test that had to reach into a private function to check NIST vectors would be
- * a test of a copy of this code rather than of this code.
+ * The byte-level entry point exists because a keyed hash is a construction *over* bytes: HMAC pads the
+ * key and concatenates it with the message, and neither step can be expressed through a
+ * string-to-hex function without an encoding that the caller would have to trust. `sha256Hex` is now
+ * the string-to-hex convenience on top of this, so there is still one compression function.
  */
-export function sha256Hex(text: string): string {
-  const bytes = utf8Bytes(text);
+export function sha256OfBytes(bytes: Uint8Array): Uint8Array {
   const bitLength = bytes.length * 8;
   // 0x80, then zeros, then the 64-bit big-endian length: the padded length is the next multiple of 64 at
   // or above `length + 9`.
@@ -197,7 +197,31 @@ export function sha256Hex(text: string): string {
   view.setUint32(padded.length - 4, bitLength >>> 0);
 
   const state = compress(padded);
+  const digest = new Uint8Array(32);
+  let at = 0;
+  for (const word of state) {
+    digest[at] = (word >>> 24) & 0xff;
+    digest[at + 1] = (word >>> 16) & 0xff;
+    digest[at + 2] = (word >>> 8) & 0xff;
+    digest[at + 3] = word & 0xff;
+    at += 4;
+  }
+  return digest;
+}
+
+/** The UTF-8 bytes of a string, with lone surrogates replaced the way `TextEncoder` replaces them. */
+export function utf8Of(text: string): Uint8Array {
+  return utf8Bytes(text);
+}
+
+/** SHA-256 of a string's UTF-8 bytes, lowercase hex. */
+export function sha256Hex(text: string): string {
+  return hexOf(sha256OfBytes(utf8Of(text)));
+}
+
+/** Lowercase hex of a byte string. */
+export function hexOf(bytes: Uint8Array): string {
   let hex = '';
-  for (const word of state) hex += word.toString(16).padStart(8, '0');
+  for (const byte of bytes) hex += byte.toString(16).padStart(2, '0');
   return hex;
 }

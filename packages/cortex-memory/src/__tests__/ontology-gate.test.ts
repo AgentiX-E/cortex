@@ -18,17 +18,26 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  activate,
+  applyPatch,
+  assertedView,
   createOntologyGate,
   createProposal,
   createShapesGate,
   decide,
+  governedRead,
+  openZone,
   ontologySupport,
+  propose,
+  signEvidence,
+  verifyEvidence,
 } from '../ontology.js';
 import type { OntologyDocument, Quad, ValidationReport } from '@agentix-e/cortex-core/ontology';
 import type { UnreadFamily } from '../ontology.js';
 import {
   RDF,
   XSD,
+  compileOntology,
   iri,
   literal,
   parseNTriples,
@@ -393,5 +402,92 @@ describe('a gate over a reviewed proposal', () => {
     expect(() => createOntologyGate(withdrawn.proposal)).toThrow(
       /is withdrawn and publishes nothing/,
     );
+  });
+});
+
+/**
+ * The published path from a candidate to an asserted model, and the read that refuses instead of
+ * probing — both reached through `../ontology.js`, which is what the package entry re-exports.
+ *
+ * These are not duplicates of the layer's own tests. They fail when the *re-export* is missing, which
+ * is the failure that makes a capability exist and be unusable: `AUDIT-CODE-VS-DOCS.md` §6.1 records
+ * four gates that shipped this way.
+ */
+describe('the published evolution path', () => {
+  const candidate: OntologyDocument = {
+    id: `${EX}kernel`,
+    classes: [
+      { id: `${EX}Service`, label: 'Service' },
+      { id: `${EX}Tenant`, label: 'Tenant' },
+    ],
+    properties: [],
+  };
+
+  it('carries a proposal from candidate to asserted model with one import', () => {
+    const zone = openZone({ id: `${EX}kernel`, classes: [{ id: `${EX}Service` }], properties: [] });
+    const withCandidate = propose(zone, 'c-1', candidate);
+    const proposed = withCandidate.candidates[0]!;
+    let proposal = createProposal({
+      id: 'p-1',
+      document: proposed.document,
+      fingerprint: proposed.fingerprint,
+    });
+    for (const action of ['submit', 'approve', 'conclude', 'publish'] as const) {
+      const outcome = decide(proposal, {
+        action,
+        actor: 'reviewer',
+        at: '2026-12-13T10:00:00+08:00',
+      });
+      expect(outcome.accepted, action).toBe(true);
+      proposal = outcome.proposal;
+    }
+    const activated = activate(withCandidate, 'c-1', proposal);
+    expect(activated.ok).toBe(true);
+    if (!activated.ok) return;
+    expect(activated.document.classes.map((entry) => entry.id)).toEqual([
+      `${EX}Service`,
+      `${EX}Tenant`,
+    ]);
+    // The zone itself never changed: activation returned a document, it did not edit the zone.
+    expect(assertedView(withCandidate).classes.map((entry) => entry.id)).toEqual([`${EX}Service`]);
+  });
+
+  it('refuses an unbound read and reports a zero census, so a customer sees the refusal', () => {
+    expect(governedRead({ decide: () => null }, 'how many hosts')).toEqual({
+      served: 'refused',
+      reason: 'unbound-port',
+      missing: ['verify', 'sign'],
+      census: { runnerCalls: 0, probes: 0, timers: 0 },
+    });
+  });
+
+  it('signs and verifies evidence through the same entry', () => {
+    const signature = signEvidence({ answer: '3' }, 'k-1');
+    expect(verifyEvidence({ answer: '3' }, 'k-1', signature)).toBe(true);
+    expect(verifyEvidence({ answer: '4' }, 'k-1', signature)).toBe(false);
+  });
+
+  it('applies a patch only against the base it names', () => {
+    const base = compileOntology(candidate).fingerprint;
+    const applied = applyPatch(
+      candidate,
+      {
+        id: 'patch-1',
+        base,
+        ops: [{ kind: 'class-relabelled', id: `${EX}Tenant`, label: 'Tenant (renamed)' }],
+      },
+      { confirmed: true },
+    );
+    expect(applied.ok).toBe(true);
+    const stale = applyPatch(
+      candidate,
+      {
+        id: 'patch-2',
+        base: 'sha256:stale',
+        ops: [{ kind: 'class-removed', id: `${EX}Tenant` }],
+      },
+      { confirmed: true },
+    );
+    expect(stale).toMatchObject({ ok: false, reason: 'base-mismatch' });
   });
 });
