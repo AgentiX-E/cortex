@@ -56,7 +56,7 @@
     "guard:room-census": "node tools/room-census.mjs --self-test",
     "guard:failure-classes": "node tools/failure-classes.mjs --self-test",
     "guard:queue-floor": "node tools/queue-floor.mjs --self-test",
-    "guard:queue-price": "node tools/queue-price.mjs --self-test",
+    "guard:queue-price": "node tools/queue-price.mjs --self-test && node tools/queue-price.mjs --check",
     "guard:turn-fill-ceiling": "node tools/turn-fill-ceiling.mjs --self-test",
     "guard:pair-shape": "node tools/pair-shape-readout.mjs --self-test",
     "guard:rerank-stage": "node tools/rerank-stage-reading.mjs --self-test",

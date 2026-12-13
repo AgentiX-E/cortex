@@ -165,6 +165,7 @@ export const QUEUE = Object.freeze([
     probeCny: 0,
     plan: 'refused',
     refused: 'Three members in a 121-question population: the rejection region begins at six direction-consistent discordant questions, so no conversion rate certifies and the dispatch cannot produce a reading at any price. Refused on arithmetic, not on budget.',
+    note: 'Priced at 0.15 CNY and still unbuyable: the price is what the three questions would cost to ask, and the refusal is why asking cannot answer anything. The row is kept rather than deleted so the arithmetic that refuses it stays visible.',
   }),
 ]);
 
@@ -350,6 +351,112 @@ function renderTable(table) {
 }
 
 /**
+ * Structural invariants over a queue, independent of what the queue currently contains.
+ *
+ * ## Why this is not the self-test
+ *
+ * `--self-test` proves the file's arithmetic: it pins `41.82`, `10.45`, `23.60`. That is the right
+ * assertion set for a file that is being edited, and the wrong one for a queue that is being
+ * extended -- every number in it has to be rewritten when a row is added, so the person adding the
+ * row rewrites them, and a rule that can be rewritten by the change it is meant to police is not a
+ * gate. `--check` asserts only properties that hold for *any* queue: an id is unique, a planned row
+ * is buyable, a refused row carries its arithmetic, and a row at or above the probe threshold names
+ * a probe. Adding a row cannot make these fail. Dropping a probe from an expensive row does.
+ *
+ * The distinction was already documented and never enforced: `guard:queue-price` ran
+ * `--self-test` only, so the probe rule was verified on hand-written fixtures (`{ id: 'x' }`) and on
+ * the frozen `QUEUE` through `tableOf`, but no assertion said "every expensive row in the queue has
+ * a probe". The three earlier occurrences of this shape -- `prereg-knobs`, `stale-queue-guard`, and
+ * this one -- were all a rule that existed and a caller that did not run it on real data.
+ *
+ * @param {readonly object[]} queue
+ * @param {ReturnType<typeof ratesOf>} rates
+ * @returns {string[]} one entry per violation, empty when the queue may be bought
+ */
+export function checkQueue(queue, rates) {
+  const problems = [];
+  const seen = new Set();
+
+  for (const design of queue) {
+    const where = typeof design?.id === 'string' && design.id !== '' ? design.id : '(row with no id)';
+
+    if (typeof design?.id !== 'string' || design.id.trim() === '') {
+      problems.push(`${where}: id must be a non-empty string`);
+    } else if (seen.has(design.id)) {
+      problems.push(`${where}: duplicate id; two rows with one name cannot be told apart in a bill`);
+    } else {
+      seen.add(design.id);
+    }
+    if (typeof design?.label !== 'string' || design.label.trim() === '') {
+      problems.push(`${where}: label must be a non-empty string`);
+    }
+    if (typeof design?.note !== 'string' || design.note.trim() === '') {
+      problems.push(`${where}: note must be non-empty; a price without its argument is a quotation`);
+    }
+
+    const plan = design?.plan ?? 'minimum';
+    if (!['minimum', 'alternative', 'refused'].includes(plan)) {
+      problems.push(`${where}: plan ${JSON.stringify(plan)} is not one of minimum|alternative|refused`);
+    }
+
+    const row = rowOf(design, rates);
+
+    if (plan === 'refused') {
+      // A refused row must say what refuses it. Two different things share the word here and the
+      // distinction matters: `design.refused` is the *plan's* reason, `row.refusal` is what
+      // `rowOf` carries out of `probeRefusal` -- either the plan's reason or the probe rule's. A
+      // refused row may still be *priced* (`delivery-class` is 0.15 CNY and unbuyable), so the
+      // assertion is on the verdict, not on the price.
+      if (typeof design.refused !== 'string' || design.refused.trim() === '') {
+        problems.push(`${where}: planned as refused but carries no refusal reason`);
+      }
+      if (row.refusal === null || row.refusal.trim() === '') {
+        problems.push(
+          `${where}: planned as refused but exits as buyable; a plan whose reason never reaches the table ` +
+            'is a plan a reader cannot see',
+        );
+      }
+      continue;
+    }
+
+    if (row.cny === null) {
+      problems.push(`${where}: planned as ${plan} but cannot be priced (${row.refusal})`);
+      continue;
+    }
+
+    // The probe rule runs on the *price*, before the verdict, because `rowOf` already applies it:
+    // a missing probe reaches the caller as a refusal, and a check that read the refusal first
+    // would report "not buyable" for a row whose actual defect is "names no probe". The same
+    // sentence for two different defects is how a gate teaches the wrong fix.
+    let probeComplained = false;
+    if (row.cny >= PROBE_THRESHOLD_CNY) {
+      if (typeof design.probeCny !== 'number') {
+        probeComplained = true;
+        problems.push(
+          `${where}: prices at ${row.cny.toFixed(2)} CNY, at or above the ${PROBE_THRESHOLD_CNY} CNY threshold, ` +
+            'and declares no probe. `0` is a probe; absent is not (§166.5)',
+        );
+      } else if (design.probeCny > 0.5) {
+        probeComplained = true;
+        problems.push(
+          `${where}: declared probe costs ${design.probeCny.toFixed(2)} CNY, above the 0.50 ceiling; ` +
+            'a probe that costs as much as the thing it might cancel is a second dispatch',
+        );
+      }
+    }
+
+    // One defect, one line. A probe violation already reaches the caller as a refusal, so reporting
+    // both would print the same defect twice with two different sentences and leave a reader to
+    // work out they are the same thing.
+    if (row.refusal !== null && !probeComplained) {
+      problems.push(`${where}: planned as ${plan} but is not buyable (${row.refusal})`);
+    }
+  }
+
+  return problems;
+}
+
+/**
  * The assertions. Each is a claim the header makes in prose; a failure means the prose is wrong.
  */
 function selfTest() {
@@ -442,6 +549,16 @@ function selfTest() {
   );
   check('the plan buys a reading for under a quarter of the 60 the quotations implied', table.totalCny < 60 / 2.5);
 
+  // The structural invariants, run over the frozen queue. `--check` runs the same function; the
+  // self-test only adds that the queue as committed satisfies it, which is the one assertion that
+  // belongs here rather than there.
+  const queueProblems = checkQueue(QUEUE, rates);
+  check(
+    'the committed queue satisfies the structural invariants',
+    queueProblems.length === 0,
+    queueProblems.join('; '),
+  );
+
   if (problems.length > 0) {
     process.stderr.write(`queue-price self-test: ${problems.length} failed\n`);
     for (const problem of problems) process.stderr.write(`  - ${problem}\n`);
@@ -467,6 +584,25 @@ if (invokedDirectly) {
 
   const baseline = JSON.parse(readFileSync(BASELINE_PATH, 'utf8'));
   const rates = ratesOf(baseline);
+
+  if (process.argv.includes('--check')) {
+    // No argument, deliberately: `--check` inspects the frozen `QUEUE` and nothing else. A flag that
+    // accepted a path would let a caller point the gate at a fixture, which is the defect.
+    const problems = checkQueue(QUEUE, rates);
+    const table = tableOf(QUEUE, rates);
+    if (problems.length > 0) {
+      process.stderr.write(`queue-price check: ${problems.length} violated\n`);
+      for (const problem of problems) process.stderr.write(`  - ${problem}\n`);
+      process.exit(1);
+    }
+    // "Buyable" is a verdict, not a price: `delivery-class` carries 0.15 CNY and is refused, so a
+    // count of rows with a non-null price reports seven verdicts for six rows.
+    const buyable = table.rows.filter((row) => row.refusal === null && row.cny !== null).length;
+    process.stdout.write(
+      `queue-price check: ${QUEUE.length} rows, ${buyable} buyable, ${table.refusedCount} refused, 0 violated\n`,
+    );
+    process.exit(0);
+  }
 
   if (process.argv.includes('--list') || process.argv.length <= 2) {
     process.stdout.write(`${renderTable(tableOf(QUEUE, rates))}\n`);
