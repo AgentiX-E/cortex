@@ -238,6 +238,19 @@ describe('the remote branch is paced', () => {
     });
   });
 
+  it('treats a blank value as "not stated" rather than as zero', () => {
+    // A `workflow_dispatch` input left alone arrives as `''`, and `Number('')` is 0 -- which the
+    // schedule refuses, correctly, because a zero floor is an unpaced client. Without this the run
+    // would die before its first request on a field the operator never touched.
+    createEmbeddingWithProvenanceFromEnv({
+      ZHIPU_API_KEY: 'k',
+      EMBEDDING_MIN_INTERVAL_MS: '',
+      EMBEDDING_MAX_INTERVAL_MS: '  ',
+      EMBEDDING_PACING_DECAY_AFTER: '',
+    });
+    expect(adaptivePacerReading()).toMatchObject({ floorMs: 100, ceilingMs: 5_000, intervalMs: 100 });
+  });
+
   it('refuses an unparseable floor instead of pacing at a rate nobody chose', () => {
     // The alternative -- falling back to the default -- would make a typo in a dispatch variable
     // invisible in the artifact while the run paced at a number no one configured.

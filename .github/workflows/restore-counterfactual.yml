@@ -179,7 +179,9 @@ jobs:
           # `multi-session+temporal` rather than `enabled`: the source run carried thinking on those
           # two routes and on no others, and `readThinkingReach` rejects a comma here on purpose.
           DEEPSEEK_THINKING: multi-session+temporal
-          EMBEDDING_BATCH_INTERVAL_MS: '0'
+          # The embedding rate is no longer a workflow literal. The factory installs an adaptive
+          # schedule on every remote client, and a `0` here is exactly what made every dispatch in
+          # this file unpaced -- see docs/DESIGN-EMBEDDING-ADMISSION-CONTROL.md.
           CORTEX_MEMORY: '1'
           CORTEX_MEMORY_THRESHOLD: '0'
           CORTEX_MEMORY_RETRIEVAL_THRESHOLD: '0'

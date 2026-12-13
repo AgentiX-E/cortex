@@ -207,10 +207,25 @@ function firstNonEmpty(...values: (string | undefined)[]): string | undefined {
  */
 function pacingFromEnv(env: EmbeddingEnv): [number, number, number] {
   return [
-    Number(env['EMBEDDING_MIN_INTERVAL_MS'] ?? DEFAULT_EMBEDDING_PACING_FLOOR_MS),
-    Number(env['EMBEDDING_MAX_INTERVAL_MS'] ?? DEFAULT_EMBEDDING_PACING_CEILING_MS),
-    Number(env['EMBEDDING_PACING_DECAY_AFTER'] ?? DEFAULT_EMBEDDING_PACING_DECAY_AFTER),
+    pacingNumber(env['EMBEDDING_MIN_INTERVAL_MS'], DEFAULT_EMBEDDING_PACING_FLOOR_MS),
+    pacingNumber(env['EMBEDDING_MAX_INTERVAL_MS'], DEFAULT_EMBEDDING_PACING_CEILING_MS),
+    pacingNumber(env['EMBEDDING_PACING_DECAY_AFTER'], DEFAULT_EMBEDDING_PACING_DECAY_AFTER),
   ];
+}
+
+/**
+ * A pacing value, where blank means "not stated".
+ *
+ * `??` is not enough and the case is not hypothetical: a `workflow_dispatch` input that the operator
+ * left alone arrives as `''`, not as `undefined`, and `Number('')` is `0`. A zero floor is refused by
+ * the schedule -- correctly, since it is an unpaced client wearing a schedule's name -- so the run
+ * would die before its first request on a field nobody touched. The distinction this function draws
+ * is between "the deployment said nothing" and "the deployment said zero", and only the second is a
+ * statement worth refusing.
+ */
+function pacingNumber(raw: string | undefined, fallback: number): number {
+  if (raw === undefined || raw.trim() === '') return fallback;
+  return Number(raw);
 }
 
 export function createEmbeddingFromEnv(env: EmbeddingEnv): EmbeddingModel {

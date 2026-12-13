@@ -64,7 +64,7 @@ on:
         default: 'multi-session+temporal'
         type: string
       embedding_batch_interval_ms:
-        description: 'Minimum spacing between consecutive embedding requests in ms (0 = unpaced). The default is 0 and every archived run is unpaced, so a paced dispatch is a different execution and not a different prompt -- it moves no byte of any block and no vector. Pace when a run reports rate limiting, which is the one failure mode the arm absorbs as embedDegraded: draw 1 of the preference route read 8 of 600 and one rateLimited call, and that gave nine questions two prompts across four passes. Pacing it costs wall clock rather than accuracy.'
+        description: 'Extra spacing between consecutive embedding batches in ms. Not the only pacing control any more: the embedding factory installs an adaptive schedule on every remote client, so 0 here is a *paced* run whose rate was searched for. Kept because archived arms were read with a fixed spacing. Pacing costs wall clock and no accuracy.'
         required: false
         default: '0'
         type: string
@@ -847,7 +847,14 @@ jobs:
           # Dropping it leaves one source for the value — the input — which is what the arm-config
           # guard checks.
           DEEPSEEK_THINKING: ${{ github.event.inputs.thinking }}
+          # An extra fixed spacing on top of the adaptive schedule the factory installs; see
+          # docs/DESIGN-EMBEDDING-ADMISSION-CONTROL.md. The unpaced request pattern this input used
+          # to be the only control over is no longer reachable, which is the point.
           EMBEDDING_BATCH_INTERVAL_MS: ${{ github.event.inputs.embedding_batch_interval_ms || '0' }}
+          # Read from `vars`, not an input: this workflow sits at 24 of the 25 `workflow_dispatch`
+          # inputs GitHub accepts, and `test_no_workflow_sits_at_the_input_ceiling` refuses one that
+          # reaches the limit. Blank is the factory default (100 ms).
+          EMBEDDING_MIN_INTERVAL_MS: ${{ vars.EMBEDDING_MIN_INTERVAL_MS || '' }}
         run: pnpm --filter @agentix-e/cortex-memory bench
 
       # The key carries the run id, and the restore above matches on the dataset-hash

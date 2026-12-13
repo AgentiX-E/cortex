@@ -382,7 +382,9 @@ jobs:
           TEMPERATURE: '0'
           DEEPSEEK_MODEL: ${{ inputs.model }}
           DEEPSEEK_THINKING: ${{ inputs.thinking }}
-          EMBEDDING_BATCH_INTERVAL_MS: '0'
+          # The embedding rate is no longer a workflow literal. The factory installs an adaptive
+          # schedule on every remote client, and a `0` here is exactly what made every dispatch in
+          # this file unpaced -- see docs/DESIGN-EMBEDDING-ADMISSION-CONTROL.md.
           # §E6's three, and the reason this workflow exists. `AB=carry` builds the baseline from the
           # same constructor as the feature with the carry off; `SEMANTIC_CARRY=1` is what the feature
           # side carries with, and the arm refuses the combination when it is absent.
