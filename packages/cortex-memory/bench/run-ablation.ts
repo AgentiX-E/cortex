@@ -66,6 +66,7 @@ import {
   resolveRerankIdentity,
   createEmbeddingWithProvenanceFromEnv,
   adaptivePacerReading,
+  describePacing,
   resolveEmbeddingProvenance,
   describeFailure,
   // The latch's counters, read on the failure path. `bench-failure.ts` prints them; the reading is
@@ -2021,6 +2022,45 @@ async function main(): Promise<void> {
     },
   );
   writeFileSync('benchmark-cortex-memory-ablation-report.json', `${written.json}\n`);
+
+  // How the provider was asked, written beside the report rather than inside it.
+  //
+  // The same argument `restore-calls.json` below makes, applied to the other half of a run's
+  // comparability: `memoryArmConfig.embedding` says which backend produced the vectors and nothing
+  // about the schedule the requests were issued on, and the 429 audit's §11.4 is exactly the case
+  // where the backend was identical across two arms and the schedule was not -- 431 refusals in one
+  // run and single digits in the other, from artifacts that read the same. A reader comparing two
+  // runs needs both facts, and a log line is not an artifact.
+  //
+  // Read here rather than in `runCortexMemoryArm`, because the numbers are only final once the run
+  // is over and the arm's own report is a pure function of the object it was given.
+  //
+  // Both readings are written even when they are `null`: a client with no schedule (the hash
+  // fallback) and a process that built no client are different facts, and the absent key is
+  // reserved for an artifact that predates this file.
+  const admission = { pacing: adaptivePacerReading(), quota: embeddingQuotaReading() };
+  writeFileSync(
+    'admission.json',
+    `${JSON.stringify(
+      {
+        $comment:
+          'How this run asked the provider for embeddings. `pacing` is the client-side schedule: ' +
+          '`intervalMs` in force when the run ended, `raised`/`lowered` how often it backed off and ' +
+          'recovered, `refusals` how often the provider answered 429. `quota` is the admission valve: ' +
+          '`state` is `serving`, `cooling` or `latched`, and a `latched` valve carries the refusal that ' +
+          'produced its verdict. Null means no client or no schedule, not a healthy one.',
+        pacing: admission.pacing,
+        quota: admission.quota,
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  // On the console as well, for §10.8's reason: the log is what survives when the artifact is not
+  // collected, and this line is the only place the end-of-run schedule reaches a reader who has one.
+  console.log(
+    `Embedding admission: ${describePacing(admission.pacing)}, quota=${admission.quota?.state ?? 'none'}`,
+  );
 
   // §13.378, the other half of the instrument: what it measured has to be checkable on the
   // artifact, and what it did not measure has to be written down where a reader of the artifact

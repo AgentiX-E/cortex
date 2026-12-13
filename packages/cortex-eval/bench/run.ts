@@ -19,6 +19,8 @@ import {
   createRerankerFromEnv,
   readTemperature,
   type RerankFactoryOptions,
+  type AdaptivePacerReading,
+  type EmbeddingQuotaReading,
   describeEmbeddingCachePersist,
   describeFailure,
   describePacing,
@@ -142,11 +144,44 @@ function toCapabilityAccuracy(
  */
 let runEmbeddingProvenance: EmbeddingProvenance | null = null;
 
-/** Serialize a JSON artifact, naming the embedding backend it was measured on. */
+/**
+ * How the client was admitted by the provider, as an artifact reports it.
+ *
+ * Read at the moment the artifact is written rather than at startup, because the two numbers a
+ * reader compares across runs are the ones that were in force while the run happened: an
+ * `intervalMs` captured at startup is the floor every run starts at and would make a paced run and
+ * an unpaced one look identical.
+ *
+ * `admission` is a sibling of `embedding` rather than a field inside it because the two are
+ * independent facts and the audit's §11.4 is exactly the case where they diverged: the backend was
+ * byte-identical across both arms and only the schedule differed. Without that block the artifacts
+ * of the two arms are indistinguishable, which is how a 431-refusal run was read as a provider
+ * outage.
+ *
+ * `null` is written, not omitted, for a client that had no schedule (the hash fallback) and for a
+ * run that died before building one, so an artifact predating this field stays distinguishable
+ * from an artifact whose client genuinely had no gate.
+ */
+function admissionProvenance(): {
+  pacing: AdaptivePacerReading | null;
+  quota: EmbeddingQuotaReading | null;
+} {
+  return { pacing: adaptivePacerReading(), quota: embeddingQuotaReading() };
+}
+
+/** Serialize a JSON artifact, naming the embedding backend and the admission it was measured under. */
 function writeReportJson(filename: string, payload: unknown): void {
   writeFileSync(
     filename,
-    JSON.stringify({ embedding: runEmbeddingProvenance, ...(payload as object) }, null, 2),
+    JSON.stringify(
+      {
+        embedding: runEmbeddingProvenance,
+        admission: admissionProvenance(),
+        ...(payload as object),
+      },
+      null,
+      2,
+    ),
   );
 }
 

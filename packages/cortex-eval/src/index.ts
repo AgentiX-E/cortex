@@ -62,7 +62,7 @@ export { describeProviderRefusals, providerRefusals } from './benchmark.js';
 // prints the count, and the count has to come from the module that decided the questions.
 export { deadlineLossCeiling, describeTransportLosses, lostToTransport } from './benchmark.js';
 export { readWorkers } from './worker-pool.js';
-export { describeFailure } from './bench-failure.js';
+export { describeFailure, describePacing } from './bench-failure.js';
 /**
  * The admission schedule, re-exported because it is read where the failure record is assembled: both
  * benchmark entry points import everything they need from this package, and a symbol they must reach
