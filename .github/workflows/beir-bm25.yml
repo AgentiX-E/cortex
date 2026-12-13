@@ -1,0 +1,116 @@
+# The lexical floor, scored on the collection that published its price.
+#
+# ## What this job produces
+#
+# One number per dataset and one macro mean, at two pairs of BM25 constants: this repository's
+# production pair (`k1 = 1.2`, `b = 0.75`) and the pair the anchors were published at (`0.9`, `0.4`).
+# The difference between the two is what changing a default would buy on this corpus; what remains
+# between the second and the published value is what the analyser costs. Both are printed per dataset,
+# so the artifact is a decomposition rather than a score.
+#
+# ## Why it is dispatch-only
+#
+# No credential, no model, no embedding, no judge — 0 CNY and the cost is runner minutes. It is still
+# not a per-commit gate for the reason `constraint 15` of the campaign states for every measurement:
+# a number nobody asked for is a number nobody reads. The one thing this arm *does* run on every
+# commit is its arithmetic, in `packages/cortex-eval/src/__tests__/beir.test.ts`, over a fixture whose
+# nDCG is worked out by hand. This workflow is what re-derives the reading over the real corpus.
+#
+# ## Why the corpus is fetched here rather than committed
+#
+# `BEIR`'s zips are 2 MB to 70 MB and their licence is not this repository's to redistribute. The host
+# is the one `BEIR`'s own README points at, the fetch is a plain `curl` with a retry, and the anchor
+# table in `packages/cortex-eval/src/beir.ts` names the commit of `pyserini/2cr` each published value
+# was read at — so a reader can rebuild the comparison from the two sources rather than from this file.
+name: BEIR BM25 arm (lexical floor)
+
+on:
+  # Dispatch only, deliberately and permanently. See the header.
+  workflow_dispatch:
+    inputs:
+      datasets:
+        description: 'Comma-separated dataset names. The default is every dataset this arm ships an anchor for; a subset is a smoke test and its mean is reported over the subset it scored, with the denominator printed beside it'
+        required: false
+        default: 'scifact,nfcorpus,fiqa,arguana,scidocs,trec-covid'
+        type: string
+      tolerance:
+        description: 'The band within which a reading counts as the anchor, in nDCG@10. 0.02 is a sanity band, not a pass mark: this arm does not stem and the anchored runs do, so a residual is the expected finding'
+        required: false
+        default: '0.02'
+        type: string
+
+# Reads the tree, downloads a public corpus, writes an artifact. No token that could write anything.
+permissions:
+  contents: read
+
+jobs:
+  beir-bm25:
+    name: beir bm25 (no model, no credential)
+    runs-on: ubuntu-latest
+    # The largest dataset here is TREC-COVID at 171k documents; every query is scored twice (two
+    # constant pairs) against an index built once. The ceiling is set well above the measured pass so
+    # that a timeout always means something is looping, never that the corpus was bigger than expected.
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      # A retry, a timeout, and `-f` so an HTML error page is a failure rather than a corpus that
+      # parses to nothing. The directory is `$RUNNER_TEMP`, so no artifact of this step can be
+      # committed by a later `git add`.
+      - name: Fetch the BEIR datasets
+        env:
+          DATASETS: ${{ github.event.inputs.datasets }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/beir"
+          for dataset in $(printf '%s' "$DATASETS" | tr ',' ' '); do
+            echo "::group::fetch $dataset"
+            curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 \
+              -o "$RUNNER_TEMP/beir/$dataset.zip" \
+              "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/$dataset.zip"
+            unzip -q -o "$RUNNER_TEMP/beir/$dataset.zip" -d "$RUNNER_TEMP/beir"
+            rm -f "$RUNNER_TEMP/beir/$dataset.zip"
+            echo "::endgroup::"
+          done
+          du -sh "$RUNNER_TEMP"/beir/*
+
+      # The arm writes its own table to the log and a JSON beside it. `--only` is passed the same list
+      # the fetch used, so a typo in one list cannot silently score a different set from the one
+      # downloaded: a name that has no directory is reported as `skipped`, with the path it looked in.
+      - name: Score the lexical floor
+        working-directory: packages/cortex-eval
+        env:
+          DATASETS: ${{ github.event.inputs.datasets }}
+          TOLERANCE: ${{ github.event.inputs.tolerance }}
+        run: |
+          node --import tsx bench/beir.ts \
+            --data "$RUNNER_TEMP/beir" \
+            --only "$DATASETS" \
+            --tolerance "$TOLERANCE" \
+            --out "$RUNNER_TEMP/beir/report.json"
+
+      # Uploaded after the run so a failure still leaves the artifact that explains it.
+      - name: Upload the reading
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beir-bm25
+          path: |
+            ${{ runner.temp }}/beir/report.json
+          if-no-files-found: warn

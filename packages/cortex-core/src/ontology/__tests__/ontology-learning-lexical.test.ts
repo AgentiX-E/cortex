@@ -48,8 +48,9 @@ describe('the index', () => {
   });
 
   it('counts a document once per term however often the term occurs', () => {
-    expect(index().documentFrequency.get('alpha')).toBe(2);
-    expect(index().documentFrequency.get('beta')).toBe(1);
+    // The count is the posting list's length, so it cannot disagree with the list a query reads.
+    expect(index().postings.get('alpha')).toHaveLength(2);
+    expect(index().postings.get('beta')).toHaveLength(1);
   });
 
   it('leaves the average length at zero for an empty corpus instead of dividing by it', () => {
@@ -182,5 +183,76 @@ describe('nDCG@k', () => {
 
   it('reads every judgement when the depth exceeds the list', () => {
     expect(ndcgAtK([1, 1], 10)).toBeCloseTo(1, 12);
+  });
+});
+
+describe('the postings', () => {
+  it('records each term once per document that holds it, in document order', () => {
+    const built = index();
+    expect(built.postings.get('alpha')).toEqual([
+      { at: 0, tf: 1 },
+      { at: 1, tf: 2 },
+    ]);
+    expect(built.postings.get('gamma')).toEqual([{ at: 1, tf: 1 }]);
+    // A term nothing holds has no posting list rather than an empty one, which is what makes the
+    // scorer's `undefined` check a statement about the corpus.
+    expect(built.postings.get('delta')).toBeUndefined();
+  });
+
+  it('ranks exactly as a pass over every document would', () => {
+    // The reference implementation of the formula, written here rather than imported: the point of
+    // this test is that the postings and a full scan agree, and importing the scorer to check the
+    // scorer would assume the answer. Ten documents, five queries, one of them naming a term no
+    // document holds.
+    const corpus = Array.from({ length: 10 }, (_, at) => ({
+      id: `d${String(at)}`,
+      text: ['alpha beta gamma', 'alpha alpha delta', 'beta epsilon', 'gamma gamma gamma', ''][
+        at % 5
+      ] as string,
+    })).filter((one) => one.text !== '');
+    const built = index(declared(corpus));
+    const idfOf = (df: number, total: number): number =>
+      Math.log(1 + (total - df + 0.5) / (df + 0.5));
+    const scan = (query: string, k: number): string[] => {
+      const terms = [
+        ...new Set(
+          query
+            .toLowerCase()
+            .split(/\s+/u)
+            .filter((one) => one !== ''),
+        ),
+      ];
+      const scored: { docId: string; score: number }[] = [];
+      for (const document of built.documents) {
+        let score = 0;
+        for (const term of terms) {
+          const tf = document.terms.get(term) ?? 0;
+          if (tf === 0) continue;
+          const idf = idfOf(built.postings.get(term)?.length ?? 0, built.documents.length);
+          const ratio = document.length / built.averageLength;
+          score +=
+            (idf * (tf * (BM25_DEFAULTS.k1 + 1))) /
+            (tf + BM25_DEFAULTS.k1 * (1 - BM25_DEFAULTS.b + BM25_DEFAULTS.b * ratio));
+        }
+        if (score > 0) scored.push({ docId: document.id, score });
+      }
+      scored.sort((left, right) => right.score - left.score || (left.docId < right.docId ? -1 : 1));
+      return scored.slice(0, k).map((one) => one.docId);
+    };
+    for (const query of ['alpha', 'beta gamma', 'gamma gamma', 'alpha delta', 'zeta']) {
+      for (const k of [1, 3, 10]) {
+        expect(rankByBm25(built, query, k).map((one) => one.docId)).toEqual(scan(query, k));
+      }
+    }
+  });
+
+  it('returns the same hits when the corpus is indexed in another document order', () => {
+    // The posting lists are in document order, so a reordered corpus moves the positions. The ranking
+    // must not: the tie-break is the identifier, and the score is a function of the counts.
+    const forward = index(declared());
+    const reversed = index(declared([...CORPUS].reverse()));
+    expect(rankByBm25(reversed, 'alpha', 5).map((one) => one.docId)).toEqual(
+      rankByBm25(forward, 'alpha', 5).map((one) => one.docId),
+    );
   });
 });

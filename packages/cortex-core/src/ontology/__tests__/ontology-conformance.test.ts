@@ -90,7 +90,13 @@ function entry(options: {
 describe('the committed suite', () => {
   const { files, base } = fixture();
 
-  it('declares 98 cases, each named once by its file', () => {
+  // The first case in this block reads 98 fixture files from disk, and the default five-second
+  // ceiling is a wall clock rather than an assertion: measured at 326 ms alone and 1.9 s under a
+  // single-file coverage run, it timed out twice inside the full `pnpm test` of ninety-four files
+  // with four workers, where this worker is descheduled by the census gate shelling out to `node`.
+  // The ceiling is raised the way `export-census-gate.test.ts` raises its own, and the count below is
+  // what actually fails if the suite or its reader is wrong.
+  it('declares 98 cases, each named once by its file', { timeout: 30_000 }, () => {
     const { cases } = readConformanceSuite(files, { base });
     expect(cases).toHaveLength(98);
     expect(new Set(cases.map((testCase) => testCase.id)).size).toBe(98);

@@ -104,7 +104,7 @@ So the column records the claim and says what it was based on. Where the claim i
 work — the rows the audit grouped as "the instrument ranks, the product does not" — the
 evidence is the `state` column, which is derived.
 
-## The boundary (66 product exports)
+## The boundary (67 product exports)
 
 Product exports whose only callers are the instrument. This is the audit's §3.3 argument as a
 set of names rather than a paragraph, and `pnpm ledger:check` fails on a new member: a
@@ -164,4 +164,10 @@ The adapter that presents the product as a `MemorySystem` for a competitor's har
 The arithmetic cores of the three replicated SOTA mechanisms (SF-AMS survival, HORMA evidence reward, mem0 hybrid scoring) were exported from cortex-core as host-facing debt for several rounds. The offline instrument in cortex-eval/src/mechanism-ablation.ts is now their first non-test caller, which makes them instrument-only product exports rather than orphans: the instrument is the capability they serve at this stage. They stay here until a registered DeepSeek-pinned A/B dispatch justifies wiring one into the shipped answer path; until then the accuracy gain is a hypothesis and the instrument's direction signal is the only measurement. This boundary declaration records that decision rather than hiding it as a missing product caller.
 
 `RetrievalReward`, `ScoringCandidate`, `compositeImportance`, `diversityFactor`, `evidenceRetrievalReward`, `groupRelativeAdvantage`, `scoreAndRank`, `strategicEvict`, `survivalPotential`
+
+### the-lexical-floor-s-own-constants (1)
+
+`BM25_DEFAULTS` is the pair of constants the lexical floor is read at. Inside the product its reader is `rankByBm25` itself -- the defaults a host gets when it passes none -- and the first external reader is `cortex-eval/src/beir.ts`, which scores one index twice and has to name both constant pairs in the artifact, so that `+0.0022` and `−0.1466` are statements about a named configuration rather than about a number that happened to be in the code. What is instrument-only here is the *named pair*, not the scorer: `rankByBm25` is reached by `cortex-memory`'s ontology façade, and the capability row is `O-90`. A host that tunes `k1`/`b` passes its own values, which is why a product default is a declaration and not wiring.
+
+`BM25_DEFAULTS`
 

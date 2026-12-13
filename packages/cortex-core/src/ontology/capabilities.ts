@@ -204,7 +204,7 @@ export const BENCHMARKS: Readonly<Record<BenchmarkId, Benchmark>> = {
     name: 'BEIR / MS MARCO retrieval',
     metric: 'nDCG@10 (BEIR mean), MRR@10 and Recall@1000 (MS MARCO)',
     tier: 'runner',
-    note: 'BM25 reference mean is 0.429 nDCG@10; a lexical arm must beat it to be interesting.',
+    note: 'BM25 reference mean is 0.429 nDCG@10 over the eighteen datasets BEIR reports; a lexical arm must beat it to be interesting, and the mean may only be compared over the datasets both sides cover.',
   },
   MCNEMAR: {
     id: 'MCNEMAR',
@@ -1172,7 +1172,7 @@ const ROWS: readonly Row[] = [
     'core/ontology/learning/lexical.ts: rankByBm25',
     ['ontology-learning-lexical'],
     ['BEIR'],
-    'offline: BM25 reproduces the hand-computed nDCG@10 on the fixture at k1=1.2, b=0.75; runner: BEIR mean nDCG@10 ≥ 0.429 (published) before any model is added',
+    'offline: BM25 reproduces the hand-computed nDCG@10 on the fixture at k1=1.2, b=0.75, and the postings rank exactly as a pass over every document does; runner: per-dataset nDCG@10 against the Pyserini flat anchor for that same dataset, with any mean taken only over the datasets both sides cover (`cortex-eval` `beir.ts`)',
     'shipped',
   ],
   [

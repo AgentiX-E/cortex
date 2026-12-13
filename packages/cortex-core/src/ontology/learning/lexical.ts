@@ -47,10 +47,28 @@ export type IndexedDocument = {
   readonly terms: ReadonlyMap<string, number>;
 };
 
+/** One document in one term's posting list: its position in `documents`, and its frequency there. */
+type Posting = {
+  readonly at: number;
+  readonly tf: number;
+};
+
 /** The index, with the corpus digest so a score can name the documents it was computed over. */
 export type LexicalIndex = {
   readonly documents: readonly IndexedDocument[];
-  readonly documentFrequency: ReadonlyMap<string, number>;
+  /**
+   * Term to the documents that hold it, in document order.
+   *
+   * The list's length **is** the term's document frequency, which is why the index no longer carries a
+   * second map for it: two structures holding one fact are two structures that can disagree, and the
+   * only reader of the second one was the idf below, which can count the list it already has.
+   *
+   * The postings are what makes this an index rather than a table: without them a query costs one pass
+   * over every document in the corpus, which is invisible on a fixture of ten and fatal on `BEIR`'s
+   * `ArguAna` — 8,674 documents times 1,406 queries whose text is a two-hundred-token argument. That
+   * run did not finish in two minutes before this list existed, and finishes in seconds after it.
+   */
+  readonly postings: ReadonlyMap<string, readonly Posting[]>;
   readonly averageLength: number;
   readonly total: number;
   /** The `DocumentSet` digest this index was built from. A score from another corpus is a different one. */
@@ -114,7 +132,7 @@ export function bm25Index(set: DocumentSet, options: LexicalOptions = {}): Lexic
  * caller's constants, not the corpus, that can make a reading incomparable.
  */
 export function indexDocuments(set: DocumentSet): LexicalIndex {
-  const documentFrequency = new Map<string, number>();
+  const postings = new Map<string, Posting[]>();
   const documents: IndexedDocument[] = [];
   let total = 0;
   for (const document of set.documents) {
@@ -125,15 +143,21 @@ export function indexDocuments(set: DocumentSet): LexicalIndex {
     let length = 0;
     for (const count of terms.values()) length += count;
     total += length;
-    for (const term of terms.keys()) {
-      documentFrequency.set(term, (documentFrequency.get(term) ?? 0) + 1);
+    const at = documents.length;
+    for (const [term, tf] of terms) {
+      // Pushed once per (term, document) pair, in document order, so a posting list is already sorted
+      // by the position a reader would want and needs no second pass to become deterministic.
+      const list = postings.get(term);
+      const posting = Object.freeze({ at, tf });
+      if (list === undefined) postings.set(term, [posting]);
+      else list.push(posting);
     }
     documents.push(Object.freeze({ id: document.id, length, terms }));
   }
   const averageLength = documents.length === 0 ? 0 : total / documents.length;
   return Object.freeze({
     documents: Object.freeze(documents),
-    documentFrequency,
+    postings,
     averageLength,
     total,
     fingerprint: set.fingerprint,
@@ -170,30 +194,39 @@ export function rankByBm25(
   if (terms.length === 0 || k <= 0) return Object.freeze([]);
   const k1 = options.k1 ?? BM25_DEFAULTS.k1;
   const b = options.b ?? BM25_DEFAULTS.b;
-  const scored: { readonly docId: string; readonly score: number }[] = [];
-  for (const document of index.documents) {
-    let score = 0;
-    for (const term of terms) {
-      const frequency = document.terms.get(term) ?? 0;
-      if (frequency === 0) continue;
-      const idf = idfOf(index.documentFrequency.get(term) ?? 0, index.documents.length);
+  // Accumulated by document position and then resolved, because a posting list knows the documents a
+  // term appears in and nothing else. A document that shares no term with the query never enters this
+  // map, which is why there is no `score > 0` filter below: an entry exists only because a term
+  // matched, an `idf` is strictly positive by construction, and the denominator is a sum of positives.
+  // Returning non-matching documents would let a caller read a depth as a result count, and an nDCG
+  // over returned non-matches is arithmetic about documents no scorer chose.
+  const scores = new Map<number, number>();
+  for (const term of terms) {
+    const posting = index.postings.get(term);
+    if (posting === undefined) continue;
+    // The document frequency is the posting list's own length: one term, one list, one count.
+    const idf = idfOf(posting.length, index.documents.length);
+    for (const { at, tf } of posting) {
+      const document = index.documents[at] as IndexedDocument;
       // No guard on a zero average: a corpus whose average length is zero has no token anywhere, so
-      // no term can be found in it and this line is never reached. A guard here would be a branch no
+      // its postings are empty and this loop body is never reached. A guard here would be a branch no
       // input can enter, which is the kind of untested fallback this repository counts as a defect.
       const ratio = document.length / index.averageLength;
-      score += (idf * (frequency * (k1 + 1))) / (frequency + k1 * (1 - b + b * ratio));
+      scores.set(
+        at,
+        (scores.get(at) ?? 0) + (idf * (tf * (k1 + 1))) / (tf + k1 * (1 - b + b * ratio)),
+      );
     }
-    scored.push({ docId: document.id, score });
+  }
+  const scored: { readonly docId: string; readonly score: number }[] = [];
+  for (const [at, score] of scores) {
+    scored.push({ docId: (index.documents[at] as IndexedDocument).id, score });
   }
   scored.sort(
     (left, right) => right.score - left.score || codePointCompare(left.docId, right.docId),
   );
-  // A document that shares no term with the query is not a hit: returning it at rank four would let a
-  // caller read a depth as a result count, and an nDCG over returned non-matches is arithmetic about
-  // documents no scorer chose.
   return Object.freeze(
     scored
-      .filter((one) => one.score > 0)
       .slice(0, k)
       .map((one, at) => Object.freeze({ docId: one.docId, score: one.score, rank: at + 1 })),
   );
