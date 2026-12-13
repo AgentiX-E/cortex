@@ -235,7 +235,10 @@ export function describeFailure(input: {
     lines.push(
       closure === null
         ? `llm: no quota refusal in ${input.llmLatch.calls} call(s)`
-        : `llm: LATCHED at call ${closure.atCall} (status ${closure.status}) — ` +
+        : `llm: LATCHED at call ${closure.atCall} (status ${closure.status}) after ` +
+            // Both facts, because they answer the two questions a reader has: `0 ms` is a `402`, decided on
+            // sight, and a number near the verdict delay is a `429` that had to be sustained before it counted.
+            `${closure.sustainedMs} ms of refusals (${closure.refusals} request(s) in this outage) — ` +
             `${input.llmLatch.refusedByProvider} provider refusal(s), ` +
             `${input.llmLatch.refusedAfterLatch} refused without a request`,
     );

@@ -61,18 +61,33 @@ const QUOTA_MARKERS: readonly string[] = [
  * `{"code":"1113","message":"余额不足或无可用资源包,请充值。"}` seven times before throwing away two
  * hours of graded answers.
  *
+ * ## Why a `402` answers this question on its status alone
+ *
+ * DeepSeek — the reader every registered arm runs — refuses an empty balance with
+ * **`402 Payment Required`** and the body `Insufficient Balance`, and this function used to gate on
+ * `429` before reading a body at all. The consequence is recorded in
+ * `docs/PREREGISTRATION-CORTEX-MEMORY-ARM.md`: the arm met its first `402`, the ladder correctly
+ * declined to retry it, and the run went on paying one refused call per question for forty minutes
+ * because the *typed* error — the only signal `cortex-eval`'s chat gate can close on — was never
+ * thrown. A mechanism whose firing condition cannot occur is the defect this file's own docblock
+ * names, so the condition is widened to the status that carries it. `402` is unambiguous in a way no
+ * `429` body is: no vendor uses it for a throttle, and it does not clear without someone paying.
+ *
  * ## Why the matcher is a whitelist and the status is checked first
  *
  * A loose matcher is worse than none: `429` is the ladder's main case, and a rule that swallowed
  * `rate_limit_exceeded` would convert every recoverable throttle into a fatal error — the exact
  * inversion of the defect this repairs. `S9` ran `16,166` calls against a throttling provider and
  * needed every retry it got. The status check comes first because the same string in a `200` or a
- * `503` is a different event; only a `429` can be a balance.
+ * `503` is a different event; only a `402` or a `429` can be a balance.
  *
  * Zhipu's `1113` is matched with its key rather than as a bare substring, so a message that happens to
  * mention the number cannot be read as a code.
  */
 export function isQuotaExhausted(status: number, body: string): boolean {
+  // Before the body, because this status does not need one: a provider that answers `402` has said the
+  // account cannot pay, and the body only names which account.
+  if (status === 402) return true;
   if (status !== 429 || body.length === 0) return false;
   const lowered = body.toLowerCase();
   if (QUOTA_MARKERS.some((marker) => lowered.includes(marker.toLowerCase()))) return true;

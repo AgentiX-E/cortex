@@ -462,11 +462,20 @@ describe('the chat latch in the failure record', () => {
         calls: 12,
         refusedByProvider: 1,
         refusedAfterLatch: 32,
-        closure: { atCall: 12, status: 429, detail: '{"error":{"code":"1113"}}' },
+        closure: {
+          atCall: 12,
+          status: 429,
+          detail: '{"error":{"code":"1113"}}',
+          sustainedMs: 125,
+          refusals: 7,
+        },
       },
     });
 
     expect(text).toContain('llm: LATCHED at call 12 (status 429)');
+    // The evidence the verdict was reached on, beside the count it saved: a status and an ordinal do not say
+    // whether the gate waited or closed on sight, and the two diagnoses are opposite.
+    expect(text).toContain('after 125 ms of refusals (7 request(s) in this outage)');
     expect(text).toContain('32 refused without a request');
     // The embedding line is absent, and that absence is a fact: this record says the chat account stopped it.
     expect(text).not.toContain('embedding:');

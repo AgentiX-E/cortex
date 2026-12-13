@@ -314,9 +314,9 @@ function buildReader(
 ): LLM {
   const thinking: ThinkingMode = { type: mode };
   // Latched at construction, under the temperature wrapper rather than over it: the latch counts requests,
-  // and a wrapper that re-asked through it would make the count a property of the wrapper's policy. The
-  // closure is process-wide (`llm-latch.ts` states why a reader and a judge must share one), so a judge that
-  // cannot pay stops the reader too.
+  // and its own re-probe of a `429` is one of them, so a wrapper above it that re-asked would make the count
+  // a property of the wrapper's policy. The closure is process-wide (`llm-latch.ts` states why a reader and
+  // a judge must share one), so a judge whose account is empty stops the reader too.
   const llm = latchLlmQuota(
     new OpenAICompatibleLLM({
       baseUrl: identity.baseUrl,

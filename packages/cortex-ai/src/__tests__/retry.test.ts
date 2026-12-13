@@ -2043,6 +2043,10 @@ describe('a 429 that says the account cannot pay is not retried', () => {
       // A throttle, in the two spellings the providers actually use.
       [429, '{"error":{"code":"rate_limit_exceeded"}}', false],
       [429, '{"error":{"type":"rate_limit_error","message":"Rate limit reached"}}', false],
+      // The status DeepSeek actually sends when its balance is empty, and the one this predicate used to
+      // miss: `402 Payment Required`. Asserted with no body at all, because the status alone carries it.
+      [402, '', true],
+      [402, '{"error":{"message":"Insufficient Balance"}}', true],
       // A status that cannot be a quota: a 200 carrying the string is a body worth reading on its own
       // terms, and a 503 is the provider being unavailable rather than unpaid.
       [200, '{"error":{"code":"1113"}}', false],
