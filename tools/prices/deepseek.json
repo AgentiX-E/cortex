@@ -1,0 +1,32 @@
+{
+  "asOf": "2026-12-13",
+  "source": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing, read 2026-12-13. Two tiers, not one: the provider bills peak hours at exactly twice the off-peak rate, and the difference is larger than every optimisation this repository has measured on the token axis. A projection that quotes one number is wrong by -50% or +100% depending on when the run was dispatched, which is the same class of defect as a threshold without a denominator.",
+  "note": "Prices are the list price converted to CNY by the provider's own rate card, which is already CNY -- no exchange rate is applied anywhere in this file or in the tool that reads it. A reseller price is deliberately not used: the one table in this repository that quotes resellers (`zhipu-glm-4-6.json`) takes the HIGHEST of three, and the reason is recorded there -- a ceiling that under-states the bill certifies an unaffordable run.",
+  "peakCalendar": {
+    "timezone": "Asia/Shanghai",
+    "weekdays": [1, 2, 3, 4, 5],
+    "windows": [
+      ["09:00", "12:00"],
+      ["14:00", "18:00"]
+    ],
+    "why": "The provider states the rule as `Beijing time Monday to Friday (excluding Chinese statutory holidays) 09:00-12:00 and 14:00-18:00`, and everything else -- including weekends and statutory holidays entirely -- as off-peak. Holidays are NOT encoded here: a lunar-calendar holiday list that is correct this year is wrong next year, and a table that silently expires would mis-price a run rather than refuse it. The tool takes `--holiday` for the caller to state one, and its default is the weekday rule alone, which is the conservative direction (it prices a holiday as peak, i.e. too high, never too low)."
+  },
+  "models": {
+    "deepseek-flash": {
+      "tier": "flash",
+      "contextTokens": 1000000,
+      "cacheHitCnyPerMillion": { "offPeak": 0.02, "peak": 0.04 },
+      "cacheMissCnyPerMillion": { "offPeak": 1.0, "peak": 2.0 },
+      "outputCnyPerMillion": { "offPeak": 4.0, "peak": 8.0 },
+      "why": "The registered arm's reader. `deepseek-chat` -- the name every archived artifact carries -- is not in the provider's current model table; the documented names are `deepseek-flash` and `deepseek-v4-pro`, and the table's own footnote says retired names are served by V4.1-Flash at the Flash price. Runs still succeed under the old name, which is why this file prices the Flash tier for it and records the substitution rather than assuming it."
+    },
+    "deepseek-v4-pro": {
+      "tier": "pro",
+      "contextTokens": 1000000,
+      "cacheHitCnyPerMillion": { "offPeak": 0.15, "peak": 0.3 },
+      "cacheMissCnyPerMillion": { "offPeak": 4.5, "peak": 9.0 },
+      "outputCnyPerMillion": { "offPeak": 13.5, "peak": 27.0 },
+      "why": "Priced because it is the arm that was measured and rejected twice: -7.20 points with thinking on, -5.55 with it off. A projection is most useful on the option a reader is tempted by, and the temptation here is 'the expensive model must be better'. At 4.5x the output rate it is also the clearest case of a run whose bill the peak rule moves by a hundred CNY."
+    }
+  }
+}
