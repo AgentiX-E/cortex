@@ -337,29 +337,33 @@ const INFORMATIVE_PREDICATES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * The `sh:` families whose reading would change a report, with what reading them requires.
+ *
+ * Data rather than a `switch`, for one reason: a caller deciding whether a shapes graph is in scope
+ * for this layer needs the list *before* validating, and `ignored` only says it per shape afterwards.
+ * Publishing the table means the message and the published list cannot disagree, because the message
+ * is formatted from it.
+ */
+export const UNREAD_FAMILIES: ReadonlyMap<string, string> = new Map([
+  ['sparql', 'SPARQL-based constraints are not implemented'],
+  ['js', 'JavaScript-based constraints are not implemented'],
+  ['rule', 'SHACL rules are not implemented, so this graph entails nothing'],
+  ['expression', 'SHACL node expressions are not implemented'],
+  ['target', 'custom targets are not implemented'],
+  ['entailment', 'no entailment regime is applied'],
+]);
+
+/**
  * One unread predicate, named with what reading it would have required.
  *
- * The five families below are the ones a shapes graph can state that change the report and that this
- * build does not implement. Naming the family is the difference between a caller who knows their
- * file was read partially and one who reads "not interpreted" and goes looking for a typo.
+ * Naming the family is the difference between a caller who knows their file was read partially and
+ * one who reads "not interpreted" and goes looking for a typo.
  */
 function unreadPredicate(property: string): string {
-  switch (property) {
-    case 'sparql':
-      return 'sh:sparql (SPARQL-based constraints are not implemented)';
-    case 'js':
-      return 'sh:js (JavaScript-based constraints are not implemented)';
-    case 'rule':
-      return 'sh:rule (SHACL rules are not implemented, so this graph entails nothing)';
-    case 'expression':
-      return 'sh:expression (SHACL node expressions are not implemented)';
-    case 'target':
-      return 'sh:target (custom targets are not implemented)';
-    case 'entailment':
-      return 'sh:entailment (no entailment regime is applied)';
-    default:
-      return `sh:${property} (not interpreted)`;
-  }
+  const requirement = UNREAD_FAMILIES.get(property);
+  return requirement === undefined
+    ? `sh:${property} (not interpreted)`
+    : `sh:${property} (${requirement})`;
 }
 
 function single(read: Reader, property: string): Term | undefined {

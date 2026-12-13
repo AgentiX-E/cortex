@@ -40,6 +40,7 @@ export { indexQuads, type QuadIndex } from './quad-index.js';
 
 export {
   IMPLEMENTED_COMPONENTS,
+  UNREAD_FAMILIES,
   DATATYPE_LEXICAL_DECLINED,
   WELL_KNOWN_SEVERITIES,
   compareReports,

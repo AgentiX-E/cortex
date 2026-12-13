@@ -37,6 +37,7 @@ export {
   type OntologyGate,
   type OntologySupport,
   type ShapesGate,
+  type UnreadFamily,
 } from './ontology.js';
 
 // disclosure

@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 
 import { createOntologyGate, createShapesGate, ontologySupport } from '../ontology.js';
 import type { OntologyDocument, Quad, ValidationReport } from '@agentix-e/cortex-core/ontology';
+import type { UnreadFamily } from '../ontology.js';
 import {
   RDF,
   XSD,
@@ -298,3 +299,41 @@ function obligations(report: ValidationReport): readonly string[] {
     )
     .sort();
 }
+
+describe('the families this build does not read, published before the file arrives', () => {
+  const SH = 'http://www.w3.org/ns/shacl#';
+
+  it('names each one, and names it the way a shapes graph would', () => {
+    const support = ontologySupport();
+    // Typed through the package's own export, so the row shape a caller writes is the one shipped.
+    const families: readonly UnreadFamily[] = support.unreadFamilies;
+    // The published list is what a caller deciding whether a shapes graph is in scope reads. It is
+    // the same table `createShapesGate` formats its `ignored` lines from, so the two cannot drift.
+    expect(families.map((family) => family.predicate)).toEqual([
+      'sh:sparql',
+      'sh:js',
+      'sh:rule',
+      'sh:expression',
+      'sh:target',
+      'sh:entailment',
+    ]);
+    for (const family of families) {
+      expect(family.requirement.length).toBeGreaterThan(10);
+    }
+  });
+
+  it('agrees with the line the gate prints for a file that states one', () => {
+    const [family] = ontologySupport().unreadFamilies;
+    if (family === undefined) throw new Error('the support surface named no unread family');
+    const gate = createShapesGate(
+      [
+        `_:node <${RDF}type> <${SH}NodeShape> .`,
+        `_:node <${SH}targetNode> <${EX}alice> .`,
+        `_:node <${SH}${family.predicate.slice('sh:'.length)}> _:constraint .`,
+      ].join('\n'),
+    );
+    // One table, two renderings: the published `requirement` and the line in `ignored` are the same
+    // sentence about the same predicate.
+    expect(gate.ignored).toEqual([`${family.predicate} (${family.requirement}) on B_:node`]);
+  });
+});

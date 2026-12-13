@@ -38,6 +38,7 @@ import {
   DATATYPE_MAP,
   IMPLEMENTED_COMPONENTS,
   ONTOLOGY_CAPABILITIES,
+  UNREAD_FAMILIES,
   OWL2_RL_DECLARED_RULES,
   OWL2_RL_FALSE_HEADED,
   OWL2_RL_TABLE_COUNTS,
@@ -193,6 +194,17 @@ export function createShapesGate(
 }
 
 /** What this build supports, and the integrity of the claim. */
+/**
+ * One `sh:` family this build does not read.
+ *
+ * `predicate` is the prefixed name a shapes graph would write; `requirement` is what reading it
+ * would have taken. A caller can match on either and does not have to parse the other.
+ */
+export type UnreadFamily = {
+  readonly predicate: string;
+  readonly requirement: string;
+};
+
 export type OntologySupport = {
   readonly census: CapabilityCensus;
   /** Empty in a healthy build. A caller may assert on it; the guard does, at build time. */
@@ -231,6 +243,15 @@ export type OntologySupport = {
    * W3C case that uses one unreadable.
    */
   readonly severities: typeof WELL_KNOWN_SEVERITIES;
+  /**
+   * The `sh:` families a shapes graph can state and this build does not read.
+   *
+   * Published before validation rather than discovered shape by shape through `ignored`: a caller
+   * choosing a shapes graph would rather know that `sh:sparql` is out of scope than find one line
+   * per shape in a report that otherwise reads as complete. `createShapesGate(...).ignored` is the
+   * same fact for one particular file, and both are formatted from one table.
+   */
+  readonly unreadFamilies: readonly UnreadFamily[];
   readonly benchmarks: readonly Benchmark[];
   /** How many capability rows this build declares. Counted, not typed. */
   readonly capabilities: number;
@@ -258,6 +279,10 @@ export function ontologySupport(): OntologySupport {
     datatypes: DATATYPE_MAP,
     declinedDatatypes: DATATYPE_LEXICAL_DECLINED,
     severities: WELL_KNOWN_SEVERITIES,
+    unreadFamilies: [...UNREAD_FAMILIES].map(([predicate, requirement]) => ({
+      predicate: `sh:${predicate}`,
+      requirement,
+    })),
     benchmarks: Object.values(BENCHMARKS),
     capabilities: ONTOLOGY_CAPABILITIES.length,
   };

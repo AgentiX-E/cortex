@@ -195,6 +195,12 @@ Before that, the suite was only readable by a tool that imports `dist/`, so the 
 the claim depended on sat at 45% statement coverage: the claim was true and no test could break it.
 §7 of `docs/SHACL-CONFORMANCE.md` maps each row of the reading onto the surface a user reaches.
 
+`ontologySupport().unreadFamilies` publishes the six families *before* a file arrives, so a caller
+choosing a shapes graph does not have to validate it to find out that half of it is out of scope:
+`sh:sparql`, `sh:js`, `sh:rule`, `sh:expression`, `sh:target`, `sh:entailment`, each with what
+reading it would have required. `createShapesGate(...).ignored` is the same table applied to one
+graph, which is why the two cannot disagree.
+
 The axiomatic rules (`prp-ap`, `cls-thing`, `cls-nothing1`, `dt-type1`) are **off by default**: they
 derive 74 quads and take a three-quad closure from 8 ms to 107 ms, which is a cost with no reader for a
 caller that asked what its own graph entails. `{ axiomatic: true }` returns the specification's
