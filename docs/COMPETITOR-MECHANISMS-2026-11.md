@@ -152,9 +152,27 @@ graph traversal are gone, replaced by entity extraction plus cross-memory links 
 no multi-hop traversal. Neptune Analytics survives only as a vector store.
 
 The published consequence, on the temporal subtask with `gpt-4o`: **Zep 63.8, Mem0 49.0** — a 15-point
-architectural gap on the one axis where a store that models time beats a store that overwrites. Mem0's own
-headline (94.4) is measured on the aggregate with a GPT-5 reader and judge, which is why it can lead the
-aggregate and trail by 15 on the category this product is aimed at.
+architectural gap on the one axis where a store that models time beats a store that overwrites. That row
+carries no benchmark, no reader beyond `gpt-4o` and no date anywhere in this repository, and it cannot be a
+LongMemEval temporal reading: **Mem0 publishes 97.0 there.** The paragraph that used to follow it read the gap
+as a property of Mem0's architecture. It is not one, on the benchmark this product measures on — where
+temporal reasoning is Mem0's **strongest** category, not its weakest:
+
+| Mem0, LongMemEval-S, 500 | accuracy | n |
+| --- | ---: | ---: |
+| single-session-user | 98.6 | 70 |
+| single-session-assistant | 98.2 | 56 |
+| temporal-reasoning | **97.0** | 133 |
+| single-session-preference | 96.7 | 30 |
+| knowledge-update | 93.6 | 78 |
+| multi-session | **88.0** | 133 |
+
+So the axis Mem0 gives up is **multi-session**, and it costs them **5.6 to 10.6 points** relative to their own
+other five categories (88.0 against a 93.6-to-98.6 range) — the same axis this product's `MR` failures sit on. The 49.0 row is not necessarily wrong; it
+is un-attributed, and reading an un-attributed row as a LongMemEval result was the error. The correction is
+recorded with its evidence in `cortex-docs/evidence/longmemeval/mem0-published-categories.json` (quoted rows,
+source URL, read date) and reconciled to this repository's own five-bucket split by
+`cortex-docs/tools/published-split.mjs`.
 
 Two readings:
 
@@ -164,6 +182,12 @@ Two readings:
 - **Our thesis is on the correct side of that trade.** `T1`–`T4`, `K*` and `S2` all sit on the axis Mem0 gave
   up. It does not mean we are better; it means that if we are better *anywhere*, the aggregate will hide it
   and the per-category table will not.
+- **And the per-category table hides more than it shows, at these denominators.** Two independent systems
+  measured on 500 questions by different readers resolve nothing smaller than **4.1 to 4.3 points** overall,
+  and nothing smaller than **5.9 to 11.8 points** on a single category (`2.8016 * sqrt(2p(1-p)/n)`: 133 and 78
+  questions). A 3-point advantage on `MR` is therefore invisible in this table whether or not it is real, and
+  the only comparison in this repository that resolves a difference that size is the **paired** one — the same
+  questions through both systems, 36 discordant pairs in one direction against 14 in the other.
 
 ---
 
