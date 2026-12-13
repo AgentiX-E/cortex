@@ -36,16 +36,29 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 TOOL = REPO / 'tools' / 'erasure-census.mjs'
-ARTIFACT = REPO.parent / 'cortex-docs' / 'evidence' / 'erasure' / 'census.json'
+COMMITTED = REPO.parent / 'cortex-docs' / 'evidence' / 'erasure' / 'census.json'
+
+# Every run below writes HERE, not to the committed ledger.
+#
+# The fault-injection tests exist to prove the census catches a broken erasure, so they run the tool
+# with `CORTEX_ERASURE_CENSUS_FAULT=no-forget` on purpose. Against a fixed path those runs wrote their
+# broken numbers over the committed artifact -- and a `pnpm check` that was at the fault test while a
+# commit was being staged committed `residualOccurrences: 5`. The next gate to read the artifact, the
+# acceptance matrix one step later in the same check, then failed on a leak that existed only inside a
+# test's window. A guard must not repair or corrupt the thing it guards.
+SCRATCH = Path(tempfile.mkdtemp(prefix='cortex-erasure-census-test-'))
+ARTIFACT = SCRATCH / 'census.json'
 
 
 def run(fault: str | None = None) -> subprocess.CompletedProcess[str]:
     environment = dict(os.environ)
     environment.pop('CORTEX_ERASURE_CENSUS_FAULT', None)
+    environment['CORTEX_ERASURE_CENSUS_OUT'] = str(ARTIFACT)
     if fault is not None:
         environment['CORTEX_ERASURE_CENSUS_FAULT'] = fault
     return subprocess.run(
@@ -194,7 +207,19 @@ class TestFaultInjection:
         assert turns['secret'] == 1
         assert turns['health'] == 1
 
-    def test_the_artifact_is_restored_by_the_next_clean_run(self) -> None:
+    def test_a_fault_run_cannot_touch_the_committed_ledger(self) -> None:
+        """The repair for a guard that corrupted the artifact it guards.
+
+        This test used to assert the opposite -- that the next clean run *restored* the artifact --
+        which documented the hazard instead of removing it. Restoring is not enough: the window is
+        open for the whole duration of the fault run, and anything that reads the ledger inside that
+        window (a second gate, a `git add -A` during a check, a person) sees a leak that does not
+        exist. The ledger is now untouched by construction, and this asserts the stronger property.
+        """
+        before = COMMITTED.read_bytes()
         assert run('no-forget').returncode != 0
-        assert run().returncode == 0
-        assert artifact()['residualOccurrences'] == 0
+        assert COMMITTED.read_bytes() == before, (
+            'a fault-injection run changed the committed erasure ledger; the tool is writing to the '
+            'default path instead of CORTEX_ERASURE_CENSUS_OUT'
+        )
+        assert artifact()['residualOccurrences'] > 0

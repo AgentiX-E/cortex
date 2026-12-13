@@ -66,7 +66,23 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = resolve(REPO, '../cortex-docs/evidence/erasure/census.json');
+/**
+ * Where the reading is written.
+ *
+ * Overridable, and the override exists because of what the guard did to the ledger it guards. Its
+ * fault-injection tests run this tool with `CORTEX_ERASURE_CENSUS_FAULT` set -- deliberately breaking
+ * the erasure to prove the census catches it -- and against a fixed path every one of those runs
+ * wrote its broken numbers over the committed artifact. A `pnpm check` that happened to be at the
+ * fault test when a commit was staged therefore committed `residualOccurrences: 5`, and the next
+ * gate that read the artifact (the acceptance matrix, one step later) failed on a leak that existed
+ * only in the checkout for the duration of a test.
+ *
+ * `CORTEX_ERASURE_CENSUS_OUT` lets the test keep its fault readings in a temporary file. The default
+ * is unchanged, so a person running this by hand still writes the ledger.
+ */
+const OUT = process.env['CORTEX_ERASURE_CENSUS_OUT']
+  ? resolve(process.env['CORTEX_ERASURE_CENSUS_OUT'])
+  : resolve(REPO, '../cortex-docs/evidence/erasure/census.json');
 
 const { ERASURE_TOKEN, RELEASE_TOKEN, EmbeddingMemo } = await import(
   join(REPO, 'packages/cortex-core/dist/index.js')
