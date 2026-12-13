@@ -78,8 +78,21 @@ import {
   groundMentions,
   rankByBm25,
   validateRules,
+  ALIGNMENT_RELATION_MEANING,
+  CROSSOVER_MEANING,
+  GRAPH_OP_MEANING,
+  PROPOSAL_REFUSAL_MEANING,
+  TRAVERSAL_REFUSAL_MEANING,
+  alignmentAxiom,
+  alignmentCrossOver,
   attributeFailures,
+  checkAlignment,
   declareToolRegistry,
+  extendProjection,
+  projectGraph,
+  proposeAlignments,
+  sameProjection,
+  traverseTyped,
   renderToolList,
   toolsOf,
   resolveToolCall,
@@ -135,7 +148,12 @@ import {
   type ModelProblem,
   type CatalogProblem,
   type Question,
+  type AlignmentCheck,
+  type AlignmentCheckOptions,
+  type AlignmentZone,
   type FailureReport,
+  type GraphOp,
+  type TraversalReading,
   type PublishRecord,
   type ToolCall,
   type ToolDomainProblem,
@@ -1030,6 +1048,8 @@ export function createToolSurface(options: ToolSurfaceOptions): ToolSurfaceReadi
   };
 }
 
+export type { AlignmentZone, GraphOp, OntologyDocument, TraversalReading };
+
 /** The three classes a turn failure is repaired in, and the batch report over them. */
 export type TurnFailureReport = FailureReport;
 
@@ -1047,3 +1067,122 @@ export const checkPublicationLog = verifyPublishLog;
 
 /** Attribute a batch of refusal codes to content, tool or schema, without a catch-all bucket. */
 export const attributeTurnFailures = attributeFailures;
+
+/**
+ * The graph a document's TBox and a log of fact operations describe, and whether it rebuilds.
+ *
+ * `rebuilds` is computed on every call rather than trusted: the projection is folded forward from the
+ * document's asserted quads and the caller's operations, then rebuilt from scratch, and the two
+ * signatures are compared. The cost is one extra canonicalisation over a graph this layer sizes for
+ * hundreds of quads, and what it buys is the only claim that matters about a projection — that a
+ * caller who discards it can get it back. A host that caches the value can therefore treat a
+ * `rebuilds: false` reading as "do not serve from this projection", which is a decision it could not
+ * make if the number were an assertion in a document.
+ */
+export type FactGraphReading = {
+  readonly signature: string;
+  readonly quads: number;
+  /** Operations that changed nothing, which is how a writer that re-asserts its whole set shows up. */
+  readonly redundant: number;
+  readonly rebuilds: boolean;
+};
+
+export function projectFactGraph(
+  document: OntologyDocument,
+  ops: readonly GraphOp[],
+): FactGraphReading {
+  const tbox: readonly GraphOp[] = exportOWL(document).map((quad) => ({
+    op: 'assert' as const,
+    quad,
+  }));
+  const folded = extendProjection(projectGraph(tbox), ops);
+  const rebuilt = projectGraph([...tbox, ...ops]);
+  return Object.freeze({
+    signature: folded.signature,
+    quads: folded.size,
+    redundant: folded.census.redundant,
+    rebuilds: sameProjection(folded, rebuilt),
+  });
+}
+
+/**
+ * The classes reachable from one class by licensed property applications.
+ *
+ * A thin call on purpose: the walk, the cap and the refusals are the ontology layer's, and a second
+ * implementation here would be a second answer to "is this hop legal". What the façade adds is the
+ * import a host actually has, which is the difference between a capability and a capability nobody can
+ * reach.
+ */
+export function traceTypedHops(
+  document: OntologyDocument,
+  start: string,
+  hopCap: number,
+): TraversalReading {
+  return traverseTyped(document, { start, hopCap });
+}
+
+/** The quads an alignment zone would add, so a reviewer can see the proposal before approving it. */
+export function alignmentAxioms(zone: AlignmentZone): readonly Quad[] {
+  return Object.freeze(zone.candidates.map(alignmentAxiom));
+}
+
+/**
+ * What a reviewer of an alignment needs in one value: how many candidates cross the boundary, whether
+ * the merge contradicts the graph, and whether it rewrites one side.
+ *
+ * `mergeable` is the conjunction of the three, and it is a field rather than an instruction so that a
+ * caller cannot accidentally treat "no violations" as "admit it" — a non-conservative merge has no
+ * violations and still must not be admitted.
+ */
+export type AlignmentReading = {
+  readonly candidates: number;
+  readonly crossover: number;
+  readonly violations: number;
+  readonly conservative: boolean;
+  readonly added: number;
+  readonly mergeable: boolean;
+  readonly reasons: readonly string[];
+};
+
+export function reviewAlignment(
+  source: OntologyDocument,
+  target: OntologyDocument,
+  zone: AlignmentZone,
+  options: AlignmentCheckOptions = {},
+): AlignmentReading {
+  const crossing = alignmentCrossOver(source, target, zone);
+  const checked: AlignmentCheck = checkAlignment(source, target, zone, options);
+  const reasons: string[] = [
+    ...crossing.witnesses.map((one) => `${one.kind}: ${one.detail}`),
+    ...checked.violations.map((one) => `${one.kind}: ${one.detail}`),
+    ...checked.leaked.map((one) => `leaked: ${one}`),
+  ];
+  return Object.freeze({
+    candidates: zone.candidates.length,
+    crossover: crossing.crossover,
+    violations: checked.violations.length,
+    conservative: checked.conservative,
+    added: checked.added,
+    mergeable: crossing.crossover === 0 && checked.violations.length === 0 && checked.conservative,
+    reasons: Object.freeze(reasons),
+  });
+}
+
+/** Propose an alignment between two documents on the evidence the offline layer has: their labels. */
+export const proposeAlignment = proposeAlignments;
+
+/**
+ * The sentences behind every enum these three capabilities return, in one value.
+ *
+ * A host that renders a refusal — a review panel, a log line, a transcript — needs the reason in words
+ * rather than as a code, and reading it from the layer that produced the code is what keeps the two
+ * from drifting. It is one object rather than five exports because a caller that wants one wants the
+ * set, and five exports would be five imports to keep in step.
+ */
+export const ONTOLOGY_MEANINGS = Object.freeze({
+  graphOps: GRAPH_OP_MEANING,
+  traversalRefusals: TRAVERSAL_REFUSAL_MEANING,
+  alignmentRelations: ALIGNMENT_RELATION_MEANING,
+  crossOver: CROSSOVER_MEANING,
+  proposals: PROPOSAL_REFUSAL_MEANING,
+});

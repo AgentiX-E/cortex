@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { indexQuads } from '../quad-index.js';
-import { iri, literal, type Quad } from '../terms.js';
+import { canonicalQuads, iri, literal, termKey, type Quad } from '../terms.js';
 
 const EX = 'https://example.test/';
 const P = iri(`${EX}p`);
@@ -103,5 +103,45 @@ describe('indexQuads', () => {
     const index = indexQuads([ALPHA]);
     expect(index.has({ ...ALPHA })).toBe(true);
     expect(index.has({ ...ALPHA, o: iri(`${EX}other`) })).toBe(false);
+  });
+
+  it('reads objects and subjects through the postings, in the canonical order the index promises', () => {
+    // The two convenience reads used to filter the whole array and re-sort. They now take the posting
+    // list and rely on the canonical input order, which is only sound if the subsequence for a fixed
+    // subject and predicate is already in object order — so that is what is asserted, against the
+    // canonicalisation itself rather than against a hand-written expectation.
+    const mixed: Quad[] = [
+      { s: iri(`${EX}s`), p: P, o: literal('1', 'http://www.w3.org/2001/XMLSchema#integer') },
+      { s: iri(`${EX}s`), p: P, o: iri(`${EX}a`) },
+      { s: iri(`${EX}s`), p: P, o: literal('a') },
+      { s: iri(`${EX}s`), p: Q, o: iri(`${EX}b`) },
+      { s: iri(`${EX}t`), p: P, o: iri(`${EX}a`) },
+    ];
+    const index = indexQuads(mixed);
+    const expected = canonicalQuads(mixed)
+      .filter(
+        (quad) => termKey(quad.s) === termKey(iri(`${EX}s`)) && termKey(quad.p) === termKey(P),
+      )
+      .map((quad) => termKey(quad.o));
+    expect(index.objectsOf(iri(`${EX}s`), P).map(termKey)).toEqual(expected);
+    const expectedSubjects = canonicalQuads(mixed)
+      .filter(
+        (quad) => termKey(quad.p) === termKey(P) && termKey(quad.o) === termKey(iri(`${EX}a`)),
+      )
+      .map((quad) => termKey(quad.s));
+    expect(index.subjectsOf(P, iri(`${EX}a`)).map(termKey)).toEqual(expectedSubjects);
+  });
+
+  it('answers on a large graph without depending on the order it was built in', () => {
+    const quads: Quad[] = [];
+    for (let at = 0; at < 400; at += 1) {
+      quads.push({ s: iri(`${EX}s`), p: P, o: iri(`${EX}o${String(at).padStart(3, '0')}`) });
+    }
+    const forward = indexQuads(quads);
+    const backward = indexQuads([...quads].reverse());
+    expect(forward.size).toBe(400);
+    expect(forward.objectsOf(iri(`${EX}s`), P)).toHaveLength(400);
+    expect(backward.objectsOf(iri(`${EX}s`), P)).toEqual(forward.objectsOf(iri(`${EX}s`), P));
+    expect(forward.match({ s: iri(`${EX}s`), o: iri(`${EX}o399`) })).toHaveLength(1);
   });
 });

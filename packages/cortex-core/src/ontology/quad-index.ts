@@ -26,7 +26,7 @@
  * as a failing fingerprint with no visible cause.
  */
 
-import { canonicalQuads, type Quad, type Term, termKey, codePointCompare } from './terms.js';
+import { canonicalQuads, type Quad, type Term, termKey } from './terms.js';
 
 /**
  * A conjunction of term constraints.
@@ -94,37 +94,63 @@ export function indexQuads(quads: readonly Quad[]): QuadIndex {
     return smallest;
   };
 
+  /**
+   * The postings a bound subject and predicate select, or `null` when the subject is unknown.
+   *
+   * `objectsOf` and `subjectsOf` used to filter the whole array. That was correct and was the defect
+   * this index exists to avoid: the module comment says the point of the postings is that a rule with
+   * a bound predicate does not scan a subject's neighbourhood, and the two convenience reads then
+   * scanned *everything*. On the ontology projections this layer is sized for — dozens of quads per
+   * class over a few thousand — that is a full pass per hop in a traversal that takes one per class.
+   */
+  const withSubject = (subject: Term, predicate: Term): readonly Quad[] => {
+    const bucket = bySubject.get(termKey(subject));
+    if (bucket === undefined) return [];
+    const pKey = termKey(predicate);
+    const out: Quad[] = [];
+    for (const at of bucket) {
+      const quad = ordered[at] as Quad;
+      if (termKey(quad.p) === pKey) out.push(quad);
+    }
+    return out;
+  };
+
   return {
     size: ordered.length,
     quads: ordered,
     match(pattern: QuadPattern): readonly Quad[] {
       const pool = candidates(pattern);
       const source = pool === null ? ordered.map((_, at) => at) : pool;
+      // The pattern's keys are computed once. Recomputing `termKey(pattern.s)` inside the loop was a
+      // string rebuilt per candidate, which on a rule body over a thousand-quad graph is the cost the
+      // index was written to remove.
+      const s = pattern.s === undefined ? null : termKey(pattern.s);
+      const p = pattern.p === undefined ? null : termKey(pattern.p);
+      const o = pattern.o === undefined ? null : termKey(pattern.o);
       const out: Quad[] = [];
       for (const at of source) {
         const quad = ordered[at] as Quad;
-        if (pattern.s !== undefined && termKey(pattern.s) !== termKey(quad.s)) continue;
-        if (pattern.p !== undefined && termKey(pattern.p) !== termKey(quad.p)) continue;
-        if (pattern.o !== undefined && termKey(pattern.o) !== termKey(quad.o)) continue;
+        if (s !== null && s !== termKey(quad.s)) continue;
+        if (p !== null && p !== termKey(quad.p)) continue;
+        if (o !== null && o !== termKey(quad.o)) continue;
         out.push(quad);
       }
       return out;
     },
     objectsOf(subject: Term, predicate: Term): readonly Term[] {
-      const objects = ordered
-        .filter(
-          (quad) => termKey(quad.s) === termKey(subject) && termKey(quad.p) === termKey(predicate),
-        )
-        .map((quad) => quad.o);
-      return [...objects].sort((a, b) => codePointCompare(termKey(a), termKey(b)));
+      // No re-sort: `ordered` is canonical, so for a fixed subject and predicate the subsequence is
+      // already in object order (the quad key compares subject, then predicate, then object).
+      return withSubject(subject, predicate).map((quad) => quad.o);
     },
     subjectsOf(predicate: Term, object: Term): readonly Term[] {
-      const subjects = ordered
-        .filter(
-          (quad) => termKey(quad.p) === termKey(predicate) && termKey(quad.o) === termKey(object),
-        )
-        .map((quad) => quad.s);
-      return [...subjects].sort((a, b) => codePointCompare(termKey(a), termKey(b)));
+      const oKey = termKey(object);
+      const bucket = byPredicate.get(termKey(predicate)) ?? [];
+      const subjects: Term[] = [];
+      for (const at of bucket) {
+        const quad = ordered[at] as Quad;
+        if (termKey(quad.o) === oKey) subjects.push(quad.s);
+      }
+      return subjects;
     },
     has(quad: Quad): boolean {
       return keys.has(`${termKey(quad.s)} ${termKey(quad.p)} ${termKey(quad.o)}`);

@@ -659,4 +659,142 @@ describe('cortex-memory extraction surface, through the published entry', () => 
     const admitted = memory.admitTool({ name: 'extract', parameters: [{ name: 'query' }] });
     expect(admitted.ok).toBe(true);
   });
+
+  describe('graph projection, typed hops and alignment review, through the published entry', () => {
+    const EX = 'http://ex/shop#';
+
+    const document: memory.OntologyDocument = {
+      id: 'http://ex/shop',
+      classes: [
+        { id: `${EX}Customer` },
+        { id: `${EX}Order` },
+        { id: `${EX}Item` },
+        { id: `${EX}Person`, label: 'Person' },
+      ],
+      properties: [
+        { id: `${EX}places`, kind: 'object', domain: `${EX}Customer`, range: `${EX}Order` },
+        { id: `${EX}contains`, kind: 'object', domain: `${EX}Order`, range: `${EX}Item` },
+      ],
+    };
+
+    const partner: memory.OntologyDocument = {
+      id: 'http://partner.example/shop',
+      classes: [{ id: 'http://partner.example/shop#Person', label: 'Person' }],
+      properties: [],
+    };
+
+    it('publishes the sentences behind every enum it returns', () => {
+      expect(Object.keys(memory.ONTOLOGY_MEANINGS).sort()).toEqual([
+        'alignmentRelations',
+        'crossOver',
+        'graphOps',
+        'proposals',
+        'traversalRefusals',
+      ]);
+      expect(Object.keys(memory.ONTOLOGY_MEANINGS.graphOps).sort()).toEqual(['assert', 'retract']);
+      expect(memory.ONTOLOGY_MEANINGS.traversalRefusals['unknown-start']).toContain('not declared');
+    });
+
+    it('projects a fact graph onto its TBox and says whether discarding it loses anything', () => {
+      const quad = {
+        s: { kind: 'iri' as const, value: `${EX}Customer` },
+        p: { kind: 'iri' as const, value: `${EX}places` },
+        o: { kind: 'iri' as const, value: `${EX}Order` },
+      };
+      const ops: readonly memory.GraphOp[] = [
+        { op: 'assert', quad },
+        { op: 'retract', quad },
+        { op: 'assert', quad },
+      ];
+      const reading = memory.projectFactGraph(document, ops);
+      expect(reading.rebuilds).toBe(true);
+      expect(reading.quads).toBeGreaterThanOrEqual(1);
+      expect(reading.signature).toMatch(/^[0-9a-f]{64}$/);
+      expect(reading.redundant).toBe(0);
+    });
+
+    it('counts a redundant operation instead of hiding it', () => {
+      const quad = {
+        s: { kind: 'iri' as const, value: `${EX}Customer` },
+        p: { kind: 'iri' as const, value: `${EX}places` },
+        o: { kind: 'iri' as const, value: `${EX}Order` },
+      };
+      const reading = memory.projectFactGraph(document, [
+        { op: 'assert', quad },
+        { op: 'assert', quad },
+      ]);
+      expect(reading.redundant).toBe(1);
+      expect(reading.rebuilds).toBe(true);
+    });
+
+    it('walks the typed hops a customer has, and refusals stay refusals', () => {
+      const reading: memory.TraversalReading = memory.traceTypedHops(document, `${EX}Customer`, 2);
+      expect(reading.ok).toBe(true);
+      if (!reading.ok) return;
+      expect(reading.traversal.paths.map((path: { end: string }) => path.end)).toEqual([
+        `${EX}Order`,
+        `${EX}Item`,
+      ]);
+      expect(reading.traversal.truncated).toBe(false);
+      expect(memory.traceTypedHops(document, `${EX}Ghost`, 1)).toMatchObject({
+        ok: false,
+        reason: 'unknown-start',
+      });
+      expect(memory.traceTypedHops(document, `${EX}Customer`, -1)).toMatchObject({
+        ok: false,
+        reason: 'bad-hop-cap',
+      });
+    });
+
+    it('reviews a proposal end to end and shows the axioms without merging them', () => {
+      const before = JSON.stringify(partner);
+      const proposal = memory.proposeAlignment(document, partner);
+      expect(proposal.ok).toBe(true);
+      if (!proposal.ok) return;
+      const zone: memory.AlignmentZone = proposal.zone;
+      expect(memory.alignmentAxioms(zone)).toHaveLength(1);
+      const reading: memory.AlignmentReading = memory.reviewAlignment(document, partner, zone);
+      expect(reading.candidates).toBe(1);
+      expect(reading.crossover).toBe(0);
+      expect(reading.violations).toBe(0);
+      expect(reading.mergeable).toBe(true);
+      expect(reading.reasons).toEqual([]);
+      // The documents are unchanged: reviewing a zone is not merging it.
+      expect(JSON.stringify(partner)).toBe(before);
+    });
+
+    it('refuses a mergeable verdict when the graph declares the two classes disjoint', () => {
+      const proposal = memory.proposeAlignment(document, partner);
+      expect(proposal.ok).toBe(true);
+      if (!proposal.ok) return;
+      const disjoint = (left: string, right: string) => ({
+        s: { kind: 'iri' as const, value: left },
+        p: { kind: 'iri' as const, value: 'http://www.w3.org/2002/07/owl#disjointWith' },
+        o: { kind: 'iri' as const, value: right },
+      });
+      const reading = memory.reviewAlignment(document, partner, proposal.zone, {
+        asserted: [disjoint(`${EX}Person`, 'http://partner.example/shop#Person')],
+      });
+      expect(reading.violations).toBe(1);
+      expect(reading.mergeable).toBe(false);
+      expect(reading.reasons.some((one) => one.startsWith('emptied-class:'))).toBe(true);
+    });
+
+    it('refuses to call a merge mergeable when it rewrites one side', () => {
+      const widening: memory.OntologyDocument = {
+        id: partner.id,
+        classes: [
+          { id: 'http://partner.example/shop#Person', label: 'Person', subClassOf: [`${EX}Item`] },
+        ],
+        properties: [],
+      };
+      const proposal = memory.proposeAlignment(document, widening);
+      expect(proposal.ok).toBe(true);
+      if (!proposal.ok) return;
+      const reading = memory.reviewAlignment(document, widening, proposal.zone);
+      expect(reading.conservative).toBe(false);
+      expect(reading.mergeable).toBe(false);
+      expect(reading.reasons.some((one) => one.startsWith('leaked:'))).toBe(true);
+    });
+  });
 });

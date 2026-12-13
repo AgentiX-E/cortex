@@ -327,6 +327,18 @@ const ENTRY_FILES = [
   // unreachable after the product started reaching it, which is a `blocked` row that is wrong in the
   // direction that costs a customer: it says "you cannot use this" about something you can.
   'packages/cortex-memory/src/assemble.ts',
+  // The package entry, and the ontology subpath, added in the round that shipped `O-07`, `O-08`,
+  // `O-24` and `O-30` because the walk had a blind spot that made four capabilities look unreachable
+  // from the product. `cortex-memory/src/ontology.ts` is imported by `index.ts` and by nothing else,
+  // so a walk that started at the class and the composition root never saw it, and neither did it see
+  // `significance.ts`, `patch.ts` or the three `evolution/` modules -- five modules whose only caller
+  // is the published façade. A customer reaches all of them through `@agentix-e/cortex-memory`, which
+  // is a start point in exactly the sense the two above are, and a barrel is traversed without having
+  // its own tokens counted, so this widens what the walk can see without making every export reachable.
+  'packages/cortex-memory/src/index.ts',
+  // `@agentix-e/cortex-core/ontology` is a published subpath in `package.json`, so the layer is an
+  // entry a customer can name directly, not an internal detail reached through `cortex-memory`.
+  'packages/cortex-core/src/ontology/index.ts',
   // The third entry: `@agentix-e/cortex-ai/agent` is a second product surface rather than a mechanism
   // inside `CortexMemory`, and the reason is the one this list exists for. An installer who wants
   // retrieval in steps does not call `assembleMemory` -- there is no option on it that reaches the loop
@@ -630,6 +642,18 @@ function boundaryOf(report) {
 const SURFACE_ENTRIES = new Set([
   'packages/cortex-memory/src/memory.ts',
   'packages/cortex-memory/src/assemble.ts',
+  // The package entry, and the ontology subpath, added in the round that shipped `O-07`, `O-08`,
+  // `O-24` and `O-30` because the walk had a blind spot that made four capabilities look unreachable
+  // from the product. `cortex-memory/src/ontology.ts` is imported by `index.ts` and by nothing else,
+  // so a walk that started at the class and the composition root never saw it, and neither did it see
+  // `significance.ts`, `patch.ts` or the three `evolution/` modules -- five modules whose only caller
+  // is the published façade. A customer reaches all of them through `@agentix-e/cortex-memory`, which
+  // is a start point in exactly the sense the two above are, and a barrel is traversed without having
+  // its own tokens counted, so this widens what the walk can see without making every export reachable.
+  'packages/cortex-memory/src/index.ts',
+  // `@agentix-e/cortex-core/ontology` is a published subpath in `package.json`, so the layer is an
+  // entry a customer can name directly, not an internal detail reached through `cortex-memory`.
+  'packages/cortex-core/src/ontology/index.ts',
 ]);
 
 /**

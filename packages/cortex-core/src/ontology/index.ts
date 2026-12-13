@@ -122,6 +122,29 @@ export {
 } from './projection.js';
 
 export {
+  GRAPH_OP_MEANING,
+  extendProjection,
+  projectGraph,
+  sameProjection,
+  type GraphOp,
+} from './graph.js';
+
+export { TRAVERSAL_REFUSAL_MEANING, traverseTyped, type TraversalReading } from './traverse.js';
+
+export {
+  ALIGNMENT_RELATION_MEANING,
+  CROSSOVER_MEANING,
+  PROPOSAL_REFUSAL_MEANING,
+  alignmentAxiom,
+  alignmentCrossOver,
+  checkAlignment,
+  proposeAlignments,
+  type AlignmentCheck,
+  type AlignmentCheckOptions,
+  type AlignmentZone,
+} from './learning/alignment.js';
+
+export {
   DATATYPE_MAP,
   OWL2_RL_DECLARED_RULES,
   OWL2_RL_FALSE_HEADED,

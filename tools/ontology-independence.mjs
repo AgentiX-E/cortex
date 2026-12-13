@@ -281,6 +281,27 @@ export async function noStoreRun(root) {
     ? layer.resolveToolCall(published.registry, 'guard', 'other')
     : published;
   const attributed = layer.attributeFailures(refused.ok ? [] : [refused.reason]);
+  // The projection, traversal and alignment paths, driven the same way. A graph is projected from a
+  // log and rebuilt from its own quads; a walk is capped at one hop; and an alignment is proposed and
+  // reviewed without being merged. Each of the three would throw on a store, a clock or a network,
+  // which is the property this file exists to keep.
+  const edge = { s: layer.iri(`${EX}alice`), p: layer.iri(`${EX}employer`), o: layer.iri(`${EX}acme`) };
+  const projected = layer.projectGraph([
+    { op: 'assert', quad: edge },
+    { op: 'assert', quad: edge },
+  ]);
+  const rebuilt = layer.projectGraph(projected.quads.map((quad) => ({ op: 'assert', quad })));
+  const walk = layer.traverseTyped(document, { start: `${EX}Person`, hopCap: 1 });
+  const partner = {
+    id: 'guard:partner',
+    classes: [{ id: `${EX}PartnerPerson`, label: 'Person' }],
+    properties: [],
+  };
+  const proposed = layer.proposeAlignments(document, partner);
+  const crossing = proposed.ok
+    ? layer.alignmentCrossOver(document, partner, proposed.zone)
+    : proposed;
+  const reviewed = proposed.ok ? layer.checkAlignment(document, partner, proposed.zone) : proposed;
 
   const problems = [];
   if (!report.conforms) problems.push('conforming instance did not conform');
@@ -306,6 +327,19 @@ export async function noStoreRun(root) {
     problems.push('an unlisted tool was not attributed to the tool layer');
   if (attributed.unattributed.length > 0)
     problems.push('a core refusal code was left unattributed');
+  if (projected.size !== 1) problems.push(`the projection holds ${projected.size} quads, not one`);
+  if (!layer.sameProjection(projected, rebuilt))
+    problems.push('discarding the projection and rebuilding it changed its signature');
+  if (!walk.ok) problems.push(`the capped walk refused its own document: ${walk.reason}`);
+  if (walk.ok && walk.traversal.paths.length !== 1)
+    problems.push(`the capped walk returned ${walk.traversal.paths.length} paths, not one`);
+  if (!proposed.ok) problems.push(`the alignment path refused two documents: ${proposed.reason}`);
+  if (proposed.ok && proposed.zone.candidates.length === 0)
+    problems.push('two documents with one shared label proposed nothing');
+  if (proposed.ok && crossing.crossover !== 0)
+    problems.push(`a fresh proposal crossed the boundary ${crossing.crossover} times`);
+  if (proposed.ok && reviewed.violations.length > 0)
+    problems.push('a proposal over two consistent documents reported a violation');
   return {
     problems,
     observations: {
@@ -320,6 +354,11 @@ export async function noStoreRun(root) {
       publishedState: approved.ok ? approved.record.state : 'refused',
       publicationDecisions: publication.ok ? publication.decisions : 0,
       toolSurfaceLines: rendered === '' ? 0 : rendered.split('\n').length,
+      graphQuads: projected.size,
+      graphRebuilds: layer.sameProjection(projected, rebuilt),
+      cappedWalkPaths: walk.ok ? walk.traversal.paths.length : 0,
+      alignmentCandidates: proposed.ok ? proposed.zone.candidates.length : 0,
+      alignmentCrossover: proposed.ok ? crossing.crossover : -1,
     },
   };
 }
