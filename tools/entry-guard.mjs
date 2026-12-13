@@ -98,7 +98,21 @@ const PLAN = {
       // tightened again, not loosened: 1,153 x 1.08 against the previous 1,029 x 1.12. The cost -- less
       // sensitivity to ordinary growth -- is written here rather than absorbed by a number nobody
       // re-derived. Shrinking comments until the figure fit would have traded reasoning for a budget.
-      budget: 1248 * 1024,
+      //
+      // The **semantic compilation surface** (`ontology/compilation/*`, six modules) is the next
+      // addition, and it is not an accident of a refactor: eight capability rows whose point is that a
+      // deployment can compile its vocabulary onto a frozen catalogue and plan a metric with **zero
+      // model calls** only exist if the code that does it is reachable from this entry. It measured
+      // **1,282,813 B (1,253 KiB)**, which is 4,861 B over the previous figure -- the first time this
+      // tripwire has fired on ordinary product growth rather than on a dependency.
+      //
+      // The rule is the same one used twice above, applied to a new reading rather than to a new
+      // opinion: 1,253 x 1.08 = 1,353 KiB, recorded as 1,352 so the number is under its own arithmetic.
+      // What that costs is stated: the tripwire now sits 7.9% above the tree instead of 0.4%, so it will
+      // not catch the next four kilobytes of growth. What it still catches is what it was built for --
+      // a native driver or an ONNX runtime is two orders of magnitude over this, and a `node:` builtin
+      // reached from here fails the portable walk before size is consulted at all.
+      budget: 1352 * 1024,
     },
   ],
   'packages/cortex-ai': [

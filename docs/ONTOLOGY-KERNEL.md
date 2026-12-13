@@ -118,9 +118,9 @@ Four properties of that surface matter:
    constraint it cannot evaluate is a shorter report the caller knows about, not a `conforms: true`
    nobody questions.
 
-## 3. The seventeen modules
+## 3. The twenty-three modules
 
-Sixteen are the layer; the seventeenth is the layer's own account of itself, and it is data rather
+Twenty-two are the layer; the twenty-third is the layer's own account of itself, and it is data rather
 than prose so that §6 can be generated from it. The conformance reader is the sixth because a claim
 measured by a tool outside the package is a claim no test can break — see §5.
 
@@ -134,6 +134,16 @@ misstate it; `loose.ts` reads the liberties a model takes and records each one. 
 also why the layer is no longer import-closed by construction: `compliance.ts` and `contract.ts` both
 sign with HMAC-SHA256 over `cache/sha256.js`, and the guard pins that as the single local edge rather
 than as a prefix it would allow a second one under.
+
+Six more arrived in a third round, and they close the gap the first sixteen left: an ontology that
+cannot be *compiled onto data* is a vocabulary, and a question that only a model can answer is a
+question whose cost is unbounded. `catalog.ts` freezes the tables a question may be compiled against,
+`model.ts` binds a vocabulary's terms to relations and columns, and `bridge.ts` decides which tables are
+relations between two things rather than entities. On top of those, `firewall.ts` decides who may run
+what and what shape may run, `tier.ts` decides whether a question is a metric, a structured read or an
+agent question — and compiles the metric with no model call — and `provenance.ts` refuses to let any of
+those artefacts leave believing it was built from a catalogue that has since moved. The six are still
+clock-free, environment-free and store-free; the digest they use is the layer's single pinned edge.
 
 | module | responsibility | what it may not do |
 |---|---|---|
@@ -153,6 +163,12 @@ than as a prefix it would allow a second one under.
 | `contract.ts` | The kernel's five actions and their preconditions, the closed refusal algebra behind them, and a chained append-only audit log whose prefix an append cannot rewrite | accept an answer with no evidence, a forget with no reason, a stamp with no offset; log a refusal without its field path |
 | `schema.ts` | A proposal schema: required, type, range, closed set, prefix whitelist; every violation with its field path; a batch read as admitted and held | validate a document without validating the schema first; let one fabricated identifier sink the nineteen good records beside it |
 | `loose.ts` | Reading a model's proposal as loosely as it was written: seven recorded repairs, and `externalProposal` typed `true` | repair a fact nobody supplied; clamp an out-of-range number; decide an ambiguous case fold |
+| `catalog.ts` | A frozen catalogue — tables, columns, primary keys, foreign keys — and a digest over its content, so a compiled artefact can name what it was built from | open a connection; let a spelled default and an absent optional produce two digests for one catalogue |
+| `model.ts` | A vocabulary compiled onto the catalogue: each term bound to a relation and a column, one fingerprint over catalogue, vocabulary and resolution | let two terms claim one column; leave an attribute-less term's column optional, so every reader decides again |
+| `bridge.ts` | Every table's verdict on being a relation between two things, with the rule that decided it and the provenance to quote the row alone | call a table a bridge on a name heuristic; omit a table from the enumeration and let "not considered" read as "entity" |
+| `firewall.ts` | Who may run what, and the closed plan shape that may run: authority before shape, reads only, declared tables only, a limit always | answer a schema question for an actor with no grant; admit a plan with no bound; interpret a caller's SQL string |
+| `tier.ts` | The ladder metric → structured → agentic, decided by what compiled, and the metric compiler that spends zero model calls | escalate past a refusal; render a literal into a statement; let a denied metric become an agentic question |
+| `provenance.ts` | The envelope every artefact leaves in, and the gate that refuses one whose catalogue moved, whose rules are unordered, or whose model is unnamed | annotate instead of refuse; let a sorted-looking rule list pass on trust |
 | `capabilities.ts` | The 101-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus` | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site |
 
 Each of them is clock-free, environment-free and free of external dependencies; the closure walk
@@ -349,14 +365,14 @@ row in the code that cites a benchmark `BENCHMARKS` does not declare.
 | O-62 | canClose requires independent evaluation | extraction | learning (specified) | CONTRACT | offline | open items force canClose = false | specified |
 | O-63 | Self-reported completion denied | extraction | learning (specified) | CONTRACT | offline | a tool schema containing done/completed/status is refused | specified |
 | O-64 | Held reason enum | extraction | learning (specified) | CONTRACT | offline | closed set; no free-text refusal | specified |
-| O-65 | Catalog snapshot contract | compilation | learning (specified) | BIRD | runner | fingerprinted snapshot; no live connection | specified |
-| O-66 | Term, relation and SQL-attribute compilation | compilation | learning (specified) | BIRD | runner | same snapshot → same model fingerprint | specified |
-| O-67 | Bridge-table enumeration | compilation | learning (specified) | BIRD | runner | deterministic name+type rules, every row with provenance | specified |
-| O-68 | Read-only SQL AST firewall | compilation | learning (specified) | BIRD, SPIDER2 | runner | no DDL/DML/SERVICE; LIMIT required; declared tables only | specified |
-| O-69 | Authorisation truth table | compilation | learning (specified) | CONTRACT | offline | no default-allow branch | specified |
-| O-70 | Tiered resolution | compilation | learning (specified) | CONTRACT | offline | metric → structured → agentic, decided by capability | specified |
-| O-71 | Governed metric with zero model calls | compilation | learning (specified) | CONTRACT | offline | modelCalls = 0 and provenance attached | specified |
-| O-72 | Provenance on every compiled artefact | compilation | learning (specified) | CONTRACT | offline | an artefact without provenance cannot be emitted | specified |
+| O-65 | Catalog snapshot contract | compilation | core/ontology/compilation/catalog.ts: declareCatalog | BIRD | runner | fingerprinted snapshot; no live connection | shipped |
+| O-66 | Term, relation and SQL-attribute compilation | compilation | core/ontology/compilation/model.ts: compileModel | BIRD | runner | same snapshot → same model fingerprint | shipped |
+| O-67 | Bridge-table enumeration | compilation | core/ontology/compilation/bridge.ts: enumerateBridges | BIRD | runner | deterministic name+type rules, every row with provenance | shipped |
+| O-68 | Read-only SQL AST firewall | compilation | core/ontology/compilation/firewall.ts: admitQuery | BIRD, SPIDER2 | runner | no DDL/DML/SERVICE; LIMIT required; declared tables only | shipped |
+| O-69 | Authorisation truth table | compilation | core/ontology/compilation/firewall.ts: admitOperation | CONTRACT | offline | no default-allow branch | shipped |
+| O-70 | Tiered resolution | compilation | core/ontology/compilation/tier.ts: chooseTier | CONTRACT | offline | metric → structured → agentic, decided by capability | shipped |
+| O-71 | Governed metric with zero model calls | compilation | core/ontology/compilation/tier.ts: compileMetric | CONTRACT | offline | modelCalls = 0 and provenance attached | shipped |
+| O-72 | Provenance on every compiled artefact | compilation | core/ontology/compilation/provenance.ts: emitArtefact | CONTRACT | offline | an artefact without provenance cannot be emitted | shipped |
 | O-73 | Typed failure attribution | evolution | evolution (specified) | CONTRACT | offline | content/tool/schema classes, no catch-all bucket | specified |
 | O-74 | Local patch with block-level constraints | evolution | core/ontology/patch.ts: applyPatch (scope) | CONTRACT | offline | a patch that violates a block constraint is refused | shipped |
 | O-75 | Paired gate | evolution | evolution (specified) | MCNEMAR, BOOTSTRAP | offline | accept requires p<0.05 and CI lower bound > 0 | specified |
@@ -417,6 +433,7 @@ The acceptance path is four layers, and none of them needs a service:
 | P3b | **done**: the review (`approval.ts`, `O-45`–`O-50`) and the reviewed gate — `createOntologyGate(proposal)` compiles the published contract and refuses an unpublished or withdrawn one | `O-46`–`O-50` green through the package entry point, not through core |
 | P3d | **done**: the semantic contract (`O-42`–`O-44`: preconditions, a closed reason algebra, a chained audit log) and the proposal reader (`O-56`/`O-57`/`O-59`: schema validation with field paths, recorded repairs, a prefix whitelist) | every refusal names its field; a trail that cannot be cleared; three modules at 100% coverage per file |
 | P3c | **done**: evolution as values — the candidate zone (`O-09`), base identity and block scope (`O-10`, `O-74`), the merge that cannot move a lock (`O-76`), staleness (`O-77`), confirmation (`O-79`), and the governed read with HMAC evidence (`O-51`–`O-55`) | seven constant properties green at 100% coverage per file; the layer's one local edge pinned by path |
+| P3e | **done**: the semantic compiler — a frozen catalogue (`O-65`), a vocabulary compiled onto it (`O-66`), bridge enumeration (`O-67`), the read-only plan firewall and its truth table (`O-68`, `O-69`), the tiered ladder (`O-70`), the governed metric with zero model calls (`O-71`), and provenance as a gate (`O-72`) | 81 of 101 rows shipped; six modules at 100% coverage on all four dimensions; `modelCalls` typed `0`; no plan reaches an executor without a limit and a grant |
 | P4 | LLMs4OL harness: term typing, taxonomy discovery, blind split | Reuse-task F1 at or above the published baseline |
 | P5 | OAEI harness: Conference track, P/R/F1 plus the two logical criteria | consistency violations = 0; conservativity reported |
 

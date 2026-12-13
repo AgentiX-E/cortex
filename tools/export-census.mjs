@@ -107,7 +107,12 @@ function readAllSources() {
   const fromPackages = packageNames.flatMap((packageName) =>
     walk(join(packagesDir, packageName))
       .filter((path) => /\.(ts|tsx|mjs)$/.test(path))
-      .filter((path) => !path.includes(`${sep}src${sep}__tests__${sep}`))
+      // Any `__tests__` directory, at any depth. The previous test matched only
+      // `src/__tests__/`, so a package that nests its tests under a subsystem
+      // (`src/ontology/__tests__/`, `src/ontology/__tests__/fixtures/`) had every
+      // file in them counted as a public export -- and a test fixture is the one
+      // thing in the tree that no product code may import.
+      .filter((path) => !`${sep}${path}${sep}`.includes(`${sep}__tests__${sep}`))
       .map((path) => ({ path: relative(REPO_ROOT, path), text: readFileSync(path, 'utf8') })),
   );
   const fromTools = walk(join(REPO_ROOT, 'tools'))

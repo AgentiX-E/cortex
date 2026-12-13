@@ -59,6 +59,13 @@ import {
   activeDocument,
   validateCapabilities,
   validateShapes,
+  compileModel,
+  declareCatalog,
+  emitArtefact,
+  enumerateBridges,
+  planAnswer,
+  type Actor,
+  type AnswerPlan,
   type Benchmark,
   type CapabilityCensus,
   type CapabilityViolation,
@@ -73,6 +80,15 @@ import {
   type RlClosure,
   type ShapesGraph,
   type ValidationReport,
+  type BridgeEnumeration,
+  type CatalogSnapshot,
+  type CompiledModel,
+  type Emission,
+  type Grant,
+  type MetricDefinition,
+  type ModelProblem,
+  type CatalogProblem,
+  type Question,
 } from '@agentix-e/cortex-core/ontology';
 
 /**
@@ -418,5 +434,176 @@ export function ontologySupport(): OntologySupport {
     })),
     benchmarks: Object.values(BENCHMARKS),
     capabilities: ONTOLOGY_CAPABILITIES.length,
+  };
+}
+
+/**
+ * The semantic compilation surface, re-exported for the same reason as the review API.
+ *
+ * `cortex-core` holds the compiler; this is where a deployment reaches it. The pieces are one path:
+ * `declareCatalog` freezes the tables a question may be compiled against, `compileModel` binds a
+ * vocabulary's terms to relations and columns, `enumerateBridges` says which tables are relations
+ * rather than entities, `chooseTier` says whether a question is a metric, a structured read or an agent
+ * question, `compileMetric` compiles the metric with zero model calls, and `emitArtefact` refuses to let
+ * any of it leave believing it was built from a catalogue that has since moved. A caller who could
+ * reach only some of them would build the missing half differently, and the provenance chain would not
+ * join.
+ */
+export {
+  admitGuardedQuery,
+  admitOperation,
+  admitQuery,
+  chooseTier,
+  compileMetric,
+  compileModel,
+  declareCatalog,
+  emitArtefact,
+  enumerateBridges,
+  matchTerm,
+  planAnswer,
+  provenanceOf,
+  readProvenance,
+  sealArtefact,
+  tableIndex,
+  verifyCatalog,
+  AGGREGATES,
+  BRIDGE_REASONS,
+  BRIDGE_REASON_MEANING,
+  CATALOG_DIALECTS,
+  CATALOG_PROBLEMS,
+  CATALOG_PROBLEM_MEANING,
+  COLUMN_KINDS,
+  DEFAULT_MAX_LIMIT,
+  METRIC_REFUSALS,
+  METRIC_REFUSAL_MEANING,
+  METRIC_ROW_LIMIT,
+  MODEL_PROBLEMS,
+  MODEL_PROBLEM_MEANING,
+  OPERATIONS,
+  OPERATION_REFUSALS,
+  OPERATION_REFUSAL_MEANING,
+  PROVENANCE_MEANING,
+  PROVENANCE_REFUSALS,
+  SHAPE_REFUSALS,
+  SHAPE_REFUSAL_MEANING,
+  TERM_KINDS,
+} from '@agentix-e/cortex-core/ontology';
+export type {
+  Actor,
+  AdmissionOptions,
+  Aggregate,
+  AnswerPlan,
+  Artefact,
+  BridgeEnumeration,
+  BridgeLink,
+  BridgeReason,
+  BridgeRow,
+  CatalogColumn,
+  CatalogDialect,
+  CatalogProblem,
+  CatalogProblemKind,
+  CatalogReading,
+  CatalogSnapshot,
+  CatalogTable,
+  ColumnKind,
+  CompiledModel,
+  CompiledTerm,
+  CompilationCapability,
+  Emission,
+  Grant,
+  GuardedAdmission,
+  MetricCompilation,
+  MetricDefinition,
+  MetricFilter,
+  MetricQuery,
+  MetricRefusal,
+  ModelProblem,
+  ModelProblemKind,
+  ModelReading,
+  Operation,
+  OperationDecision,
+  OperationRefusal,
+  PlanRefusal,
+  Provenance,
+  ProvenanceReading,
+  ProvenanceRefusal,
+  QueryColumn,
+  QueryPlan,
+  Question,
+  ShapeAdmission,
+  ShapeProblem,
+  ShapeRefusal,
+  TermKind,
+  Tier,
+  TierChoice,
+  Vocabulary,
+  VocabularyTerm,
+} from '@agentix-e/cortex-core/ontology';
+
+/**
+ * A catalogue, the vocabulary compiled onto it, and the two questions a caller asks of the pair.
+ *
+ * ## Why a gate rather than four functions
+ *
+ * The four are ordered and each depends on the last: a model compiled against a catalogue that is not
+ * the one this process holds is a model whose artefacts cannot be emitted, and a bridge enumeration
+ * taken against a different model names rules it never applied. `createCompilationGate` performs the
+ * order once and returns the values that agree with each other, so a caller cannot assemble a pair that
+ * disagrees — which is the failure mode a four-call protocol invites and no type prevents.
+ *
+ * ## What it deliberately does not do
+ *
+ * It does not execute. `plan` returns a statement with its parameters and its provenance; running it is
+ * the caller's, through whatever executor already has their credentials. That boundary is the same one
+ * `createOntologyGate` draws: the layer produces values, so it needs no database to be useful and the
+ * claim "works with none" stays a property of the code rather than of a deployment.
+ */
+export type CompilationGate = {
+  readonly snapshot: CatalogSnapshot;
+  readonly model: CompiledModel;
+  readonly bridges: BridgeEnumeration;
+  readonly metrics: readonly MetricDefinition[];
+  /** Which tier answers the question, and the statement when the tier is a metric. */
+  readonly plan: (question: Question, policy: readonly Grant[], actor: Actor) => AnswerPlan;
+  /** Whether an artefact may leave this process: its provenance is checked against this catalogue. */
+  readonly admit: <T>(artefact: unknown) => Emission<T>;
+};
+
+/** Either the gate, or the problems that stopped the catalogue or the vocabulary. */
+export type CompilationGateReading =
+  | { readonly ok: true; readonly gate: CompilationGate }
+  | { readonly ok: false; readonly stage: 'catalog'; readonly problems: readonly CatalogProblem[] }
+  | { readonly ok: false; readonly stage: 'model'; readonly problems: readonly ModelProblem[] };
+
+/**
+ * Compile a catalogue and a vocabulary into a gate.
+ *
+ * The stage is named on refusal because the two reports have different vocabularies of repair: a
+ * catalogue problem is a table, a column or a key, and a model problem is a term. A caller who received
+ * one merged list would not know which document to edit.
+ */
+export function createCompilationGate(
+  catalog: unknown,
+  vocabulary: unknown,
+  metrics: readonly MetricDefinition[] = [],
+): CompilationGateReading {
+  const declared = declareCatalog(catalog);
+  if (!declared.ok) return { ok: false, stage: 'catalog', problems: declared.problems };
+  const compiled = compileModel(declared.snapshot, vocabulary);
+  if (!compiled.ok) return { ok: false, stage: 'model', problems: compiled.problems };
+  const { snapshot } = declared;
+  const { model } = compiled;
+  const frozen = Object.freeze([...metrics]);
+  return {
+    ok: true,
+    gate: Object.freeze({
+      snapshot,
+      model,
+      bridges: enumerateBridges(snapshot, model).body,
+      metrics: frozen,
+      plan: (question: Question, policy: readonly Grant[], actor: Actor): AnswerPlan =>
+        planAnswer(question, { metrics: frozen, model }, snapshot, policy, actor),
+      admit: <T>(artefact: unknown): Emission<T> => emitArtefact<T>(artefact, snapshot),
+    }),
   };
 }

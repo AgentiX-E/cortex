@@ -23,7 +23,12 @@
  *    happen, and the append-only log of every attempt, including the refused ones.
  * 10. `validateRecords` / `admitRecords` / `normaliseLoose` — reading a model's proposal against a
  *    schema, holding what does not stand, and recording every liberty the reading took.
- * 11. `ONTOLOGY_CAPABILITIES` — what this build claims, and how each claim is measured.
+ * 11. `declareCatalog` / `compileModel` / `enumerateBridges` — the ontology compiled onto a frozen
+ *    catalogue: which table answers a term, which table is a relation between two, and the snapshot
+ *    every artefact can name.
+ * 12. `admitOperation` / `admitQuery` / `chooseTier` / `compileMetric` / `emitArtefact` — what may run,
+ *    who may run it, which tier answers a question, and the gate every compiled artefact leaves through.
+ * 13. `ONTOLOGY_CAPABILITIES` — what this build claims, and how each claim is measured.
  */
 
 export {
@@ -259,3 +264,109 @@ export {
   type LooseRule,
   type Repair,
 } from './loose.js';
+
+export {
+  CATALOG_DIALECTS,
+  CATALOG_PROBLEMS,
+  CATALOG_PROBLEM_MEANING,
+  COLUMN_KINDS,
+  declareCatalog,
+  tableIndex,
+  verifyCatalog,
+  type CatalogColumn,
+  type CatalogDialect,
+  type CatalogForeignKey,
+  type CatalogProblem,
+  type CatalogProblemKind,
+  type CatalogReading,
+  type CatalogSnapshot,
+  type CatalogTable,
+  type ColumnKind,
+} from './compilation/catalog.js';
+
+export {
+  PROVENANCE_MEANING,
+  PROVENANCE_REFUSALS,
+  emitArtefact,
+  provenanceOf,
+  readProvenance,
+  sealArtefact,
+  type Artefact,
+  type Emission,
+  type Provenance,
+  type ProvenanceReading,
+  type ProvenanceRefusal,
+} from './compilation/provenance.js';
+
+export {
+  MODEL_PROBLEMS,
+  MODEL_PROBLEM_MEANING,
+  TERM_KINDS,
+  compileModel,
+  matchTerm,
+  type CompiledModel,
+  type CompiledTerm,
+  type ModelProblem,
+  type ModelProblemKind,
+  type ModelReading,
+  type TermKind,
+  type Vocabulary,
+  type VocabularyTerm,
+} from './compilation/model.js';
+
+export {
+  BRIDGE_REASONS,
+  BRIDGE_REASON_MEANING,
+  enumerateBridges,
+  type BridgeEnumeration,
+  type BridgeLink,
+  type BridgeReason,
+  type BridgeRow,
+} from './compilation/bridge.js';
+
+export {
+  AGGREGATES,
+  DEFAULT_MAX_LIMIT,
+  OPERATIONS,
+  OPERATION_REFUSALS,
+  OPERATION_REFUSAL_MEANING,
+  SHAPE_REFUSALS,
+  SHAPE_REFUSAL_MEANING,
+  admitGuardedQuery,
+  admitOperation,
+  admitQuery,
+  type Actor,
+  type AdmissionOptions,
+  type Aggregate,
+  type Grant,
+  type GuardedAdmission,
+  type Operation,
+  type OperationDecision,
+  type OperationRefusal,
+  type QueryColumn,
+  type QueryPlan,
+  type ShapeAdmission,
+  type ShapeProblem,
+  type ShapeRefusal,
+} from './compilation/firewall.js';
+
+export {
+  METRIC_REFUSALS,
+  METRIC_REFUSAL_MEANING,
+  METRIC_ROW_LIMIT,
+  chooseTier,
+  compileMetric,
+  planAnswer,
+  type AnswerPlan,
+  type CompilationCapability,
+  type MetricCompilation,
+  type MetricDefinition,
+  type MetricFilter,
+  type MetricQuery,
+  type MetricRefusal,
+  type PlanRefusal,
+  type Question,
+  type Tier,
+  type TierChoice,
+  type TierRefusal,
+} from './compilation/tier.js';

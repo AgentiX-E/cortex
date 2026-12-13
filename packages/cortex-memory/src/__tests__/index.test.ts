@@ -209,3 +209,96 @@ describe('cortex-memory ontology surface, through the published entry', () => {
     expect(verdict.violations[0]).toMatchObject({ reason: 'empty-field', path: 'evidence' });
   });
 });
+
+describe('cortex-memory compilation surface, through the published entry', () => {
+  const ordersTable = {
+    name: 'orders',
+    columns: [
+      { name: 'id', kind: 'uuid' },
+      { name: 'status', kind: 'text' },
+      { name: 'total', kind: 'real' },
+    ],
+    primaryKey: ['id'],
+  };
+  const catalog = { id: 'shop', dialect: 'postgres', tables: [ordersTable] };
+  const vocabulary = {
+    id: 'shop-vocabulary',
+    terms: [
+      { iri: 'urn:shop:Order', label: 'order', kind: 'entity', relation: 'orders' },
+      {
+        iri: 'urn:shop:Status',
+        label: 'status',
+        kind: 'attribute',
+        relation: 'orders',
+        attribute: 'status',
+      },
+    ],
+  };
+  const metrics: memory.MetricDefinition[] = [
+    {
+      id: 'revenue',
+      iri: 'urn:metric:revenue',
+      label: 'revenue',
+      aggregation: 'sum',
+      relation: 'orders',
+      column: 'total',
+    },
+  ];
+  const policy: memory.Grant[] = [
+    { role: 'analyst', table: 'orders', operations: ['aggregate', 'read'] },
+  ];
+  const analyst: memory.Actor = { id: 'ada', roles: ['analyst'] };
+
+  it('plans a metric answer with zero model calls, and admits the artefact it produced', () => {
+    const reading = memory.createCompilationGate(catalog, vocabulary, metrics);
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.gate.bridges.bridges).toBe(0);
+    const plan = reading.gate.plan({ metrics: ['revenue'], terms: [] }, policy, analyst);
+    expect(plan.ok).toBe(true);
+    if (!plan.ok || plan.tier !== 'metric') return;
+    expect(plan.artefact.body.modelCalls).toBe(0);
+    expect(plan.artefact.body.sql).toBe('SELECT sum("total") AS "value" FROM "orders" LIMIT 1000');
+    expect(reading.gate.admit(plan.artefact).ok).toBe(true);
+  });
+
+  it('names the stage that refused, because the two documents need different repairs', () => {
+    const noTables = memory.createCompilationGate({ ...catalog, tables: [] }, vocabulary);
+    expect(noTables.ok).toBe(false);
+    if (!noTables.ok) expect(noTables.stage).toBe('catalog');
+    const noTerms = memory.createCompilationGate(catalog, { id: 'shop-vocabulary', terms: [] });
+    expect(noTerms.ok).toBe(false);
+    if (!noTerms.ok) expect(noTerms.stage).toBe('model');
+  });
+
+  it('refuses an artefact compiled against a catalogue this process no longer holds', () => {
+    const first = memory.createCompilationGate(catalog, vocabulary, metrics);
+    const second = memory.createCompilationGate(
+      {
+        ...catalog,
+        tables: [
+          { ...ordersTable, columns: [...ordersTable.columns, { name: 'sku', kind: 'text' }] },
+        ],
+      },
+      vocabulary,
+      metrics,
+    );
+    if (!first.ok || !second.ok) throw new Error('both gates should compile');
+    const plan = first.gate.plan({ metrics: ['revenue'], terms: [] }, policy, analyst);
+    if (!plan.ok || plan.tier !== 'metric') throw new Error('expected a metric plan');
+    const emission = second.gate.admit(plan.artefact);
+    expect(emission.ok).toBe(false);
+    if (!emission.ok) expect(emission.refusal).toBe('digest-mismatch');
+  });
+
+  it('refuses to plan a metric the actor may not aggregate, without escalating to the agent', () => {
+    const reading = memory.createCompilationGate(catalog, vocabulary, metrics);
+    if (!reading.ok) throw new Error('the gate should compile');
+    const plan = reading.gate.plan({ metrics: ['revenue'], terms: [] }, [], {
+      id: 'eve',
+      roles: [],
+    });
+    expect(plan.ok).toBe(false);
+    if (!plan.ok) expect(plan.refusal).toBe('denied');
+  });
+});
