@@ -302,3 +302,97 @@ describe('cortex-memory compilation surface, through the published entry', () =>
     if (!plan.ok) expect(plan.refusal).toBe('denied');
   });
 });
+
+describe('cortex-memory extraction surface, through the published entry', () => {
+  const vocabulary = [
+    { id: 'GO:0008150', label: 'biological process', aliases: ['BP'] },
+    { id: 'GO:0009987', label: 'cellular process' },
+  ];
+  const spans = [
+    { id: 'abstract', text: 'Aspirin inhibits COX-1 in platelets.' },
+    { id: 'methods', text: 'We measured aggregation after 10 mg of aspirin.' },
+  ];
+  const aspirin: memory.Fact = {
+    subject: 'DB:aspirin',
+    predicate: 'RO:inhibits',
+    object: 'GO:0005737',
+  };
+
+  function open() {
+    const reading = memory.createExtractionGate(vocabulary, spans);
+    if (!reading.ok) throw new Error(`gate refused at ${reading.stage}`);
+    return reading.gate;
+  }
+
+  it('grounds a batch against the declared vocabulary and never invents an identifier', () => {
+    const reading = open().ground([
+      { surface: 'BP' },
+      { surface: 'apoptosis', proposed: 'GO:0006915' },
+    ]);
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.report.grounded).toHaveLength(1);
+    expect(reading.report.grounded[0]?.id).toBe('GO:0008150');
+    expect(reading.report.held[0]?.reason).toBe('unknown-identifier');
+    expect(reading.report.fabricated).toBe(0);
+  });
+
+  it('admits a cited fact, audits it against the corpus it named, and closes', () => {
+    const gate = open();
+    const outcome = gate.record({
+      fact: aspirin,
+      citation: { span: 'abstract', quote: 'Aspirin inhibits COX-1' },
+    });
+    expect(outcome.ok).toBe(true);
+    const reading = gate.state();
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.state.admitted).toHaveLength(1);
+    expect(memory.canClose(reading.state)).toEqual({ ok: true, closed: 1 });
+    expect(gate.audit()).toEqual({ ok: true, checked: 1, resolved: 1 });
+  });
+
+  it('leaves an uncited fact open, and the session cannot be closed over it', () => {
+    const gate = open();
+    gate.record({ fact: aspirin });
+    const reading = gate.state();
+    if (!reading.ok) throw new Error(reading.refusal);
+    expect(reading.state.open).toHaveLength(1);
+    const decision = memory.canClose(reading.state);
+    expect(decision.ok).toBe(false);
+    if (!decision.ok && decision.refusal === 'open-items') expect(decision.open).toEqual([aspirin]);
+  });
+
+  it('does not move the log when it refuses a proposal', () => {
+    const gate = open();
+    const outcome = gate.record('extract this');
+    expect(outcome.ok).toBe(false);
+    if (!outcome.ok) expect(outcome.refusal).toBe('not-a-proposal');
+    const reading = gate.state();
+    if (!reading.ok) throw new Error(reading.refusal);
+    expect(reading.state.entries).toBe(0);
+  });
+
+  it('names the document a refusal came from, because the two are repaired by different people', () => {
+    const badIds = memory.createExtractionGate([{ id: '', label: 'x' }], spans);
+    expect(badIds.ok).toBe(false);
+    if (!badIds.ok) expect(badIds.stage).toBe('ids');
+    const badSpans = memory.createExtractionGate(vocabulary, [{ id: 'abstract', text: '  ' }]);
+    expect(badSpans.ok).toBe(false);
+    if (!badSpans.ok) expect(badSpans.stage).toBe('corpus');
+  });
+
+  it('publishes each closed enum with the map that defines it, so a caller can render a legend', () => {
+    expect([...memory.HELD_REASONS].sort()).toEqual(Object.keys(memory.HELD_REASON_MEANING).sort());
+    expect([...memory.GROUND_REASONS].sort()).toEqual(Object.keys(memory.GROUND_MEANING).sort());
+    expect([...memory.CITE_REFUSALS].sort()).toEqual(Object.keys(memory.CITE_MEANING).sort());
+  });
+
+  it('refuses a tool that would let the model declare its own completion', () => {
+    const refused = memory.admitTool({ name: 'extract', parameters: [{ name: 'task_done' }] });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.refusal).toBe('self-reported-completion');
+    const admitted = memory.admitTool({ name: 'extract', parameters: [{ name: 'query' }] });
+    expect(admitted.ok).toBe(true);
+  });
+});

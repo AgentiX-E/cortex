@@ -64,6 +64,13 @@ import {
   emitArtefact,
   enumerateBridges,
   planAnswer,
+  EMPTY_JOURNAL,
+  declareCorpus,
+  declareIds,
+  groundMentions,
+  recordFact,
+  stateOf,
+  verifyCitations,
   type Actor,
   type AnswerPlan,
   type Benchmark,
@@ -85,6 +92,15 @@ import {
   type CompiledModel,
   type Emission,
   type Grant,
+  type CitationCensus,
+  type Corpus,
+  type CorpusProblem,
+  type Grounding,
+  type GroundingSet,
+  type IdProblem,
+  type Journal,
+  type RecordOutcome,
+  type StateReading,
   type MetricDefinition,
   type ModelProblem,
   type CatalogProblem,
@@ -604,6 +620,147 @@ export function createCompilationGate(
       plan: (question: Question, policy: readonly Grant[], actor: Actor): AnswerPlan =>
         planAnswer(question, { metrics: frozen, model }, snapshot, policy, actor),
       admit: <T>(artefact: unknown): Emission<T> => emitArtefact<T>(artefact, snapshot),
+    }),
+  };
+}
+
+/**
+ * The extraction surface, re-exported, and the gate that keeps one session to one corpus.
+ *
+ * `declareIds` resolves a mention to an identifier the caller declared and never to one it did not;
+ * `recordFact` admits a fact only if the corpus proves its citation; `stateOf` derives the session's
+ * state from the log and nothing else; `canClose` decides whether the work is over from that state,
+ * with no parameter for a claim; `admitTool` refuses a tool schema that would let the model declare
+ * its own completion.
+ */
+export {
+  admitTool,
+  canClose,
+  declareCorpus,
+  declareIds,
+  factKey,
+  groundMentions,
+  recordFact,
+  stateOf,
+  verifyCitation,
+  verifyCitations,
+  verifyJournal,
+  CITE_MEANING,
+  CITE_REFUSALS,
+  EMPTY_JOURNAL,
+  GROUND_MEANING,
+  GROUND_REASONS,
+  HELD_REASON_MEANING,
+  HELD_REASONS,
+  TOOL_REFUSAL_MEANING,
+} from '@agentix-e/cortex-core/ontology';
+export type {
+  AdmittedFactState,
+  CiteReading,
+  CiteRefusal,
+  Citation,
+  CitationCensus,
+  CloseDecision,
+  CloseRefusal,
+  ClosedId,
+  Corpus,
+  CorpusProblem,
+  CorpusProblemKind,
+  CorpusReading,
+  Fact,
+  GroundReason,
+  GroundVia,
+  Grounded,
+  Grounding,
+  GroundingReport,
+  GroundingSet,
+  HeldFactState,
+  HeldMention,
+  HeldReason,
+  IdProblem,
+  IdProblemKind,
+  IdSetReading,
+  Journal,
+  JournalEntry,
+  JournalRefusal,
+  JournalState,
+  Mention,
+  RecordOutcome,
+  Span,
+  StateReading,
+  ToolAdmission,
+  ToolParameter,
+  ToolRefusal,
+  ToolSchema,
+} from '@agentix-e/cortex-core/ontology';
+
+/**
+ * One extraction session: a closed vocabulary, one corpus, and the log those two produce together.
+ *
+ * ## Why a gate and not six functions
+ *
+ * The six are not independent. A fact is admitted against a corpus, so a session that accepts a
+ * second corpus has facts whose citations cannot be re-audited -- and the audit that would notice is
+ * the one a caller forgets to write. `createExtractionGate` holds the corpus and the journal in one
+ * closure, so `record` cannot mix them (`corpus-moved` is refused before anything is appended) and
+ * `audit` always re-resolves against the corpus the facts were admitted against.
+ *
+ * ## What it does not do
+ *
+ * It does not decide when the work is over. `canClose` is the layer's function, taking the layer's
+ * state: a gate with a `close()` that took a boolean would be the one call site where a model's claim
+ * could enter a decision this layer exists to keep it out of. So the gate hands back `state()`, and the
+ * caller passes that to `canClose` -- one function, one semantics, and no second place to look.
+ */
+export type ExtractionGate = {
+  readonly ids: GroundingSet;
+  readonly corpus: Corpus;
+  /** Ground a batch of mentions against the declared vocabulary. */
+  readonly ground: (mentions: unknown) => Grounding;
+  /** Record one proposal, and return the log it produced or the reason it did not move. */
+  readonly record: (proposal: unknown) => RecordOutcome;
+  /** The state the log folds into, re-derived on every call. */
+  readonly state: () => StateReading;
+  /** Re-resolve every admitted fact against this corpus, which is the only corpus it can hold. */
+  readonly audit: () => CitationCensus;
+};
+
+/** Either the gate, or the problems in the document that stopped it. */
+export type ExtractionGateReading =
+  | { readonly ok: true; readonly gate: ExtractionGate }
+  | { readonly ok: false; readonly stage: 'ids'; readonly problems: readonly IdProblem[] }
+  | { readonly ok: false; readonly stage: 'corpus'; readonly problems: readonly CorpusProblem[] };
+
+/**
+ * Open a session over a vocabulary and a corpus.
+ *
+ * The stage is named on refusal because the two documents are repaired by different people: a
+ * vocabulary problem is a term or an alias, and a corpus problem is a span. One merged list would
+ * leave the caller guessing which file to open.
+ */
+export function createExtractionGate(ids: unknown, corpus: unknown): ExtractionGateReading {
+  const declared = declareIds(ids);
+  if (!declared.ok) return { ok: false, stage: 'ids', problems: declared.problems };
+  const spans = declareCorpus(corpus);
+  if (!spans.ok) return { ok: false, stage: 'corpus', problems: spans.problems };
+  const set = declared.set;
+  const held = spans.corpus;
+  let journal: Journal = EMPTY_JOURNAL;
+  return {
+    ok: true,
+    gate: Object.freeze({
+      ids: set,
+      corpus: held,
+      ground: (mentions: unknown): Grounding => groundMentions(set, mentions),
+      record: (proposal: unknown): RecordOutcome => {
+        const outcome = recordFact(journal, held, proposal);
+        // Appended only on success: a refusal leaves the log exactly where it was, so a caller can
+        // correct the proposal and try again without a gap in the chain.
+        if (outcome.ok) journal = outcome.journal;
+        return outcome;
+      },
+      state: (): StateReading => stateOf(journal),
+      audit: (): CitationCensus => verifyCitations(journal, held),
     }),
   };
 }

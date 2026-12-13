@@ -441,3 +441,77 @@ export {
   type SettlementReport,
   type LearningCensus,
 } from './learning-loop.js';
+
+/**
+ * The extraction surface: what a mention grounds to, what a citation proves, and who may close the work.
+ *
+ * A capability that only exists inside `cortex-core` is a capability a deployment cannot use, and this
+ * package publishes exactly one entry point -- so the six extraction functions and their five closed
+ * enums are on it, and `createExtractionGate` is here to hold a vocabulary, a corpus and a journal in
+ * one object rather than leaving a caller to wire three mutating calls in the right order.
+ *
+ * The ontology layer's `Corpus` type is deliberately not on this barrel: memory already publishes a
+ * `Corpus` class for the turn store, and a second `Corpus` that means "the spans a citation resolves
+ * against" would be one word with two meanings at one import. It is reachable as `ExtractionGate['corpus']`,
+ * which is the only way a caller meets it.
+ */
+export {
+  CITE_MEANING,
+  CITE_REFUSALS,
+  EMPTY_JOURNAL,
+  GROUND_MEANING,
+  GROUND_REASONS,
+  HELD_REASON_MEANING,
+  HELD_REASONS,
+  TOOL_REFUSAL_MEANING,
+  admitTool,
+  canClose,
+  createExtractionGate,
+  declareCorpus,
+  declareIds,
+  factKey,
+  groundMentions,
+  recordFact,
+  stateOf,
+  verifyCitation,
+  verifyCitations,
+  verifyJournal,
+  type AdmittedFactState,
+  type Citation,
+  type CitationCensus,
+  type CiteReading,
+  type CiteRefusal,
+  type CloseDecision,
+  type CloseRefusal,
+  type ClosedId,
+  type CorpusProblem,
+  type CorpusProblemKind,
+  type CorpusReading,
+  type ExtractionGate,
+  type ExtractionGateReading,
+  type Fact,
+  type Grounded,
+  type GroundReason,
+  type GroundVia,
+  type Grounding,
+  type GroundingReport,
+  type GroundingSet,
+  type HeldFactState,
+  type HeldMention,
+  type HeldReason,
+  type IdProblem,
+  type IdProblemKind,
+  type IdSetReading,
+  type Journal,
+  type JournalEntry,
+  type JournalRefusal,
+  type JournalState,
+  type Mention,
+  type RecordOutcome,
+  type Span,
+  type StateReading,
+  type ToolAdmission,
+  type ToolParameter,
+  type ToolRefusal,
+  type ToolSchema,
+} from './ontology.js';

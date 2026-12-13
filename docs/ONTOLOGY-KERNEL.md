@@ -118,9 +118,9 @@ Four properties of that surface matter:
    constraint it cannot evaluate is a shorter report the caller knows about, not a `conforms: true`
    nobody questions.
 
-## 3. The twenty-three modules
+## 3. The twenty-five modules
 
-Twenty-two are the layer; the twenty-third is the layer's own account of itself, and it is data rather
+Twenty-four are the layer; the twenty-fifth is the layer's own account of itself, and it is data rather
 than prose so that §6 can be generated from it. The conformance reader is the sixth because a claim
 measured by a tool outside the package is a claim no test can break — see §5.
 
@@ -144,6 +144,16 @@ what and what shape may run, `tier.ts` decides whether a question is a metric, a
 agent question — and compiles the metric with no model call — and `provenance.ts` refuses to let any of
 those artefacts leave believing it was built from a catalogue that has since moved. The six are still
 clock-free, environment-free and store-free; the digest they use is the layer's single pinned edge.
+
+Two more arrived in a fourth round, and they are the pair that turns a vocabulary into evidence.
+`grounding.ts` resolves a mention to an identifier the caller declared -- by label, by alias or by the
+proposal the model attached -- and holds the three ways that fails, with the fabricated count typed `0`
+rather than measured. `session.ts` then runs the loop a fact has to survive: a citation resolves against
+a declared corpus or the fact is held, the state is a fold over a hash-chained log rather than a variable
+the loop mutates, `canClose` takes that state and nothing else, and `admitTool` refuses a tool schema
+whose parameters would let the model declare its own completion. Neither file reads a clock, a network or
+a store; the corpus and the vocabulary are arguments, which is what makes "no fabricated identifier" and
+"100% of admitted facts resolve" properties of the code rather than of a deployment.
 
 | module | responsibility | what it may not do |
 |---|---|---|
@@ -169,6 +179,8 @@ clock-free, environment-free and store-free; the digest they use is the layer's 
 | `firewall.ts` | Who may run what, and the closed plan shape that may run: authority before shape, reads only, declared tables only, a limit always | answer a schema question for an actor with no grant; admit a plan with no bound; interpret a caller's SQL string |
 | `tier.ts` | The ladder metric → structured → agentic, decided by what compiled, and the metric compiler that spends zero model calls | escalate past a refusal; render a literal into a statement; let a denied metric become an agentic question |
 | `provenance.ts` | The envelope every artefact leaves in, and the gate that refuses one whose catalogue moved, whose rules are unordered, or whose model is unnamed | annotate instead of refuse; let a sorted-looking rule list pass on trust |
+| `grounding.ts` | A mention resolved to a declared identifier, or held with the reason it is not one; the surface handed back byte for byte, and the fabricated count typed `0` | guess between two identifiers that answer to one label; normalise beyond case and whitespace; admit an identifier the set does not hold |
+| `session.ts` | An extraction session as a hash-chained log: citations resolved against a declared corpus, state folded rather than stored, `canClose` from the state alone, and a tool-schema check that refuses a self-reported completion | trust a citation the corpus does not resolve; reopen an admitted fact because a later proposal was worse; take a claim as an argument to closure; let a corpus change under a live log |
 | `capabilities.ts` | The 101-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus` | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site |
 
 Each of them is clock-free, environment-free and free of external dependencies; the closure walk
@@ -358,13 +370,13 @@ row in the code that cites a benchmark `BENCHMARKS` does not declare.
 | O-55 | Code-point parity for signed payloads | compliance | core/ontology/canonical.ts: canonicalJson | CONTRACT | offline | signature is stable across key orderings | shipped |
 | O-56 | LinkML-style schema validation | extraction | core/ontology/schema.ts: validateRecords | SPIRES-GROUNDING | runner | required/range/value-set/prefix violations carry a field path | shipped |
 | O-57 | Loose JSON normalisation with trail | extraction | core/ontology/loose.ts: normaliseLoose | BC5CDR | runner | every repair is recorded; externalProposal stays true | shipped |
-| O-58 | Closed-id grounding | extraction | learning (specified) | SPIRES-GROUNDING, GERBIL | runner | fabricated identifiers = 0 | specified |
+| O-58 | Closed-id grounding | extraction | core/ontology/grounding.ts: groundMentions | SPIRES-GROUNDING, GERBIL | runner | fabricated identifiers = 0 | shipped |
 | O-59 | Prefix whitelist | extraction | core/ontology/schema.ts: validateSchema (prefixes) | SPIRES-GROUNDING | runner | an out-of-list prefix is held with a reason | shipped |
-| O-60 | Citation verification | extraction | learning (specified) | RAGCHECKER | runner | citation resolvability = 100% for admitted facts | specified |
-| O-61 | State derived from the session log | extraction | learning (specified) | CONTRACT | offline | replaying a log produces one state | specified |
-| O-62 | canClose requires independent evaluation | extraction | learning (specified) | CONTRACT | offline | open items force canClose = false | specified |
-| O-63 | Self-reported completion denied | extraction | learning (specified) | CONTRACT | offline | a tool schema containing done/completed/status is refused | specified |
-| O-64 | Held reason enum | extraction | learning (specified) | CONTRACT | offline | closed set; no free-text refusal | specified |
+| O-60 | Citation verification | extraction | core/ontology/session.ts: verifyCitation | RAGCHECKER | runner | citation resolvability = 100% for admitted facts | shipped |
+| O-61 | State derived from the session log | extraction | core/ontology/session.ts: stateOf | CONTRACT | offline | replaying a log produces one state | shipped |
+| O-62 | canClose requires independent evaluation | extraction | core/ontology/session.ts: canClose | CONTRACT | offline | open items force canClose = false | shipped |
+| O-63 | Self-reported completion denied | extraction | core/ontology/session.ts: admitTool | CONTRACT | offline | a tool schema containing done/completed/status is refused | shipped |
+| O-64 | Held reason enum | extraction | core/ontology/session.ts: HELD_REASONS | CONTRACT | offline | closed set; no free-text refusal | shipped |
 | O-65 | Catalog snapshot contract | compilation | core/ontology/compilation/catalog.ts: declareCatalog | BIRD | runner | fingerprinted snapshot; no live connection | shipped |
 | O-66 | Term, relation and SQL-attribute compilation | compilation | core/ontology/compilation/model.ts: compileModel | BIRD | runner | same snapshot → same model fingerprint | shipped |
 | O-67 | Bridge-table enumeration | compilation | core/ontology/compilation/bridge.ts: enumerateBridges | BIRD | runner | deterministic name+type rules, every row with provenance | shipped |
@@ -434,6 +446,7 @@ The acceptance path is four layers, and none of them needs a service:
 | P3d | **done**: the semantic contract (`O-42`–`O-44`: preconditions, a closed reason algebra, a chained audit log) and the proposal reader (`O-56`/`O-57`/`O-59`: schema validation with field paths, recorded repairs, a prefix whitelist) | every refusal names its field; a trail that cannot be cleared; three modules at 100% coverage per file |
 | P3c | **done**: evolution as values — the candidate zone (`O-09`), base identity and block scope (`O-10`, `O-74`), the merge that cannot move a lock (`O-76`), staleness (`O-77`), confirmation (`O-79`), and the governed read with HMAC evidence (`O-51`–`O-55`) | seven constant properties green at 100% coverage per file; the layer's one local edge pinned by path |
 | P3e | **done**: the semantic compiler — a frozen catalogue (`O-65`), a vocabulary compiled onto it (`O-66`), bridge enumeration (`O-67`), the read-only plan firewall and its truth table (`O-68`, `O-69`), the tiered ladder (`O-70`), the governed metric with zero model calls (`O-71`), and provenance as a gate (`O-72`) | 81 of 101 rows shipped; six modules at 100% coverage on all four dimensions; `modelCalls` typed `0`; no plan reaches an executor without a limit and a grant |
+| P3f | **done**: the extraction pair -- closed-set grounding (`O-58`), citation verification (`O-60`), state as a fold (`O-61`), closure from independent evaluation (`O-62`), the tool-schema refusal (`O-63`) and the closed held-reason enum (`O-64`) | 87 of 101 rows shipped; two modules at 100% coverage on all four dimensions; `fabricated: 0` and `canClose.length === 1` are types and signatures, not conventions |
 | P4 | LLMs4OL harness: term typing, taxonomy discovery, blind split | Reuse-task F1 at or above the published baseline |
 | P5 | OAEI harness: Conference track, P/R/F1 plus the two logical criteria | consistency violations = 0; conservativity reported |
 

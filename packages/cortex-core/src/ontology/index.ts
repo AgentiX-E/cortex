@@ -23,12 +23,17 @@
  *    happen, and the append-only log of every attempt, including the refused ones.
  * 10. `validateRecords` / `admitRecords` / `normaliseLoose` — reading a model's proposal against a
  *    schema, holding what does not stand, and recording every liberty the reading took.
- * 11. `declareCatalog` / `compileModel` / `enumerateBridges` — the ontology compiled onto a frozen
+ * 11. `declareIds` / `groundMentions` — a mention resolved to an identifier the caller declared, or
+ *    held with the reason it is not one; the fabricated count is `0` by type.
+ * 12. `declareCorpus` / `recordFact` / `stateOf` / `canClose` / `admitTool` — an extraction session:
+ *    what a citation proves, the state a log folds into, whether the work may be closed, and the tool
+ *    schema that may not carry a completion claim.
+ * 13. `declareCatalog` / `compileModel` / `enumerateBridges` — the ontology compiled onto a frozen
  *    catalogue: which table answers a term, which table is a relation between two, and the snapshot
  *    every artefact can name.
- * 12. `admitOperation` / `admitQuery` / `chooseTier` / `compileMetric` / `emitArtefact` — what may run,
+ * 14. `admitOperation` / `admitQuery` / `chooseTier` / `compileMetric` / `emitArtefact` — what may run,
  *    who may run it, which tier answers a question, and the gate every compiled artefact leaves through.
- * 13. `ONTOLOGY_CAPABILITIES` — what this build claims, and how each claim is measured.
+ * 15. `ONTOLOGY_CAPABILITIES` — what this build claims, and how each claim is measured.
  */
 
 export {
@@ -264,6 +269,69 @@ export {
   type LooseRule,
   type Repair,
 } from './loose.js';
+
+export {
+  GROUND_MEANING,
+  GROUND_REASONS,
+  declareIds,
+  groundMentions,
+  type ClosedId,
+  type GroundReason,
+  type GroundVia,
+  type Grounded,
+  type Grounding,
+  type GroundingReport,
+  type GroundingSet,
+  type HeldMention,
+  type IdProblem,
+  type IdProblemKind,
+  type IdSetReading,
+  type Mention,
+} from './grounding.js';
+
+export {
+  CITE_MEANING,
+  CITE_REFUSALS,
+  EMPTY_JOURNAL,
+  HELD_REASON_MEANING,
+  HELD_REASONS,
+  TOOL_REFUSAL_MEANING,
+  admitTool,
+  canClose,
+  declareCorpus,
+  factKey,
+  recordFact,
+  stateOf,
+  verifyCitation,
+  verifyCitations,
+  verifyJournal,
+  type AdmittedFactState,
+  type CiteReading,
+  type CiteRefusal,
+  type Citation,
+  type CitationCensus,
+  type CloseDecision,
+  type CloseRefusal,
+  type Corpus,
+  type CorpusProblem,
+  type CorpusProblemKind,
+  type CorpusReading,
+  type Fact,
+  type HeldFactState,
+  type HeldReason,
+  type Journal,
+  type JournalEntry,
+  type JournalRefusal,
+  type JournalState,
+  type JournalVerdict,
+  type RecordOutcome,
+  type Span,
+  type StateReading,
+  type ToolAdmission,
+  type ToolParameter,
+  type ToolRefusal,
+  type ToolSchema,
+} from './session.js';
 
 export {
   CATALOG_DIALECTS,
