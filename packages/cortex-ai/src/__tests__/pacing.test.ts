@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { sharedRequestGate } from '../pacing.js';
+import { describe, expect, it, vi } from 'vitest';
+import { adaptivePacerReading, sharedAdaptiveGate, sharedRequestGate } from '../pacing.js';
 
 /**
  * The gate is reached through `sharedRequestGate`, not constructed directly.
@@ -88,5 +88,133 @@ describe('sharedRequestGate hands one gate to every caller that asks for the sam
     // reaching this with one is a caller defect, and a gate that quietly became "no pacing"
     // would let that defect run at the rate the provider throttles.
     expect(() => sharedRequestGate(-1)).toThrow(/positive/);
+  });
+});
+
+/**
+ * The adaptive schedule, tested through `sharedAdaptiveGate` for the reason the fixed gate is tested
+ * that way: the registry is the door a caller walks through, and it is also what makes two adapters
+ * share one search.
+ *
+ * Every triple below is unique to its test. The registry lives for the life of the process and is
+ * keyed by the configuration, so two tests sharing one would consume each other's slots and learn
+ * from each other's refusals -- which is exactly the coupling the key exists to prevent in production.
+ */
+describe('AdaptiveRequestGate searches for a rate it was never told', () => {
+  it('starts at the floor and never emits faster than it', () => {
+    const gate = sharedAdaptiveGate(2_001, 8_000, 4);
+    expect(gate.reading()).toEqual({
+      floorMs: 2_001,
+      ceilingMs: 8_000,
+      intervalMs: 2_001,
+      refusals: 0,
+      served: 0,
+      raised: 0,
+      lowered: 0,
+    });
+    // Two reservations in one tick: the second waits exactly the floor.
+    expect(gate.reserve(10_000)).toBe(0);
+    expect(gate.reserve(10_000)).toBe(2_001);
+  });
+
+  it('doubles its interval on a refusal and stops at the ceiling', () => {
+    // The search itself: a rate that is refused is halved, which doubles the spacing. Powers of two
+    // because the limit is unknown and unpublished -- any fixed step would have to be re-tuned per
+    // vendor, and a step larger than the gap overshoots it.
+    const gate = sharedAdaptiveGate(2_002, 8_000, 4);
+    gate.observe(429);
+    expect(gate.reading().intervalMs).toBe(4_004);
+    gate.observe(429);
+    expect(gate.reading().intervalMs).toBe(8_000);
+    gate.observe(429);
+    // At the ceiling the interval stops moving, and "raised" stops counting: a third refusal did not
+    // widen anything, and a count that said it did would make the reading disagree with the number.
+    expect(gate.reading()).toMatchObject({ intervalMs: 8_000, refusals: 3, raised: 2 });
+  });
+
+  it('halves back only after a run of successes, and never below the floor', () => {
+    // Halving on the first success would oscillate at the refusal boundary at the ladder's
+    // frequency. A run is the evidence that the slower rate is comfortably inside the limit.
+    const gate = sharedAdaptiveGate(2_003, 8_000, 3);
+    gate.observe(429);
+    gate.observe(429);
+    expect(gate.reading().intervalMs).toBe(8_000);
+    gate.observe(200);
+    gate.observe(200);
+    expect(gate.reading().intervalMs).toBe(8_000);
+    gate.observe(200);
+    expect(gate.reading().intervalMs).toBe(4_000);
+    gate.observe(200);
+    gate.observe(200);
+    gate.observe(200);
+    gate.observe(200);
+    gate.observe(200);
+    gate.observe(200);
+    expect(gate.reading().intervalMs).toBe(2_003);
+    expect(gate.reading().lowered).toBe(2);
+  });
+
+  it('restarts the run when a refusal lands mid-run', () => {
+    // Otherwise a client alternating 2 successes and 1 refusal would halve on every third call and
+    // walk back into the rate that is being refused.
+    const gate = sharedAdaptiveGate(2_004, 8_000, 3);
+    gate.observe(429);
+    gate.observe(200);
+    gate.observe(200);
+    gate.observe(429);
+    gate.observe(200);
+    gate.observe(200);
+    expect(gate.reading()).toMatchObject({ intervalMs: 8_000, refusals: 2, lowered: 0 });
+  });
+
+  it('treats every answered status but 429 as an admitted request', () => {
+    // A 400 was still counted against the provider's window, so it is evidence the rate is fine.
+    // A 503 is not a statement about rate at all; the retry ladder owns it, and this schedule
+    // must not read an outage as a throttle and back off from a provider that is merely down.
+    const gate = sharedAdaptiveGate(2_005, 8_000, 2);
+    gate.observe(400);
+    gate.observe(503);
+    expect(gate.reading()).toMatchObject({ refusals: 0, served: 2, intervalMs: 2_005 });
+  });
+
+  it('refuses a configuration it cannot honour', () => {
+    // Each of these has a reading under which the protection quietly stops existing, which is why
+    // none of them is clamped into one.
+    expect(() => sharedAdaptiveGate(0, 8_000, 4)).toThrow(/positive floor/);
+    expect(() => sharedAdaptiveGate(Number.NaN, 8_000, 4)).toThrow(/positive floor/);
+    expect(() => sharedAdaptiveGate(1_000, 999, 4)).toThrow(/at or above its floor/);
+    expect(() => sharedAdaptiveGate(1_000, 8_000, 0)).toThrow(/whole decay run/);
+    expect(() => sharedAdaptiveGate(1_000, 8_000, 1.5)).toThrow(/whole decay run/);
+  });
+});
+
+describe('the adaptive schedule is shared, and published', () => {
+  it('hands one gate to every caller that asks for the same triple', () => {
+    expect(sharedAdaptiveGate(9_001, 20_000, 5)).toBe(sharedAdaptiveGate(9_001, 20_000, 5));
+  });
+
+  it('keeps two ceilings apart, because they are two search spaces', () => {
+    expect(sharedAdaptiveGate(9_002, 20_000, 5)).not.toBe(sharedAdaptiveGate(9_002, 40_000, 5));
+  });
+
+  it('reports the schedule in force, which is what a failure record prints', () => {
+    // Module state for the same reason `retryStats()` is: the handler that writes the failure record
+    // runs outside the scope where the client was built, and "paced at 100 ms, widened to 800 ms
+    // after 3 refusals" is the line that makes an unpaced run distinguishable from a paced one.
+    const gate = sharedAdaptiveGate(9_003, 20_000, 5);
+    gate.observe(429);
+    expect(adaptivePacerReading()).toEqual(gate.reading());
+    expect(adaptivePacerReading()?.intervalMs).toBe(18_006);
+  });
+});
+
+describe('a process that installed no schedule says so', () => {
+  it('reports null rather than a zero rate', async () => {
+    // `0 ms` would be a rate, and it is exactly the rate that produced the 431 refusals. A fresh
+    // module registry is the only way to observe this: the slot is written by the first gate built,
+    // and every other test in this file has built one.
+    vi.resetModules();
+    const fresh = await import('../pacing.js');
+    expect(fresh.adaptivePacerReading()).toBeNull();
   });
 });

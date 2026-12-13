@@ -15,7 +15,8 @@
  * balance from a throttle on the same `429`). What it cannot do is stop the **run**: each question's call is
  * independent, so a run whose account is empty pays for one refused call per question and discovers nothing
  * it did not know at the first one. Run `44354315890` is the embedding-side number for that failure --
- * 431 refusals after the first -- and `cortex-eval`'s `latchQuota` is the repair there. This type is the
+ * 431 refusals after the first -- and `cortex-eval`'s `guardEmbeddingQuota` is the repair there, with
+ * the pacing that made those refusals unnecessary installed ahead of it. This type is the
  * chat-side equivalent: `latchLlmQuota` closes on it and refuses later calls without a request.
  */
 export class LlmQuotaExhaustedError extends Error {

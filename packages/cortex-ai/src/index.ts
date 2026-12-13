@@ -74,7 +74,7 @@ export { EmbeddingQuotaExhaustedError } from './embedding/quota-error.js';
  * The chat provider's "this account cannot pay", typed so a run can stop rather than re-learn it.
  *
  * The consumer is `cortex-eval`'s `latchLlmQuota`: it closes on this class and refuses later calls without a
- * request, which is the chat-side half of the repair `latchQuota` makes for embeddings.
+ * request, which is the chat-side half of the repair `guardEmbeddingQuota` makes for embeddings.
  */
 export { LlmQuotaExhaustedError } from './llm/quota-error.js';
 /**
@@ -136,4 +136,10 @@ export {
  * embedder and its reranker, and it cannot share an object it cannot name. `sharedRequestGate` is
  * also the only way for a second adapter instance to join the schedule the first one created.
  */
-export { sharedRequestGate, type RequestPacer } from './pacing.js';
+export {
+  sharedRequestGate,
+  sharedAdaptiveGate,
+  adaptivePacerReading,
+  type RequestPacer,
+  type AdaptivePacerReading,
+} from './pacing.js';

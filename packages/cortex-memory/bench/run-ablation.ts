@@ -65,12 +65,13 @@ import {
   resolveRerankBounds,
   resolveRerankIdentity,
   createEmbeddingWithProvenanceFromEnv,
+  adaptivePacerReading,
   resolveEmbeddingProvenance,
   describeFailure,
   // The latch's counters, read on the failure path. `bench-failure.ts` prints them; the reading is
   // published by the factory rather than closed over here because this handler runs when `main`
   // threw, outside the scope where the embedding was built.
-  quotaLatchReading,
+  embeddingQuotaReading,
   llmQuotaLatchReading,
   // §14.22's width. Read here rather than inside the arm: it is a property of the invocation, not
   // of the registered configuration, and the registration check compares the latter field for field.
@@ -2201,9 +2202,11 @@ main().catch((error: unknown) => {
     progress: lastProgress ?? undefined,
     error,
     // Printed beside the progress line because the two numbers bound the damage together: the
-    // question in flight says how far the pass got, and the latch says how many of the requests
-    // after the first refusal were spent discovering the same fact.
-    latch: quotaLatchReading(),
+    // question in flight says how far the pass got, and the valve says how many requests were spent
+    // discovering the same fact. `pacing` is beside them because a valve that is cooling on a paced
+    // client is a provider problem, and on an unpaced one it is ours.
+    latch: embeddingQuotaReading(),
+    pacing: adaptivePacerReading(),
     llmLatch: llmQuotaLatchReading(),
   });
   writeFileSync('benchmark-error.log', `${summary}\n${message}\n`);

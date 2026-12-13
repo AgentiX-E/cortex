@@ -14,7 +14,8 @@
  * absence of an error means the intended backend was reached.
  */
 import { describe, expect, it } from 'vitest';
-import { quotaLatchReading } from '../embedding-latch.js';
+import { adaptivePacerReading } from '@agentix-e/cortex-ai';
+import { embeddingQuotaReading } from '../embedding-quota-valve.js';
 import {
   createEmbeddingFromEnv,
   createEmbeddingWithProvenanceFromEnv,
@@ -33,7 +34,7 @@ describe('createEmbeddingWithProvenanceFromEnv', () => {
       EMBEDDING_MODEL: 'text-embedding-3-small',
       EMBEDDING_DIMENSIONS: '1536',
     });
-    // The client is now wrapped by the quota latch, so its class is no longer the observable --
+    // The client is now wrapped by the quota valve, so its class is no longer the observable --
     // the identity is, and it is what `EmbeddingSpace` actually reads before it will query an index.
     expect(embedding.identity?.()).toEqual({
       provider: 'openai-compatible',
@@ -145,10 +146,10 @@ describe('createEmbeddingFromEnv', () => {
     const { embedding } = createEmbeddingWithProvenanceFromEnv(env);
     expect(direct.dimension()).toBe(embedding.dimension());
     expect(direct.identity?.()).toEqual(embedding.identity?.());
-    // Both paths install the latch. Asserted here rather than in the latch's own suite because this is
-    // the seam a third entry point would arrive at, and "the safety is on the factory" is a claim about
-    // the factory: a caller that reaches for the shorter function gets the same protection.
-    expect(quotaLatchReading()).not.toBeNull();
+    // Both paths install the valve. Asserted here rather than in the valve's own suite because this
+    // is the seam a third entry point would arrive at, and "the safety is on the factory" is a claim
+    // about the factory: a caller that reaches for the shorter function gets the same protection.
+    expect(embeddingQuotaReading()).not.toBeNull();
   });
 });
 
@@ -199,5 +200,55 @@ describe('resolveEmbeddingProvenance', () => {
 
   it('defaults to the hash fallback dimensions when no credential is present', () => {
     expect(resolveEmbeddingProvenance({}).dimensions).toBe(DEFAULT_HASH_DIMENSION);
+  });
+});
+
+/**
+ * The schedule the remote branch installs.
+ *
+ * ## Why this is asserted at the factory and not only in `pacing.test.ts`
+ *
+ * Because the defect was not in the schedule. `41553176719`, `41552258320` and `44354315890` all ran
+ * against a provider that throttles on request rate, with a tested gate in the repository and no gate
+ * on the embedding path: `OpenAIEmbedding` had no `pacer` option, so every embedding call in every
+ * benchmark left at whatever rate the batch loop produced. A test of the gate cannot see that. This
+ * one can, and it fails if the factory ever stops passing one.
+ */
+describe('the remote branch is paced', () => {
+  it('starts at the documented floor rather than at no schedule at all', () => {
+    createEmbeddingWithProvenanceFromEnv({ ZHIPU_API_KEY: 'k' });
+    // The published defaults, transcribed on purpose: this is the specification of what a dispatch
+    // that configures nothing emits, so it has to move only when someone decides it should.
+    expect(adaptivePacerReading()).toMatchObject({ floorMs: 100, ceilingMs: 5_000, intervalMs: 100 });
+  });
+
+  it('takes the floor, the ceiling and the decay run from the environment', () => {
+    // A deployment with a stricter quota states its own rate; a deployment with none can lower the
+    // floor, and the schedule still searches upward from there if the provider refuses.
+    createEmbeddingWithProvenanceFromEnv({
+      ZHIPU_API_KEY: 'k',
+      EMBEDDING_MIN_INTERVAL_MS: '750',
+      EMBEDDING_MAX_INTERVAL_MS: '3000',
+      EMBEDDING_PACING_DECAY_AFTER: '6',
+    });
+    expect(adaptivePacerReading()).toMatchObject({
+      floorMs: 750,
+      ceilingMs: 3_000,
+      intervalMs: 750,
+    });
+  });
+
+  it('refuses an unparseable floor instead of pacing at a rate nobody chose', () => {
+    // The alternative -- falling back to the default -- would make a typo in a dispatch variable
+    // invisible in the artifact while the run paced at a number no one configured.
+    expect(() =>
+      createEmbeddingWithProvenanceFromEnv({ ZHIPU_API_KEY: 'k', EMBEDDING_MIN_INTERVAL_MS: '0' }),
+    ).toThrow(/positive floor/);
+    expect(() =>
+      createEmbeddingWithProvenanceFromEnv({
+        ZHIPU_API_KEY: 'k',
+        EMBEDDING_MIN_INTERVAL_MS: 'fast',
+      }),
+    ).toThrow(/positive floor/);
   });
 });

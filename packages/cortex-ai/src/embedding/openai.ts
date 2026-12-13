@@ -3,6 +3,7 @@
  * Float64Array so downstream Cortex math retains full precision.
  */
 import type { EmbeddingIdentity, EmbeddingModel } from '@agentix-e/cortex-core';
+import type { RequestPacer } from '../pacing.js';
 import { isQuotaExhausted, retryableFetch } from '../retry.js';
 import { EmbeddingQuotaExhaustedError } from './quota-error.js';
 
@@ -18,6 +19,20 @@ export type OpenAIEmbeddingOptions = {
   retryBaseDelayMs?: number;
   /** Per-attempt request deadline in milliseconds; default 60000. */
   timeoutMs?: number;
+  /**
+   * The admission schedule every request must wait for.
+   *
+   * Absent unless a caller installs one, and the omission is what this option exists to correct:
+   * the gate has been wired into the LLM adapter since it was written and into this adapter never,
+   * so every embedding call in every benchmark left at whatever rate the batch loop produced.
+   * Dispatch `44354315890` issued 3,129 such calls and was answered `429` 431 times, which the
+   * transport layer classified as an exhausted balance.
+   *
+   * Typed as {@link RequestPacer} and not as the adaptive class, because the seam is "a schedule",
+   * not "this schedule": a fixed rate from an operator and an estimate that searches for the
+   * provider's limit are both legal here, and the adapter has no basis to prefer either.
+   */
+  pacer?: RequestPacer | undefined;
 };
 
 export class OpenAIEmbedding implements EmbeddingModel {
@@ -71,6 +86,7 @@ export class OpenAIEmbedding implements EmbeddingModel {
         maxRetries: this.options.maxRetries,
         baseDelayMs: this.options.retryBaseDelayMs,
         timeoutMs: this.options.timeoutMs,
+        pacer: this.options.pacer,
       },
     );
     if (!res.ok) {
@@ -86,8 +102,9 @@ export class OpenAIEmbedding implements EmbeddingModel {
       // already decided not to retry it. Naming it here is what lets a caller choose between stopping
       // and running without the provider. The readers are named rather than described, because an
       // earlier version of this comment claimed a reader that did not exist: `SearchIndex`'s
-      // `onEmbedFailure` policy is the product's, and `cortex-eval`'s `latchQuota` is the harness's --
-      // it closes on this type so that the second refusal of a dead account costs no request.
+      // `onEmbedFailure` policy is the product's, and `cortex-eval`'s `guardEmbeddingQuota` is the
+      // harness's -- it turns this type into a paced probe rather than a verdict, so a throttle
+      // storm costs a few requests instead of the run.
       if (isQuotaExhausted(res.status, bodyText)) {
         throw new EmbeddingQuotaExhaustedError(
           `Embedding provider has no quota left: ${res.status} ${res.statusText}${detail}`,

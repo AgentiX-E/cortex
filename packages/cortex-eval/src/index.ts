@@ -63,7 +63,17 @@ export { describeProviderRefusals, providerRefusals } from './benchmark.js';
 export { deadlineLossCeiling, describeTransportLosses, lostToTransport } from './benchmark.js';
 export { readWorkers } from './worker-pool.js';
 export { describeFailure } from './bench-failure.js';
-export { quotaLatchReading, type EmbeddingLatchReading } from './embedding-latch.js';
+/**
+ * The admission schedule, re-exported because it is read where the failure record is assembled: both
+ * benchmark entry points import everything they need from this package, and a symbol they must reach
+ * for a second module to obtain is a symbol one of them will eventually forget.
+ */
+export { adaptivePacerReading, type AdaptivePacerReading } from '@agentix-e/cortex-ai';
+export {
+  embeddingQuotaReading,
+  guardEmbeddingQuota,
+  type EmbeddingQuotaReading,
+} from './embedding-quota-valve.js';
 export { llmQuotaLatchReading, type LlmQuotaLatchReading } from './llm-latch.js';
 export { drawUnjudged, type Draw, type DrawableRow } from './a3-draw.js';
 export {

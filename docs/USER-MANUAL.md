@@ -191,6 +191,48 @@ const reranker = new OpenAICompatibleReranker({
 with the same width. Changing the width later means re-embedding everything — an index built at 1536
 does not accept 512.
 
+#### Staying under a provider's rate limit
+
+A provider refuses on **rate**, and the refusal usually arrives as a `429` whose body names the
+account's balance — Zhipu's `{"code":"1113","message":"余额不足或无可用资源包,请充值。"}` is also what
+a saturated resource pack says. Retrying such a refusal is right; retrying it *at the same speed* is
+what turns a five-second throttle into a failed batch, and reading it as an empty balance is what
+turns it into a stopped process.
+
+`OpenAIEmbedding` takes an optional `pacer`, and `@agentix-e/cortex-ai` exports two:
+
+```ts
+import { OpenAIEmbedding, sharedAdaptiveGate, sharedRequestGate } from '@agentix-e/cortex-ai';
+
+// A rate you were told: one request every 50 ms, every caller in the process sharing one schedule.
+const fixed = new OpenAIEmbedding({
+  baseUrl: 'https://api.example.com/v1',
+  apiKey: process.env.EMBEDDING_API_KEY ?? '',
+  model: 'text-embedding-3-small',
+  dimensions: 1536,
+  pacer: sharedRequestGate(50),
+});
+
+// A rate you were not told: start at one request every 100 ms, double the spacing on a refusal,
+// halve it after 20 answers in a row, and never go below the floor or above the ceiling.
+const searching = new OpenAIEmbedding({
+  baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+  apiKey: process.env.ZHIPU_API_KEY ?? '',
+  model: 'embedding-3',
+  dimensions: 1024,
+  pacer: sharedAdaptiveGate(100, 5_000, 20),
+});
+```
+
+Both are gates rather than delays: `reserve()` hands out **slots from one process-wide schedule**, so
+four workers sharing a client still emit at the configured rate instead of at four times it. The
+adaptive gate additionally reads every answer through `observe(status)`, which is why its rate is an
+estimate that keeps being corrected rather than a number that has to be right before the first
+request.
+
+Pacing costs wall clock and nothing else: the requests, their order and the vectors they return are
+unchanged, so no accuracy reading moves.
+
 #### Switching embedding models without silently poisoning the store
 
 Width is the _only_ difference a vector index can see for itself. Two models with the same width

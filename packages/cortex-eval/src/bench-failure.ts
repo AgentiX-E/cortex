@@ -39,7 +39,8 @@
  */
 
 import type { BenchmarkProgress } from './benchmark.js';
-import type { EmbeddingLatchReading } from './embedding-latch.js';
+import type { AdaptivePacerReading } from '@agentix-e/cortex-ai';
+import type { EmbeddingQuotaReading } from './embedding-quota-valve.js';
 import type { LlmQuotaLatchReading } from './llm-latch.js';
 
 /**
@@ -151,14 +152,24 @@ export function describeFailure(input: {
   readonly progress: BenchmarkProgress | null | undefined;
   readonly error: unknown;
   /**
-   * The embedding quota latch, if the process built a latching client.
+   * The embedding quota valve, if the process built a guarded client.
    *
    * Optional because this function is also called by tests with nothing to say about a provider, and
    * `null` because a run can fail before it builds an embedding at all (a dataset that will not
-   * parse). The three states print three different lines: absent is silence, `null` is "no client was
-   * built", and a reading is the counter block.
+   * parse). The states print different lines: absent is silence, `null` is "no client was built", and
+   * a reading is the counter block.
    */
-  readonly latch?: EmbeddingLatchReading | null;
+  readonly latch?: EmbeddingQuotaReading | null;
+  /**
+   * The admission schedule in force, if the run installed one.
+   *
+   * A separate line from `latch` because the two answer different questions and the pair is the
+   * diagnosis: a valve that is cooling on a client that was paced at 100 ms is a provider problem,
+   * while the same valve on an unpaced client is a client problem that the valve was asked to absorb.
+   * Without this line a reader of the failure record cannot tell those two runs apart -- and every run
+   * before this field existed was the second kind.
+   */
+  readonly pacing?: AdaptivePacerReading | null;
   /**
    * The **chat** quota latch, in the same three states and for the same reason.
    *
@@ -192,14 +203,31 @@ export function describeFailure(input: {
   if (input.latch === null) {
     lines.push('embedding: no client was built before the failure');
   } else if (input.latch !== undefined) {
-    const { closure } = input.latch;
-    lines.push(
-      closure === null
-        ? `embedding: no quota refusal in ${input.latch.calls} call(s)`
-        : `embedding: LATCHED at call ${closure.atCall} (status ${closure.status}) — ` +
-            `${input.latch.refusedByProvider} provider refusal(s), ` +
-            `${input.latch.refusedAfterLatch} refused without a request`,
-    );
+    // Three states, three lines, because they call for three different repairs and the middle one is
+    // the state the previous design could not express. A run that ends `COOLING` was throttled and
+    // the schedule is still searching; a run that ends `LATCHED` was refused for long enough that
+    // no local parameter can help. Printing one line for both would make a tuning problem
+    // indistinguishable from an outage.
+    const latch = input.latch;
+    if (latch.state === 'latched') {
+      lines.push(
+        `embedding: LATCHED at call ${latch.closure.atCall} after ${latch.closure.sustainedMs} ms ` +
+          `of refusals (status ${latch.closure.status}, ${latch.closure.refusals} refusal(s) in ` +
+          `this outage) — ${latch.refusedByProvider} provider refusal(s) in ` +
+          `${latch.calls} call(s), ${latch.refusedAfterVerdict} refused without a request`,
+      );
+    } else if (latch.state === 'cooling') {
+      lines.push(
+        `embedding: COOLING after ${latch.refusedByProvider} provider refusal(s) in ` +
+          `${latch.calls} call(s) — cooldown ${latch.cooldownMs} ms, probe pending`,
+      );
+    } else {
+      lines.push(`embedding: no quota refusal in ${latch.calls} call(s)`);
+    }
+  }
+
+  if (input.pacing !== undefined && input.pacing !== null) {
+    lines.push(`pacing: ${describePacing(input.pacing)}`);
   }
 
   if (input.llmLatch !== undefined) {
@@ -247,4 +275,23 @@ export function describeFailure(input: {
   lines.push('');
   lines.push(messageOf(input.error));
   return `${lines.join('\n')}\n`;
+}
+
+/**
+ * The admission schedule, in one phrase, for both the start-up line and the failure record.
+ *
+ * One formatter rather than two, because the two readings are read side by side by the same person:
+ * the log says what the run was configured at, and the record says what it had become. A second copy
+ * of this sentence would drift, and the drift would be invisible -- each line would be right on its
+ * own and the pair would contradict.
+ *
+ * `none` rather than an empty string: a run that installed no schedule is the configuration that
+ * produced the 431 refusals, and it has to be a word in the record rather than an absence.
+ */
+export function describePacing(reading: AdaptivePacerReading | null): string {
+  if (reading === null) return 'none';
+  return (
+    `floor ${reading.floorMs} ms, ceiling ${reading.ceilingMs} ms, interval ${reading.intervalMs} ms` +
+    ` — ${reading.refusals} refusal(s), ${reading.raised} widened, ${reading.lowered} narrowed`
+  );
 }

@@ -5,7 +5,7 @@
  *
  * `R2` was dispatched to read the reader-family rung and died with thirty-three rate-limited calls behind it
  * and **666 seconds** of wall clock spent discovering a fact the first refusal had already established. The
- * embedding side of this repository has had the repair since `44354315890` (`embedding-latch.ts`: 431
+ * embedding side of this repository has had the repair since `44354315890` (`embedding-quota-valve.ts`: 431
  * avoidable refusals, one latch). The chat side did not, and the reason it went unnoticed is structural: the
  * retry ladder in `cortex-ai` *does* refuse to burn attempts on a balance (`isQuotaExhausted` separates an
  * empty account from a throttle on the same `429`), so every individual call looked correct. What no layer
@@ -61,7 +61,7 @@ export type LlmQuotaLatchReading = {
    *
    * One object rather than three nullable fields beside a boolean: the three facts are written together or not
    * at all, and a type that can express a closure with no ordinal would make every consumer write a fallback
-   * for a state the mechanism cannot produce. `embedding-latch.ts` records that lesson from the other side --
+   * for a state the mechanism cannot produce. `embedding-quota-valve.ts` records that lesson from the other side --
    * its first draft grew three unreachable `??` arms that coverage found.
    */
   readonly closure: {
@@ -88,7 +88,7 @@ export function llmQuotaLatchReading(): LlmQuotaLatchReading {
  * Narrowing predicate for the one error class the latch closes on.
  *
  * `instanceof` alone is not enough across a workspace where a package can be resolved twice, so the name is
- * checked as a fallback -- the same shape `embedding-latch.ts` uses, and the reason the error sets `name` in
+ * checked as a fallback -- the same shape `embedding-quota-valve.ts` uses, and the reason the error sets `name` in
  * its constructor.
  */
 function isQuotaRefusal(error: unknown): error is LlmQuotaExhaustedError {
@@ -127,7 +127,7 @@ export function latchLlmQuota(inner: LLM): LLM {
    *
    * The ordinal is passed in rather than read off `calls` at the throw site: two calls in flight increment the
    * shared counter in the order they enter, so reading it here would stamp the *latest* caller's ordinal onto
-   * the *first* refusal. `embedding-latch.ts` captures it for the same reason.
+   * the *first* refusal. `embedding-quota-valve.ts` captures it for the same reason.
    */
   function fail(error: unknown, ordinal: number): never {
     if (!isQuotaRefusal(error)) throw error;

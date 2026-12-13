@@ -1,6 +1,9 @@
 # The 429 is a concurrency cap, not a quota exhaustion
 
-**Status:** root cause identified, three compounding defects, none of them billing.
+**Status:** root cause identified, three compounding defects, none of them billing. All three are
+fixed; the third was fixed as an **opt-in knob that defaulted to off**, and
+`44354315890` — the heavy load §11.4 asked for — paid for that default. The schedule is now installed
+by the factory and searches for the rate: see `DESIGN-EMBEDDING-ADMISSION-CONTROL.md`.
 **Scope:** the Zhipu `embedding-3` path used by the LongMemEval benchmark.
 **Evidence:** the vendor's own API reference plus the repository's retry code.
 

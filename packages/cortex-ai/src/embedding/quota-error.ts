@@ -19,8 +19,9 @@
  * earlier version of this paragraph named a reader that did not exist: it claimed a benchmark recorded
  * how many retrievals fell back to lexical scoring, and no such counter was ever written. The readers
  * are `SearchIndex`'s `onEmbedFailure` policy, which can degrade a deployment's retrieval to lexical
- * scoring and reports `embedDegraded`, and `cortex-eval`'s `latchQuota`, which closes on this type and
- * refuses later calls without a request so a run that cannot pay stops paying.
+ * scoring and reports `embedDegraded`, and `cortex-eval`'s `guardEmbeddingQuota`, which reacts to this
+ * type by waiting out a cooldown and re-probing, and stops issuing requests only once the refusal has
+ * been sustained long enough to be a fact rather than an incident.
  */
 export class EmbeddingQuotaExhaustedError extends Error {
   /** The HTTP status the provider returned, which is `429` for every vendor seen so far. */

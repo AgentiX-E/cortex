@@ -21,7 +21,8 @@ import {
   type RerankFactoryOptions,
   describeEmbeddingCachePersist,
   describeFailure,
-  quotaLatchReading,
+  describePacing,
+  embeddingQuotaReading,
   llmQuotaLatchReading,
   deserializeEmbeddingCache,
   embeddingBatchIntervalMs,
@@ -72,7 +73,7 @@ import {
 // that produces them. Importing them from `cortex-eval` would re-export state the
 // eval package does not own, and the process aggregate is specifically the LLM
 // layer's to report.
-import { resetRetryStats, retryStats } from '@agentix-e/cortex-ai';
+import { adaptivePacerReading, resetRetryStats, retryStats } from '@agentix-e/cortex-ai';
 
 /**
  * A diagnostic record plus the fields the TR classifier reads.
@@ -235,7 +236,8 @@ async function main(): Promise<void> {
       `(model=${embeddingProvenance.model ?? 'n/a'}, ` +
       `baseUrl=${embeddingProvenance.baseUrl ?? 'n/a'}, ` +
       `dimensions=${embeddingProvenance.dimensions}), ` +
-      `batchIntervalMs=${embeddingBatchIntervalMs()}`,
+      `batchIntervalMs=${embeddingBatchIntervalMs()}, ` +
+      `pacing=${describePacing(adaptivePacerReading())}`,
   );
   const llm = createLlmFromEnv(process.env);
   const threshold = Number(process.env['ABSTAIN_THRESHOLD'] ?? 0.5);
@@ -1141,7 +1143,8 @@ main().catch((err) => {
   const summary = describeFailure({
     progress: null,
     error: err,
-    latch: quotaLatchReading(),
+    latch: embeddingQuotaReading(),
+    pacing: adaptivePacerReading(),
     llmLatch: llmQuotaLatchReading(),
   });
   // Emit a GitHub Actions error annotation (single line) so the failure reason

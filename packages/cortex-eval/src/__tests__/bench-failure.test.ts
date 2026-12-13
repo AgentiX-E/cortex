@@ -38,7 +38,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { describeFailure } from '../bench-failure.js';
+import { describeFailure, describePacing } from '../bench-failure.js';
 import type { BenchmarkProgress } from '../benchmark.js';
 
 const AT_QUESTION_ONE: BenchmarkProgress = {
@@ -297,44 +297,111 @@ describe('describeFailure', () => {
 });
 
 /**
- * The embedding latch, in the record a failed pass leaves behind.
+ * The embedding quota valve, in the record a failed pass leaves behind.
  *
- * ## The run this is written against
+ * ## The two runs this is written against
  *
  * `44354315890` died on an exhausted embedding account and its artifact recorded
  * `refusedCalls 431 / retriedCalls 0`, with nothing in the durable record saying that the first of
- * those 431 had already established the fact. The latch closes on that first refusal; this block is
- * what makes the closure readable after the process is gone.
+ * those 431 had already established the fact. The repair for that closed the client on the first
+ * refusal, and the account turned out to be solvent -- the refusals were a rate limit. So the record
+ * has three states to distinguish now, and the middle one is the one the first repair could not
+ * express: cooling is a run that was refused and is waiting to re-probe, which is a tuning problem,
+ * while latched is a run whose provider said the same thing for two minutes, which is not.
  *
- * ## Why all three states are asserted
+ * ## Why all four states are asserted
  *
- * Because they are three different facts and only one of them is about an account. `null` is a run
- * that died before it built an embedding (a dataset that would not parse); an unlatched reading is a
- * run that made thousands of requests and was never told to stop paying; a latched one is the
- * incident. A block that printed only in the third case would leave a reader unable to tell the other
- * two apart from a record that predates the counter.
+ * Because they are four different facts and only two of them are about an account. `null` is a run
+ * that died before it built an embedding (a dataset that would not parse); a serving reading is a run
+ * that made thousands of requests and was never refused; cooling is a throttle; latched is the
+ * incident. A block that printed only in the last case would leave a reader unable to tell the other
+ * three apart from a record that predates the counter.
  */
-describe('the embedding latch in the failure record', () => {
+describe('the pacing line says what the run was configured at', () => {
+  it('prints the schedule and how it moved', () => {
+    // The schedule and the valve answer different questions, and the pair is the diagnosis: a valve
+    // cooling on a client paced at 100 ms is the provider's problem, and on an unpaced client it is
+    // ours. Before this line existed every run was the second kind and the record could not say so.
+    const text = describeFailure({
+      progress: AT_QUESTION_ONE,
+      error: new Error('boom'),
+      latch: null,
+      pacing: {
+        floorMs: 100,
+        ceilingMs: 5_000,
+        intervalMs: 800,
+        refusals: 3,
+        served: 40,
+        raised: 3,
+        lowered: 1,
+      },
+    });
+    expect(text).toContain(
+      'pacing: floor 100 ms, ceiling 5000 ms, interval 800 ms — 3 refusal(s), 3 widened, 1 narrowed',
+    );
+  });
+
+  it('names the absence of a schedule instead of omitting the line', () => {
+    // `none` is the configuration that produced `44354315890`'s 431 refusals. A record that said
+    // nothing here would be indistinguishable from a record written before the field existed.
+    expect(describePacing(null)).toBe('none');
+  });
+});
+
+describe('the embedding quota valve in the failure record', () => {
   const LATCHED = {
-    calls: 1,
-    refusedByProvider: 1,
-    refusedAfterLatch: 430,
-    closure: { atCall: 1, status: 429, detail: '{"error":{"code":"1113","message":"余额不足"}}' },
+    calls: 3,
+    refusedByProvider: 3,
+    refusedAfterVerdict: 430,
+    state: 'latched',
+    closure: {
+      atCall: 3,
+      status: 429,
+      detail: '{"error":{"code":"1113","message":"余额不足"}}',
+      sustainedMs: 120_000,
+      refusals: 3,
+    },
   } as const;
 
-  it('prints the latch, the call that closed it and what it saved', () => {
+  it('prints the verdict, the call that produced it and what it saved', () => {
     const text = describeFailure({
       progress: { ...AT_QUESTION_ONE, index: 56 },
       error: new Error('no quota left'),
       latch: LATCHED,
     });
 
-    expect(text).toContain('LATCHED at call 1 (status 429)');
-    expect(text).toContain('1 provider refusal(s)');
-    // The number the latch bought: requests that never left the process.
+    expect(text).toContain('LATCHED at call 3 after 120000 ms of refusals (status 429');
+    // Per-outage and process-wide, side by side, because a run that survived one storm and died of a
+    // second has two numbers and they are not the same.
+    expect(text).toContain('3 refusal(s) in this outage');
+    expect(text).toContain('3 provider refusal(s) in 3 call(s)');
+    // The number the verdict bought: requests that never left the process.
     expect(text).toContain('430 refused without a request');
     // Beside the progress line, which is the other half of the bound: where the pass was.
     expect(text.indexOf('progress:')).toBeLessThan(text.indexOf('embedding: LATCHED'));
+  });
+
+  it('distinguishes a throttle being waited out from a verdict', () => {
+    // The state the previous repair could not express, and the one a reader most needs: a run that
+    // ends COOLING was refused and never got its probe answered, so nothing is known about the
+    // account -- whereas a latched run has an answer. Printing one line for both would make a tuning
+    // problem indistinguishable from an outage.
+    const text = describeFailure({
+      progress: AT_QUESTION_ONE,
+      error: new Error('no quota left'),
+      latch: {
+        calls: 40,
+        refusedByProvider: 2,
+        refusedAfterVerdict: 0,
+        state: 'cooling',
+        closure: null,
+        cooldownMs: 10_000,
+      },
+    });
+
+    expect(text).toContain('COOLING after 2 provider refusal(s) in 40 call(s) — cooldown 10000 ms');
+    expect(text).toContain('probe pending');
+    expect(text).not.toContain('LATCHED');
   });
 
   it('says a healthy account made no quota refusal, and how many calls it made', () => {
@@ -343,7 +410,14 @@ describe('the embedding latch in the failure record', () => {
     const text = describeFailure({
       progress: AT_QUESTION_ONE,
       error: new Error('boom'),
-      latch: { calls: 3129, refusedByProvider: 0, refusedAfterLatch: 0, closure: null },
+      latch: {
+        calls: 3129,
+        refusedByProvider: 0,
+        refusedAfterVerdict: 0,
+        state: 'serving',
+        closure: null,
+        cooldownMs: 0,
+      },
     });
 
     expect(text).toContain('embedding: no quota refusal in 3129 call(s)');

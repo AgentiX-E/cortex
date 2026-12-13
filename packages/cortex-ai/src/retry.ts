@@ -980,6 +980,19 @@ export async function retryableFetchWithStats(
       // somewhere the retry loop does not wrap") and left it open; this closes it.
       res = await withBufferedBody(res);
       attemptsMs.push(Date.now() - attemptStart);
+      // ## The schedule learns from every ANSWERED attempt, including the refused ones
+      //
+      // Placed here rather than in the refusal branches below, because an adaptive gate has to see
+      // the whole sequence to estimate a rate: a `200` is what tells it the current spacing is
+      // inside the limit, and a `429` is what tells it the spacing is outside. Observing only the
+      // refusals would leave the schedule monotone -- it could widen and never narrow -- and one
+      // bad minute would halve the run's throughput for its remaining hours.
+      //
+      // Transport failures are deliberately not reported: no status was received, so nothing was
+      // learned about the provider's admission decision, and a gate told otherwise would widen on
+      // a dead socket. `RequestPacer.observe` is therefore typed to take a status rather than a
+      // status-or-nothing, which makes the omission a property of the signature.
+      pacer?.observe?.(res.status);
     } catch (err) {
       attemptsMs.push(Date.now() - attemptStart);
       const thrown = err instanceof Error ? err : new Error(String(err));
