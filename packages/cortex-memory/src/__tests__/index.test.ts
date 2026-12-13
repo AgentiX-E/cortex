@@ -382,6 +382,103 @@ describe('cortex-memory extraction surface, through the published entry', () => 
     if (!badSpans.ok) expect(badSpans.stage).toBe('corpus');
   });
 
+  describe('cortex-memory tool surface and publication, through the published entry', () => {
+    const domains = [
+      {
+        id: 'research',
+        description: 'read-only retrieval',
+        tools: [
+          {
+            name: 'search',
+            parameters: [
+              { name: 'query', type: 'string', required: true },
+              { name: 'limit', type: 'number' },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'billing',
+        description: 'money movement',
+        tools: [
+          { name: 'refund', parameters: [{ name: 'order', type: 'string', required: true }] },
+        ],
+      },
+    ];
+
+    function surface(): memory.ToolSurface {
+      const reading = memory.createToolSurface({ domains });
+      if (!reading.ok) throw new Error(JSON.stringify(reading.problems));
+      return reading.surface;
+    }
+
+    it('renders one domain and resolves only what that domain enumerates', () => {
+      const published = surface();
+      expect(published.domains).toEqual(['billing', 'research']);
+      expect(published.render('research')).toBe('search(query: string, limit?: number)');
+      expect(published.resolve('research', 'search').ok).toBe(true);
+      const listing = published.list('research');
+      expect(listing.ok).toBe(true);
+      if (listing.ok) expect(listing.tools.map((one) => one.name)).toEqual(['search']);
+      expect(published.list('nope')).toMatchObject({ ok: false, reason: 'unknown-domain' });
+      expect(published.resolve('research', 'refund')).toMatchObject({
+        ok: false,
+        reason: 'unlisted-tool',
+      });
+    });
+
+    it('feeds its own refusal into the attributor, so a refused call names the layer to repair', () => {
+      const refused = surface().resolve('billing', 'search');
+      expect(refused.ok).toBe(false);
+      if (refused.ok) return;
+      const report = memory.attributeTurnFailures([refused.reason]);
+      expect(report.byClass.tool).toBe(1);
+      expect(report.dominant).toBe('tool');
+      expect(report.repair?.layer).toBe('tool');
+      expect(report.unattributed).toEqual([]);
+    });
+
+    it('walks a publication to published and refuses a log that was spliced', () => {
+      const opened = memory.openPublication({ id: 'onto-1', source: 'sha256:a' });
+      const review = memory.decidePublication(opened, {
+        action: 'submit',
+        actor: 'lambertyan',
+        note: 'ready for review',
+        source: 'sha256:a',
+      });
+      expect(review.ok).toBe(true);
+      if (!review.ok) return;
+      const published = memory.decidePublication(review.record, {
+        action: 'approve',
+        actor: 'lambertyan',
+        note: 'read and accepted',
+        source: 'sha256:a',
+      });
+      expect(published.ok).toBe(true);
+      if (!published.ok) return;
+      expect(published.record.state).toBe('published');
+      expect(memory.checkPublicationLog(published.record)).toEqual({ ok: true, decisions: 2 });
+      const spliced = { ...published.record, decisions: [] };
+      expect(memory.checkPublicationLog(spliced)).toMatchObject({
+        ok: false,
+        reason: 'log-out-of-order',
+      });
+    });
+
+    it('refuses a domain that would expose a tool the session layer would reject', () => {
+      const reading = memory.createToolSurface({
+        domains: [
+          {
+            id: 'agent',
+            tools: [{ name: 'finish', parameters: [{ name: 'done', type: 'boolean' }] }],
+          },
+        ],
+      });
+      expect(reading.ok).toBe(false);
+      if (!reading.ok) expect(reading.problems[0]?.problem).toBe('invalid-tool');
+    });
+  });
+
   it('publishes each closed enum with the map that defines it, so a caller can render a legend', () => {
     expect([...memory.HELD_REASONS].sort()).toEqual(Object.keys(memory.HELD_REASON_MEANING).sort());
     expect([...memory.GROUND_REASONS].sort()).toEqual(Object.keys(memory.GROUND_MEANING).sort());

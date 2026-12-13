@@ -652,8 +652,16 @@ describe('the census CLI survives output that is larger than a pipe buffer', () 
    * what fails when the pipe drops output.
    */
   it('emits the whole --json payload when the reader is a pipe', { timeout: 60_000 }, () => {
+    // `maxBuffer` is raised here for the same reason it is raised in `census()`: the report crossed
+    // 1 MiB when the tree grew (measured 1,127,342 B), and the default cut it at the buffer instead of
+    // at the CLI. The harness must not be the thing that truncates the payload it is asserting about,
+    // or the failure reads as "the CLI emitted broken JSON" when the CLI emitted all of it.
     const shell = (command: string): { status: number | null; stdout: string } => {
-      const result = spawnSync('bash', ['-c', command], { cwd: REPO_ROOT, encoding: 'utf8' });
+      const result = spawnSync('bash', ['-c', command], {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+        maxBuffer: 8 * 1024 * 1024,
+      });
       return { status: result.status, stdout: result.stdout };
     };
 

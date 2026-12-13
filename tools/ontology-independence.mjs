@@ -251,6 +251,36 @@ export async function noStoreRun(root) {
   const pairs = [];
   for (let at = 0; at < 9; at += 1) pairs.push({ baseline: false, feature: true });
   const paired = layer.admitPairedGate(pairs);
+  // The evolution path, driven the same way: a publication walked to published and verified against
+  // its own log, a tool surface rendered from one domain, and an attribution over the refusal that
+  // surface produces. All three are pure functions of their arguments, so reaching anything outside
+  // this file would throw rather than pass quietly.
+  const submitted = layer.applyPublishDecision(
+    layer.startPublish({ id: 'guard:onto', source: compiled.fingerprint }),
+    { action: 'submit', actor: 'guard', note: 'guard run', source: compiled.fingerprint },
+  );
+  const approved = submitted.ok
+    ? layer.applyPublishDecision(submitted.record, {
+        action: 'approve',
+        actor: 'guard',
+        note: 'guard run',
+        source: compiled.fingerprint,
+      })
+    : submitted;
+  const publication = approved.ok ? layer.verifyPublishLog(approved.record) : approved;
+  const published = layer.declareToolRegistry([
+    {
+      id: 'guard',
+      description: 'the guard run',
+      tools: [{ name: 'ping', parameters: [{ name: 'nonce', type: 'string', required: true }] }],
+    },
+  ]);
+  const listing = published.ok ? layer.toolsOf(published.registry, 'guard') : published;
+  const rendered = published.ok ? layer.renderToolList(listing) : '';
+  const refused = published.ok
+    ? layer.resolveToolCall(published.registry, 'guard', 'other')
+    : published;
+  const attributed = layer.attributeFailures(refused.ok ? [] : [refused.reason]);
 
   const problems = [];
   if (!report.conforms) problems.push('conforming instance did not conform');
@@ -262,10 +292,20 @@ export async function noStoreRun(root) {
   if (compiled.fingerprint !== layer.compileOntology(document).fingerprint) {
     problems.push('fingerprint is not stable across two compilations');
   }
-  if (!learned.ok) problems.push(`the learning path refused its own lexical arm: ${learned.detail}`);
+  if (!learned.ok)
+    problems.push(`the learning path refused its own lexical arm: ${learned.detail}`);
   if (learned.ok && learned.report.fabricated !== 0) problems.push('a term was fabricated');
-  if (learned.ok && learned.report.terms.length === 0) problems.push('the lexical arm found no term');
-  if (!paired.accepted) problems.push(`the paired gate refused nine gains and no loss: ${paired.reason}`);
+  if (learned.ok && learned.report.terms.length === 0)
+    problems.push('the lexical arm found no term');
+  if (!paired.accepted)
+    problems.push(`the paired gate refused nine gains and no loss: ${paired.reason}`);
+  if (!publication.ok) problems.push('a publication that walked the legal path did not verify');
+  if (rendered !== 'ping(nonce: string)') problems.push(`the tool surface rendered ${rendered}`);
+  if (refused.ok) problems.push('a tool outside the domain resolved');
+  if (attributed.dominant !== 'tool')
+    problems.push('an unlisted tool was not attributed to the tool layer');
+  if (attributed.unattributed.length > 0)
+    problems.push('a core refusal code was left unattributed');
   return {
     problems,
     observations: {
@@ -277,6 +317,9 @@ export async function noStoreRun(root) {
       rlCoverage: `${closure.coverage.implemented}/${closure.coverage.declared}`,
       learnedTerms: learned.ok ? learned.report.terms.length : 0,
       pairedPValue: paired.pValue,
+      publishedState: approved.ok ? approved.record.state : 'refused',
+      publicationDecisions: publication.ok ? publication.decisions : 0,
+      toolSurfaceLines: rendered === '' ? 0 : rendered.split('\n').length,
     },
   };
 }

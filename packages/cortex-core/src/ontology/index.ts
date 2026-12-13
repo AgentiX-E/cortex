@@ -539,6 +539,58 @@ export {
 } from './learning/admission.js';
 
 export {
+  REGISTRY_PROBLEM_MEANING,
+  ALLOWLIST_REFUSAL_MEANING,
+  declareToolRegistry,
+  renderToolList,
+  resolveToolCall,
+  toolsOf,
+  type RegistryReading,
+  type ToolCall,
+  type ToolCallRefusal,
+  type ToolDomain,
+  type ToolDomainProblem,
+  type ToolDomainProblemKind,
+  type ToolListing,
+  type ToolRegistry,
+} from './evolution/allowlist.js';
+
+export {
+  ATTRIBUTED_CODES,
+  ATTRIBUTION_REFUSAL_MEANING,
+  FAILURE_CLASSES,
+  FAILURE_CLASS_MEANING,
+  FAILURE_CLASS_OF,
+  FAILURE_REPAIR_MEANING,
+  attributeFailure,
+  attributeFailures,
+  repairFor,
+  type Attribution,
+  type AttributionRefusal,
+  type FailureClass,
+  type FailureReport,
+  type RepairTarget,
+} from './evolution/failure.js';
+
+export {
+  PUBLISH_REFUSAL_MEANING,
+  PUBLISH_STATES,
+  applyPublishDecision,
+  readPublishRecord,
+  startPublish,
+  verifyPublishLog,
+  type LogVerdict,
+  type PublishAction,
+  type PublishDecision,
+  type PublishOutcome,
+  type PublishReading,
+  type PublishRecord,
+  type PublishRefusal,
+  type PublishRequest,
+  type PublishState,
+} from './evolution/publish.js';
+
+export {
   DEFAULT_ALPHA,
   DEFAULT_RESAMPLES,
   DEFAULT_SEED,

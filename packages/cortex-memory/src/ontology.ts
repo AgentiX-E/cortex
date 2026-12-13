@@ -78,6 +78,14 @@ import {
   groundMentions,
   rankByBm25,
   validateRules,
+  attributeFailures,
+  declareToolRegistry,
+  renderToolList,
+  toolsOf,
+  resolveToolCall,
+  startPublish,
+  applyPublishDecision,
+  verifyPublishLog,
   recordFact,
   stateOf,
   verifyCitations,
@@ -127,6 +135,11 @@ import {
   type ModelProblem,
   type CatalogProblem,
   type Question,
+  type FailureReport,
+  type PublishRecord,
+  type ToolCall,
+  type ToolDomainProblem,
+  type ToolListing,
 } from '@agentix-e/cortex-core/ontology';
 
 /**
@@ -974,3 +987,63 @@ export function createLearningGate(options: LearningGateOptions): LearningGateRe
     }),
   };
 }
+
+/** What a host declares to get a published tool surface. */
+export type ToolSurfaceOptions = {
+  readonly domains: unknown;
+};
+
+/**
+ * The tool surface one process publishes.
+ *
+ * Three calls, one object: `render` for the prompt, `resolve` for the call, `list` for anything else.
+ * They are bound to one registry, so a domain cannot be added between the render and the call -- which
+ * is the failure this type exists to prevent, because a prompt that listed one surface and a resolver
+ * that accepted another is the exact gap an injected instruction looks for.
+ */
+export type ToolSurface = {
+  /** Every published domain, sorted. */
+  readonly domains: readonly string[];
+  readonly list: (domain: string) => ToolListing;
+  readonly resolve: (domain: string, tool: string) => ToolCall;
+  readonly render: (domain: string) => string;
+};
+
+/** Either the surface, or every domain that stopped it. */
+export type ToolSurfaceReading =
+  | { readonly ok: true; readonly surface: ToolSurface }
+  | { readonly ok: false; readonly problems: readonly ToolDomainProblem[] };
+
+/** Publish the domains a host declares and hand back the three calls that read them. */
+export function createToolSurface(options: ToolSurfaceOptions): ToolSurfaceReading {
+  const declared = declareToolRegistry(options.domains);
+  if (!declared.ok) return { ok: false, problems: declared.problems };
+  const registry = declared.registry;
+  return {
+    ok: true,
+    surface: Object.freeze({
+      domains: Object.freeze([...registry.domains.keys()].sort()),
+      list: (domain: string): ToolListing => toolsOf(registry, domain),
+      resolve: (domain: string, tool: string): ToolCall => resolveToolCall(registry, domain, tool),
+      render: (domain: string): string => renderToolList(toolsOf(registry, domain)),
+    }),
+  };
+}
+
+/** The three classes a turn failure is repaired in, and the batch report over them. */
+export type TurnFailureReport = FailureReport;
+
+/** One version under publication: its state, its source, and the decisions that got it there. */
+export type PublicationRecord = PublishRecord;
+
+/** Open a version at draft. Exposed so a host does not import from core to start one. */
+export const openPublication = startPublish;
+
+/** Apply one decision to a publication, and refuse anything outside the one legal path. */
+export const decidePublication = applyPublishDecision;
+
+/** Re-derive a publication's state from its log, which is what makes the log evidence. */
+export const checkPublicationLog = verifyPublishLog;
+
+/** Attribute a batch of refusal codes to content, tool or schema, without a catch-all bucket. */
+export const attributeTurnFailures = attributeFailures;
