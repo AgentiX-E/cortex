@@ -481,6 +481,7 @@ jobs:
             packages/cortex-memory/benchmark-*.md
             packages/cortex-memory/benchmark-*.json
             packages/cortex-memory/benchmark-error.log
+            packages/cortex-memory/admission.json
           retention-days: 90
 
       # The reading, printed into the log because the artifact is 20 MB and the three numbers that

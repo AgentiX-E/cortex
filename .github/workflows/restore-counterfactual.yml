@@ -229,6 +229,7 @@ jobs:
             packages/cortex-memory/benchmark-*.md
             packages/cortex-memory/benchmark-*.json
             packages/cortex-memory/benchmark-error.log
+            packages/cortex-memory/admission.json
             packages/cortex-memory/restore-calls.json
           retention-days: 90
 

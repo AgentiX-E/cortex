@@ -914,6 +914,7 @@ jobs:
             packages/cortex-memory/benchmark-*.md
             packages/cortex-memory/benchmark-*.json
             packages/cortex-memory/benchmark-error.log
+            packages/cortex-memory/admission.json
           retention-days: 30
 
       # The 60 MB artifact is the record. This is the part of it a decision needs.
