@@ -12,7 +12,8 @@
  *    check the way the W3C suite scores it.
  * 3. `exportOWL` / `exportSHACL` / `toJSONLD` — hand the model to another tool.
  * 4. `materializeRl` — derive what follows, with the coverage arithmetic stated.
- * 5. `ONTOLOGY_CAPABILITIES` — what this build claims, and how each claim is measured.
+ * 5. `decide` / `createProposal` — the review a change goes through, and the log it leaves.
+ * 6. `ONTOLOGY_CAPABILITIES` — what this build claims, and how each claim is measured.
  */
 
 export {
@@ -114,6 +115,25 @@ export {
   type RlRule,
   type RuleTable,
 } from './rl.js';
+
+export {
+  PROPOSAL_ACTIONS,
+  PROPOSAL_STATES,
+  TRANSITIONS,
+  activeDocument,
+  auditLog,
+  createProposal,
+  decide,
+  type ApprovalPolicy,
+  type Decision,
+  type Proposal,
+  type ProposalAction,
+  type ProposalDecision,
+  type ProposalEvent,
+  type ProposalState,
+  type PublishedArtefact,
+  type RefusalReason,
+} from './approval.js';
 
 export {
   BENCHMARKS,

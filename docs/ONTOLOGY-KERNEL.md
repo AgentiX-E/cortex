@@ -60,6 +60,29 @@ authored by the caller and compiled here, while a shapes graph is *received* —
 exported from another tool, already in a file. `gate.shaclText` and `createShapesGate` are inverses on
 the obligation a report states, which is asserted rather than assumed.
 
+A document is what a caller **wants** to be true; a published proposal is what a review **decided** is
+true. The same gate takes either, and a proposal that has not published — or that was withdrawn — is
+refused rather than compiled:
+
+```ts
+import { createOntologyGate, createProposal, decide } from '@agentix-e/cortex-memory';
+
+let proposal = createProposal({ id: 'p-1', document, fingerprint });
+for (const action of ['submit', 'approve', 'conclude', 'publish']) {
+  const outcome = decide(proposal, { action, actor, at });   // `at` is supplied; nothing reads a clock
+  if (!outcome.accepted) throw new Error(outcome.decision.reason);
+  proposal = outcome.proposal;
+}
+
+const gate = createOntologyGate(proposal);   // compiles the published contract
+// after `withdraw`, the same call throws: a withdrawn TBox is not a weaker truth
+```
+
+Every attempt is logged, including the refused ones, so "why is this still in review" is answerable
+from the value rather than from a service's audit table. `at` arrives in the event and the lease's
+expiry is compared against that same stamp: a log that read the clock would not replay, and a lease
+compared against "now" would make a publication depend on the machine that asked.
+
 Four properties of that surface matter:
 
 1. **Nothing is passed in but the document.** No storage, no connection string, no endpoint, no
@@ -73,9 +96,9 @@ Four properties of that surface matter:
    constraint it cannot evaluate is a shorter report the caller knows about, not a `conforms: true`
    nobody questions.
 
-## 3. The nine modules
+## 3. The ten modules
 
-The first eight are the layer; the ninth is the layer's own account of itself, and it is data rather
+The first nine are the layer; the tenth is the layer's own account of itself, and it is data rather
 than prose so that §6 can be generated from it. The conformance reader is the eighth because a claim
 measured by a tool outside the package is a claim no test can break — see §5.
 
@@ -89,6 +112,7 @@ measured by a tool outside the package is a claim no test can break — see §5.
 | `conformance.ts` | Reads a `sht:Validate` suite into cases and outcomes: three of them — ran, blocked, failed — with the blocked reason named | filter a case before counting it; treat an unimplemented component as a wrong answer |
 | `projection.ts` | `OntologyDocument` → shapes, OWL, SHACL, JSON-LD, fingerprint | read a graph back into the model |
 | `rl.ts` | OWL 2 RL forward closure over all 78 rules, coverage arithmetic with its per-table split, a witness for each of the 17 `false`-headed rules | claim completeness beyond those 78 rules, or decide a datatype outside its declared map |
+| `approval.ts` | The review a change goes through: six states, six actions, an exhaustive table, a decision log that records refusals, quorum, and a lease compared against the event's own stamp | read a clock; count a repeated approval as a second vote; delete the artefact a withdrawal points back to |
 | `capabilities.ts` | The 101-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus` | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site |
 
 Each of them is dependency-free, clock-free and environment-free; the closure walk refuses `node:`,
@@ -263,12 +287,12 @@ row in the code that cites a benchmark `BENCHMARKS` does not declare.
 | O-42 | Action preconditions | contract | semantic contracts (specified) | CONTRACT | offline | all-required policy; a missing precondition names its field path | specified |
 | O-43 | Reject reason algebra | contract | semantic contracts (specified) | CONTRACT | offline | closed enum; no unknown reason can be produced | specified |
 | O-44 | Append-only audit | contract | semantic contracts (specified) | CONTRACT | offline | existing prefix is byte-identical after an append | specified |
-| O-45 | Proposal state machine | approval | approval (specified) | CONTRACT | offline | no undefined transition in the exhaustive table | specified |
-| O-46 | Record before transition | approval | approval (specified) | CONTRACT | offline | a failed transition leaves a record | specified |
-| O-47 | Terminal rejection | approval | approval (specified) | CONTRACT | offline | a rejected proposal cannot be approved afterwards | specified |
-| O-48 | Withdrawal of an active artefact | approval | approval (specified) | CONTRACT | offline | pointer reverts; no data deleted | specified |
-| O-49 | Shadow retention | approval | approval (specified) | CONTRACT | offline | the previous projection remains readable for replay | specified |
-| O-50 | Quorum and lease | approval | governance (specified) | CONTRACT | offline | publish refused below quorum or with a foreign lease | specified |
+| O-45 | Proposal state machine | approval | core/ontology/approval.ts: TRANSITIONS | CONTRACT | offline | no undefined transition in the exhaustive table | shipped |
+| O-46 | Record before transition | approval | core/ontology/approval.ts: decide | CONTRACT | offline | a failed transition leaves a record | shipped |
+| O-47 | Terminal rejection | approval | core/ontology/approval.ts: TRANSITIONS.rejected | CONTRACT | offline | a rejected proposal cannot be approved afterwards | shipped |
+| O-48 | Withdrawal of an active artefact | approval | core/ontology/approval.ts: decide (withdraw) | CONTRACT | offline | pointer reverts; no data deleted | shipped |
+| O-49 | Shadow retention | approval | core/ontology/approval.ts: Proposal.shadow | CONTRACT | offline | the previous projection remains readable for replay | shipped |
+| O-50 | Quorum and lease | approval | core/ontology/approval.ts: ApprovalPolicy | CONTRACT | offline | publish refused below quorum or with a foreign lease | shipped |
 | O-51 | Port binding check | compliance | compliance (specified) | CONTRACT | offline | a port missing decide/verify/sign is fail-closed | specified |
 | O-52 | Fail-closed read side | compliance | compliance (specified) | CONTRACT | offline | unbound port refuses the read with engineWriteDelta = 0 | specified |
 | O-53 | Evidence signature | compliance | compliance (specified) | CONTRACT | offline | sign then verify succeeds; tamper and wrong key both refuse | specified |
@@ -348,6 +372,7 @@ The acceptance path is four layers, and none of them needs a service:
 | P1 | pin the W3C SHACL 1.0/1.2 Core snapshot on an isolated runner; publish partial and full compliance separately | full compliance on the implemented component subset; the excluded components named |
 | P2 | extend RL to the remaining 60 rules, in table order, with one test per rule | `implemented/78` rises with no rule removed from the denominator |
 | P3 | wire the gate into the write path as an **opt-in** validator, with the same absence semantics | no import from the gate in a non-ontology path; byte-identical output when absent |
+| P3b | **done**: the review (`approval.ts`, `O-45`–`O-50`) and the reviewed gate — `createOntologyGate(proposal)` compiles the published contract and refuses an unpublished or withdrawn one | `O-46`–`O-50` green through the package entry point, not through core |
 | P4 | LLMs4OL harness: term typing, taxonomy discovery, blind split | Reuse-task F1 at or above the published baseline |
 | P5 | OAEI harness: Conference track, P/R/F1 plus the two logical criteria | consistency violations = 0; conservativity reported |
 

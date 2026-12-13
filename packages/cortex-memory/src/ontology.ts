@@ -56,6 +56,7 @@ import {
   readShapesGraph,
   serializeNTriples,
   toJSONLD,
+  activeDocument,
   validateCapabilities,
   validateShapes,
   type Benchmark,
@@ -67,10 +68,40 @@ import {
   type NormalizedReport,
   type NTriplesOptions,
   type OntologyDocument,
+  type Proposal,
   type Quad,
   type RlClosure,
   type ShapesGraph,
   type ValidationReport,
+} from '@agentix-e/cortex-core/ontology';
+
+/**
+ * The review API, re-exported so a caller reaches the whole path through one import.
+ *
+ * A gate that accepts a `Proposal` is only reachable if the caller can obtain one, and a caller who
+ * has to know that `createProposal` lives in a different package will instead pass a bare document
+ * and skip the review. Re-exporting is not convenience here; it is what makes the reviewed path the
+ * shorter one.
+ */
+export {
+  PROPOSAL_ACTIONS,
+  PROPOSAL_STATES,
+  TRANSITIONS,
+  activeDocument,
+  auditLog,
+  createProposal,
+  decide,
+} from '@agentix-e/cortex-core/ontology';
+export type {
+  ApprovalPolicy,
+  Decision,
+  Proposal,
+  ProposalAction,
+  ProposalDecision,
+  ProposalEvent,
+  ProposalState,
+  PublishedArtefact,
+  RefusalReason,
 } from '@agentix-e/cortex-core/ontology';
 
 /** A compiled model plus the operations a caller performs with it. Every member returns a value. */
@@ -114,13 +145,46 @@ export type OntologyGate = {
 };
 
 /**
- * Compiles `document` and returns a gate over it.
+ * The document a gate should compile, from either input shape.
+ *
+ * Discriminated on `state` rather than a brand, because a `Proposal` is a plain value by design and
+ * a class instance could not be constructed by a caller who kept one in JSON.
+ */
+function documentOf(source: OntologyDocument | Proposal): OntologyDocument {
+  if (!('state' in source)) return source;
+  const document = activeDocument(source);
+  if (document === null) {
+    throw new Error(
+      `proposal ${source.id} is ${source.state} and publishes nothing; a gate compiles a published ` +
+        'contract, and a contract the review withdrew is not a weaker one',
+    );
+  }
+  return document;
+}
+
+/**
+ * Compiles a document -- or the document a reviewed proposal published -- and returns a gate.
+ *
+ * ## Why this takes a `Proposal` and not only a document
+ *
+ * A document is what a caller *wants* to be true. A published proposal is what the review *decided*
+ * is true. Those are different values, and the difference is the whole point of `decide` in
+ * `cortex-core/ontology`: without a path from a proposal to a gate, an approval process would exist
+ * and guard nothing, because every caller would go on handing documents straight in. That is the
+ * shape of the four gates `AUDIT-CODE-VS-DOCS.md` §6.1 records as shipped with no production
+ * caller, and it is the reason the union is here rather than a second constructor nobody calls.
+ *
+ * A proposal that has not published, or that was withdrawn, has no active contract and is refused
+ * with a message that says which state it is in. Refusing rather than falling back to the proposal's
+ * own document is deliberate: a withdrawn TBox is not a weaker truth, and a gate that compiled it
+ * anyway would validate new facts against a contract the review took back.
  *
  * The compilation happens once, at construction: a caller that validates ten thousand instances pays
  * for the shapes once. The projections are computed here too, because they are what the fingerprint
  * is over and a fingerprint that had to be recomputed per call would be a cache key nobody uses.
  */
-export function createOntologyGate(document: OntologyDocument): OntologyGate {
+export function createOntologyGate(source: OntologyDocument | Proposal): OntologyGate {
+  const document = documentOf(source);
   const compiled: CompiledOntology = compileOntology(document);
   const owl = exportOWL(compiled.document);
   const shacl = exportSHACL(compiled.document);

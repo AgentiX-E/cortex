@@ -17,7 +17,13 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { createOntologyGate, createShapesGate, ontologySupport } from '../ontology.js';
+import {
+  createOntologyGate,
+  createProposal,
+  createShapesGate,
+  decide,
+  ontologySupport,
+} from '../ontology.js';
 import type { OntologyDocument, Quad, ValidationReport } from '@agentix-e/cortex-core/ontology';
 import type { UnreadFamily } from '../ontology.js';
 import {
@@ -335,5 +341,57 @@ describe('the families this build does not read, published before the file arriv
     // One table, two renderings: the published `requirement` and the line in `ignored` are the same
     // sentence about the same predicate.
     expect(gate.ignored).toEqual([`${family.predicate} (${family.requirement}) on B_:node`]);
+  });
+});
+
+describe('a gate over a reviewed proposal', () => {
+  const DOC: OntologyDocument = {
+    id: 'https://example.test/reviewed',
+    classes: [{ id: 'https://example.test/Service', label: 'Service' }],
+    properties: [
+      {
+        id: 'https://example.test/owner',
+        kind: 'datatype',
+        domain: 'https://example.test/Service',
+        range: 'http://www.w3.org/2001/XMLSchema#string',
+        required: true,
+      },
+    ],
+  };
+  const AT = '2026-12-13T10:00:00+08:00';
+
+  function published(id = 'p-review'): ReturnType<typeof createProposal> {
+    let proposal = createProposal({ id, document: DOC, fingerprint: 'sha256:review' });
+    for (const action of ['submit', 'approve', 'conclude', 'publish'] as const) {
+      const outcome = decide(proposal, { action, actor: 'lambertyan', at: AT });
+      if (!outcome.accepted) throw new Error(`${action} refused: ${outcome.decision.reason ?? ''}`);
+      proposal = outcome.proposal;
+    }
+    return proposal;
+  }
+
+  it('compiles the published document, and the fingerprint is the document fingerprint', () => {
+    // The reviewed path and the direct path must reach the same contract, or a caller choosing
+    // between them would be choosing between two answers.
+    const fromProposal = createOntologyGate(published());
+    const fromDocument = createOntologyGate(DOC);
+    expect(fromProposal.fingerprint).toBe(fromDocument.fingerprint);
+    expect(fromProposal.stable).toBe(true);
+  });
+
+  it('refuses a proposal that has not published, naming the state it is in', () => {
+    const draft = createProposal({ id: 'p-draft', document: DOC, fingerprint: 'sha256:review' });
+    expect(() => createOntologyGate(draft)).toThrow(/is draft and publishes nothing/);
+  });
+
+  it('refuses a withdrawn proposal rather than falling back to its own document', () => {
+    // A withdrawn TBox is not a weaker truth. Compiling it anyway would validate new facts against
+    // a contract the review took back, which is the failure the approval process exists to prevent.
+    const proposal = published();
+    const withdrawn = decide(proposal, { action: 'withdraw', actor: 'lambertyan', at: AT });
+    expect(withdrawn.accepted).toBe(true);
+    expect(() => createOntologyGate(withdrawn.proposal)).toThrow(
+      /is withdrawn and publishes nothing/,
+    );
   });
 });

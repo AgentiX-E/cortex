@@ -31,11 +31,27 @@ export { TURN_CAP_ROUTES } from './types.js';
 // constructing a gate, and a build that never does behaves exactly as it did before. See
 // `ontology.ts` for why the capability lives here rather than behind a store.
 export {
+  PROPOSAL_ACTIONS,
+  PROPOSAL_STATES,
+  TRANSITIONS,
+  activeDocument,
+  auditLog,
   createOntologyGate,
+  createProposal,
   createShapesGate,
+  decide,
   ontologySupport,
+  type ApprovalPolicy,
+  type Decision,
   type OntologyGate,
   type OntologySupport,
+  type Proposal,
+  type ProposalAction,
+  type ProposalDecision,
+  type ProposalEvent,
+  type ProposalState,
+  type PublishedArtefact,
+  type RefusalReason,
   type ShapesGate,
   type UnreadFamily,
 } from './ontology.js';
