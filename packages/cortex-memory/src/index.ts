@@ -454,6 +454,11 @@ export {
  * `Corpus` class for the turn store, and a second `Corpus` that means "the spans a citation resolves
  * against" would be one word with two meanings at one import. It is reachable as `ExtractionGate['corpus']`,
  * which is the only way a caller meets it.
+ *
+ * `Fact` is on it, and it is the extracted statement -- subject, predicate, object -- not the stored
+ * record `@agentix-e/cortex-core` exports from `domain/fact.ts`. The two are told apart by the entry
+ * they come from rather than by name, which is the same rule the rest of this barrel follows: one
+ * meaning per import, and a caller who has both in hand wrote the import on purpose.
  */
 export {
   CITE_MEANING,
