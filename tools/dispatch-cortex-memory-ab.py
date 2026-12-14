@@ -123,6 +123,16 @@ INDEX_EMBEDDINGS = ("injected", "none")
 LEXICAL_WEIGHTING_VARIABLE = "CORTEX_MEMORY_LEXICAL_WEIGHTING"
 LEXICAL_WEIGHTINGS = ("flat", "idf")
 
+# §236.219. What two words are compared as in the lexical channel. Carried exactly like the weighting:
+# the workflow sits one input below GitHub's ceiling of 25, so a ninth condition travels as a repository
+# variable. `none` is the registered value -- surface words, which is what every archived artifact
+# matched on -- and `english` compares Porter stems from the same module the BEIR arm uses. Strict on
+# the value for the reason the weighting is: a dispatch that asked for stemming and silently matched
+# surfaces would publish an unchanged result under the candidate's name, and the artifact would say
+# `lexicalAnalysis=none`, which is true and answers a different question.
+LEXICAL_ANALYSIS_VARIABLE = "CORTEX_MEMORY_LEXICAL_ANALYSIS"
+LEXICAL_ANALYSES = ("none", "english")
+
 # What this dispatch is projected to cost, in CNY, written where the workflow can read it.
 #
 # Not an arm option and not a departure: it is the number the operator was shown and then chose to spend,
@@ -1271,6 +1281,31 @@ def lexical_weighting_switch(environ: dict[str, str] | None = None) -> str:
     )
 
 
+def lexical_analysis_switch(environ: dict[str, str] | None = None) -> str:
+    """The lexical channel's analysis this dispatch asks for: `none` or `english`.
+
+    Read from the dispatcher's environment for the reason `lexical_weighting_switch` is: `--set` is
+    checked against the registered table, and this is deliberately not a workflow input. Strict on the
+    value, because a typo that fell back to `none` would produce the registered arm's accuracy under a
+    dispatch that asked for stemming -- and the artifact would say `lexicalAnalysis=none`, which is
+    true and answers a different question.
+
+    `none` rather than blank on an absent variable, because it is the value every archived artifact was
+    measured under: an unset variable must reproduce the registration, not describe a choice.
+    """
+    raw = ((environ if environ is not None else os.environ).get(LEXICAL_ANALYSIS_VARIABLE) or "").strip()
+    if raw == "":
+        return "none"
+    if raw in LEXICAL_ANALYSES:
+        return raw
+    raise SystemExit(
+        f"{LEXICAL_ANALYSIS_VARIABLE} must be one of {LEXICAL_ANALYSES} (or unset): got {raw!r}. An "
+        "unrecognised analysis is refused rather than defaulted, because the two compare different "
+        "words: a run that silently matched surfaces would publish the registered arm's number under "
+        "the candidate's name."
+    )
+
+
 def session_clock_switch(environ: dict[str, str] | None = None) -> str:
     """Whether this dispatch labels the session boundaries: `off` or `on`.
 
@@ -2111,6 +2146,10 @@ def main(argv: list[str] | None = None) -> int:
     # only when the run moves it. `flat` is the registered value, so declaring it on a control run would
     # be the "names a field this run did not move" case the gate reports as an intention.
     lexical_weighting = lexical_weighting_switch()
+    # §236.219, on the same rule as the eight above: the artifact's own field name joins the declaration
+    # only when the run moves it. `none` is the registered value, so declaring it on a control run would
+    # be the "names a field this run did not move" case the gate reports as an intention.
+    lexical_analysis = lexical_analysis_switch()
     # §13.386, on the same rule as the six above: the artifact's own field name joins the declaration only
     # when the run moves it. `off` is the registered value, so declaring it on a control run would be the
     # "names a field this run did not move" case the gate reports as an intention.
@@ -2155,6 +2194,7 @@ def main(argv: list[str] | None = None) -> int:
             # nothing would be filed as a measurement of the configuration the project ships.
             *(("indexEmbedding",) if index_embedding != "injected" else ()),
             *(("lexicalWeighting",) if lexical_weighting != "flat" else ()),
+            *(("lexicalAnalysis",) if lexical_analysis != "none" else ()),
             *(("sessionClock",) if session_clock != "off" else ()),
             *(("resolution",) if resolution != adopted_rendering() else ()),
             # The second look's own field, on the same rule a tenth time: `memoryArmConfig.readerSearch` is
@@ -2200,6 +2240,8 @@ def main(argv: list[str] | None = None) -> int:
     # had no reason to look at.
     write_variable(INDEX_EMBEDDING_VARIABLE, index_embedding)
     write_variable(LEXICAL_WEIGHTING_VARIABLE, lexical_weighting)
+    write_variable(LEXICAL_ANALYSIS_VARIABLE, lexical_analysis)
+    print(f"{LEXICAL_ANALYSIS_VARIABLE} = {lexical_analysis}{' *' if lexical_analysis != 'none' else ''}")
     # The bill this dispatch quoted, before the dispatch rather than after it: the workflow's balance
     # pre-flight reads the variable when the job starts, and a figure written afterwards would describe the
     # next run. An empty value is a delete, which is how the workflow learns this run was unpriced.

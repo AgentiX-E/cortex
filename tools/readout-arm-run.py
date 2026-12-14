@@ -5487,6 +5487,12 @@ REGISTERED_CONDITIONS: dict[str, tuple[str, object]] = {
     # Absence reads as the registered value, because `toMemoryArmConfig` has written the field since
     # §212 and every artifact before it predates the stage it describes.
     'readerSearch': ('readerSearch', False),
+    # §236.219. The lexical analysis is the eleventh condition and the third carried by a repository
+    # variable for the input-ceiling reason. `none` is what `toMemoryArmConfig` writes when the arm did
+    # not choose one and what `lexical_analysis_switch` reads from an absent variable, so a run that
+    # leaves the analysis alone departs from nothing; without this seat the first `english` run would
+    # be refused after its money was spent, which is the `S14` failure in the other direction.
+    'lexicalAnalysis': ('lexicalAnalysis', 'none'),
 }
 
 ABSENT = '<-absent->'
