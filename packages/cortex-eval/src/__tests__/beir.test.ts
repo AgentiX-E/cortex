@@ -291,10 +291,9 @@ describe('scoring', () => {
     // document takes the only slot at depth 1 and the relevant one is never reached.
     const calibration = read(
       {
-        corpus: [
-          '{"_id":"q1","text":"zebra alpha"}',
-          '{"_id":"d1","text":"zebra beta"}',
-        ].join('\n'),
+        corpus: ['{"_id":"q1","text":"zebra alpha"}', '{"_id":"d1","text":"zebra beta"}'].join(
+          '\n',
+        ),
         queries: '{"_id":"q1","text":"zebra alpha"}',
         qrels: 'q1\td1\t1',
       },
