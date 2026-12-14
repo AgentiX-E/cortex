@@ -24,6 +24,7 @@ job reads those two and nothing else.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -782,3 +783,38 @@ def test_a_capability_that_stands_still_carries_no_verdict(tmp_path: Path) -> No
     assert result.returncode == 0, result.stdout + result.stderr
     assert 'by capability    : KU 1->1\n' in result.stdout
     assert '(down' not in result.stdout
+
+
+def test_the_workflow_room_table_matches_the_reference_configuration() -> None:
+    """The dispatch transcribed the room from S14; a typo there is a second variable.
+
+    Run 49319276705 dispatched the `english` candidate with `temporal: 24000` while the reference
+    recorded `48000`: the calibration printed `effectivePromptChars` and `maxPromptCharsByRoute` as
+    changed and the delta came out mostly as TR -313. A candidate is only attributable to its label
+    when the remaining configuration agrees with the reference, so the transcription is pinned here
+    rather than read by eye.
+    """
+    workflow = (REPO / '.github' / 'workflows' / 'lexical-recall.yml').read_text(encoding='utf-8')
+    match = re.search(r"CORTEX_MEMORY_MAX_PROMPT_CHARS:\s*'([^']+)'", workflow)
+    assert match is not None, 'the workflow no longer sets CORTEX_MEMORY_MAX_PROMPT_CHARS'
+    table = {
+        part.split(':', 1)[0]: int(part.split(':', 1)[1])
+        for part in match.group(1).split(',')
+        if part.strip()
+    }
+    reference = json.loads(
+        (REPO / 'tools' / 'lexical-recall-reference.json').read_text(encoding='utf-8')
+    )
+    assert table == reference['configuration']['maxPromptCharsByRoute'], (
+        'the workflow room table no longer equals the reference configuration; a candidate dispatched '
+        'with it would move a second variable alongside the one its label names'
+    )
+
+
+def test_the_workflow_forwards_the_lexical_analysis_axis() -> None:
+    """`lexical_analyzer` input and env forwarding, defaulting to the registered `none`."""
+    workflow = (REPO / '.github' / 'workflows' / 'lexical-recall.yml').read_text(encoding='utf-8')
+    assert re.search(r'\n      lexical_analyzer:\n', workflow) is not None
+    assert "default: 'none'" in workflow.split('lexical_analyzer:', 1)[1].split('candidate:', 1)[0]
+    forward = "CORTEX_MEMORY_LEXICAL_ANALYSIS: ${{ github.event.inputs.lexical_analyzer || 'none' }}"
+    assert forward in workflow
