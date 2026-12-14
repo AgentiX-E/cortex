@@ -1548,7 +1548,10 @@ asserted:
   the prompt digests to be equal, before and after a browser restart. That equality is the claim, not "it
   did not throw": a prompt is the product's output at the point where its cost is counted, so equality
   covers the assembly, the ordering, the retrieval and the renderer at once. The committed reading is
-  `packages/cortex-memory/test/browser/corpus-run.json`, and criterion `B3` reads it.
+  `packages/cortex-memory/test/browser/corpus-run.json`, and criterion `B3` reads it. The example
+  above is also run end to end from the published tarballs -- compiled against a clean install, executed
+  in Chromium over OPFS before and after a browser restart, and compared with Node -- in
+  `packages/cortex-memory/test/browser/manual-run.json`, criterion `B4`.
 - **Durability is the browser's, not yours.** The transcript survives the tab closing — the suite closes
   Chromium and reopens it — because OPFS is on disk, per **origin**. A second origin is a different memory,
   and "clear site data" is a delete with no warning. If your deployment needs a copy the user cannot lose,

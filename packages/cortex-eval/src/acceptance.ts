@@ -1870,6 +1870,30 @@ export const CRITERIA: readonly Criterion[] = [
       'A non-zero count means the composition — not the tier — stopped working in a browser, so "a customer can run this in a browser" is false as of this commit. The repair is the same as `B1`\u2019s: re-run `pnpm test:browser`, commit the fresh reading, and fix the composition if the failure is real. Two things this row is not. First, it is not `B1` with a different file: `B1` reads a suite that opens a tier and moves rows, and the defect that motivated this row was a composition no tier test can reach \u2014 `assembleMemory` had never been handed a transcript in a browser at all, and every unit test in `cortex-memory` was green while that was true. Second, `failed: 0` is not the whole claim: the suite\u2019s central assertion is an equality, `summary.digestMatches`, that the prompt the browser reproduces equals the one `node:sqlite` produced before it. A reading with `failed: 0` and `digestMatches: false` cannot exist \u2014 two of the eleven checks are that equality \u2014 which is why the boolean is not a separate row: it has no unit, and a threshold on a boolean is a row that either duplicates this one or is decoration.',
   },
 
+  // `B4` is the distribution leg the three rows above stop short of: `B3` runs the composition from
+  // the workspace sources, and `install-smoke` runs the packed tarballs only under Node. This row reads
+  // the one suite that starts from the tarballs, compiles the user manual's §6.8 example against them,
+  // and runs that exact example in Chromium over OPFS twice. Its prompt digest is pinned by the suite's
+  // own comparator, so a prompt-template change that leaves every check green still fails the reading.
+  {
+    id: 'B4',
+    capability: 'browser distribution',
+    metric: 'checks that failed in the committed manual-example reading',
+    dataset:
+      'cortex-memory manual suite: 6 checks, the §6.8 example read from docs/USER-MANUAL.md, compiled against packages installed from tarballs, run over OPFS in Chromium twice, prompt digest compared with Node',
+    comparator: 'equals',
+    threshold: 0,
+    unit: 'count',
+    kind: 'gate',
+    source: {
+      kind: 'artifact',
+      path: 'cortex/packages/cortex-memory/test/browser/manual-run.json',
+      key: 'summary.failed',
+    },
+    onMiss:
+      'A non-zero count means a customer who installs the published tarballs, copies the manual example and opens it in Chrome no longer gets the product that the Node baseline renders, so the browser distribution claim is false as of this commit. Re-run the probe with pnpm build done, commit the fresh reading when the change is intentional, and fix the tarballs or the manual when it is not. `installedOnly` in the reading is part of the claim: an input resolved from the workspace would mean the probe measured sources rather than what a consumer installs.',
+  },
+
   // ---- cost, part two: the criterion section 13.297.7 said was registered and was not ---------------
   //
   // This row exists because a document claimed it did. `PREREGISTRATION` 13.297.7 states "the

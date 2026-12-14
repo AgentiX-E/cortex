@@ -166,6 +166,13 @@
       "job": "browser",
       "workflow": ".github/workflows/verify.yml",
       "why": "A private window is a separate storage partition: the probe opens the product in the default context, then in one created with Target.createBrowserContext, and compares ten named checks. The ones that matter are that the tier is still OPFS rather than a fallback, that the claim acquires with Web Locks under the same pool name the other context holds (partition-scoped, so neither context can lock the other out), that the rows stay invisible to each other, and that a second tab inside the private window is still refused by name. A mechanism present in one context and silently absent in another is the failure this reading exists to rule out."
+    },
+    {
+      "path": "packages/cortex-memory/test/browser/manual-run.json",
+      "kind": "recomputed",
+      "workflow": ".github/workflows/verify.yml",
+      "job": "browser",
+      "why": "The Verify browser job re-runs the manual-example probe from packed tarballs in Chromium, then its `--check` step compares the fresh reading with this one check by check and digest by digest."
     }
   ]
 }

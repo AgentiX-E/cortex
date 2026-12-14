@@ -30,7 +30,7 @@
   "scripts": {
     "build": "rm -rf dist tsconfig.build.tsbuildinfo && tsc -p tsconfig.build.json",
     "test": "vitest run --coverage",
-    "test:browser": "node test/browser/corpus-probe.mjs",
+    "test:browser": "node test/browser/corpus-probe.mjs && node test/browser/manual-probe.mjs",
     "lint": "eslint src/ bench/",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.bench.json",
     "clean": "rm -rf dist *.tsbuildinfo coverage",
@@ -38,7 +38,8 @@
     "measure:spec-ceiling": "node --import tsx bench/measure-spec-ceiling.ts",
     "probe:multi-step": "node --import tsx bench/probe-multi-step.ts",
     "regrade": "node --import tsx bench/regrade-partial.ts",
-    "drift": "node --import tsx bench/reparse-report.ts"
+    "drift": "node --import tsx bench/reparse-report.ts",
+    "test:browser:manual": "node test/browser/manual-probe.mjs"
   },
   "dependencies": {
     "@agentix-e/cortex-core": "workspace:*"

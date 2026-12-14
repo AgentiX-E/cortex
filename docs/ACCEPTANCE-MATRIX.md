@@ -84,6 +84,7 @@ unrun    no value could be computed — reported, never counted as a pass
 | B1  | <!-- reading:B1 -->0      | = 0       | pass   | browser persistence                    | committed Chromium reading, 24 checks over 2,000 rows        |
 | B2  | <!-- reading:B2 -->0      | = 0       | pass   | browser persistence                    | committed Firefox reading, the same suite                    |
 | B3  | <!-- reading:B3 -->0      | = 0       | pass   | browser composition                    | committed corpus reading, 11 checks: the `full` profile over OPFS, across a restart, prompt digest against `node:sqlite` |
+| B4  | <!-- reading:B4 -->0      | = 0       | pass   | browser distribution                   | committed manual-example reading, 6 checks: the §6.8 example from `docs/USER-MANUAL.md` compiled against installed tarballs, OPFS twice in Chromium, prompt digest against Node |
 | C2  | <!-- reading:C2 -->48.7%  | ≤ 70.0%   | pass   | cost                                   | LongMemEval-S, paired, median evidence tokens per question   |
 | C3  | <!-- reading:C3 -->147.4% | ≤ 100.0%   | fail   | cost                                   | LongMemEval-S, billed prompt tokens per question at the reduced budget, as a fraction of the registered configuration; a cache hit is charged at 2% of a miss, and at the price list the arm actually runs against the same pair reads 102.6% |
 | C4  | <!-- reading:C4 -->0      | = 0       | pass   | cost                                   | every full-500 arm read, against the registered configuration |

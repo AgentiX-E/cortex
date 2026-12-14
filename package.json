@@ -63,6 +63,7 @@
     "guard:rerank-confirmation": "node tools/rerank-confirmation.mjs --self-test && node tools/rerank-confirmation.mjs --check cortex-docs/evidence/longmemeval/rerank-stage.json",
     "guard:publish-metadata": "node tools/publish-metadata.mjs --self-test && node tools/publish-metadata.mjs --check",
     "test:browser": "pnpm --filter @agentix-e/cortex-storage test:browser && pnpm --filter @agentix-e/cortex-memory test:browser",
+    "test:browser:manual": "pnpm --filter @agentix-e/cortex-memory test:browser:manual",
     "acceptance": "node tools/acceptance-check.mjs",
     "acceptance:check": "node tools/acceptance-check.mjs",
     "docs:crosscheck": "node tools/docs-crosscheck.mjs",

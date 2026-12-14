@@ -1,0 +1,150 @@
+{
+  "chrome": "/root/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome",
+  "origin": "http://127.0.0.1:32883",
+  "engine": "chromium",
+  "manual": {
+    "path": "docs/USER-MANUAL.md",
+    "heading": "### 6.8 The browser deployment, end to end",
+    "fenceLine": 1499,
+    "lines": 41,
+    "sha256": "bfc5a037616a9953fab8f0f5c34f393f3fa3dce25f7ed1bc7ecbbcd3a5c7af6c"
+  },
+  "built": {
+    "mainInputs": 152,
+    "workerInputs": 3,
+    "mainBytes": 531551,
+    "workerBytes": 5945,
+    "installedOnly": true
+  },
+  "baseline": {
+    "promptChars": 2546,
+    "promptDigest": 1330085205,
+    "promptCount": 1,
+    "corpusSize": 2,
+    "sessionOrder": [
+      "I moved to Berlin in March. | My landlord is called Anke."
+    ],
+    "answer": "Berlin",
+    "reply": "Berlin"
+  },
+  "phases": {
+    "write": {
+      "facts": {
+        "ok": true,
+        "transcriptTier": "opfs",
+        "transcriptEngine": "sqlite-wasm 3.54.1 on opfs-sahpool (journal: delete)",
+        "transcriptRefused": [],
+        "publishedTier": "opfs",
+        "publishedEngine": "sqlite-wasm 3.54.1 on opfs-sahpool (journal: delete)",
+        "publishedRefused": [],
+        "corpusSize": 2,
+        "sessions": [
+          [
+            "I moved to Berlin in March.",
+            "My landlord is called Anke."
+          ]
+        ],
+        "promptCount": 1,
+        "promptChars": 2546,
+        "promptDigest": 1330085205,
+        "logged": [
+          "Berlin"
+        ]
+      },
+      "checks": [
+        {
+          "name": "the manual example runs and opens OPFS for both stores",
+          "ok": true,
+          "detail": "sqlite-wasm 3.54.1 on opfs-sahpool (journal: delete) / sqlite-wasm 3.54.1 on opfs-sahpool (journal: delete)"
+        },
+        {
+          "name": "the manual example remembers the transcript and answers the question",
+          "ok": true,
+          "detail": "corpus 2 turn(s), logged [\"Berlin\"]"
+        },
+        {
+          "name": "the prompt the browser renders equals the installed packages on node",
+          "ok": true,
+          "detail": "chars 2546 vs 2546, digest 1330085205 vs 1330085205"
+        }
+      ]
+    },
+    "read": {
+      "facts": {
+        "ok": true,
+        "transcriptTier": "opfs",
+        "transcriptEngine": "sqlite-wasm 3.54.1 on opfs-sahpool (journal: delete)",
+        "transcriptRefused": [],
+        "publishedTier": "opfs",
+        "publishedEngine": "sqlite-wasm 3.54.1 on opfs-sahpool (journal: delete)",
+        "publishedRefused": [],
+        "corpusSize": 2,
+        "sessions": [
+          [
+            "I moved to Berlin in March.",
+            "My landlord is called Anke."
+          ]
+        ],
+        "promptCount": 1,
+        "promptChars": 2546,
+        "promptDigest": 1330085205,
+        "logged": [
+          "Berlin"
+        ]
+      },
+      "checks": [
+        {
+          "name": "the transcript survives the browser closing",
+          "ok": true,
+          "detail": "corpus 2 turn(s), sessions [[\"I moved to Berlin in March.\",\"My landlord is called Anke.\"]]"
+        },
+        {
+          "name": "the same question after a restart produces the same prompt",
+          "ok": true,
+          "detail": "chars 2546, digest 1330085205 vs 1330085205 (node) and 1330085205 (before restart)"
+        }
+      ]
+    }
+  },
+  "checks": [
+    {
+      "name": "the installed tarballs build the manual example for a browser",
+      "ok": true,
+      "detail": "152 inputs / 531551 B main, 3 input(s) / 5945 B worker, installedOnly=true"
+    },
+    {
+      "name": "the manual example runs and opens OPFS for both stores",
+      "ok": true,
+      "detail": "sqlite-wasm 3.54.1 on opfs-sahpool (journal: delete) / sqlite-wasm 3.54.1 on opfs-sahpool (journal: delete)"
+    },
+    {
+      "name": "the manual example remembers the transcript and answers the question",
+      "ok": true,
+      "detail": "corpus 2 turn(s), logged [\"Berlin\"]"
+    },
+    {
+      "name": "the prompt the browser renders equals the installed packages on node",
+      "ok": true,
+      "detail": "chars 2546 vs 2546, digest 1330085205 vs 1330085205"
+    },
+    {
+      "name": "the transcript survives the browser closing",
+      "ok": true,
+      "detail": "corpus 2 turn(s), sessions [[\"I moved to Berlin in March.\",\"My landlord is called Anke.\"]]"
+    },
+    {
+      "name": "the same question after a restart produces the same prompt",
+      "ok": true,
+      "detail": "chars 2546, digest 1330085205 vs 1330085205 (node) and 1330085205 (before restart)"
+    }
+  ],
+  "failures": [],
+  "summary": {
+    "checks": 6,
+    "passed": 6,
+    "failed": 0,
+    "digestMatches": true,
+    "survivesRestart": true
+  },
+  "note": "The manual example from §6.8 is read from docs/USER-MANUAL.md, compiled against packages installed from tarballs, and run in a real Chromium over OPFS twice on one profile and one origin. The prompt digest is compared with the same scenario assembled by the installed packages under Node. No model and no embedding service is called."
+}

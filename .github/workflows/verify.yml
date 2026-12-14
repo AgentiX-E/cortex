@@ -277,6 +277,9 @@ jobs:
           # variable would have them overwrite each other and the comparisons below report one
           # suite's checks against another's.
           CORTEX_RESULTS_CORPUS: /tmp/fresh-corpus-run.json
+          # The fifth reading: the manual example from docs/USER-MANUAL.md, compiled against the
+          # published tarballs and run over OPFS twice. Its own comparison step is below.
+          CORTEX_RESULTS_MANUAL: /tmp/fresh-manual-run.json
           # The fourth, and the one this job was missing. `bundle-probe.mjs` defaults to writing
           # `packages/cortex-storage/test/browser/bundle-run.json` -- the committed artefact -- so
           # every run of this job **overwrote the evidence in the workspace** and the artifact upload
@@ -365,6 +368,20 @@ jobs:
             --committed packages/cortex-storage/test/browser/bundle-run.json \
             --fresh /tmp/fresh-bundle-run.json
 
+      # The manual-example reading is the fourth browser artefact and the only one that starts from the
+      # published tarballs: it installs them in a clean consumer project, compiles §6.8 of the user
+      # manual and runs that example over OPFS twice in Chromium. Its comparator pins the prompt digest
+      # because a template change can leave every check green while changing the bytes a model reads.
+      - name: The manual probe's own rules can fail
+        run: node packages/cortex-memory/test/browser/manual-probe.mjs --self-test
+
+      - name: The committed manual-example reading still describes this tree
+        run: |
+          node packages/cortex-memory/test/browser/manual-probe.mjs \
+            --check \
+            --committed packages/cortex-memory/test/browser/manual-run.json \
+            --fresh /tmp/fresh-manual-run.json
+
       - name: Upload the readings
         if: always()
         uses: actions/upload-artifact@v4
@@ -377,7 +394,9 @@ jobs:
             /tmp/fresh-two-tab-run.json
             /tmp/fresh-quota-run.json
             /tmp/fresh-incognito-run.json
+            /tmp/fresh-manual-run.json
             packages/cortex-memory/test/browser/corpus-run.json
+            packages/cortex-memory/test/browser/manual-run.json
           if-no-files-found: ignore
 
   # `§10.2` gate 2 -- "the browser tier's persistence reproduces on at least two engines" -- had one

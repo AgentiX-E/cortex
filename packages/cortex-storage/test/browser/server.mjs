@@ -38,7 +38,11 @@ function mountFor(pathname, mounts) {
   return mounts.find((mount) => pathname.startsWith(mount.prefix));
 }
 
-export function serveDist(port = 0, extraMounts = []) {
+export function serveDist(port = 0, extraMounts = [], options = {}) {
+  // `vendorDir` lets a suite that installs from tarballs serve sqlite-wasm from the consumer's own
+  // node_modules, while the default keeps pointing at this workspace's copy. Without the override a
+  // distribution probe would be serving one asset tree and testing another.
+  const vendor = options.vendorDir ?? VENDOR;
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://localhost');
     let file;
@@ -59,9 +63,9 @@ export function serveDist(port = 0, extraMounts = []) {
       file = join(PACKAGE, normalize(url.pathname));
     } else if (url.pathname.startsWith('/vendor/')) {
       const name = normalize(url.pathname.slice('/vendor/'.length)).replace(/^(\.\.[/\\])+/, '');
-      file = join(VENDOR, name);
+      file = join(vendor, name);
     } else if (url.pathname.startsWith('/sqlite3-')) {
-      file = join(VENDOR, url.pathname.slice(1));
+      file = join(vendor, url.pathname.slice(1));
     } else if (url.pathname === '/favicon.ico') {
       response.writeHead(204).end();
       return;
