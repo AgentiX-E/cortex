@@ -115,6 +115,23 @@ const PLAN = {
       budget: 1352 * 1024,
     },
   ],
+  // The ontology subpath is the third projection of a downstream consumer (NovaDB), which loads it
+  // in the same process as its deterministic evaluation worker. Its promise is the same one the
+  // browser entries above make: pure values, no `node:` builtin, no storage, no network. Until now
+  // that promise was asserted by the consumer against the built dist; guarding the source entry here
+  // moves the failure into this repository's CI.
+  'packages/cortex-core': [
+    {
+      entry: 'src/ontology/index.ts',
+      portable: true,
+      // The closure measured 43 files, 682,134 B (666 KiB) on the round the entry was guarded; the
+      // rule is the same 1.08 headroom used for the product entry, so 666 x 1.08 = 719 KiB. What
+      // the budget catches is an accidental dependency (an ONNX runtime or a native driver is two
+      // orders of magnitude over it); a `node:` builtin reached from here fails the portable walk
+      // before size is consulted at all.
+      budget: 719 * 1024,
+    },
+  ],
   'packages/cortex-ai': [
     // The root is the remote-provider entry: a service that talks HTTP must not inherit an ONNX
     // runtime and 90 MB of weights.

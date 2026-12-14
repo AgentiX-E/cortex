@@ -121,6 +121,9 @@ const TARGETS = {
   './idb': 'browser',
   './sqlite': 'node',
   './pg': 'node',
+  // cortex-core's ontology kernel is loaded by a downstream consumer in the same process as its
+  // deterministic evaluation worker; the browser build is what makes that claim checkable.
+  './ontology': 'browser',
 };
 
 /**

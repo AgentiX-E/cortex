@@ -450,6 +450,72 @@ The acceptance path is four layers, and none of them needs a service:
    25 discordant pairs) plus a paired bootstrap interval at B ≥ 1000 with a fixed seed. Reported
    together, never one instead of the other.
 
+## 7a. Consumption contract: loading the kernel as a library
+
+A consumer that wants the ontology as a library rather than as a deployment imports one subpath:
+
+```ts
+import { ONTOLOGY_KERNEL_MANIFEST, compileOntology } from '@agentix-e/cortex-core/ontology';
+```
+
+### Entry point and runtime safety
+
+`packages/cortex-core/package.json` maps `"./ontology"` to `./dist/ontology/index.js` (types at
+`./dist/ontology/index.d.ts`) under the `import`, `browser`, `worker`, `node` and `default`
+conditions, and declares `sideEffects: false`; `engines.node` is `>=22.0.0`. The built closure of
+the entry is 43 modules and 119 import/export specifiers, every one relative and inside `dist/` — no
+`node:` builtin, no package specifier, no absolute path. The kernel therefore loads unchanged in a
+browser, a no-I/O worker or Node, and has no I/O, clock or network to provide. Three checks hold
+this claim inside this repository:
+
+- `tools/entry-guard.mjs` walks the source closure of `src/ontology/index.ts` as portable (budget
+  719 KiB, measured 666 KiB at the round the entry was guarded);
+- `tools/bundle-guard.mjs --package packages/cortex-core` bundles both subpaths with esbuild for
+  `platform: browser` against `tools/bundle-guard-core-baseline.json` (58554 B gzip for the root,
+  58835 B gzip for `./ontology` at the baseline);
+- `tools/ontology-kernel.mjs` walks the built closure and verifies the manifest against the built
+  module, including the `sha256Hex("abc")` vector.
+
+### The manifest and the guaranteed symbols
+
+`ONTOLOGY_KERNEL_MANIFEST` is exported from the same subpath. It states the `subpath`, `entry`,
+`types`, the `runtime` (`browser: true`, `worker: true`, `node: ">=22.0.0"`, `io: false`) and the
+30 guaranteed exports, each with `kind: "function"` and its JavaScript `arity` (`Function.length`).
+`tools/ontology-kernel.mjs --self-test` proves a missing symbol, a wrong arity, a missing runtime
+condition, a `node:` import and a bare package import each fail.
+
+The 30 guaranteed names are: `compileOntology`, `exportOWL`, `exportSHACL`, `validateShapes`,
+`materializeRl`, `declareIds`, `groundMentions`, `declareCatalog`, `verifyCatalog`, `compileModel`,
+`matchTerm`, `enumerateBridges`, `compileMetric`, `planAnswer`, `admitOperation`, `createProposal`,
+`decide`, `applyPatch`, `diffDocuments`, `traverseTyped`, `declareDocuments`, `extractCandidates`,
+`normaliseSurface`, `tokenise`, `canonicalJson`, `sha256Hex`, `iri`, `literal`, `canonicalQuads`,
+`fingerprintQuads`.
+
+Two notes on the contract a consumer should not guess: `sha256Hex` is exported by this subpath, so
+a consumer never needs to reach into `dist/cache/sha256.js`; and an error class named
+`CortexRefusal` is a consumer-side refusal type, not a Cortex export (the kernel returns tagged
+union values instead of throwing for its refusal paths). `exportOWL` treats `label` as optional: a
+class without one emits no `rdfs:label` triple rather than throwing, while `normaliseSurface`
+throws on a non-string (including `undefined`). `materializeRl` returns
+`{quads, derived, inconsistencies, iterations, reachedFixpoint, fingerprint, coverage, datatypePairs}`.
+
+### Return shapes and refusal conditions
+
+| Call | Shape / condition |
+|---|---|
+| `enumerateBridges`, `compileMetric`, `planAnswer` (metric tier) | `Artefact {body, provenance}` — not `{value, ...}` |
+| `validateShapes` | `{conforms, results, focusCensus}` |
+| `materializeRl` | `{quads, derived, inconsistencies, iterations, reachedFixpoint, fingerprint, coverage, datatypePairs}`; `coverage` is `{implemented: 78, declared: 78, falseHeadedImplemented: 17, falseHeadedDeclared: 17}` |
+| `compileModel` | refuses `duplicate-target` (two terms on one column) and `attribute-forbidden` (an `entity` or `relation` naming a column) |
+| `traverseTyped` | `hopCap` must be a non-negative integer; `0` is legal, negative or non-integer is `bad-hop-cap` |
+| `groundMentions` | a label shared by two identifiers is held as `ambiguous-label`; a `proposed` id is accepted only when its own label or alias matches the surface (`label-mismatch` / `unknown-identifier` otherwise); `fabricated` is the literal `0` |
+| `decide` | closed transition table: `conclude` moves to `approved`, `withdraw` leaves `published`, `rejected` is terminal for every action, a repeated `approve` by the same actor is `duplicate-approval` |
+
+The behavioural halves of this table are pinned by
+`packages/cortex-core/src/ontology/__tests__/ontology-kernel-contract.test.ts` (12 cases, imported
+through the public subpath only). The conformance claims behind the counts are §5's: SHACL 1.0 Core
+98/98 on the pinned snapshot and OWL 2 RL 78/78 implemented with 17/17 false-headed witnesses.
+
 ## 8. Roadmap, and what is deliberately not done yet
 
 | step | work | gate |

@@ -196,6 +196,19 @@ export {
 
 export { canonicalJson } from './canonical.js';
 
+// The subpath carries the digest its own signature path already uses, so a consumer of
+// `@agentix-e/cortex-core/ontology` never has to reach into `dist/cache/sha256.js` -- a build path,
+// not an entry point. See docs/ONTOLOGY-KERNEL.md, "Consumption contract".
+export { sha256Hex } from '../cache/sha256.js';
+
+export {
+  ONTOLOGY_KERNEL_MANIFEST,
+  type KernelExport,
+  type KernelExportKind,
+  type KernelManifest,
+  type KernelRuntime,
+} from './manifest.js';
+
 export {
   bindPort,
   governedRead,

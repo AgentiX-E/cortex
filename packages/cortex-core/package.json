@@ -15,11 +15,16 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./ontology": {
       "types": "./dist/ontology/index.d.ts",
-      "import": "./dist/ontology/index.js"
+      "browser": "./dist/ontology/index.js",
+      "worker": "./dist/ontology/index.js",
+      "node": "./dist/ontology/index.js",
+      "import": "./dist/ontology/index.js",
+      "default": "./dist/ontology/index.js"
     }
   },
   "files": [
@@ -48,5 +53,6 @@
     "fast-check": "^3.23.0",
     "typescript": "^5.7.0",
     "vitest": "^5.0.5"
-  }
+  },
+  "sideEffects": false
 }

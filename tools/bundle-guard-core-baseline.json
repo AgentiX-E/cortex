@@ -1,0 +1,14 @@
+{
+  "note": "Written by tools/bundle-guard.mjs --write. Byte counts are gzipped esbuild output for platform: browser; a re-run must reproduce them.",
+  "esbuild": "0.28.2",
+  "entries": {
+    ".": {
+      "gzip": 58554,
+      "bytes": 186339
+    },
+    "./ontology": {
+      "gzip": 58835,
+      "bytes": 197281
+    }
+  }
+}
