@@ -8,15 +8,21 @@ number produced by a harness anyone can re-run: Pyserini's `2cr` page scores the
 `rankByBm25` / `indexDocuments` pair the published `@agentix-e/cortex-core/ontology` subpath exports,
 and the one `cortex-memory`'s ontology façade reaches — on the same corpus and the same judgements, at
 zero tokens, under **two analyses** and at **two pairs of constants**, and then reproduced the anchored
-configuration rather than arguing about it. The floor read **0.4156** last round against the anchors'
+configuration rather than arguing about it. The floor read **0.4156** a round earlier against the anchors'
 **0.4659** and the gap was attributed to the missing analyser by elimination. That attribution was
 wrong by four points. Two defects came out of asking the question a second way: the analyser is worth
-**+1.1** over six datasets, and the arm had been **discarding query term frequency**, which is worth
-**+0.7** more over those six and **+3.8** on `ArguAna` alone. At the anchor's own configuration the
-reading is now **0.3622** against the anchors' **0.3963** over the same six — **−3.4 points** — and
-**four of the six land inside the ±0.02 band** (`SciFact` −1.83, `NFCorpus` −0.99, `FiQA` −0.81,
-`SciDocs` −0.42), where last round none did. The two that do not are `ArguAna` (−9.38) and `TREC-COVID`
-(−6.99), and those are now the named instrument gaps rather than a story about stemming.
+**+1.8** at production constants (**+1.2** at the anchored pair) over six datasets, and the arm had
+been **discarding query term frequency**, which is worth **+0.7** more over those six and **+3.8** on
+`ArguAna` alone. A third pass against the anchored command's own flags found three further
+instrument defects — the query's own document was never excluded (`--remove-query`), the gain was
+exponential rather than `trec_eval`'s linear relevance, and a negative qrels grade was counted
+(§13). With those repaired the reading at the anchor's own configuration is **0.3829** against the
+anchors' **0.3963** over the same six — **−1.3 points** — and **five of the six land inside the ±0.02
+band** (`SciFact` −1.83, `NFCorpus` −1.15, `FiQA` −0.81, `ArguAna` **+0.87**, `SciDocs` −0.42). The
+one that does not is `TREC-COVID` (−4.70), and that is now the single named instrument gap rather
+than a story about stemming. At production constants with the English analysis the arm reads
+**0.4030**, 0.67 above the anchor harness — a different configuration, reported beside it rather
+than in place of it.
 
 ## 1. What is measured, and what is deliberately not
 
@@ -46,10 +52,11 @@ one corpus**. The artifact therefore carries:
 - **`Δ anchored − anchor`** = what is left. Not "the analyser" any more: the analyser has a row.
 
 The first two are _interaction terms_, not two slices of one pie, and the document says so where the
-numbers are printed rather than in a footnote: `Δ analysis` is +2.05 at production constants and +1.69
-at the anchored ones, and `Δ constants` is −1.80 on the unanalysed arm and −2.16 on the analysed one.
-The sign of the constants effect is the same under both analyses (the anchored pair is worse on these
-three collections); the size of it is not. That is what an interaction looks like, and reporting the
+numbers are printed rather than in a footnote: `Δ analysis` is +1.82 at production constants and +1.19
+at the anchored ones, and `Δ constants` is −1.39 on the unanalysed arm and −2.02 on the analysed one.
+The anchored pair is worse on five of six under the analysed arm and on four of six unanalysed
+(`SciFact` unanalysed is +0.002 the other way, and `TREC-COVID` +0.005); the size of the constants
+effect is not the same under both analyses. That is what an interaction looks like, and reporting the
 four numbers is cheaper than pretending it is two.
 
 ## 3. Readings
@@ -61,30 +68,30 @@ Pyserini `2cr` at `d1b7731`, condition `BM25 flat`, `ndcg_cut.10`. Cost: **0**.
 | --------------------- | -------- | ------ | ----- | ----------------------- | -------------------- | ------ | ----------- | ------------------- |
 | SciFact               | none     | 300    | 0     | 0.6414                  | 0.6432               | 0.6789 | +0.0019     | −0.0357             |
 | SciFact               | english  | 300    | 0     | 0.6681                  | **0.6606**           | 0.6789 | −0.0075     | **−0.0183**         |
-| NFCorpus              | none     | 323    | 0     | 0.2964                  | 0.2935               | 0.3218 | −0.0030     | −0.0283             |
-| NFCorpus              | english  | 323    | 0     | 0.3123                  | **0.3119**           | 0.3218 | −0.0005     | **−0.0099**         |
+| NFCorpus              | none     | 323    | 0     | 0.2952                  | 0.2922               | 0.3218 | −0.0030     | −0.0296             |
+| NFCorpus              | english  | 323    | 0     | 0.3106                  | **0.3103**           | 0.3218 | −0.0003     | **−0.0115**         |
 | FiQA                  | none     | 648    | 38    | 0.2311                  | 0.2237               | 0.2361 | −0.0074     | −0.0124             |
 | FiQA                  | english  | 648    | 38    | 0.2427                  | **0.2280**           | 0.2361 | −0.0147     | **−0.0081**         |
-| ArguAna               | none     | 1 406  | 0     | 0.3410                  | 0.2881               | 0.3970 | −0.0528     | −0.1089             |
-| ArguAna               | english  | 1 406  | 0     | 0.3599                  | 0.3032               | 0.3970 | −0.0567     | −0.0938             |
+| ArguAna               | none     | 1 406  | 0     | 0.4595                  | 0.3848               | 0.3970 | −0.0747     | −0.0122             |
+| ArguAna               | english  | 1 406  | 0     | 0.4878                  | **0.4057**           | 0.3970 | −0.0820     | **+0.0087**         |
 | SciDocs               | none     | 1 000  | 0     | 0.1482                  | 0.1430               | 0.1490 | −0.0052     | −0.0060             |
-| SciDocs               | english  | 1 000  | 0     | 0.1522                  | **0.1448**           | 0.1490 | −0.0074     | **−0.0042**         |
-| TREC-COVID            | none     | 50     | 1     | 0.5125                  | 0.5141               | 0.5947 | +0.0017     | −0.0806             |
-| TREC-COVID            | english  | 50     | 1     | 0.5332                  | 0.5248               | 0.5947 | −0.0084     | −0.0699             |
-| **mean over the six** | none     | 3 727  |       | 0.3618                  | 0.3509               | 0.3963 | −0.0109     | −0.0454             |
-| **mean over the six** | english  | 3 727  |       | **0.3781**              | **0.3622**           | 0.3963 | −0.0159     | **−0.0341**         |
+| SciDocs               | english  | 1 000  | 0     | 0.1522                  | **0.1448**           | 0.1490 | −0.0073     | **−0.0042**         |
+| TREC-COVID            | none     | 50     | 1     | 0.5335                  | 0.5386               | 0.5947 | +0.0051     | −0.0561             |
+| TREC-COVID            | english  | 50     | 1     | 0.5568                  | **0.5477**           | 0.5947 | −0.0092     | **−0.0470**         |
+| **mean over the six** | none     | 3 727  |       | 0.3848                  | 0.3709               | 0.3963 | −0.0139     | −0.0253             |
+| **mean over the six** | english  | 3 727  |       | **0.4030**              | **0.3829**           | 0.3963 | −0.0202     | **−0.0134**         |
 
 Δ analysis, per dataset, at each constant pair:
 
 | dataset      | at production constants | at anchored constants |
 | ------------ | ----------------------- | --------------------- |
 | SciFact      | +0.0267                 | +0.0173               |
-| NFCorpus     | +0.0159                 | +0.0184               |
+| NFCorpus     | +0.0154                 | +0.0181               |
 | FiQA         | +0.0117                 | +0.0043               |
-| ArguAna      | +0.0189                 | +0.0151               |
+| ArguAna      | +0.0282                 | +0.0209               |
 | SciDocs      | +0.0040                 | +0.0019               |
-| TREC-COVID   | +0.0207                 | +0.0107               |
-| **mean (6)** | **+0.0163**             | **+0.0113**           |
+| TREC-COVID   | +0.0233                 | +0.0091               |
+| **mean (6)** | **+0.0182**             | **+0.0119**           |
 
 Seven things in those two tables are worth stating rather than leaving to the reader:
 
@@ -92,31 +99,37 @@ Seven things in those two tables are worth stating rather than leaving to the re
    `0.429` is a mean over eighteen collections that include `Quora` (0.789) and `FEVER` (0.753); a
    six-dataset mean compared to it would be a comparison of two populations. This is the defect the
    capability row `O-90` used to carry and no longer does.
-2. **Four of six datasets reproduce their anchor's configuration inside ±0.02**: `SciFact` −1.83,
-   `NFCorpus` −0.99, `FiQA` −0.81, `SciDocs` −0.42. Last round the same arm was 3.4 and 2.8 points short
-   on the two it scored and no dataset was inside the band. An instrument that cannot reproduce a harness
-   it is calibrated against cannot attribute a difference to a cause; four of six is the first pass where
-   it can, on most of the board.
-3. **Two do not, and they are the named gaps.** `ArguAna` −9.38 and `TREC-COVID` −6.99. `ArguAna`'s
-   queries are two-hundred-token arguments and its documents are long, so it is where a _weighting_
-   difference shows up and a _vocabulary_ difference does not: the analyser moves it +1.5 while it moves
-   `SciFact` +1.7. `TREC-COVID` is 50 queries over 171 332 documents with dozens of judgements each, so
-   it is the other direction: the ideal gain is computed over the whole judgement list and the top ten
-   holds a small share of it.
+2. **Five of six datasets reproduce their anchor's configuration inside ±0.02**: `SciFact` −1.83,
+   `NFCorpus` −1.15, `FiQA` −0.81, `ArguAna` +0.87, `SciDocs` −0.42. Earlier the same arm was 3.4 and
+   2.8 points short on the two it scored and no dataset was inside the band; the previous round got
+   four of six, and the self-hit and gain repairs in §13 moved the fifth (`ArguAna`) above its anchor.
+   An instrument that cannot reproduce a harness it is calibrated against cannot attribute a
+   difference to a cause; five of six is the first pass where it can, on almost the whole board.
+3. **One does not, and it is the named gap.** `TREC-COVID` −4.70 at the anchored pair (and −5.61
+   unanalysed). Its 50 queries carry dozens of judgements each, so the ideal gain is computed over
+   the whole judgement list while the top ten holds a small share of it. The arm's earlier −6.99 was
+   inflated by the exponential-gain defect (`2^rel − 1` against `trec_eval`'s linear `rel`); the
+   repair moved the row 2.3 points without closing it. `ArguAna`'s former −9.38 was not a weighting
+   difference: 1,298 of its 1,406 queries are corpus documents verbatim, the anchor's
+   `--bm25 --remove-query` drops the query itself, and the arm was scoring the query as its own first
+   hit. Excluding it moved `english` from 0.3032 to **0.4057**, +0.87 above the anchor.
 4. **The constants are not the lever, and under one analysis they are not even the same sign.** On
-   `SciFact` they are worth +0.002; on `ArguAna` −0.053 against production, because `b = 0.75`
-   normalises by length harder and `ArguAna`'s documents are long. On the analysed arm the production
-   pair wins on five of six and loses on `TREC-COVID` by 0.008. There is no pair that wins six
-   collections, which is why the production pair stays where it is and the arm reports both.
+   `SciFact` they are worth +0.002 on the unanalysed arm and −0.008 analysed; on `ArguAna` −0.075 to
+   −0.082 against production, because `b = 0.75` normalises by length harder and `ArguAna`'s
+   documents are long. On the analysed arm the production pair wins on five of six and loses on
+   `TREC-COVID` by 0.009. There is no pair that wins six collections, which is why the production
+   pair stays where it is and the arm reports both.
 5. **A third of the queries are still missed, not merely mis-ordered.** On the analysed arm the top ten
-   held **no** judged-relevant document for **55/300**, **101/323**, **336/648**, **348/1406**,
-   **515/1000** and **3/50** queries. The `ArguAna` count was **492** on the arm this round started from:
-   the query-frequency repair took 96 of those and the analyser 48 more, which is how a weighting defect
-   and a vocabulary defect show up in one number rather than in two paragraphs.
-6. **The analyser's value shrinks as the collections get harder.** +1.7, +1.8, +0.4, +1.5, +0.2, +1.1:
-   `FiQA` and `SciDocs` are the two where stemming buys almost nothing, because their queries are already
-   short and their gold documents already share the query's words. A single mean over six (+1.1) hides
-   that, and the per-dataset column is why the arm reports six rows rather than one.
+   held **no** judged-relevant document for **55/300**, **101/323**, **336/648**, **315/1406**,
+   **515/1000** and **3/50** queries. The `ArguAna` count was **492** on the arm this round started
+   from: the query-frequency repair took 96 of those, the analyser 48 more, and the self-hit
+   exclusion 33 more — which is how a weighting defect, a vocabulary defect and an instrument defect
+   show up in one number rather than in three paragraphs.
+6. **The analyser's value shrinks as the collections get harder.** At the anchored pair +1.7, +1.8,
+   +0.4, +2.1, +0.2, +0.9 (mean +1.2; at production constants +2.7, +1.5, +1.2, +2.8, +0.4, +2.3,
+   mean +1.8): `FiQA` and `SciDocs` are the two where stemming buys almost nothing, because their
+   queries are already short and their gold documents already share the query's words. A single mean
+   over six hides that, and the per-dataset column is why the arm reports six rows rather than one.
 7. **`SciDocs` reads 0.1482 on the unanalysed arm, against 0.1486 in the first pass.** The difference is
    query term frequency on queries of two or three words — small, and in the direction that says the
    dedupe was not the reason that collection reproduced its anchor in the first place.
@@ -233,24 +246,25 @@ where the paper says `>1`.
 
 ## 9. Where this puts the floor against `SOTA`
 
-|                                                   | cortex              | published `BM25` on the same datasets | conclusion                                    |
-| ------------------------------------------------- | ------------------- | ------------------------------------- | --------------------------------------------- |
-| `BEIR` nDCG@10, production constants, no analysis | 0.3618 (6 datasets) | 0.3963 (same 6)                       | below the floor by 3.45 points                |
-| `BEIR` nDCG@10, production constants, `english`   | **0.3781**          | 0.3963                                | below by 1.82 — but a different configuration |
-| `BEIR` nDCG@10, anchor's configuration            | 0.3622              | 0.3963                                | **below by 3.41**, the comparable number      |
-| datasets inside ±0.02 of their anchor             | 4 of 6              | —                                     | `ArguAna` and `TREC-COVID` are the outliers   |
-| `BEIR` mean over eighteen, published              | —                   | 0.429                                 | not comparable to a six-dataset mean          |
+|                                                   | cortex              | published `BM25` on the same datasets | conclusion                                          |
+| ------------------------------------------------- | ------------------- | ------------------------------------- | --------------------------------------------------- |
+| `BEIR` nDCG@10, production constants, no analysis | 0.3848 (6 datasets) | 0.3963 (same 6)                       | below the floor by 1.14 points                      |
+| `BEIR` nDCG@10, production constants, `english`   | **0.4030**          | 0.3963                                | above by 0.67 — but a different configuration       |
+| `BEIR` nDCG@10, anchor's configuration            | 0.3829              | 0.3963                                | **below by 1.34**, the comparable number            |
+| datasets inside ±0.02 of their anchor             | 5 of 6              | —                                     | `TREC-COVID` alone is the outlier                   |
+| `BEIR` mean over eighteen, published              | —                   | 0.429                                 | not comparable to a six-dataset mean                |
 
 The last row of the second column is the one to read twice: the published `BEIR` eighteen-dataset mean
 (`0.429`) is _above_ every reading here, including the best one, and it is a mean over a population that
 contains `Quora` (0.789) and `FEVER` (0.753). The only honest use of these numbers is per dataset; the
 mean exists to keep a summary that names its own denominator.
 
-**cortex is not `SOTA` on `BEIR`, and it is not ahead of a plain `BM25` either.** It is 3.41 points
-behind that harness at that harness's own configuration, with four of six datasets inside two points and
-two outside by seven and nine. The competitive question on this board is not "beat `BM25`", it is "beat
+**cortex is not `SOTA` on `BEIR`.** At the anchor harness's own configuration it is 1.34 points behind
+(and 3 of 6 unanalysed rows inside two points, 5 of 6 analysed); at production constants with the
+English analysis it is 0.67 above that harness, which is a different configuration and does not make
+the comparable row disappear. The competitive question on this board is not "beat `BM25`", it is "beat
 the dense and reranked systems above it" (`bge-small` 0.713 on `SciFact`, cross-encoder rerank above
-that); a floor three points under `BM25` cannot be the starting line for that race. Naming it is the
+that); a floor 1.3 points under `BM25` cannot be the starting line for that race. Naming it is the
 point of the board.
 
 ## 10. Cost, and how to reproduce
@@ -258,10 +272,11 @@ point of the board.
 **0 CNY.** No model, no embedding, no judge, no credential — the arm is deterministic arithmetic over a
 public corpus, so it is the one measurement in this campaign that can be dispatched while the provider
 account is empty. The only spend is runner minutes, bounded at 180 in `.github/workflows/beir-bm25.yml`
-(dispatch-only, per constraint 15). Two dispatches produced the six rows above: 310 seconds for the three
-datasets scored in the sandbox, and one runner job for the other three.
+(dispatch-only, per constraint 15). The six rows above are run `49414562764`, one runner job over the
+six-dataset default after the three instrument repairs in §13; the sandbox re-scored its three local
+datasets with the same code (`evidence/beir/report.json`) and agrees row for row.
 
-That second job is worth recording because its first attempt failed on memory rather than on arithmetic:
+The runner job is worth recording because its first attempt failed on memory rather than on arithmetic:
 `TREC-COVID`'s 171,332 documents exhausted Node's **four-gigabyte default heap** fourteen minutes in
 (`Ineffective mark-compacts near heap limit`, 4,029 of 4,130 MB), and the log held **no progress at all**
 because the table is written once, at the end. The step now runs at eight gigabytes and the bench prints
@@ -277,29 +292,33 @@ node --import tsx bench/beir.ts --data /tmp/beir --only scifact,nfcorpus,arguana
 ```
 
 This sandbox fetched `fiqa`, `scidocs` and `trec-covid` over a link that delivered ~7 KB/s, which is a
-fact about the sandbox rather than about the arm, so those three rows come from the runner
-(`evidence/beir/report-runner.json` in `cortex-docs`, run `49143242206`). The artifact prints a dataset
-it did not score as `skipped` with the path it looked in, and each row carries its own `scored`,
-`blankDocuments` and `missed` counts, so a partial run cannot be read as a complete one.
+fact about the sandbox rather than about the arm; the sandbox therefore cannot rebuild the runner
+artifact in place, so the complete six-dataset job is kept as
+`evidence/beir/report-runner.json` in `cortex-docs` (run `49414562764`) and the local three-dataset
+re-score as `evidence/beir/report.json`. The artifact prints a dataset it did not score as `skipped`
+with the path it looked in, and each row carries its own `scored`, `blankDocuments` and `missed`
+counts, so a partial run cannot be read as a complete one.
 
 ## 11. What this changes, and what it does not
 
 **Changes.** The arm can be run under `Lucene`'s analysis, and the analysis is measured rather than
-inferred: **+1.1** points over six datasets and positive on all six at both constant pairs, +1.7 and
-+1.8 on the two where stemming has the most to do. `rankByBm25` weights query terms by frequency, which
-is the model. A blank document is an indexable document with no terms rather than a corpus-wide refusal.
-`O-90`'s acceptance is a paired comparison against the anchor for _that dataset_, with any mean taken
-only over the datasets both sides cover — and four of six now meet it. The arm scales to a
-171,332-document corpus once the process is given more than Node's default heap, and it prints a row as
-it goes so the next failure is diagnosable. `docs/ONTOLOGY-KERNEL.md`'s capability table is regenerated
-from the same declarations the gate reads.
+inferred: **+1.8** points over six datasets at production constants (**+1.2** at the anchored pair) and
+positive on all six at both constant pairs, +2.7 and +2.1 on the two where stemming has the most to do.
+`rankByBm25` weights query terms by frequency, which is the model. The scorer excludes the query's own
+document as `--remove-query` does, sums linear gain as `trec_eval`'s `ndcg_cut` does, and treats a
+negative grade as unjudged (§13). A blank document is an indexable document with no terms rather than a
+corpus-wide refusal. `O-90`'s acceptance is a paired comparison against the anchor for _that dataset_,
+with any mean taken only over the datasets both sides cover — and **five of six** now meet it. The arm
+scales to a 171,332-document corpus once the process is given more than Node's default heap, and it
+prints a row as it goes so the next failure is diagnosable. `docs/ONTOLOGY-KERNEL.md`'s capability
+table is regenerated from the same declarations the gate reads.
 
 **Does not change.** No product default moved. `BM25_DEFAULTS` stays at `1.2 / 0.75`, and the analysis
-default stays `none`, because the analyser's other consumer is the memory arm's ranking and its reading
-is 500 `LongMemEval` questions that cost money and have not been taken. The evidence that it would help
-is the same table as above (+1.7 to +2.7 on every dataset); the evidence that it would not hurt the
-memory arm does not exist yet, and a shared-code change with one of two arms measured is the shape of
-change this campaign has reverted before. That run is the next one.
+default stays `none`. The 500-question `LongMemEval` run that decides the memory arm's default was
+taken (`PREREG-LEXICAL-ANALYSIS.md`, run `49407995240`): `english` read 94.10% against the registered
+arm's 93.05%, +1.05 points, but the paired exact McNemar is b = 15, c = 7, p = 0.134 — the pre-registered
+adoption bar was not met, so `none` stays the default with a null result on record rather than an
+unmeasured hope.
 
 ## 12. The option on the product side
 
@@ -335,6 +354,34 @@ query; keeping the analysis on the index is the same property `lexicalWeighting`
 queries, scored by summed term frequencies. The memory arm scores coverage of a question's distinct
 terms over a turn, then fuses by rank with a vector channel. Every matched key earns full credit in
 that score, so a stem that merges two unrelated words manufactures a match, not merely a tie. The
-experiment that decides it is the 500-question run with `lexicalAnalysis=english` against the
-registered arm; until that reading exists, `none` is the default and the artifact names whichever
-value a run chose.
+500-question run with `lexicalAnalysis=english` against the registered arm has now been taken
+(`docs/PREREG-LEXICAL-ANALYSIS.md`, run `49407995240`): +1.05 points on the four-run mean, exact paired
+McNemar p = 0.134 — not significant — with `IE` +3.50 and `KU` −1.04, so the pre-registered adoption
+criterion failed and `none` remains the default. The artifact still names whichever value a run chose.
+
+## 13. The three defects the anchored command found: self-hit, gain convention, negative grade
+
+The anchor is `Pyserini`'s `--bm25 --remove-query` scored by `ndcg_cut.10`. Re-reading our scoring path
+against the flags rather than only the constants found three discrepancies:
+
+1. **The query's own document was ranked.** `ArguAna`'s 1,406 queries are 1,298 corpus documents
+   verbatim; the anchor's `--remove-query` drops the query document from the results, while
+   `rankByBm25` ranked the query's own text first. The fix asks for `depth + 1` hits, removes
+   `hit.docId === query.id` and slices to `depth` (asking for `depth` and filtering afterwards would
+   return nine results whenever the query appeared in the top ten). Measured at the anchored
+   constants: `english` 0.3032 → **0.4057**, `none` 0.2881 → 0.3848; production `english` 0.3599 →
+   0.4878. This single fix turned `ArguAna` from the board's largest residual (−9.38) into +0.87.
+2. **The gain was exponential.** `trec_eval`'s `m_ndcg_cut.c` accumulates
+   `res_rels.results_rel_list[i]` — the relevance value as written in the qrels — discounted by
+   `log2(rank + 1)`, and `dcgAtK` summed `2**rel - 1`. On the 0/1 collections (`SciFact`, `ArguAna`,
+   `SciDocs`, `FiQA`) the two coincide; on graded qrels (`NFCorpus` 1/2, `TREC-COVID` 1/2) they do not.
+   `dcgAtK` now sums `relevance / log2(at + 2)` for `relevance > 0`; the hand-worked test in
+   `beir.test.ts` moved from 0.7098 to 0.7967, and the `dcgAtK` tests pin `[1] -> 1`, `[2] -> 2`,
+   `[3, 2] -> 3 + 2 / log2(3)`.
+3. **A negative grade was counted as relevance.** `m_ndcg_cut.c` accumulates only `gain > 0`, and
+   `BEIR`'s `TREC-COVID` qrels carry two rows graded `-1`. `parseBeirQrels` kept them; it now skips
+   `score < 0`, and a test asserts a `-1` row scores identically to an absent row.
+
+All three are evaluation-side only: no product default moved, and each has a regression test that
+fails on the old code (`beir.test.ts` carries 35 tests). The runner re-scored all six datasets after
+the repairs (run `49414562764`), and that run is the table in §3.
