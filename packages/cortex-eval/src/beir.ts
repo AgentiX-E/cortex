@@ -238,6 +238,11 @@ function parseBeirQrels(text: string): BeirParse<BeirJudgements> {
       return malformed('qrels/test.tsv', at + 1, `relevance "${fields[scoreAt]}" is not a number`);
     }
     headerPending = false;
+    // A negative grade is unjudged in `trec_eval`: its `ndcg_cut` adds a document to the gain only
+    // when `gain > 0` (`m_ndcg_cut.c`), and `BEIR`'s own TREC-COVID qrels carry two rows at `-1`
+    // (queries 38 and 50). Keeping them would subtract from the ranking's gain and place a negative
+    // level in the ideal ordering.
+    if (score < 0) continue;
     const query = fields[queryAt] as string;
     const doc = fields[docAt] as string;
     const byDoc = judgements.get(query) ?? new Map<string, number>();

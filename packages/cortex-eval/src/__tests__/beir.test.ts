@@ -229,11 +229,12 @@ describe('building a dataset', () => {
 
 describe('scoring', () => {
   it('returns the nDCG the definition gives for the ranking the arm produced', () => {
-    // Ranking is `d1` then `d2` (equal scores, identifier breaks the tie), judged `1` and `3`:
-    //   DCG  = (2^1-1)/log2(2) + (2^3-1)/log2(3) = 1 + 4.41647 = 5.41647
-    //   best = (2^3-1)/log2(2) + (2^1-1)/log2(3) = 7 + 0.63093 = 7.63093
-    //   nDCG = 0.70980
-    expect(read().production).toBeCloseTo(0.7098, 4);
+    // Ranking is `d1` then `d2` (equal scores, identifier breaks the tie), judged `1` and `3`.
+    // `trec_eval`'s `ndcg_cut` uses the relevance value itself as the gain (`m_ndcg_cut.c`):
+    //   DCG  = 1/log2(2) + 3/log2(3) = 1 + 1.89279 = 2.89279
+    //   best = 3/log2(2) + 1/log2(3) = 3 + 0.63093 = 3.63093
+    //   nDCG = 0.79671
+    expect(read().production).toBeCloseTo(0.7967, 4);
   });
 
   it('normalises by every judgement the query has, not by the ones the ranking retrieved', () => {
@@ -312,6 +313,18 @@ describe('scoring', () => {
     expect(calibration.empty).toBe(1);
     expect(calibration.missed).toBe(1);
     expect(calibration.production).toBe(0);
+  });
+
+  it('treats a negative relevance grade as unjudged, as trec_eval does', () => {
+    const corpus = ['{"_id":"d1","text":"zebra"}', '{"_id":"d2","text":"zebra zebra"}'].join('\n');
+    const withNegative = read({
+      corpus,
+      queries: '{"_id":"q1","text":"zebra"}',
+      qrels: 'q1\td1\t1\nq1\td2\t-1',
+    });
+    const without = read({ corpus, queries: '{"_id":"q1","text":"zebra"}', qrels: 'q1\td1\t1' });
+    expect(withNegative.production).toBeCloseTo(without.production, 12);
+    expect(withNegative.missed).toBe(without.missed);
   });
 
   it('reports zero over zero when no query has a positive judgement', () => {

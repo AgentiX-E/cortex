@@ -21,9 +21,10 @@
  * ## What is computed and what is not
  *
  * `rankByBm25` returns documents, because that is what a retrieval judgement is over. `ndcgAtK` takes
- * graded relevances in rank order and returns the standard discounted gain — `2^rel - 1` over
- * `log2(rank + 1)` — normalised by the ideal ordering of the same judgements. Neither function knows
- * what a query means; both are arithmetic, and a test pins each against values worked out by hand.
+ * graded relevances in rank order and returns the discounted gain `trec_eval`'s `ndcg_cut` sums — the
+ * relevance value over `log2(rank + 1)` — normalised by the ideal ordering of the same judgements.
+ * Neither function knows what a query means; both are arithmetic, and a test pins each against values
+ * worked out by hand.
  */
 
 import { codePointCompare } from '../terms.js';
@@ -275,15 +276,19 @@ export function rankByBm25(
 /**
  * Discounted cumulative gain at depth `k` for graded relevances in rank order.
  *
- * `2^rel - 1` rather than `rel` because a judgement of 3 is worth more than three judgements of 1;
- * the logarithm discounts a gain that arrives late. This is the definition `BEIR` scores with, which
- * is the only reason the number this function returns can be compared to a published one.
+ * The gain is the relevance value itself, which is what `trec_eval`'s `ndcg_cut` sums: its own
+ * description says "Gain values are the relevance values in the qrels file" (`m_ndcg_cut.c`), and the
+ * logarithm discounts a gain that arrives late. The Burges `2^rel - 1` convention is not this one,
+ * and using it here read graded corpora against a different metric than the anchor's harness: on
+ * `TREC-COVID`, where qrels grade at 1 and 2, that difference was the residual this arm had been
+ * attributing to the analyzer (§236.220). Binary judgements are the same under both conventions,
+ * which is why only the graded datasets could see it.
  */
 export function dcgAtK(relevances: readonly number[], k: number): number {
   let sum = 0;
   const depth = Math.max(0, Math.min(k, relevances.length));
   for (const [at, relevance] of relevances.slice(0, depth).entries()) {
-    sum += (2 ** relevance - 1) / Math.log2(at + 2);
+    if (relevance > 0) sum += relevance / Math.log2(at + 2);
   }
   return sum;
 }

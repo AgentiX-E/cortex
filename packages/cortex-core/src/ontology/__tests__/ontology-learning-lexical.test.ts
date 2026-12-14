@@ -180,19 +180,19 @@ describe('ranking', () => {
 describe('nDCG@k', () => {
   it('scores an ideal ordering at one and discounts a gain that arrives late', () => {
     expect(ndcgAtK([3, 2, 1], 3)).toBeCloseTo(1, 12);
-    // 7 / log2(3) over the ideal 7 / log2(2).
-    expect(ndcgAtK([0, 3], 2)).toBeCloseTo(7 / Math.log2(3) / 7, 12);
+    // 3 / log2(3) over the ideal 3 / log2(2).
+    expect(ndcgAtK([0, 3], 2)).toBeCloseTo(3 / Math.log2(3) / 3, 12);
     expect(ndcgAtK([3, 0], 2)).toBeCloseTo(1, 12);
   });
 
-  it('computes the discounted gain with 2^rel - 1, not rel', () => {
+  it('computes the discounted gain with the relevance value itself, as trec_eval does', () => {
     expect(dcgAtK([1], 1)).toBeCloseTo(1, 12);
-    expect(dcgAtK([2], 1)).toBeCloseTo(3, 12);
-    expect(dcgAtK([3, 2], 2)).toBeCloseTo(7 + 3 / Math.log2(3), 12);
+    expect(dcgAtK([2], 1)).toBeCloseTo(2, 12);
+    expect(dcgAtK([3, 2], 2)).toBeCloseTo(3 + 2 / Math.log2(3), 12);
   });
 
   it('reads no further than the requested depth', () => {
-    expect(dcgAtK([3, 2, 1], 1)).toBeCloseTo(7, 12);
+    expect(dcgAtK([3, 2, 1], 1)).toBeCloseTo(3, 12);
     expect(dcgAtK([3, 2, 1], 0)).toBe(0);
     // A negative depth is a depth with no room, which is the empty sum.
     expect(dcgAtK([3, 2, 1], -2)).toBe(0);
