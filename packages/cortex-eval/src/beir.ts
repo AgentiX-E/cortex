@@ -444,7 +444,16 @@ function scoreAt(dataset: BeirDataset, depth: number, k1: number, b: number): Be
     let gold = 0;
     for (const score of judged.values()) if (score > 0) gold += 1;
     if (gold === 0) continue;
-    const hits = rankByBm25(dataset.index, query.text, depth, { k1, b });
+    // `Pyserini`'s 2cr command for this condition ends `--bm25 --remove-query`, which drops the
+    // query's own document from the ranking when its identifier names one. That is not a detail of
+    // the corpus: `ArguAna`'s 1,406 queries are 1,298 documents of its corpus verbatim, so without
+    // the flag the query ranks itself first (left in, the arm read `0.3032` on `ArguAna` against the
+    // anchor's `0.3970`; excluded, it reads `0.4057`, §236.220). Asking for one extra hit and slicing
+    // after the filter is the same ranking `--remove-query` builds, because at most one document can
+    // carry the query's identifier.
+    const hits = rankByBm25(dataset.index, query.text, depth + 1, { k1, b })
+      .filter((hit) => hit.docId !== query.id)
+      .slice(0, depth);
     const relevances = hits.map((hit) => judged.get(hit.docId) ?? 0);
     let found = 0;
     for (const relevance of relevances) if (relevance > 0) found += 1;

@@ -286,6 +286,35 @@ describe('scoring', () => {
     expect(calibration.production).toBe(0);
   });
 
+  it('drops the query own document, which is what the anchored command --remove-query does', () => {
+    // The query's identifier names a corpus document holding its own text. Without the exclusion that
+    // document takes the only slot at depth 1 and the relevant one is never reached.
+    const calibration = read(
+      {
+        corpus: [
+          '{"_id":"q1","text":"zebra alpha"}',
+          '{"_id":"d1","text":"zebra beta"}',
+        ].join('\n'),
+        queries: '{"_id":"q1","text":"zebra alpha"}',
+        qrels: 'q1\td1\t1',
+      },
+      1,
+    );
+    expect(calibration.production).toBe(1);
+    expect(calibration.missed).toBe(0);
+  });
+
+  it('reports an empty answer when the query own document was the only match', () => {
+    const calibration = read({
+      corpus: '{"_id":"q1","text":"zebra alpha"}',
+      queries: '{"_id":"q1","text":"zebra alpha"}',
+      qrels: 'q1\tq1\t1',
+    });
+    expect(calibration.empty).toBe(1);
+    expect(calibration.missed).toBe(1);
+    expect(calibration.production).toBe(0);
+  });
+
   it('reports zero over zero when no query has a positive judgement', () => {
     const calibration = read({ queries: '{"_id":"q1","text":"zebra"}', qrels: 'q1\td1\t0' });
     expect(calibration.scored).toBe(0);
