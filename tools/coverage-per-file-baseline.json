@@ -2538,20 +2538,20 @@
     },
     "cortex-memory/src/relevance.ts": {
       "statements": [
-        34,
-        34
+        46,
+        46
       ],
       "branches": [
-        12,
-        12
+        25,
+        25
       ],
       "functions": [
-        2,
-        2
+        5,
+        5
       ],
       "lines": [
-        27,
-        27
+        38,
+        38
       ]
     },
     "cortex-memory/src/sessionize.ts": {

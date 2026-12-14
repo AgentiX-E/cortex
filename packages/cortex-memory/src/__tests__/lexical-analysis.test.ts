@@ -91,6 +91,18 @@ describe('the key the channel matches on', () => {
     );
   });
 
+  it('drops a word its own stop list removes, even when this module keeps it as a content word', () => {
+    // The English analyzer's 33-word list contains `not`, `no` and `such`; this module's surface list
+    // does not. Under `none` all three are content terms, under `english` `analyseEnglish` returns an
+    // empty stem list, so the token is dropped rather than pushing an empty key. This is the branch a
+    // coverage run showed unreached: no corpus word exercised the empty-stem path.
+    expect(contentTerms('not no such bike')).toEqual(['not', 'no', 'such', 'bike']);
+    expect(contentTerms('not no such bike', 'english')).toEqual(['bike']);
+    expect(contentTokens('not no such bike', 'english')).toEqual([{ term: 'bike', at: 12 }]);
+    expect(lexicalRelevance('not', 'not there', undefined, 'none')).toBeGreaterThan(0);
+    expect(lexicalRelevance('not', 'not there', undefined, 'english')).toBe(0);
+  });
+
   it('applies the analysis exactly once, which is why the match survives the merge above', () => {
     // Stemming is not idempotent: `univers` stems again to `univ`. A second application would therefore break
     // the very match the previous test pins, so `1` here is the assertion that each side is keyed once.
