@@ -1031,6 +1031,7 @@ describe('source trust reaches the artifact', () => {
       supersededRendering: 'off',
       indexEmbedding: 'injected',
       lexicalWeighting: 'flat',
+      lexicalAnalysis: 'none',
       sessionClock: 'off',
       threshold: 0.2,
       retrievalThreshold: 0.25,
@@ -1583,6 +1584,7 @@ describe('runCortexMemoryArm', () => {
         supersededRendering: 'off',
         indexEmbedding: 'injected',
         lexicalWeighting: 'flat',
+        lexicalAnalysis: 'none',
         sessionClock: 'off',
         threshold: 0.5,
         retrievalThreshold: 0,
@@ -2047,6 +2049,7 @@ describe('blank values from unfilled dispatch inputs', () => {
       supersededRendering: 'off',
       indexEmbedding: 'injected',
       lexicalWeighting: 'flat',
+      lexicalAnalysis: 'none',
       sessionClock: 'off',
     });
   });
@@ -2083,6 +2086,7 @@ describe('blank values from unfilled dispatch inputs', () => {
       supersededRendering: 'off',
       indexEmbedding: 'injected',
       lexicalWeighting: 'flat',
+      lexicalAnalysis: 'none',
       sessionClock: 'off',
       threshold: 0,
       retrievalThreshold: 0,
