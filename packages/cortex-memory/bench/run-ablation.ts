@@ -1071,6 +1071,10 @@ async function main(): Promise<void> {
         // rather than omitted: the option's default is the same value, and an artifact whose configuration
         // line says `lexicalWeighting=flat` cannot be mistaken for one that predates the field.
         lexicalWeighting: armOptions.lexicalWeighting === 'idf' ? 'idf' : 'flat',
+        // `§236.216`. The other half of what this channel does with a term: the weighting prices it and the
+        // analysis says what it is. Passed explicitly rather than omitted for the reason above -- an artifact
+        // whose configuration line says `lexicalAnalysis=none` cannot be mistaken for one that predates the field.
+        lexicalAnalysis: armOptions.lexicalAnalysis === 'english' ? 'english' : 'none',
         ...(rerank === undefined ? {} : { rerank }),
         // §13.115's two wire bounds, on the product path. Without them the product sends whole turns to the
         // endpoint: Zhipu rejects the **whole call** when one document exceeds 4,096 characters, and this
@@ -1096,6 +1100,7 @@ async function main(): Promise<void> {
       `Self index: the product ranks its own turns at k=${selfIndexOptions.k ?? 'default'}` +
         `${productIndexEmbedded ? ' over its lexical and vector channels' : ' over its lexical channel alone'}` +
         `, valuing a query term ${selfIndexOptions.lexicalWeighting === 'idf' ? 'by its inverse document frequency' : 'flat'}` +
+        `, matching on ${selfIndexOptions.lexicalAnalysis === 'english' ? 'Porter stems' : 'surface words'}` +
         `${rerank === undefined ? '' : ', with the cross-encoder inside the product'}`,
     );
   }

@@ -87,6 +87,7 @@ import {
 } from './reader-search.js';
 import {
   SearchIndex,
+  assertLexicalAnalysis,
   assertLexicalWeighting,
   foldIndexCost,
   type IndexCost,
@@ -1075,6 +1076,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     // `remember()` -- on a store that may already hold the user's data -- while the typo is in the call the
     // caller can read. Same function, so the two moments cannot give different messages.
     if (index !== undefined) assertLexicalWeighting(index.lexicalWeighting);
+    if (index !== undefined) assertLexicalAnalysis(index.lexicalAnalysis);
     if (index?.embed === undefined || index.reuse === false) {
       // A lexical index needs no store, and `reuse: false` is a claim about the embedder rather than an
       // omission -- the run says its model is not deterministic and the census has to agree with it.

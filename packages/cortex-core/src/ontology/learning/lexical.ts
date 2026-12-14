@@ -28,7 +28,7 @@
 
 import { codePointCompare } from '../terms.js';
 import { tokenise, type DocumentSet } from './documents.js';
-import { analyseEnglish, type AnalyzerName } from './english.js';
+import { analyseEnglish, type AnalyzerName } from '../../text/english.js';
 
 /** The two constants of BM25. Arguments because a reading has to name its own values. */
 export type LexicalOptions = {

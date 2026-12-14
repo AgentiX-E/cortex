@@ -35,8 +35,11 @@
  */
 
 import { hexOf, sha256OfBytes, utf8Of } from '../../cache/sha256.js';
+import { countCodePoints, tokenise, walk, type Token } from '../../text/tokenise.js';
 import { canonicalJson } from '../canonical.js';
 import { codePointCompare } from '../terms.js';
+
+export { isWord, normaliseSurface, tokenise, type Token } from '../../text/tokenise.js';
 
 /** One document, as the caller holds it. `text` is never trimmed or normalised in place. */
 export type SourceDocument = {
@@ -71,16 +74,6 @@ export type DocumentReading =
   | { readonly ok: true; readonly documents: DocumentSet }
   | { readonly ok: false; readonly problems: readonly DocumentProblem[] };
 
-/** One token: the spelling that appeared, its comparison form, and where it sits. */
-export type Token = {
-  readonly surface: string;
-  readonly key: string;
-  /** Code-point offset of the first character. */
-  readonly start: number;
-  /** Code-point offset one past the last character. */
-  readonly end: number;
-};
-
 /** A run of tokens a term cannot cross: a sentence, a clause, or a line. */
 export type Segment = {
   readonly start: number;
@@ -88,84 +81,8 @@ export type Segment = {
   readonly tokens: readonly Token[];
 };
 
-/**
- * A token is a run of letters and digits, optionally joined by an internal hyphen or apostrophe.
- *
- * `T-cell`, `Alzheimer's` and `p53` are one token each, because splitting them produces fragments no
- * reader would call a term. The hyphen is only internal: a trailing one separates.
- */
-const TOKEN_RUN = /[\p{L}\p{N}]+(?:[-'’][\p{L}\p{N}]+)*/gu;
-
 /** Characters a term may not cross. A sentence boundary is not part of any term. */
 const SEGMENT_BREAK = /[.!?;\n]/u;
-
-/** A letter, which is what separates a word from a number nobody would call a term. */
-const HAS_LETTER = /\p{L}/u;
-
-/** The comparison form: trimmed, inner runs collapsed, lowercased without a locale. */
-export function normaliseSurface(text: string): string {
-  return text.trim().replace(/\s+/gu, ' ').toLowerCase();
-}
-
-/** The number of code points in a text, which is the unit every offset here is expressed in. */
-function countCodePoints(text: string): number {
-  return Array.from(text).length;
-}
-
-/** One match, with the text that preceded it and its code-point offsets. */
-type Walked = {
-  readonly token: Token;
-  /** The characters between the previous match and this one, as UTF-16: nobody's term. */
-  readonly gap: string;
-};
-
-/**
- * Walk the matches once, measuring the gaps and the matches as it goes.
- *
- * Both `tokenise` and `segment` need the same two things — the token and the characters before it — and
- * the walk is the only place that knows which is which. Measuring rather than indexing also keeps the
- * whole pass linear: an offset table would make each gap a lookup, but building it, and materialising a
- * code-point array per slice, is what turns one pass over a paper into a quadratic one.
- */
-function* walk(text: string): Generator<Walked> {
-  let consumed = 0;
-  let offset = 0;
-  for (const match of text.matchAll(TOKEN_RUN)) {
-    const at = match.index;
-    const gap = text.slice(consumed, at);
-    offset += countCodePoints(gap);
-    consumed = at + match[0].length;
-    const width = countCodePoints(match[0]);
-    yield {
-      token: Object.freeze({
-        surface: match[0],
-        key: normaliseSurface(match[0]),
-        start: offset,
-        end: offset + width,
-      }),
-      gap,
-    };
-    offset += width;
-  }
-}
-
-/**
- * Every token in a text, with code-point offsets.
- *
- * A token with no letter in it is kept rather than dropped: `p53` has letters, `2024` does not, and
- * whether a year is a term is a question for the caller's filters, not for the tokeniser. Dropping it
- * here would make "the tokeniser saw it" unanswerable.
- */
-export function tokenise(text: string): readonly Token[] {
-  const tokens: Token[] = [];
-  for (const step of walk(text)) tokens.push(step.token);
-  return Object.freeze(tokens);
-}
-
-/** Whether a token can carry a term: it has to contain a letter. */
-export function isWord(token: Token): boolean {
-  return HAS_LETTER.test(token.surface);
-}
 
 /**
  * The text between two code-point offsets, clamped to the document.

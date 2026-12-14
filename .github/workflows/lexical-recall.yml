@@ -61,6 +61,11 @@ on:
         required: false
         default: 'flat'
         type: string
+      lexical_analyzer:
+        description: 'What two words are compared as in the product''s lexical channel: "none" (surface words, the registered analysis) or "english" (Porter stems from the same module the BEIR arm uses). Its own input rather than a value of lexical_weighting, because the two name different questions about one channel: the weighting prices a term and the analysis says what two terms are. A candidate must declare it, because a run that stemmed its terms and matched surfaces would publish an unchanged account reading as evidence that stemming does not help. The reference was recorded before the field existed, so the calibration gate normalises an absent value to "none" rather than reporting it as a change'
+        required: false
+        default: 'none'
+        type: string
       candidate:
         description: 'Empty for a calibration run (the gate). A label -- e.g. "idf" -- for a candidate run: the report is then expected to differ, the gate reports the delta instead of refusing it, and the configuration change is printed field by field'
         required: false
@@ -177,6 +182,10 @@ jobs:
           # "the instrument is not the path" for a change that is the candidate. The guard in
           # `lexical-recall-calibrate.py` refuses that configuration mismatch by name.
           CORTEX_MEMORY_LEXICAL_WEIGHTING: ${{ github.event.inputs.lexical_weighting || 'flat' }}
+          # §236.216. The other half of what this channel does with a term: the weighting prices it and the
+          # analysis says what it is. Forwarded rather than hardcoded so the arm's own reader (`readLexicalAnalysis`,
+          # which refuses any name but the two) is the only place the value is interpreted.
+          CORTEX_MEMORY_LEXICAL_ANALYSIS: ${{ github.event.inputs.lexical_analyzer || 'none' }}
           CORTEX_MEMORY_RELEVANCE_TOP_K: '256'
           CORTEX_MEMORY_RELEVANCE_UNITS: 'turn'
           # The room TABLE, not the scalar, and this line is the one the calibration gate caught. The

@@ -29,7 +29,7 @@
  * the published output", and a table of pairs invented alongside the implementation cannot make it.
  */
 
-import { tokenise } from './documents.js';
+import { tokenise } from './tokenise.js';
 
 /**
  * Which analysis an index was built with, and therefore which analysis a query must be read through.

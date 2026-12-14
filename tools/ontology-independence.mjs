@@ -129,7 +129,7 @@ function specifiersOf(text) {
 }
 
 /**
- * The one local edge out of the layer, and why it is not an exception but a decision.
+ * The local edges out of the layer, and why they are pinned decisions rather than exceptions.
  *
  * `compliance.ts` signs evidence, and a signature is HMAC over a digest: it needs SHA-256 over bytes.
  * `cache/sha256.ts` already implements it as a pure function with a differential test against
@@ -137,8 +137,21 @@ function specifiersOf(text) {
  * cost is that the layer is no longer import-closed by construction -- which is why the edge is
  * pinned to a path instead of allowed by a prefix: a second such import fails, and the failure names
  * the file that would have to argue for it.
+ *
+ * The `text/` edges are two more, argued the same way. `text/tokenise.ts` is the pure tokeniser
+ * (`learning/documents.ts` and `text/english.ts` both read it), and `text/english.ts` is the English
+ * analysis (Porter stemming plus the 33-word list) that `learning/lexical.ts` and the memory
+ * package's lexical channel (`SearchIndex`) both read. Both are pure deterministic functions of a
+ * string with no I/O, no clock and no environment. Their home outside the layer is what lets the
+ * product path import them without depending on the ontology layer -- the decoupling check 2 exists
+ * to keep -- while the ontology keeps one implementation instead of a second copy. A fourth edge
+ * still has to be argued here by path.
  */
-const ALLOWED_LOCAL_EDGES = new Set(['packages/cortex-core/src/cache/sha256.js']);
+const ALLOWED_LOCAL_EDGES = new Set([
+  'packages/cortex-core/src/cache/sha256.js',
+  'packages/cortex-core/src/text/tokenise.js',
+  'packages/cortex-core/src/text/english.js',
+]);
 
 /** Check 1. */
 export function closureProblems(files) {
@@ -244,10 +257,11 @@ export async function noStoreRun(root) {
     typed.report.typed.map((one) => ({ key: one.key, type: one.type })),
     [{ id: 'kind-of', kind: 'subsumption', relation: 'rdfs:subClassOf', cues: ['is a'] }],
   );
-  const learned = layer.admitLearning(
-    layer.cueProposal(extracted.candidates, typed.report),
-    { documents: declared.documents, typeSpace: space.space, graph: graph.graph },
-  );
+  const learned = layer.admitLearning(layer.cueProposal(extracted.candidates, typed.report), {
+    documents: declared.documents,
+    typeSpace: space.space,
+    graph: graph.graph,
+  });
   const pairs = [];
   for (let at = 0; at < 9; at += 1) pairs.push({ baseline: false, feature: true });
   const paired = layer.admitPairedGate(pairs);
@@ -285,7 +299,11 @@ export async function noStoreRun(root) {
   // log and rebuilt from its own quads; a walk is capped at one hop; and an alignment is proposed and
   // reviewed without being merged. Each of the three would throw on a store, a clock or a network,
   // which is the property this file exists to keep.
-  const edge = { s: layer.iri(`${EX}alice`), p: layer.iri(`${EX}employer`), o: layer.iri(`${EX}acme`) };
+  const edge = {
+    s: layer.iri(`${EX}alice`),
+    p: layer.iri(`${EX}employer`),
+    o: layer.iri(`${EX}acme`),
+  };
   const projected = layer.projectGraph([
     { op: 'assert', quad: edge },
     { op: 'assert', quad: edge },

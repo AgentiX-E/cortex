@@ -132,8 +132,11 @@ the proposals a model writes: `contract.ts` says what each of the five actions m
 every attempt, chained; `schema.ts` says what a proposal may contain and holds the records that
 misstate it; `loose.ts` reads the liberties a model takes and records each one. Those two files are
 also why the layer is no longer import-closed by construction: `compliance.ts` and `contract.ts` both
-sign with HMAC-SHA256 over `cache/sha256.js`, and the guard pins that as the single local edge rather
-than as a prefix it would allow a second one under.
+sign with HMAC-SHA256 over `cache/sha256.js`, and the guard pins that as one of three local edges
+rather than as a prefix it would allow a fourth one under. The other two are `text/tokenise.js` and
+`text/english.js`: the pure tokeniser and the English analysis shared with the memory package's
+lexical channel. The layer imports them so there is one implementation, and the product path imports
+them from the core entry rather than from this layer so no memory feature depends on ontology.
 
 Six more arrived in a third round, and they close the gap the first sixteen left: an ontology that
 cannot be *compiled onto data* is a vocabulary, and a question that only a model can answer is a
@@ -143,7 +146,7 @@ relations between two things rather than entities. On top of those, `firewall.ts
 what and what shape may run, `tier.ts` decides whether a question is a metric, a structured read or an
 agent question — and compiles the metric with no model call — and `provenance.ts` refuses to let any of
 those artefacts leave believing it was built from a catalogue that has since moved. The six are still
-clock-free, environment-free and store-free; the digest they use is the layer's single pinned edge.
+clock-free, environment-free and store-free; the digest they use is one of the layer's pinned edges.
 
 Two more arrived in a fourth round, and they are the pair that turns a vocabulary into evidence.
 `grounding.ts` resolves a mention to an identifier the caller declared -- by label, by alias or by the
@@ -199,8 +202,8 @@ a store; the corpus and the vocabulary are arguments, which is what makes "no fa
 Each of them is clock-free, environment-free and free of external dependencies; the closure walk
 refuses `node:`, `fs`, `http`, `pg`, `better-sqlite3`, `process.env`, `Date.now`, `Math.random`,
 `setTimeout` and `fetch` anywhere under `src/ontology/`, and it refuses every local import that leaves
-the directory except `cache/sha256.js` — the one edge named above, pinned by path so that a second one
-has to be argued for.
+the directory except `cache/sha256.js`, `text/tokenise.js` and `text/english.js` — the edges named
+above, pinned by path so that another one has to be argued for.
 
 ## 4. Determinism, and why it is the load-bearing property
 

@@ -57,6 +57,8 @@
  * whose answers this signal must not encode.
  */
 
+import { analyseEnglish, type AnalyzerName } from '@agentix-e/cortex-core';
+
 /**
  * Words removed before matching.
  *
@@ -142,6 +144,44 @@ const STOPWORDS: ReadonlySet<string> = new Set([
 const COVERAGE_WEIGHT = 0.85;
 
 /**
+ * The key two terms are compared on: the surface word itself, or its English stem.
+ *
+ * ## Why this is a parameter and not a tokeniser of its own
+ *
+ * Because "does this turn mention what was asked" is asked by four modules -- the ranker, the postings, the
+ * excerpt window and the resolution form -- and a second tokeniser would let them answer it differently. The
+ * index and the query agree by construction only if they are read through the same function, which is the
+ * same argument {@link TermWeight} carries one level up: a name cannot disagree with itself, and two
+ * implementations of one name can.
+ *
+ * ## Why the surface form is kept and only the key moves
+ *
+ * `ContentToken.at` is an offset into the **original** string, and both consumers of that offset -- the excerpt
+ * window and the resolution form -- cut the original characters. A stem is not a substring (`studies` stems to
+ * `studi`), so rewriting the token would make every window unplaceable. The token therefore keeps the surface
+ * offsets and carries the key; a caller that wants characters reads `at`, and a caller that wants matches reads
+ * `term`.
+ *
+ * ## Why the default is the surface form
+ *
+ * Because it is what every archived artifact was produced under. `none` returns the term unchanged, so the
+ * default path is not "the same arithmetic" but the same value, and a run that spelled nothing cannot differ
+ * from one that predates the option. The measured price of the other value is on the BEIR arm
+ * (`docs/MEASURE-LEXICAL-FLOOR.md`); whether it transfers to a question-against-turn coverage score is a
+ * question this file does not answer, which is why the option exists rather than the default.
+ *
+ * A term the English analysis drops entirely -- its own stop list contains the surface word -- keys to the
+ * empty string, and {@link contentTokens} drops it. That cannot happen for a word this module's
+ * {@link STOPWORDS} already removed, and it is spelled out because `analyseEnglish('the')` returning `[]` is
+ * a fact about the other module's list rather than about this one's.
+ */
+function matchKey(analysis: AnalyzerName, term: string): string {
+  if (analysis === 'none') return term;
+  const stems = analyseEnglish(term);
+  return stems.length === 0 ? '' : (stems[0] as string);
+}
+
+/**
  * Split a string into matchable terms, in order.
  *
  * Tokens are maximal runs of `[a-z0-9]` after lowercasing, so `alice's` becomes `alice` and `s`, apostrophes
@@ -165,8 +205,8 @@ const COVERAGE_WEIGHT = 0.85;
  * Defined as {@link contentTokens}' terms rather than as its own split, so the two cannot drift: a tokeniser
  * change that reached one and not the other is the shape of defect this repository keeps finding.
  */
-export function contentTerms(text: string): string[] {
-  return contentTokens(text).map((token) => token.term);
+export function contentTerms(text: string, analysis: AnalyzerName = 'none'): string[] {
+  return contentTokens(text, analysis).map((token) => token.term);
 }
 
 /**
@@ -183,13 +223,20 @@ export function contentTerms(text: string): string[] {
  * a corpus holds -- both lowercase before comparing, both treat `alice's` as `alice` and `s`, both keep digits --
  * and `contentTerms` is now defined as this function's terms so they cannot drift apart.
  */
-export function contentTokens(text: string): ContentToken[] {
+export function contentTokens(text: string, analysis: AnalyzerName = 'none'): ContentToken[] {
   const out: ContentToken[] = [];
   const pattern = /[a-z0-9]+/gi;
   let match = pattern.exec(text);
   while (match !== null) {
-    const term = match[0].toLowerCase();
-    if (term.length >= 2 && !STOPWORDS.has(term)) out.push({ term, at: match.index });
+    const surface = match[0].toLowerCase();
+    // The length and stop-word tests read the **surface** word, and the key is derived after them. The list
+    // above is a list of surface words, so testing a stem against it would apply it to words it never named --
+    // in whichever direction the stemmer happened to move them -- and a stop-word rule that fires on a word
+    // nobody wrote is a rule about a different word.
+    if (surface.length >= 2 && !STOPWORDS.has(surface)) {
+      const term = matchKey(analysis, surface);
+      if (term !== '') out.push({ term, at: match.index });
+    }
     match = pattern.exec(text);
   }
   return out;
@@ -239,13 +286,26 @@ export type TermWeight = (term: string) => number;
  *
  * `weight` values the terms; absent means every term is worth `1`, which is the flat coverage this function
  * has always computed — and, because the sum of `n` ones is exactly `n`, the same floating-point result.
+ *
+ * `analysis` decides what two words are compared **as**, and its default keeps this function's published
+ * value: `none` compares surface words, which is every archived reading of this signal. `english` compares
+ * stems, so `bikes` reaches `bike` and `studies` reaches `studi`; the coverage denominator is the count of
+ * distinct question **keys**, so a question naming both forms of one word asks one thing. The axis exists
+ * because the BEIR arm priced stemming for documents and queries (`docs/MEASURE-LEXICAL-FLOOR.md`), and a
+ * price measured on nDCG over long documents is not a price for a coverage score over turns — the transfer is
+ * the question, so the value is a parameter rather than a new default.
  */
-export function lexicalRelevance(question: string, turn: string, weight?: TermWeight): number {
-  const asked = contentTerms(question);
+export function lexicalRelevance(
+  question: string,
+  turn: string,
+  weight?: TermWeight,
+  analysis: AnalyzerName = 'none',
+): number {
+  const asked = contentTerms(question, analysis);
   if (asked.length === 0) return 0;
 
   const wanted = [...new Set(asked)];
-  const seen = new Set(contentTerms(turn));
+  const seen = new Set(contentTerms(turn, analysis));
 
   let covered = 0;
   let available = 0;
@@ -262,7 +322,7 @@ export function lexicalRelevance(question: string, turn: string, weight?: TermWe
 
   // Adjacency over the distinct sequence: a question that repeats a term should not have its order score
   // diluted by the repetition, and the pairs that matter are the pairs it asks in.
-  const presented = contentTerms(turn);
+  const presented = contentTerms(turn, analysis);
   const adjacent = new Set<string>();
   for (let index = 0; index + 1 < presented.length; index += 1) {
     adjacent.add(`${presented[index]} ${presented[index + 1]}`);

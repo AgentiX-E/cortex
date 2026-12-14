@@ -382,6 +382,15 @@ export type CortexMemoryArmOptions = {
    */
   lexicalWeighting?: string | undefined;
   /**
+   * What two words are compared as in the product's lexical channel: `none` (registered) or `english`.
+   *
+   * A string for `lexicalWeighting`'s reason: the value crosses a process boundary as text and is parsed by a
+   * guard that refuses anything but the two documented names, so a union here would restate the guard. `none`
+   * is the registered analysis and the one every archived artifact used; the other value has a price on the
+   * BEIR arm and no reading on this one, which is the question a dispatch carrying it asks.
+   */
+  lexicalAnalysis?: string | undefined;
+  /**
    * Whether each rendered session boundary carries the date its block states (§13.386).
    *
    * `off` or `on`, parsed by a guard that refuses anything else, for the reason `lexicalWeighting` is a
@@ -1044,6 +1053,20 @@ const LEXICAL_WEIGHTINGS: readonly string[] = ['flat', 'idf'];
 
 /** The registered weighting: every content term worth one, which is what every archived artifact used. */
 const DEFAULT_LEXICAL_WEIGHTING = 'flat';
+const LEXICAL_ANALYSIS_VARIABLE = 'CORTEX_MEMORY_LEXICAL_ANALYSIS';
+
+/** The two analyses the product documents, in the order the refusal message lists them. */
+const LEXICAL_ANALYSES: readonly string[] = ['none', 'english'];
+
+/**
+ * The registered analysis: surface words, which is what every archived artifact matched on.
+ *
+ * Its own variable rather than a value of `CORTEX_MEMORY_LEXICAL_WEIGHTING`, because the two name different
+ * questions about the same channel: the weighting says what a term is **worth**, the analysis says what two
+ * terms **are**. A run that changed only the key would otherwise publish the same weighting as one that
+ * changed only the price, and the two are different experiments.
+ */
+const DEFAULT_LEXICAL_ANALYSIS = 'none';
 
 /**
  * Whether a capped turn prints whole or by one of three forms (`C7`).
@@ -1493,6 +1516,9 @@ export function cortextMemoryArmOptions(env: CortexMemoryArmEnv): CortexMemoryAr
       // Projected as the registered value for the reason `indexEmbedding` is: a disabled arm builds no index,
       // so the variable reached nothing and no treatment was administered.
       lexicalWeighting: DEFAULT_LEXICAL_WEIGHTING,
+      // Projected as the registered value for the reason `lexicalWeighting` is: a disabled arm builds no index,
+      // so no term was keyed and no treatment was administered.
+      lexicalAnalysis: DEFAULT_LEXICAL_ANALYSIS,
       // Projected as the registered value for the reason `lexicalWeighting` is: a disabled arm renders no
       // prompt, so the variable reached nothing and no treatment was administered.
       sessionClock: DEFAULT_SESSION_CLOCK,
@@ -1596,6 +1622,7 @@ export function cortextMemoryArmOptions(env: CortexMemoryArmEnv): CortexMemoryAr
     // quiet failure here is the registered arm publishing under the control's name.
     indexEmbedding: readIndexEmbedding(env[INDEX_EMBEDDING_VARIABLE]),
     lexicalWeighting: readLexicalWeighting(env[LEXICAL_WEIGHTING_VARIABLE]),
+    lexicalAnalysis: readLexicalAnalysis(env[LEXICAL_ANALYSIS_VARIABLE]),
     sessionClock: readSessionClock(env[SESSION_CLOCK_VARIABLE]),
     // §14.133.2. Always present for the reason `turnCutMarker` is: `raw` is a state this campaign dispatches
     // as its control, so an artifact that spelled nothing would leave "ran the control" and "predates the
@@ -2675,6 +2702,26 @@ function readLexicalWeighting(raw: string | undefined): string {
 }
 
 /**
+ * Read the lexical channel's analysis.
+ *
+ * Rejected rather than defaulted on an unrecognised value, for the reason `readLexicalWeighting` gives: a
+ * dispatch sent to stem its terms that silently matched surfaces would publish an unchanged result reading as
+ * evidence that stemming does not help, and the artifact would name a mechanism it never administered.
+ */
+function readLexicalAnalysis(raw: string | undefined): string {
+  if (raw === undefined || raw.trim() === '') return DEFAULT_LEXICAL_ANALYSIS;
+  const value = raw.trim();
+  if (!LEXICAL_ANALYSES.includes(value)) {
+    throw new Error(
+      `${LEXICAL_ANALYSIS_VARIABLE} must be one of ` +
+        `${LEXICAL_ANALYSES.map((k) => JSON.stringify(k)).join(', ')} or unset, got ${JSON.stringify(raw)}. ` +
+        '"none" compares surface words; "english" compares Porter stems, so "bikes" reaches "bike".',
+    );
+  }
+  return value;
+}
+
+/**
  * Read the boundary clock's switch.
  *
  * Rejected rather than defaulted on an unrecognised value, for the reason `readLexicalWeighting` gives: a
@@ -3652,6 +3699,9 @@ export function toMemoryArmConfig(
     // that builds this object by hand leaves the field `undefined`, and the registered weighting is what that
     // absence has always meant.
     lexicalWeighting: options.lexicalWeighting ?? DEFAULT_LEXICAL_WEIGHTING,
+    // Always present for the reason `lexicalWeighting` is: `english` is a state a run can be dispatched to, so an
+    // artifact that spelled nothing must not read like one that predates the field.
+    lexicalAnalysis: options.lexicalAnalysis ?? DEFAULT_LEXICAL_ANALYSIS,
     // §13.386. Always present for the reason `lexicalWeighting` is: `off` is a state a run can be dispatched
     // to, so an artifact that spelled nothing must not read like one that predates the field.
     sessionClock: options.sessionClock ?? DEFAULT_SESSION_CLOCK,

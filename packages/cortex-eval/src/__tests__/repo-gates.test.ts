@@ -393,7 +393,12 @@ describe('an arm variable is nameable from a dispatch or its gap is written down
     CORTEX_MEMORY_INDEX_EMBEDDING:
       'settings; the index embedding rides `vars.` with an `injected` fallback',
     CORTEX_MEMORY_LEXICAL_WEIGHTING:
-      'settings; lexical weighting rides `vars.` with a `flat` fallback',
+      "input with a fallback; the env line is `inputs.lexical_weighting || 'flat'`, so it is a dispatch " +
+      'variable the strict passthrough form above cannot match -- and `memoryArmConfig.lexicalWeighting` is ' +
+      'where the resolved value is recorded',
+    CORTEX_MEMORY_LEXICAL_ANALYSIS:
+      "input with a fallback, on `lexicalWeighting`'s rule: the env line is `inputs.lexical_analyzer || " +
+      "'none'`, and `memoryArmConfig.lexicalAnalysis` records what the run resolved",
     CORTEX_MEMORY_SESSION_CLOCK:
       'settings and pairing; `vars.` in the A/B workflow, `pairing == clock` in carry',
     CORTEX_MEMORY_RESOLUTION:

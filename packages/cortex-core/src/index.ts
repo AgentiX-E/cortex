@@ -39,6 +39,9 @@ export {
   type ReviewOutcome,
 } from './math/fsrs.js';
 
+// text: the English analysis shared by the ontology lexical arm and the memory channel's key
+export { analyseEnglish, type AnalyzerName } from './text/english.js';
+
 // vector
 export { BruteForceVectorIndex } from './vector/brute-force.js';
 export {

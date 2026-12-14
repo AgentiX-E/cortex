@@ -36,13 +36,13 @@
  * produced it, because a table of six decimal numbers with no provenance is exactly the kind of
  * "published value" this campaign has already had to retract once.
  */
+import { type AnalyzerName } from '@agentix-e/cortex-core';
 import {
   BM25_DEFAULTS,
   declareDocuments,
   dcgAtK,
   indexDocuments,
   rankByBm25,
-  type AnalyzerName,
   type LexicalIndex,
 } from '@agentix-e/cortex-core/ontology';
 

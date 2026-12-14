@@ -188,7 +188,10 @@ CENSUS_FIELDS = frozenset(
 # `lexicalWeighting` did not exist before §13.379, and its only other value (`idf`) did not either, so a
 # report without the field ranked flat. Normalising it here keeps a candidate's diff to the field it
 # moved instead of reporting "absent -> idf" as if the reference had used something else.
-DEFAULTS_WHEN_ABSENT = {'lexicalWeighting': 'flat'}
+# `lexicalAnalysis` did not exist before §236.216 either, and its only other value (`english`) did not,
+# so a reference recorded before the field matched surface words. Same rule, same reason: the diff has to
+# name the axis a candidate moved, not the axes it predates.
+DEFAULTS_WHEN_ABSENT = {'lexicalWeighting': 'flat', 'lexicalAnalysis': 'none'}
 
 
 def configuration_of(report: dict) -> dict:

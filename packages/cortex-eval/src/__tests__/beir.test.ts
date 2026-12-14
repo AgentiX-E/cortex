@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { type AnalyzerName } from '@agentix-e/cortex-core/ontology';
+import { type AnalyzerName } from '@agentix-e/cortex-core';
 
 import {
   BEIR_DEPTH,

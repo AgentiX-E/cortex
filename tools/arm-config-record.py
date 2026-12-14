@@ -175,6 +175,13 @@ UNPROJECTED: dict[str, tuple[str, str]] = {
         "reading that can contradict it -- two weightings rank one corpus differently or the field is a "
         "label rather than a configuration",
     ),
+    "lexicalAnalysis": (
+        "identity",
+        "dispatch-time repository variable (`CORTEX_MEMORY_LEXICAL_ANALYSIS`) on the same rule as "
+        "`lexicalWeighting`; the artifact records what two words were compared as, and "
+        "`questions[].goldOverlap` is the independent reading that can contradict it -- two analyses put "
+        "different turns in the candidate set or the field is a label rather than a configuration",
+    ),
     # The rest of the type, which no class covered when this list was written. The completeness is now
     # asserted against `MemoryArmConfig` itself -- `arm-config-classification.test.ts` parses the
     # interface and requires every field to name a class -- because the previous mechanism only checked

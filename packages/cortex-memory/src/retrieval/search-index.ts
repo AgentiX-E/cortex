@@ -61,6 +61,7 @@
 import {
   DEFAULT_RRF_K,
   EmbeddingMemo,
+  type AnalyzerName,
   rerankHits,
   type EmbedFn,
   type EmbeddingCacheStore,
@@ -239,6 +240,33 @@ export type SearchIndexOptions = {
    * Ignored by the vector channel, which ranks by cosine and never consults a term.
    */
   readonly lexicalWeighting?: LexicalWeighting;
+  /**
+   * What two words are compared **as** in the lexical channel: the surface form (`none`, the default) or the
+   * English stem (`english`).
+   *
+   * ## Why the axis exists, and why it is not a default
+   *
+   * `cortex-eval`'s BEIR arm priced an English analysis at **+1.1 points of nDCG@10 over six datasets**
+   * (`docs/MEASURE-LEXICAL-FLOOR.md`). That price was measured on documents against queries, with a scorer that
+   * sums term frequencies; this channel scores **coverage of the question's distinct terms** over a single turn.
+   * A conflation that helps a two-hundred-token document find a two-hundred-token argument is not thereby a
+   * conflation that helps a question find the turn that answers it -- it can hurt, because coverage gives full
+   * credit to any matched key and a stem that merges two unrelated words manufactures a match. The transfer is
+   * the measurement, so the value is an option and the default is unchanged.
+   *
+   * ## Why the whole channel moves at once
+   *
+   * The postings, the candidate set, the score and the reported score all read one function, so a run cannot
+   * rank by one key and report by another. That is the same property `lexicalWeighting` buys with its
+   * function-shaped weight: a name cannot disagree with itself.
+   *
+   * Absent means `none`, which is what every archived artifact was produced under. A run that selects `english`
+   * states it in `memoryArmConfig.lexicalAnalysis`, which is what keeps two artifacts from being compared as if
+   * they matched the same words.
+   *
+   * Ignored by the vector channel, which embeds the text and never consults a term.
+   */
+  readonly lexicalAnalysis?: AnalyzerName;
   /**
    * What to do when the embedder cannot produce a query vector.
    *
@@ -662,6 +690,24 @@ export function assertLexicalWeighting(weighting: string | undefined): void {
   );
 }
 
+/**
+ * Refuse an analysis name this channel cannot administer.
+ *
+ * The option's type already says `none | english`, and the guard exists for the caller a type cannot reach: the
+ * value arrives as an environment variable in the arm (`CORTEX_MEMORY_LEXICAL_ANALYSIS`) and as plain JavaScript
+ * everywhere else. Rejected rather than defaulted for `assertLexicalWeighting`'s reason -- a dispatch that
+ * misspelled the value would otherwise publish an unchanged number that reads as evidence that stemming does not
+ * help, while the artifact names a treatment no run administered.
+ */
+export function assertLexicalAnalysis(analysis: string | undefined): void {
+  if (analysis === undefined || analysis === 'none' || analysis === 'english') return;
+  throw new Error(
+    `SearchIndexOptions.lexicalAnalysis may only be "none" or "english", got ` +
+      `${JSON.stringify(String(analysis))}. "none" compares surface words, which is what every archived ` +
+      'artifact was produced under; "english" compares Porter stems from the same analysis the BEIR arm uses.',
+  );
+}
+
 export class SearchIndex implements VectorEraser {
   readonly #options: SearchIndexOptions;
   readonly #turns: string[] = [];
@@ -720,6 +766,15 @@ export class SearchIndex implements VectorEraser {
    * agree, and agreeing on a name would not prevent them from disagreeing on the arithmetic.
    */
   readonly #termWeight: TermWeight;
+  /**
+   * What two words are compared as. See `SearchIndexOptions.lexicalAnalysis`.
+   *
+   * Read at every matching site rather than closed over, because the option and the value must be one fact: a
+   * stem captured in the constructor would agree with the option by construction and disagree with a caller who
+   * mutated the object -- which is not a state this class can reach, and is why the field is `readonly` and set
+   * from the same expression the guard reads.
+   */
+  readonly #analysis: AnalyzerName;
   /** How many queries the most recent search issued. See {@link SearchCensus.queries}. */
   #lastQueries = 0;
   /**
@@ -768,6 +823,8 @@ export class SearchIndex implements VectorEraser {
     this.#lexical = channels.lexical;
     this.#vector = channels.vector;
     assertLexicalWeighting(options.lexicalWeighting);
+    assertLexicalAnalysis(options.lexicalAnalysis);
+    this.#analysis = options.lexicalAnalysis ?? 'none';
     const weighting = options.lexicalWeighting ?? 'flat';
     // Bound to the corpus this index holds, and read at search time rather than frozen at construction:
     // `add()` fills the postings and the turn count before `prime()`, so a weight captured in the
@@ -824,7 +881,7 @@ export class SearchIndex implements VectorEraser {
       // them otherwise: one entry per (term, turn) over the whole corpus is the dominant memory term on a
       // large haystack. `census().terms` reads `0` for such a run and `channels` says why.
       if (!this.#lexical) continue;
-      for (const term of new Set(contentTerms(turn))) {
+      for (const term of new Set(contentTerms(turn, this.#analysis))) {
         const posting = this.#postings.get(term);
         if (posting === undefined) this.#postings.set(term, [position]);
         else posting.push(position);
@@ -946,7 +1003,7 @@ export class SearchIndex implements VectorEraser {
     if (vectors.length === 0 && this.#options.rerank === undefined) {
       return lexical.map((turn) => ({
         turn,
-        score: lexicalRelevance(query, this.#turns[turn]!, this.#termWeight),
+        score: lexicalRelevance(query, this.#turns[turn]!, this.#termWeight, this.#analysis),
       }));
     }
 
@@ -1142,7 +1199,7 @@ export class SearchIndex implements VectorEraser {
 
   /** Positions of turns sharing at least one content term, best first, ties by position. */
   #lexicalOrder(question: string): number[] {
-    const asked = contentTerms(question);
+    const asked = contentTerms(question, this.#analysis);
     if (asked.length === 0) return [];
 
     const candidates = new Set<number>();
@@ -1153,7 +1210,7 @@ export class SearchIndex implements VectorEraser {
     return [...candidates]
       .map((position) => ({
         position,
-        score: lexicalRelevance(question, this.#turns[position]!, this.#termWeight),
+        score: lexicalRelevance(question, this.#turns[position]!, this.#termWeight, this.#analysis),
       }))
       .sort((a, b) => b.score - a.score || a.position - b.position)
       .map((entry) => entry.position);

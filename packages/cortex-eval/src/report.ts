@@ -968,6 +968,15 @@ export type MemoryArmConfig = {
    */
   readonly lexicalWeighting?: string | undefined;
   /**
+   * What two words were compared **as** in the product's lexical channel.
+   *
+   * Always present, `none` included, for the reason {@link MemoryArmConfig.lexicalWeighting} is: two analyses
+   * put different turns in the candidate set over one corpus, so an artifact that omitted the field would make
+   * "matched surface words" and "the field was not recorded" the same row -- and a reader comparing it with an
+   * artifact that predates the mechanism could not tell a control from an omission.
+   */
+  readonly lexicalAnalysis?: string | undefined;
+  /**
    * Whether each rendered session boundary carried the date its block stated (§13.386).
    *
    * Always present, `off` included, for the reason {@link MemoryArmConfig.lexicalWeighting} is: the label
@@ -2306,6 +2315,9 @@ export function formatAblationReport(report: AblationReport): string {
         // what a term was worth without opening the JSON, and the two weightings produce different orders over
         // one corpus.
         `, \`lexicalWeighting=${memoryArm.lexicalWeighting ?? 'flat'}\`` +
+        // On the same line, and because it is the other half of what the channel does with a term: a reader who
+        // sees the weighting has to see what the terms were, or the two runs differ by a key nobody printed.
+        `, \`lexicalAnalysis=${memoryArm.lexicalAnalysis ?? 'none'}\`` +
         // §13.386, on the same line: a reader comparing two runs where one labelled the boundaries and one
         // did not has to be able to see that without opening the JSON.
         `, \`sessionClock=${memoryArm.sessionClock ?? 'off'}\`` +

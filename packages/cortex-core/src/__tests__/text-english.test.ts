@@ -16,9 +16,9 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { declareDocuments } from '../learning/documents.js';
-import { analyseEnglish } from '../learning/english.js';
-import { bm25Index, rankByBm25 } from '../learning/lexical.js';
+import { analyseEnglish } from '../text/english.js';
+import { declareDocuments } from '../ontology/learning/documents.js';
+import { bm25Index, rankByBm25 } from '../ontology/learning/lexical.js';
 
 /**
  * `word -> stem`, in the order the paper's appendix lists them: step 1a, 1b, 1c, then steps 2–5.
