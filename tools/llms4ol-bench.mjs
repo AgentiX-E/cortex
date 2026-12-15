@@ -208,7 +208,11 @@ async function main() {
     rejectedEntries: 0,
     truncated: 0,
     failedCalls: 0,
+    emptyContent: 0,
+    parsedEmpty: 0,
+    filteredToEmpty: 0,
     errors: [],
+    rawSamples: [],
   };
   let attempted = 0;
   let budgetStopped = 0;
@@ -275,17 +279,35 @@ async function main() {
         completionTokens = snapshot.completionTokens;
         spentCny = estimateCallCostCny(promptTokens, completionTokens, LLMS4OL_DEEPSEEK_RATES);
         if (reading.finishReason === 'length') diagnostics.truncated += 1;
+        if (reading.content === '') diagnostics.emptyContent += 1;
         const parsed = parsePredictedTriples(reading.content);
         if (!parsed.ok) {
           diagnostics.unparsed += 1;
+          if (diagnostics.rawSamples.length < 5) {
+            diagnostics.rawSamples.push({
+              id: record.id,
+              kind: parsed.reason,
+              content: reading.content.slice(0, 400),
+            });
+          }
           predictions.set(record.id, []);
           continue;
         }
         diagnostics.rejectedEntries += parsed.rejected;
+        if (parsed.triples.length === 0) diagnostics.parsedEmpty += 1;
         const triples =
           options.task === 'B'
             ? constrainReusePrediction(parsed.triples, record.initial, record.vocabulary)
             : parsed.triples;
+        if (parsed.triples.length > 0 && triples.length === 0) diagnostics.filteredToEmpty += 1;
+        if (parsed.rejected > 0 && diagnostics.rawSamples.length < 5) {
+          diagnostics.rawSamples.push({
+            id: record.id,
+            kind: 'rejected-entries',
+            rejected: parsed.rejected,
+            content: reading.content.slice(0, 400),
+          });
+        }
         predictions.set(record.id, triples);
       }
     } finally {
@@ -337,7 +359,7 @@ async function main() {
       `cost: promptTokens=${promptTokens} completionTokens=${completionTokens} cny=${meta.spent.cny} budgetCny=${options.budgetCny}`,
     );
     console.log(
-      `parse: unparsed=${diagnostics.unparsed} rejectedEntries=${diagnostics.rejectedEntries} truncated=${diagnostics.truncated} failedCalls=${diagnostics.failedCalls}`,
+      `parse: unparsed=${diagnostics.unparsed} rejectedEntries=${diagnostics.rejectedEntries} truncated=${diagnostics.truncated} failedCalls=${diagnostics.failedCalls} emptyContent=${diagnostics.emptyContent} parsedEmpty=${diagnostics.parsedEmpty} filteredToEmpty=${diagnostics.filteredToEmpty}`,
     );
     for (const message of diagnostics.errors) console.log(`  error: ${message}`);
   }
