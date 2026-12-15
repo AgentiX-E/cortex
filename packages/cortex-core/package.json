@@ -1,7 +1,7 @@
 {
   "name": "@agentix-e/cortex-core",
   "version": "0.1.0",
-  "description": "cortex-core — value-driven cognitive memory contracts and pure algorithms (zero I/O, Node + browser)",
+  "description": "cortex-core \u2014 value-driven cognitive memory contracts and pure algorithms (zero I/O, Node + browser)",
   "license": "MIT",
   "author": "Lambertyan",
   "repository": {
@@ -41,7 +41,8 @@
     "test": "vitest run --coverage",
     "lint": "eslint src/",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "clean": "rm -rf dist *.tsbuildinfo coverage"
+    "clean": "rm -rf dist *.tsbuildinfo coverage",
+    "test:owl2rl": "vitest run src/ontology/__tests__/ontology-rl.test.ts"
   },
   "dependencies": {
     "ml-matrix": "^6.11.0"

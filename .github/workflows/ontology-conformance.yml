@@ -64,4 +64,4 @@ jobs:
         run: node tools/shacl-conformance.mjs --suite core12 --drift
 
       - name: Run the OWL 2 RL table tests
-        run: pnpm --filter @agentix-e/cortex-core exec vitest run src/ontology/__tests__/ontology-rl.test.ts --reporter=verbose
+        run: pnpm --filter @agentix-e/cortex-core test:owl2rl
