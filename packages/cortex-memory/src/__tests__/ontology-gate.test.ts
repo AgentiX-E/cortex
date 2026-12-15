@@ -195,7 +195,7 @@ describe('ontologySupport', () => {
     const support = ontologySupport();
     // A custom severity IRI is carried verbatim rather than coerced to one of these three; the list
     // is the closed part of an open set, which is the only form the specification allows.
-    expect(support.severities).toEqual(['Violation', 'Warning', 'Info']);
+    expect(support.severities).toEqual(['Violation', 'Warning', 'Info', 'Debug', 'Trace']);
   });
 
   it('declares every benchmark with a tier, so no score can be reported without one', () => {

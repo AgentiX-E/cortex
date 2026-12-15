@@ -97,7 +97,7 @@ describe('compileOntology', () => {
         id: `${EX}Person#${EX}employer#shape`,
         path: { kind: 'predicate', iri: `${EX}employer` },
         constraints: [
-          { component: 'sh:ClassConstraintComponent', classIri: `${EX}Company` },
+          { component: 'sh:ClassConstraintComponent', classIris: [`${EX}Company`] },
           { component: 'sh:NodeKindConstraintComponent', nodeKinds: ['iri'] },
         ],
       },

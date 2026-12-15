@@ -6,8 +6,8 @@
  "unconvertible": 10,
  "cases": 163,
  "runnable": 121,
- "partial": 114,
- "full": 116,
+ "partial": 121,
+ "full": 121,
  "blocked": 43,
- "failed": 8
+ "failed": 0
 }

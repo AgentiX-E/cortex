@@ -121,8 +121,8 @@ export type ConstraintComponent = (typeof IMPLEMENTED_COMPONENTS)[number];
  */
 export type ShapeSeverity = string;
 
-/** The three severities the specification names, in decreasing order of weight. */
-export const WELL_KNOWN_SEVERITIES = ['Violation', 'Warning', 'Info'] as const;
+/** The five severities SHACL 1.2 names, in decreasing order of weight. */
+export const WELL_KNOWN_SEVERITIES = ['Violation', 'Warning', 'Info', 'Debug', 'Trace'] as const;
 
 export type NodeKind = 'iri' | 'literal' | 'blank';
 
@@ -142,7 +142,7 @@ export type Constraint =
       readonly component: 'sh:NodeKindConstraintComponent';
       readonly nodeKinds: readonly NodeKind[];
     }
-  | { readonly component: 'sh:ClassConstraintComponent'; readonly classIri: string }
+  | { readonly component: 'sh:ClassConstraintComponent'; readonly classIris: readonly string[] }
   | { readonly component: 'sh:InConstraintComponent'; readonly values: readonly Term[] }
   | { readonly component: 'sh:HasValueConstraintComponent'; readonly value: Term }
   | { readonly component: 'sh:MinLengthConstraintComponent'; readonly minLength: number }
@@ -203,6 +203,8 @@ export type Shape = {
   readonly severity?: ShapeSeverity;
   readonly deactivated?: boolean;
   readonly constraints: readonly Constraint[];
+  /** `sh:defaultValue` on a property shape: the value node used when the path selects none. */
+  readonly defaultValue?: Term;
   /** `sh:message`, carried onto every result this shape produces. */
   readonly message?: string;
   /** `sh:property` nodes. Each is itself a shape, so the recursion is uniform. */
@@ -251,6 +253,8 @@ export type ValidationReport = {
    */
   readonly conforms: boolean;
   readonly results: readonly ValidationResult[];
+  /** `sh:conformanceDisallows` as declared by the caller, when it narrowed conformance. */
+  readonly conformanceDisallows?: readonly ShapeSeverity[];
   /** Focus nodes selected per shape id. A report over zero focus nodes is not a pass. */
   readonly focusCensus: Readonly<Record<string, number>>;
 };
@@ -333,7 +337,6 @@ const INFORMATIVE_PREDICATES: ReadonlySet<string> = new Set([
   'description',
   'order',
   'group',
-  'defaultValue',
 ]);
 
 /**
@@ -430,6 +433,7 @@ type Draft = {
   readonly targets: ShapeTarget[];
   severity?: ShapeSeverity;
   deactivated?: boolean;
+  defaultValue?: Term;
   message?: string;
   readonly constraints: Constraint[];
   readonly properties: Shape[];
@@ -476,7 +480,8 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   }
   for (const quadruple of index.match({ p: RDF_TYPE })) {
     const local = localName(quadruple.o, SHACL);
-    if (local === 'NodeShape' || local === 'PropertyShape') roots.add(termKey(quadruple.s));
+    if (local === 'NodeShape' || local === 'PropertyShape' || local === 'ShapeClass')
+      roots.add(termKey(quadruple.s));
   }
   const termOf = new Map<string, Term>();
   for (const quadruple of index.quads) termOf.set(termKey(quadruple.s), quadruple.s);
@@ -494,6 +499,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
       targets: [...draft.targets],
       ...(draft.severity === undefined ? {} : { severity: draft.severity }),
       ...(draft.deactivated === true ? { deactivated: true } : {}),
+      ...(draft.defaultValue === undefined ? {} : { defaultValue: draft.defaultValue }),
       ...(draft.message === undefined ? {} : { message: draft.message }),
       constraints: [...draft.constraints],
       properties: [...draft.properties],
@@ -546,7 +552,10 @@ function fill(
       .objectsOf(node, RDF_TYPE)
       .some(
         (type) =>
-          type.kind === 'iri' && (type.value === `${RDFS}Class` || type.value === `${OWL}Class`),
+          type.kind === 'iri' &&
+          (type.value === `${RDFS}Class` ||
+            type.value === `${OWL}Class` ||
+            type.value === `${SHACL}ShapeClass`),
       );
     if (declared) draft.targets.push({ kind: 'class', classIri: node.value });
   }
@@ -555,6 +564,8 @@ function fill(
   if (severity !== undefined) draft.severity = severity;
   const message = stringAt(read, 'message');
   if (message !== undefined) draft.message = message;
+  const defaultValue = single(read, 'defaultValue');
+  if (defaultValue !== undefined) draft.defaultValue = defaultValue;
   if (isTrue(single(read, 'deactivated'))) draft.deactivated = true;
 
   const take = (property: string): Term | undefined => {
@@ -589,8 +600,27 @@ function fill(
     else draft.constraints.push({ component: 'sh:NodeKindConstraintComponent', nodeKinds: mapped });
   }
 
-  for (const classIri of iriObjects(read, 'class')) {
-    draft.constraints.push({ component: 'sh:ClassConstraintComponent', classIri });
+  for (const classValue of read('class')) {
+    if (classValue.kind === 'iri') {
+      draft.constraints.push({
+        component: 'sh:ClassConstraintComponent',
+        classIris: [classValue.value],
+      });
+      continue;
+    }
+    const members = readList(index, classValue);
+    if (members === null) {
+      ignored.add('sh:class (value is neither an IRI nor a list)');
+      continue;
+    }
+    if (members.some((member) => member.kind !== 'iri')) {
+      ignored.add('sh:class (a list member is not an IRI)');
+      continue;
+    }
+    draft.constraints.push({
+      component: 'sh:ClassConstraintComponent',
+      classIris: members.map((member) => (member as Extract<Term, { kind: 'iri' }>).value),
+    });
   }
 
   const inList = take('in');
@@ -796,6 +826,7 @@ function fill(
       targets: [],
       ...(parsed.severity === undefined ? {} : { severity: parsed.severity }),
       ...(parsed.deactivated === true ? { deactivated: true } : {}),
+      ...(parsed.defaultValue === undefined ? {} : { defaultValue: parsed.defaultValue }),
       ...(parsed.message === undefined ? {} : { message: parsed.message }),
       constraints: [...parsed.constraints],
       properties: [...parsed.properties],
@@ -1156,7 +1187,13 @@ function evaluateShape(
   // Violation -- two answers for one document.
   const severity = shape.severity ?? inherited;
   const path = shape.path;
-  const values = path === undefined ? [focus] : evaluatePath(context.index, focus, path);
+  const selected = path === undefined ? [focus] : evaluatePath(context.index, focus, path);
+  // `sh:defaultValue` turns an empty value set into a single default value node, so later
+  // constraints (minCount, range) apply to it — `core12/property/defaultValue-001`.
+  const values =
+    path !== undefined && selected.length === 0 && shape.defaultValue !== undefined
+      ? [shape.defaultValue]
+      : selected;
   const resultPath = path === undefined ? undefined : renderPath(path);
   const message = shape.message;
   const base = (component: ConstraintComponent, value?: Term): ValidationResult => ({
@@ -1193,9 +1230,12 @@ function evaluateShape(
       case 'sh:ClassConstraintComponent':
         for (const value of values) {
           // A blank node can be a class instance, and `core/property/class-001` has exactly that
-          // case; requiring an IRI here was a defect, not a simplification.
-          if (!isInstance(context.index, value, constraint.classIri))
-            out.push(base(constraint.component, value));
+          // case; requiring an IRI here was a defect, not a simplification. A list of classes is a
+          // disjunction: the value conforms when it is an instance of any one of them.
+          const member = constraint.classIris.some((classIri) =>
+            isInstance(context.index, value, classIri),
+          );
+          if (!member) out.push(base(constraint.component, value));
         }
         break;
       case 'sh:InConstraintComponent': {
@@ -1325,22 +1365,25 @@ function evaluateShape(
         break;
       }
       case 'sh:ClosedConstraintComponent': {
-        if (path !== undefined) break;
         const allowed = new Set<string>(constraint.ignoredProperties);
         for (const property of shape.properties) {
           if (property.path?.kind === 'predicate') allowed.add(property.path.iri);
         }
-        for (const quadruple of context.index.match({ s: focus })) {
-          if (quadruple.p.kind !== 'iri' || allowed.has(quadruple.p.value)) continue;
-          out.push({
-            focusNode: focus,
-            resultPath: quadruple.p.value,
-            sourceConstraintComponent: constraint.component,
-            sourceShape: shape.id,
-            severity,
-            value: quadruple.o,
-            ...(message === undefined ? {} : { message }),
-          });
+        // On a property shape the value nodes are constrained, not the focus node
+        // (`core12/property/closed-001`); on a node shape it is the focus node itself.
+        for (const node of values) {
+          for (const quadruple of context.index.match({ s: node })) {
+            if (quadruple.p.kind !== 'iri' || allowed.has(quadruple.p.value)) continue;
+            out.push({
+              focusNode: focus,
+              resultPath: quadruple.p.value,
+              sourceConstraintComponent: constraint.component,
+              sourceShape: shape.id,
+              severity,
+              value: quadruple.o,
+              ...(message === undefined ? {} : { message }),
+            });
+          }
         }
         break;
       }
@@ -1427,7 +1470,15 @@ function compareResults(a: ValidationResult, b: ValidationResult): number {
  * Pure: the same two values produce the same report, byte for byte. No clock, no environment, no
  * I/O — which is what makes the no-database acceptance path possible at all.
  */
-export function validateShapes(data: readonly Quad[], shapes: ShapesGraph): ValidationReport {
+type ValidationOptions = {
+  readonly conformanceDisallows?: readonly ShapeSeverity[];
+};
+
+export function validateShapes(
+  data: readonly Quad[],
+  shapes: ShapesGraph,
+  options: ValidationOptions = {},
+): ValidationReport {
   const index = indexQuads(data);
   const byId = new Map<string, Shape>();
   const register = (shape: Shape): void => {
@@ -1438,18 +1489,44 @@ export function validateShapes(data: readonly Quad[], shapes: ShapesGraph): Vali
   for (const shape of shapes.shapes) register(shape);
   const context: Context = { index, shapes: byId };
 
+  // `sh:shape` in the data graph names the shape a node is validated against (SHACL 1.2).
+  const shapeLinks = new Map<string, Term[]>();
+  for (const quadruple of index.match({ p: iri(`${SHACL}shape`) })) {
+    const key = termKey(quadruple.o);
+    const existing = shapeLinks.get(key);
+    if (existing === undefined) shapeLinks.set(key, [quadruple.s]);
+    else existing.push(quadruple.s);
+  }
+
   const results: ValidationResult[] = [];
   const focusCensus: Record<string, number> = {};
   for (const shape of shapes.shapes) {
+    const linked = shapeLinks.get(shape.id) ?? [];
     // A shape with no target never starts a validation: it exists to be referenced by `sh:node` or
     // `sh:and`. Counting it in the census would report checks that do not run.
-    if (shape.targets.length === 0) continue;
-    const focus = targetNodes(context, shape);
+    if (shape.targets.length === 0 && linked.length === 0) continue;
+    const selected = new Map<string, Term>();
+    for (const node of targetNodes(context, shape)) selected.set(termKey(node), node);
+    for (const node of linked) selected.set(termKey(node), node);
+    const focus = [...selected.entries()]
+      .sort((a, b) => codePointCompare(a[0], b[0]))
+      .map(([, term]) => term);
     focusCensus[shape.id] = focus.length;
     for (const node of focus) results.push(...evaluateShape(context, shape, node, 0));
   }
   const ordered = [...results].sort(compareResults);
-  return { conforms: ordered.length === 0, results: ordered, focusCensus };
+  const allowed = options.conformanceDisallows;
+  const violates = (result: ValidationResult): boolean =>
+    allowed !== undefined
+      ? allowed.includes(result.severity)
+      : result.severity !== 'Debug' && result.severity !== 'Trace';
+  const conforms = ordered.every((result) => !violates(result));
+  return {
+    conforms,
+    results: ordered,
+    ...(allowed === undefined ? {} : { conformanceDisallows: allowed }),
+    focusCensus,
+  };
 }
 
 /**
@@ -1543,12 +1620,18 @@ export function compareReports(
     actual.results.map((result) => rowOf(result, expectedMessages.has(result.message ?? '\u0000'))),
   );
   const expectedRows = new Set(expected.results.map((result) => rowOf(result, true)));
-  const left = { conforms: actual.conforms };
-  const right = { conforms: expected.conforms };
+  const left = {
+    conforms: actual.conforms,
+    disallows: (actual.conformanceDisallows ?? []).join(','),
+  };
+  const right = {
+    conforms: expected.conforms,
+    disallows: (expected.conformanceDisallows ?? []).join(','),
+  };
   const missing = [...expectedRows].filter((row) => !actualRows.has(row)).sort(codePointCompare);
   const unexpected = [...actualRows].filter((row) => !expectedRows.has(row)).sort(codePointCompare);
   return {
-    partial: left.conforms === right.conforms,
+    partial: left.conforms === right.conforms && left.disallows === right.disallows,
     full: missing.length === 0 && unexpected.length === 0,
     missing,
     unexpected,

@@ -294,7 +294,7 @@ describe('value constraints', () => {
   it('decides sh:class from the same data graph, and refuses a literal', () => {
     const shapes = graph([
       property('friend', `${EX}friend`, [
-        { component: 'sh:ClassConstraintComponent', classIri: `${EX}Person` },
+        { component: 'sh:ClassConstraintComponent', classIris: [`${EX}Person`] },
         { component: 'sh:NodeKindConstraintComponent', nodeKinds: ['iri'] },
       ]),
     ]);
@@ -318,7 +318,7 @@ describe('value constraints', () => {
     // both, because the check required an IRI and compared the type directly.
     const shapes = graph([
       property('friend', `${EX}friend`, [
-        { component: 'sh:ClassConstraintComponent', classIri: `${EX}Super` },
+        { component: 'sh:ClassConstraintComponent', classIris: [`${EX}Super`] },
       ]),
     ]);
     const instance = { kind: 'blank', label: 'instance' } as const;

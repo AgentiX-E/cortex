@@ -127,7 +127,10 @@ export function compileOntology(document: OntologyDocument): CompiledOntology {
           });
           constraints.push({ component: 'sh:NodeKindConstraintComponent', nodeKinds: ['literal'] });
         } else {
-          constraints.push({ component: 'sh:ClassConstraintComponent', classIri: property.range });
+          constraints.push({
+            component: 'sh:ClassConstraintComponent',
+            classIris: [property.range],
+          });
           constraints.push({ component: 'sh:NodeKindConstraintComponent', nodeKinds: ['iri'] });
         }
         return {

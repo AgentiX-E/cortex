@@ -323,10 +323,18 @@ for the graph rows only. The semantic family (`--family semantic --embeddings ve
 implemented as pure arithmetic too: cosine triple similarity from a caller-supplied
 `Llms4olEmbeddingTable` (normalised term -> vector), Hungarian alignment at the official
 `semantic_match` threshold of 0.90, and the same graph-only substitution rule. The library never
-loads a model or calls a provider, and the artifact records the table's `model` and `terms` count,
-so a reading always names the vectors that produced it; the official `nomic-embed-text-v1.5`
-vectors are not generated here, and another provider's table must not be reported as the official
-semantic score. `parsePredictedTriples` normalises
+loads a model or calls a provider, and the artifact records the table's `model`, `terms` count and
+SHA-256, so a reading always names the vectors that produced it; another provider's table must not
+be reported as the official semantic score. `tools/llms4ol-embeddings.py` builds that table for the
+official vectors with no provider call: it collects the union of the dataset's terms, types and
+triple strings plus the predicted triple strings (relation words included, as the official
+`build_embeddings` encodes all triple components), encodes once with
+`nomic-ai/nomic-embed-text-v1.5` (`trust_remote_code=True`,
+`normalize_embeddings=True`), and writes the JSON table deterministically with its SHA-256.
+`.github/workflows/ontology-llms4ol-semantic.yml` runs it on a CPU runner for a prior prediction run
+(pinning `sentence-transformers<6` and `transformers<5`, because the nomic remote code calls
+`get_extended_attention_mask`, removed in transformers 5), then rescores the same predictions offline
+and runs the product learning gate. `parsePredictedTriples` normalises
 a model answer, counts malformed entries instead of throwing them, scans every bracketed span of a
 prose reply and keeps the one with the most well-formed triples (so a format example cannot outrank
 the answer), and accepts a single flat `[subject, relation, object]` reply as one triple, `constrainReusePrediction`
@@ -343,11 +351,49 @@ id. The completion ceiling follows the model line too: 600/900 tokens on Flash, 
 reasoning line, because thinking mode spends completion tokens on its chain of thought before the
 answer (the 600-token first Pro attempt truncated 50 of 72 calls to empty content, and 4096 still
 truncated 8 of 40). `--thinking default|enabled|disabled` exposes the provider switch, recorded in
-the artifact; on a 20-case Task B subset thinking-enabled Pro matched Flash's precision but trailed
-by one taxonomy triple (0.8797 vs 0.8904 graph) at roughly 33x the completion tokens, so the
-reasoning line is supported but has not yet earned a default. The report records `requested`,
-`attempted`, `complete`, the rates applied and the actual token spend, and scores only the
-attempted records, so a budget stop cannot read as a full run.
+the artifact, and `--reasoning-effort default|low|high|max` exposes the provider's effort knob
+(`reasoningEffort` on `OpenAICompatibleLLM`, written as `reasoning_effort` in the chat body), also
+recorded in the artifact. On a 20-case Task B subset thinking-enabled Pro at high effort matched
+Flash's precision but trailed by one taxonomy triple (0.8797 vs 0.8904 graph) at roughly 33x the
+completion tokens; low effort cut completion tokens by 41% (20,668 vs 34,820) and cost by 37.5%
+(¥0.660015 vs ¥1.056339 on those 20 cases) with graph 0.8781, still 1.23 points below Flash on that
+subset. On a 20-case Task A subset, however, Pro at low effort scored graph **0.6345** and
+Term-Typing F1 **0.4932** against Flash's **0.6284** / **0.4800** (Taxonomy 0.7403 vs 0.7622), at
+¥1.606626 for 20 cases (~¥8.03 per 100 cases vs Flash ~¥0.20). So the reasoning line now leads on
+one Task A subset and trails on one Task B subset, costs 20–40x per case, and has not yet earned a
+default; the report records `requested`, `attempted`, `complete`, the rates applied and the actual
+token spend, and scores only the attempted records, so a budget stop cannot read as a full run.
+
+With the official nomic vectors the three-family table is closed for the Flash predictions. Task B
+1799: exact graph **0.8297**, fuzzy **0.8318**, semantic **0.8332** (edge 0.8534, neighbourhood
+0.8346, taxonomy 0.8117), task rows unchanged at Term-Typing **0.8663**, Taxonomy **0.8911**,
+Non-Taxonomic-RE 0, at the same ¥2.916804 token ledger (semantic rescore ¥0). Task A 2018: exact
+graph **0.6355**, fuzzy **0.7396**, semantic **0.7372** (edge 0.7607, neighbourhood 0.7317,
+taxonomy 0.7193), Term-Typing **0.3204**, Taxonomy **0.7051**, Non-Taxonomic-RE 0, at ¥4.109882.
+Against the 2026 champion baseline, Task B semantic trails 0.8692 by 3.60 points and Task A semantic
+trails 0.7416 by only 0.44 points, while Task A exact leads the champion's 0.5353 by 10.02 points
+and Task B exact trails 0.8480 by 1.83 points.
+
+#### From the gate back into the product learning layer
+
+The evaluation side does not stop at a score: `tools/llms4ol-gate.mjs` feeds the recorded predictions
+through the shipped `createLearningGate` in `cortex-memory`. `admitLearning` in `cortex-core` now
+accepts an optional `rules` list on its context; when provided, it re-reads corpus edges for the
+whole admitted term set with the same `searchEdges` the lexical arm uses instead of filtering
+pre-computed edges, so a term the model admitted (which the cue-typed lexical graph never contained)
+can gain its edge. `createLearningGate` passes its validated `options.rules` into that context, so
+`admit` performs the same span-checked admission and edge re-read. On the full reports:
+
+| task | model admitted | cue admitted | model macro term recall / precision | grounded triple rate | edge F1 (model / cue) | fabricated |
+| --- | --- | --- | --- | --- | --- | --- |
+| B (1799) | 7,558 / 8,444 (886 unlocatable) | 5,555 | 0.3673 / 0.8916 | 0.7739 | 0.0023 / 0.0023 | 0 |
+| A (2018) | 18,825 / 20,833 (2,008 unlocatable) | 12,987 | 0.7646 / 0.8755 | 0.8365 | 0.0037 / 0.0024 | 0 |
+
+The gate admits only spans that match the proposal surface (`fabricated: 0` in both arms) and the
+model arm outperforms the zero-token cue arm on term recall/precision and grounded triple rate. The
+edge F1 near zero is the honest mechanism gap: the learning layer's edges come from exact rule cues
+in the text, while LLMs4OL contexts paraphrase relations; to cover model-proposed relations the gate
+needs a relation proposal with span review, which is named work rather than claimed.
 
 ### The SHACL claim, measured rather than described
 
@@ -371,7 +417,7 @@ as **blocked** rather than passed or failed.
 That census is computed, not declared. Every read inside `fill` goes through one recording accessor,
 so "which predicates does this reader interpret" is answered by the reads themselves: a constraint
 cannot be implemented without leaving the census, and the census cannot claim a capability the code
-does not have. The five predicates the specification marks informative are excluded — ignoring a
+does not have. The four predicates the specification marks informative are excluded — ignoring a
 `sh:name` does not narrow a report, and a channel that fires on every DASH-generated graph is one a
 caller learns to skip. Twelve defects were found by running the suite rather than by reading the
 specification, and each is recorded in `docs/SHACL-CONFORMANCE.md` with the case
@@ -380,12 +426,16 @@ was dropped from the graph, so `sh:node` and `sh:not` silently became no-ops.
 
 The same tool reads the SHACL 1.2 Core suite as a split rather than a claim: the committed
 `shacl12-core` fixture (snapshot `6c5ff0401783`, 187 converted files plus 10 RDF 1.2-syntax files the
-rdflib converter records as unconvertible) has 163 cases, of which 121 are runnable, 114 pass the
-`sh:conforms` check, 116 pass full report comparison, 43 are blocked on 1.2-only predicates
-(`sh:condition`, list constraints, `sh:targetWhere`, `sh:rootClass`, `sh:subsetOf`, …) and 8 fail on
-the named 1.2 semantic deltas (Trace/Debug severity conformance, `sh:conformanceDisallows`, closed on
-property shapes, list-valued `sh:class`, `sh:defaultValue`, `sh:shape` targets, `sh:ShapeClass`).
-`docs/SHACL-CONFORMANCE.md` §8 lists each delta. `.github/workflows/ontology-conformance.yml` runs
+rdflib converter records as unconvertible) has 163 cases, of which **121 runnable and all 121 pass
+both the `sh:conforms` check and full report comparison** (0 failed), with 43 blocked on 1.2-only
+predicates (`sh:condition`, list constraints, `sh:targetWhere`, `sh:rootClass`, `sh:subsetOf`, …).
+The eight 1.2 semantic deltas the first reading exposed are implemented: `sh:Debug`/`sh:Trace` never
+break conformance on their own (while Warning/Info/custom still do), `validateShapes` accepts a
+`conformanceDisallows` set that the suite reader parses and compares as part of the partial verdict,
+`sh:closed` iterates value nodes on property shapes, `sh:class` accepts an RDF list as a disjunction,
+`sh:defaultValue` supplies the sole value node when a path selects none, data-graph `sh:shape` links
+contribute focus nodes, and `sh:ShapeClass` is an implicit class target with subclass closure.
+`docs/SHACL-CONFORMANCE.md` §8 lists each delta and the remaining blocked families. `.github/workflows/ontology-conformance.yml` runs
 both snapshots and the OWL 2 RL table tests on a runner when dispatched (¥0, no credential).
 
 The reading is also a **unit test**. `runConformanceSuite` lives in the package

@@ -120,6 +120,12 @@ function readExpected(index: QuadIndex, node: Term): ValidationReport | null {
   const conforms = single(index, node, `${SH}conforms`);
   if (conforms === undefined || conforms.kind !== 'literal') return null;
   if (conforms.value !== 'true' && conforms.value !== 'false') return null;
+  const disallows: string[] = [];
+  for (const term of index.objectsOf(node, iri(`${SH}conformanceDisallows`))) {
+    const severity = readSeverity(term);
+    if (severity === undefined) return null;
+    disallows.push(severity);
+  }
   const results: ValidationResult[] = [];
   for (const resultNode of index.objectsOf(node, iri(`${SH}result`))) {
     const focusNode = single(index, resultNode, `${SH}focusNode`);
@@ -147,7 +153,12 @@ function readExpected(index: QuadIndex, node: Term): ValidationReport | null {
       ...(message === undefined || message.kind !== 'literal' ? {} : { message: message.value }),
     });
   }
-  return { conforms: conforms.value === 'true', results, focusCensus: {} };
+  return {
+    conforms: conforms.value === 'true',
+    results,
+    ...(disallows.length === 0 ? {} : { conformanceDisallows: disallows }),
+    focusCensus: {},
+  };
 }
 
 /**
@@ -241,7 +252,13 @@ export function runConformanceSuite(
       });
       continue;
     }
-    const actual = validateShapes(dataQuads, shapesGraph);
+    const actual = validateShapes(
+      dataQuads,
+      shapesGraph,
+      testCase.expected.conformanceDisallows === undefined
+        ? {}
+        : { conformanceDisallows: testCase.expected.conformanceDisallows },
+    );
     outcomes.push({
       id: testCase.id,
       kind: 'ran',

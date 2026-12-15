@@ -170,8 +170,9 @@ not Turtle, because a prefix declaration is a parser and the fixture pipeline al
 The other gap is reported rather than documented away. `ignored` is exactly "a shape states this in
 the SHACL namespace and no code path read it", computed from the reads; a shapes graph whose only
 constraints are `sh:sparql` therefore reaches the caller as a non-empty `ignored` and a blocked
-case, not as a graph that conforms to nothing. The five predicates the specification marks
-informative (`sh:name`, `sh:description`, `sh:order`, `sh:group`, `sh:defaultValue`) are excluded,
+case, not as a graph that conforms to nothing. The four predicates the specification marks
+informative (`sh:name`, `sh:description`, `sh:order`, `sh:group`) are excluded — `sh:defaultValue`
+is read because 1.2 gives it value-node semantics —
 because ignoring a label does not narrow a report — and a channel that fires on every
 DASH-generated graph is a channel a caller learns to skip, which costs the cases that matter. The
 census covers shape nodes only: a file that serves as both graphs contains instance triples in the
@@ -190,7 +191,7 @@ This is a **reading, not a conformance claim**, and the tool prints every part o
 
 ```
 suite core12  snapshot 6c5ff0401783  fixture 187 files  digest fe044825f549d606
-cases 163  runnable 121  partial 114/121  full 116/121  blocked 43
+cases 163  runnable 121  partial 121/121  full 121/121  blocked 43
 ```
 
 | part | count | meaning |
@@ -200,9 +201,9 @@ cases 163  runnable 121  partial 114/121  full 116/121  blocked 43
 | unconvertible files | 10 | use RDF 1.2 Turtle annotation syntax (`{\| … \|}`) or triple terms (`<<( … )>>`), which `rdflib 7.5.0` cannot parse; each is recorded in the manifest with its blob hash and parser error rather than dropped silently |
 | cases | 163 | `sht:Validate` entries discovered in the converted files (includes `sht:proposed` entries; the suite marks 11 of them so) |
 | runnable | 121 | cases whose shapes graph uses no uninterpreted predicate |
-| partial / full | 114 / 116 | `sh:conforms` matches / the report matches after the suite's normalisation |
+| partial / full | 121 / 121 | `sh:conforms` matches / the report matches after the suite's normalisation |
 | blocked | 43 | cases whose shapes graph names a SHACL 1.2 feature this build does not interpret yet |
-| failed | 8 | runnable cases whose report differs |
+| failed | 0 | runnable cases whose report differs |
 
 Blocked cases are dominated by 1.2 additions: `sh:condition` (11 cases), list constraints
 (`sh:minListLength`, `sh:maxListLength`, `sh:memberShape`, `sh:uniqueMembers`), `sh:uniqueValuesFor`,
@@ -210,19 +211,29 @@ Blocked cases are dominated by 1.2 additions: `sh:condition` (11 cases), list co
 1.0 reader rejects (`sh:closed` as `sh:ByTypes`/expression, list-valued `sh:datatype`, `sh:nodeKind`
 with a non-1.0 value).
 
-The eight failures are the concrete 1.2 deltas, each a named capability rather than a variance:
+The eight 1.2 deltas the first reading exposed are now implemented, each as a rule rather than a
+special case for its fixture:
 
-- `misc/severity-004`, `misc/severity-005` — 1.2 defines `sh:Debug` and `sh:Trace` as *not* constraint
-  violations, so `sh:conforms` stays true while the result is still reported. The 1.0 reading in §3
-  depends on the opposite rule for `sh:Warning` (`severity-001`), so a version-aware conformance rule
-  is required rather than a flip.
-- `validation-reports/conformance-disallows-001` — `sh:conformanceDisallows` narrows which severities
-  break conformance; the suite tells the framework to read that value from the expected report.
-- `property/closed-001` — `sh:closed` on a property shape constrains the shape's value nodes.
-- `property/class-002` — `sh:class` accepts an RDF list, interpreted as a disjunction of classes.
-- `property/defaultValue-001` — `sh:defaultValue` supplies a value node when the path has none.
-- `targets/shape-001` — explicit `sh:shape` targets come from the data graph, not the shapes graph.
-- `targets/targetClassImplicit-002` — `sh:ShapeClass` is an implicit class target.
+- `misc/severity-004`, `misc/severity-005` — `sh:Debug` and `sh:Trace` join `WELL_KNOWN_SEVERITIES`
+  and never break conformance on their own, while `sh:Warning`, `sh:Info` and custom severities still
+  do (`severity-001`, `severity-002` keep their 1.0 expectations).
+- `validation-reports/conformance-disallows-001` — `validateShapes` takes an optional
+  `conformanceDisallows` set; the suite reader parses it from the expected report and compares it as
+  part of the partial verdict, so the parameter cannot be passed silently.
+- `property/closed-001` — `sh:closed` iterates the shape's value nodes, so a property shape closes
+  its targets rather than the focus node.
+- `property/class-002` — `sh:class` accepts an RDF list, read as a disjunction of classes; a literal
+  or a list with a non-IRI member is reported in `ignored` instead of dropped.
+- `property/defaultValue-001` — `sh:defaultValue` supplies the sole value node when the path selects
+  none, so `minCount` and range constraints apply to it.
+- `targets/shape-001` — `sh:shape` in the data graph contributes focus nodes to the named shape.
+- `targets/targetClassImplicit-002` — `sh:ShapeClass` is read as an implicit class target, including
+  the subclass closure.
+
+The 43 blocked cases remain the 1.2 additions listed above (`sh:condition`, list constraints,
+`sh:uniqueValuesFor`, `sh:rootClass`, `sh:subsetOf`, `sh:targetWhere`, `sh:singleLine`, `sh:values`,
+and shape values the reader still rejects), plus the 10 RDF 1.2 syntax files the snapshot cannot
+convert with `rdflib 7.5.0`.
 
 `--check` stays strict for the 1.0 suite; `--drift` holds the recorded 1.2 split steady and fails only
 when the reading moves, so the known gaps are recorded as a baseline rather than gating the build.

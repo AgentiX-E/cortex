@@ -180,7 +180,7 @@ describe('a value the reader cannot interpret is reported, not dropped', () => {
 
 describe('the severities a report can carry', () => {
   it('keeps a custom IRI verbatim and renders the three well-known ones by name', () => {
-    expect(WELL_KNOWN_SEVERITIES).toEqual(['Violation', 'Warning', 'Info']);
+    expect(WELL_KNOWN_SEVERITIES).toEqual(['Violation', 'Warning', 'Info', 'Debug', 'Trace']);
     const custom = readShapesGraph(
       parseNTriples(
         [

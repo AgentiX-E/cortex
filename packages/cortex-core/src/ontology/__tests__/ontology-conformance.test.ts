@@ -261,6 +261,51 @@ describe('reading a suite, on the cases a suite can contain but this one does no
     });
   });
 
+  it('blocks a report whose conformanceDisallows value is not a severity IRI', () => {
+    const files = suite({
+      name: 'core/disallows-literal-001',
+      lines: [
+        ...entry({
+          conforms: 'true',
+          extra: [`_:result <${SH}conformanceDisallows> "not an IRI" .`],
+        }),
+      ],
+    });
+    expect(runConformanceSuite(files, { base: SUITE_BASE }).outcomes[0]).toMatchObject({
+      kind: 'blocked',
+      reason: 'the expected report could not be read',
+    });
+  });
+
+  it('runs a case under the expected report conformanceDisallows set', () => {
+    // The expected report narrows conformance to violations: a warning row is allowed to exist while
+    // sh:conforms stays true, and the framework must pass that set into the validator rather than
+    // comparing against a default rule.
+    const files = suite({
+      name: 'core/disallows-001',
+      lines: [
+        `_:shape <${RDF}type> <${SH}NodeShape> .`,
+        `_:shape <${SH}targetNode> "Hello" .`,
+        `_:shape <${SH}datatype> <${XSD}integer> .`,
+        `_:shape <${SH}severity> <${SH}Warning> .`,
+        ...entry({
+          conforms: 'true',
+          extra: [
+            `_:result <${SH}conformanceDisallows> <${SH}Violation> .`,
+            `_:result <${SH}result> _:row .`,
+          ],
+        }),
+        `_:row <${SH}focusNode> "Hello" .`,
+        `_:row <${SH}resultSeverity> <${SH}Warning> .`,
+        `_:row <${SH}sourceConstraintComponent> <${SH}DatatypeConstraintComponent> .`,
+        `_:row <${SH}sourceShape> _:shape .`,
+        `_:row <${SH}value> "Hello" .`,
+      ],
+    });
+    const outcome = runConformanceSuite(files, { base: SUITE_BASE }).outcomes[0];
+    expect(outcome).toMatchObject({ kind: 'ran', verdict: { partial: true, full: true } });
+  });
+
   it('blocks a report whose sh:conforms is not a boolean literal', () => {
     const files = suite({
       name: 'core/conforms-001',
