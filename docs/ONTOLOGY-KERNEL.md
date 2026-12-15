@@ -286,6 +286,27 @@ one is a way to be silently wrong:
   same-datatype literals. The bound is explicit (`datatypePairLimit`, default 512) and a truncated run
   reports `datatypePairs.truncated` instead of quietly comparing fewer pairs than it claims.
 
+### The OAEI Conference harness, dispatch-only
+
+The Conference track is scored by `tools/oaei-conference.mjs` with its arithmetic in
+`packages/cortex-eval/src/ontology-oaei.ts` (100/100/100/100 coverage). The workflow
+`.github/workflows/ontology-oaei.yml` is `workflow_dispatch` only: it fetches the public OAEI 2025
+Conference ontologies and reference archive, converts them to the kernel's document values with
+`tools/oaei-prepare.py` (the one place `rdflib` is used, because the kernel has no XML parser), and
+scores the lexical `proposeAlignments` zone with `checkAlignment` reading consistency and
+conservativity against the pair's asserted `owl:disjointWith` axioms. No model, no embedding, no
+credential: **¥0** per run.
+
+The report labels the reference it fetched. The 2025 data page distributes `ra1` (the original
+reference alignment), while the results page's published table is computed against `rar2-M3`
+(the violation-free closure), so a reading on `ra1` is an instrument reading and is not compared to
+the official table as if the references were equal. On `ra1-M1` (run `49482710456`, 21 pairs, 21
+scored, 0 refused): micro precision **0.8776**, recall **0.4981**, F1 **0.6355**, F2 0.5452,
+F0.5 0.7615 (tp 129, fp 18, fn 130); consistency violations 0, non-conservative merges 7, leaked
+entailments 13. On `ra1-M3` the same 147 predictions give precision 0.8776, recall 0.4230,
+F1 0.5708. The official `rar2-M3` reference is not distributed from the conference data page and is
+not claimed here.
+
 ### The SHACL claim, measured rather than described
 
 The validator implements **twenty-eight** constraint components — from `sh:minCount` to the
@@ -563,7 +584,7 @@ through the public subpath only). The conformance claims behind the counts are �
 | P3k | **done**: the host-link ports — named-graph folding with provenance (`named-graphs.ts`), the caller-owned shapes cache key (`shape-cache.ts`), predicate partitioning with a frozen census (`partition.ts`), the guarded truncated RL closure (`materializeRlGuarded`), the benchmark-domain sidecar (`domain-sidecar.ts`) and the two report ports (`report-ports.ts`) | 9 new guaranteed exports (39 total); five new modules at 100% coverage on all four dimensions; 78/78, 17/17, 101/101, 19 benchmark ids and 98 SHACL cases unchanged; purity, three pinned edges and bundle/entry budgets held |
 | P3g | the surface check: read `dist/*.d.ts` and assert every `shipped` row's `surface` names a symbol the published entry exports | 21 of 87 rows cannot be checked by a name grep, almost all because the surface names a *type*, which is not a value at run time; the check needs the declaration files, not the module namespace |
 | P4 | LLMs4OL harness: term typing, taxonomy discovery, blind split | Reuse-task F1 at or above the published baseline |
-| P5 | OAEI harness: Conference track, P/R/F1 plus the two logical criteria | consistency violations = 0; conservativity reported |
+| P5 | **done**: OAEI Conference harness — converter (`tools/oaei-prepare.py`), tested scorer (`cortex-eval/src/ontology-oaei.ts`), CLI (`tools/oaei-conference.mjs`) and dispatch-only workflow (`ontology-oaei.yml`) | 21/21 pairs scored on the distributed `ra1` reference with the reference and variant printed beside every number; consistency violations 0, non-conservative merges reported; official `rar2-M3` reference not distributed |
 
 What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over
 the ontology, or a model call inside a judgement. Each would make the layer need something the
