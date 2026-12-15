@@ -125,11 +125,14 @@ const PLAN = {
       entry: 'src/ontology/index.ts',
       portable: true,
       // The closure measured 43 files, 682,134 B (666 KiB) on the round the entry was guarded; the
-      // rule is the same 1.08 headroom used for the product entry, so 666 x 1.08 = 719 KiB. What
-      // the budget catches is an accidental dependency (an ONNX runtime or a native driver is two
-      // orders of magnitude over it); a `node:` builtin reached from here fails the portable walk
-      // before size is consulted at all.
-      budget: 719 * 1024,
+      // rule is the same 1.08 headroom used for the product entry, so 666 x 1.08 = 719 KiB. The
+      // host-link ports (`named-graphs.ts`, `shape-cache.ts`, `partition.ts`, `domain-sidecar.ts`,
+      // `report-ports.ts`) moved it to 48 files, 707,298 B (691 KiB), and the rule was applied to
+      // the new reading rather than to the old opinion: 691 x 1.08 = 746 KiB. What the budget
+      // catches is an accidental dependency (an ONNX runtime or a native driver is two orders of
+      // magnitude over it); a `node:` builtin reached from here fails the portable walk before size
+      // is consulted at all.
+      budget: 746 * 1024,
     },
   ],
   'packages/cortex-ai': [

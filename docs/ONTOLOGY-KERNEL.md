@@ -118,11 +118,13 @@ Four properties of that surface matter:
    constraint it cannot evaluate is a shorter report the caller knows about, not a `conforms: true`
    nobody questions.
 
-## 3. The twenty-five modules
+## 3. The modules
 
-Twenty-four are the layer; the twenty-fifth is the layer's own account of itself, and it is data rather
-than prose so that §6 can be generated from it. The conformance reader is the sixth because a claim
-measured by a tool outside the package is a claim no test can break — see §5.
+The layer is **45 implementation modules** (`packages/cortex-core/src/ontology/**`, tests excluded);
+`capabilities.ts` is the layer's own account of itself, and it is data rather than prose so that §6
+can be generated from it. Earlier drafts of this section counted the first seventeen modules as they
+arrived in their own rounds; the table below is the current inventory and the paragraphs keep that
+history so a reader can see which round added which argument.
 
 Seven arrived in two rounds, and each group is one argument. A change to an ontology has to be
 proposable (`candidate.ts`), reviewable (`approval.ts`), applicable against a base it was written for
@@ -158,6 +160,16 @@ whose parameters would let the model declare its own completion. Neither file re
 a store; the corpus and the vocabulary are arguments, which is what makes "no fabricated identifier" and
 "100% of admitted facts resolve" properties of the code rather than of a deployment.
 
+Five more arrived in the host-link round, and they are the seam a downstream consumer meets when it
+links the kernel as a library rather than using the memory gate: `named-graphs.ts` folds named-graph
+quads onto the triple model with an explicit policy and returned provenance; `shape-cache.ts` gives a
+content-addressed shapes cache key while the map stays with the caller; `partition.ts` splits a quad
+set by predicate with a frozen census and states its claim as a dirty-set boundary rather than an
+equivalence; `domain-sidecar.ts` registers a host's benchmark sidecar without touching the 19-id
+`BENCHMARKS` table or the 101-row ledger; and `report-ports.ts` projects and lifts the validation
+report with both accounts stated rather than equated (`accountsNotEquated: true`). None adds a fourth
+pinned local edge, a clock, a random source or an I/O call.
+
 | module | responsibility | what it may not do |
 |---|---|---|
 | `terms.ts` | Term and quad values, the one code-point comparator, content-addressed blank nodes, fingerprints | generate an id from a counter; rely on `Array.sort`'s UTF-16 order |
@@ -167,7 +179,7 @@ a store; the corpus and the vocabulary are arguments, which is what makes "no fa
 | `ntriples.ts` | N-Triples in and out, with a line number on every refusal | skip a line it cannot read |
 | `conformance.ts` | Reads a `sht:Validate` suite into cases and outcomes: three of them — ran, blocked, failed — with the blocked reason named | filter a case before counting it; treat an unimplemented component as a wrong answer |
 | `projection.ts` | `OntologyDocument` → shapes, OWL, SHACL, JSON-LD, fingerprint | read a graph back into the model |
-| `rl.ts` | OWL 2 RL forward closure over all 78 rules, coverage arithmetic with its per-table split, a witness for each of the 17 `false`-headed rules | claim completeness beyond those 78 rules, or decide a datatype outside its declared map |
+| `rl.ts` | OWL 2 RL forward closure over all 78 rules, coverage arithmetic with its per-table split, a witness for each of the 17 `false`-headed rules, and `materializeRlGuarded` which turns a truncated `datatypePairLimit` into a named refusal under `onTruncated: 'refuse'` | claim completeness beyond those 78 rules, or decide a datatype outside its declared map |
 | `approval.ts` | The review a change goes through: six states, six actions, an exhaustive table, a decision log that records refusals, quorum, and a lease compared against the event's own stamp | read a clock; count a repeated approval as a second vote; delete the artefact a withdrawal points back to |
 | `canonical.ts` | One canonical JSON: code-point key order at every depth, and a refusal for every value JSON cannot represent exactly | coerce `NaN`, a `Date` or an `undefined` into something that signs the same as a different payload |
 | `candidate.ts` | The candidate zone: propose, replace, and activate only with the proposal that published it, checked against three fingerprints | let a read path see a candidate; activate on a state other than `published`; activate bytes the review did not cover |
@@ -198,6 +210,11 @@ a store; the corpus and the vocabulary are arguments, which is what makes "no fa
 | `traverse.ts` | Multi-hop traversal where the model licenses each hop: domain inherited by subclass, range declared, datatype properties refused, the cap explicit and truncation reported | follow every object property; take a literal as a hop; stop at a bound and call it completeness |
 | `learning/alignment.ts` | Cross-ontology correspondence as a zone that holds candidates and no axioms, a cross-over count over the three ways to leak, and two logical criteria — an emptied class and a merge that rewrites one side | merge the proposal into the graph on arrival; count candidates rather than check them; accept a merge that adds a source-vocabulary entailment |
 | `capabilities.ts` | The 101-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus` | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site |
+| `named-graphs.ts` | Fold named-graph quads onto the kernel's triple model: per-graph provenance in `codePointCompare` order, a fingerprint over the folded triples, and a named refusal when a non-default graph is present under `refuse` | drop or rename a graph component silently; keep state between calls |
+| `shape-cache.ts` | A content-addressed shapes key (`fingerprintQuads`) and a cached read whose `Map` is owned by the caller; `readShapesGraph` remains the one compiler | hold a module-level cache; compile a shapes graph on a hit |
+| `partition.ts` | Split quads by predicate into relevant/irrelevant slices with a frozen relevant-only census, ordered and lossless; a dirty-set boundary, not an equivalence | claim the relevant slice replaces the full closure; drop duplicates or reorder silently |
+| `domain-sidecar.ts` | A host's benchmark sidecar (`declareBenchmarkDomain`): sorted frozen rows, distinct domains, both tier counts, with duplicate ids kept visible | read or mutate `BENCHMARKS` or `ONTOLOGY_CAPABILITIES`; collapse duplicate ids |
+| `report-ports.ts` | The two report directions: `projectReport` keeps the six-field comparison row and states `focusCount`/`scannedCount` beside `accountsNotEquated: true`; `liftReport` resolves focus/shape keys against a `ShapesGraph` and names unknown shapes | equate the two accounts; accept a shape key the graph does not declare |
 
 Each of them is clock-free, environment-free and free of external dependencies; the closure walk
 refuses `node:`, `fs`, `http`, `pg`, `better-sqlite3`, `process.env`, `Date.now`, `Math.random`,
@@ -445,7 +462,7 @@ The acceptance path is four layers, and none of them needs a service:
    on an isolated runner; the local proxy is a table of `(data, shapes, expected)` triples.
 3. **Independence.** `tools/ontology-independence.mjs` walks the closure, checks the reverse
    dependency, drives the whole pipeline with no adapter and no storage, and checks the inventory
-   against the document. `--self-test` mutates five things and requires all five to be caught.
+   against the document. `--self-test` applies eight mutations (closure walk, reverse dependency, no-store run, drift, and the checks around them) and requires all eight to be caught.
 4. **Statistics.** A claim of improvement is a paired claim: exact McNemar (chi-square refused below
    25 discordant pairs) plus a paired bootstrap interval at B ≥ 1000 with a fixed seed. Reported
    together, never one instead of the other.
@@ -463,16 +480,17 @@ import { ONTOLOGY_KERNEL_MANIFEST, compileOntology } from '@agentix-e/cortex-cor
 `packages/cortex-core/package.json` maps `"./ontology"` to `./dist/ontology/index.js` (types at
 `./dist/ontology/index.d.ts`) under the `import`, `browser`, `worker`, `node` and `default`
 conditions, and declares `sideEffects: false`; `engines.node` is `>=22.0.0`. The built closure of
-the entry is 43 modules and 119 import/export specifiers, every one relative and inside `dist/` — no
-`node:` builtin, no package specifier, no absolute path. The kernel therefore loads unchanged in a
+the entry is **48 modules and 131 import/export specifiers**, every one relative and inside `dist/` —
+no `node:` builtin, no package specifier, no absolute path. The kernel therefore loads unchanged in a
 browser, a no-I/O worker or Node, and has no I/O, clock or network to provide. Three checks hold
 this claim inside this repository:
 
 - `tools/entry-guard.mjs` walks the source closure of `src/ontology/index.ts` as portable (budget
-  719 KiB, measured 666 KiB at the round the entry was guarded);
+  **746 KiB**, measured **707,298 B = 691 KiB** over 48 files after the host-link ports; the budget
+  follows the recorded 1.08 headroom rule applied to the new reading);
 - `tools/bundle-guard.mjs --package packages/cortex-core` bundles both subpaths with esbuild for
-  `platform: browser` against `tools/bundle-guard-core-baseline.json` (58554 B gzip for the root,
-  58835 B gzip for `./ontology` at the baseline);
+  `platform: browser` against `tools/bundle-guard-core-baseline.json` (58,554 B gzip for the root,
+  **59,993 B gzip** for `./ontology` at the baseline);
 - `tools/ontology-kernel.mjs` walks the built closure and verifies the manifest against the built
   module, including the `sha256Hex("abc")` vector.
 
@@ -480,16 +498,20 @@ this claim inside this repository:
 
 `ONTOLOGY_KERNEL_MANIFEST` is exported from the same subpath. It states the `subpath`, `entry`,
 `types`, the `runtime` (`browser: true`, `worker: true`, `node: ">=22.0.0"`, `io: false`) and the
-30 guaranteed exports, each with `kind: "function"` and its JavaScript `arity` (`Function.length`).
+**39 guaranteed exports**, each with `kind: "function"` and its JavaScript `arity` (`Function.length`).
 `tools/ontology-kernel.mjs --self-test` proves a missing symbol, a wrong arity, a missing runtime
 condition, a `node:` import and a bare package import each fail.
 
-The 30 guaranteed names are: `compileOntology`, `exportOWL`, `exportSHACL`, `validateShapes`,
-`materializeRl`, `declareIds`, `groundMentions`, `declareCatalog`, `verifyCatalog`, `compileModel`,
-`matchTerm`, `enumerateBridges`, `compileMetric`, `planAnswer`, `admitOperation`, `createProposal`,
-`decide`, `applyPatch`, `diffDocuments`, `traverseTyped`, `declareDocuments`, `extractCandidates`,
-`normaliseSurface`, `tokenise`, `canonicalJson`, `sha256Hex`, `iri`, `literal`, `canonicalQuads`,
-`fingerprintQuads`.
+The 39 guaranteed names are the original 30: `compileOntology`, `exportOWL`, `exportSHACL`,
+`validateShapes`, `materializeRl`, `declareIds`, `groundMentions`, `declareCatalog`, `verifyCatalog`,
+`compileModel`, `matchTerm`, `enumerateBridges`, `compileMetric`, `planAnswer`, `admitOperation`,
+`createProposal`, `decide`, `applyPatch`, `diffDocuments`, `traverseTyped`, `declareDocuments`,
+`extractCandidates`, `normaliseSurface`, `tokenise`, `canonicalJson`, `sha256Hex`, `iri`, `literal`,
+`canonicalQuads`, `fingerprintQuads`; plus the nine host-link ports: `foldNamedGraphs` (arity 1),
+`shapesCacheKey` (1), `readShapesGraphCached` (2), `partitionByPredicate` (2),
+`materializeRlGuarded` (2), `declareBenchmarkDomain` (1), `projectReport` (1), `liftReport` (2) and
+`violationRowKey` (1). The subpath also exports three named constants that travel with those ports:
+`DEFAULT_GRAPH_KEY`, `NAMED_GRAPH_REFUSAL_REASON` and `RL_TRUNCATION_REFUSAL_REASON`.
 
 Two notes on the contract a consumer should not guess: `sha256Hex` is exported by this subpath, so
 a consumer never needs to reach into `dist/cache/sha256.js`; and an error class named
@@ -510,9 +532,15 @@ throws on a non-string (including `undefined`). `materializeRl` returns
 | `traverseTyped` | `hopCap` must be a non-negative integer; `0` is legal, negative or non-integer is `bad-hop-cap` |
 | `groundMentions` | a label shared by two identifiers is held as `ambiguous-label`; a `proposed` id is accepted only when its own label or alias matches the surface (`label-mismatch` / `unknown-identifier` otherwise); `fabricated` is the literal `0` |
 | `decide` | closed transition table: `conclude` moves to `approved`, `withdraw` leaves `published`, `rejected` is terminal for every action, a repeated `approve` by the same actor is `duplicate-approval` |
+| `foldNamedGraphs` | `{refused: false, triples, provenance: {policy, graphs, counts, fingerprint}}`, or `{refused: true, reason: "non-default named graph present", graphs}` under `refuse` when a non-default graph is present; input order and duplicate triples are folded canonically while `counts` keeps every source quad |
+| `shapesCacheKey` / `readShapesGraphCached` | key is `fingerprintQuads(triples)`; cached read returns `{graph, fingerprint, hit}` and mutates only the caller's `Map` |
+| `partitionByPredicate` | `{relevant, irrelevant, census}`; frozen, order-stable, lossless as a multiset, census sums over the relevant slice only |
+| `materializeRlGuarded` | `RlClosure` unchanged (78/78, 17/17, same fingerprint), or `{refused: true, reason: "datatypePairLimit reached before all pairs were compared"}` under `onTruncated: "refuse"` when `datatypePairs.truncated` is true |
+| `declareBenchmarkDomain` | `{rows, domains, byTier: {runner, offline}}`; rows sorted and frozen, duplicate ids kept visible, `BENCHMARKS` (19) and the 101-row ledger untouched |
+| `projectReport` / `liftReport` | projection `{conforms, violations, focusCount, scannedCount, accountsNotEquated: true}` with violations keyed by `violationRowKey` equal to the W3C normalised row; lift `{conforms, resultCount, focusKeys, shapeKeys, unknownShapes}` |
 
 The behavioural halves of this table are pinned by
-`packages/cortex-core/src/ontology/__tests__/ontology-kernel-contract.test.ts` (12 cases, imported
+`packages/cortex-core/src/ontology/__tests__/ontology-kernel-contract.test.ts` (13 cases, imported
 through the public subpath only). The conformance claims behind the counts are §5's: SHACL 1.0 Core
 98/98 on the pinned snapshot and OWL 2 RL 78/78 implemented with 17/17 false-headed witnesses.
 
@@ -532,6 +560,7 @@ through the public subpath only). The conformance claims behind the counts are �
 | P3i | **done**: the evolution family closed — typed failure attribution (`O-73`), the publish state machine with a log that is verified rather than trusted (`O-78`), and a tool surface that is a partition rather than a filter (`O-80`) | 97 of 101 rows shipped; evolution goes from 5/8 to 8/8; the guard now walks a publication to `published` and attributes the refusal its own tool surface produces, still with no adapter and no network |
 | P3j | **done**: the last four rows closed — alignment candidates isolated with a measurable cross-over (`O-07`), the two logical criteria with conservativity attributed against the merge rather than against one side (`O-08`), typed multi-hop traversal where the model licenses every hop (`O-24`), and a graph projection that is rebuilt and compared on every call (`O-30`) | 101 of 101 rows shipped; the guard now projects a graph, rebuilds it from its own quads, walks a capped chain and reviews an alignment, still with no adapter and no network; the module census gained the two import roots (`cortex-memory/src/index.ts`, `cortex-core/src/ontology/index.ts`) that had hidden five modules from the reach walk |
 | P3h | **done**: ontology learning and the paired instrument — the corpus (`documents.ts`), candidates (`O-01`), cue typing (`O-02`), subsumption and relations (`O-03`, `O-04`), the lexical floor (`O-90`), the exact paired test (`O-87`) and the gate that uses it (`O-75`) | 94 of 101 rows shipped; learning goes from 4/11 to 9/11; `fabricated: 0` on the learning path too, `null` never returned by the instrument, and the guard drives the whole path with no adapter |
+| P3k | **done**: the host-link ports — named-graph folding with provenance (`named-graphs.ts`), the caller-owned shapes cache key (`shape-cache.ts`), predicate partitioning with a frozen census (`partition.ts`), the guarded truncated RL closure (`materializeRlGuarded`), the benchmark-domain sidecar (`domain-sidecar.ts`) and the two report ports (`report-ports.ts`) | 9 new guaranteed exports (39 total); five new modules at 100% coverage on all four dimensions; 78/78, 17/17, 101/101, 19 benchmark ids and 98 SHACL cases unchanged; purity, three pinned edges and bundle/entry budgets held |
 | P3g | the surface check: read `dist/*.d.ts` and assert every `shipped` row's `surface` names a symbol the published entry exports | 21 of 87 rows cannot be checked by a name grep, almost all because the surface names a *type*, which is not a value at run time; the check needs the declaration files, not the module namespace |
 | P4 | LLMs4OL harness: term typing, taxonomy discovery, blind split | Reuse-task F1 at or above the published baseline |
 | P5 | OAEI harness: Conference track, P/R/F1 plus the two logical criteria | consistency violations = 0; conservativity reported |
@@ -549,4 +578,6 @@ prevent.
   recursion budget and a decision about cycles; the six components do not need any of it.
 - **Closure cost.** The fixpoint is O(iterations × rules × index probe). That is right for a
   projection of hundreds of quads and wrong for millions; the threshold at which a semi-naive
-  evaluation earns its complexity is not yet measured.
+  evaluation earns its complexity is not yet measured. `partitionByPredicate` supplies the dirty-set
+  boundary an incremental caller asks for, with the explicit caveat that a partition is lossless and
+  a subset but not an equivalence — the full closure remains the oracle.

@@ -53,15 +53,36 @@ function modelOfFactory(): ReturnType<typeof compileModel> {
 }
 
 describe('the manifest is the guaranteed surface', () => {
-  it('names 30 unique exports, each present on the subpath with its stated typeof and arity', async () => {
+  it('names 39 unique exports, each present on the subpath with its stated typeof and arity', async () => {
     const rows = ONTOLOGY_KERNEL_MANIFEST.exports;
-    expect(rows).toHaveLength(30);
-    expect(new Set(rows.map((row) => row.name)).size).toBe(30);
+    expect(rows).toHaveLength(39);
+    expect(new Set(rows.map((row) => row.name)).size).toBe(39);
     const namespace = (await import('../index.js')) as unknown as Record<string, unknown>;
     for (const row of rows) {
       const value = namespace[row.name];
       expect(typeof value, row.name).toBe('function');
       expect((value as (...args: unknown[]) => unknown).length, row.name).toBe(row.arity);
+    }
+  });
+
+  it('guarantees the nine host-link port functions with their declared arity', async () => {
+    const rows = ONTOLOGY_KERNEL_MANIFEST.exports;
+    const namespace = (await import('../index.js')) as unknown as Record<string, unknown>;
+    const expected: readonly (readonly [string, number])[] = [
+      ['foldNamedGraphs', 1],
+      ['shapesCacheKey', 1],
+      ['readShapesGraphCached', 2],
+      ['partitionByPredicate', 2],
+      ['materializeRlGuarded', 2],
+      ['declareBenchmarkDomain', 1],
+      ['projectReport', 1],
+      ['liftReport', 2],
+      ['violationRowKey', 1],
+    ];
+    for (const [name, arity] of expected) {
+      expect(rows.find((row) => row.name === name)?.arity, name).toBe(arity);
+      expect(typeof namespace[name], name).toBe('function');
+      expect((namespace[name] as (...args: unknown[]) => unknown).length, name).toBe(arity);
     }
   });
 

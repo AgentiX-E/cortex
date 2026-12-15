@@ -698,6 +698,47 @@ export type RlClosure = {
   readonly datatypePairs: DatatypePairCensus;
 };
 
+/**
+ * The refusal reason when a guarded run hits `datatypePairLimit` before comparing every pair.
+ *
+ * A truncated closure is not a wrong closure, but it is a *partial* one: `dt-diff` compared a
+ * prefix of the pairs. A host that treats the closure as a complete entailment must be able to say
+ * so by name, not by inspecting a boolean three fields down.
+ */
+export const RL_TRUNCATION_REFUSAL_REASON =
+  'datatypePairLimit reached before all pairs were compared';
+
+/** Options for the guarded closure: the ordinary options plus what to do on truncation. */
+export type RlGuardOptions = RlOptions & {
+  readonly onTruncated?: 'report' | 'refuse';
+};
+
+/** The named refusal a guarded run returns instead of a truncated closure. */
+export type RlGuardRefusal = {
+  readonly refused: true;
+  readonly reason: string;
+};
+
+/**
+ * The closure, or a refusal when the quadratic rule was truncated under `onTruncated: 'refuse'`.
+ *
+ * This is a thin guard over `materializeRl`, not a second reasoner: it passes the options through
+ * unchanged, returns the same `RlClosure` object shape, and keeps the 78-rule and 17-false-headed
+ * denominators and the closure fingerprint exactly where they were. `report` (the default when the
+ * field is absent) returns the closure with `datatypePairs.truncated` set; `refuse` turns the same
+ * condition into `{ refused: true, reason }` with the reason named above.
+ */
+export function materializeRlGuarded(
+  quads: readonly Quad[],
+  options: RlGuardOptions,
+): RlClosure | RlGuardRefusal {
+  const closure = materializeRl(quads, options);
+  if (options.onTruncated === 'refuse' && closure.datatypePairs.truncated) {
+    return Object.freeze({ refused: true as const, reason: RL_TRUNCATION_REFUSAL_REASON });
+  }
+  return closure;
+}
+
 /** The list spine. Equality replacement does not rewrite it; see the note in `tripleRules`. */
 const STRUCTURAL_PREDICATES = new Set([termKey(RDF_FIRST), termKey(RDF_REST)]);
 

@@ -34,6 +34,14 @@
  * 14. `admitOperation` / `admitQuery` / `chooseTier` / `compileMetric` / `emitArtefact` — what may run,
  *    who may run it, which tier answers a question, and the gate every compiled artefact leaves through.
  * 15. `ONTOLOGY_CAPABILITIES` — what this build claims, and how each claim is measured.
+ * 16. `foldNamedGraphs` / `partitionByPredicate` / `materializeRlGuarded` — folding named graphs
+ *     with provenance, splitting a quad set by predicate with its census, and refusing a truncated
+ *     RL closure by name.
+ * 17. `shapesCacheKey` / `readShapesGraphCached` / `projectReport` / `liftReport` — a
+ *     content-addressed shapes cache key with the caller holding the map, and the two directions of
+ *     the validation-report port whose two accounts are stated rather than equated.
+ * 18. `declareBenchmarkDomain` — a host's benchmark sidecar, registered without touching the
+ *     kernel's 19-benchmark inventory or its 101-row capability ledger.
  */
 
 export {
@@ -150,10 +158,14 @@ export {
   OWL2_RL_FALSE_HEADED,
   OWL2_RL_TABLE_COUNTS,
   RULES,
+  RL_TRUNCATION_REFUSAL_REASON,
   materializeRl,
+  materializeRlGuarded,
   type DatatypePairCensus,
   type Inconsistency,
   type RlClosure,
+  type RlGuardOptions,
+  type RlGuardRefusal,
   type RlOptions,
   type RlRule,
   type RuleTable,
@@ -646,3 +658,40 @@ export {
   type PairProblemKind,
   type PairReading,
 } from './significance.js';
+
+export {
+  DEFAULT_GRAPH_KEY,
+  NAMED_GRAPH_REFUSAL_REASON,
+  foldNamedGraphs,
+  type FoldPolicy,
+  type FoldProvenance,
+  type FoldReading,
+  type GraphQuad,
+} from './named-graphs.js';
+
+export {
+  shapesCacheKey,
+  readShapesGraphCached,
+  type CachedShapesReading,
+  type ShapesCache,
+  type ShapesCacheEntry,
+} from './shape-cache.js';
+
+export { partitionByPredicate, type PredicatePartition } from './partition.js';
+
+export {
+  declareBenchmarkDomain,
+  type BenchmarkDomains,
+  type DomainEntry,
+  type DomainRow,
+  type DomainTier,
+} from './domain-sidecar.js';
+
+export {
+  violationRowKey,
+  projectReport,
+  liftReport,
+  type HostReport,
+  type HostViolation,
+  type LiftedReport,
+} from './report-ports.js';

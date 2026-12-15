@@ -73,6 +73,15 @@ const EXPORTS: readonly KernelExport[] = Object.freeze([
   { name: 'literal', kind: 'function', arity: 1 },
   { name: 'canonicalQuads', kind: 'function', arity: 1 },
   { name: 'fingerprintQuads', kind: 'function', arity: 1 },
+  { name: 'foldNamedGraphs', kind: 'function', arity: 1 },
+  { name: 'shapesCacheKey', kind: 'function', arity: 1 },
+  { name: 'readShapesGraphCached', kind: 'function', arity: 2 },
+  { name: 'partitionByPredicate', kind: 'function', arity: 2 },
+  { name: 'materializeRlGuarded', kind: 'function', arity: 2 },
+  { name: 'declareBenchmarkDomain', kind: 'function', arity: 1 },
+  { name: 'projectReport', kind: 'function', arity: 1 },
+  { name: 'liftReport', kind: 'function', arity: 2 },
+  { name: 'violationRowKey', kind: 'function', arity: 1 },
 ]);
 
 export const ONTOLOGY_KERNEL_MANIFEST: KernelManifest = Object.freeze({
