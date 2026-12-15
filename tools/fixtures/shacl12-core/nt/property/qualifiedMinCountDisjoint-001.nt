@@ -1,0 +1,70 @@
+<http://example.com/ns#Digit> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class> .
+<http://example.com/ns#Digit> <http://www.w3.org/2000/01/rdf-schema#label> "Digit"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#Finger> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class> .
+<http://example.com/ns#Finger> <http://www.w3.org/2000/01/rdf-schema#label> "Finger"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#Finger> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://example.com/ns#Digit> .
+<http://example.com/ns#FingerAndThumb> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/ns#Finger> .
+<http://example.com/ns#FingerAndThumb> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/ns#Thumb> .
+<http://example.com/ns#FingerAndThumb> <http://www.w3.org/2000/01/rdf-schema#label> "Finger and thumb"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#FingerShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://example.com/ns#FingerShape> <http://www.w3.org/2000/01/rdf-schema#label> "Finger shape"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#FingerShape> <http://www.w3.org/ns/shacl#class> <http://example.com/ns#Finger> .
+<http://example.com/ns#Finger_1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/ns#Finger> .
+<http://example.com/ns#Finger_1> <http://www.w3.org/2000/01/rdf-schema#label> "Finger 1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#Hand> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class> .
+<http://example.com/ns#Hand> <http://www.w3.org/2000/01/rdf-schema#label> "Hand"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#HandShape-digit-maxCount4> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#PropertyShape> .
+<http://example.com/ns#HandShape-digit-maxCount4> <http://www.w3.org/ns/shacl#path> <http://example.com/ns#digit> .
+<http://example.com/ns#HandShape-digit-maxCount4> <http://www.w3.org/ns/shacl#qualifiedMaxCount> "4"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.com/ns#HandShape-digit-maxCount4> <http://www.w3.org/ns/shacl#qualifiedValueShape> <http://example.com/ns#FingerShape> .
+<http://example.com/ns#HandShape-digit-maxCount4> <http://www.w3.org/ns/shacl#qualifiedValueShapesDisjoint> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://example.com/ns#HandShape-digit-minCount1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#PropertyShape> .
+<http://example.com/ns#HandShape-digit-minCount1> <http://www.w3.org/ns/shacl#path> <http://example.com/ns#digit> .
+<http://example.com/ns#HandShape-digit-minCount1> <http://www.w3.org/ns/shacl#qualifiedMinCount> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.com/ns#HandShape-digit-minCount1> <http://www.w3.org/ns/shacl#qualifiedValueShape> <http://example.com/ns#ThumbShape> .
+<http://example.com/ns#HandShape-digit-minCount1> <http://www.w3.org/ns/shacl#qualifiedValueShapesDisjoint> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://example.com/ns#HandShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://example.com/ns#HandShape> <http://www.w3.org/2000/01/rdf-schema#label> "Hand shape"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#HandShape> <http://www.w3.org/ns/shacl#property> <http://example.com/ns#HandShape-digit-maxCount4> .
+<http://example.com/ns#HandShape> <http://www.w3.org/ns/shacl#property> <http://example.com/ns#HandShape-digit-minCount1> .
+<http://example.com/ns#HandShape> <http://www.w3.org/ns/shacl#targetClass> <http://example.com/ns#Hand> .
+<http://example.com/ns#InvalidHand1> <http://example.com/ns#digit> <http://example.com/ns#FingerAndThumb> .
+<http://example.com/ns#InvalidHand1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/ns#Hand> .
+<http://example.com/ns#InvalidHand1> <http://www.w3.org/2000/01/rdf-schema#label> "Invalid hand1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#Thumb> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Class> .
+<http://example.com/ns#Thumb> <http://www.w3.org/2000/01/rdf-schema#label> "Thumb"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#Thumb> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://example.com/ns#Digit> .
+<http://example.com/ns#ThumbShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://example.com/ns#ThumbShape> <http://www.w3.org/2000/01/rdf-schema#label> "Thumb shape"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#ThumbShape> <http://www.w3.org/ns/shacl#class> <http://example.com/ns#Thumb> .
+<http://example.com/ns#Thumb_1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/ns#Thumb> .
+<http://example.com/ns#Thumb_1> <http://www.w3.org/2000/01/rdf-schema#label> "Thumb 1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#ValidHand1> <http://example.com/ns#digit> <http://example.com/ns#Finger_1> .
+<http://example.com/ns#ValidHand1> <http://example.com/ns#digit> <http://example.com/ns#Thumb_1> .
+<http://example.com/ns#ValidHand1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/ns#Hand> .
+<http://example.com/ns#ValidHand1> <http://www.w3.org/2000/01/rdf-schema#label> "Valid hand1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#digit> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/1999/02/22-rdf-syntax-ns#Property> .
+<http://example.com/ns#digit> <http://www.w3.org/2000/01/rdf-schema#domain> <http://example.com/ns#Hand> .
+<http://example.com/ns#digit> <http://www.w3.org/2000/01/rdf-schema#label> "digit"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#digit> <http://www.w3.org/2000/01/rdf-schema#range> <http://example.com/ns#Digit> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Validate> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/2000/01/rdf-schema#label> "Test of sh:qualifiedMinCount with disjoint shapes at property shape 001"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b3 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b2 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#requires> <http://www.w3.org/ns/shacl-test#Core> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> _:b0 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationReport> .
+_:b0 <http://www.w3.org/ns/shacl#conforms> "false"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+_:b0 <http://www.w3.org/ns/shacl#result> _:b1 .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ValidationResult> .
+_:b1 <http://www.w3.org/ns/shacl#focusNode> <http://example.com/ns#InvalidHand1> .
+_:b1 <http://www.w3.org/ns/shacl#resultPath> <http://example.com/ns#digit> .
+_:b1 <http://www.w3.org/ns/shacl#resultSeverity> <http://www.w3.org/ns/shacl#Violation> .
+_:b1 <http://www.w3.org/ns/shacl#sourceConstraintComponent> <http://www.w3.org/ns/shacl#QualifiedMinCountConstraintComponent> .
+_:b1 <http://www.w3.org/ns/shacl#sourceShape> <http://example.com/ns#HandShape-digit-minCount1> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b3 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> .
+_:b3 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/property/qualifiedMinCountDisjoint-001> .

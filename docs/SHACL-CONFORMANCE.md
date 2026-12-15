@@ -130,7 +130,9 @@ Two more were found by the unit tests rather than the suite, and both are record
 pnpm build                          # the runner imports packages/cortex-core/dist
 node tools/shacl-conformance.mjs    # print, exit 1 if a runnable case failed
 node tools/shacl-conformance.mjs --check   # also compare against the baseline
+node tools/shacl-conformance.mjs --suite core12 --drift  # SHACL 1.2 split, held steady
 python3 tools/shacl-core-snapshot.py       # verify the committed fixture
+python3 tools/shacl-core-snapshot.py --suite core12      # verify the SHACL 1.2 fixture
 ```
 
 `--check` is wired into `pnpm check` as `guard:shacl`, so the reading below is a build gate rather
@@ -175,3 +177,54 @@ DASH-generated graph is a channel a caller learns to skip, which costs the cases
 census covers shape nodes only: a file that serves as both graphs contains instance triples in the
 `sh:` namespace (`node/qualifiedValueShape-001` writes `ex:Observation1 sh:nodeShape …`), and those
 are not statements about a shape.
+
+## 8. The SHACL 1.2 Core snapshot, read as a split
+
+The Data Shapes Working Group now keeps the 1.2 suite under
+`w3c/data-shapes@gh-pages/shacl12-test-suite/tests/core/`. `tools/shacl-core-snapshot.py --suite core12`
+snapshots it into `tools/fixtures/shacl12-core/` with the same guarantees as the 1.0 fixture (fixed
+publication base, content-addressed blank nodes, unnormalised literals), and
+`node tools/shacl-conformance.mjs --suite core12` runs it through the same reader and validator.
+
+This is a **reading, not a conformance claim**, and the tool prints every part of the denominator:
+
+```
+suite core12  snapshot 6c5ff0401783  fixture 187 files  digest fe044825f549d606
+cases 163  runnable 121  partial 114/121  full 116/121  blocked 43
+```
+
+| part | count | meaning |
+|---|---|---|
+| source files | 197 | every `.ttl` under `shacl12-test-suite/tests/core/` |
+| converted files | 187 | parsed and canonicalised to N-Triples |
+| unconvertible files | 10 | use RDF 1.2 Turtle annotation syntax (`{\| … \|}`) or triple terms (`<<( … )>>`), which `rdflib 7.5.0` cannot parse; each is recorded in the manifest with its blob hash and parser error rather than dropped silently |
+| cases | 163 | `sht:Validate` entries discovered in the converted files (includes `sht:proposed` entries; the suite marks 11 of them so) |
+| runnable | 121 | cases whose shapes graph uses no uninterpreted predicate |
+| partial / full | 114 / 116 | `sh:conforms` matches / the report matches after the suite's normalisation |
+| blocked | 43 | cases whose shapes graph names a SHACL 1.2 feature this build does not interpret yet |
+| failed | 8 | runnable cases whose report differs |
+
+Blocked cases are dominated by 1.2 additions: `sh:condition` (11 cases), list constraints
+(`sh:minListLength`, `sh:maxListLength`, `sh:memberShape`, `sh:uniqueMembers`), `sh:uniqueValuesFor`,
+`sh:rootClass`, `sh:subsetOf`, `sh:targetWhere`, `sh:singleLine`, `sh:values`, plus shape values the
+1.0 reader rejects (`sh:closed` as `sh:ByTypes`/expression, list-valued `sh:datatype`, `sh:nodeKind`
+with a non-1.0 value).
+
+The eight failures are the concrete 1.2 deltas, each a named capability rather than a variance:
+
+- `misc/severity-004`, `misc/severity-005` — 1.2 defines `sh:Debug` and `sh:Trace` as *not* constraint
+  violations, so `sh:conforms` stays true while the result is still reported. The 1.0 reading in §3
+  depends on the opposite rule for `sh:Warning` (`severity-001`), so a version-aware conformance rule
+  is required rather than a flip.
+- `validation-reports/conformance-disallows-001` — `sh:conformanceDisallows` narrows which severities
+  break conformance; the suite tells the framework to read that value from the expected report.
+- `property/closed-001` — `sh:closed` on a property shape constrains the shape's value nodes.
+- `property/class-002` — `sh:class` accepts an RDF list, interpreted as a disjunction of classes.
+- `property/defaultValue-001` — `sh:defaultValue` supplies a value node when the path has none.
+- `targets/shape-001` — explicit `sh:shape` targets come from the data graph, not the shapes graph.
+- `targets/targetClassImplicit-002` — `sh:ShapeClass` is an implicit class target.
+
+`--check` stays strict for the 1.0 suite; `--drift` holds the recorded 1.2 split steady and fails only
+when the reading moves, so the known gaps are recorded as a baseline rather than gating the build.
+The dispatch-only workflow `.github/workflows/ontology-conformance.yml` runs both snapshots and the
+OWL 2 RL table tests on a runner with no model, no credential and no network (¥0).

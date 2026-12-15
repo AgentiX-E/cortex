@@ -1,0 +1,14 @@
+<http://example.com/ns#s1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://example.com/ns#s1> <http://www.w3.org/ns/shacl#class> <http://example.com/ns#C> .
+<http://example.com/ns#s1> <http://www.w3.org/ns/shacl#targetNode> <http://example.com/ns#i> .
+<http://example.com/ns#s1> <http://www.w3.org/ns/shacl#targetNode> <http://example.com/ns#j> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://example.com/ns#p> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b2 <http://www.w3.org/ns/shacl#inversePath> _:b4 .
+_:b3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:b4 .
+_:b3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b4 <http://www.w3.org/ns/shacl#zeroOrMorePath> _:b3 .
+_:b4 <http://www.w3.org/ns/shacl#zeroOrOnePath> _:b0 .
+_:b5 <http://www.w3.org/2000/01/rdf-schema#comment> "invalid path"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b5 <http://www.w3.org/ns/shacl#alternativePath> _:b1 .

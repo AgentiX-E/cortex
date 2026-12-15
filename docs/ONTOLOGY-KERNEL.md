@@ -336,6 +336,16 @@ specification, and each is recorded in `docs/SHACL-CONFORMANCE.md` with the case
 that catches it. The most expensive was not a wrong answer: a shape reachable only through `sh:node`
 was dropped from the graph, so `sh:node` and `sh:not` silently became no-ops.
 
+The same tool reads the SHACL 1.2 Core suite as a split rather than a claim: the committed
+`shacl12-core` fixture (snapshot `6c5ff0401783`, 187 converted files plus 10 RDF 1.2-syntax files the
+rdflib converter records as unconvertible) has 163 cases, of which 121 are runnable, 114 pass the
+`sh:conforms` check, 116 pass full report comparison, 43 are blocked on 1.2-only predicates
+(`sh:condition`, list constraints, `sh:targetWhere`, `sh:rootClass`, `sh:subsetOf`, …) and 8 fail on
+the named 1.2 semantic deltas (Trace/Debug severity conformance, `sh:conformanceDisallows`, closed on
+property shapes, list-valued `sh:class`, `sh:defaultValue`, `sh:shape` targets, `sh:ShapeClass`).
+`docs/SHACL-CONFORMANCE.md` §8 lists each delta. `.github/workflows/ontology-conformance.yml` runs
+both snapshots and the OWL 2 RL table tests on a runner when dispatched (¥0, no credential).
+
 The reading is also a **unit test**. `runConformanceSuite` lives in the package
 (`src/ontology/conformance.ts`) and `src/ontology/__tests__/ontology-conformance.test.ts` drives the
 committed fixture through it, asserting `cases 98 / runnable 98 / partial 98 / full 98 / blocked 0`.

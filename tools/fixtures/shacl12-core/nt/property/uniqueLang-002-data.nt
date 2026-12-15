@@ -1,0 +1,2 @@
+<http://example.com/ns#i> <http://example.com/ns#message> "HI"@en .
+<http://example.com/ns#i> <http://example.com/ns#message> "Hi"@en .

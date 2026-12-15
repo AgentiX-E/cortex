@@ -1,0 +1,5 @@
+<http://example.com/ns#InvalidResource1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Resource> .
+<http://example.com/ns#InvalidResource1> <http://www.w3.org/2000/01/rdf-schema#label> "Invalid resource 1"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#InvalidResource1> <http://www.w3.org/ns/shacl#shape> <http://example.com/ns#TestShape> .
+<http://example.com/ns#ValidResource1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2000/01/rdf-schema#Resource> .
+<http://example.com/ns#ValidResource1> <http://www.w3.org/ns/shacl#shape> <http://example.com/ns#TestShape> .

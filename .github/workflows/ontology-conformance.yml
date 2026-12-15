@@ -1,0 +1,67 @@
+# The W3C SHACL snapshots, measured on a runner against the committed fixtures.
+#
+# ## What this job produces
+#
+# Three readings from the same build:
+#   - the committed SHACL 1.0 Core fixture verified against its manifest and run with `--check`
+#     (98/98 partial and full, the strict gate);
+#   - the committed SHACL 1.2 Core fixture verified against its manifest and run with `--drift`:
+#     the recorded split (121 runnable, partial/full counts, blocked reasons, the eight known
+#     failures and the ten RDF 1.2 files the rdflib converter cannot parse) is held steady, while
+#     any change to the reading fails the job;
+#   - the OWL 2 RL table test, which is where the 78/78 rule and 17/17 refutation readings are
+#     produced.
+#
+# ## Why it is dispatch-only
+#
+# No model, no embedding, no credential, no download: 0 CNY and a small build. `--suite core12`
+# uses the committed fixture rather than fetching w3c/data-shapes on every run, for the same reason
+# the 1.0 fixture is committed: a conformance number must not change because an upstream repository
+# changed between two runs. Moving either snapshot is a reviewable local refresh
+# (`tools/shacl-core-snapshot.py --suite core12 --refresh`) followed by a baseline update.
+name: Ontology conformance (SHACL 1.0 and 1.2 snapshots, OWL 2 RL)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ontology-conformance:
+    name: shacl snapshots and owl2rl (no model, no credential)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Verify the SHACL 1.0 snapshot
+        run: python3 tools/shacl-core-snapshot.py
+
+      - name: Verify the SHACL 1.2 snapshot
+        run: python3 tools/shacl-core-snapshot.py --suite core12
+
+      - name: Run the SHACL 1.0 suite
+        run: node tools/shacl-conformance.mjs --check
+
+      - name: Run the SHACL 1.2 suite
+        run: node tools/shacl-conformance.mjs --suite core12 --drift
+
+      - name: Run the OWL 2 RL table tests
+        run: pnpm --filter @agentix-e/cortex-core exec vitest run src/ontology/__tests__/ontology-rl.test.ts --reporter=verbose

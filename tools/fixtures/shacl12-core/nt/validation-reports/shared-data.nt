@@ -1,0 +1,3 @@
+<http://example.com/ns#i> <http://example.com/ns#p> <http://example.com/ns#j> .
+<http://example.com/ns#i> <http://example.com/ns#q> <http://example.com/ns#j> .
+<http://example.com/ns#j> <http://example.com/ns#r> <http://example.com/ns#k> .

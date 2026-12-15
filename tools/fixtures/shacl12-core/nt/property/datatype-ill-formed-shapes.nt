@@ -1,0 +1,4 @@
+<http://example.com/ns#s> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#PropertyShape> .
+<http://example.com/ns#s> <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#byte> .
+<http://example.com/ns#s> <http://www.w3.org/ns/shacl#path> <http://example.com/ns#p> .
+<http://example.com/ns#s> <http://www.w3.org/ns/shacl#targetNode> <http://example.com/ns#i> .

@@ -40,6 +40,7 @@ import json
 import os
 import pathlib
 import sys
+import urllib.error
 import urllib.request
 from typing import TYPE_CHECKING, Any
 
@@ -73,18 +74,30 @@ def rdflib() -> Any:
     return module
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-FIXTURE = ROOT / "tools" / "fixtures" / "shacl-core"
-MANIFEST = FIXTURE / "manifest.json"
 
 REPO = "w3c/data-shapes"
 REF = "gh-pages"
-PREFIX = "data-shapes-test-suite/tests/core/"
-# The base IRI every document is parsed against. It is the suite's own publication address, not a
-# scratch path, so `<>` in a case file resolves to a stable IRI and the fixture does not depend on
-# where it was built. `sht:dataGraph <other-file>` then resolves to `base + "other-file"`, which is
-# exactly how the runner maps a graph reference back to a committed `.nt` file.
-BASE = "https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/"
 API = "https://api.github.com"
+
+# Two suites, one converter. `core` is the SHACL 1.0 Core suite that the published 98/98 reading
+# was taken on; `core12` is the SHACL 1.2 Core suite that the Data Shapes Working Group now
+# maintains under its own directory. Each suite has its own publication base IRI, which is what
+# makes `<>` and `sht:dataGraph <other-file>` resolve to the files of that suite and not to a
+# scratch path, and its own committed fixture directory, so the 1.0 reading cannot be replaced by a
+# 1.2 refresh by accident.
+SUITES: dict[str, dict[str, str]] = {
+    "core": {
+        "prefix": "data-shapes-test-suite/tests/core/",
+        "base": "https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/core/",
+        "fixture": "shacl-core",
+    },
+    "core12": {
+        "prefix": "shacl12-test-suite/tests/core/",
+        "base": "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/core/",
+        "fixture": "shacl12-core",
+    },
+}
+DEFAULT_SUITE = "core"
 
 
 def token() -> str:
@@ -95,11 +108,25 @@ def token() -> str:
 
 
 def get(url: str) -> Any:
+    # The tree call for a large repository can be cut short by a proxy, which surfaces as
+    # IncompleteRead rather than an HTTP status. Retrying the identical request is safe because GET
+    # is read-only; a hard HTTP error is not retried.
+    import time
+
     request = urllib.request.Request(
         url, headers={"Authorization": f"Bearer {token()}", "Accept": "application/vnd.github+json"}
     )
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return json.load(response)
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                return json.load(response)
+        except (urllib.error.HTTPError, ValueError):
+            raise
+        except Exception:
+            if attempt == 4:
+                raise
+            time.sleep(2 * (attempt + 1))
+    raise SystemExit(f"exhausted retries for {url}")
 
 
 def sparql_escape(text: str) -> str:
@@ -198,35 +225,45 @@ def canonicalise(triples: list[tuple[Any, Any, Any]]) -> list[str]:
     return sorted(lines)
 
 
-def convert(path: pathlib.Path, relative: str) -> tuple[str, int]:
+def convert(path: pathlib.Path, relative: str, base: str) -> tuple[str, int]:
     graph = rdflib().Graph()
-    graph.parse(path, format="turtle", publicID=BASE + relative[: -len(".ttl")])
+    graph.parse(path, format="turtle", publicID=base + relative[: -len(".ttl")])
     lines = canonicalise(list(graph))
     text = "".join(f"{line}\n" for line in lines)
     return text, len(graph)
 
 
-def fetch(ref: str | None) -> str:
+def fetch(ref: str | None, prefix: str, fixture: pathlib.Path) -> str:
     """Downloads every ``.ttl`` under the suite's core directory and returns the commit sha."""
     tree = get(f"{API}/repos/{REPO}/git/trees/{REF}?recursive=1")
     commit = get(f"{API}/repos/{REPO}/commits/{REF}")["sha"]
-    blobs = [entry for entry in tree["tree"] if entry["type"] == "blob" and entry["path"].startswith(PREFIX)]
+    blobs = [entry for entry in tree["tree"] if entry["type"] == "blob" and entry["path"].startswith(prefix)]
+    if not blobs:
+        raise SystemExit(f"no files under {prefix} in {REPO}@{REF}")
     for entry in blobs:
-        relative = entry["path"][len(PREFIX) :]
-        target = FIXTURE / "source" / relative
+        relative = entry["path"][len(prefix) :]
+        target = fixture / "source" / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         payload = get(f"{API}/repos/{REPO}/git/blobs/{entry['sha']}")
         target.write_bytes(base64.b64decode(payload["content"]))
     return commit
 
 
-def build() -> dict[str, Any]:
-    source_root = FIXTURE / "source"
+def build(fixture: pathlib.Path, base: str) -> dict[str, Any]:
+    source_root = fixture / "source"
     files: dict[str, Any] = {}
+    unconvertible: dict[str, Any] = {}
     for ttl in sorted(source_root.rglob("*.ttl")):
         relative = ttl.relative_to(source_root).as_posix()
-        text, size = convert(ttl, relative)
-        target = FIXTURE / "nt" / relative.replace(".ttl", ".nt")
+        try:
+            text, size = convert(ttl, relative, base)
+        except Exception as error:  # reported, never silently skipped
+            unconvertible[relative] = {
+                "blob": hashlib.sha1(ttl.read_bytes()).hexdigest(),
+                "error": str(error).splitlines()[0][:160],
+            }
+            continue
+        target = fixture / "nt" / relative.replace(".ttl", ".nt")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
         files[relative] = {
@@ -237,11 +274,20 @@ def build() -> dict[str, Any]:
     digest = hashlib.sha256(
         "\n".join(f"{name}\t{entry['nt']}" for name, entry in sorted(files.items())).encode()
     ).hexdigest()
-    return {"files": files, "digest": digest}
+    result: dict[str, Any] = {"files": files, "digest": digest}
+    if unconvertible:
+        result["unconvertible"] = unconvertible
+    return result
 
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--suite",
+        choices=sorted(SUITES),
+        default=DEFAULT_SUITE,
+        help="which W3C suite to snapshot (core: SHACL 1.0 Core, core12: SHACL 1.2 Core)",
+    )
     parser.add_argument("--refresh", action="store_true", help="re-fetch the suite and rewrite the fixture")
     parser.add_argument(
         "--rebuild",
@@ -249,37 +295,43 @@ def main(argv: list[str]) -> int:
         help="re-convert the already-fetched sources without touching the network",
     )
     args = parser.parse_args(argv)
+    suite = SUITES[args.suite]
+    fixture = ROOT / "tools" / "fixtures" / suite["fixture"]
+    manifest_path = fixture / "manifest.json"
+    prefix = suite["prefix"]
+    base = suite["base"]
 
     if args.rebuild:
-        manifest = build()
-        previous = json.loads(MANIFEST.read_text()) if MANIFEST.exists() else {}
+        manifest = build(fixture, base)
+        previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
         manifest["source"] = previous.get("source", {})
         manifest["converted"] = {"tool": "tools/shacl-core-snapshot.py", "rdflib": __import__("rdflib").__version__}
-        MANIFEST.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        manifest_path.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         print(f"wrote {len(manifest['files'])} files, digest {manifest['digest'][:16]}")
         return 0
 
     if args.refresh:
-        commit = fetch(None)
-        manifest = build()
+        commit = fetch(None, prefix, fixture)
+        manifest = build(fixture, base)
         manifest["source"] = {
             "repository": REPO,
             "ref": REF,
             "commit": commit,
-            "directory": PREFIX.rstrip("/"),
+            "directory": prefix.rstrip("/"),
+            "base": base,
+            "suite": args.suite,
         }
         manifest["converted"] = {"tool": "tools/shacl-core-snapshot.py", "rdflib": __import__("rdflib").__version__}
-        manifest["source"]["base"] = BASE
-        MANIFEST.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+        manifest_path.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         print(f"wrote {len(manifest['files'])} files, digest {manifest['digest'][:16]}")
         return 0
 
-    if not MANIFEST.exists():
-        raise SystemExit(f"{MANIFEST} is missing; run with --refresh")
-    manifest = json.loads(MANIFEST.read_text())
+    if not manifest_path.exists():
+        raise SystemExit(f"{manifest_path} is missing; run with --refresh")
+    manifest = json.loads(manifest_path.read_text())
     problems = []
     for name, entry in manifest["files"].items():
-        target = FIXTURE / "nt" / name.replace(".ttl", ".nt")
+        target = fixture / "nt" / name.replace(".ttl", ".nt")
         if not target.exists():
             problems.append(f"{name}: missing converted file")
             continue
@@ -294,7 +346,12 @@ def main(argv: list[str]) -> int:
     if problems:
         print("\n".join(problems), file=sys.stderr)
         return 1
-    print(f"{len(manifest['files'])} files, digest {manifest['digest'][:16]}, snapshot {manifest['source']['commit'][:12]}")
+    unconvertible = manifest.get("unconvertible", {})
+    suffix = f", {len(unconvertible)} not converted (see manifest)" if unconvertible else ""
+    print(
+        f"{args.suite}: {len(manifest['files'])} files, digest {manifest['digest'][:16]}, "
+        f"snapshot {manifest['source']['commit'][:12]}{suffix}"
+    )
     return 0
 
 

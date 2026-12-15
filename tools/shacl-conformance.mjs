@@ -32,6 +32,11 @@
  *
  * Non-zero when a case that *was* runnable failed. Blocked cases do not fail the build — but they are
  * printed on every run, because a list that only appears in a report is a list that stops being read.
+ *
+ * `--suite core12` selects the SHACL 1.2 Core fixture instead of the 1.0 one. `--check` compares the
+ * reading against the recorded baseline and fails on any drift, then fails on runnable failures;
+ * `--drift` compares the same way but returns after the comparison, because a suite that records
+ * known unsupported cases has a reading to hold steady rather than a gate to pass.
  */
 
 import { createHash } from 'node:crypto';
@@ -42,8 +47,32 @@ import process from 'node:process';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = dirname(HERE);
-const FIXTURE = join(HERE, 'fixtures', 'shacl-core');
-const BASELINE = join(HERE, 'shacl-conformance-baseline.json');
+
+// Two suites, two committed fixtures, two recorded baselines. The default stays SHACL 1.0 so that
+// every caller that predates the 1.2 snapshot keeps measuring the same fixture; the 1.2 suite is
+// asked for by name, and its baseline is a separate file so a reading on one can never overwrite
+// the other.
+const SUITES = {
+  core: {
+    fixture: join(HERE, 'fixtures', 'shacl-core'),
+    baseline: join(HERE, 'shacl-conformance-baseline.json'),
+  },
+  core12: {
+    fixture: join(HERE, 'fixtures', 'shacl12-core'),
+    baseline: join(HERE, 'shacl12-conformance-baseline.json'),
+  },
+};
+
+function suiteName() {
+  const args = process.argv.slice(2);
+  const index = args.indexOf('--suite');
+  if (index === -1) return 'core';
+  const name = args[index + 1];
+  if (!(name in SUITES)) {
+    throw new Error(`unknown suite ${name}; expected one of ${Object.keys(SUITES).join(', ')}`);
+  }
+  return name;
+}
 
 async function load() {
   const entry = join(REPO, 'packages', 'cortex-core', 'dist', 'ontology', 'index.js');
@@ -60,7 +89,7 @@ async function load() {
  * validator against a question nobody asked. This is a tool's job: it is the one step that needs
  * the filesystem rather than the graph.
  */
-function verify(manifest) {
+function verify(manifest, FIXTURE) {
   const problems = [];
   for (const [name, record] of Object.entries(manifest.files)) {
     const path = join(FIXTURE, 'nt', name.replace(/\.ttl$/, '.nt'));
@@ -77,12 +106,17 @@ function verify(manifest) {
 }
 
 async function main() {
+  const suite = suiteName();
+  const FIXTURE = SUITES[suite].fixture;
+  const BASELINE = SUITES[suite].baseline;
   const onto = await load();
   if (!existsSync(join(FIXTURE, 'manifest.json'))) {
-    throw new Error('tools/fixtures/shacl-core/manifest.json is missing; run tools/shacl-core-snapshot.py --refresh');
+    throw new Error(
+      `tools/fixtures/${suite === 'core' ? 'shacl-core' : 'shacl12-core'}/manifest.json is missing; run tools/shacl-core-snapshot.py --suite ${suite} --refresh`,
+    );
   }
   const manifest = JSON.parse(readFileSync(join(FIXTURE, 'manifest.json'), 'utf8'));
-  const problems = verify(manifest);
+  const problems = verify(manifest, FIXTURE);
   if (problems.length > 0) {
     console.error(problems.join('\n'));
     throw new Error('the committed fixture does not match its manifest; re-run tools/shacl-core-snapshot.py');
@@ -105,6 +139,7 @@ async function main() {
   }
 
   const summary = {
+    suite,
     snapshot: manifest.source.commit.slice(0, 12),
     digest: manifest.digest.slice(0, 16),
     files: Object.keys(manifest.files).length,
@@ -115,8 +150,9 @@ async function main() {
     blocked: reading.blocked,
     failed: failures.length,
   };
+  if (manifest.unconvertible !== undefined) summary.unconvertible = Object.keys(manifest.unconvertible).length;
 
-  console.log(`snapshot ${summary.snapshot}  fixture ${summary.files} files  digest ${summary.digest}`);
+  console.log(`suite ${suite}  snapshot ${summary.snapshot}  fixture ${summary.files} files  digest ${summary.digest}`);
   console.log(
     `cases ${summary.cases}  runnable ${summary.runnable}  partial ${summary.partial}/${summary.runnable}  full ${summary.full}/${summary.runnable}  blocked ${summary.blocked}`,
   );
@@ -151,7 +187,7 @@ async function main() {
       )}`,
     );
   }
-  if (args.has('--check')) {
+  if (args.has('--check') || args.has('--drift')) {
     if (!existsSync(BASELINE)) throw new Error(`${BASELINE} is missing`);
     const recorded = JSON.parse(readFileSync(BASELINE, 'utf8'));
     const drifted = Object.keys(summary).filter((key) => recorded[key] !== summary[key]);
@@ -165,6 +201,11 @@ async function main() {
       return;
     }
     console.log('the recorded reading still holds');
+    // `--drift` asks only whether the reading moved: a suite with recorded unsupported cases is a
+    // known reading, not a gate, and failing on those cases would make it impossible to record
+    // the split at all. `--check` keeps the strict behaviour for the suite that is expected to be
+    // fully conformant.
+    if (args.has('--drift')) return;
   }
 
   if (failures.length > 0) process.exitCode = 1;

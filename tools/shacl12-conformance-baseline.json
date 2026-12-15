@@ -1,0 +1,13 @@
+{
+ "suite": "core12",
+ "snapshot": "6c5ff0401783",
+ "digest": "fe044825f549d606",
+ "files": 187,
+ "unconvertible": 10,
+ "cases": 163,
+ "runnable": 121,
+ "partial": 114,
+ "full": 116,
+ "blocked": 43,
+ "failed": 8
+}
