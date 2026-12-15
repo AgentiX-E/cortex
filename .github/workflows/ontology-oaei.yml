@@ -64,10 +64,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build the ontology kernel and the scorer
-        run: |
-          pnpm --filter @agentix-e/cortex-core build
-          pnpm --filter @agentix-e/cortex-eval build
+      # Build the workspace: cortex-eval's declarations reference cortex-ai and cortex-core, so
+      # building the two filters alone left cortex-eval unable to resolve `@agentix-e/cortex-ai`
+      # on run 49482562578. `pnpm build` is what every other workload workflow uses.
+      - name: Build packages
+        run: pnpm build
 
       # $RUNNER_TEMP keeps every downloaded byte out of the checkout, so no later `git add` can
       # pick up a dataset file. `-f` makes an HTML error page a failure instead of a fixture.
