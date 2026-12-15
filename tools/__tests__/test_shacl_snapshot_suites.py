@@ -61,12 +61,20 @@ def test_core12_manifest_records_the_unconvertible_files_instead_of_hiding_them(
     )
 
 
-def test_build_records_an_unparseable_source_file(tmp_path: Path) -> None:
+def test_build_records_an_unparseable_source_file(tmp_path: Path, monkeypatch) -> None:
     module = _load()
     source = tmp_path / 'source' / 'broken'
     source.mkdir(parents=True)
     (source / 'broken.ttl').write_text('this is not turtle', encoding='utf-8')
+
+    # The failure is injected rather than made by feeding real Turtle: the verify job of
+    # `tools/__tests__` runs without rdflib, and a test that needs a converter to prove the
+    # recorder works would fail there while passing on a machine that has it installed.
+    def refuse(path, relative, base):
+        raise ValueError(f'unparseable {relative}')
+
+    monkeypatch.setattr(module, 'convert', refuse)
     manifest = module.build(tmp_path, 'https://example.test/')
     assert manifest['files'] == {}
     assert 'broken/broken.ttl' in manifest['unconvertible']
-    assert 'error' in manifest['unconvertible']['broken/broken.ttl']
+    assert 'unparseable broken/broken.ttl' in manifest['unconvertible']['broken/broken.ttl']['error']
