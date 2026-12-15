@@ -23,6 +23,7 @@ import {
   llms4olCosineSimilarity,
   llms4olDeepSeekRates,
   llms4olFuzzyRatio,
+  llms4olMaxCompletionTokens,
   parsePredictedTriples,
   scoreLlms4olCase,
   scoreLlms4olCaseFuzzy,
@@ -456,6 +457,14 @@ describe('the cost arithmetic', () => {
       promptPerMillionCny: 9,
       completionPerMillionCny: 27,
     });
+  });
+
+  it('gives the reasoning line a chain-of-thought completion ceiling and keeps Flash at 600/900', () => {
+    expect(llms4olMaxCompletionTokens('B', 'deepseek-chat')).toBe(600);
+    expect(llms4olMaxCompletionTokens('A', 'deepseek-flash')).toBe(900);
+    expect(llms4olMaxCompletionTokens('B', 'deepseek-v4-pro')).toBe(4096);
+    expect(llms4olMaxCompletionTokens('A', 'deepseek-reasoner')).toBe(4096);
+    expect(llms4olMaxCompletionTokens('A', 'custom-model')).toBe(4096);
   });
 
   it('rounds token estimates up at one token per three characters', () => {

@@ -236,6 +236,7 @@ async function main() {
     estimateCallCostCny,
     estimateTokenUpperBound,
     llms4olDeepSeekRates,
+    llms4olMaxCompletionTokens,
     parsePredictedTriples,
     scoreLlms4olDataset,
   } = await import(evalPath).catch((error) => {
@@ -275,7 +276,7 @@ async function main() {
   let promptTokens = 0;
   let completionTokens = 0;
   let arm = options.arm;
-  let rates = LLMS4OL_DEEPSEEK_RATES;
+  const rates = llms4olDeepSeekRates(options.model);
 
   if (options.predictions !== null) {
     arm = 'provided-predictions';
@@ -296,10 +297,9 @@ async function main() {
       },
     );
     const llm = new OpenAICompatibleLLM({ baseUrl, apiKey, model: options.model });
-    const rates = llms4olDeepSeekRates(options.model);
     const tally = createUsageTally();
     const restore = observeUsage((usage, truncated, call) => tally.record(usage, truncated, call));
-    const maxTokens = options.task === 'B' ? 600 : 900;
+    const maxTokens = llms4olMaxCompletionTokens(options.task, options.model);
     try {
       for (const record of selected) {
         const prompt = buildLlms4olPrompt(options.task, record.sample);

@@ -192,6 +192,21 @@ export function llms4olDeepSeekRates(model: string): Llms4olCostRates {
   return LLMS4OL_DEEPSEEK_PRO_RATES;
 }
 
+/**
+ * The completion ceiling for one LLMs4OL call, by task and model line.
+ *
+ * A reasoning model spends completion tokens on its chain of thought before the answer, so the
+ * Flash ceiling (600 on Task B, 900 on Task A) truncates it: the first Pro attempt spent all 600
+ * tokens on 50 of 72 calls and returned empty content, scoring 0.2689 instead of an answer. The
+ * Pro line therefore gets 4096 tokens; Flash keeps the original ceilings, which cost no more than
+ * before. This is a model-line adaptation, not a per-case guess.
+ */
+export function llms4olMaxCompletionTokens(task: Llms4olTask, model: string): number {
+  const rates = llms4olDeepSeekRates(model);
+  if (rates === LLMS4OL_DEEPSEEK_PRO_RATES) return 4096;
+  return task === 'B' ? 600 : 900;
+}
+
 /** The relations the prompt advertises, stated in the user-facing vocabulary of the challenge. */
 const SYSTEM_PROMPT_BASE = [
   'You are an ontology-learning system. Read the passage and return only ontology triples that the passage states.',
