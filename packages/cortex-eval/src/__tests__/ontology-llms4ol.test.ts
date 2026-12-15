@@ -10,13 +10,17 @@ import { describe, expect, it } from 'vitest';
 
 import {
   LLMS4OL_DEEPSEEK_RATES,
+  LLMS4OL_FUZZY_THRESHOLD,
+  alignPredictedTriplesFuzzy,
   buildLlms4olPrompt,
   canAffordCall,
   constrainReusePrediction,
   estimateCallCostCny,
   estimateTokenUpperBound,
+  llms4olFuzzyRatio,
   parsePredictedTriples,
   scoreLlms4olCase,
+  scoreLlms4olCaseFuzzy,
   scoreLlms4olDataset,
   type Llms4olTriple,
 } from '../ontology-llms4ol.js';
@@ -457,5 +461,95 @@ describe('the cost arithmetic', () => {
     const fractional = { promptPerMillionCny: 1, completionPerMillionCny: 1 };
     expect(canAffordCall(0.1, 0.3, 200_000, 0, fractional)).toBe(true);
     expect(canAffordCall(0.1, 0.3, 200_001, 0, fractional)).toBe(false);
+  });
+});
+
+describe('the fuzzy graph similarity', () => {
+  it('matches RapidFuzz fuzz.ratio on Indel similarity, including empty and code-point cases', () => {
+    expect(llms4olFuzzyRatio('same', 'same')).toBe(1);
+    expect(llms4olFuzzyRatio('', '')).toBe(1);
+    expect(llms4olFuzzyRatio('', 'x')).toBe(0);
+    expect(llms4olFuzzyRatio('x', '')).toBe(0);
+    // abc vs abd: LCS is 2, code-point lengths 3 and 3 -> 2 * 2 / 6.
+    expect(llms4olFuzzyRatio('abc', 'abd')).toBeCloseTo(2 / 3, 12);
+    // One extra character on a 14/15 pair: 1 - 1 / 29.
+    expect(llms4olFuzzyRatio('this is a test', 'this is a test!')).toBeCloseTo(28 / 29, 12);
+    // Astral symbols are one code point each in Python, so they must count as one here too.
+    expect(llms4olFuzzyRatio('😀', '😀a')).toBeCloseTo(2 / 3, 12);
+  });
+
+  it('substitutes a gold triple for a near match above the threshold and keeps others', () => {
+    const gold = [triple('cherry', 'is-a', 'fruit')];
+    const predicted = [triple('cherries', 'is-a', 'fruit')];
+    // cherry vs cherries: LCS 6 over lengths 6 and 8 -> 6/7; triple similarity (6/7 + 1 + 1) / 3.
+    const aligned = alignPredictedTriplesFuzzy(gold, predicted);
+    expect(aligned).toEqual([['cherry', 'is-a', 'fruit']]);
+    const fuzzy = scoreLlms4olCaseFuzzy(gold, predicted);
+    expect(fuzzy.graph.graphSimilarity).toBe(1);
+    // The task-group rows stay on the exact predictions, so the near match is still a miss there.
+    expect(fuzzy.groups.taxonomy.f1).toBe(0);
+    // Exact scoring of the same pair stays below 1, proving the alignment did the work.
+    expect(scoreLlms4olCase(gold, predicted).graph.graphSimilarity).toBeLessThan(1);
+  });
+
+  it('respects an explicit threshold and leaves low-similarity predictions unchanged', () => {
+    const gold = [triple('cherry', 'is-a', 'fruit')];
+    const predicted = [triple('cherries', 'is-a', 'fruit')];
+    expect(alignPredictedTriplesFuzzy(gold, predicted, 0.99)).toEqual([
+      ['cherries', 'is-a', 'fruit'],
+    ]);
+    const far = [triple('zzz', 'is-a', 'fruit')];
+    expect(alignPredictedTriplesFuzzy(gold, far)).toEqual([['zzz', 'is-a', 'fruit']]);
+    expect(LLMS4OL_FUZZY_THRESHOLD).toBe(0.9);
+  });
+
+  it('returns normalised predictions when either side is empty', () => {
+    expect(alignPredictedTriplesFuzzy([], [triple(' A ', ' is-a ', ' B ')])).toEqual([
+      ['a', 'is-a', 'b'],
+    ]);
+    expect(alignPredictedTriplesFuzzy([triple('a', 'is-a', 'b')], [])).toEqual([]);
+  });
+
+  it('covers both rectangular orientations and equal-cost tie paths', () => {
+    // One prediction against two gold triples (rows < columns): unassigned gold columns are skipped.
+    const goldTwo = [triple('a', 'is-a', 'b'), triple('c', 'is-a', 'd')];
+    const predOne = [triple('c', 'is-a', 'd')];
+    expect(alignPredictedTriplesFuzzy(goldTwo, predOne)).toEqual([['c', 'is-a', 'd']]);
+
+    // Two predictions against one gold triple (rows > columns): the transposed path picks one row.
+    const goldOne = [triple('a', 'is-a', 'b')];
+    const predTwo = [triple('a', 'is-a', 'b'), triple('z', 'is-a', 'y')];
+    expect(alignPredictedTriplesFuzzy(goldOne, predTwo)).toEqual([
+      ['a', 'is-a', 'b'],
+      ['z', 'is-a', 'y'],
+    ]);
+
+    // Identical rows and columns force equal minimum values and repeated augmenting paths.
+    const goldSame = [triple('a', 'is-a', 'b'), triple('a', 'is-a', 'b')];
+    const predSame = [triple('a', 'is-a', 'b'), triple('a', 'is-a', 'b')];
+    expect(alignPredictedTriplesFuzzy(goldSame, predSame)).toEqual(goldSame);
+  });
+
+  it('scores a dataset under the fuzzy family when asked, keeping exact as the default', () => {
+    const cases = [
+      { id: 'one', task: 'B' as const, gold: [triple('cherry', 'is-a', 'fruit')] },
+      { id: 'absent', task: 'B' as const, gold: [triple('c', 'is-a', 'd')] },
+    ];
+    const predictions = new Map<string, readonly Llms4olTriple[]>([
+      ['one', [triple('cherries', 'is-a', 'fruit')]],
+    ]);
+    // 'absent' has no prediction and scores empty, so the macro mean is (1 + 0) / 2.
+    const fuzzy = scoreLlms4olDataset('B', cases, predictions, { family: 'fuzzy' });
+    expect(fuzzy.family).toBe('fuzzy');
+    expect(fuzzy.cases[0]!.missingPrediction).toBe(true);
+    expect(fuzzy.totals.macroGraph.graphSimilarity).toBe(0.5);
+    const exact = scoreLlms4olDataset('B', cases, predictions);
+    expect(exact.family).toBe('exact');
+    expect(exact.totals.macroGraph.graphSimilarity).toBeLessThan(0.5);
+    const strict = scoreLlms4olDataset('B', cases, predictions, {
+      family: 'fuzzy',
+      fuzzyThreshold: 0.99,
+    });
+    expect(strict.totals.macroGraph.graphSimilarity).toBeLessThan(0.5);
   });
 });

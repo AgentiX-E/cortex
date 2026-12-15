@@ -314,9 +314,13 @@ B Reuse). The scoring arithmetic lives in `packages/cortex-eval/src/ontology-llm
 (100/100/100/100 coverage): exact graph similarity reproduces the official
 `2026/metrics/graph_similarity.py` rows (edge F1, neighbourhood similarity, taxonomy similarity and
 their mean), and the three task-oriented rows are reported separately — Term-Typing (`instance-of`),
-Taxonomy-Discovery (`is-a`) and Non-Taxonomic-RE (every other relation). Only the exact-match
-family is implemented; fuzzy needs RapidFuzz's Indel ratio plus Hungarian assignment and semantic
-needs `nomic-embed-text-v1.5`, neither of which is imitated here. `parsePredictedTriples` normalises
+Taxonomy-Discovery (`is-a`) and Non-Taxonomic-RE (every other relation). The fuzzy-match family is
+also implemented (`--family fuzzy`): RapidFuzz `fuzz.ratio` as normalised Indel similarity over
+Unicode code points plus the Hungarian assignment on `1 - triple similarity`, substituting gold
+triples for aligned predictions above the official 0.90 threshold before the same three graph rows;
+task-group rows stay on the exact predicted set because the official script defines `fuzzy_match`
+for the graph rows only. Semantic matching needs `nomic-embed-text-v1.5`, which is not imitated
+with a different model. `parsePredictedTriples` normalises
 a model answer, counts malformed entries instead of throwing them, scans every bracketed span of a
 prose reply and keeps the one with the most well-formed triples (so a format example cannot outrank
 the answer), and accepts a single flat `[subject, relation, object]` reply as one triple, `constrainReusePrediction`

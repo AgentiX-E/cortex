@@ -11,10 +11,12 @@
  * report into Term-Typing (`instance-of`), Taxonomy-Discovery (`is-a`) and Non-Taxonomic-RE (every
  * other relation); this module reports those three rows separately and never folds them together.
  *
- * Only the exact-match family is implemented. `fuzzy_match` needs RapidFuzz's Indel ratio and a
- * Hungarian assignment; `semantic_match` needs `nomic-embed-text-v1.5` embeddings. Both are
- * reported elsewhere by the official script and are deliberately not imitated here with a
- * different algorithm that would invite a false comparison.
+ * The exact-match family and the fuzzy-match family are implemented. `fuzzy_match` reproduces
+ * RapidFuzz's `fuzz.ratio` (normalised Indel similarity over Unicode code points) and scipy's
+ * `linear_sum_assignment` (Hungarian assignment on the 1 - similarity cost matrix, threshold 0.90),
+ * then replaces aligned predicted triples with their gold counterparts before computing the same
+ * three graph rows. `semantic_match` needs `nomic-embed-text-v1.5` embeddings, which are not
+ * invoked from library code; it stays unimplemented rather than imitated with another model.
  *
  * ## What is this repository's own definition, stated rather than implied
  *
@@ -42,6 +44,12 @@ export type Llms4olGraphSimilarity = {
   readonly taxonomySimilarity: number;
   readonly graphSimilarity: number;
 };
+
+/** The matching families the official script reports. */
+export type Llms4olMatchFamily = 'exact' | 'fuzzy';
+
+/** The default fuzzy threshold from the official script's `fuzzy_match` (`threshold=0.90`). */
+export const LLMS4OL_FUZZY_THRESHOLD = 0.9;
 
 /** Micro precision/recall/F1 for one task-oriented relation group. */
 export type Llms4olGroupScore = {
@@ -103,6 +111,7 @@ export type Llms4olCaseReport = Llms4olCaseScore & {
 /** The full dataset report: per case rows, macro graph means and micro task-group rows. */
 export type Llms4olDatasetReport = {
   readonly task: Llms4olTask;
+  readonly family: Llms4olMatchFamily;
   readonly cases: readonly Llms4olCaseReport[];
   readonly totals: {
     readonly cases: number;
@@ -113,6 +122,12 @@ export type Llms4olDatasetReport = {
     readonly macroGraph: Llms4olGraphSimilarity;
     readonly microGroups: Readonly<Record<Llms4olRelationGroup, Llms4olGroupScore>>;
   };
+};
+
+/** Scoring options: which official matching family to run, and the fuzzy alignment threshold. */
+export type Llms4olScoringOptions = {
+  readonly family?: Llms4olMatchFamily;
+  readonly fuzzyThreshold?: number;
 };
 
 /** CNY per million tokens, the two rates a budget arithmetic needs. */
@@ -292,13 +307,149 @@ function exactGraphSimilarity(
   return Object.freeze({ edgeF1, neighborhoodSimilarity, taxonomySimilarity, graphSimilarity });
 }
 
-/** Score one case: graph similarity plus its three task-group rows. */
-export function scoreLlms4olCase(
+/**
+ * RapidFuzz's `fuzz.ratio` as a fraction in [0, 1]: the normalised Indel similarity over Unicode
+ * code points, `1 - indel / (len(left) + len(right))`, which equals `2 * LCS / (len(left) + len(right))`
+ * because an Indel step is one deletion or one insertion. Both empty is identical (1), one empty is
+ * disjoint (0) — the same boundary values the official script's `/ 100` leaves in place.
+ */
+export function llms4olFuzzyRatio(left: string, right: string): number {
+  const leftPoints = [...left];
+  const rightPoints = [...right];
+  if (leftPoints.length === 0 && rightPoints.length === 0) return 1;
+  if (leftPoints.length === 0 || rightPoints.length === 0) return 0;
+  const rows = leftPoints.length;
+  const columns = rightPoints.length;
+  let previous = new Array<number>(columns + 1).fill(0);
+  let current = new Array<number>(columns + 1).fill(0);
+  for (let row = 1; row <= rows; row += 1) {
+    current[0] = 0;
+    for (let column = 1; column <= columns; column += 1) {
+      current[column] =
+        leftPoints[row - 1] === rightPoints[column - 1]
+          ? previous[column - 1]! + 1
+          : Math.max(previous[column]!, current[column - 1]!);
+    }
+    const swap = previous;
+    previous = current;
+    current = swap;
+  }
+  const lcs = previous[columns]!;
+  return (2 * lcs) / (rows + columns);
+}
+
+/**
+ * Minimum-cost bipartite assignment for a rectangular cost matrix, returning `[row, column]` pairs.
+ *
+ * This is the Hungarian / Kuhn–Munkres algorithm with potentials, giving the same optimum scipy's
+ * `linear_sum_assignment` gives (ties may resolve differently, which cannot change the cost). Every
+ * member of the smaller side is assigned exactly once; rows are processed in ascending order when
+ * rows <= columns and pairs are returned in ascending row order in both orientations.
+ */
+function minimumCostPairs(
+  cost: readonly (readonly number[])[],
+): readonly (readonly [number, number])[] {
+  // Callers only pass a non-empty rectangular matrix: alignPredictedTriplesFuzzy returns early
+  // unless both gold and predicted have at least one normalised triple.
+  const rows = cost.length;
+  const columns = cost[0]!.length;
+  const transposed = rows > columns;
+  const n = transposed ? columns : rows;
+  const m = transposed ? rows : columns;
+  const at = (row: number, column: number): number =>
+    transposed ? cost[column]![row]! : cost[row]![column]!;
+  const u = new Array<number>(n + 1).fill(0);
+  const v = new Array<number>(m + 1).fill(0);
+  const p = new Array<number>(m + 1).fill(0);
+  const way = new Array<number>(m + 1).fill(0);
+  for (let i = 1; i <= n; i += 1) {
+    p[0] = i;
+    let j0 = 0;
+    const minv = new Array<number>(m + 1).fill(Number.POSITIVE_INFINITY);
+    const used = new Array<boolean>(m + 1).fill(false);
+    do {
+      used[j0] = true;
+      const i0 = p[j0]!;
+      let delta = Number.POSITIVE_INFINITY;
+      let j1 = 0;
+      for (let j = 1; j <= m; j += 1) {
+        if (used[j]) continue;
+        const cur = at(i0 - 1, j - 1) - u[i0]! - v[j]!;
+        if (cur < minv[j]!) {
+          minv[j] = cur;
+          way[j] = j0;
+        }
+        if (minv[j]! < delta) {
+          delta = minv[j]!;
+          j1 = j;
+        }
+      }
+      for (let j = 0; j <= m; j += 1) {
+        if (used[j]) {
+          u[p[j]!] = u[p[j]!]! + delta;
+          v[j] = v[j]! - delta;
+        } else {
+          minv[j] = minv[j]! - delta;
+        }
+      }
+      j0 = j1;
+    } while (p[j0] !== 0);
+    do {
+      const j1 = way[j0]!;
+      p[j0] = p[j1]!;
+      j0 = j1;
+    } while (j0 !== 0);
+  }
+  const pairs: [number, number][] = [];
+  for (let j = 1; j <= m; j += 1) {
+    if (p[j] === 0) continue;
+    if (transposed) pairs.push([j - 1, p[j]! - 1]);
+    else pairs.push([p[j]! - 1, j - 1]);
+  }
+  pairs.sort((left, right) => left[0] - right[0]);
+  return Object.freeze(pairs.map((pair) => Object.freeze(pair) as readonly [number, number]));
+}
+
+function tripleFuzzySimilarity(left: Llms4olTriple, right: Llms4olTriple): number {
+  return (
+    (llms4olFuzzyRatio(left[0], right[0]) +
+      llms4olFuzzyRatio(left[1], right[1]) +
+      llms4olFuzzyRatio(left[2], right[2])) /
+    3
+  );
+}
+
+/**
+ * The official `align_triples_fuzzy`: align normalised predicted triples to normalised gold triples
+ * with a minimum-cost assignment on `1 - triple similarity`, then substitute the gold triple for
+ * every aligned pair whose similarity reaches `threshold`. Unaligned or low-similarity predictions
+ * are kept as written. Both inputs are normalised first, exactly as the official function does.
+ */
+export function alignPredictedTriplesFuzzy(
   gold: readonly Llms4olTriple[],
   predicted: readonly Llms4olTriple[],
-): Llms4olCaseScore {
+  threshold: number = LLMS4OL_FUZZY_THRESHOLD,
+): readonly Llms4olTriple[] {
   const goldRows = gold.map(normaliseTriple);
   const predictedRows = predicted.map(normaliseTriple);
+  if (goldRows.length === 0 || predictedRows.length === 0) return predictedRows;
+  const cost = predictedRows.map((predictedRow) =>
+    goldRows.map((goldRow) => 1 - tripleFuzzySimilarity(predictedRow, goldRow)),
+  );
+  const aligned = [...predictedRows];
+  for (const [row, column] of minimumCostPairs(cost)) {
+    const similarity = 1 - cost[row]![column]!;
+    // A tiny epsilon keeps a similarity that is mathematically 0.9 from failing on binary drift.
+    if (similarity + 1e-12 >= threshold) aligned[row] = goldRows[column]!;
+  }
+  return Object.freeze(aligned.map((row) => Object.freeze(row) as Llms4olTriple));
+}
+
+function scoreNormalisedCase(
+  goldRows: readonly Llms4olTriple[],
+  predictedRows: readonly Llms4olTriple[],
+  graphPredictedRows: readonly Llms4olTriple[] = predictedRows,
+): Llms4olCaseScore {
   const groups: Record<Llms4olRelationGroup, Llms4olGroupScore> = {
     'term-typing': scoreFromCounts(0, 0, 0),
     taxonomy: scoreFromCounts(0, 0, 0),
@@ -323,12 +474,34 @@ export function scoreLlms4olCase(
     if (predictedKeys.has(key)) tp += 1;
   }
   return Object.freeze({
-    graph: exactGraphSimilarity(goldRows, predictedRows),
+    graph: exactGraphSimilarity(goldRows, graphPredictedRows),
     groups: Object.freeze(groups),
     predicted: predictedKeys.size,
     reference: goldKeys.size,
     tp,
   });
+}
+
+/** Score one case under the exact family: graph similarity plus its three task-group rows. */
+export function scoreLlms4olCase(
+  gold: readonly Llms4olTriple[],
+  predicted: readonly Llms4olTriple[],
+): Llms4olCaseScore {
+  return scoreNormalisedCase(gold.map(normaliseTriple), predicted.map(normaliseTriple));
+}
+
+/** Score one case under the fuzzy family (alignment first, then the same graph and task rows). */
+export function scoreLlms4olCaseFuzzy(
+  gold: readonly Llms4olTriple[],
+  predicted: readonly Llms4olTriple[],
+  threshold: number = LLMS4OL_FUZZY_THRESHOLD,
+): Llms4olCaseScore {
+  const goldRows = gold.map(normaliseTriple);
+  const predictedRows = predicted.map(normaliseTriple);
+  const aligned = alignPredictedTriplesFuzzy(gold, predicted, threshold);
+  // The official script defines fuzzy_match for the graph rows only; the task-group rows stay on
+  // the exact predicted set so alignment cannot inflate Term-Typing or Taxonomy precision.
+  return scoreNormalisedCase(goldRows, predictedRows, aligned);
 }
 
 /**
@@ -579,7 +752,9 @@ export function scoreLlms4olDataset(
   task: Llms4olTask,
   cases: readonly Llms4olCaseInput[],
   predictions: ReadonlyMap<string, readonly Llms4olTriple[]>,
+  options: Llms4olScoringOptions = {},
 ): Llms4olDatasetReport {
+  const family = options.family ?? 'exact';
   const ordered = [...cases].sort((left, right) => left.id.localeCompare(right.id));
   const rows: Llms4olCaseReport[] = [];
   let unpredicted = 0;
@@ -600,7 +775,10 @@ export function scoreLlms4olDataset(
     const prediction = predictions.get(one.id);
     const missingPrediction = prediction === undefined;
     if (missingPrediction) unpredicted += 1;
-    const score = scoreLlms4olCase(one.gold, prediction ?? []);
+    const score =
+      family === 'fuzzy'
+        ? scoreLlms4olCaseFuzzy(one.gold, prediction ?? [], options.fuzzyThreshold)
+        : scoreLlms4olCase(one.gold, prediction ?? []);
     rows.push(Object.freeze({ id: one.id, missingPrediction, ...score }));
     predictedTriples += score.predicted;
     referenceTriples += score.reference;
@@ -636,6 +814,7 @@ export function scoreLlms4olDataset(
   };
   return Object.freeze({
     task,
+    family,
     cases: Object.freeze(rows),
     totals: Object.freeze({
       cases: count,

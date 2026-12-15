@@ -30,7 +30,7 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--label public-test] [--predictions preds.json] [--out report.json]',
+    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy] [--fuzzy-threshold 0.9] [--label public-test] [--predictions preds.json] [--out report.json]',
   );
 }
 
@@ -42,11 +42,13 @@ function parseArgs(argv) {
     limit: 120,
     budgetCny: 3,
     model: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
+    family: 'exact',
+    fuzzyThreshold: 0.9,
     label: 'public-test',
     predictions: null,
     out: null,
   };
-  const numeric = new Set(['limit', 'budget-cny']);
+  const numeric = new Set(['limit', 'budget-cny', 'fuzzy-threshold']);
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--help' || arg === '-h') {
@@ -67,7 +69,12 @@ function parseArgs(argv) {
       if (value !== 'deepseek') throw new Error('--arm must be deepseek');
       options.arm = value;
     } else if (name === 'model') options.model = value;
-    else if (name === 'label') options.label = value;
+    else if (name === 'family') {
+      if (value !== 'exact' && value !== 'fuzzy') {
+        throw new Error('--family must be exact or fuzzy');
+      }
+      options.family = value;
+    } else if (name === 'label') options.label = value;
     else if (name === 'predictions') options.predictions = value;
     else if (name === 'out') options.out = value;
     else if (numeric.has(name)) {
@@ -78,8 +85,11 @@ function parseArgs(argv) {
       if (name === 'limit') {
         if (!Number.isInteger(parsed)) throw new Error('--limit must be an integer');
         options.limit = parsed;
-      } else {
+      } else if (name === 'budget-cny') {
         options.budgetCny = parsed;
+      } else {
+        if (parsed > 1) throw new Error('--fuzzy-threshold must be in [0, 1]');
+        options.fuzzyThreshold = parsed;
       }
     } else {
       throw new Error(`unknown argument ${arg}`);
@@ -323,7 +333,10 @@ async function main() {
     initial: record.initial,
     vocabulary: record.vocabulary,
   }));
-  const report = scoreLlms4olDataset(options.task, caseInputs, predictions);
+  const report = scoreLlms4olDataset(options.task, caseInputs, predictions, {
+    family: options.family,
+    fuzzyThreshold: options.fuzzyThreshold,
+  });
   const complete =
     attempted === selected.length && diagnostics.failedCalls === 0 && budgetStopped === 0;
   const meta = {
@@ -348,7 +361,12 @@ async function main() {
     },
     complete,
     sampling: 'first N records after sorting by id',
-    evaluator: 'exact graph similarity + micro task-group rows (no fuzzy, no semantic)',
+    family: options.family,
+    fuzzyThreshold: options.family === 'fuzzy' ? options.fuzzyThreshold : null,
+    evaluator:
+      options.family === 'fuzzy'
+        ? 'RapidFuzz Indel ratio + Hungarian aligned fuzzy graph similarity + micro task-group rows (no semantic)'
+        : 'exact graph similarity + micro task-group rows (no fuzzy, no semantic)',
   };
 
   console.log(
@@ -365,7 +383,7 @@ async function main() {
   }
   const graph = report.totals.macroGraph;
   console.log(
-    `graph exact (macro): edgeF1=${format(graph.edgeF1)} neighborhood=${format(graph.neighborhoodSimilarity)} taxonomy=${format(graph.taxonomySimilarity)} graph=${format(graph.graphSimilarity)}`,
+    `graph ${options.family} (macro): edgeF1=${format(graph.edgeF1)} neighborhood=${format(graph.neighborhoodSimilarity)} taxonomy=${format(graph.taxonomySimilarity)} graph=${format(graph.graphSimilarity)}`,
   );
   for (const group of ['term-typing', 'taxonomy', 'non-taxonomic']) {
     const row = report.totals.microGroups[group];

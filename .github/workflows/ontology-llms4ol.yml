@@ -46,6 +46,14 @@ on:
         required: false
         default: 'deepseek-chat'
         type: string
+      family:
+        description: 'Matching family: exact or fuzzy (fuzzy reproduces RapidFuzz Indel + Hungarian; semantic is not implemented)'
+        required: false
+        default: 'exact'
+        type: choice
+        options:
+          - exact
+          - fuzzy
       label:
         description: 'Label written into the report meta (identifies the dataset snapshot)'
         required: false
@@ -103,6 +111,7 @@ jobs:
           LIMIT: ${{ github.event.inputs.limit }}
           BUDGET: ${{ github.event.inputs.budget_cny }}
           MODEL: ${{ github.event.inputs.model }}
+          FAMILY: ${{ github.event.inputs.family }}
           LABEL: ${{ github.event.inputs.label }}
         run: |
           node tools/llms4ol-bench.mjs \
@@ -112,6 +121,7 @@ jobs:
             --limit "$LIMIT" \
             --budget-cny "$BUDGET" \
             --model "$MODEL" \
+            --family "$FAMILY" \
             --label "$LABEL" \
             --out "$RUNNER_TEMP/llms4ol-report.json"
 
