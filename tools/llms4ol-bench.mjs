@@ -1,0 +1,373 @@
+#!/usr/bin/env node
+/**
+ * LLMs4OL 2026 harness: score ontology learning on the public Task A / Task B test files.
+ *
+ * The dataset conversion (JSON fields to `Llms4olCaseInput`) lives here because the evaluator module
+ * takes typed cases; the arithmetic, prompt construction, answer parsing and closed-vocabulary
+ * filter live in the tested `packages/cortex-eval/dist/ontology-llms4ol.js`. The model arm uses
+ * `@agentix-e/cortex-ai`'s OpenAI-compatible adapter with DeepSeek, a per-call worst-case budget
+ * guard, and the process usage ledger for the actual token bill. The workflow that invokes this
+ * file is dispatch-only, so no benchmark runs on every commit.
+ *
+ * ## Sampling and completeness
+ *
+ * The 2026 test files are one flat list. `--limit N` keeps the first N records after sorting by
+ * `id`; the ids are random hex strings, so this is a deterministic hash-ordered sample rather than
+ * the file's topical order. A budget stop leaves the remaining records unattempted; the report
+ * scores only the attempted records and records `requested` and `attempted` separately, so a
+ * partial reading can never read as a complete one.
+ */
+
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { basename } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import process from 'node:process';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = dirname(HERE);
+
+function usage() {
+  console.error(
+    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--label public-test] [--predictions preds.json] [--out report.json]',
+  );
+}
+
+function parseArgs(argv) {
+  const options = {
+    task: null,
+    input: null,
+    arm: 'deepseek',
+    limit: 120,
+    budgetCny: 3,
+    model: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
+    label: 'public-test',
+    predictions: null,
+    out: null,
+  };
+  const numeric = new Set(['limit', 'budget-cny']);
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === '--help' || arg === '-h') {
+      usage();
+      process.exit(0);
+    }
+    if (!arg.startsWith('--')) throw new Error(`unknown argument ${arg}`);
+    const name = arg.slice(2);
+    const value = argv[index + 1];
+    if (value === undefined) throw new Error(`${arg} needs a value`);
+    index += 1;
+    if (name === 'task') {
+      const lowered = value.toLowerCase();
+      if (lowered !== 'a' && lowered !== 'b') throw new Error('--task must be a or b');
+      options.task = lowered.toUpperCase();
+    } else if (name === 'input') options.input = value;
+    else if (name === 'arm') {
+      if (value !== 'deepseek') throw new Error('--arm must be deepseek');
+      options.arm = value;
+    } else if (name === 'model') options.model = value;
+    else if (name === 'label') options.label = value;
+    else if (name === 'predictions') options.predictions = value;
+    else if (name === 'out') options.out = value;
+    else if (numeric.has(name)) {
+      const parsed = Number(value);
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        throw new Error(`--${name} must be a non-negative number, got ${JSON.stringify(value)}`);
+      }
+      if (name === 'limit') {
+        if (!Number.isInteger(parsed)) throw new Error('--limit must be an integer');
+        options.limit = parsed;
+      } else {
+        options.budgetCny = parsed;
+      }
+    } else {
+      throw new Error(`unknown argument ${arg}`);
+    }
+  }
+  if (options.task === null) throw new Error('--task is required');
+  if (options.input === null) throw new Error('--input is required');
+  return options;
+}
+
+function triplesOf(value, field, id) {
+  if (!Array.isArray(value)) throw new Error(`case ${id}: ${field} is not a list`);
+  for (const entry of value) {
+    if (
+      !Array.isArray(entry) ||
+      entry.length !== 3 ||
+      !entry.every((part) => typeof part === 'string')
+    ) {
+      throw new Error(`case ${id}: ${field} holds a malformed triple ${JSON.stringify(entry)}`);
+    }
+  }
+  return value;
+}
+
+function stringsOf(value, field, id) {
+  if (!Array.isArray(value) || !value.every((part) => typeof part === 'string')) {
+    throw new Error(`case ${id}: ${field} is not a list of strings`);
+  }
+  return value;
+}
+
+/** Read one raw dataset record into the prompt sample, gold triples and closed vocabulary. */
+function readRecord(raw, task) {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new Error('dataset entry is not an object');
+  }
+  const id = raw.id;
+  if (typeof id !== 'string' || id === '') throw new Error('dataset entry has no string id');
+  const context = raw.context;
+  if (typeof context !== 'string') throw new Error(`case ${id}: context is not a string`);
+  const terms = stringsOf(raw.terms, 'terms', id);
+  const types = stringsOf(raw.types, 'types', id);
+  if (task === 'A') {
+    const gold = triplesOf(raw['primitive-ontology-triples'], 'primitive-ontology-triples', id);
+    return {
+      id,
+      sample: { context, terms, types },
+      gold,
+      initial: [],
+      vocabulary: [...terms, ...types],
+    };
+  }
+  const initial = triplesOf(
+    raw['initial-primitive-ontology-triples'],
+    'initial-primitive-ontology-triples',
+    id,
+  );
+  const gold = triplesOf(
+    raw['extended-primitive-ontology-triples'],
+    'extended-primitive-ontology-triples',
+    id,
+  );
+  const vocabulary = [
+    ...terms,
+    ...types,
+    ...initial.flatMap((triple) => [triple[0], triple[2]]),
+  ];
+  return { id, sample: { context, terms, types, initial }, gold, initial, vocabulary };
+}
+
+/** Load `--predictions`: a JSON object mapping case id to a list of triples. */
+function readPredictions(path, parsePredictedTriples) {
+  const raw = JSON.parse(readFileSync(path, 'utf8'));
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new Error(`${path}: predictions must be an object mapping case id to triples`);
+  }
+  const map = new Map();
+  for (const [id, value] of Object.entries(raw)) {
+    const reading = parsePredictedTriples(JSON.stringify(value));
+    if (!reading.ok) throw new Error(`${path}: case ${id}: ${reading.detail}`);
+    if (reading.rejected > 0) {
+      throw new Error(`${path}: case ${id}: ${reading.rejected} malformed triple(s)`);
+    }
+    map.set(id, reading.triples);
+  }
+  return map;
+}
+
+function format(value) {
+  return Number(value).toFixed(4);
+}
+
+async function main() {
+  const options = parseArgs(process.argv.slice(2));
+  const evalPath = pathToFileURL(
+    join(REPO, 'packages', 'cortex-eval', 'dist', 'ontology-llms4ol.js'),
+  ).href;
+  const aiPath = pathToFileURL(join(REPO, 'packages', 'cortex-ai', 'dist', 'index.js')).href;
+  const {
+    LLMS4OL_DEEPSEEK_RATES,
+    buildLlms4olPrompt,
+    canAffordCall,
+    constrainReusePrediction,
+    estimateCallCostCny,
+    estimateTokenUpperBound,
+    parsePredictedTriples,
+    scoreLlms4olDataset,
+  } = await import(evalPath).catch((error) => {
+    throw new Error(`cannot load cortex-eval build; run \`pnpm build\` first: ${error.message}`);
+  });
+
+  const rawText = readFileSync(options.input, 'utf8');
+  const datasetSha256 = createHash('sha256').update(rawText).digest('hex');
+  const rawEntries = JSON.parse(rawText);
+  if (!Array.isArray(rawEntries) || rawEntries.length === 0) {
+    throw new Error(`${options.input} is not a non-empty JSON array`);
+  }
+  const records = rawEntries.map((raw) => readRecord(raw, options.task));
+  const seenIds = new Set();
+  for (const record of records) {
+    if (seenIds.has(record.id)) throw new Error(`duplicate case id ${record.id}`);
+    seenIds.add(record.id);
+  }
+  records.sort((left, right) => left.id.localeCompare(right.id));
+  const selected = options.limit === 0 ? records : records.slice(0, options.limit);
+
+  const predictions = new Map();
+  const diagnostics = {
+    unparsed: 0,
+    rejectedEntries: 0,
+    truncated: 0,
+    failedCalls: 0,
+    errors: [],
+  };
+  let attempted = 0;
+  let budgetStopped = 0;
+  let spentCny = 0;
+  let promptTokens = 0;
+  let completionTokens = 0;
+  let arm = options.arm;
+
+  if (options.predictions !== null) {
+    arm = 'provided-predictions';
+    const provided = readPredictions(options.predictions, parsePredictedTriples);
+    for (const record of selected) {
+      if (provided.has(record.id)) predictions.set(record.id, provided.get(record.id));
+    }
+    attempted = selected.length;
+  } else {
+    const apiKey = process.env.DEEPSEEK_API_KEY;
+    if (apiKey === undefined || apiKey.trim() === '') {
+      throw new Error('DEEPSEEK_API_KEY is required for the model arm');
+    }
+    const baseUrl = process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1';
+    const { OpenAICompatibleLLM, createUsageTally, observeUsage } = await import(aiPath).catch(
+      (error) => {
+        throw new Error(`cannot load cortex-ai build; run \`pnpm build\` first: ${error.message}`);
+      },
+    );
+    const llm = new OpenAICompatibleLLM({ baseUrl, apiKey, model: options.model });
+    const tally = createUsageTally();
+    const restore = observeUsage((usage, truncated, call) =>
+      tally.record(usage, truncated, call),
+    );
+    const maxTokens = options.task === 'B' ? 600 : 900;
+    try {
+      for (const record of selected) {
+        const prompt = buildLlms4olPrompt(options.task, record.sample);
+        const promptTokensEstimate =
+          estimateTokenUpperBound(prompt.system) +
+          estimateTokenUpperBound(prompt.user) +
+          estimateTokenUpperBound('\n\n');
+        if (
+          !canAffordCall(
+            spentCny,
+            options.budgetCny,
+            promptTokensEstimate,
+            maxTokens,
+            LLMS4OL_DEEPSEEK_RATES,
+          )
+        ) {
+          budgetStopped = selected.length - attempted;
+          break;
+        }
+        let reading;
+        try {
+          reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
+            temperature: 0,
+            maxTokens,
+          });
+        } catch (error) {
+          diagnostics.failedCalls += 1;
+          diagnostics.errors.push(`${record.id}: ${error.message}`);
+          break;
+        }
+        attempted += 1;
+        const snapshot = tally.snapshot();
+        promptTokens = snapshot.promptTokens;
+        completionTokens = snapshot.completionTokens;
+        spentCny = estimateCallCostCny(promptTokens, completionTokens, LLMS4OL_DEEPSEEK_RATES);
+        if (reading.finishReason === 'length') diagnostics.truncated += 1;
+        const parsed = parsePredictedTriples(reading.content);
+        if (!parsed.ok) {
+          diagnostics.unparsed += 1;
+          predictions.set(record.id, []);
+          continue;
+        }
+        diagnostics.rejectedEntries += parsed.rejected;
+        const triples =
+          options.task === 'B'
+            ? constrainReusePrediction(parsed.triples, record.initial, record.vocabulary)
+            : parsed.triples;
+        predictions.set(record.id, triples);
+      }
+    } finally {
+      restore();
+    }
+  }
+
+  const scoredCases = options.predictions !== null ? selected : selected.slice(0, attempted);
+  const caseInputs = scoredCases.map((record) => ({
+    id: record.id,
+    task: options.task,
+    gold: record.gold,
+    initial: record.initial,
+    vocabulary: record.vocabulary,
+  }));
+  const report = scoreLlms4olDataset(options.task, caseInputs, predictions);
+  const complete =
+    attempted === selected.length && diagnostics.failedCalls === 0 && budgetStopped === 0;
+  const meta = {
+    tool: 'tools/llms4ol-bench.mjs',
+    task: options.task,
+    arm,
+    model: arm === 'deepseek' ? options.model : null,
+    label: options.label,
+    dataset: basename(options.input),
+    datasetSha256,
+    datasetCases: records.length,
+    limit: options.limit,
+    requested: selected.length,
+    attempted,
+    budgetStopped,
+    budgetCny: options.budgetCny,
+    spent: {
+      promptTokens,
+      completionTokens,
+      cny: Number(spentCny.toFixed(6)),
+      rates: LLMS4OL_DEEPSEEK_RATES,
+    },
+    complete,
+    sampling: 'first N records after sorting by id',
+    evaluator: 'exact graph similarity + micro task-group rows (no fuzzy, no semantic)',
+  };
+
+  console.log(
+    `llms4ol: task=${meta.task} arm=${meta.arm} dataset=${meta.dataset} sha256=${datasetSha256.slice(0, 12)} cases=${records.length} requested=${selected.length} attempted=${attempted} budgetStopped=${budgetStopped} complete=${complete}`,
+  );
+  if (arm === 'deepseek') {
+    console.log(
+      `cost: promptTokens=${promptTokens} completionTokens=${completionTokens} cny=${meta.spent.cny} budgetCny=${options.budgetCny}`,
+    );
+    console.log(
+      `parse: unparsed=${diagnostics.unparsed} rejectedEntries=${diagnostics.rejectedEntries} truncated=${diagnostics.truncated} failedCalls=${diagnostics.failedCalls}`,
+    );
+    for (const message of diagnostics.errors) console.log(`  error: ${message}`);
+  }
+  const graph = report.totals.macroGraph;
+  console.log(
+    `graph exact (macro): edgeF1=${format(graph.edgeF1)} neighborhood=${format(graph.neighborhoodSimilarity)} taxonomy=${format(graph.taxonomySimilarity)} graph=${format(graph.graphSimilarity)}`,
+  );
+  for (const group of ['term-typing', 'taxonomy', 'non-taxonomic']) {
+    const row = report.totals.microGroups[group];
+    console.log(
+      `  ${group}: P=${format(row.precision)} R=${format(row.recall)} F1=${format(row.f1)} (tp=${row.tp} pred=${row.predicted} ref=${row.reference})`,
+    );
+  }
+  if (options.out !== null) {
+    writeFileSync(
+      options.out,
+      `${JSON.stringify({ tool: meta.tool, meta, diagnostics, report }, null, 2)}\n`,
+      'utf8',
+    );
+    console.log(`wrote ${options.out}`);
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message);
+  process.exit(1);
+});

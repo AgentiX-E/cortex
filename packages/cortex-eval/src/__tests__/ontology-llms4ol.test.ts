@@ -1,0 +1,397 @@
+/**
+ * The LLMs4OL scorer and prompt arithmetic, pinned against hand-worked numbers.
+ *
+ * The official formulas are implemented from `2026/metrics/graph_similarity.py`; every expected
+ * value below was worked out by hand from those definitions so a regression in normalisation,
+ * neighbourhood sets or taxonomy ancestor sets fails here rather than in a runner report.
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  LLMS4OL_DEEPSEEK_RATES,
+  buildLlms4olPrompt,
+  canAffordCall,
+  constrainReusePrediction,
+  estimateCallCostCny,
+  estimateTokenUpperBound,
+  parsePredictedTriples,
+  scoreLlms4olCase,
+  scoreLlms4olDataset,
+  type Llms4olTriple,
+} from '../ontology-llms4ol.js';
+
+function triple(subject: string, relation: string, object: string): Llms4olTriple {
+  return [subject, relation, object];
+}
+
+describe('the exact graph similarity', () => {
+  it('scores an identical taxonomy as 1 on every row', () => {
+    const gold = [triple('a', 'is-a', 'b'), triple('b', 'is-a', 'c')];
+    const score = scoreLlms4olCase(gold, gold);
+    expect(score.graph).toEqual({
+      edgeF1: 1,
+      neighborhoodSimilarity: 1,
+      taxonomySimilarity: 1,
+      graphSimilarity: 1,
+    });
+    expect(score.predicted).toBe(2);
+    expect(score.reference).toBe(2);
+    expect(score.tp).toBe(2);
+  });
+
+  it('computes the three components and their mean on a mixed gold/prediction pair', () => {
+    // gold a->b->c, pred a->b->d:
+    //   edge F1 = 1 shared of 2+2 -> 1/2
+    //   neighbourhood: a 1, b 1/3, c 0, d 0 -> mean 1/3
+    //   taxonomy: a 1/3, b 1/3, c 0, d 0 -> mean 1/6
+    //   graph = (1/2 + 1/3 + 1/6) / 3 = 1/3
+    const gold = [triple('a', 'is-a', 'b'), triple('b', 'is-a', 'c')];
+    const predicted = [triple('a', 'is-a', 'b'), triple('b', 'is-a', 'd')];
+    const score = scoreLlms4olCase(gold, predicted);
+    expect(score.graph.edgeF1).toBeCloseTo(0.5, 12);
+    expect(score.graph.neighborhoodSimilarity).toBeCloseTo(1 / 3, 12);
+    expect(score.graph.taxonomySimilarity).toBeCloseTo(1 / 6, 12);
+    expect(score.graph.graphSimilarity).toBeCloseTo(1 / 3, 12);
+  });
+
+  it('follows the official empty-set rules: both empty gives edge F1 1, one empty gives 0', () => {
+    const bothEmpty = scoreLlms4olCase([], []);
+    expect(bothEmpty.graph.edgeF1).toBe(1);
+    expect(bothEmpty.graph.neighborhoodSimilarity).toBe(0);
+    expect(bothEmpty.graph.taxonomySimilarity).toBe(0);
+    expect(bothEmpty.graph.graphSimilarity).toBeCloseTo(1 / 3, 12);
+
+    const oneEmpty = scoreLlms4olCase([triple('a', 'is-a', 'b')], []);
+    expect(oneEmpty.graph).toEqual({
+      edgeF1: 0,
+      neighborhoodSimilarity: 0,
+      taxonomySimilarity: 0,
+      graphSimilarity: 0,
+    });
+  });
+
+  it('normalises case and whitespace and dedupes before counting', () => {
+    const gold = [
+      triple(' Animal ', ' IS-A ', 'Class'),
+      triple('x', 'instance-of', 'T'),
+      triple('p', 'disjoint-with', 'q'),
+    ];
+    const predicted = [
+      triple('animal', 'is-a', 'class'),
+      triple('ANIMAL', 'is-a', 'CLASS'),
+      triple('x', 'instance-of', 'TYPE'),
+      triple('p', 'part-of', 'q'),
+    ];
+    const score = scoreLlms4olCase(gold, predicted);
+    expect(score.predicted).toBe(3);
+    expect(score.reference).toBe(3);
+    expect(score.tp).toBe(1);
+    expect(score.groups.taxonomy).toMatchObject({ predicted: 1, reference: 1, tp: 1, f1: 1 });
+    expect(score.groups['term-typing']).toMatchObject({ predicted: 1, reference: 1, tp: 0, f1: 0 });
+    expect(score.groups['non-taxonomic']).toMatchObject({
+      predicted: 1,
+      reference: 1,
+      tp: 0,
+      f1: 0,
+    });
+    expect(score.graph.edgeF1).toBeCloseTo((2 * 1) / (3 + 3), 12);
+  });
+
+  it('keeps a self-loop out of its own ancestor set and tolerates a two-cycle', () => {
+    const selfLoop = scoreLlms4olCase([triple('a', 'is-a', 'a')], []);
+    expect(selfLoop.graph.taxonomySimilarity).toBe(0);
+    expect(selfLoop.graph.neighborhoodSimilarity).toBe(0);
+
+    const cycle = [triple('a', 'is-a', 'b'), triple('b', 'is-a', 'a')];
+    const scored = scoreLlms4olCase(cycle, cycle);
+    expect(scored.graph.taxonomySimilarity).toBe(1);
+    expect(scored.graph.graphSimilarity).toBe(1);
+  });
+
+  it('ignores non-taxonomy relations in the taxonomy graph but keeps them in the neighbourhood', () => {
+    const gold = [triple('a', 'part-of', 'b')];
+    const predicted = [triple('a', 'part-of', 'b')];
+    const score = scoreLlms4olCase(gold, predicted);
+    expect(score.graph.neighborhoodSimilarity).toBe(1);
+    expect(score.graph.taxonomySimilarity).toBe(0);
+    expect(score.groups['non-taxonomic'].f1).toBe(1);
+  });
+
+  it('counts several edges leaving one node in its neighbourhood set', () => {
+    const gold = [triple('a', 'is-a', 'b'), triple('a', 'is-a', 'c')];
+    const predicted = [triple('a', 'is-a', 'b'), triple('a', 'is-a', 'c')];
+    expect(scoreLlms4olCase(gold, predicted).graph.neighborhoodSimilarity).toBe(1);
+    const partial = scoreLlms4olCase(gold, [triple('a', 'is-a', 'b')]);
+    // a has gold {b,c} and pred {b} -> 1/2; b has gold {a} pred {a} -> 1; c has gold {a} pred {} -> 0
+    expect(partial.graph.neighborhoodSimilarity).toBeCloseTo((1 / 2 + 1 + 0) / 3, 12);
+  });
+});
+
+describe('the task-group rows', () => {
+  it('leaves an empty group at zero on every measure', () => {
+    const score = scoreLlms4olCase([triple('a', 'is-a', 'b')], [triple('a', 'is-a', 'b')]);
+    expect(score.groups['term-typing']).toEqual({
+      predicted: 0,
+      reference: 0,
+      tp: 0,
+      precision: 0,
+      recall: 0,
+      f1: 0,
+    });
+    expect(score.groups['non-taxonomic']).toEqual({
+      predicted: 0,
+      reference: 0,
+      tp: 0,
+      precision: 0,
+      recall: 0,
+      f1: 0,
+    });
+  });
+});
+
+describe('the dataset report', () => {
+  it('macro-averages graph similarity and micro-averages each relation group', () => {
+    // case a: perfect single-edge taxonomy -> graph 1, taxonomy tp/fp/fn = 1/0/0
+    // case b: gold c->d, e->f; pred c->d -> edge 2/3, neigh 1/2, tax 1/2, graph 5/9;
+    //         taxonomy tp/fp/fn = 1/0/1
+    // macro graph: (1 + 5/9)/2 = 7/9; taxonomy micro: pred 2, ref 3, tp 2 -> P 1, R 2/3, F1 4/5
+    const cases = [
+      { id: 'b', task: 'B' as const, gold: [triple('c', 'is-a', 'd'), triple('e', 'is-a', 'f')] },
+      { id: 'a', task: 'B' as const, gold: [triple('a', 'is-a', 'b')] },
+    ];
+    const predictions = new Map<string, readonly Llms4olTriple[]>([
+      ['a', [triple('a', 'is-a', 'b')]],
+      ['b', [triple('c', 'is-a', 'd')]],
+    ]);
+    const report = scoreLlms4olDataset('B', cases, predictions);
+    expect(report.cases.map((row) => row.id)).toEqual(['a', 'b']);
+    expect(report.cases[0]!).toMatchObject({ missingPrediction: false, tp: 1, reference: 1 });
+    expect(report.cases[1]!.graph.graphSimilarity).toBeCloseTo(5 / 9, 12);
+    expect(report.totals.cases).toBe(2);
+    expect(report.totals.unpredicted).toBe(0);
+    expect(report.totals.predictedTriples).toBe(2);
+    expect(report.totals.referenceTriples).toBe(3);
+    expect(report.totals.matchedTriples).toBe(2);
+    expect(report.totals.macroGraph.edgeF1).toBeCloseTo(5 / 6, 12);
+    expect(report.totals.macroGraph.neighborhoodSimilarity).toBeCloseTo(3 / 4, 12);
+    expect(report.totals.macroGraph.taxonomySimilarity).toBeCloseTo(3 / 4, 12);
+    expect(report.totals.macroGraph.graphSimilarity).toBeCloseTo(7 / 9, 12);
+    expect(report.totals.microGroups.taxonomy.predicted).toBe(2);
+    expect(report.totals.microGroups.taxonomy.reference).toBe(3);
+    expect(report.totals.microGroups.taxonomy.tp).toBe(2);
+    expect(report.totals.microGroups.taxonomy.precision).toBe(1);
+    expect(report.totals.microGroups.taxonomy.recall).toBeCloseTo(2 / 3, 12);
+    expect(report.totals.microGroups.taxonomy.f1).toBeCloseTo(4 / 5, 12);
+    expect(report.totals.microGroups['term-typing'].f1).toBe(0);
+    expect(report.totals.microGroups['non-taxonomic'].f1).toBe(0);
+  });
+
+  it('scores a missing prediction as empty and counts it, and sums non-taxonomic micro rows', () => {
+    const cases = [
+      {
+        id: 'only',
+        task: 'A' as const,
+        gold: [triple('p', 'disjoint-with', 'q')],
+      },
+      {
+        id: 'absent',
+        task: 'A' as const,
+        gold: [triple('c', 'is-a', 'd')],
+      },
+    ];
+    const predictions = new Map<string, readonly Llms4olTriple[]>([
+      ['only', [triple('p', 'disjoint-with', 'q')]],
+    ]);
+    const report = scoreLlms4olDataset('A', cases, predictions);
+    expect(report.totals.cases).toBe(2);
+    expect(report.totals.unpredicted).toBe(1);
+    // cases are ordered by id: 'absent' precedes 'only'
+    expect(report.cases[0]!.missingPrediction).toBe(true);
+    expect(report.cases[0]!.predicted).toBe(0);
+    expect(report.cases[1]!.missingPrediction).toBe(false);
+    expect(report.totals.microGroups['non-taxonomic']).toMatchObject({
+      predicted: 1,
+      reference: 1,
+      tp: 1,
+      precision: 1,
+      recall: 1,
+      f1: 1,
+    });
+    // 'absent' graph 0; 'only' graph (1 edge + 1 neighbourhood + 0 taxonomy)/3 = 2/3; mean 1/3
+    expect(report.totals.macroGraph.graphSimilarity).toBeCloseTo(1 / 3, 12);
+  });
+
+  it('returns zeros for an empty dataset instead of NaN', () => {
+    const report = scoreLlms4olDataset('B', [], new Map());
+    expect(report.cases).toEqual([]);
+    expect(report.totals).toMatchObject({
+      cases: 0,
+      unpredicted: 0,
+      predictedTriples: 0,
+      referenceTriples: 0,
+      matchedTriples: 0,
+    });
+    expect(report.totals.macroGraph.graphSimilarity).toBe(0);
+    expect(report.totals.microGroups.taxonomy.f1).toBe(0);
+  });
+});
+
+describe('prediction parsing', () => {
+  it('parses a direct JSON array, normalises and dedupes entries', () => {
+    const reading = parsePredictedTriples(
+      ' [[" Animal ", "IS-A", "Class"], ["animal", "is-a", "class"]] ',
+    );
+    expect(reading).toEqual({
+      ok: true,
+      triples: [['animal', 'is-a', 'class']],
+      rejected: 0,
+    });
+  });
+
+  it('extracts the first array from prose and a code fence', () => {
+    const reading = parsePredictedTriples(
+      'Here you go:\n```json\n[["a","is-a","b"],["c","instance-of","D"]]\n```\nDone.',
+    );
+    expect(reading).toEqual({
+      ok: true,
+      triples: [
+        ['a', 'is-a', 'b'],
+        ['c', 'instance-of', 'd'],
+      ],
+      rejected: 0,
+    });
+  });
+
+  it('counts malformed entries rather than throwing them', () => {
+    const reading = parsePredictedTriples(
+      JSON.stringify([
+        ['a', 'is-a', 'b'],
+        ['a', 'is-a'],
+        [1, 2, 3],
+        [' ', 'is-a', 'b'],
+        'x',
+        { a: 1 },
+      ]),
+    );
+    expect(reading.ok).toBe(true);
+    if (reading.ok) {
+      expect(reading.triples).toEqual([['a', 'is-a', 'b']]);
+      expect(reading.rejected).toBe(5);
+    }
+  });
+
+  it('accepts an empty array as an answer', () => {
+    expect(parsePredictedTriples('[]')).toEqual({ ok: true, triples: [], rejected: 0 });
+  });
+
+  it('names the two refusals: no parseable JSON and a non-array value', () => {
+    expect(parsePredictedTriples('no triples here')).toMatchObject({
+      ok: false,
+      reason: 'no-json',
+    });
+    expect(parsePredictedTriples('[not json]')).toMatchObject({ ok: false, reason: 'no-json' });
+    expect(parsePredictedTriples('{"triples":[]}')).toMatchObject({
+      ok: false,
+      reason: 'not-an-array',
+    });
+  });
+});
+
+describe('the closed-vocabulary reuse filter', () => {
+  it('keeps only new triples whose endpoints are declared and sorts them', () => {
+    const initial = [triple('a', 'is-a', 'b')];
+    const kept = constrainReusePrediction(
+      [
+        triple('a', 'is-a', 'b'),
+        triple('a', 'is-a', 'c'),
+        triple('a', 'is-a', 'x'),
+        triple('A', 'IS-A', 'C'),
+        triple('c', 'is-a', 'D'),
+      ],
+      initial,
+      [' A ', 'b', 'c', 'D'],
+    );
+    expect(kept).toEqual([
+      ['a', 'is-a', 'c'],
+      ['c', 'is-a', 'd'],
+    ]);
+  });
+
+  it('drops a triple whose subject is declared but whose object is not', () => {
+    expect(constrainReusePrediction([triple('a', 'is-a', 'z')], [], ['a', 'b'])).toEqual([]);
+  });
+});
+
+describe('the prompt builder', () => {
+  it('builds a Task B prompt with the closed vocabulary and existing ontology', () => {
+    const prompt = buildLlms4olPrompt('B', {
+      context: 'Alpha is a kind of beta.',
+      terms: ['t1'],
+      types: ['T1', 'T2'],
+      initial: [triple('a', 'is-a', 'b')],
+    });
+    expect(prompt.system).toContain('JSON array');
+    expect(prompt.system).toContain('"is-a"');
+    expect(prompt.user).toContain('Alpha is a kind of beta.');
+    expect(prompt.user).toContain('Types (closed vocabulary): T1 | T2');
+    expect(prompt.user).toContain('Terms (closed vocabulary): t1');
+    expect(prompt.user).toContain('Existing ontology triples (do not repeat): [["a","is-a","b"]]');
+    expect(prompt.user).toContain('Add only the new triples');
+  });
+
+  it('writes (none) for empty vocabularies and [] for an absent initial ontology', () => {
+    const prompt = buildLlms4olPrompt('B', { context: 'x', terms: [], types: [] });
+    expect(prompt.user).toContain('Types (closed vocabulary): (none)');
+    expect(prompt.user).toContain('Terms (closed vocabulary): (none)');
+    expect(prompt.user).toContain('Existing ontology triples (do not repeat): []');
+  });
+
+  it('builds a Task A prompt that asks for the primitive ontology, not an extension', () => {
+    const prompt = buildLlms4olPrompt('A', { context: 'A passage.', terms: [], types: ['T'] });
+    expect(prompt.user).toContain('Construct the primitive ontology');
+    expect(prompt.user).not.toContain('Existing ontology');
+  });
+
+  it('caps the context at the declared character bound and at the default 6000', () => {
+    const capped = buildLlms4olPrompt(
+      'A',
+      { context: 'abcdefghij', terms: [], types: [] },
+      { maxContextChars: 4 },
+    );
+    expect(capped.user).toContain('abcd\n');
+    expect(capped.user).not.toContain('abcde');
+
+    const long = 'a'.repeat(6000) + 'b';
+    const defaulted = buildLlms4olPrompt('A', { context: long, terms: [], types: [] });
+    expect(defaulted.user).toContain('a'.repeat(6000));
+    expect(defaulted.user).not.toContain(long);
+  });
+});
+
+describe('the cost arithmetic', () => {
+  it('rounds token estimates up at one token per three characters', () => {
+    expect(estimateTokenUpperBound('')).toBe(0);
+    expect(estimateTokenUpperBound('abc')).toBe(1);
+    expect(estimateTokenUpperBound('abcd')).toBe(2);
+  });
+
+  it('prices one million tokens at the declared rates', () => {
+    expect(LLMS4OL_DEEPSEEK_RATES).toEqual({
+      promptPerMillionCny: 2,
+      completionPerMillionCny: 8,
+    });
+    expect(estimateCallCostCny(1_000_000, 1_000_000, LLMS4OL_DEEPSEEK_RATES)).toBe(10);
+    expect(estimateCallCostCny(0, 0, LLMS4OL_DEEPSEEK_RATES)).toBe(0);
+  });
+
+  it('admits a call exactly on the budget ceiling and refuses one above it', () => {
+    const rates = LLMS4OL_DEEPSEEK_RATES;
+    expect(canAffordCall(0, 1, 500_000, 0, rates)).toBe(true);
+    expect(canAffordCall(0, 1, 500_001, 0, rates)).toBe(false);
+    // 0.1 + 0.2 = 0.30000000000000004 in binary floating point; the epsilon keeps it admitted.
+    const fractional = { promptPerMillionCny: 1, completionPerMillionCny: 1 };
+    expect(canAffordCall(0.1, 0.3, 200_000, 0, fractional)).toBe(true);
+    expect(canAffordCall(0.1, 0.3, 200_001, 0, fractional)).toBe(false);
+  });
+});

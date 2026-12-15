@@ -307,6 +307,28 @@ entailments 13. On `ra1-M3` the same 147 predictions give precision 0.8776, reca
 F1 0.5708. The official `rar2-M3` reference is not distributed from the conference data page and is
 not claimed here.
 
+### The LLMs4OL ontology-learning harness, dispatch-only
+
+Term typing and taxonomy discovery are scored by the LLMs4OL 2026 challenge (Task A Flagship, Task
+B Reuse). The scoring arithmetic lives in `packages/cortex-eval/src/ontology-llms4ol.ts`
+(100/100/100/100 coverage): exact graph similarity reproduces the official
+`2026/metrics/graph_similarity.py` rows (edge F1, neighbourhood similarity, taxonomy similarity and
+their mean), and the three task-oriented rows are reported separately — Term-Typing (`instance-of`),
+Taxonomy-Discovery (`is-a`) and Non-Taxonomic-RE (every other relation). Only the exact-match
+family is implemented; fuzzy needs RapidFuzz's Indel ratio plus Hungarian assignment and semantic
+needs `nomic-embed-text-v1.5`, neither of which is imitated here. `parsePredictedTriples` normalises
+a model answer and counts malformed entries instead of throwing them, `constrainReusePrediction`
+applies the Task B rule (both endpoints in the closed vocabulary, no triple already in the initial
+ontology), and `tools/llms4ol-bench.mjs` runs the DeepSeek arm through the `cortex-ai` adapter with
+a per-call worst-case budget guard and the process usage ledger.
+
+The workflow `.github/workflows/ontology-llms4ol.yml` is `workflow_dispatch` only. Its `limit`
+input keeps the first N records after sorting by id (random hex ids, so a deterministic
+hash-ordered sample) and its `budget_cny` input stops before any call whose worst case would cross
+the ceiling at the declared peak rates (2 CNY/M prompt, 8 CNY/M completion). The report records
+`requested`, `attempted`, `complete` and the actual token spend, and scores only the attempted
+records, so a budget stop cannot read as a full run.
+
 ### The SHACL claim, measured rather than described
 
 The validator implements **twenty-eight** constraint components — from `sh:minCount` to the
@@ -593,7 +615,7 @@ through the public subpath only). The conformance claims behind the counts are �
 | P3h | **done**: ontology learning and the paired instrument — the corpus (`documents.ts`), candidates (`O-01`), cue typing (`O-02`), subsumption and relations (`O-03`, `O-04`), the lexical floor (`O-90`), the exact paired test (`O-87`) and the gate that uses it (`O-75`) | 94 of 101 rows shipped; learning goes from 4/11 to 9/11; `fabricated: 0` on the learning path too, `null` never returned by the instrument, and the guard drives the whole path with no adapter |
 | P3k | **done**: the host-link ports — named-graph folding with provenance (`named-graphs.ts`), the caller-owned shapes cache key (`shape-cache.ts`), predicate partitioning with a frozen census (`partition.ts`), the guarded truncated RL closure (`materializeRlGuarded`), the benchmark-domain sidecar (`domain-sidecar.ts`) and the two report ports (`report-ports.ts`) | 9 new guaranteed exports (39 total); five new modules at 100% coverage on all four dimensions; 78/78, 17/17, 101/101, 19 benchmark ids and 98 SHACL cases unchanged; purity, three pinned edges and bundle/entry budgets held |
 | P3g | the surface check: read `dist/*.d.ts` and assert every `shipped` row's `surface` names a symbol the published entry exports | 21 of 87 rows cannot be checked by a name grep, almost all because the surface names a *type*, which is not a value at run time; the check needs the declaration files, not the module namespace |
-| P4 | LLMs4OL harness: term typing, taxonomy discovery, blind split | Reuse-task F1 at or above the published baseline |
+| P4 | **in progress**: LLMs4OL harness — tested scorer, prompt/parser/budget arithmetic (`cortex-eval/src/ontology-llms4ol.ts`), CLI (`tools/llms4ol-bench.mjs`) and dispatch-only workflow (`ontology-llms4ol.yml`) with a DeepSeek arm and closed-vocabulary Reuse filter | exact graph similarity and the three task rows (Term-Typing / Taxonomy / Non-Taxonomic-RE) scored separately; session readings recorded in the tracking report |
 | P5 | **done**: OAEI Conference harness — converter (`tools/oaei-prepare.py`), tested scorer (`cortex-eval/src/ontology-oaei.ts`), CLI (`tools/oaei-conference.mjs`) and dispatch-only workflow (`ontology-oaei.yml`) | 21/21 pairs scored on the distributed `ra1` reference with the reference and variant printed beside every number; consistency violations 0, non-conservative merges reported; official `rar2-M3` reference not distributed |
 
 What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over
