@@ -135,7 +135,9 @@ export const LLMS4OL_DEEPSEEK_RATES: Llms4olCostRates = Object.freeze({
 const SYSTEM_PROMPT_BASE = [
   'You are an ontology-learning system. Read the passage and return only ontology triples that the passage states.',
   'Use these relation strings exactly: "is-a" (subject is a subclass/kind of object), "instance-of" (subject is a term instantiating a type object), "disjoint-with", "equivalent-class", "part-of".',
-  'Return strictly a JSON array of triples ["subject", "relation", "object"] and nothing else: no prose, no code fences. Return [] when nothing is stated.',
+  'Return strictly a JSON array of triples [[subject, relation, object], ...] and nothing else: no prose, no code fences.',
+  'A single triple must still be nested as [[subject, relation, object]], never a bare [subject, relation, object].',
+  'List every triple the passage states; return [] when nothing is stated.',
 ].join(' ');
 
 /** Normalise one component the way the official `normalize` does. */
@@ -338,17 +340,27 @@ export function scoreLlms4olCase(
  * answer.
  */
 function countValidTriples(array: readonly unknown[]): number {
+  if (isFlatTriple(array)) return 1;
   let valid = 0;
   for (const entry of array) {
-    if (
-      Array.isArray(entry) &&
-      entry.length === 3 &&
-      entry.every((part) => typeof part === 'string' && normaliseText(part) !== '')
-    ) {
-      valid += 1;
-    }
+    if (isTripleEntry(entry)) valid += 1;
   }
   return valid;
+}
+
+function isFlatTriple(value: readonly unknown[]): value is [string, string, string] {
+  return (
+    value.length === 3 &&
+    value.every((part) => typeof part === 'string' && normaliseText(part) !== '')
+  );
+}
+
+function isTripleEntry(value: unknown): value is [string, string, string] {
+  return (
+    Array.isArray(value) &&
+    value.length === 3 &&
+    value.every((part) => typeof part === 'string' && normaliseText(part) !== '')
+  );
 }
 
 /**
@@ -381,7 +393,7 @@ export function parsePredictedTriples(text: string): Llms4olParseReading {
       });
     }
     let best:
-      { readonly array: unknown[]; readonly valid: number; readonly length: number } | undefined;
+      { readonly array: unknown[]; readonly valid: number; readonly width: number } | undefined;
     for (const start of starts) {
       for (const end of ends) {
         if (end <= start) continue;
@@ -392,12 +404,15 @@ export function parsePredictedTriples(text: string): Llms4olParseReading {
           continue;
         }
         const valid = countValidTriples(value);
+        // A flat [subject, relation, object] is one triple, not three entries, so it must not
+        // outrank a nested array on raw length alone.
+        const width = isFlatTriple(value) ? 1 : value.length;
         if (
           best === undefined ||
           valid > best.valid ||
-          (valid === best.valid && value.length > best.length)
+          (valid === best.valid && width > best.width)
         ) {
-          best = { array: value, valid, length: value.length };
+          best = { array: value, valid, width };
         }
       }
     }
@@ -429,20 +444,28 @@ export function parsePredictedTriples(text: string): Llms4olParseReading {
   const seen = new Set<string>();
   const triples: Llms4olTriple[] = [];
   let rejected = 0;
-  for (const entry of entries as unknown[]) {
-    if (
-      !Array.isArray(entry) ||
-      entry.length !== 3 ||
-      !entry.every((part) => typeof part === 'string')
-    ) {
-      rejected += 1;
-      continue;
-    }
-    const row = normaliseTriple([entry[0], entry[1], entry[2]] as Llms4olTriple);
+  if (
+    Array.isArray(entries) &&
+    entries.length === 3 &&
+    entries.every((part) => typeof part === 'string')
+  ) {
+    const flat: Llms4olTriple = [entries[0] as string, entries[1] as string, entries[2] as string];
+    const row = normaliseTriple(flat);
     if (row[0] === '' || row[1] === '' || row[2] === '') {
+      return Object.freeze({ ok: true as const, triples: Object.freeze([]), rejected: 1 });
+    }
+    return Object.freeze({
+      ok: true as const,
+      triples: Object.freeze([Object.freeze(row) as Llms4olTriple]),
+      rejected: 0,
+    });
+  }
+  for (const entry of entries as unknown[]) {
+    if (!isTripleEntry(entry)) {
       rejected += 1;
       continue;
     }
+    const row = normaliseTriple(entry);
     const key = tripleKey(row);
     if (seen.has(key)) continue;
     seen.add(key);

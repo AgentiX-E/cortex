@@ -290,6 +290,27 @@ describe('prediction parsing', () => {
     });
   });
 
+  it('accepts a single flat triple as one triple and refuses a blank flat triple', () => {
+    expect(parsePredictedTriples('["a","is-a","b"]')).toEqual({
+      ok: true,
+      triples: [['a', 'is-a', 'b']],
+      rejected: 0,
+    });
+    expect(parsePredictedTriples('["a","is-a"," "]')).toEqual({
+      ok: true,
+      triples: [],
+      rejected: 1,
+    });
+    const embedded = parsePredictedTriples(
+      'Answer: ["a","is-a","b"]\nFormat: [[subject, relation, object]]',
+    );
+    expect(embedded).toEqual({
+      ok: true,
+      triples: [['a', 'is-a', 'b']],
+      rejected: 0,
+    });
+  });
+
   it('ignores trailing prose whose own brackets would break a naive first-to-last span', () => {
     const reading = parsePredictedTriples('[["a","is-a","b"]]\nNote: [ignored] and [more]');
     expect(reading).toEqual({ ok: true, triples: [['a', 'is-a', 'b']], rejected: 0 });
@@ -375,6 +396,7 @@ describe('the prompt builder', () => {
     });
     expect(prompt.system).toContain('JSON array');
     expect(prompt.system).toContain('"is-a"');
+    expect(prompt.system).toContain('single triple must still be nested');
     expect(prompt.user).toContain('Alpha is a kind of beta.');
     expect(prompt.user).toContain('Types (closed vocabulary): T1 | T2');
     expect(prompt.user).toContain('Terms (closed vocabulary): t1');

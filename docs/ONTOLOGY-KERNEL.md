@@ -317,7 +317,9 @@ their mean), and the three task-oriented rows are reported separately — Term-T
 Taxonomy-Discovery (`is-a`) and Non-Taxonomic-RE (every other relation). Only the exact-match
 family is implemented; fuzzy needs RapidFuzz's Indel ratio plus Hungarian assignment and semantic
 needs `nomic-embed-text-v1.5`, neither of which is imitated here. `parsePredictedTriples` normalises
-a model answer and counts malformed entries instead of throwing them, `constrainReusePrediction`
+a model answer, counts malformed entries instead of throwing them, scans every bracketed span of a
+prose reply and keeps the one with the most well-formed triples (so a format example cannot outrank
+the answer), and accepts a single flat `[subject, relation, object]` reply as one triple, `constrainReusePrediction`
 applies the Task B rule (both endpoints in the closed vocabulary, no triple already in the initial
 ontology), and `tools/llms4ol-bench.mjs` runs the DeepSeek arm through the `cortex-ai` adapter with
 a per-call worst-case budget guard and the process usage ledger.
