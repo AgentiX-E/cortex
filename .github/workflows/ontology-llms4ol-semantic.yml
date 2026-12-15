@@ -109,9 +109,12 @@ jobs:
 
       - name: Install the official embedding encoder
         run: |
+          # The nomic remote code calls `get_extended_attention_mask`, which transformers 5 removed.
+          # Pin the 4.x line and the sentence-transformers release that accepts it; the install is
+          # otherwise unpinned so a compatible patch release is not blocked.
           python -m pip install --upgrade pip
           pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
-          pip install --no-cache-dir sentence-transformers einops
+          pip install --no-cache-dir "sentence-transformers<6" "transformers<5" einops
 
       - name: Build the embedding table
         env:
