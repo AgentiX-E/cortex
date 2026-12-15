@@ -11,17 +11,22 @@ import { describe, expect, it } from 'vitest';
 import {
   LLMS4OL_DEEPSEEK_RATES,
   LLMS4OL_FUZZY_THRESHOLD,
+  LLMS4OL_SEMANTIC_THRESHOLD,
   alignPredictedTriplesFuzzy,
+  alignPredictedTriplesSemantic,
   buildLlms4olPrompt,
   canAffordCall,
   constrainReusePrediction,
   estimateCallCostCny,
   estimateTokenUpperBound,
+  llms4olCosineSimilarity,
   llms4olFuzzyRatio,
   parsePredictedTriples,
   scoreLlms4olCase,
   scoreLlms4olCaseFuzzy,
+  scoreLlms4olCaseSemantic,
   scoreLlms4olDataset,
+  type Llms4olEmbeddingTable,
   type Llms4olTriple,
 } from '../ontology-llms4ol.js';
 
@@ -549,6 +554,100 @@ describe('the fuzzy graph similarity', () => {
     const strict = scoreLlms4olDataset('B', cases, predictions, {
       family: 'fuzzy',
       fuzzyThreshold: 0.99,
+    });
+    expect(strict.totals.macroGraph.graphSimilarity).toBeLessThan(0.5);
+  });
+});
+describe('the semantic graph similarity', () => {
+  const table: Llms4olEmbeddingTable = new Map<string, readonly number[]>([
+    ['cherry', [2, 0]],
+    ['cherries', [1.98, 0.2]],
+    ['is-a', [0, 1]],
+    ['fruit', [0, 3]],
+    ['zzz', [-2, 0]],
+  ]);
+
+  it('computes cosine similarity for unnormalised vectors, zero vectors and dimension mismatches', () => {
+    expect(llms4olCosineSimilarity([2, 0], [3, 0])).toBeCloseTo(1, 12);
+    expect(llms4olCosineSimilarity([1, 0], [0, 1])).toBe(0);
+    expect(llms4olCosineSimilarity([0, 0], [1, 0])).toBe(0);
+    expect(llms4olCosineSimilarity([1, 0], [0, 0])).toBe(0);
+    expect(() => llms4olCosineSimilarity([1, 0], [1, 0, 0])).toThrow(
+      'embedding dimensions differ: 2 vs 3',
+    );
+  });
+
+  it('substitutes a gold triple for a cosine near match at the official 0.90 threshold', () => {
+    const gold = [triple('cherry', 'is-a', 'fruit')];
+    const predicted = [triple('cherries', 'is-a', 'fruit')];
+    // cherries vs cherry: 1.98*2 / (2 * sqrt(1.98^2 + 0.2^2)) ~= 0.9949; relation and object 1.
+    expect(alignPredictedTriplesSemantic(gold, predicted, table)).toEqual([
+      ['cherry', 'is-a', 'fruit'],
+    ]);
+    const fuzzy = scoreLlms4olCaseSemantic(gold, predicted, table);
+    expect(fuzzy.graph.graphSimilarity).toBe(1);
+    // Task rows stay on the exact predictions, so the near match is still a miss there.
+    expect(fuzzy.groups.taxonomy.f1).toBe(0);
+    expect(scoreLlms4olCase(gold, predicted).graph.graphSimilarity).toBeLessThan(1);
+    expect(LLMS4OL_SEMANTIC_THRESHOLD).toBe(0.9);
+  });
+
+  it('respects a stricter threshold and keeps low-similarity predictions as written', () => {
+    const gold = [triple('cherry', 'is-a', 'fruit')];
+    const predicted = [triple('cherries', 'is-a', 'fruit')];
+    expect(alignPredictedTriplesSemantic(gold, predicted, table, 0.999)).toEqual([
+      ['cherries', 'is-a', 'fruit'],
+    ]);
+    const far = [triple('zzz', 'is-a', 'fruit')];
+    expect(alignPredictedTriplesSemantic(gold, far, table)).toEqual([['zzz', 'is-a', 'fruit']]);
+    expect(
+      scoreLlms4olCaseSemantic(gold, predicted, table, 0.999).graph.graphSimilarity,
+    ).toBeLessThan(1);
+  });
+
+  it('normalises and returns predictions unchanged when either side is empty', () => {
+    expect(alignPredictedTriplesSemantic([], [triple(' A ', ' is-a ', ' B ')], new Map())).toEqual([
+      ['a', 'is-a', 'b'],
+    ]);
+    expect(alignPredictedTriplesSemantic([triple('a', 'is-a', 'b')], [], table)).toEqual([]);
+  });
+
+  it('refuses a table that lacks a term on either side of the alignment', () => {
+    const gold = [triple('cherry', 'is-a', 'fruit')];
+    expect(() =>
+      alignPredictedTriplesSemantic(gold, [triple('unknown', 'is-a', 'fruit')], table),
+    ).toThrow('embedding table has no vector for term "unknown"');
+    expect(() =>
+      alignPredictedTriplesSemantic(
+        [triple('missing', 'is-a', 'fruit')],
+        [triple('cherries', 'is-a', 'fruit')],
+        table,
+      ),
+    ).toThrow('embedding table has no vector for term "missing"');
+  });
+
+  it('scores a dataset under the semantic family and refuses to run without a table', () => {
+    const cases = [
+      { id: 'one', task: 'B' as const, gold: [triple('cherry', 'is-a', 'fruit')] },
+      { id: 'absent', task: 'B' as const, gold: [triple('c', 'is-a', 'd')] },
+    ];
+    const predictions = new Map<string, readonly Llms4olTriple[]>([
+      ['one', [triple('cherries', 'is-a', 'fruit')]],
+    ]);
+    expect(() => scoreLlms4olDataset('B', cases, predictions, { family: 'semantic' })).toThrow(
+      'semantic scoring needs an embedding table',
+    );
+    const semantic = scoreLlms4olDataset('B', cases, predictions, {
+      family: 'semantic',
+      embeddings: table,
+    });
+    expect(semantic.family).toBe('semantic');
+    expect(semantic.cases[0]!.missingPrediction).toBe(true);
+    expect(semantic.totals.macroGraph.graphSimilarity).toBe(0.5);
+    const strict = scoreLlms4olDataset('B', cases, predictions, {
+      family: 'semantic',
+      embeddings: table,
+      semanticThreshold: 0.999,
     });
     expect(strict.totals.macroGraph.graphSimilarity).toBeLessThan(0.5);
   });

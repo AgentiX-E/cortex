@@ -319,8 +319,14 @@ also implemented (`--family fuzzy`): RapidFuzz `fuzz.ratio` as normalised Indel 
 Unicode code points plus the Hungarian assignment on `1 - triple similarity`, substituting gold
 triples for aligned predictions above the official 0.90 threshold before the same three graph rows;
 task-group rows stay on the exact predicted set because the official script defines `fuzzy_match`
-for the graph rows only. Semantic matching needs `nomic-embed-text-v1.5`, which is not imitated
-with a different model. `parsePredictedTriples` normalises
+for the graph rows only. The semantic family (`--family semantic --embeddings vectors.json`) is
+implemented as pure arithmetic too: cosine triple similarity from a caller-supplied
+`Llms4olEmbeddingTable` (normalised term -> vector), Hungarian alignment at the official
+`semantic_match` threshold of 0.90, and the same graph-only substitution rule. The library never
+loads a model or calls a provider, and the artifact records the table's `model` and `terms` count,
+so a reading always names the vectors that produced it; the official `nomic-embed-text-v1.5`
+vectors are not generated here, and another provider's table must not be reported as the official
+semantic score. `parsePredictedTriples` normalises
 a model answer, counts malformed entries instead of throwing them, scans every bracketed span of a
 prose reply and keeps the one with the most well-formed triples (so a format example cannot outrank
 the answer), and accepts a single flat `[subject, relation, object]` reply as one triple, `constrainReusePrediction`

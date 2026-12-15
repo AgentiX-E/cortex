@@ -30,7 +30,7 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy] [--fuzzy-threshold 0.9] [--label public-test] [--predictions preds.json] [--out report.json]',
+    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy|semantic] [--fuzzy-threshold 0.9] [--semantic-threshold 0.9] [--embeddings vectors.json] [--label public-test] [--predictions preds.json] [--out report.json]',
   );
 }
 
@@ -44,11 +44,13 @@ function parseArgs(argv) {
     model: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
     family: 'exact',
     fuzzyThreshold: 0.9,
+    semanticThreshold: 0.9,
+    embeddings: null,
     label: 'public-test',
     predictions: null,
     out: null,
   };
-  const numeric = new Set(['limit', 'budget-cny', 'fuzzy-threshold']);
+  const numeric = new Set(['limit', 'budget-cny', 'fuzzy-threshold', 'semantic-threshold']);
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--help' || arg === '-h') {
@@ -70,11 +72,12 @@ function parseArgs(argv) {
       options.arm = value;
     } else if (name === 'model') options.model = value;
     else if (name === 'family') {
-      if (value !== 'exact' && value !== 'fuzzy') {
-        throw new Error('--family must be exact or fuzzy');
+      if (value !== 'exact' && value !== 'fuzzy' && value !== 'semantic') {
+        throw new Error('--family must be exact, fuzzy or semantic');
       }
       options.family = value;
-    } else if (name === 'label') options.label = value;
+    } else if (name === 'embeddings') options.embeddings = value;
+    else if (name === 'label') options.label = value;
     else if (name === 'predictions') options.predictions = value;
     else if (name === 'out') options.out = value;
     else if (numeric.has(name)) {
@@ -87,9 +90,12 @@ function parseArgs(argv) {
         options.limit = parsed;
       } else if (name === 'budget-cny') {
         options.budgetCny = parsed;
-      } else {
+      } else if (name === 'fuzzy-threshold') {
         if (parsed > 1) throw new Error('--fuzzy-threshold must be in [0, 1]');
         options.fuzzyThreshold = parsed;
+      } else {
+        if (parsed > 1) throw new Error('--semantic-threshold must be in [0, 1]');
+        options.semanticThreshold = parsed;
       }
     } else {
       throw new Error(`unknown argument ${arg}`);
@@ -97,6 +103,9 @@ function parseArgs(argv) {
   }
   if (options.task === null) throw new Error('--task is required');
   if (options.input === null) throw new Error('--input is required');
+  if (options.family === 'semantic' && options.embeddings === null) {
+    throw new Error('--family semantic requires --embeddings <vectors.json>');
+  }
   return options;
 }
 
@@ -172,6 +181,41 @@ function readPredictions(path, parsePredictedTriples) {
     map.set(id, reading.triples);
   }
   return map;
+}
+
+/**
+ * Load `--embeddings`: `{ model: string, vectors: { [term]: number[] } }`, keys normalised the way
+ * the scorer looks them up (trim, collapse whitespace, lowercase). The model is recorded in the
+ * artifact so a reading always names the vectors that produced it.
+ */
+function readEmbeddings(path) {
+  const raw = JSON.parse(readFileSync(path, 'utf8'));
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    throw new Error(`${path}: embeddings must be an object with model and vectors`);
+  }
+  if (typeof raw.model !== 'string' || raw.model.trim() === '') {
+    throw new Error(`${path}: embeddings must name a model`);
+  }
+  if (typeof raw.vectors !== 'object' || raw.vectors === null || Array.isArray(raw.vectors)) {
+    throw new Error(`${path}: vectors must be an object mapping term to a vector`);
+  }
+  const vectors = new Map();
+  for (const [term, vector] of Object.entries(raw.vectors)) {
+    if (
+      !Array.isArray(vector) ||
+      vector.length === 0 ||
+      !vector.every((value) => typeof value === 'number' && Number.isFinite(value))
+    ) {
+      throw new Error(`${path}: term ${JSON.stringify(term)} has no finite vector`);
+    }
+    const key = term.trim().replace(/\s+/gu, ' ').toLowerCase();
+    if (vectors.has(key)) {
+      throw new Error(`${path}: duplicate normalised term ${JSON.stringify(key)}`);
+    }
+    vectors.set(key, vector);
+  }
+  if (vectors.size === 0) throw new Error(`${path}: vectors is empty`);
+  return { model: raw.model, vectors };
 }
 
 function format(value) {
@@ -333,9 +377,13 @@ async function main() {
     initial: record.initial,
     vocabulary: record.vocabulary,
   }));
+  const embeddings = options.family === 'semantic' ? readEmbeddings(options.embeddings) : null;
   const report = scoreLlms4olDataset(options.task, caseInputs, predictions, {
     family: options.family,
     fuzzyThreshold: options.fuzzyThreshold,
+    ...(embeddings === null
+      ? {}
+      : { embeddings: embeddings.vectors, semanticThreshold: options.semanticThreshold }),
   });
   const complete =
     attempted === selected.length && diagnostics.failedCalls === 0 && budgetStopped === 0;
@@ -363,10 +411,15 @@ async function main() {
     sampling: 'first N records after sorting by id',
     family: options.family,
     fuzzyThreshold: options.family === 'fuzzy' ? options.fuzzyThreshold : null,
+    semanticThreshold: options.family === 'semantic' ? options.semanticThreshold : null,
+    embeddings:
+      embeddings === null ? null : { model: embeddings.model, terms: embeddings.vectors.size },
     evaluator:
       options.family === 'fuzzy'
         ? 'RapidFuzz Indel ratio + Hungarian aligned fuzzy graph similarity + micro task-group rows (no semantic)'
-        : 'exact graph similarity + micro task-group rows (no fuzzy, no semantic)',
+        : options.family === 'semantic'
+          ? 'embedding cosine + Hungarian aligned semantic graph similarity + micro task-group rows'
+          : 'exact graph similarity + micro task-group rows (no fuzzy, no semantic)',
   };
 
   console.log(
@@ -380,6 +433,11 @@ async function main() {
       `parse: unparsed=${diagnostics.unparsed} rejectedEntries=${diagnostics.rejectedEntries} truncated=${diagnostics.truncated} failedCalls=${diagnostics.failedCalls} emptyContent=${diagnostics.emptyContent} parsedEmpty=${diagnostics.parsedEmpty} filteredToEmpty=${diagnostics.filteredToEmpty}`,
     );
     for (const message of diagnostics.errors) console.log(`  error: ${message}`);
+  }
+  if (embeddings !== null) {
+    console.log(
+      `embeddings: model=${embeddings.model} terms=${embeddings.vectors.size} semanticThreshold=${options.semanticThreshold}`,
+    );
   }
   const graph = report.totals.macroGraph;
   console.log(

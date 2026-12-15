@@ -11,12 +11,13 @@
  * report into Term-Typing (`instance-of`), Taxonomy-Discovery (`is-a`) and Non-Taxonomic-RE (every
  * other relation); this module reports those three rows separately and never folds them together.
  *
- * The exact-match family and the fuzzy-match family are implemented. `fuzzy_match` reproduces
+ * All three official matching families are implemented as arithmetic. `fuzzy_match` reproduces
  * RapidFuzz's `fuzz.ratio` (normalised Indel similarity over Unicode code points) and scipy's
  * `linear_sum_assignment` (Hungarian assignment on the 1 - similarity cost matrix, threshold 0.90),
  * then replaces aligned predicted triples with their gold counterparts before computing the same
- * three graph rows. `semantic_match` needs `nomic-embed-text-v1.5` embeddings, which are not
- * invoked from library code; it stays unimplemented rather than imitated with another model.
+ * three graph rows. `semantic_match` reproduces the official cosine alignment (threshold 0.90) over
+ * an embedding table supplied by the caller: the library never loads a model or calls a provider,
+ * so the table's model is named at the boundary and a reading can state which vectors produced it.
  *
  * ## What is this repository's own definition, stated rather than implied
  *
@@ -46,10 +47,24 @@ export type Llms4olGraphSimilarity = {
 };
 
 /** The matching families the official script reports. */
-export type Llms4olMatchFamily = 'exact' | 'fuzzy';
+export type Llms4olMatchFamily = 'exact' | 'fuzzy' | 'semantic';
 
 /** The default fuzzy threshold from the official script's `fuzzy_match` (`threshold=0.90`). */
 export const LLMS4OL_FUZZY_THRESHOLD = 0.9;
+
+/** The default semantic threshold from the official script's `semantic_match` (`threshold=0.90`). */
+export const LLMS4OL_SEMANTIC_THRESHOLD = 0.9;
+
+/**
+ * Normalised term -> embedding vector, the only input `semantic_match` needs from a model.
+ *
+ * Keys are the normalised terms the official `normalize` produces; `semantic_match` builds this
+ * table from `set(normalize(t) for t in gold + pred)` before aligning. The vector's model is the
+ * caller's (the official script uses `nomic-embed-text-v1.5` with unit-normalised vectors), and
+ * cosine similarity is used so a provider that does not pre-normalise still yields comparable
+ * numbers.
+ */
+export type Llms4olEmbeddingTable = ReadonlyMap<string, readonly number[]>;
 
 /** Micro precision/recall/F1 for one task-oriented relation group. */
 export type Llms4olGroupScore = {
@@ -124,10 +139,15 @@ export type Llms4olDatasetReport = {
   };
 };
 
-/** Scoring options: which official matching family to run, and the fuzzy alignment threshold. */
+/**
+ * Scoring options: which official matching family to run, the alignment thresholds, and the
+ * embedding table required by the semantic family.
+ */
 export type Llms4olScoringOptions = {
   readonly family?: Llms4olMatchFamily;
   readonly fuzzyThreshold?: number;
+  readonly semanticThreshold?: number;
+  readonly embeddings?: Llms4olEmbeddingTable;
 };
 
 /** CNY per million tokens, the two rates a budget arithmetic needs. */
@@ -419,6 +439,25 @@ function tripleFuzzySimilarity(left: Llms4olTriple, right: Llms4olTriple): numbe
   );
 }
 
+function alignPredictedRows(
+  goldRows: readonly Llms4olTriple[],
+  predictedRows: readonly Llms4olTriple[],
+  similarityOf: (predictedRow: Llms4olTriple, goldRow: Llms4olTriple) => number,
+  threshold: number,
+): readonly Llms4olTriple[] {
+  if (goldRows.length === 0 || predictedRows.length === 0) return Object.freeze(predictedRows);
+  const cost = predictedRows.map((predictedRow) =>
+    goldRows.map((goldRow) => 1 - similarityOf(predictedRow, goldRow)),
+  );
+  const aligned = [...predictedRows];
+  for (const [row, column] of minimumCostPairs(cost)) {
+    const similarity = 1 - cost[row]![column]!;
+    // A tiny epsilon keeps a similarity that is mathematically 0.9 from failing on binary drift.
+    if (similarity + 1e-12 >= threshold) aligned[row] = goldRows[column]!;
+  }
+  return Object.freeze(aligned.map((row) => Object.freeze(row) as Llms4olTriple));
+}
+
 /**
  * The official `align_triples_fuzzy`: align normalised predicted triples to normalised gold triples
  * with a minimum-cost assignment on `1 - triple similarity`, then substitute the gold triple for
@@ -432,17 +471,72 @@ export function alignPredictedTriplesFuzzy(
 ): readonly Llms4olTriple[] {
   const goldRows = gold.map(normaliseTriple);
   const predictedRows = predicted.map(normaliseTriple);
-  if (goldRows.length === 0 || predictedRows.length === 0) return predictedRows;
-  const cost = predictedRows.map((predictedRow) =>
-    goldRows.map((goldRow) => 1 - tripleFuzzySimilarity(predictedRow, goldRow)),
-  );
-  const aligned = [...predictedRows];
-  for (const [row, column] of minimumCostPairs(cost)) {
-    const similarity = 1 - cost[row]![column]!;
-    // A tiny epsilon keeps a similarity that is mathematically 0.9 from failing on binary drift.
-    if (similarity + 1e-12 >= threshold) aligned[row] = goldRows[column]!;
+  return alignPredictedRows(goldRows, predictedRows, tripleFuzzySimilarity, threshold);
+}
+
+/**
+ * Cosine similarity of two vectors, with a dimension mismatch refused rather than padded. A zero
+ * vector has no direction and scores 0 against everything; the official model emits unit vectors,
+ * where this equals the dot product `triple_similarity_semantic` uses.
+ */
+export function llms4olCosineSimilarity(left: readonly number[], right: readonly number[]): number {
+  if (left.length !== right.length) {
+    throw new RangeError(`embedding dimensions differ: ${left.length} vs ${right.length}`);
   }
-  return Object.freeze(aligned.map((row) => Object.freeze(row) as Llms4olTriple));
+  let dot = 0;
+  let leftNorm = 0;
+  let rightNorm = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    const a = left[index]!;
+    const b = right[index]!;
+    dot += a * b;
+    leftNorm += a * a;
+    rightNorm += b * b;
+  }
+  if (leftNorm === 0 || rightNorm === 0) return 0;
+  return dot / Math.sqrt(leftNorm * rightNorm);
+}
+
+function tripleSemanticSimilarity(
+  left: Llms4olTriple,
+  right: Llms4olTriple,
+  embeddings: Llms4olEmbeddingTable,
+): number {
+  const component = (a: string, b: string): number => {
+    const leftVector = embeddings.get(a);
+    const rightVector = embeddings.get(b);
+    if (leftVector === undefined) {
+      throw new RangeError(`embedding table has no vector for term ${JSON.stringify(a)}`);
+    }
+    if (rightVector === undefined) {
+      throw new RangeError(`embedding table has no vector for term ${JSON.stringify(b)}`);
+    }
+    return llms4olCosineSimilarity(leftVector, rightVector);
+  };
+  return (
+    (component(left[0], right[0]) + component(left[1], right[1]) + component(left[2], right[2])) / 3
+  );
+}
+
+/**
+ * The official `align_triples_semantic`: the fuzzy alignment's Hungarian assignment over cosine
+ * triple similarity from the caller's embedding table, at the official `semantic_match` threshold
+ * of 0.90 (the helper's own default 0.80 is overridden by the caller in the official script).
+ */
+export function alignPredictedTriplesSemantic(
+  gold: readonly Llms4olTriple[],
+  predicted: readonly Llms4olTriple[],
+  embeddings: Llms4olEmbeddingTable,
+  threshold: number = LLMS4OL_SEMANTIC_THRESHOLD,
+): readonly Llms4olTriple[] {
+  const goldRows = gold.map(normaliseTriple);
+  const predictedRows = predicted.map(normaliseTriple);
+  return alignPredictedRows(
+    goldRows,
+    predictedRows,
+    (left, right) => tripleSemanticSimilarity(left, right, embeddings),
+    threshold,
+  );
 }
 
 function scoreNormalisedCase(
@@ -501,6 +595,20 @@ export function scoreLlms4olCaseFuzzy(
   const aligned = alignPredictedTriplesFuzzy(gold, predicted, threshold);
   // The official script defines fuzzy_match for the graph rows only; the task-group rows stay on
   // the exact predicted set so alignment cannot inflate Term-Typing or Taxonomy precision.
+  return scoreNormalisedCase(goldRows, predictedRows, aligned);
+}
+
+/** Score one case under the semantic family (cosine alignment first, then the same graph rows). */
+export function scoreLlms4olCaseSemantic(
+  gold: readonly Llms4olTriple[],
+  predicted: readonly Llms4olTriple[],
+  embeddings: Llms4olEmbeddingTable,
+  threshold: number = LLMS4OL_SEMANTIC_THRESHOLD,
+): Llms4olCaseScore {
+  const goldRows = gold.map(normaliseTriple);
+  const predictedRows = predicted.map(normaliseTriple);
+  const aligned = alignPredictedTriplesSemantic(gold, predicted, embeddings, threshold);
+  // Same rule as the fuzzy family: alignment changes the graph rows, not the exact task rows.
   return scoreNormalisedCase(goldRows, predictedRows, aligned);
 }
 
@@ -755,6 +863,11 @@ export function scoreLlms4olDataset(
   options: Llms4olScoringOptions = {},
 ): Llms4olDatasetReport {
   const family = options.family ?? 'exact';
+  const semantic = family === 'semantic';
+  const semanticTable = options.embeddings;
+  if (semantic && semanticTable === undefined) {
+    throw new RangeError('semantic scoring needs an embedding table');
+  }
   const ordered = [...cases].sort((left, right) => left.id.localeCompare(right.id));
   const rows: Llms4olCaseReport[] = [];
   let unpredicted = 0;
@@ -775,10 +888,19 @@ export function scoreLlms4olDataset(
     const prediction = predictions.get(one.id);
     const missingPrediction = prediction === undefined;
     if (missingPrediction) unpredicted += 1;
-    const score =
-      family === 'fuzzy'
-        ? scoreLlms4olCaseFuzzy(one.gold, prediction ?? [], options.fuzzyThreshold)
-        : scoreLlms4olCase(one.gold, prediction ?? []);
+    let score: Llms4olCaseScore;
+    if (semantic) {
+      score = scoreLlms4olCaseSemantic(
+        one.gold,
+        prediction ?? [],
+        semanticTable!,
+        options.semanticThreshold,
+      );
+    } else if (family === 'fuzzy') {
+      score = scoreLlms4olCaseFuzzy(one.gold, prediction ?? [], options.fuzzyThreshold);
+    } else {
+      score = scoreLlms4olCase(one.gold, prediction ?? []);
+    }
     rows.push(Object.freeze({ id: one.id, missingPrediction, ...score }));
     predictedTriples += score.predicted;
     referenceTriples += score.reference;
