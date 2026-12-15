@@ -354,7 +354,16 @@ async function main() {
           continue;
         }
         diagnostics.rejectedEntries += parsed.rejected;
-        if (parsed.triples.length === 0) diagnostics.parsedEmpty += 1;
+        if (parsed.triples.length === 0) {
+          diagnostics.parsedEmpty += 1;
+          if (diagnostics.rawSamples.length < 5) {
+            diagnostics.rawSamples.push({
+              id: record.id,
+              kind: 'parsed-empty',
+              content: reading.content.slice(0, 400),
+            });
+          }
+        }
         const triples =
           options.task === 'B'
             ? constrainReusePrediction(parsed.triples, record.initial, record.vocabulary)
