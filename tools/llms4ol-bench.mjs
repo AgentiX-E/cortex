@@ -30,7 +30,7 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy|semantic] [--fuzzy-threshold 0.9] [--semantic-threshold 0.9] [--embeddings vectors.json] [--label public-test] [--predictions preds.json] [--out report.json]',
+    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy|semantic] [--fuzzy-threshold 0.9] [--semantic-threshold 0.9] [--embeddings vectors.json] [--thinking default|enabled|disabled] [--label public-test] [--predictions preds.json] [--out report.json]',
   );
 }
 
@@ -46,6 +46,7 @@ function parseArgs(argv) {
     fuzzyThreshold: 0.9,
     semanticThreshold: 0.9,
     embeddings: null,
+    thinking: 'default',
     label: 'public-test',
     predictions: null,
     out: null,
@@ -77,7 +78,12 @@ function parseArgs(argv) {
       }
       options.family = value;
     } else if (name === 'embeddings') options.embeddings = value;
-    else if (name === 'label') options.label = value;
+    else if (name === 'thinking') {
+      if (value !== 'default' && value !== 'enabled' && value !== 'disabled') {
+        throw new Error('--thinking must be default, enabled or disabled');
+      }
+      options.thinking = value;
+    } else if (name === 'label') options.label = value;
     else if (name === 'predictions') options.predictions = value;
     else if (name === 'out') options.out = value;
     else if (numeric.has(name)) {
@@ -296,7 +302,12 @@ async function main() {
         throw new Error(`cannot load cortex-ai build; run \`pnpm build\` first: ${error.message}`);
       },
     );
-    const llm = new OpenAICompatibleLLM({ baseUrl, apiKey, model: options.model });
+    const llm = new OpenAICompatibleLLM({
+      baseUrl,
+      apiKey,
+      model: options.model,
+      ...(options.thinking === 'default' ? {} : { thinking: { type: options.thinking } }),
+    });
     const tally = createUsageTally();
     const restore = observeUsage((usage, truncated, call) => tally.record(usage, truncated, call));
     const maxTokens = llms4olMaxCompletionTokens(options.task, options.model);
@@ -409,6 +420,7 @@ async function main() {
     semanticThreshold: options.family === 'semantic' ? options.semanticThreshold : null,
     embeddings:
       embeddings === null ? null : { model: embeddings.model, terms: embeddings.vectors.size },
+    thinking: options.thinking === 'default' ? null : options.thinking,
     evaluator:
       options.family === 'fuzzy'
         ? 'RapidFuzz Indel ratio + Hungarian aligned fuzzy graph similarity + micro task-group rows (no semantic)'

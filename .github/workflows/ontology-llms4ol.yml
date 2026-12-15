@@ -54,6 +54,15 @@ on:
         options:
           - exact
           - fuzzy
+      thinking:
+        description: 'Provider thinking mode: default (omit), enabled (reasoning) or disabled'
+        required: false
+        default: 'default'
+        type: choice
+        options:
+          - default
+          - enabled
+          - disabled
       label:
         description: 'Label written into the report meta (identifies the dataset snapshot)'
         required: false
@@ -112,6 +121,7 @@ jobs:
           BUDGET: ${{ github.event.inputs.budget_cny }}
           MODEL: ${{ github.event.inputs.model }}
           FAMILY: ${{ github.event.inputs.family }}
+          THINKING: ${{ github.event.inputs.thinking }}
           LABEL: ${{ github.event.inputs.label }}
         run: |
           node tools/llms4ol-bench.mjs \
@@ -122,6 +132,7 @@ jobs:
             --budget-cny "$BUDGET" \
             --model "$MODEL" \
             --family "$FAMILY" \
+            --thinking "$THINKING" \
             --label "$LABEL" \
             --out "$RUNNER_TEMP/llms4ol-report.json"
 
