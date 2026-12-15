@@ -462,9 +462,9 @@ describe('the cost arithmetic', () => {
   it('gives the reasoning line a chain-of-thought completion ceiling and keeps Flash at 600/900', () => {
     expect(llms4olMaxCompletionTokens('B', 'deepseek-chat')).toBe(600);
     expect(llms4olMaxCompletionTokens('A', 'deepseek-flash')).toBe(900);
-    expect(llms4olMaxCompletionTokens('B', 'deepseek-v4-pro')).toBe(4096);
-    expect(llms4olMaxCompletionTokens('A', 'deepseek-reasoner')).toBe(4096);
-    expect(llms4olMaxCompletionTokens('A', 'custom-model')).toBe(4096);
+    expect(llms4olMaxCompletionTokens('B', 'deepseek-v4-pro')).toBe(12288);
+    expect(llms4olMaxCompletionTokens('A', 'deepseek-reasoner')).toBe(12288);
+    expect(llms4olMaxCompletionTokens('A', 'custom-model')).toBe(12288);
   });
 
   it('rounds token estimates up at one token per three characters', () => {

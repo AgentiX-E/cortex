@@ -197,13 +197,15 @@ export function llms4olDeepSeekRates(model: string): Llms4olCostRates {
  *
  * A reasoning model spends completion tokens on its chain of thought before the answer, so the
  * Flash ceiling (600 on Task B, 900 on Task A) truncates it: the first Pro attempt spent all 600
- * tokens on 50 of 72 calls and returned empty content, scoring 0.2689 instead of an answer. The
- * Pro line therefore gets 4096 tokens; Flash keeps the original ceilings, which cost no more than
- * before. This is a model-line adaptation, not a per-case guess.
+ * tokens on 50 of 72 calls and returned empty content, scoring 0.2689 instead of an answer, and
+ * still hit 4096 tokens on 8 of 40 cases (run 49587730986), losing every triple in those cases.
+ * The Pro line therefore gets 12288 tokens; Flash keeps the original ceilings, which cost no more
+ * than before. This is a model-line adaptation, not a per-case guess, and the budget guard prices
+ * the full ceiling before every call.
  */
 export function llms4olMaxCompletionTokens(task: Llms4olTask, model: string): number {
   const rates = llms4olDeepSeekRates(model);
-  if (rates === LLMS4OL_DEEPSEEK_PRO_RATES) return 4096;
+  if (rates === LLMS4OL_DEEPSEEK_PRO_RATES) return 12288;
   return task === 'B' ? 600 : 900;
 }
 
