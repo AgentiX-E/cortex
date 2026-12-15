@@ -330,13 +330,35 @@ export function scoreLlms4olCase(
 }
 
 /**
+ * How many entries of a JSON array are complete triple claims.
+ *
+ * A candidate span is ranked by this count rather than by position: a model that writes a format
+ * example (`["subject", "relation", "object"]`) before its answer produces a valid JSON array with
+ * zero triple entries, and choosing the first valid span would score the example instead of the
+ * answer.
+ */
+function countValidTriples(array: readonly unknown[]): number {
+  let valid = 0;
+  for (const entry of array) {
+    if (
+      Array.isArray(entry) &&
+      entry.length === 3 &&
+      entry.every((part) => typeof part === 'string' && normaliseText(part) !== '')
+    ) {
+      valid += 1;
+    }
+  }
+  return valid;
+}
+
+/**
  * Parse and normalise a model answer into triples; malformed entries are counted, not thrown.
  *
  * The answer may be a bare JSON array, a `{"triples": [...]}` wrapper, or an array embedded in prose
- * and code fences. When the whole text is not JSON, every `[`…`]` span is tried from the longest
- * candidate downwards, so trailing prose that itself contains brackets cannot hide a valid array.
- * A span that parses as JSON but is not a triple list is left to the per-entry rejection count only
- * when it is the top-level value; a non-array top-level value is refused by name.
+ * and code fences. When the whole text is not JSON, every `[`…`]` span is parsed and the span with
+ * the most well-formed triple entries wins (ties by array length, then by first seen), so trailing
+ * bracketed prose cannot hide the answer and a format example cannot be mistaken for it. A top-level
+ * JSON value that is neither an array nor a `{triples: [...]}` wrapper is refused by name.
  */
 export function parsePredictedTriples(text: string): Llms4olParseReading {
   const trimmed = text.trim();
@@ -358,26 +380,35 @@ export function parsePredictedTriples(text: string): Llms4olParseReading {
         detail: 'the completion contains no JSON array',
       });
     }
+    let best:
+      { readonly array: unknown[]; readonly valid: number; readonly length: number } | undefined;
     for (const start of starts) {
       for (const end of ends) {
         if (end <= start) continue;
+        let value: unknown[];
         try {
-          parsed = JSON.parse(trimmed.slice(start, end + 1));
-          found = true;
-          break;
+          value = JSON.parse(trimmed.slice(start, end + 1)) as unknown[];
         } catch {
-          // try the next bracketed span
+          continue;
+        }
+        const valid = countValidTriples(value);
+        if (
+          best === undefined ||
+          valid > best.valid ||
+          (valid === best.valid && value.length > best.length)
+        ) {
+          best = { array: value, valid, length: value.length };
         }
       }
-      if (found) break;
     }
-    if (!found) {
+    if (best === undefined) {
       return Object.freeze({
         ok: false as const,
         reason: 'no-json' as const,
         detail: 'no bracketed span is valid JSON',
       });
     }
+    parsed = best.array;
   }
   let entries: unknown;
   if (Array.isArray(parsed)) {

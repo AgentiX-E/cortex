@@ -295,6 +295,36 @@ describe('prediction parsing', () => {
     expect(reading).toEqual({ ok: true, triples: [['a', 'is-a', 'b']], rejected: 0 });
   });
 
+  it('prefers the span with the most triple entries over an earlier format example', () => {
+    const reading = parsePredictedTriples(
+      'Format example: ["subject", "relation", "object"]\nAnswer: [["a","is-a","b"],["c","is-a","d"]]',
+    );
+    expect(reading).toEqual({
+      ok: true,
+      triples: [
+        ['a', 'is-a', 'b'],
+        ['c', 'is-a', 'd'],
+      ],
+      rejected: 0,
+    });
+  });
+
+  it('keeps the first span when a later span has the same valid count and length', () => {
+    const reading = parsePredictedTriples('[["a","is-a","b"]] and again [["a","is-a","b"]]');
+    expect(reading).toEqual({ ok: true, triples: [['a', 'is-a', 'b']], rejected: 0 });
+  });
+
+  it('breaks a tie on valid triple count by the longer array', () => {
+    const reading = parsePredictedTriples(
+      'First [["a","is-a","b"]] then [["a","is-a","b"],["bad"]]',
+    );
+    expect(reading.ok).toBe(true);
+    if (reading.ok) {
+      expect(reading.triples).toEqual([['a', 'is-a', 'b']]);
+      expect(reading.rejected).toBe(1);
+    }
+  });
+
   it('names the two refusals: no parseable JSON and a non-array value', () => {
     expect(parsePredictedTriples('no triples here')).toMatchObject({
       ok: false,

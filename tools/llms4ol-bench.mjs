@@ -142,11 +142,7 @@ function readRecord(raw, task) {
     'extended-primitive-ontology-triples',
     id,
   );
-  const vocabulary = [
-    ...terms,
-    ...types,
-    ...initial.flatMap((triple) => [triple[0], triple[2]]),
-  ];
+  const vocabulary = [...terms, ...types, ...initial.flatMap((triple) => [triple[0], triple[2]])];
   return { id, sample: { context, terms, types, initial }, gold, initial, vocabulary };
 }
 
@@ -241,9 +237,7 @@ async function main() {
     );
     const llm = new OpenAICompatibleLLM({ baseUrl, apiKey, model: options.model });
     const tally = createUsageTally();
-    const restore = observeUsage((usage, truncated, call) =>
-      tally.record(usage, truncated, call),
-    );
+    const restore = observeUsage((usage, truncated, call) => tally.record(usage, truncated, call));
     const maxTokens = options.task === 'B' ? 600 : 900;
     try {
       for (const record of selected) {
@@ -358,9 +352,12 @@ async function main() {
     );
   }
   if (options.out !== null) {
+    const orderedPredictions = Object.fromEntries(
+      [...predictions.entries()].sort(([left], [right]) => left.localeCompare(right)),
+    );
     writeFileSync(
       options.out,
-      `${JSON.stringify({ tool: meta.tool, meta, diagnostics, report }, null, 2)}\n`,
+      `${JSON.stringify({ tool: meta.tool, meta, diagnostics, predictions: orderedPredictions, report }, null, 2)}\n`,
       'utf8',
     );
     console.log(`wrote ${options.out}`);
