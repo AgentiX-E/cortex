@@ -329,33 +329,66 @@ export function scoreLlms4olCase(
   });
 }
 
-/** Parse and normalise a model answer into triples; malformed entries are counted, not thrown. */
+/**
+ * Parse and normalise a model answer into triples; malformed entries are counted, not thrown.
+ *
+ * The answer may be a bare JSON array, a `{"triples": [...]}` wrapper, or an array embedded in prose
+ * and code fences. When the whole text is not JSON, every `[`…`]` span is tried from the longest
+ * candidate downwards, so trailing prose that itself contains brackets cannot hide a valid array.
+ * A span that parses as JSON but is not a triple list is left to the per-entry rejection count only
+ * when it is the top-level value; a non-array top-level value is refused by name.
+ */
 export function parsePredictedTriples(text: string): Llms4olParseReading {
   const trimmed = text.trim();
   let parsed: unknown;
+  let found = false;
   try {
     parsed = JSON.parse(trimmed);
+    found = true;
   } catch {
-    const start = trimmed.indexOf('[');
-    const end = trimmed.lastIndexOf(']');
-    if (start === -1 || end <= start) {
+    // handled by the span scan below
+  }
+  if (!found) {
+    const starts = [...trimmed.matchAll(/\[/g)].map((match) => match.index);
+    const ends = [...trimmed.matchAll(/\]/g)].map((match) => match.index).reverse();
+    if (starts.length === 0 || ends.length === 0) {
       return Object.freeze({
         ok: false as const,
         reason: 'no-json' as const,
         detail: 'the completion contains no JSON array',
       });
     }
-    try {
-      parsed = JSON.parse(trimmed.slice(start, end + 1));
-    } catch {
+    for (const start of starts) {
+      for (const end of ends) {
+        if (end <= start) continue;
+        try {
+          parsed = JSON.parse(trimmed.slice(start, end + 1));
+          found = true;
+          break;
+        } catch {
+          // try the next bracketed span
+        }
+      }
+      if (found) break;
+    }
+    if (!found) {
       return Object.freeze({
         ok: false as const,
         reason: 'no-json' as const,
-        detail: 'the bracketed span is not valid JSON',
+        detail: 'no bracketed span is valid JSON',
       });
     }
   }
-  if (!Array.isArray(parsed)) {
+  let entries: unknown;
+  if (Array.isArray(parsed)) {
+    entries = parsed;
+  } else if (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    Array.isArray((parsed as Record<string, unknown>)['triples'])
+  ) {
+    entries = (parsed as Record<string, unknown>)['triples'];
+  } else {
     return Object.freeze({
       ok: false as const,
       reason: 'not-an-array' as const,
@@ -365,7 +398,7 @@ export function parsePredictedTriples(text: string): Llms4olParseReading {
   const seen = new Set<string>();
   const triples: Llms4olTriple[] = [];
   let rejected = 0;
-  for (const entry of parsed) {
+  for (const entry of entries as unknown[]) {
     if (
       !Array.isArray(entry) ||
       entry.length !== 3 ||

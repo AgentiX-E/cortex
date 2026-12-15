@@ -281,8 +281,18 @@ describe('prediction parsing', () => {
     }
   });
 
-  it('accepts an empty array as an answer', () => {
+  it('accepts an empty array as an answer and a {triples: [...]} object wrapper', () => {
     expect(parsePredictedTriples('[]')).toEqual({ ok: true, triples: [], rejected: 0 });
+    expect(parsePredictedTriples('{"triples":[["a","is-a","b"]]}')).toEqual({
+      ok: true,
+      triples: [['a', 'is-a', 'b']],
+      rejected: 0,
+    });
+  });
+
+  it('ignores trailing prose whose own brackets would break a naive first-to-last span', () => {
+    const reading = parsePredictedTriples('[["a","is-a","b"]]\nNote: [ignored] and [more]');
+    expect(reading).toEqual({ ok: true, triples: [['a', 'is-a', 'b']], rejected: 0 });
   });
 
   it('names the two refusals: no parseable JSON and a non-array value', () => {
@@ -291,10 +301,12 @@ describe('prediction parsing', () => {
       reason: 'no-json',
     });
     expect(parsePredictedTriples('[not json]')).toMatchObject({ ok: false, reason: 'no-json' });
-    expect(parsePredictedTriples('{"triples":[]}')).toMatchObject({
+    expect(parsePredictedTriples('] then [')).toMatchObject({ ok: false, reason: 'no-json' });
+    expect(parsePredictedTriples('{"triples":"no"}')).toMatchObject({
       ok: false,
       reason: 'not-an-array',
     });
+    expect(parsePredictedTriples('null')).toMatchObject({ ok: false, reason: 'not-an-array' });
   });
 });
 
