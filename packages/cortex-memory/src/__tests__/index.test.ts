@@ -569,6 +569,35 @@ describe('cortex-memory extraction surface, through the published entry', () => 
       expect(decision.report.held[0]?.reason).toBe('span-does-not-reproduce-key');
     });
 
+    it('gives a model-admitted term the corpus edge the lexical arm could not type', () => {
+      const opened = open();
+      // `enzyme` has no cue (`-ase` does not match), so the cue arm never types it and the initial
+      // graph holds only `kinase`. A model proposes both terms with spans; admission re-reads the
+      // rules over the admitted set and recovers `kinase -> enzyme` from the sentence.
+      const decision = opened.admit({
+        terms: [
+          {
+            key: 'kinase',
+            form: 'Kinase',
+            type: 'Enzyme',
+            span: { docId: 'd1', start: 0, end: 6 },
+          },
+          {
+            key: 'enzyme',
+            form: 'enzyme',
+            type: 'Enzyme',
+            span: { docId: 'd1', start: 12, end: 18 },
+          },
+        ],
+      });
+      expect(decision.ok).toBe(true);
+      if (!decision.ok) return;
+      expect(decision.report.fabricated).toBe(0);
+      expect(decision.report.subsumption.map((edge) => `${edge.from}->${edge.to}`)).toEqual([
+        'kinase->enzyme',
+      ]);
+    });
+
     it('ranks the corpus with the lexical arm, which is the floor a model has to beat', () => {
       const hits = open().rank('kinase', 5);
       expect(hits.map((one) => one.docId)).toContain('d1');

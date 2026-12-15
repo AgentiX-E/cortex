@@ -6,8 +6,10 @@
 # per case, the answer is parsed and (for Task B) filtered to the closed vocabulary and new triples
 # only, and the report prints the official exact-match graph similarity rows plus the three
 # task-oriented micro rows: Term-Typing (`instance-of`), Taxonomy-Discovery (`is-a`) and
-# Non-Taxonomic-RE (every other relation). Only exact-match is computed here; fuzzy and semantic
-# need RapidFuzz/Hungarian and nomic-embed-text-v1.5 and are not imitated.
+# Non-Taxonomic-RE (every other relation). Exact and fuzzy run here; semantic needs the official
+# nomic-embed-text-v1.5 vectors and is dispatched through ontology-llms4ol-semantic.yml, which
+# builds the table on the runner, rescores an existing prediction report at zero model cost and
+# runs the product learning gate over the same predictions.
 #
 # ## Why the inputs are a sample and a budget
 #
@@ -63,6 +65,16 @@ on:
           - default
           - enabled
           - disabled
+      reasoning_effort:
+        description: 'Reasoning effort for a thinking line: default (provider high), low, high or max'
+        required: false
+        default: 'default'
+        type: choice
+        options:
+          - default
+          - low
+          - high
+          - max
       label:
         description: 'Label written into the report meta (identifies the dataset snapshot)'
         required: false
@@ -122,6 +134,7 @@ jobs:
           MODEL: ${{ github.event.inputs.model }}
           FAMILY: ${{ github.event.inputs.family }}
           THINKING: ${{ github.event.inputs.thinking }}
+          REASONING_EFFORT: ${{ github.event.inputs.reasoning_effort }}
           LABEL: ${{ github.event.inputs.label }}
         run: |
           node tools/llms4ol-bench.mjs \
@@ -133,6 +146,7 @@ jobs:
             --model "$MODEL" \
             --family "$FAMILY" \
             --thinking "$THINKING" \
+            --reasoning-effort "$REASONING_EFFORT" \
             --label "$LABEL" \
             --out "$RUNNER_TEMP/llms4ol-report.json"
 

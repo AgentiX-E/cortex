@@ -1,0 +1,166 @@
+# The LLMs4OL 2026 semantic family and the product learning gate, from an existing prediction report.
+#
+# ## What this job produces
+#
+# Given the run id of a scored LLMs4OL report, this dispatch downloads its predictions artifact,
+# builds the official `nomic-ai/nomic-embed-text-v1.5` embedding table over every normalised term of
+# the dataset and predictions (the exact union the official `semantic_match` encodes per case, with
+# `normalize_embeddings=True` and no prefix), rescores the same predictions offline with `--family
+# semantic` (no model call, zero CNY), and then drives `tools/llms4ol-gate.mjs` over the same
+# predictions through the product `createLearningGate` so the model arm and the lexical cue arm are
+# measured on one corpus with span re-reading and `fabricated: 0`.
+#
+# ## Why dispatch-only
+#
+# Constraint 15 of the campaign: benchmarks run when a reading is wanted, never on every commit.
+# The runner's only cost is public CPU time; no DeepSeek or embedding API key is used.
+name: LLMs4OL semantic rescore and product learning gate
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: 'Task to score: a (Flagship) or b (Reuse)'
+        required: true
+        default: 'b'
+        type: choice
+        options:
+          - b
+          - a
+      predictions_run_id:
+        description: 'Run id whose llms4ol-report artifact holds the predictions to rescore'
+        required: true
+        type: string
+      label:
+        description: 'Label written into both report metas'
+        required: false
+        default: 'official-semantic-rescore'
+        type: string
+      batch_size:
+        description: 'SentenceTransformer encode batch size'
+        required: false
+        default: '64'
+        type: string
+      embedding_model:
+        description: 'Embedding model id (must remain the official nomic-embed-text-v1.5 for an official reading)'
+        required: false
+        default: 'nomic-ai/nomic-embed-text-v1.5'
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  semantic:
+    name: llms4ol semantic + product gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Download the prediction report from the scoring run
+        uses: actions/download-artifact@v4
+        with:
+          name: llms4ol-report
+          run-id: ${{ github.event.inputs.predictions_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/llms4ol-preds
+
+      - name: Extract the predictions map
+        run: |
+          set -euo pipefail
+          node -e "const fs=require('node:fs'); const r=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/llms4ol-preds/llms4ol-report.json','utf8')); if (!r.predictions || typeof r.predictions !== 'object') throw new Error('report has no predictions map'); fs.writeFileSync(process.env.RUNNER_TEMP+'/predictions.json', JSON.stringify(r.predictions)); console.log('prediction cases', Object.keys(r.predictions).length);"
+
+      - name: Fetch the LLMs4OL 2026 test file
+        env:
+          TASK: ${{ github.event.inputs.task }}
+        run: |
+          set -euo pipefail
+          case "$TASK" in
+            b) URL="https://raw.githubusercontent.com/sciknoworg/LLMs4OL-Challenge/main/2026/TaskB-Reuse/test_task_b.json" ;;
+            a) URL="https://raw.githubusercontent.com/sciknoworg/LLMs4OL-Challenge/main/2026/TaskA-Flagship/test_task_a.json" ;;
+            *) echo "unknown task $TASK" >&2; exit 1 ;;
+          esac
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 \
+            -o "$RUNNER_TEMP/llms4ol-dataset.json" "$URL"
+          wc -c "$RUNNER_TEMP/llms4ol-dataset.json"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install the official embedding encoder
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+          pip install --no-cache-dir sentence-transformers einops
+
+      - name: Build the embedding table
+        env:
+          TASK: ${{ github.event.inputs.task }}
+          MODEL: ${{ github.event.inputs.embedding_model }}
+          BATCH: ${{ github.event.inputs.batch_size }}
+        run: |
+          python3 tools/llms4ol-embeddings.py \
+            --task "$TASK" \
+            --dataset "$RUNNER_TEMP/llms4ol-dataset.json" \
+            --predictions "$RUNNER_TEMP/predictions.json" \
+            --model "$MODEL" \
+            --batch-size "$BATCH" \
+            --out "$RUNNER_TEMP/llms4ol-embeddings.json"
+
+      - name: Score the semantic family offline
+        env:
+          TASK: ${{ github.event.inputs.task }}
+          LABEL: ${{ github.event.inputs.label }}
+        run: |
+          node tools/llms4ol-bench.mjs \
+            --task "$TASK" \
+            --input "$RUNNER_TEMP/llms4ol-dataset.json" \
+            --limit 0 \
+            --predictions "$RUNNER_TEMP/predictions.json" \
+            --family semantic \
+            --embeddings "$RUNNER_TEMP/llms4ol-embeddings.json" \
+            --label "$LABEL" \
+            --out "$RUNNER_TEMP/llms4ol-semantic-report.json"
+
+      - name: Admit the predictions through the product learning gate
+        env:
+          TASK: ${{ github.event.inputs.task }}
+          LABEL: ${{ github.event.inputs.label }}
+        run: |
+          node tools/llms4ol-gate.mjs \
+            --task "$TASK" \
+            --input "$RUNNER_TEMP/llms4ol-dataset.json" \
+            --report "$RUNNER_TEMP/llms4ol-preds/llms4ol-report.json" \
+            --limit 0 \
+            --label "$LABEL" \
+            --out "$RUNNER_TEMP/llms4ol-gate-report.json"
+
+      - name: Upload the readings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llms4ol-semantic-closure
+          path: |
+            ${{ runner.temp }}/llms4ol-semantic-report.json
+            ${{ runner.temp }}/llms4ol-gate-report.json
+          if-no-files-found: warn

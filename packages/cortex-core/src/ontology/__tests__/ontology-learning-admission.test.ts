@@ -345,6 +345,43 @@ describe('an edge into a term that did not enter', () => {
   });
 });
 
+describe('a context with declared rules re-reads edges for the admitted set', () => {
+  it('gives a term the lexical graph never typed its corpus edge, with nothing dropped', () => {
+    // The initial graph knows only `kinase`, so it cannot contain kinase -> enzyme. The proposal
+    // admits both terms; with the rules present admission runs the same edge search over the
+    // admitted set and recovers the sentence's edge.
+    const sparse = context(graph([{ key: 'kinase', type: 'Enzyme' }]));
+    const reading = admitLearning(
+      { terms: [KINASE, ENZYME] },
+      {
+        documents: sparse.documents,
+        typeSpace: sparse.typeSpace,
+        graph: sparse.graph,
+        rules: RULES,
+      },
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.report.subsumption.map((edge) => `${edge.from}->${edge.to}`)).toEqual([
+      'kinase->enzyme',
+    ]);
+    expect(reading.report.relations).toHaveLength(0);
+    expect(reading.report.dropped).toHaveLength(0);
+  });
+
+  it('still withholds an edge whose second endpoint was held', () => {
+    const reading = admitLearning(
+      { terms: [KINASE] },
+      { documents: documents(), typeSpace: space(), graph: graph(), rules: RULES },
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.report.subsumption).toHaveLength(0);
+    expect(reading.report.relations).toHaveLength(0);
+    expect(reading.report.held).toHaveLength(0);
+  });
+});
+
 describe('a proposal that is not a proposal', () => {
   it('refuses a value that is not a record, and one without a terms list', () => {
     const notRecord = admitLearning('kinase', context());

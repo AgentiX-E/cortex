@@ -30,7 +30,7 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy|semantic] [--fuzzy-threshold 0.9] [--semantic-threshold 0.9] [--embeddings vectors.json] [--thinking default|enabled|disabled] [--label public-test] [--predictions preds.json] [--out report.json]',
+    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy|semantic] [--fuzzy-threshold 0.9] [--semantic-threshold 0.9] [--embeddings vectors.json] [--thinking default|enabled|disabled] [--reasoning-effort default|low|high|max] [--label public-test] [--predictions preds.json] [--out report.json]',
   );
 }
 
@@ -47,6 +47,7 @@ function parseArgs(argv) {
     semanticThreshold: 0.9,
     embeddings: null,
     thinking: 'default',
+    reasoningEffort: 'default',
     label: 'public-test',
     predictions: null,
     out: null,
@@ -83,6 +84,11 @@ function parseArgs(argv) {
         throw new Error('--thinking must be default, enabled or disabled');
       }
       options.thinking = value;
+    } else if (name === 'reasoning-effort') {
+      if (value !== 'default' && value !== 'low' && value !== 'high' && value !== 'max') {
+        throw new Error('--reasoning-effort must be default, low, high or max');
+      }
+      options.reasoningEffort = value;
     } else if (name === 'label') options.label = value;
     else if (name === 'predictions') options.predictions = value;
     else if (name === 'out') options.out = value;
@@ -195,7 +201,8 @@ function readPredictions(path, parsePredictedTriples) {
  * artifact so a reading always names the vectors that produced it.
  */
 function readEmbeddings(path) {
-  const raw = JSON.parse(readFileSync(path, 'utf8'));
+  const rawText = readFileSync(path, 'utf8');
+  const raw = JSON.parse(rawText);
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new Error(`${path}: embeddings must be an object with model and vectors`);
   }
@@ -221,7 +228,11 @@ function readEmbeddings(path) {
     vectors.set(key, vector);
   }
   if (vectors.size === 0) throw new Error(`${path}: vectors is empty`);
-  return { model: raw.model, vectors };
+  return {
+    model: raw.model,
+    vectors,
+    sha256: createHash('sha256').update(rawText).digest('hex'),
+  };
 }
 
 function format(value) {
@@ -307,6 +318,9 @@ async function main() {
       apiKey,
       model: options.model,
       ...(options.thinking === 'default' ? {} : { thinking: { type: options.thinking } }),
+      ...(options.reasoningEffort === 'default'
+        ? {}
+        : { reasoningEffort: options.reasoningEffort }),
     });
     const tally = createUsageTally();
     const restore = observeUsage((usage, truncated, call) => tally.record(usage, truncated, call));
@@ -428,8 +442,11 @@ async function main() {
     fuzzyThreshold: options.family === 'fuzzy' ? options.fuzzyThreshold : null,
     semanticThreshold: options.family === 'semantic' ? options.semanticThreshold : null,
     embeddings:
-      embeddings === null ? null : { model: embeddings.model, terms: embeddings.vectors.size },
+      embeddings === null
+        ? null
+        : { model: embeddings.model, terms: embeddings.vectors.size, sha256: embeddings.sha256 },
     thinking: options.thinking === 'default' ? null : options.thinking,
+    reasoningEffort: options.reasoningEffort === 'default' ? null : options.reasoningEffort,
     evaluator:
       options.family === 'fuzzy'
         ? 'RapidFuzz Indel ratio + Hungarian aligned fuzzy graph similarity + micro task-group rows (no semantic)'

@@ -73,6 +73,12 @@ describe('buildChatBody', () => {
     const body = buildChatBody('m', 'hello', {});
     expect('thinking' in body).toBe(false);
   });
+
+  it('forwards the reasoning effort when requested and omits it otherwise', () => {
+    const low = buildChatBody('m', 'hello', {}, { type: 'enabled' }, 'low');
+    expect(low['reasoning_effort']).toBe('low');
+    expect('reasoning_effort' in buildChatBody('m', 'hello', {})).toBe(false);
+  });
 });
 
 describe('parseJson', () => {

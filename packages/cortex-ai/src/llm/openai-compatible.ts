@@ -80,6 +80,8 @@ export type OpenAICompatibleLLMOptions = {
    * `timeoutMs`. Omitted means the provider default applies.
    */
   thinking?: ThinkingMode | undefined;
+  /** Reasoning effort for a thinking line: low, high or max; omitted means the provider default. */
+  reasoningEffort?: 'low' | 'high' | 'max' | undefined;
 };
 
 export class OpenAICompatibleLLM implements LLM {
@@ -126,7 +128,13 @@ export class OpenAICompatibleLLM implements LLM {
    * cannot disagree about which call produced which reading.
    */
   async completeReading(prompt: string, opts: CompleteOptions = {}): Promise<CompletionReading> {
-    const body = buildChatBody(this.options.model, prompt, opts, this.options.thinking);
+    const body = buildChatBody(
+      this.options.model,
+      prompt,
+      opts,
+      this.options.thinking,
+      this.options.reasoningEffort,
+    );
     const res = await this.post('/chat/completions', body);
     // A `null` or unparsable body is a legal outcome here, and run `42347151147` is why this
     // signature admits it: the provider answered `200` with the four-character body `null`, so
@@ -373,6 +381,7 @@ export function buildChatBody(
   prompt: string,
   opts: CompleteOptions,
   thinking?: ThinkingMode,
+  reasoningEffort?: 'low' | 'high' | 'max',
 ): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model,
@@ -389,6 +398,9 @@ export function buildChatBody(
   }
   if (thinking) {
     body['thinking'] = thinking;
+  }
+  if (reasoningEffort) {
+    body['reasoning_effort'] = reasoningEffort;
   }
   return body;
 }

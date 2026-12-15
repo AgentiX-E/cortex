@@ -41,7 +41,7 @@ import {
   type DocumentSet,
 } from './documents.js';
 import type { TermCandidate } from './candidates.js';
-import type { Edge, TermGraph } from './edges.js';
+import { searchEdges, type Edge, type EdgeRule, type TermGraph } from './edges.js';
 import type { TypeSpace, TypingReport } from './typing.js';
 
 /** Why a term claim did not enter the graph. Closed, one sentence each, all reachable. */
@@ -163,6 +163,16 @@ export type LearningContext = {
   readonly documents: DocumentSet;
   readonly typeSpace: TypeSpace;
   readonly graph: TermGraph;
+  /**
+   * The declared reading rules, when the caller wants admitted terms to be re-read for edges.
+   *
+   * `graph` was computed over the lexical arm's cue-typed candidates, so a term a model admitted
+   * later has no entry there and no edge in it. Supplying the validated rules lets admission run
+   * the same edge search over the admitted set, which is the only way a model's term can gain the
+   * corpus edges its own spans justify. Omitted keeps the original filter-only contract, so a
+   * caller that only inspects the lexical graph is not charged for a second search.
+   */
+  readonly rules?: readonly EdgeRule[];
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -353,14 +363,31 @@ export function admitLearning(proposal: unknown, context: LearningContext): Lear
   }
   terms.sort((left, right) => codePointCompare(left.key, right.key));
   const admitted = new Set(byKey.keys());
-  const dropped: DroppedEdge[] = [];
-  const keep = (edge: Edge): boolean => {
-    if (admitted.has(edge.from) && admitted.has(edge.to)) return true;
-    dropped.push(Object.freeze({ edge, reason: 'endpoint-not-admitted' }));
-    return false;
-  };
-  const subsumption = context.graph.subsumption.filter(keep);
-  const relations = context.graph.relations.filter(keep);
+  let subsumption: readonly Edge[];
+  let relations: readonly Edge[];
+  let dropped: readonly DroppedEdge[];
+  if (context.rules !== undefined) {
+    // The rules were validated where the gate was declared; the search reads the admitted terms as
+    // its only vocabulary, so every edge it can return has both endpoints in the admitted set.
+    const rebuilt = searchEdges(
+      context.documents,
+      terms.map((one) => ({ key: one.key, type: one.type })),
+      context.rules,
+    );
+    subsumption = rebuilt.subsumption;
+    relations = rebuilt.relations;
+    dropped = [];
+  } else {
+    const removed: DroppedEdge[] = [];
+    const keep = (edge: Edge): boolean => {
+      if (admitted.has(edge.from) && admitted.has(edge.to)) return true;
+      removed.push(Object.freeze({ edge, reason: 'endpoint-not-admitted' }));
+      return false;
+    };
+    subsumption = context.graph.subsumption.filter(keep);
+    relations = context.graph.relations.filter(keep);
+    dropped = removed;
+  }
   const fingerprint = hexOf(
     sha256OfBytes(
       utf8Of(

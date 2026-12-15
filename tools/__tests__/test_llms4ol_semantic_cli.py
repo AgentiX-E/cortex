@@ -10,6 +10,7 @@ touched; the dataset and vectors live in a temporary directory.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -93,8 +94,10 @@ def test_semantic_artifact_records_the_embedding_model_and_scores_one() -> None:
         assert artifact["meta"]["embeddings"] == {
             "model": "synthetic-test-vectors",
             "terms": 4,
+            "sha256": hashlib.sha256(vectors.read_bytes()).hexdigest(),
         }
         assert artifact["meta"]["semanticThreshold"] == 0.9
+        assert artifact["meta"]["reasoningEffort"] is None
         assert artifact["report"]["totals"]["macroGraph"]["graphSimilarity"] == 1
         # Task rows remain exact: the near-match is still a taxonomy miss.
         assert artifact["report"]["totals"]["microGroups"]["taxonomy"]["f1"] == 0
@@ -158,8 +161,47 @@ def test_semantic_scoring_names_the_missing_term() -> None:
         assert 'embedding table has no vector for term "fruit"' in proc.stderr
 
 
+def test_reasoning_effort_is_validated_and_recorded_even_offline() -> None:
+    with tempfile.TemporaryDirectory() as raw:
+        directory = Path(raw)
+        dataset, predictions, vectors = fixtures(directory)
+        out = directory / "report.json"
+        proc = run_cli(
+            "--task",
+            "a",
+            "--input",
+            str(dataset),
+            "--limit",
+            "0",
+            "--predictions",
+            str(predictions),
+            "--family",
+            "exact",
+            "--reasoning-effort",
+            "low",
+            "--out",
+            str(out),
+        )
+        assert proc.returncode == 0, proc.stderr
+        artifact = json.loads(out.read_text(encoding="utf-8"))
+        assert artifact["meta"]["reasoningEffort"] == "low"
+        bad = run_cli(
+            "--task",
+            "a",
+            "--input",
+            str(dataset),
+            "--predictions",
+            str(predictions),
+            "--reasoning-effort",
+            "extreme",
+        )
+        assert bad.returncode != 0
+        assert "--reasoning-effort must be default, low, high or max" in bad.stderr
+
+
 if __name__ == "__main__":
     test_semantic_artifact_records_the_embedding_model_and_scores_one()
     test_semantic_family_refuses_a_missing_or_malformed_table()
     test_semantic_scoring_names_the_missing_term()
+    test_reasoning_effort_is_validated_and_recorded_even_offline()
     print("ok")

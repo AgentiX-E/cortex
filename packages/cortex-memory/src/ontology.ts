@@ -989,6 +989,7 @@ export function createLearningGate(options: LearningGateOptions): LearningGateRe
     documents,
     typeSpace: space.space,
     graph,
+    rules: options.rules,
   };
   const index = indexDocuments(documents);
   return {
