@@ -85,6 +85,10 @@
     "cortex-core/src/ontology/index.ts": {
       "kind": "nothing-to-execute",
       "reason": "The `./ontology` subpath entry: `export ... from` statements over the five ontology modules and no runtime code of its own. A re-export produces no counter under the v8 provider, so the file reports 0/0 while each module it names is measured on its own entry."
+    },
+    "cortex-ai/src/agent/tool-types.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "Declaration-only: the domain tool runtime's shapes (`ToolDecision`, `ToolStep`, `ToolTrace`, `ToolRunOptions`) and the structural surface views the runtime accepts. Every export is a `type`, so the instrumenter records no statement; the values those shapes describe are exercised in `domain-tools.ts` and `tool-decision.ts`."
     }
   },
   "files": {

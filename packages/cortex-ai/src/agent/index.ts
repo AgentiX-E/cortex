@@ -26,15 +26,16 @@
  * A subpath rather than the root export, because `cortex-ai`'s root is "how to reach a model" and
  * a caller that only wants an embedding should not acquire a retrieval loop in the same barrel.
  *
- * ## Why the surface is eight names
+ * ## Why the surface is this small
  *
- * `retrieveStepwise` and `composeAgentPrompt` are the two calls an application makes;
- * `indexRetrieval` builds the tools over an index it already has; `carriedIds` reads the delivered
- * set back out of a rendered prompt; `probeMultiStep` is the instrument that prices a dispatch
- * before it happens; and the types are the vocabulary. Anything more would be a second way to do
- * one of those, and this repository's export census treats a symbol with no caller as a defect
- * precisely because a public surface that offers four ways to do one thing cannot say which of
- * them was measured.
+ * `retrieveStepwise` and `composeAgentPrompt` are the two calls a retrieval-driven application
+ * makes; `runDomainTools` runs one published domain's tools with the surface's rendered listing in
+ * the prompt and the partition enforced at resolution; `indexRetrieval` builds the retrieval adapter over an
+ * index it already has; `carriedIds` reads the delivered set back out of a rendered prompt;
+ * `probeMultiStep` is the instrument that prices a dispatch before it happens; and the types are
+ * the vocabulary. Anything more would be a second way to do one of those, and this repository's
+ * export census treats a symbol with no caller as a defect precisely because a public surface that
+ * offers four ways to do one thing cannot say which of them was measured.
  *
  * ## Cost
  *
@@ -44,6 +45,7 @@
  * than an estimate. `maxSteps: 0` is the same code path with no call at all.
  */
 export { composeAgentPrompt, carriedIds } from './compose.js';
+export { runDomainTools } from './domain-tools.js';
 export { retrieveStepwise } from './loop.js';
 export {
   probeMultiStep,
@@ -53,6 +55,13 @@ export {
   type ProbeReport,
 } from './probe.js';
 export { indexRetrieval } from './tools.js';
+export type {
+  ToolDecision,
+  ToolRunOptions,
+  ToolStep,
+  ToolStopReason,
+  ToolTrace,
+} from './tool-types.js';
 export type {
   AgentResult,
   AgentStep,

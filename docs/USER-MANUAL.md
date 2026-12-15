@@ -2423,6 +2423,79 @@ Four properties are worth knowing before you turn it on:
 default changed before the reading exists is the rule this page states in §6.11 and this repository has
 paid for twice.
 
+### 6.14.2 Calling the tools of one published domain
+
+`renderToolList` turns a domain's listing into the lines a model reads; `runDomainTools` is the runtime
+that puts those lines in a prompt, parses the model's call, enforces the same domain on the way out, and
+feeds each observation back until the model is done.
+
+```ts
+import type { LLM } from '@agentix-e/cortex-core';
+import { createToolSurface } from '@agentix-e/cortex-memory';
+import { runDomainTools } from '@agentix-e/cortex-ai/agent';
+
+declare const llm: LLM;
+
+const reading = createToolSurface({
+  domains: [
+    {
+      id: 'billing',
+      description: 'money movement',
+      tools: [
+        {
+          name: 'refund',
+          parameters: [
+            { name: 'order', type: 'string', required: true },
+            { name: 'amount', type: 'number' },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'research',
+      description: 'read-only retrieval',
+      tools: [{ name: 'search', parameters: [{ name: 'query', type: 'string', required: true }] }],
+    },
+  ],
+});
+if (!reading.ok) throw new Error(JSON.stringify(reading.problems));
+
+const trace = await runDomainTools({
+  domain: 'billing',
+  task: 'Refund order 1042 because it arrived damaged.',
+  surface: reading.surface,
+  llm,
+  // Called only after the domain resolved the tool and the arguments matched its signature.
+  execute: ({ tool, arguments: args }) =>
+    tool === 'refund' ? `refunded ${String(args['order'])}` : 'unexpected tool',
+});
+
+console.log(trace.stop, trace.calls, trace.steps.map((step) => step.outcome.kind));
+```
+
+Six things about it are the contract:
+
+- **The prompt carries one domain.** `buildToolPrompt` uses `reading.surface.render(domain)`, which
+  `createToolSurface` builds from `renderToolList(list(domain))`, so a model running `billing` reads
+  `refund(order: string, amount?: number)` and never sees the `research` tool. There is no call that
+  renders all domains.
+- **A call is resolved, not trusted.** The model can still name a tool it was never offered; the runtime
+  asks the surface's `resolve(domain, tool)`, which refuses it with `unlisted-tool` and names the domain
+  that holds it. The refusal is recorded on the step and returned as an observation so the model can
+  correct itself in the same run.
+- **Arguments are checked against the published signature.** Missing required parameters, undeclared names
+  and wrong primitive types are refused before the executor runs; the detail says which parameter failed.
+  An `arguments` field that is not an object is a contract failure (`unparsed`), not an empty call.
+- **Every stop is named.** `trace.stop` is one of `done`, `step-limit`, `unparsed`, `llm-error`, `budget`
+  or `unknown-domain`. `maxSteps: 0` makes no model call and returns `step-limit`, the no-cost control.
+- **The bill is arithmetic over the trace.** `trace.promptChars` is the exact size of every prompt issued,
+  `trace.calls` counts model calls, and `maxSteps` (default 4), `maxTokens` (default 512),
+  `observationChars` (default 2,000) and `budgetChars` (default 40,000) bound the run. Observations are
+  whitespace-collapsed and capped before they enter the next prompt, so a tool cannot grow the bill by
+  returning a book.
+- **A tool failure is an observation, not a crash.** An executor that throws is recorded as `error` on the
+  step and shown to the model as `error: ...`; the loop still stops at its own budget.
+
 ### 6.15 Four mechanisms that used to require building the class by hand
 
 `CortexMemory` has thirty optional fields. `assembleMemory` is the function this page tells you to call, and

@@ -78,11 +78,13 @@ cortex-storage     one subpath per backend; the package root exports nothing on 
 cortex-ai          one subpath per dependency profile
   ├─ "."           OpenAI-compatible LLM · embeddings · rerankers · retry · usage  (fetch only)
   ├─ ./local       transformers.js embedding + cross-encoder                      (optional peer)
-  └─ ./web         the browser's built-in model                                   (no dependency)
+  ├─ ./web         the browser's built-in model                                   (no dependency)
+  └─ ./agent       the reader-driven loops: retrieval in steps, typed tool calls, composition
 
-cortex-agent       retrieval the reader drives: the loop, the three tools, the trace, and the
-                   composition back into `cortex-memory`'s renderer
-  ├─ loop          retrieve, ask what to look for next, retrieve again, stop (the only async module)
+cortex-ai/agent    retrieval the reader drives, and the domain tool runtime
+  ├─ loop          retrieve, ask what to look for next, retrieve again, stop
+  ├─ domain-tools  one published domain's rendered tools in the prompt; resolve, validate, execute
+  ├─ reply         the tolerant JSON scanner both loops share (slices, repairs, truncation)
   ├─ tools         SearchIndex -> search / session / read, with no scoring of its own
   ├─ prompt        the one deciding prompt, and the JSON schema it asks for
   ├─ parse         one reply as a decision: fences, preambles, truncation, all recoverable
@@ -109,15 +111,16 @@ Two notes on that map, because an earlier version of it misled a reader:
   [`docs/AUDIT-SEMANTIC-REACH.md`](docs/AUDIT-SEMANTIC-REACH.md) §14 for the round that moved the first, and
   for the two counters that keep the second where it is.
 
-`cortex-agent` is the second product surface rather than a mechanism inside `CortexMemory`: an
-installer who wants retrieval in steps calls `retrieveStepwise` and `composeAgentPrompt`, and the loop
-composes through the same renderer the memory uses, so what changes is which turns are printed and not
-how they are printed. The design and the pre-registration are in
-[`docs/DESIGN-MULTI-STEP-RETRIEVAL.md`](docs/DESIGN-MULTI-STEP-RETRIEVAL.md); the usage is in the
-manual, §6.14. Its dependency is `{cortex-core, cortex-memory}` and nothing else — notably **not**
-`cortex-ai`, because a dependency on an adapter package is a dependency on a provider list, and the
-loop takes `cortex-core`'s `LLM` so any provider (or a local model, or a caller's own implementation)
-can drive it.
+`@agentix-e/cortex-ai/agent` is the reader-driven product surface rather than a mechanism inside
+`CortexMemory`: an installer who wants retrieval in steps calls `retrieveStepwise` and
+`composeAgentPrompt`, and the loop composes through the same renderer the memory uses, so what changes
+is which turns are printed and not how they are printed. An installer who wants a model to call the
+tools of one published domain calls `runDomainTools` with the surface `createToolSurface` returns; the
+prompt carries only that domain's `renderToolList` output and resolution enforces the same boundary.
+The design and the pre-registration of the retrieval loop are in
+[`docs/DESIGN-MULTI-STEP-RETRIEVAL.md`](docs/DESIGN-MULTI-STEP-RETRIEVAL.md); the usage of both is in
+the manual, §6.14 and §6.14.2. The subpath's source imports only `cortex-core`, so any provider (or a
+local model, or a caller's own implementation) can drive either loop.
 
 The dependency edges run **downward only**: `cortex-memory` and `cortex-eval` both depend on
 `cortex-core`, and neither depends on the other — `cortex-eval` does not import the product and does
