@@ -166,6 +166,32 @@ export const LLMS4OL_DEEPSEEK_RATES: Llms4olCostRates = Object.freeze({
   completionPerMillionCny: 8,
 });
 
+/**
+ * Peak cache-miss rates of the reasoning (Pro) model line, 9 and 27 CNY per million.
+ *
+ * A budget guard must use the ceiling of the model actually called: the Flash rates underestimate a
+ * Pro call by 4.5x on prompt tokens and 3.375x on completion tokens, so a guard built on Flash
+ * rates would stop after the ceiling was already crossed.
+ */
+export const LLMS4OL_DEEPSEEK_PRO_RATES: Llms4olCostRates = Object.freeze({
+  promptPerMillionCny: 9,
+  completionPerMillionCny: 27,
+});
+
+/**
+ * The worst-case rates for a DeepSeek model id.
+ *
+ * `deepseek-chat` is billed as the Flash line today; the Flash family is named explicitly, and any
+ * model that carries `pro` or `reasoner`, or that is not recognised at all, is priced at the Pro
+ * ceiling. Unknown ids take the expensive side on purpose: guessing cheap is the one error that
+ * breaks the budget invariant.
+ */
+export function llms4olDeepSeekRates(model: string): Llms4olCostRates {
+  const lowered = model.trim().toLowerCase();
+  if (lowered === 'deepseek-chat' || lowered.includes('flash')) return LLMS4OL_DEEPSEEK_RATES;
+  return LLMS4OL_DEEPSEEK_PRO_RATES;
+}
+
 /** The relations the prompt advertises, stated in the user-facing vocabulary of the challenge. */
 const SYSTEM_PROMPT_BASE = [
   'You are an ontology-learning system. Read the passage and return only ontology triples that the passage states.',

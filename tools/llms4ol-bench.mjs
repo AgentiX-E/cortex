@@ -235,6 +235,7 @@ async function main() {
     constrainReusePrediction,
     estimateCallCostCny,
     estimateTokenUpperBound,
+    llms4olDeepSeekRates,
     parsePredictedTriples,
     scoreLlms4olDataset,
   } = await import(evalPath).catch((error) => {
@@ -274,6 +275,7 @@ async function main() {
   let promptTokens = 0;
   let completionTokens = 0;
   let arm = options.arm;
+  let rates = LLMS4OL_DEEPSEEK_RATES;
 
   if (options.predictions !== null) {
     arm = 'provided-predictions';
@@ -294,6 +296,7 @@ async function main() {
       },
     );
     const llm = new OpenAICompatibleLLM({ baseUrl, apiKey, model: options.model });
+    const rates = llms4olDeepSeekRates(options.model);
     const tally = createUsageTally();
     const restore = observeUsage((usage, truncated, call) => tally.record(usage, truncated, call));
     const maxTokens = options.task === 'B' ? 600 : 900;
@@ -304,15 +307,7 @@ async function main() {
           estimateTokenUpperBound(prompt.system) +
           estimateTokenUpperBound(prompt.user) +
           estimateTokenUpperBound('\n\n');
-        if (
-          !canAffordCall(
-            spentCny,
-            options.budgetCny,
-            promptTokensEstimate,
-            maxTokens,
-            LLMS4OL_DEEPSEEK_RATES,
-          )
-        ) {
+        if (!canAffordCall(spentCny, options.budgetCny, promptTokensEstimate, maxTokens, rates)) {
           budgetStopped = selected.length - attempted;
           break;
         }
@@ -331,7 +326,7 @@ async function main() {
         const snapshot = tally.snapshot();
         promptTokens = snapshot.promptTokens;
         completionTokens = snapshot.completionTokens;
-        spentCny = estimateCallCostCny(promptTokens, completionTokens, LLMS4OL_DEEPSEEK_RATES);
+        spentCny = estimateCallCostCny(promptTokens, completionTokens, rates);
         if (reading.finishReason === 'length') diagnostics.truncated += 1;
         if (reading.content === '') diagnostics.emptyContent += 1;
         const parsed = parsePredictedTriples(reading.content);
@@ -405,7 +400,7 @@ async function main() {
       promptTokens,
       completionTokens,
       cny: Number(spentCny.toFixed(6)),
-      rates: LLMS4OL_DEEPSEEK_RATES,
+      rates,
     },
     complete,
     sampling: 'first N records after sorting by id',

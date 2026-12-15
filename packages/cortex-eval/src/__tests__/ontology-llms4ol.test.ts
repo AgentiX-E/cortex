@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  LLMS4OL_DEEPSEEK_PRO_RATES,
   LLMS4OL_DEEPSEEK_RATES,
   LLMS4OL_FUZZY_THRESHOLD,
   LLMS4OL_SEMANTIC_THRESHOLD,
@@ -20,6 +21,7 @@ import {
   estimateCallCostCny,
   estimateTokenUpperBound,
   llms4olCosineSimilarity,
+  llms4olDeepSeekRates,
   llms4olFuzzyRatio,
   parsePredictedTriples,
   scoreLlms4olCase,
@@ -443,6 +445,19 @@ describe('the prompt builder', () => {
 });
 
 describe('the cost arithmetic', () => {
+  it('guards the Flash line at Flash rates and the Pro line or unknown ids at the Pro ceiling', () => {
+    expect(llms4olDeepSeekRates('deepseek-chat')).toEqual(LLMS4OL_DEEPSEEK_RATES);
+    expect(llms4olDeepSeekRates('deepseek-flash')).toEqual(LLMS4OL_DEEPSEEK_RATES);
+    expect(llms4olDeepSeekRates('DeepSeek-V4-Flash')).toEqual(LLMS4OL_DEEPSEEK_RATES);
+    expect(llms4olDeepSeekRates('deepseek-v4-pro')).toEqual(LLMS4OL_DEEPSEEK_PRO_RATES);
+    expect(llms4olDeepSeekRates('deepseek-reasoner')).toEqual(LLMS4OL_DEEPSEEK_PRO_RATES);
+    expect(llms4olDeepSeekRates('custom-model')).toEqual(LLMS4OL_DEEPSEEK_PRO_RATES);
+    expect(LLMS4OL_DEEPSEEK_PRO_RATES).toEqual({
+      promptPerMillionCny: 9,
+      completionPerMillionCny: 27,
+    });
+  });
+
   it('rounds token estimates up at one token per three characters', () => {
     expect(estimateTokenUpperBound('')).toBe(0);
     expect(estimateTokenUpperBound('abc')).toBe(1);
