@@ -10,6 +10,8 @@ producing a table that misses a term the scorer will look up.
 
 from __future__ import annotations
 
+import hashlib
+import importlib.util
 import json
 import subprocess
 import sys
@@ -145,8 +147,29 @@ def test_malformed_inputs_are_refused_by_name() -> None:
         assert "blank term" in proc.stderr
 
 
+def test_write_table_is_deterministic_and_returns_the_file_digest() -> None:
+    spec = importlib.util.spec_from_file_location("llms4ol_embeddings", CLI)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with tempfile.TemporaryDirectory() as raw:
+        directory = Path(raw)
+        out = directory / "table.json"
+        digest = module.write_table(
+            out, "nomic-ai/nomic-embed-text-v1.5", ["a", "b"], [[0.1234564, -0.5], [1.0, 0.0]], 6
+        )
+        payload = json.loads(out.read_text(encoding="utf-8"))
+        assert payload == {
+            "model": "nomic-ai/nomic-embed-text-v1.5",
+            "terms": 2,
+            "vectors": {"a": [0.123456, -0.5], "b": [1.0, 0.0]},
+        }
+        assert digest == hashlib.sha256(out.read_bytes()).hexdigest()
+
+
 if __name__ == "__main__":
     test_collection_normalises_and_unions_dataset_and_predictions()
     test_collection_works_without_predictions_for_task_a()
     test_malformed_inputs_are_refused_by_name()
+    test_write_table_is_deterministic_and_returns_the_file_digest()
     print("ok")
