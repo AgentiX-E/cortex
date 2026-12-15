@@ -46,7 +46,7 @@
  */
 export { composeAgentPrompt, carriedIds } from './compose.js';
 export { runDomainTools } from './domain-tools.js';
-export { retrieveStepwise } from './loop.js';
+export { retrieveStepwise, StepwiseOptionsError } from './loop.js';
 export {
   probeMultiStep,
   type ProbeCase,

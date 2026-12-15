@@ -299,6 +299,13 @@ export type RetryOptions = {
    * arms of an A/B are built by different factories and the workers by another, and a per-caller
    * schedule sends N times the configured rate while every artifact still says it was paced.
    *
+   * **Which seam is which.** In production the value is what `sharedRequestGate(intervalMs)` or
+   * `sharedAdaptiveGate(...)` returns: both live in this package's root entry, the first is a fixed
+   * slot schedule shared per interval by every adapter in the process, and the second estimates the
+   * rate from the provider's 429 answers. A hand-written object `{reserve, observe?}` is the **test
+   * seam** — `reserve(now)` returns the wait without a clock, and `observe(status)` is optional
+   * because only an estimating schedule has anything to learn from an answer.
+   *
    * The pacer's wait is **not** charged to `retryBudgetMs`. See the note at the pacing site in
    * {@link retryableFetchWithStats}.
    */
@@ -384,14 +391,40 @@ export type RetryRefusal = {
   remainingMs: number | null;
 };
 
-/** One call's stats plus the response it finally returned. */
+/**
+ * One call's stats plus the response it finally returned.
+ *
+ * ## Reading the result
+ *
+ * | field | meaning |
+ * | --- | --- |
+ * | `response` | the final response, served or not; on a refusal it is the retryable status that was not retried |
+ * | `attempts` | requests actually issued, including the first |
+ * | `retried` | retries actually made — `attempts - 1` unless the ladder stopped early, in which case it is smaller |
+ * | `rateLimited` | attempts answered `429`, per attempt |
+ * | `retryAfterHonoured` | retries whose delay came from the response's `Retry-After` rather than the computed backoff |
+ * | `refusal` | present when a retryable response was **not** retried; `refusal.reason` names which rule stopped it |
+ * | `exhausted` | present when every attempt failed without a response; carries the attempt timings and deadline |
+ *
+ * ## Where the server's `Retry-After` is reported
+ *
+ * There is no top-level `retryAfterMs`: the server's ask rides on `refusal.retryAfterMs` (parsed by
+ * `parseRetryAfterMs`, `null` when the response named none), and it is the **server's ask**, not
+ * the delay this client actually slept — the slept backoff is `baseDelayMs * 2 ** (attempt - 1)`
+ * bounded by `maxBackoffMs`. A `retry-after` whose wait lands beyond `retryBudgetMs` is not slept
+ * at all, and it is still surfaced on the refusal (`reason: 'retry-after-beyond-budget'` with its
+ * `retryAfterMs`) rather than silently dropped: a caller enforcing its own quota policy has to see
+ * the window it declined.
+ */
 export type RetryOutcome = RetryStats & {
   response: Response;
   /**
    * Present only when the call ended on a retryable status that was **not** retried.
    *
    * Absent on every other outcome, so a caller that never inspects it is unaffected and a caller
-   * that does cannot mistake a served call for a refused one.
+   * that does cannot mistake a served call for a refused one. `retryAfterMs` is the server's
+   * `Retry-After` in milliseconds (or `null` when it named none); `remainingMs` is the budget left
+   * when the retry was declined (or `null` when unbudgeted).
    */
   refusal?: RetryRefusal;
   /**

@@ -163,8 +163,8 @@ function scopeAttribution(): void {
   // that credited calls without their truncation would make every per-side reading claim a clean run on a
   // dispatch whose process total said the contract was cutting answers off -- two readings of one fact, and
   // the arm-level one would be the wrong one.
-  observeUsage((usage, truncated) => {
-    for (const tally of attribution.getStore() ?? []) tally.record(usage, truncated);
+  observeUsage((usage, truncated, call) => {
+    for (const tally of attribution.getStore() ?? []) tally.record(usage, truncated, call);
   });
   scoped = true;
 }

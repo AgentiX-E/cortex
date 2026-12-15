@@ -40,15 +40,41 @@ import { decideStop, type StopInput } from './stop.js';
 import { selectedOrder } from './trace.js';
 
 /**
+ * A `StepwiseOptions` field the loop refuses, named so a caller can branch on the type.
+ *
+ * ## Why a class and not the bare `Error` this used to throw
+ *
+ * Every other refusal in the package has a name (`ProviderContentRefusal`,
+ * `LlmQuotaExhaustedError`, `EmbeddingQuotaExhaustedError`), and a caller that wants to tell "my
+ * configuration is wrong, fail the job" apart from "the model call failed, keep the evidence and
+ * try the next question" could not do so without matching a message string. The message text is
+ * unchanged — existing assertions and operator logs still read the same — and `option`/`value`
+ * carry the refused bound as data so a wrapper can report it without parsing prose.
+ */
+export class StepwiseOptionsError extends Error {
+  /** The option name inside `StepwiseOptions`, e.g. `maxSteps` or `k`. */
+  readonly option: string;
+  /** The value that was refused. */
+  readonly value: number;
+
+  constructor(option: string, value: number, requirement: string) {
+    super(`StepwiseOptions.${option} must be ${requirement}, got ${String(value)}.`);
+    this.name = 'StepwiseOptionsError';
+    this.option = option;
+    this.value = value;
+  }
+}
+
+/**
  * A positive integer, refused with a message rather than clamped into silence.
  *
  * Refused because every one of these numbers is a bound on a bill: a `k` of zero ranks nothing and
  * reports a working mechanism that found no evidence, and a NaN budget compares false against every
  * total and therefore never stops. A wrongly configured loop has to fail where it was configured.
  */
-function positiveInteger(name: string, value: number): number {
+function positiveInteger(option: string, value: number): number {
   if (!Number.isInteger(value) || value < 1) {
-    throw new Error(`${name} must be a positive integer, got ${String(value)}.`);
+    throw new StepwiseOptionsError(option, value, 'a positive integer');
   }
   return value;
 }
@@ -61,18 +87,13 @@ export async function retrieveStepwise(
   // Zero is legal here and is the control arm; a negative or fractional one is not a budget.
   const maxSteps = options.maxSteps ?? 2;
   if (!Number.isInteger(maxSteps) || maxSteps < 0) {
-    throw new Error(
-      `StepwiseOptions.maxSteps must be a non-negative integer, got ${String(maxSteps)}.`,
-    );
+    throw new StepwiseOptionsError('maxSteps', maxSteps, 'a non-negative integer');
   }
-  const k = positiveInteger('StepwiseOptions.k', options.k ?? 16);
-  const digestChars = positiveInteger('StepwiseOptions.digestChars', options.digestChars ?? 200);
-  const digestTurns = positiveInteger('StepwiseOptions.digestTurns', options.digestTurns ?? 32);
-  const budgetChars = positiveInteger('StepwiseOptions.budgetChars', options.budgetChars ?? 40_000);
-  const decisionTokens = positiveInteger(
-    'StepwiseOptions.decisionTokens',
-    options.decisionTokens ?? 512,
-  );
+  const k = positiveInteger('k', options.k ?? 16);
+  const digestChars = positiveInteger('digestChars', options.digestChars ?? 200);
+  const digestTurns = positiveInteger('digestTurns', options.digestTurns ?? 32);
+  const budgetChars = positiveInteger('budgetChars', options.budgetChars ?? 40_000);
+  const decisionTokens = positiveInteger('decisionTokens', options.decisionTokens ?? 512);
 
   const held = new Set<number>();
   const steps: AgentStep[] = [];

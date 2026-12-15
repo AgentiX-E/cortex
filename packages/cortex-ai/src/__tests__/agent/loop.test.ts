@@ -17,6 +17,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
+import { StepwiseOptionsError } from '../../agent/index.js';
 import { retrieveStepwise } from '../../agent/loop.js';
 
 import { FailingLlm, ScriptedLlm, scriptedRetrieval } from './fixtures.js';
@@ -207,6 +208,38 @@ describe('retrieveStepwise', () => {
     expect(result.trace.promptChars).toBe(issued);
     expect(result.trace.steps.reduce((sum, step) => sum + step.promptChars, 0)).toBe(issued);
     expect(result.trace.steps[0]?.promptChars).toBe(0);
+  });
+
+  it('names every refused option with the field and value, so a caller can branch on the type', async () => {
+    const retrieval = scriptedRetrieval(TURNS, { [QUESTION]: SEED });
+    const llm = new ScriptedLlm([]);
+    const cases: {
+      options: Parameters<typeof retrieveStepwise>[1];
+      option: string;
+      value: number;
+    }[] = [
+      { options: { retrieval, llm, maxSteps: -1 }, option: 'maxSteps', value: -1 },
+      { options: { retrieval, llm, maxSteps: 1.5 }, option: 'maxSteps', value: 1.5 },
+      { options: { retrieval, llm, k: 0 }, option: 'k', value: 0 },
+      { options: { retrieval, llm, digestChars: 0 }, option: 'digestChars', value: 0 },
+      { options: { retrieval, llm, digestTurns: 0 }, option: 'digestTurns', value: 0 },
+      { options: { retrieval, llm, budgetChars: 0 }, option: 'budgetChars', value: 0 },
+      { options: { retrieval, llm, decisionTokens: 0 }, option: 'decisionTokens', value: 0 },
+    ];
+    for (const { options, option, value } of cases) {
+      let caught: unknown;
+      try {
+        await retrieveStepwise(QUESTION, options);
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(StepwiseOptionsError);
+      const error = caught as StepwiseOptionsError;
+      expect(error.name).toBe('StepwiseOptionsError');
+      expect(error.option).toBe(option);
+      expect(error.value).toBe(value);
+      expect(error.message).toContain('StepwiseOptions.');
+    }
   });
 
   it('refuses a configuration it cannot honour, instead of clamping it', async () => {

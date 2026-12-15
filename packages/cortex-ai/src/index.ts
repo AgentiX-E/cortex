@@ -44,6 +44,7 @@ export {
   buildChatBody,
   parseJson,
   sanitizePrompt,
+  type CompletionReading,
   type OpenAICompatibleLLMOptions,
   type ThinkingMode,
 } from './llm/openai-compatible.js';
@@ -65,6 +66,7 @@ export {
   llmUsage,
   observeUsage,
   usageDelta,
+  type UsageCall,
   type UsageSnapshot,
   type UsageTally,
 } from './usage.js';

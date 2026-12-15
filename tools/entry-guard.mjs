@@ -181,7 +181,12 @@ const PLAN = {
   ],
 };
 
-const IMPORT_RE = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"]([^'"]+)['"]/g;
+// A side-effect import (`import 'node:fs';`) has no `from`, which the first version of this
+// pattern did not match -- so a bare builtin imported for its side effect was invisible to the
+// guard. The `packages/cortex-ai` closure fixture imports a builtin that way and fails the build
+// when the pattern stops matching it.
+const IMPORT_RE =
+  /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)['"]([^'"]+)['"]/g;
 
 /**
  * Comments are blanked before matching.

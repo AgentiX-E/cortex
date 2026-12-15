@@ -206,6 +206,7 @@ class UsageAggregate implements UsageTally {
   #cacheHitPromptTokens = 0;
   #answerChars = 0;
   #truncatedCalls = 0;
+  #entries: UsageCall[] = [];
 
   /**
    * Record one call's spend, or one call's silence, and whether the provider cut it off.
@@ -219,8 +220,13 @@ class UsageAggregate implements UsageTally {
    * block of the same response: it must survive the case where the usage block did not, and folding it into
    * `LlmUsage` would tie one fact's survival to another's.
    */
-  record(usage: LlmUsage | undefined, truncated = false): void {
+  record(usage: LlmUsage | undefined, truncated = false, call?: UsageCall): void {
     this.#calls += 1;
+    if (call !== undefined) {
+      // The entry is stored by reference and the one constructor freezes it, so a caller cannot
+      // edit a bill after it was booked through the array it handed in.
+      this.#entries.push(call);
+    }
     if (truncated) {
       this.#truncatedCalls += 1;
     }
@@ -246,6 +252,11 @@ class UsageAggregate implements UsageTally {
       truncatedCalls: this.#truncatedCalls,
     };
   }
+
+  /** A copy of the array, for the same reason `snapshot` returns a copy. */
+  entries(): readonly UsageCall[] {
+    return [...this.#entries];
+  }
 }
 
 /**
@@ -264,13 +275,51 @@ class UsageAggregate implements UsageTally {
  * the ambient context rather than from a pair of timestamps. Under any number of concurrent answers
  * the totals then sum to the calls that happened, because a call is counted once, where it happened.
  */
+/**
+ * One call, as an observer sees it and as a tally can keep it.
+ *
+ * `priced` repeats the fact `usage !== undefined` so a consumer attributing a bill from the
+ * per-call entry alone does not have to test two shapes, and the two token fields are *absent*
+ * rather than zero when the provider published no `usage` block — the same distinction
+ * `unpricedCalls` draws at the aggregate level, kept at the call level so "the provider charged
+ * zero tokens" and "the provider told us nothing" never collapse.
+ *
+ * ## Why there is no price here
+ *
+ * For the reason `LlmUsage` carries none: a token count is a fact the provider published, a
+ * currency figure is a fact about a contract. A consumer holding the model name and the counts
+ * can price the call against today's rate card; this package cannot state a bill it cannot
+ * defend. `model` is the adapter's configured model, not a second reading of the response body —
+ * a proxy that echoes a different `model` field must not rename the deployment's ledger.
+ */
+export type UsageCall = {
+  /** The model the adapter was configured with. */
+  readonly model: string;
+  /** True when the response carried a usable `usage` block. */
+  readonly priced: boolean;
+  /** Tokens in the request. Present only when `priced`. */
+  readonly promptTokens?: number;
+  /** Tokens generated. Present only when `priced`. */
+  readonly completionTokens?: number;
+  /** True when the provider said it stopped at its output limit (`finish_reason: 'length'`). */
+  readonly truncated: boolean;
+};
+
 type UsageSink = {
-  record(usage: LlmUsage | undefined, truncated?: boolean): void;
+  record(usage: LlmUsage | undefined, truncated?: boolean, call?: UsageCall): void;
 };
 
 /** A sink that keeps a running total, which is what a per-side or per-arm split needs. */
 export type UsageTally = UsageSink & {
   snapshot(): UsageSnapshot;
+  /**
+   * The per-call entries the caller recorded with a `UsageCall`, in call order.
+   *
+   * Empty when calls were recorded through `record(usage, truncated)` without the third argument.
+   * The aggregate is complete either way; only the per-call log needs the model name, which is
+   * why the entry is optional rather than synthesised from a placeholder.
+   */
+  entries(): readonly UsageCall[];
 };
 
 /**
@@ -298,7 +347,7 @@ export function createUsageTally(): UsageTally {
  * workers credit four tallies), and a browser build installs none, which leaves `recordUsage` exactly
  * as it was: one process ledger and no per-side split, because nothing in a browser is splitting one.
  */
-type UsageObserver = (usage: LlmUsage | undefined, truncated: boolean) => void;
+type UsageObserver = (usage: LlmUsage | undefined, truncated: boolean, call?: UsageCall) => void;
 
 let observer: UsageObserver | undefined;
 
@@ -308,6 +357,12 @@ let observer: UsageObserver | undefined;
  * Replacing rather than accumulating is deliberate: an observer is a *pipe*, not a listener, and two
  * pipes over one ledger would either double-count a call (two independent accumulations of the same
  * responses) or leave the caller unable to say which numbers were whose.
+ *
+ * The observer's third argument is the per-call {@link UsageCall} when the adapter supplied a model
+ * (it always does), so an observer can forward it to `tally.record(usage, truncated, call)` and
+ * keep the per-call log without re-deriving `priced` or the token fields. A test that calls
+ * `recordUsage` without a model still sees `undefined`, and the two-argument observers written
+ * before the entry existed remain assignable and unchanged.
  */
 export function observeUsage(next: UsageObserver): () => void {
   const previous = observer;
@@ -339,15 +394,31 @@ export function llmUsage(): UsageSnapshot {
  * Called by the adapter, not by callers. The ambient walk is one array read on the hot path and is
  * empty for every call made outside an attribution, which is all of them in production reads.
  */
-export function recordUsage(usage: LlmUsage | undefined, truncated = false): void {
-  processUsage.record(usage, truncated);
+export function recordUsage(usage: LlmUsage | undefined, truncated = false, model?: string): void {
+  const call = model === undefined ? undefined : callEntry(model, usage, truncated);
+  processUsage.record(usage, truncated, call);
   // Absent in every production path and in every browser build; the one installer is the measurement
   // arm, which is the only caller that has a side to attribute a call to.
   //
   // The truncation is forwarded rather than dropped here: a side's snapshot is what an arm reports, and a
   // counter that only the process total knew about would make every per-side reading claim zero truncations
-  // on a run that was full of them.
-  observer?.(usage, truncated);
+  // on a run that was full of them. The per-call entry rides in the same hop so a consumer cannot see
+  // the aggregate and the call log disagree about which calls were priced.
+  observer?.(usage, truncated, call);
+}
+
+/** One frozen call entry, or absent token fields when the provider published no block. */
+function callEntry(model: string, usage: LlmUsage | undefined, truncated: boolean): UsageCall {
+  if (usage === undefined) {
+    return Object.freeze({ model, priced: false, truncated });
+  }
+  return Object.freeze({
+    model,
+    priced: true,
+    promptTokens: usage.promptTokens,
+    completionTokens: usage.completionTokens,
+    truncated,
+  });
 }
 
 /**

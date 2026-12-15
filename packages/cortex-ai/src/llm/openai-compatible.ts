@@ -17,6 +17,21 @@ import { LlmQuotaExhaustedError } from './quota-error.js';
 /** DeepSeek thinking-mode toggle (also honoured by compatible providers). */
 export type ThinkingMode = { type: 'enabled' | 'disabled' };
 
+/**
+ * One completion response, with the two facts `complete()`'s string return cannot carry.
+ *
+ * `contentPresent: false` covers every absent-or-unusable content shape (`null`, missing
+ * `choices`, non-string content); `contentPresent: true` with `content: ''` is a string the
+ * provider really sent. `finishReason` is the provider's `choices[0].finish_reason` when it is a
+ * string and `null` when it sent none, so "cut off at the output limit" and "absent field" stay
+ * different facts.
+ */
+export type CompletionReading = {
+  readonly content: string;
+  readonly contentPresent: boolean;
+  readonly finishReason: string | null;
+};
+
 export type OpenAICompatibleLLMOptions = {
   baseUrl: string;
   apiKey: string;
@@ -79,7 +94,38 @@ export class OpenAICompatibleLLM implements LLM {
       options.minIntervalMs === undefined ? undefined : sharedRequestGate(options.minIntervalMs);
   }
 
+  /**
+   * The text of one completion, for callers that implement `LLM` and need only the string.
+   *
+   * Returns `completeReading(prompt, opts).content` so the two paths cannot drift: the parsing,
+   * accounting and observer calls all live in one method.
+   */
   async complete(prompt: string, opts: CompleteOptions = {}): Promise<string> {
+    const reading = await this.completeReading(prompt, opts);
+    return reading.content;
+  }
+
+  /**
+   * What the response carried besides the text, as a named reading.
+   *
+   * ## Why this exists next to `complete()`
+   *
+   * `complete()` resolves with `''` both when the model answered with an empty string and when
+   * the response carried no string at all (a `null` body, a missing `choices`, a proxy rewriting
+   * `content` as a number). Run `42347151147` proved that tolerance is load-bearing — a provider
+   * answering `200 null` must cost one question, not one dispatch — so the empty string stays.
+   * What was missing is a way for a host to tell the two apart and to see the provider's own
+   * reason: `contentPresent` is true only for a JSON string, `content: ''` with
+   * `contentPresent: true` is a genuinely empty answer, and `finishReason` carries the provider's
+   * `finish_reason` (`'length'`, `'content_filter'`, `'stop'`, …) or `null` when it sent none.
+   *
+   * ## What is recorded on the way out
+   *
+   * The same hop books usage (with `truncated = finishReason === 'length'`) and forwards the
+   * per-call entry carrying this adapter's configured model, so the observer and the aggregate
+   * cannot disagree about which call produced which reading.
+   */
+  async completeReading(prompt: string, opts: CompleteOptions = {}): Promise<CompletionReading> {
     const body = buildChatBody(this.options.model, prompt, opts, this.options.thinking);
     const res = await this.post('/chat/completions', body);
     // A `null` or unparsable body is a legal outcome here, and run `42347151147` is why this
@@ -106,7 +152,12 @@ export class OpenAICompatibleLLM implements LLM {
     const content = json?.choices?.[0]?.message?.content;
     // `typeof` rather than `??`: a body whose `content` is a number is a proxy rewriting the
     // response, and returning it would hand `parseAnswer` a value it never expects.
-    const answer = typeof content === 'string' ? content : '';
+    const contentPresent = typeof content === 'string';
+    const answer = contentPresent ? content : '';
+    // The provider's own reason, kept only when it is a string: `finish_reason` is optional on the
+    // wire, and a non-string value is a proxy rewrite rather than a claim about the generation.
+    const rawFinish = json?.choices?.[0]?.finish_reason;
+    const finishReason = typeof rawFinish === 'string' ? rawFinish : null;
     // The content length rides ON the usage record rather than beside it, because the two are one fact
     // about one response and a second counter would be a second place for "what arrived" to be defined.
     // Measured here for the reason the block above is recorded here: this is the one hop that holds both
@@ -124,12 +175,13 @@ export class OpenAICompatibleLLM implements LLM {
     // `=== 'length'` rather than a negation: the field is optional on the wire and providers differ on what
     // they emit, so "not `stop`" would classify a provider that said nothing as a truncation. The absence of
     // the field is recorded as "did not say", which is a different fact from "said cut off".
-    const truncated = json?.choices?.[0]?.finish_reason === 'length';
+    const truncated = finishReason === 'length';
     recordUsage(
       usage === undefined ? undefined : { ...usage, answerChars: answer.length },
       truncated,
+      this.options.model,
     );
-    return answer;
+    return { content: answer, contentPresent, finishReason };
   }
 
   async completeStructured<T>(

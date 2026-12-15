@@ -149,3 +149,46 @@ describe('why the guard sits in complete() and not in the retry ladder', () => {
     expect(seen.calls).toBe(1);
   });
 });
+
+describe('the named reading of a completion', () => {
+  it('separates an absent content from a genuinely empty string', async () => {
+    const absent = await build(answering(200, 'null')).completeReading('prompt');
+    const empty = await build(
+      answering(200, '{"choices":[{"message":{"content":""},"finish_reason":"stop"}]}'),
+    ).completeReading('prompt');
+
+    // Both hand the LLM interface an empty string -- that tolerance is load-bearing -- but only
+    // the second is a string the provider actually sent.
+    expect(absent).toEqual({ content: '', contentPresent: false, finishReason: null });
+    expect(empty).toEqual({ content: '', contentPresent: true, finishReason: 'stop' });
+  });
+
+  it('reports the provider finish reason, including a truncated generation', async () => {
+    const reading = await build(
+      answering(
+        200,
+        '{"choices":[{"message":{"content":"partial"},"finish_reason":"length"}],"usage":{"prompt_tokens":5,"completion_tokens":2}}',
+      ),
+    ).completeReading('prompt');
+
+    expect(reading).toEqual({ content: 'partial', contentPresent: true, finishReason: 'length' });
+  });
+
+  it('treats a non-string finish reason as absent and a non-string content as not present', async () => {
+    const reading = await build(
+      answering(200, '{"choices":[{"message":{"content":42},"finish_reason":7}]}'),
+    ).completeReading('prompt');
+
+    expect(reading).toEqual({ content: '', contentPresent: false, finishReason: null });
+  });
+
+  it('agrees with complete() on the content for every shape', async () => {
+    const body =
+      '{"choices":[{"message":{"content":"Alice"},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":2}}';
+    const reading = await build(answering(200, body)).completeReading('prompt');
+    const content = await build(answering(200, body)).complete('prompt');
+
+    expect(reading.content).toBe(content);
+    expect(content).toBe('Alice');
+  });
+});

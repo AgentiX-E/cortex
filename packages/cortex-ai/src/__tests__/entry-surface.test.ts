@@ -14,7 +14,8 @@
  * runtime and 90 MB of weights into a service that only talks to an HTTP provider, and importing
  * `./web` must not pull a `node:` builtin into a page. Both are one careless re-export away.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import * as localEntry from '../local/index.js';
 import * as webEntry from '../web/index.js';
 import { dirname, join, resolve } from 'node:path';
@@ -108,6 +109,35 @@ describe('import closures', () => {
     const result = walk('src/web/index.ts');
     expect(result.bare).not.toContain('@huggingface/transformers');
     expect(forbiddenIn(result.bare)).toEqual([]);
+  });
+
+  it('pins the root closure at relative imports plus cortex-core and no node builtin', () => {
+    // The number 13, the lone external specifier and the empty forbidden list are the contract a
+    // non-ontology consumer pins (`packages/cortex-ai/CONSUMERS.md`). A new file added to the
+    // graph changes the count deliberately and has to update the contract with it; a new specifier
+    // fails here before it reaches a consumer's bundler.
+    const result = walk('src/index.ts');
+    expect(result.files).toHaveLength(13);
+    expect(result.bare).toEqual(['@agentix-e/cortex-core']);
+    expect(forbiddenIn(result.bare)).toEqual([]);
+  });
+
+  it('fails on a node builtin introduced anywhere in the graph, including through a relative import', () => {
+    // The failure fixture: a throwaway entry whose relative dependency imports a builtin. Without
+    // it the "no node builtin" assertion above could pass for the wrong reason if the walk ever
+    // stopped following relative specifiers.
+    const dir = mkdtempSync(join(tmpdir(), 'cortex-ai-closure-'));
+    try {
+      writeFileSync(join(dir, 'dependency.ts'), "import 'node:fs';\nexport const x = 1;\n");
+      const fixture = join(dir, 'entry.ts');
+      writeFileSync(fixture, "import { x } from './dependency.js';\nexport const y = x;\n");
+      const result = closure(fixture) as Walk;
+
+      expect(result.files).toHaveLength(2);
+      expect(forbiddenIn(result.bare)).toEqual(['node:fs']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('neither offline entry carries the HTTP client, not even for a pure helper', () => {
