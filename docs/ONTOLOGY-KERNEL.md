@@ -339,8 +339,15 @@ input keeps the first N records after sorting by id (random hex ids, so a determ
 hash-ordered sample) and its `budget_cny` input stops before any call whose worst case would cross
 the ceiling at the declared peak rates of the model being called: 2/8 CNY per million tokens for
 the Flash line (`deepseek-chat` included) and 9/27 for the Pro/reasoning line or any unrecognised
-id. The report records `requested`, `attempted`, `complete`, the rates applied and the actual token
-spend, and scores only the attempted records, so a budget stop cannot read as a full run.
+id. The completion ceiling follows the model line too: 600/900 tokens on Flash, 12288 on the
+reasoning line, because thinking mode spends completion tokens on its chain of thought before the
+answer (the 600-token first Pro attempt truncated 50 of 72 calls to empty content, and 4096 still
+truncated 8 of 40). `--thinking default|enabled|disabled` exposes the provider switch, recorded in
+the artifact; on a 20-case Task B subset thinking-enabled Pro matched Flash's precision but trailed
+by one taxonomy triple (0.8797 vs 0.8904 graph) at roughly 33x the completion tokens, so the
+reasoning line is supported but has not yet earned a default. The report records `requested`,
+`attempted`, `complete`, the rates applied and the actual token spend, and scores only the
+attempted records, so a budget stop cannot read as a full run.
 
 ### The SHACL claim, measured rather than described
 
