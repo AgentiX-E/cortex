@@ -1,0 +1,289 @@
+/**
+ * The OAEI Conference scorer: micro arithmetic, the variant filter, and the two logical criteria.
+ *
+ * The fixture documents are hand-built so every expected count is worked through by hand; the
+ * end-to-end converter is exercised by the dispatch workflow instead of a committed data fixture.
+ */
+
+import { describe, expect, it } from 'vitest';
+
+import type { OntologyDocument } from '@agentix-e/cortex-core/ontology';
+
+import {
+  filterReference,
+  scoreOaeiCase,
+  scoreOaeiDataset,
+  scorePrediction,
+  type OaeiCaseInput,
+  type OaeiDataset,
+  type OaeiEntityKinds,
+} from '../ontology-oaei.js';
+
+const S = 'http://s.example/onto#';
+const T = 'http://t.example/onto#';
+
+function kinds(classes: readonly string[], properties: readonly string[] = []): OaeiEntityKinds {
+  return { classes: new Set(classes), properties: new Set(properties) };
+}
+
+const sourceDoc: OntologyDocument = {
+  id: 'http://s.example/onto',
+  classes: [
+    { id: `${S}Person`, label: 'Person' },
+    { id: `${S}Paper`, label: 'Paper' },
+    { id: `${S}Lone` },
+  ],
+  properties: [],
+};
+
+const targetDoc: OntologyDocument = {
+  id: 'http://t.example/onto',
+  classes: [
+    { id: `${T}Person`, label: 'Person' },
+    { id: `${T}Paper`, label: 'Paper' },
+    { id: `${T}Wide`, label: 'Wide', subClassOf: [`${S}Lone`] },
+    { id: `${T}Extra`, label: 'Extra' },
+  ],
+  properties: [],
+};
+
+function caseOf(overrides: Partial<OaeiCaseInput> = {}): OaeiCaseInput {
+  return {
+    id: 's-t',
+    source: sourceDoc,
+    target: targetDoc,
+    sourceEntities: kinds(
+      sourceDoc.classes.map((entry) => entry.id),
+      [`${S}rel`],
+    ),
+    targetEntities: kinds(
+      targetDoc.classes.map((entry) => entry.id),
+      [`${T}rel`],
+    ),
+    disjointness: [],
+    reference: [
+      [`${S}Person`, `${T}Person`],
+      [`${S}Paper`, `${T}Paper`],
+    ],
+    ...overrides,
+  };
+}
+
+describe('the reference filter', () => {
+  const source = kinds([`${S}Person`, `${S}Paper`], [`${S}rel`]);
+  const target = kinds([`${T}Person`, `${T}Paper`], [`${T}rel`]);
+  const owlThing = 'http://www.w3.org/2002/07/owl#Thing';
+
+  it('keeps only class pairs for M1, property pairs for M2 and both for M3', () => {
+    const reference: readonly (readonly [string, string])[] = [
+      [`${S}Person`, `${T}Person`],
+      [`${S}rel`, `${T}rel`],
+      [`${S}instance`, `${T}Person`],
+      [`${S}Person`, owlThing],
+      [`${S}Person`, `${T}Person`],
+    ];
+    expect(filterReference(reference, 'M1', source, target)).toEqual([
+      { source: `${S}Person`, target: `${T}Person` },
+    ]);
+    expect(filterReference(reference, 'M2', source, target)).toEqual([
+      { source: `${S}rel`, target: `${T}rel` },
+    ]);
+    expect(filterReference(reference, 'M3', source, target)).toEqual([
+      { source: `${S}Person`, target: `${T}Person` },
+      { source: `${S}rel`, target: `${T}rel` },
+    ]);
+  });
+
+  it('applies the filter to both endpoints and sorts by source then target', () => {
+    const reference: readonly (readonly [string, string])[] = [
+      [`${S}Paper`, `${T}Paper`],
+      [`${S}Person`, `${T}Paper`],
+      [`${S}Person`, `${T}Person`],
+      [`${S}Person`, `${T}Ghost`],
+    ];
+    expect(filterReference(reference, 'M3', source, target)).toEqual([
+      { source: `${S}Paper`, target: `${T}Paper` },
+      { source: `${S}Person`, target: `${T}Paper` },
+      { source: `${S}Person`, target: `${T}Person` },
+    ]);
+  });
+});
+
+describe('the correspondence score', () => {
+  const a = { source: `${S}A`, target: `${T}A` };
+  const b = { source: `${S}B`, target: `${T}B` };
+  const c = { source: `${S}C`, target: `${T}C` };
+
+  it('computes precision, recall and the three beta measures from counts', () => {
+    const score = scorePrediction([a, b, c], [a, b]);
+    expect(score).toMatchObject({ tp: 2, fp: 1, fn: 0, predicted: 3, reference: 2 });
+    expect(score.precision).toBeCloseTo(2 / 3, 12);
+    expect(score.recall).toBe(1);
+    expect(score.f1).toBeCloseTo(0.8, 12);
+    expect(score.f2).toBeCloseTo(10 / 11, 12);
+    expect(score.f05).toBeCloseTo(5 / 7, 12);
+  });
+
+  it('reports zeros rather than NaN when both sides or one side is empty', () => {
+    expect(scorePrediction([], [])).toMatchObject({
+      tp: 0,
+      fp: 0,
+      fn: 0,
+      precision: 0,
+      recall: 0,
+      f1: 0,
+      f2: 0,
+      f05: 0,
+    });
+    expect(scorePrediction([a], [])).toMatchObject({ tp: 0, fp: 1, fn: 0, precision: 0 });
+    expect(scorePrediction([], [a])).toMatchObject({ tp: 0, fp: 0, fn: 1, recall: 0 });
+  });
+
+  it('deduplicates both sides before counting', () => {
+    expect(scorePrediction([a, a], [a, a])).toMatchObject({ tp: 1, fp: 0, fn: 0 });
+  });
+});
+
+describe('scoring one pair', () => {
+  it('scores a perfect lexical match and reports a conservative merge', () => {
+    const result = scoreOaeiCase(caseOf(), 'M1');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result).toMatchObject({
+      id: 's-t',
+      variant: 'M1',
+      source: sourceDoc.id,
+      target: targetDoc.id,
+      tp: 2,
+      fp: 0,
+      fn: 0,
+      precision: 1,
+      recall: 1,
+      f1: 1,
+    });
+    expect(result.logical).toEqual({
+      violations: 0,
+      conservative: true,
+      leakedCount: 0,
+      added: result.logical.added,
+    });
+  });
+
+  it('returns a named refusal when the two documents share an identifier', () => {
+    const result = scoreOaeiCase(caseOf({ target: { ...targetDoc, id: sourceDoc.id } }), 'M1');
+    expect(result).toEqual({ ok: false, id: 's-t', reason: 'same-document' });
+  });
+
+  it('counts a candidate that merges classes declared disjoint', () => {
+    const result = scoreOaeiCase(
+      caseOf({
+        disjointness: [[`${S}Person`, `${T}Person`]],
+      }),
+      'M1',
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.logical.violations).toBe(1);
+  });
+
+  it('reports a non-conservative merge when the target widens a source class', () => {
+    const widening: OntologyDocument = {
+      id: 'http://t2.example/onto',
+      classes: [{ id: `${T}Wide`, label: 'Person', subClassOf: [`${S}Lone`] }],
+      properties: [],
+    };
+    const result = scoreOaeiCase(
+      caseOf({
+        target: widening,
+        targetEntities: kinds([`${T}Wide`]),
+        reference: [[`${S}Person`, `${T}Wide`]],
+      }),
+      'M1',
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.logical.conservative).toBe(false);
+    expect(result.logical.leakedCount).toBeGreaterThan(0);
+  });
+});
+
+describe('scoring a dataset', () => {
+  const ontology = (
+    document: OntologyDocument,
+    classes: readonly string[],
+    properties: readonly string[] = [],
+    disjointness: readonly (readonly [string, string])[] = [],
+  ) => ({ document, classes, properties, disjointness });
+
+  const dataset: OaeiDataset = {
+    ontologies: {
+      source: ontology(
+        sourceDoc,
+        sourceDoc.classes.map((entry) => entry.id),
+        [`${S}rel`],
+      ),
+      target: ontology(
+        targetDoc,
+        targetDoc.classes.map((entry) => entry.id),
+        [`${T}rel`],
+      ),
+      wide: ontology(
+        {
+          id: 'http://t2.example/onto',
+          classes: [{ id: `${T}Wide`, label: 'Person', subClassOf: [`${S}Lone`] }],
+          properties: [],
+        },
+        [`${T}Wide`],
+      ),
+    },
+    cases: [
+      {
+        id: 'source-target',
+        source: 'source',
+        target: 'target',
+        reference: [
+          [`${S}Person`, `${T}Person`],
+          [`${S}Paper`, `${T}Paper`],
+          [`${S}Paper`, `${T}Extra`],
+        ],
+      },
+      {
+        id: 'source-wide',
+        source: 'source',
+        target: 'wide',
+        reference: [[`${S}Person`, `${T}Wide`]],
+      },
+      {
+        id: 'self-self',
+        source: 'source',
+        target: 'source',
+        reference: [],
+      },
+    ],
+  };
+
+  it('aggregates micro counts, lists refusals and keeps cases and scored separate', () => {
+    const report = scoreOaeiDataset(dataset, 'M1');
+    expect(report.referenceVariant).toBe('M1');
+    expect(report.cases).toHaveLength(3);
+    expect(report.refused).toEqual([{ id: 'self-self', reason: 'same-document' }]);
+    expect(report.totals).toMatchObject({
+      cases: 3,
+      scored: 2,
+      refused: 1,
+      consistencyViolations: 0,
+      nonConservativeCases: 1,
+    });
+    expect(report.micro).toMatchObject({ tp: 3, fp: 0, fn: 1, precision: 1, recall: 3 / 4 });
+  });
+
+  it('refuses a case that names an ontology missing from the dataset', () => {
+    const broken: OaeiDataset = {
+      ontologies: dataset.ontologies,
+      cases: [{ id: 'missing', source: 'source', target: 'nope', reference: [] }],
+    };
+    expect(() => scoreOaeiDataset(broken, 'M1')).toThrow(
+      'OAEI case missing names an ontology missing from the dataset: source / nope',
+    );
+  });
+});

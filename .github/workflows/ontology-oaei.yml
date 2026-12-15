@@ -1,0 +1,112 @@
+# The OAEI Conference alignment arm, scored by the lexical proposer with no model.
+#
+# ## What this job produces
+#
+# For each of the 21 OntoFarm pair alignments the kernel proposes correspondences with
+# `proposeAlignments` (unambiguous label / local-name equality, case-folded) and the harness scores
+# them against the crisp reference fetched at run time. The report is micro precision/recall/F1,
+# F2 and F0.5 over absolute TP/FP/FN sums, alongside the consistency and conservativity readings of
+# `checkAlignment` with each pair's asserted `owl:disjointWith` axioms in the bridge graph.
+#
+# ## Which reference this is, stated on every run
+#
+# The OAEI 2025 results page names `rar2-M3` (the violation-free closure) as its main blind
+# reference; the conference data page distributes `ra1` (the original reference alignment). This
+# workflow fetches the distributed archive and labels the report with the `label` input (`ra1` by
+# default), so a number from this job is never presented as an official `rar2-M3` table entry. The
+# `variant` input selects M1 (classes), M2 (properties) or M3 (both); the proposer is class-only,
+# so M1 is the default and M3 is available to see the same predictions against the full reference.
+#
+# ## Why it is dispatch-only
+#
+# No credential, no model, no embedding, no judge — 0 CNY, only runner minutes and a small download.
+# Constraint 15 of the campaign still applies: benchmarks are dispatched deliberately, one run and
+# one recorded number at a time. The arithmetic is also pinned on every commit by
+# `packages/cortex-eval/src/__tests__/ontology-oaei.test.ts`.
+name: OAEI Conference alignment arm (lexical baseline)
+
+on:
+  # Dispatch only, deliberately and permanently.
+  workflow_dispatch:
+    inputs:
+      variant:
+        description: 'Reference variant to score: M1 (classes), M2 (properties) or M3 (both)'
+        required: false
+        default: 'M1'
+        type: string
+      label:
+        description: 'Label for the fetched reference archive (the distributed file is ra1; rar2-M3 is the official 2025 table reference)'
+        required: false
+        default: 'ra1'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  oaei-conference:
+    name: oaei conference (no model, no credential)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the ontology kernel and the scorer
+        run: |
+          pnpm --filter @agentix-e/cortex-core build
+          pnpm --filter @agentix-e/cortex-eval build
+
+      # $RUNNER_TEMP keeps every downloaded byte out of the checkout, so no later `git add` can
+      # pick up a dataset file. `-f` makes an HTML error page a failure instead of a fixture.
+      - name: Fetch the OAEI Conference data
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/oaei"
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 \
+            -o "$RUNNER_TEMP/oaei/conference.zip" \
+            "https://oaei.ontologymatching.org/2025/conference/data/conference.zip"
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 \
+            -o "$RUNNER_TEMP/oaei/reference-alignment.zip" \
+            "https://oaei.ontologymatching.org/2025/conference/data/reference-alignment.zip"
+          unzip -q -o "$RUNNER_TEMP/oaei/conference.zip" -d "$RUNNER_TEMP/oaei"
+          unzip -q -o "$RUNNER_TEMP/oaei/reference-alignment.zip" -d "$RUNNER_TEMP/oaei"
+          rm -f "$RUNNER_TEMP/oaei/conference.zip" "$RUNNER_TEMP/oaei/reference-alignment.zip"
+
+      - name: Convert the RDF/XML distribution to the harness fixture
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet rdflib==7.5.0
+          python3 tools/oaei-prepare.py --data "$RUNNER_TEMP/oaei" --out "$RUNNER_TEMP/oaei-cases.json"
+
+      - name: Score the lexical alignment
+        env:
+          VARIANT: ${{ github.event.inputs.variant }}
+          LABEL: ${{ github.event.inputs.label }}
+        run: |
+          node tools/oaei-conference.mjs \
+            --input "$RUNNER_TEMP/oaei-cases.json" \
+            --variant "$VARIANT" \
+            --label "$LABEL" \
+            --out "$RUNNER_TEMP/oaei-report.json"
+
+      - name: Upload the reading
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oaei-conference
+          path: |
+            ${{ runner.temp }}/oaei-report.json
+          if-no-files-found: warn
