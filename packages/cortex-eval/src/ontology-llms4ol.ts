@@ -1027,6 +1027,8 @@ export function buildLlms4olTermTypingPrompt(
       '- The subject of each new triple must be one of the unplaced terms; use the exact spelling of the vocabulary entries.',
       '- Never use "instance-of" with a subject that is not in the Terms vocabulary or with an object that is not in the Types vocabulary.',
       '- Choose the type from the existing "instance-of" examples, the passage, and the wording and domain meaning of the term.',
+      '- Prefer the declared type that existing "instance-of" examples use for comparable terms over a more specific class that the existing triples only declare as a subclass.',
+      '- A term in the unplaced list can already be the subject of an existing triple with a different type; still add the new "instance-of" triple requested for it.',
       'Return the JSON array of new triples now.',
     ].join('\n'),
   });

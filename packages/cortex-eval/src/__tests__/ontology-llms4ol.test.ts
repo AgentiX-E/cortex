@@ -631,6 +631,12 @@ describe('the term typing pass', () => {
       'Never use "instance-of" with a subject that is not in the Terms vocabulary',
     );
     expect(prompt.user).toContain('Existing ontology triples (do not repeat):');
+    expect(prompt.user).toContain(
+      'Prefer the declared type that existing "instance-of" examples use for comparable terms',
+    );
+    expect(prompt.user).toContain(
+      'A term in the unplaced list can already be the subject of an existing triple with a different type',
+    );
     expect(prompt.user).not.toContain('Add only the new triples that the passage states');
   });
 
