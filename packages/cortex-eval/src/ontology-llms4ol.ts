@@ -29,6 +29,8 @@
  * comments so a report reader can tell the two apart.
  */
 
+import { resolveRetryBudgetMs, resolveTimeoutMs } from './reader-transport.js';
+
 /** Which LLMs4OL 2026 task a dataset belongs to. */
 export type Llms4olTask = 'A' | 'B';
 
@@ -207,6 +209,42 @@ export function llms4olMaxCompletionTokens(task: Llms4olTask, model: string): nu
   const rates = llms4olDeepSeekRates(model);
   if (rates === LLMS4OL_DEEPSEEK_PRO_RATES) return 12288;
   return task === 'B' ? 600 : 900;
+}
+
+/** Transport deadline fields a thinking line needs and a non-thinking line leaves absent. */
+export type Llms4olTransportOptions = {
+  readonly timeoutMs?: number;
+  readonly retryBudgetMs?: number;
+};
+
+/**
+ * The per-attempt deadline and retry budget for one LLMs4OL arm.
+ *
+ * The adapter's defaults are a 60 s deadline and a 120 s retry budget, which are right for a
+ * non-reasoning line and demonstrably wrong for a reasoning one: Pro's typing pass produced
+ * 6,498 completion tokens over two calls and then failed the third on `The operation was aborted
+ * due to timeout` (run `49771679641`). Thinking mode already owns the resolved pair in
+ * `reader-transport` (300 s per attempt, 420 s budget, one full attempt plus the non-thinking
+ * allowance); this function only decides whether the line is reasoning and forwards that pair so
+ * there is one definition of the numbers rather than a second copy here. Pro defaults to thinking
+ * enabled at the provider, so `thinking = default` on Pro counts as reasoning; `disabled` never
+ * does, and naming an effort without enabling thinking still widens the deadline because a long
+ * request that fails at 60 s is the defect being prevented.
+ */
+export function llms4olTransportOptions(
+  model: string,
+  thinking: 'default' | 'enabled' | 'disabled',
+  reasoningEffort: 'default' | 'low' | 'high' | 'max',
+): Llms4olTransportOptions {
+  const pro = llms4olDeepSeekRates(model) === LLMS4OL_DEEPSEEK_PRO_RATES;
+  const reasoningOn =
+    thinking !== 'disabled' && (thinking === 'enabled' || pro || reasoningEffort !== 'default');
+  if (!reasoningOn) return Object.freeze({});
+  const mode = { type: 'enabled' } as const;
+  return Object.freeze({
+    timeoutMs: resolveTimeoutMs(mode) as number,
+    retryBudgetMs: resolveRetryBudgetMs(mode) as number,
+  });
 }
 
 /** The relations the prompt advertises, stated in the user-facing vocabulary of the challenge. */

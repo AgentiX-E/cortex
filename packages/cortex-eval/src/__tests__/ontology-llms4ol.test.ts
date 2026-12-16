@@ -26,6 +26,7 @@ import {
   llms4olDeepSeekRates,
   llms4olFuzzyRatio,
   llms4olMaxCompletionTokens,
+  llms4olTransportOptions,
   mergeCompletionPredictions,
   mergeTaskATermTypingPredictions,
   mergeTermTypingPredictions,
@@ -852,6 +853,18 @@ describe('the cost arithmetic', () => {
     expect(llms4olMaxCompletionTokens('B', 'deepseek-v4-pro')).toBe(12288);
     expect(llms4olMaxCompletionTokens('A', 'deepseek-reasoner')).toBe(12288);
     expect(llms4olMaxCompletionTokens('A', 'custom-model')).toBe(12288);
+  });
+
+  it('widens the transport deadline and retry budget only for a reasoning line', () => {
+    // Non-reasoning Flash keeps the adapter defaults so archived readings are unchanged.
+    expect(llms4olTransportOptions('deepseek-chat', 'default', 'default')).toEqual({});
+    expect(llms4olTransportOptions('deepseek-chat', 'disabled', 'high')).toEqual({});
+    // Thinking mode, a Pro line without an explicit toggle, and a named effort all get the
+    // thinking pair from reader-transport: 300 s per attempt plus the standard 120 s budget.
+    const thinking = { timeoutMs: 300000, retryBudgetMs: 420000 };
+    expect(llms4olTransportOptions('deepseek-chat', 'enabled', 'low')).toEqual(thinking);
+    expect(llms4olTransportOptions('deepseek-v4-pro', 'default', 'default')).toEqual(thinking);
+    expect(llms4olTransportOptions('deepseek-flash', 'default', 'high')).toEqual(thinking);
   });
 
   it('rounds token estimates up at one token per three characters', () => {

@@ -285,6 +285,7 @@ async function main() {
     estimateTokenUpperBound,
     llms4olDeepSeekRates,
     llms4olMaxCompletionTokens,
+    llms4olTransportOptions,
     mergeCompletionPredictions,
     mergeTaskATermTypingPredictions,
     mergeTermTypingPredictions,
@@ -334,6 +335,11 @@ async function main() {
   let completionTokens = 0;
   let arm = options.arm;
   const rates = llms4olDeepSeekRates(options.model);
+  const transport = llms4olTransportOptions(
+    options.model,
+    options.thinking,
+    options.reasoningEffort,
+  );
   let completionCases = 0;
   let completionCalls = 0;
   let typingCases = 0;
@@ -368,6 +374,7 @@ async function main() {
       ...(options.reasoningEffort === 'default'
         ? {}
         : { reasoningEffort: options.reasoningEffort }),
+      ...transport,
     });
     const tally = createUsageTally();
     const restore = observeUsage((usage, truncated, call) => tally.record(usage, truncated, call));
@@ -493,6 +500,7 @@ async function main() {
         ...(options.reasoningEffort === 'default'
           ? {}
           : { reasoningEffort: options.reasoningEffort }),
+        ...transport,
       });
       tally = createUsageTally();
       restore = observeUsage((usage, truncated, call) => tally.record(usage, truncated, call));
@@ -664,6 +672,7 @@ async function main() {
       ...(options.reasoningEffort === 'default'
         ? {}
         : { reasoningEffort: options.reasoningEffort }),
+      ...transport,
     });
     const tally = createUsageTally();
     const restore = observeUsage((usage, truncated, call) => tally.record(usage, truncated, call));
@@ -792,6 +801,7 @@ async function main() {
         : { model: embeddings.model, terms: embeddings.vectors.size, sha256: embeddings.sha256 },
     thinking: options.thinking === 'default' ? null : options.thinking,
     reasoningEffort: options.reasoningEffort === 'default' ? null : options.reasoningEffort,
+    transport,
     promptVariant: options.promptVariant,
     completionPass: options.completeUnplaced
       ? { cases: completionCases, calls: completionCalls }
