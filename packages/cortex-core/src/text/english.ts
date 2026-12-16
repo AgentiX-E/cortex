@@ -378,13 +378,26 @@ function stemOf(word: string): string {
  * list runs *before* the stemmer, so `was` is removed rather than stemmed to `wa` and kept. The
  * returned array is in text order, one term per surviving token, with repetitions preserved — the
  * index counts term frequencies, and a function that returned a set could not be counted by it.
+ *
+ * ## Why a hyphenated token becomes several terms here
+ *
+ * `tokenise` keeps `SARS-CoV-2` and `T-cell` as one token because a span reader must point at the
+ * characters it saw; `Lucene`'s `StandardTokenizer`, which the `BEIR` anchor runs, treats every
+ * hyphen as a boundary and emits `sars`, `cov`, `2` separately. Both sides of a `BM25` comparison
+ * have to agree on the token, and the corpus whose vocabulary is dominated by hyphenated compounds —
+ * `TREC-COVID` — is the one where the difference showed up as a named residual. Splitting at the
+ * analyzer boundary keeps the span-preserving tokeniser intact while indexing the same terms the
+ * anchor indexes. Possessives are stripped from each part after the split, matching the filter
+ * order in `Lucene`'s chain.
  */
 export function analyseEnglish(text: string): readonly string[] {
   const terms: string[] = [];
   for (const token of tokenise(text)) {
-    const bare = stripPossessive(token.key);
-    if (STOPWORDS.has(bare)) continue;
-    terms.push(stemOf(bare));
+    for (const part of token.key.split('-')) {
+      const bare = stripPossessive(part);
+      if (STOPWORDS.has(bare)) continue;
+      terms.push(stemOf(bare));
+    }
   }
   return Object.freeze(terms);
 }

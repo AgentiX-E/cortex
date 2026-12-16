@@ -234,6 +234,25 @@ describe('the analyzer over a text', () => {
   it('returns terms in text order, one per surviving token', () => {
     expect(analyseEnglish('running cats')).toEqual(['run', 'cat']);
   });
+
+  it('splits a hyphenated token the way Lucene StandardTokenizer does', () => {
+    // `tokenise` keeps a hyphen-joined compound as one span; the anchor's `StandardTokenizer` does
+    // not, and the index has to hold the terms the anchor holds. `TREC-COVID`'s vocabulary is full
+    // of these, which is why the mismatch surfaced there as a named residual.
+    expect(analyseEnglish('COVID-19')).toEqual(['covid', '19']);
+    expect(analyseEnglish('SARS-CoV-2')).toEqual(['sar', 'cov', '2']);
+    expect(analyseEnglish('T-cell')).toEqual(['t', 'cell']);
+  });
+
+  it('strips a possessive from a hyphenated compound after splitting it', () => {
+    expect(analyseEnglish("COVID-19's")).toEqual(['covid', '19']);
+  });
+
+  it('keeps stopword filtering and stemming inside each hyphen-separated part', () => {
+    // `the` disappears, `running` stems, and the numeric part survives: the split is a tokenisation
+    // boundary, not a separate pipeline.
+    expect(analyseEnglish('the running-dogs 2')).toEqual(['run', 'dog', '2']);
+  });
 });
 
 describe('an index built with the analyzer', () => {
