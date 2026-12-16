@@ -22,7 +22,7 @@
 
 import { sha256Hex } from '../../cache/sha256.js';
 import { canonicalJson } from '../canonical.js';
-import type { OntologyDocument } from '../projection.js';
+import { XSD_RANGES, type OntologyDocument } from '../projection.js';
 import { codePointCompare } from '../terms.js';
 import { executeFunction, verifyFunctionCatalog, type FunctionCatalog } from './functions.js';
 import type { OperatorName, Row } from './operators.js';
@@ -152,7 +152,10 @@ export type DlReading = { readonly ok: true } | { readonly ok: false; readonly c
 
 /**
  * Deterministic DL recheck for `S`: unique classes, known superclasses and property endpoints, and
- * no subclass cycle. It is deliberately small: the RL closure is the authority for entailment, and
+ * no subclass cycle. A property's domain must be a declared class; an `object` property's range
+ * must be a declared class (`unknown-class`), while a `datatype` property's range must be a member
+ * of the shared `XSD_RANGES` set (`unknown-datatype`), so a data range is never mistaken for an
+ * unknown class. It is deliberately small: the RL closure is the authority for entailment, and
  * this check answers only the satisfiability questions a patch can break.
  */
 export function checkDl(document: unknown): DlReading {
@@ -184,8 +187,17 @@ export function checkDl(document: unknown): DlReading {
   }
   for (const entry of document.properties) {
     if (!isPlain(entry)) return { ok: false, code: 'bad-property' };
+    if (entry.kind !== 'datatype' && entry.kind !== 'object') {
+      return { ok: false, code: 'bad-property' };
+    }
     if (typeof entry.domain !== 'string' || !ids.has(entry.domain)) {
       return { ok: false, code: 'unknown-class' };
+    }
+    if (entry.kind === 'datatype') {
+      if (typeof entry.range !== 'string' || !XSD_RANGES.has(entry.range)) {
+        return { ok: false, code: 'unknown-datatype' };
+      }
+      continue;
     }
     if (typeof entry.range !== 'string' || !ids.has(entry.range)) {
       return { ok: false, code: 'unknown-class' };

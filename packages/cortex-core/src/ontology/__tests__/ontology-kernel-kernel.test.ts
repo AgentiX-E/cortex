@@ -5,8 +5,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  XSD,
   checkDl,
   compileKernel,
+  compileOntology,
   composeFunction,
   createFunctionCatalog,
   executeKernel,
@@ -158,6 +160,27 @@ describe('the deterministic DL recheck', () => {
     expect(checkDl(DOC)).toEqual({ ok: true });
   });
 
+  it('accepts datatype properties with a supported XSD range beside object properties', () => {
+    const document: OntologyDocument = {
+      id: 'urn:cortex:data',
+      classes: [{ id: 'urn:A' }, { id: 'urn:B', subClassOf: ['urn:A'] }],
+      properties: [
+        { id: 'urn:name', kind: 'datatype', domain: 'urn:A', range: `${XSD}string` },
+        { id: 'urn:count', kind: 'datatype', domain: 'urn:A', range: `${XSD}integer` },
+        { id: 'urn:when', kind: 'datatype', domain: 'urn:A', range: `${XSD}dateTime` },
+        { id: 'urn:rel', kind: 'object', domain: 'urn:A', range: 'urn:B' },
+      ],
+    };
+    expect(checkDl(document)).toEqual({ ok: true });
+    const compiled = compileOntology(document);
+    expect(typeof compiled.fingerprint).toBe('string');
+    expect(checkDl(compiled.document)).toEqual({ ok: true });
+    const first = kernelOf({ S: document });
+    const second = kernelOf({ S: document });
+    expect(first.kernelId).toBe(second.kernelId);
+    expect(verifyKernelDigest(first)).toEqual({ ok: true });
+  });
+
   it('names each defect', () => {
     expect(checkDl(null)).toEqual({ ok: false, code: 'bad-document' });
     expect(checkDl({ classes: [], properties: [] })).toEqual({ ok: true });
@@ -199,6 +222,25 @@ describe('the deterministic DL recheck', () => {
         properties: [],
       }),
     ).toEqual({ ok: false, code: 'cycle' });
+  });
+
+  it('refuses an invalid datatype range with its own code', () => {
+    const withRange = (range: unknown) =>
+      checkDl({
+        classes: [{ id: 'A' }],
+        properties: [{ id: 'p', kind: 'datatype', domain: 'A', range }],
+      });
+    expect(withRange(`${XSD}notAType`)).toEqual({ ok: false, code: 'unknown-datatype' });
+    expect(withRange('urn:B')).toEqual({ ok: false, code: 'unknown-datatype' });
+    expect(withRange('')).toEqual({ ok: false, code: 'unknown-datatype' });
+    expect(withRange('XMLSchema#string')).toEqual({ ok: false, code: 'unknown-datatype' });
+    expect(withRange(7)).toEqual({ ok: false, code: 'unknown-datatype' });
+    expect(
+      checkDl({
+        classes: [{ id: 'A' }],
+        properties: [{ id: 'p', kind: 'link', domain: 'A', range: 'A' }],
+      }),
+    ).toEqual({ ok: false, code: 'bad-property' });
   });
 });
 

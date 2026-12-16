@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  XSD,
   applySigmaPatch,
   buildGraphSnapshot,
   compileKernel,
@@ -306,7 +307,7 @@ describe('S patches', () => {
       id: 'urn:q',
       kind: 'datatype',
       domain: 'urn:A',
-      range: 'urn:B',
+      range: `${XSD}string`,
       required: true,
       maxCount: 2,
     };
@@ -360,6 +361,22 @@ describe('S patches', () => {
         ),
       ),
     ).toMatchObject({ ok: false, code: 'duplicate-target' });
+  });
+
+  it('rejects a datatype property whose range is not a supported XSD datatype', () => {
+    const bad = {
+      id: 'urn:qbad',
+      kind: 'datatype',
+      domain: 'urn:A',
+      range: 'urn:B',
+    };
+    expect(
+      apply(
+        signed(
+          baseSigma({ a: 'inject', delta: { op: 'inject', unit: 'S', target: 'urn:A', value: bad } }),
+        ),
+      ),
+    ).toMatchObject({ ok: false, code: 'dl-violation', path: 'unknown-datatype' });
   });
 
   it('renames, tightens and relaxes classes, naming missing targets and edges', () => {

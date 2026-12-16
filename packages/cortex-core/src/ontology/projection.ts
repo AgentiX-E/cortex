@@ -71,6 +71,57 @@ export type OntologyProperty = {
   readonly maxCount?: number;
 };
 
+/**
+ * The XSD datatypes a `datatype` property's `range` may name.
+ *
+ * One closed set, declared here and read by the kernel's DL recheck, so the document's statement of
+ * a data range and the compiler gate cannot drift apart. Every member is an absolute XSD 1.1
+ * datatype IRI the layer can print, validate or reason over.
+ */
+export const XSD_RANGES: ReadonlySet<string> = new Set([
+  'string',
+  'boolean',
+  'decimal',
+  'integer',
+  'nonNegativeInteger',
+  'nonPositiveInteger',
+  'positiveInteger',
+  'negativeInteger',
+  'byte',
+  'short',
+  'int',
+  'long',
+  'unsignedByte',
+  'unsignedShort',
+  'unsignedInt',
+  'unsignedLong',
+  'double',
+  'float',
+  'dateTime',
+  'dateTimeStamp',
+  'date',
+  'time',
+  'gYear',
+  'gYearMonth',
+  'gMonth',
+  'gMonthDay',
+  'gDay',
+  'duration',
+  'yearMonthDuration',
+  'dayTimeDuration',
+  'anyURI',
+  'language',
+  'normalizedString',
+  'token',
+  'Name',
+  'NCName',
+  'NMTOKEN',
+  'hexBinary',
+  'base64Binary',
+  'QName',
+  'NOTATION',
+].map((local) => `${XSD}${local}`));
+
 export type OntologyDocument = {
   readonly id: string;
   readonly classes: readonly OntologyClass[];
