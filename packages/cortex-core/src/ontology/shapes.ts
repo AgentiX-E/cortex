@@ -105,6 +105,15 @@ export const IMPLEMENTED_COMPONENTS = [
   'sh:NodeConstraintComponent',
   'sh:QualifiedMinCountConstraintComponent',
   'sh:QualifiedMaxCountConstraintComponent',
+  'sh:MinListLengthConstraintComponent',
+  'sh:MaxListLengthConstraintComponent',
+  'sh:MemberShapeConstraintComponent',
+  'sh:UniqueMembersConstraintComponent',
+  'sh:SomeValueConstraintComponent',
+  'sh:SingleLineConstraintComponent',
+  'sh:SubsetOfConstraintComponent',
+  'sh:RootClassConstraintComponent',
+  'sh:UniqueValuesForConstraintComponent',
 ] as const;
 
 export type ConstraintComponent = (typeof IMPLEMENTED_COMPONENTS)[number];
@@ -131,13 +140,17 @@ export type ShapeTarget =
   | { readonly kind: 'node'; readonly node: Term }
   | { readonly kind: 'class'; readonly classIri: string }
   | { readonly kind: 'subjectsOf'; readonly predicate: string }
-  | { readonly kind: 'objectsOf'; readonly predicate: string };
+  | { readonly kind: 'objectsOf'; readonly predicate: string }
+  | { readonly kind: 'where'; readonly shape: string };
 
 /** A constraint as data. The `component` field is what the report names. */
 export type Constraint =
   | { readonly component: 'sh:MinCountConstraintComponent'; readonly minCount: number }
   | { readonly component: 'sh:MaxCountConstraintComponent'; readonly maxCount: number }
-  | { readonly component: 'sh:DatatypeConstraintComponent'; readonly datatype: string }
+  | {
+      readonly component: 'sh:DatatypeConstraintComponent';
+      readonly datatypes: readonly string[];
+    }
   | {
       readonly component: 'sh:NodeKindConstraintComponent';
       readonly nodeKinds: readonly NodeKind[];
@@ -171,6 +184,7 @@ export type Constraint =
   | {
       readonly component: 'sh:ClosedConstraintComponent';
       readonly ignoredProperties: readonly string[];
+      readonly byTypes?: true;
     }
   | { readonly component: 'sh:AndConstraintComponent'; readonly shapes: readonly string[] }
   | { readonly component: 'sh:OrConstraintComponent'; readonly shapes: readonly string[] }
@@ -188,6 +202,21 @@ export type Constraint =
       readonly shape: string;
       readonly count: number;
       readonly disjoint: boolean;
+    }
+  | { readonly component: 'sh:MinListLengthConstraintComponent'; readonly minListLength: number }
+  | { readonly component: 'sh:MaxListLengthConstraintComponent'; readonly maxListLength: number }
+  | { readonly component: 'sh:MemberShapeConstraintComponent'; readonly shape: string }
+  | {
+      readonly component: 'sh:UniqueMembersConstraintComponent';
+      readonly uniqueMembers: boolean;
+    }
+  | { readonly component: 'sh:SomeValueConstraintComponent'; readonly shape: string }
+  | { readonly component: 'sh:SingleLineConstraintComponent'; readonly singleLine: boolean }
+  | { readonly component: 'sh:SubsetOfConstraintComponent'; readonly path: PropertyPath }
+  | { readonly component: 'sh:RootClassConstraintComponent'; readonly classIris: readonly string[] }
+  | {
+      readonly component: 'sh:UniqueValuesForConstraintComponent';
+      readonly properties: readonly string[];
     };
 
 /**
@@ -211,6 +240,11 @@ export type Shape = {
   readonly conditions?: readonly string[];
   /** `sh:defaultValue` on a property shape: the value node used when the path selects none. */
   readonly defaultValue?: Term;
+  /**
+   * `sh:values` on a property shape: constant node expressions whose output nodes join the value
+   * nodes selected by the path (SHACL 1.2 Core only defines constant IRI and literal expressions).
+   */
+  readonly values?: readonly Term[];
   /** `sh:message`, carried onto every result this shape produces. */
   readonly message?: string;
   /** `sh:property` nodes. Each is itself a shape, so the recursion is uniform. */
@@ -228,6 +262,12 @@ export type Shape = {
 export type ShapesGraph = {
   readonly shapes: readonly Shape[];
   readonly ignored: readonly string[];
+  /**
+   * `sh:closed sh:ByTypes` allow-list index: for every type node key in the shapes graph, the sorted
+   * IRI properties `collectProperties` reaches. Present only when the shapes graph asks for the
+   * mode, so a graph that never uses it carries no extra field.
+   */
+  readonly closedTypes?: Readonly<Record<string, readonly string[]>>;
 };
 
 export type ValidationResult = {
@@ -440,6 +480,7 @@ type Draft = {
   severity?: ShapeSeverity;
   deactivated?: boolean;
   defaultValue?: Term;
+  values?: readonly Term[];
   message?: string;
   readonly constraints: Constraint[];
   readonly conditions: string[];
@@ -482,6 +523,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     'path',
     'severity',
     'condition',
+    'targetWhere',
   ]) {
     for (const quadruple of index.match({ p: iri(`${SHACL}${property}`) }))
       roots.add(termKey(quadruple.s));
@@ -508,12 +550,95 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
       ...(draft.severity === undefined ? {} : { severity: draft.severity }),
       ...(draft.deactivated === true ? { deactivated: true } : {}),
       ...(draft.defaultValue === undefined ? {} : { defaultValue: draft.defaultValue }),
+      ...(draft.values === undefined ? {} : { values: [...draft.values] }),
       ...(draft.message === undefined ? {} : { message: draft.message }),
       constraints: [...draft.constraints],
       ...(draft.conditions.length === 0 ? {} : { conditions: [...draft.conditions] }),
       properties: [...draft.properties],
     }));
-  return { shapes, ignored: [...ignored].sort(codePointCompare) };
+  const usesByTypes = index
+    .match({ p: iri(`${SHACL}closed`) })
+    .some((quadruple) => quadruple.o.kind === 'iri' && quadruple.o.value === `${SHACL}ByTypes`);
+  return {
+    shapes,
+    ignored: [...ignored].sort(codePointCompare),
+    ...(usesByTypes ? { closedTypes: closedTypesIndex(index) } : {}),
+  };
+}
+
+/**
+ * The `sh:closed sh:ByTypes` allow-list index over one shapes graph (SHACL 1.2 Core §6.10.9.1).
+ *
+ * `collectProperties(S)` is the specification's own recursive function: direct `sh:property/sh:path`
+ * predicates, then — when S is a class — its superclasses and the shapes that target it, and — when
+ * S is a node shape — the shapes it reaches through `sh:node`. The result depends only on the shapes
+ * graph, so it is computed once at read time for every node the graph mentions and looked up by a
+ * value node's `rdf:type` during validation.
+ */
+function closedTypesIndex(index: QuadIndex): Readonly<Record<string, readonly string[]>> {
+  const memo = new Map<string, ReadonlySet<string>>();
+  const visiting = new Set<string>();
+  const isInstanceOf = (node: Term, target: string): boolean => {
+    const seen = new Set<string>();
+    const queue: string[] = [];
+    for (const type of index.objectsOf(node, RDF_TYPE)) {
+      if (type.kind === 'iri') queue.push(type.value);
+    }
+    while (queue.length > 0) {
+      const current = queue.shift() as string;
+      if (current === target) return true;
+      if (seen.has(current)) continue;
+      seen.add(current);
+      for (const quadruple of index.match({
+        s: iri(current),
+        p: iri(`${RDFS}subClassOf`),
+      })) {
+        if (quadruple.o.kind === 'iri') queue.push(quadruple.o.value);
+      }
+    }
+    return false;
+  };
+  const collect = (node: Term): ReadonlySet<string> => {
+    const key = termKey(node);
+    const cached = memo.get(key);
+    if (cached !== undefined) return cached;
+    if (visiting.has(key)) return new Set<string>();
+    visiting.add(key);
+    const properties = new Set<string>();
+    for (const member of index.objectsOf(node, iri(`${SHACL}property`))) {
+      for (const path of index.objectsOf(member, iri(`${SHACL}path`))) {
+        if (path.kind === 'iri') properties.add(path.value);
+      }
+    }
+    if (isInstanceOf(node, `${RDFS}Class`)) {
+      for (const quadruple of index.match({ s: node, p: iri(`${RDFS}subClassOf`) })) {
+        for (const property of collect(quadruple.o)) properties.add(property);
+      }
+      for (const quadruple of index.match({ p: iri(`${SHACL}targetClass`), o: node })) {
+        for (const property of collect(quadruple.s)) properties.add(property);
+      }
+    }
+    if (isInstanceOf(node, `${SHACL}NodeShape`)) {
+      for (const target of index.objectsOf(node, iri(`${SHACL}node`))) {
+        for (const property of collect(target)) properties.add(property);
+      }
+    }
+    visiting.delete(key);
+    const result: ReadonlySet<string> = properties;
+    memo.set(key, result);
+    return result;
+  };
+  const nodes = new Map<string, Term>();
+  for (const quadruple of index.quads) {
+    nodes.set(termKey(quadruple.s), quadruple.s);
+    nodes.set(termKey(quadruple.o), quadruple.o);
+  }
+  const record: Record<string, readonly string[]> = {};
+  for (const [key, node] of [...nodes.entries()].sort((a, b) => codePointCompare(a[0], b[0]))) {
+    const collected = collect(node);
+    if (collected.size > 0) record[key] = [...collected].sort(codePointCompare);
+  }
+  return record;
 }
 
 function fill(
@@ -553,6 +678,9 @@ function fill(
   for (const predicate of iriObjects(read, 'targetObjectsOf')) {
     draft.targets.push({ kind: 'objectsOf', predicate });
   }
+  for (const where of read('targetWhere')) {
+    draft.targets.push({ kind: 'where', shape: parse(where).id });
+  }
   if (draft.path === undefined && node.kind === 'iri') {
     // An implicit class target: a node shape that is also a class targets its own instances. This is
     // how `core/targets/targetClassImplicit-001` is written; a reader that only looked at
@@ -575,6 +703,14 @@ function fill(
   if (message !== undefined) draft.message = message;
   const defaultValue = single(read, 'defaultValue');
   if (defaultValue !== undefined) draft.defaultValue = defaultValue;
+  const valuesTerm = single(read, 'values');
+  if (valuesTerm !== undefined) {
+    if (valuesTerm.kind === 'blank') {
+      ignored.add('sh:values (value is not a constant node expression)');
+    } else {
+      draft.values = [valuesTerm];
+    }
+  }
   if (isTrue(single(read, 'deactivated'))) draft.deactivated = true;
 
   const take = (property: string): Term | undefined => {
@@ -595,18 +731,51 @@ function fill(
     if (datatype.kind === 'iri') {
       draft.constraints.push({
         component: 'sh:DatatypeConstraintComponent',
-        datatype: datatype.value,
+        datatypes: [datatype.value],
       });
     } else {
-      ignored.add('sh:datatype (value is not an IRI)');
+      const members = readList(index, datatype);
+      if (members === null) {
+        ignored.add('sh:datatype (value is not an IRI)');
+      } else if (members.some((member) => member.kind !== 'iri')) {
+        ignored.add('sh:datatype (a list member is not an IRI)');
+      } else {
+        // SHACL 1.2 allows a list of datatypes: a value conforms when its datatype is any member.
+        draft.constraints.push({
+          component: 'sh:DatatypeConstraintComponent',
+          datatypes: members.map((member) => (member as Extract<Term, { kind: 'iri' }>).value),
+        });
+      }
     }
   }
 
   const nodeKind = take('nodeKind');
   if (nodeKind !== undefined) {
-    const mapped = nodeKind.kind === 'iri' ? NODE_KINDS.get(nodeKind.value) : undefined;
-    if (mapped === undefined) ignored.add('sh:nodeKind (value is not one of the six node kinds)');
-    else draft.constraints.push({ component: 'sh:NodeKindConstraintComponent', nodeKinds: mapped });
+    const kindsFrom = (term: Term): readonly NodeKind[] | undefined => {
+      if (term.kind === 'iri') return NODE_KINDS.get(term.value);
+      return undefined;
+    };
+    let kinds: readonly NodeKind[] | undefined;
+    if (nodeKind.kind === 'iri' || nodeKind.kind === 'literal') {
+      kinds = kindsFrom(nodeKind);
+    } else {
+      const members = readList(index, nodeKind);
+      if (members !== null) {
+        const collected = new Set<NodeKind>();
+        let valid = true;
+        for (const member of members) {
+          const mapped = kindsFrom(member);
+          if (mapped === undefined) {
+            valid = false;
+            break;
+          }
+          for (const kind of mapped) collected.add(kind);
+        }
+        if (valid) kinds = [...collected].sort(codePointCompare);
+      }
+    }
+    if (kinds === undefined) ignored.add('sh:nodeKind (value is not one of the six node kinds)');
+    else draft.constraints.push({ component: 'sh:NodeKindConstraintComponent', nodeKinds: kinds });
   }
 
   for (const classValue of read('class')) {
@@ -751,21 +920,118 @@ function fill(
   }
 
   const closed = single(read, 'closed');
-  if (isTrue(closed)) {
+  const closedByTypes =
+    closed !== undefined && closed.kind === 'iri' && closed.value === `${SHACL}ByTypes`;
+  if (isTrue(closed) || closedByTypes) {
     const ignoredTerm = single(read, 'ignoredProperties');
     const members = ignoredTerm === undefined ? [] : readList(index, ignoredTerm);
     if (members === null) {
       ignored.add('sh:ignoredProperties (value is not a list)');
     } else {
-      draft.constraints.push({
-        component: 'sh:ClosedConstraintComponent',
+      const constraint = {
+        component: 'sh:ClosedConstraintComponent' as const,
         ignoredProperties: members
           .filter((member): member is Extract<Term, { kind: 'iri' }> => member.kind === 'iri')
           .map((member) => member.value),
-      });
+        ...(closedByTypes ? { byTypes: true as const } : {}),
+      };
+      draft.constraints.push(constraint);
     }
   } else if (closed !== undefined && !isFalse(closed)) {
     ignored.add('sh:closed (value is not a boolean)');
+  }
+
+  const minListLength = numberAt(read, 'minListLength', ignored);
+  if (minListLength !== undefined) {
+    draft.constraints.push({ component: 'sh:MinListLengthConstraintComponent', minListLength });
+  }
+  const maxListLength = numberAt(read, 'maxListLength', ignored);
+  if (maxListLength !== undefined) {
+    draft.constraints.push({ component: 'sh:MaxListLengthConstraintComponent', maxListLength });
+  }
+  const memberShape = take('memberShape');
+  if (memberShape !== undefined) {
+    parse(memberShape);
+    draft.constraints.push({
+      component: 'sh:MemberShapeConstraintComponent',
+      shape: termKey(memberShape),
+    });
+  }
+  const uniqueMembers = single(read, 'uniqueMembers');
+  if (isTrue(uniqueMembers) || isFalse(uniqueMembers)) {
+    draft.constraints.push({
+      component: 'sh:UniqueMembersConstraintComponent',
+      uniqueMembers: isTrue(uniqueMembers),
+    });
+  } else if (uniqueMembers !== undefined) {
+    ignored.add('sh:uniqueMembers (value is not an xsd:boolean)');
+  }
+  const someValue = take('someValue');
+  if (someValue !== undefined) {
+    parse(someValue);
+    draft.constraints.push({
+      component: 'sh:SomeValueConstraintComponent',
+      shape: termKey(someValue),
+    });
+  }
+  const singleLine = single(read, 'singleLine');
+  if (isTrue(singleLine) || isFalse(singleLine)) {
+    draft.constraints.push({
+      component: 'sh:SingleLineConstraintComponent',
+      singleLine: isTrue(singleLine),
+    });
+  } else if (singleLine !== undefined) {
+    ignored.add('sh:singleLine (value is not an xsd:boolean)');
+  }
+  const subsetOf = take('subsetOf');
+  if (subsetOf !== undefined) {
+    const readSubset = readPath(index, subsetOf);
+    if ('issue' in readSubset) {
+      ignored.add(`sh:subsetOf (path not readable: ${readSubset.issue.kind})`);
+    } else {
+      draft.constraints.push({
+        component: 'sh:SubsetOfConstraintComponent',
+        path: readSubset.path,
+      });
+    }
+  }
+  const rootClass = take('rootClass');
+  if (rootClass !== undefined) {
+    if (rootClass.kind === 'iri') {
+      draft.constraints.push({
+        component: 'sh:RootClassConstraintComponent',
+        classIris: [rootClass.value],
+      });
+    } else {
+      const members = readList(index, rootClass);
+      if (members === null || members.some((member) => member.kind !== 'iri')) {
+        ignored.add('sh:rootClass (value is neither an IRI nor a list of IRIs)');
+      } else {
+        draft.constraints.push({
+          component: 'sh:RootClassConstraintComponent',
+          classIris: members.map((member) => (member as Extract<Term, { kind: 'iri' }>).value),
+        });
+      }
+    }
+  }
+  const uniqueValuesFor = take('uniqueValuesFor');
+  if (uniqueValuesFor !== undefined) {
+    if (uniqueValuesFor.kind === 'iri') {
+      draft.constraints.push({
+        component: 'sh:UniqueValuesForConstraintComponent',
+        properties: [uniqueValuesFor.value],
+      });
+    } else {
+      const members = readList(index, uniqueValuesFor);
+      if (members === null || members.some((member) => member.kind !== 'iri')) {
+        ignored.add('sh:uniqueValuesFor (value is neither an IRI nor a list of IRIs)');
+      } else {
+        draft.constraints.push({
+          component: 'sh:UniqueValuesForConstraintComponent',
+          properties: members.map((member) => (member as Extract<Term, { kind: 'iri' }>).value),
+        });
+      }
+    }
   }
 
   const isShapeNode = (candidate: Term): boolean =>
@@ -880,6 +1146,7 @@ function fill(
       ...(parsed.severity === undefined ? {} : { severity: parsed.severity }),
       ...(parsed.deactivated === true ? { deactivated: true } : {}),
       ...(parsed.defaultValue === undefined ? {} : { defaultValue: parsed.defaultValue }),
+      ...(parsed.values === undefined ? {} : { values: [...parsed.values] }),
       ...(parsed.message === undefined ? {} : { message: parsed.message }),
       constraints: [...parsed.constraints],
       ...(parsed.conditions.length === 0 ? {} : { conditions: [...parsed.conditions] }),
@@ -1004,6 +1271,15 @@ function compareTerms(left: Term, right: Term): number | null {
  * `core/node/minLength-001`, `maxLength-001` and `pattern-001`, all of which expect a result whose
  * value is a blank node.
  */
+/** Whether a string contains one of the four line-break code points SHACL 1.2 names. */
+function hasLineBreak(text: string): boolean {
+  for (let index = 0; index < text.length; index += 1) {
+    const code = text.charCodeAt(index);
+    if (code === 0x0a || code === 0x0b || code === 0x0c || code === 0x0d) return true;
+  }
+  return false;
+}
+
 function stringForm(term: Term): string | null {
   return term.kind === 'blank' ? null : term.value;
 }
@@ -1126,6 +1402,8 @@ function wellFormed(term: Term): boolean {
 type Context = {
   readonly index: QuadIndex;
   readonly shapes: ReadonlyMap<string, Shape>;
+  readonly closedTypes?: Readonly<Record<string, readonly string[]>>;
+  uniqueValueIndex?: Map<string, ReadonlyMap<string, readonly Term[]>>;
 };
 
 /** Every class that `classIri` is a subclass of, including itself. */
@@ -1169,6 +1447,22 @@ function targetNodes(context: Context, shape: Shape): readonly Term[] {
       }
       continue;
     }
+    if (target.kind === 'where') {
+      // Every node of the data graph that conforms to the where-shape. Subjects, predicates and
+      // objects are all nodes; the conformance check filters literals and unrelated IRIs anyway.
+      const candidates = new Map<string, Term>();
+      for (const quadruple of index.quads) {
+        candidates.set(termKey(quadruple.s), quadruple.s);
+        candidates.set(termKey(quadruple.p), quadruple.p);
+        candidates.set(termKey(quadruple.o), quadruple.o);
+      }
+      for (const [key, candidate] of [...candidates.entries()].sort((a, b) =>
+        codePointCompare(a[0], b[0]),
+      )) {
+        if (evidenceConforms(context, target.shape, candidate)) selected.set(key, candidate);
+      }
+      continue;
+    }
     for (const quadruple of index.match({ p: iri(target.predicate) })) {
       const node = target.kind === 'subjectsOf' ? quadruple.s : quadruple.o;
       selected.set(termKey(node), node);
@@ -1177,6 +1471,13 @@ function targetNodes(context: Context, shape: Shape): readonly Term[] {
   return [...selected.entries()]
     .sort((a, b) => codePointCompare(a[0], b[0]))
     .map(([, term]) => term);
+}
+
+/** Whether `node` conforms to a shape referenced by a target; absent shapes permit every node. */
+function evidenceConforms(context: Context, shapeId: string, node: Term): boolean {
+  const shape = context.shapes.get(shapeId);
+  if (shape === undefined) return true;
+  return evaluateShape(context, shape, node, 0).length === 0;
 }
 
 function conformsTo(context: Context, shapeId: string, node: Term, depth: number): boolean {
@@ -1210,6 +1511,26 @@ function valueKey(result: ValidationResult): string {
  * its own `sourceShape` and the report stays a flat list — the shape the suite's expected graphs
  * describe, and the shape a caller wants when it asks "which constraint failed".
  */
+/**
+ * The exact value tuple a node has for a set of properties, or `null` when it has no value at all.
+ *
+ * Literals compare by RDF term identity, not by numeric value: `"04"^^xsd:byte` and
+ * `"4"^^xsd:integer` are different values for `sh:uniqueValuesFor`, as the specification notes.
+ */
+function uniqueValuesKey(
+  index: QuadIndex,
+  node: Term,
+  properties: readonly string[],
+): string | null {
+  let any = false;
+  const tuple = properties.map((property) => {
+    const keys = index.objectsOf(node, iri(property)).map(termKey).sort(codePointCompare);
+    if (keys.length > 0) any = true;
+    return [property, keys] as const;
+  });
+  return any ? JSON.stringify(tuple) : null;
+}
+
 /** The qualified value shapes a property shape declares, when they ask to be mutually exclusive. */
 function qualifiedDisjointShapes(shape: Shape): readonly string[] {
   const out: string[] = [];
@@ -1247,12 +1568,20 @@ function evaluateShape(
   const severity = shape.severity ?? inherited;
   const path = shape.path;
   const selected = path === undefined ? [focus] : evaluatePath(context.index, focus, path);
-  // `sh:defaultValue` turns an empty value set into a single default value node, so later
-  // constraints (minCount, range) apply to it — `core12/property/defaultValue-001`.
-  const values =
-    path !== undefined && selected.length === 0 && shape.defaultValue !== undefined
-      ? [shape.defaultValue]
-      : selected;
+  // `sh:values` contributes constant node expressions to the value nodes, and `sh:defaultValue`
+  // applies only when the combined set is still empty — both SHACL 1.2 Core value-node rules.
+  const extra = shape.values ?? [];
+  let values: readonly Term[] = selected;
+  if (extra.length > 0) {
+    const merged = new Map<string, Term>();
+    for (const term of [...selected, ...extra]) merged.set(termKey(term), term);
+    values = [...merged.entries()]
+      .sort((a, b) => codePointCompare(a[0], b[0]))
+      .map(([, term]) => term);
+  }
+  if (path !== undefined && values.length === 0 && shape.defaultValue !== undefined) {
+    values = [shape.defaultValue];
+  }
   const resultPath = path === undefined ? undefined : renderPath(path);
   const message = shape.message;
   const base = (component: ConstraintComponent, value?: Term): ValidationResult => ({
@@ -1276,7 +1605,9 @@ function evaluateShape(
       case 'sh:DatatypeConstraintComponent':
         for (const value of values) {
           const ok =
-            value.kind === 'literal' && value.datatype === constraint.datatype && wellFormed(value);
+            value.kind === 'literal' &&
+            constraint.datatypes.includes(value.datatype) &&
+            wellFormed(value);
           if (!ok) out.push(base(constraint.component, value));
         }
         break;
@@ -1425,8 +1756,20 @@ function evaluateShape(
       }
       case 'sh:ClosedConstraintComponent': {
         const allowed = new Set<string>(constraint.ignoredProperties);
-        for (const property of shape.properties) {
-          if (property.path?.kind === 'predicate') allowed.add(property.path.iri);
+        if (constraint.byTypes === true) {
+          // `sh:closed sh:ByTypes`: rdf:type plus the properties `collectProperties` reaches from
+          // every type of the value node, looked up from the shapes-graph index computed at read.
+          allowed.add(`${RDF}type`);
+          const index = context.closedTypes ?? {};
+          for (const node of values) {
+            for (const type of context.index.objectsOf(node, RDF_TYPE)) {
+              for (const property of index[termKey(type)] ?? []) allowed.add(property);
+            }
+          }
+        } else {
+          for (const property of shape.properties) {
+            if (property.path?.kind === 'predicate') allowed.add(property.path.iri);
+          }
         }
         // On a property shape the value nodes are constrained, not the focus node
         // (`core12/property/closed-001`); on a node shape it is the focus node itself.
@@ -1493,6 +1836,93 @@ function evaluateShape(
         if (bad) out.push(base(constraint.component));
         break;
       }
+      case 'sh:MinListLengthConstraintComponent':
+      case 'sh:MaxListLengthConstraintComponent':
+      case 'sh:UniqueMembersConstraintComponent':
+      case 'sh:MemberShapeConstraintComponent':
+        for (const value of values) {
+          const members = readList(context.index, value);
+          if (members === null) {
+            out.push(base(constraint.component, value));
+            continue;
+          }
+          if (constraint.component === 'sh:MinListLengthConstraintComponent') {
+            if (members.length < constraint.minListLength)
+              out.push(base(constraint.component, value));
+          } else if (constraint.component === 'sh:MaxListLengthConstraintComponent') {
+            if (members.length > constraint.maxListLength)
+              out.push(base(constraint.component, value));
+          } else if (constraint.component === 'sh:UniqueMembersConstraintComponent') {
+            if (constraint.uniqueMembers && new Set(members.map(termKey)).size !== members.length) {
+              out.push(base(constraint.component, value));
+            }
+          } else if (
+            members.some((member) => !conformsTo(context, constraint.shape, member, depth))
+          ) {
+            out.push(base(constraint.component, value));
+          }
+        }
+        break;
+      case 'sh:SomeValueConstraintComponent':
+        if (!values.some((value) => conformsTo(context, constraint.shape, value, depth))) {
+          out.push(base(constraint.component));
+        }
+        break;
+      case 'sh:SingleLineConstraintComponent':
+        if (constraint.singleLine) {
+          for (const value of values) {
+            if (value.kind === 'literal' && hasLineBreak(value.value)) {
+              out.push(base(constraint.component, value));
+            }
+          }
+        }
+        break;
+      case 'sh:SubsetOfConstraintComponent': {
+        const others = new Set(evaluatePath(context.index, focus, constraint.path).map(termKey));
+        for (const value of values) {
+          if (!others.has(termKey(value))) out.push(base(constraint.component, value));
+        }
+        break;
+      }
+      case 'sh:RootClassConstraintComponent':
+        for (const value of values) {
+          const ok =
+            value.kind === 'iri' &&
+            constraint.classIris.some((classIri) =>
+              classClosure(context.index, classIri).has(value.value),
+            );
+          if (!ok) out.push(base(constraint.component, value));
+        }
+        break;
+      case 'sh:UniqueValuesForConstraintComponent': {
+        const properties = [...constraint.properties].sort(codePointCompare);
+        const cacheKey = `${shape.id}\u0000${properties.join('\u0000')}`;
+        const cache: Map<string, ReadonlyMap<string, readonly Term[]>> = context.uniqueValueIndex ??
+        new Map();
+        context.uniqueValueIndex = cache;
+        let byKey = cache.get(cacheKey);
+        if (byKey === undefined) {
+          const built = new Map<string, Term[]>();
+          for (const target of targetNodes(context, shape)) {
+            const key = uniqueValuesKey(context.index, target, properties);
+            if (key === null) continue;
+            const bucket = built.get(key);
+            if (bucket === undefined) built.set(key, [target]);
+            else bucket.push(target);
+          }
+          byKey = built;
+          cache.set(cacheKey, built);
+        }
+        for (const value of values) {
+          const key = uniqueValuesKey(context.index, value, properties);
+          if (key === null) continue;
+          const bucket: readonly Term[] = byKey.get(key) ?? [];
+          if (bucket.some((target) => termKey(target) !== termKey(value))) {
+            out.push(base(constraint.component));
+          }
+        }
+        break;
+      }
     }
   }
 
@@ -1546,7 +1976,11 @@ export function validateShapes(
     for (const property of shape.properties) register(property);
   };
   for (const shape of shapes.shapes) register(shape);
-  const context: Context = { index, shapes: byId };
+  const context: Context = {
+    index,
+    shapes: byId,
+    ...(shapes.closedTypes === undefined ? {} : { closedTypes: shapes.closedTypes }),
+  };
 
   // `sh:shape` in the data graph names the shape a node is validated against (SHACL 1.2).
   const shapeLinks = new Map<string, Term[]>();

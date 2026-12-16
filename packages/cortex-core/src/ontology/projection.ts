@@ -123,7 +123,7 @@ export function compileOntology(document: OntologyDocument): CompiledOntology {
         if (property.kind === 'datatype') {
           constraints.push({
             component: 'sh:DatatypeConstraintComponent',
-            datatype: property.range,
+            datatypes: [property.range],
           });
           constraints.push({ component: 'sh:NodeKindConstraintComponent', nodeKinds: ['literal'] });
         } else {

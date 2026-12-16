@@ -57,8 +57,8 @@ network. With no arguments the tool verifies the committed files against the man
 
 | feature | state |
 |---|---|
-| constraint components | 28 of 28 in SHACL 1.0 Core, listed in `IMPLEMENTED_COMPONENTS` |
-| target selectors | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, implicit class targets |
+| constraint components | 28 of 28 in SHACL 1.0 Core plus 9 SHACL 1.2 components (37 total), listed in `IMPLEMENTED_COMPONENTS` |
+| target selectors | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, implicit class targets, `sh:targetWhere` |
 | property paths | all six constructors, with cycle-safe closures and a depth budget |
 | `sh:severity` | any IRI, with the three well-known ones rendered by local name |
 | `sh:message` | carried onto results, compared under the suite's asymmetric rule |
@@ -191,7 +191,7 @@ This is a **reading, not a conformance claim**, and the tool prints every part o
 
 ```
 suite core12  snapshot 6c5ff0401783  fixture 187 files  digest fe044825f549d606
-cases 163  runnable 132  partial 132/132  full 132/132  blocked 32
+cases 163  runnable 163  partial 163/163  full 163/163  blocked 0
 ```
 
 | part | count | meaning |
@@ -200,16 +200,16 @@ cases 163  runnable 132  partial 132/132  full 132/132  blocked 32
 | converted files | 187 | parsed and canonicalised to N-Triples |
 | unconvertible files | 10 | use RDF 1.2 Turtle annotation syntax (`{\| … \|}`) or triple terms (`<<( … )>>`), which `rdflib 7.5.0` cannot parse; each is recorded in the manifest with its blob hash and parser error rather than dropped silently |
 | cases | 163 | `sht:Validate` entries discovered in the converted files (includes `sht:proposed` entries; the suite marks 11 of them so) |
-| runnable | 132 | cases whose shapes graph uses no uninterpreted predicate |
-| partial / full | 132 / 132 | `sh:conforms` matches / the report matches after the suite's normalisation |
-| blocked | 32 | cases whose shapes graph names a SHACL 1.2 feature this build does not interpret yet |
+| runnable | 163 | cases whose shapes graph uses no uninterpreted predicate |
+| partial / full | 163 / 163 | `sh:conforms` matches / the report matches after the suite's normalisation |
+| blocked | 0 | every converted case runs against an interpreted shapes graph |
 | failed | 0 | runnable cases whose report differs |
 
-Blocked cases are dominated by 1.2 additions: list constraints (`sh:minListLength`,
+The 32 cases that the previous reading recorded as blocked are now runnable and pass both partial
+and full comparison. They cover the SHACL 1.2 additions: list constraints (`sh:minListLength`,
 `sh:maxListLength`, `sh:memberShape`, `sh:uniqueMembers`), `sh:uniqueValuesFor`, `sh:rootClass`,
-`sh:subsetOf`, `sh:targetWhere`, `sh:singleLine`, `sh:values`, `sh:someValue`, plus shape values the
-1.0 reader rejects (`sh:closed` as `sh:ByTypes`/expression, list-valued `sh:datatype`, `sh:nodeKind`
-with a non-1.0 value).
+`sh:subsetOf`, `sh:targetWhere`, `sh:singleLine`, `sh:values`, `sh:someValue`, list-valued
+`sh:datatype` and `sh:nodeKind`, and `sh:closed sh:ByTypes`.
 
 The eight 1.2 deltas the first reading exposed are now implemented, each as a rule rather than a
 special case for its fixture:
@@ -234,10 +234,18 @@ special case for its fixture:
   also a class includes the node shapes of its `rdfs:subClassOf` ancestors, and a condition on a
   property shape checks the focus node rather than each value.
 
-The 32 blocked cases remain the 1.2 additions listed above (list constraints, `sh:uniqueValuesFor`,
-`sh:rootClass`, `sh:subsetOf`, `sh:targetWhere`, `sh:singleLine`, `sh:values`, `sh:someValue`, and
-shape values the reader still rejects), plus the 10 RDF 1.2 syntax files the snapshot cannot convert
-with `rdflib 7.5.0`.
+The 1.2 additions are implemented as constraint components rather than fixture special cases:
+list constraints validate each value node as a SHACL list in the data graph (non-lists and malformed
+or cyclic lists are violations), `sh:memberShape` checks every member, `sh:uniqueValuesFor` compares
+exact value tuples across the shape's own targets while the focus may come from `sh:node`,
+`sh:rootClass` follows the data graph's `rdfs:subClassOf` closure, `sh:subsetOf` compares against a
+property path from the focus node, `sh:targetWhere` selects every data node conforming to the named
+shape, `sh:values` adds constant node expressions to a property shape's value nodes, `sh:closed
+sh:ByTypes` derives the allow-list with the specification's `collectProperties` algorithm over the
+shapes graph plus `rdf:type`, `sh:someValue` requires at least one conforming value node, and
+`sh:singleLine` rejects the four line-break characters for literals. Every accompanying malformed
+parameter is reported in `ignored` rather than dropped. The remaining gap of the snapshot is the 10
+RDF 1.2 syntax files the converter cannot parse with `rdflib 7.5.0`.
 
 `--check` stays strict for the 1.0 suite; `--drift` holds the recorded 1.2 split steady and fails only
 when the reading moves, so the known gaps are recorded as a baseline rather than gating the build.

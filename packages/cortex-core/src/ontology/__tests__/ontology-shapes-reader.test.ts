@@ -676,7 +676,7 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
     ['expression', 'sh:expression (SHACL node expressions are not implemented) on B_:shape'],
     ['target', 'sh:target (custom targets are not implemented) on B_:shape'],
     ['entailment', 'sh:entailment (no entailment regime is applied) on B_:shape'],
-    ['values', 'sh:values (not interpreted) on B_:shape'],
+    ['values', 'sh:values (value is not a constant node expression)'],
   ];
 
   for (const [property, message] of unimplemented) {

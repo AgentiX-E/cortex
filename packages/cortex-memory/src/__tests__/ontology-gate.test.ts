@@ -167,13 +167,14 @@ describe('ontologySupport', () => {
 
   it('lists every implemented component by its specification name', () => {
     const support = ontologySupport();
-    // Twenty-eight, and the number is asserted rather than described: a component list that shrank
+    // Thirty-seven, and the number is asserted rather than described: a component list that shrank
     // would make the validator smaller than its claim without failing anything else.
-    expect(support.components).toHaveLength(28);
+    expect(support.components).toHaveLength(37);
     expect(support.components).toContain('sh:ClassConstraintComponent');
     expect(support.components).toContain('sh:MinLengthConstraintComponent');
+    expect(support.components).toContain('sh:UniqueValuesForConstraintComponent');
     // The three disjunctions count as one component each, not as three.
-    expect(new Set(support.components).size).toBe(28);
+    expect(new Set(support.components).size).toBe(37);
   });
 
   it('declares the datatypes it declines to check lexically', () => {

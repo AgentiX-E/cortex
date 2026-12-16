@@ -73,7 +73,7 @@ function graph(properties: readonly Shape[], extra: Partial<Shape> = {}): Shapes
 
 const NAME = (): Shape =>
   property('name', `${EX}name`, [
-    { component: 'sh:DatatypeConstraintComponent', datatype: xsd('string') },
+    { component: 'sh:DatatypeConstraintComponent', datatypes: [xsd('string')] },
   ]);
 
 function reportOf(data: readonly Quad[], shapes: ShapesGraph): ValidationReport {
@@ -247,7 +247,7 @@ describe('value constraints', () => {
       [typed(alice), { s: alice, p: name, o: iri(`${EX}bob`) }],
       graph([
         property('name', `${EX}name`, [
-          { component: 'sh:DatatypeConstraintComponent', datatype: xsd('string') },
+          { component: 'sh:DatatypeConstraintComponent', datatypes: [xsd('string')] },
           { component: 'sh:NodeKindConstraintComponent', nodeKinds: ['literal'] },
         ]),
       ]),
@@ -271,7 +271,7 @@ describe('value constraints', () => {
       [typed(alice), { s: alice, p: age, o: literal('aldi', xsd('integer')) }],
       graph([
         property('age', `${EX}age`, [
-          { component: 'sh:DatatypeConstraintComponent', datatype: xsd('integer') },
+          { component: 'sh:DatatypeConstraintComponent', datatypes: [xsd('integer')] },
         ]),
       ]),
     );
@@ -681,7 +681,7 @@ describe('ordering and normalisation', () => {
       ],
       graph([
         property('name', `${EX}name`, [
-          { component: 'sh:DatatypeConstraintComponent', datatype: xsd('string') },
+          { component: 'sh:DatatypeConstraintComponent', datatypes: [xsd('string')] },
         ]),
       ]),
     );

@@ -314,3 +314,567 @@ describe('sh:condition gates a shape on conformance to another shape', () => {
     expect(report.results[0]?.focusNode).toEqual(iri(`${EX}withFlag`));
   });
 });
+
+function dataOf(...lines: readonly string[]): readonly Quad[] {
+  return parseNTriples(lines.join('\n'));
+}
+
+describe('SHACL 1.2 list-valued datatype and nodeKind parameters', () => {
+  it('accepts a value whose datatype is any member of a datatype list', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}a> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}b> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}c> .`,
+      `<${EX}S> <${SH}property> _:p .`,
+      `_:p <${SH}path> <${EX}label> .`,
+      `_:p <${SH}datatype> _:list .`,
+      `_:list <${RDF_NS}first> <${XSD}string> .`,
+      `_:list <${RDF_NS}rest> _:rest .`,
+      `_:rest <${RDF_NS}first> <http://www.w3.org/1999/02/22-rdf-syntax-ns#langString> .`,
+      `_:rest <${RDF_NS}rest> <${RDF_NS}nil> .`,
+    );
+    const data = dataOf(
+      `<${EX}a> <${EX}label> "a" .`,
+      `<${EX}b> <${EX}label> "a"@en .`,
+      `<${EX}c> <${EX}label> "42"^^<${XSD}integer> .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]?.focusNode).toEqual(iri(`${EX}c`));
+    expect(report.results[0]?.sourceConstraintComponent).toBe('sh:DatatypeConstraintComponent');
+  });
+
+  it('treats a nodeKind list as the union of its members', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}anIri> .`,
+      `<${EX}S> <${SH}targetNode> _:aBlank .`,
+      `<${EX}S> <${SH}targetNode> "a literal" .`,
+      `<${EX}S> <${SH}nodeKind> _:list .`,
+      `_:list <${RDF_NS}first> <${SH}BlankNode> .`,
+      `_:list <${RDF_NS}rest> _:rest .`,
+      `_:rest <${RDF_NS}first> <${SH}IRI> .`,
+      `_:rest <${RDF_NS}rest> <${RDF_NS}nil> .`,
+    );
+    const report = validateShapes([], shapes);
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]?.value).toEqual(literal('a literal'));
+  });
+
+  it('reports malformed datatype and nodeKind lists instead of dropping them', () => {
+    const shapes = read(
+      `_:datatype <${RDF_NS}type> <${SH}NodeShape> .`,
+      `_:datatype <${SH}datatype> _:list .`,
+      `_:list <${RDF_NS}first> "not an IRI" .`,
+      `_:list <${RDF_NS}rest> <${RDF_NS}nil> .`,
+      `_:kind <${RDF_NS}type> <${SH}NodeShape> .`,
+      `_:kind <${SH}nodeKind> _:bad .`,
+      `_:bad <${RDF_NS}first> <${SH}Thing> .`,
+      `_:bad <${RDF_NS}rest> <${RDF_NS}nil> .`,
+    );
+    expect(shapes.ignored).toContain('sh:datatype (a list member is not an IRI)');
+    expect(shapes.ignored).toContain('sh:nodeKind (value is not one of the six node kinds)');
+  });
+
+  it('reports a nodeKind blank node that is not a list', () => {
+    const shapes = read(
+      `_:kind <${RDF_NS}type> <${SH}NodeShape> .`,
+      `_:kind <${SH}nodeKind> _:notAList .`,
+    );
+    expect(shapes.ignored).toContain('sh:nodeKind (value is not one of the six node kinds)');
+  });
+});
+
+describe('SHACL 1.2 list constraints', () => {
+  it('rejects non-lists and short lists for sh:minListLength', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}minListLength> "1"^^<${XSD}integer> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}ok> .`,
+      `<${EX}S> <${SH}targetNode> <${RDF_NS}nil> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}notAList> .`,
+    );
+    const data = dataOf(
+      `<${EX}ok> <${RDF_NS}first> "1" .`,
+      `<${EX}ok> <${RDF_NS}rest> <${RDF_NS}nil> .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(
+      report.results.map((result) => [result.focusNode, result.sourceConstraintComponent]),
+    ).toEqual([
+      [iri(`${RDF_NS}nil`), 'sh:MinListLengthConstraintComponent'],
+      [iri(`${EX}notAList`), 'sh:MinListLengthConstraintComponent'],
+    ]);
+  });
+
+  it('rejects non-lists and long lists for sh:maxListLength', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}maxListLength> "2"^^<${XSD}integer> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}ok> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}long> .`,
+      `<${EX}S> <${SH}targetNode> <${RDF_NS}nil> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}notAList> .`,
+    );
+    const data = dataOf(
+      `<${EX}ok> <${RDF_NS}first> "1" .`,
+      `<${EX}ok> <${RDF_NS}rest> _:second .`,
+      `_:second <${RDF_NS}first> "2" .`,
+      `_:second <${RDF_NS}rest> <${RDF_NS}nil> .`,
+      `<${EX}long> <${RDF_NS}first> "1" .`,
+      `<${EX}long> <${RDF_NS}rest> _:l2 .`,
+      `_:l2 <${RDF_NS}first> "2" .`,
+      `_:l2 <${RDF_NS}rest> _:l3 .`,
+      `_:l3 <${RDF_NS}first> "3" .`,
+      `_:l3 <${RDF_NS}rest> <${RDF_NS}nil> .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(report.results.map((result) => result.focusNode)).toEqual([
+      iri(`${EX}long`),
+      iri(`${EX}notAList`),
+    ]);
+  });
+
+  it('checks sh:uniqueMembers only for duplicates when it is true, but always for list shape', () => {
+    const shapes = read(
+      `<${EX}True> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}True> <${SH}uniqueMembers> "true"^^<${XSD}boolean> .`,
+      `<${EX}True> <${SH}targetNode> <${EX}dup> .`,
+      `<${EX}True> <${SH}targetNode> <${EX}notAList> .`,
+      `<${EX}False> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}False> <${SH}uniqueMembers> "false"^^<${XSD}boolean> .`,
+      `<${EX}False> <${SH}targetNode> <${EX}dup> .`,
+      `<${EX}False> <${SH}targetNode> <${EX}notAList> .`,
+    );
+    const data = dataOf(
+      `<${EX}dup> <${RDF_NS}first> "1" .`,
+      `<${EX}dup> <${RDF_NS}rest> _:b2 .`,
+      `_:b2 <${RDF_NS}first> "1" .`,
+      `_:b2 <${RDF_NS}rest> <${RDF_NS}nil> .`,
+    );
+    const report = validateShapes(data, shapes);
+    const trueResults = report.results.filter((result) => result.sourceShape.includes('True'));
+    const falseResults = report.results.filter((result) => result.sourceShape.includes('False'));
+    expect(trueResults.map((result) => result.focusNode)).toEqual([
+      iri(`${EX}dup`),
+      iri(`${EX}notAList`),
+    ]);
+    expect(falseResults.map((result) => result.focusNode)).toEqual([iri(`${EX}notAList`)]);
+    expect(report.results).toHaveLength(3);
+  });
+
+  it('requires every member of a list to conform to sh:memberShape', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}memberShape> <${EX}IRIOnly> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}ok> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}bad> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}malformed> .`,
+      `<${EX}IRIOnly> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}IRIOnly> <${SH}nodeKind> <${SH}IRI> .`,
+    );
+    const data = dataOf(
+      `<${EX}ok> <${RDF_NS}first> <${EX}Alice> .`,
+      `<${EX}ok> <${RDF_NS}rest> <${RDF_NS}nil> .`,
+      `<${EX}bad> <${RDF_NS}first> <${EX}Alice> .`,
+      `<${EX}bad> <${RDF_NS}rest> _:b2 .`,
+      `_:b2 <${RDF_NS}first> "Bob" .`,
+      `_:b2 <${RDF_NS}rest> <${RDF_NS}nil> .`,
+      `<${EX}malformed> <${RDF_NS}first> <${EX}Alice> .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(report.results.map((result) => result.focusNode)).toEqual([
+      iri(`${EX}bad`),
+      iri(`${EX}malformed`),
+    ]);
+    expect(
+      report.results.every(
+        (r) => r.sourceConstraintComponent === 'sh:MemberShapeConstraintComponent',
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('SHACL 1.2 someValue, singleLine, subsetOf and rootClass', () => {
+  it('requires at least one value node to conform to sh:someValue', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}Alice> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}Bob> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}Carol> .`,
+      `<${EX}S> <${SH}property> _:p .`,
+      `_:p <${SH}path> <${EX}tends> .`,
+      `_:p <${SH}someValue> _:duck .`,
+      `_:duck <${SH}class> <${EX}Duck> .`,
+    );
+    const data = dataOf(
+      `<${EX}Alice> <${EX}tends> <${EX}Donald> .`,
+      `<${EX}Alice> <${EX}tends> <${EX}Eliza> .`,
+      `<${EX}Bob> <${EX}tends> <${EX}Eliza> .`,
+      `<${EX}Donald> <${RDF_NS}type> <${EX}Duck> .`,
+      `<${EX}Eliza> <${RDF_NS}type> <${EX}Cow> .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(report.results.map((result) => result.focusNode)).toEqual([
+      iri(`${EX}Bob`),
+      iri(`${EX}Carol`),
+    ]);
+    expect(report.results.every((r) => r.value === undefined)).toBe(true);
+  });
+
+  it('rejects line breaks for sh:singleLine true and leaves false inert', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}good> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}newline> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}tab> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}form> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}cr> .`,
+      `<${EX}S> <${SH}property> _:label .`,
+      `<${EX}S> <${SH}property> _:comment .`,
+      `_:label <${SH}path> <${EX}label> .`,
+      `_:label <${SH}singleLine> "true"^^<${XSD}boolean> .`,
+      `_:comment <${SH}path> <${EX}comment> .`,
+      `_:comment <${SH}singleLine> "false"^^<${XSD}boolean> .`,
+    );
+    const data = dataOf(
+      `<${EX}good> <${EX}label> "ok" .`,
+      `<${EX}newline> <${EX}label> "a\\nb" .`,
+      `<${EX}tab> <${EX}label> "a\\u000Bb" .`,
+      `<${EX}form> <${EX}label> "a\\fb" .`,
+      `<${EX}cr> <${EX}label> "a\\rb" .`,
+      `<${EX}good> <${EX}comment> "multi\\nline" .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(report.results.map((result) => result.focusNode)).toEqual([
+      iri(`${EX}cr`),
+      iri(`${EX}form`),
+      iri(`${EX}newline`),
+      iri(`${EX}tab`),
+    ]);
+  });
+
+  it('checks value nodes are reachable via sh:subsetOf from the focus node', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}Alice> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}Bob> .`,
+      `<${EX}S> <${SH}subsetOf> <${EX}knows> .`,
+      `<${EX}P> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}P> <${SH}targetNode> <${EX}Bob> .`,
+      `<${EX}P> <${SH}targetNode> <${EX}Carol> .`,
+      `<${EX}P> <${SH}property> _:p .`,
+      `_:p <${SH}path> <${EX}favorite> .`,
+      `_:p <${SH}subsetOf> <${EX}child> .`,
+    );
+    const data = dataOf(
+      `<${EX}Alice> <${EX}knows> <${EX}Alice> .`,
+      `<${EX}Bob> <${EX}knows> <${EX}Alice> .`,
+      `<${EX}Bob> <${EX}child> "Calvin" .`,
+      `<${EX}Bob> <${EX}favorite> "Calvin" .`,
+      `<${EX}Carol> <${EX}child> "Emma" .`,
+      `<${EX}Carol> <${EX}favorite> "Frank" .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(report.results.map((result) => [result.focusNode, result.value])).toEqual([
+      [iri(`${EX}Bob`), iri(`${EX}Bob`)],
+      [iri(`${EX}Carol`), literal('Frank')],
+    ]);
+  });
+
+  it('rejects values outside the sh:rootClass hierarchy and requires IRIs', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}rootClass> _:roots .`,
+      `<${EX}S> <${SH}targetNode> <${EX}Animal> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}Dog> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}Tree> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}Car> .`,
+      `<${EX}S> <${SH}targetNode> "Dog" .`,
+      `_:roots <${RDF_NS}first> <${EX}Animal> .`,
+      `_:roots <${RDF_NS}rest> _:r2 .`,
+      `_:r2 <${RDF_NS}first> <${EX}Plant> .`,
+      `_:r2 <${RDF_NS}rest> <${RDF_NS}nil> .`,
+      `<${EX}P> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}P> <${SH}targetNode> <${EX}Zoo> .`,
+      `<${EX}P> <${SH}property> _:holds .`,
+      `_:holds <${SH}path> <${EX}holds> .`,
+      `_:holds <${SH}rootClass> <${EX}Animal> .`,
+    );
+    const data = dataOf(
+      `<${EX}Mammal> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <${EX}Animal> .`,
+      `<${EX}Dog> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <${EX}Mammal> .`,
+      `<${EX}Tree> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <${EX}Plant> .`,
+      `<${EX}Zoo> <${EX}holds> <${EX}Dog> .`,
+      `<${EX}Zoo> <${EX}holds> <${EX}Plant> .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(report.results.map((result) => [result.focusNode, result.value])).toEqual([
+      [iri(`${EX}Car`), iri(`${EX}Car`)],
+      [iri(`${EX}Zoo`), iri(`${EX}Plant`)],
+      [literal('Dog'), literal('Dog')],
+    ]);
+  });
+
+  it('reports malformed rootClass values', () => {
+    const shapes = read(
+      `_:s <${RDF_NS}type> <${SH}NodeShape> .`,
+      `_:s <${SH}rootClass> "Animal" .`,
+      `_:t <${RDF_NS}type> <${SH}NodeShape> .`,
+      `_:t <${SH}rootClass> _:list .`,
+      `_:list <${RDF_NS}first> "not an IRI" .`,
+      `_:list <${RDF_NS}rest> <${RDF_NS}nil> .`,
+    );
+    expect(shapes.ignored.filter((m) => m.startsWith('sh:rootClass'))).toEqual([
+      'sh:rootClass (value is neither an IRI nor a list of IRIs)',
+    ]);
+  });
+});
+
+describe('SHACL 1.2 uniqueValuesFor, values, targetWhere and closed ByTypes', () => {
+  it('reports every target node that shares a value or value tuple with another target', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}targetClass> <${EX}Record> .`,
+      `<${EX}S> <${SH}uniqueValuesFor> <${EX}id> .`,
+      `<${EX}C> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}C> <${SH}targetClass> <${EX}Pair> .`,
+      `<${EX}C> <${SH}uniqueValuesFor> _:props .`,
+      `_:props <${RDF_NS}first> <${EX}notation> .`,
+      `_:props <${RDF_NS}rest> _:p2 .`,
+      `_:p2 <${RDF_NS}first> <${EX}scheme> .`,
+      `_:p2 <${RDF_NS}rest> <${RDF_NS}nil> .`,
+      `<${EX}Empty> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Empty> <${SH}targetClass> <${EX}Blank> .`,
+      `<${EX}Empty> <${SH}uniqueValuesFor> <${EX}id> .`,
+    );
+    const data = dataOf(
+      `<${EX}R1> <${RDF_NS}type> <${EX}Record> .`,
+      `<${EX}R1> <${EX}id> "X" .`,
+      `<${EX}R2> <${RDF_NS}type> <${EX}Record> .`,
+      `<${EX}R2> <${EX}id> "Y" .`,
+      `<${EX}R3> <${RDF_NS}type> <${EX}Record> .`,
+      `<${EX}R3> <${EX}id> "Y" .`,
+      `<${EX}NotTarget> <${EX}id> "Y" .`,
+      `<${EX}P1> <${RDF_NS}type> <${EX}Pair> .`,
+      `<${EX}P1> <${EX}notation> "A" .`,
+      `<${EX}P1> <${EX}scheme> <${EX}Scheme1> .`,
+      `<${EX}P2> <${RDF_NS}type> <${EX}Pair> .`,
+      `<${EX}P2> <${EX}notation> "A" .`,
+      `<${EX}P2> <${EX}scheme> <${EX}Scheme2> .`,
+      `<${EX}P3> <${RDF_NS}type> <${EX}Pair> .`,
+      `<${EX}P3> <${EX}notation> "A" .`,
+      `<${EX}P3> <${EX}scheme> <${EX}Scheme2> .`,
+      `<${EX}B1> <${RDF_NS}type> <${EX}Blank> .`,
+      `<${EX}B2> <${RDF_NS}type> <${EX}Blank> .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(report.results.map((result) => result.focusNode)).toEqual([
+      iri(`${EX}P2`),
+      iri(`${EX}P3`),
+      iri(`${EX}R2`),
+      iri(`${EX}R3`),
+    ]);
+    expect(report.results.every((r) => r.value === undefined)).toBe(true);
+  });
+
+  it('compares against the shape targets even when the focus came from sh:node', () => {
+    const shapes = read(
+      `<${EX}Inner> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Inner> <${SH}targetClass> <${EX}Record> .`,
+      `<${EX}Inner> <${SH}uniqueValuesFor> <${EX}id> .`,
+      `<${EX}Outer> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Outer> <${SH}targetNode> <${EX}Outsider> .`,
+      `<${EX}Outer> <${SH}node> <${EX}Inner> .`,
+    );
+    const data = dataOf(
+      `<${EX}Record1> <${RDF_NS}type> <${EX}Record> .`,
+      `<${EX}Record1> <${EX}id> "X" .`,
+      `<${EX}Outsider> <${EX}id> "X" .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]).toMatchObject({
+      focusNode: iri(`${EX}Outsider`),
+      sourceShape: `I<${EX}Outer>`,
+      sourceConstraintComponent: 'sh:NodeConstraintComponent',
+    });
+  });
+
+  it('reports malformed uniqueValuesFor values', () => {
+    const shapes = read(
+      `_:a <${RDF_NS}type> <${SH}NodeShape> .`,
+      `_:a <${SH}uniqueValuesFor> "id" .`,
+      `_:b <${RDF_NS}type> <${SH}NodeShape> .`,
+      `_:b <${SH}uniqueValuesFor> _:list .`,
+      `_:list <${RDF_NS}first> "id" .`,
+      `_:list <${RDF_NS}rest> <${RDF_NS}nil> .`,
+    );
+    expect(shapes.ignored.filter((m) => m.startsWith('sh:uniqueValuesFor'))).toEqual([
+      'sh:uniqueValuesFor (value is neither an IRI nor a list of IRIs)',
+    ]);
+  });
+
+  it('adds constant sh:values nodes and keeps sh:defaultValue for an otherwise empty set', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}Alice> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}Bob> .`,
+      `<${EX}S> <${SH}property> _:p .`,
+      `_:p <${SH}path> <${EX}pet> .`,
+      `_:p <${SH}class> <${EX}Dog> .`,
+      `_:p <${SH}minCount> "1"^^<${XSD}integer> .`,
+      `_:p <${SH}values> <${EX}Rex> .`,
+      `<${EX}Defaulted> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Defaulted> <${SH}targetNode> <${EX}Nobody> .`,
+      `<${EX}Defaulted> <${SH}property> _:d .`,
+      `_:d <${SH}path> <${EX}pet> .`,
+      `_:d <${SH}minCount> "1"^^<${XSD}integer> .`,
+      `_:d <${SH}values> <${EX}Rex> .`,
+      `_:d <${SH}defaultValue> <${EX}Fallback> .`,
+    );
+    const data = dataOf(
+      `<${EX}Alice> <${EX}pet> <${EX}Fido> .`,
+      `<${EX}Fido> <${RDF_NS}type> <${EX}Dog> .`,
+      `<${EX}Rex> <${RDF_NS}type> <${EX}Cat> .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(
+      report.results.map((result) => [
+        result.focusNode,
+        result.value,
+        result.sourceConstraintComponent,
+      ]),
+    ).toEqual([
+      [iri(`${EX}Alice`), iri(`${EX}Rex`), 'sh:ClassConstraintComponent'],
+      [iri(`${EX}Bob`), iri(`${EX}Rex`), 'sh:ClassConstraintComponent'],
+    ]);
+  });
+
+  it('selects focus nodes that conform to a sh:targetWhere shape', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}targetWhere> _:where .`,
+      `<${EX}S> <${SH}property> _:voted .`,
+      `_:voted <${SH}path> <${EX}votedFor> .`,
+      `_:voted <${SH}minCount> "1"^^<${XSD}integer> .`,
+      `_:where <${SH}class> <${EX}Person> .`,
+      `_:where <${SH}property> _:age .`,
+      `_:age <${SH}path> <${EX}age> .`,
+      `_:age <${SH}minCount> "1"^^<${XSD}integer> .`,
+      `_:age <${SH}minInclusive> "18"^^<${XSD}integer> .`,
+    );
+    const data = dataOf(
+      `<${EX}Person1> <${RDF_NS}type> <${EX}Person> .`,
+      `<${EX}Person1> <${EX}age> "18"^^<${XSD}integer> .`,
+      `<${EX}Person2> <${RDF_NS}type> <${EX}Person> .`,
+      `<${EX}Person2> <${EX}age> "17"^^<${XSD}integer> .`,
+      `<${EX}Person3> <${RDF_NS}type> <${EX}Person> .`,
+      `<${EX}Person3> <${EX}age> "19"^^<${XSD}integer> .`,
+      `<${EX}Person3> <${EX}votedFor> <${EX}Person1> .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(report.results.map((result) => result.focusNode)).toEqual([iri(`${EX}Person1`)]);
+    expect(report.focusCensus[`I<${EX}S>`]).toBe(2);
+  });
+
+  it('closes a shape by the properties of its types, superclasses, targeting shapes and sh:node shapes', () => {
+    const shapes = read(
+      `<${EX}RootClass> <${RDF_NS}type> <http://www.w3.org/2000/01/rdf-schema#Class> .`,
+      `<${EX}RootClass> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}RootClass> <${SH}property> _:a .`,
+      `_:a <${SH}path> <${EX}rootClassProperty1> .`,
+      `<${EX}RootClass> <${SH}closed> <${SH}ByTypes> .`,
+      `<${EX}RootClass> <${SH}ignoredProperties> _:ignored .`,
+      `_:ignored <${RDF_NS}first> <${EX}extra> .`,
+      `_:ignored <${RDF_NS}rest> <${RDF_NS}nil> .`,
+      `<${EX}SubClass> <${RDF_NS}type> <http://www.w3.org/2000/01/rdf-schema#Class> .`,
+      `<${EX}SubClass> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}SubClass> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <${EX}RootClass> .`,
+      `<${EX}SubClass> <${SH}property> _:b .`,
+      `_:b <${SH}path> <${EX}subClassProperty1> .`,
+      `<${EX}SubClass> <${SH}closed> <${SH}ByTypes> .`,
+      `<${EX}RootShape> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}RootShape> <${SH}targetClass> <${EX}RootClass> .`,
+      `<${EX}RootShape> <${SH}property> _:c .`,
+      `_:c <${SH}path> <${EX}rootShapeProperty1> .`,
+      `<${EX}SubShape> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}SubShape> <${SH}targetClass> <${EX}SubClass> .`,
+      `<${EX}SubShape> <${SH}node> <${EX}SuperShape> .`,
+      `<${EX}SubShape> <${SH}property> _:d .`,
+      `_:d <${SH}path> <${EX}subShapeProperty1> .`,
+      `<${EX}SuperShape> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}SuperShape> <${SH}property> _:e .`,
+      `_:e <${SH}path> <${EX}superShapeProperty1> .`,
+      `<${EX}Weird> <${RDF_NS}type> <http://www.w3.org/2000/01/rdf-schema#Class> .`,
+      `<${EX}Weird> <http://www.w3.org/2000/01/rdf-schema#subClassOf> "not an IRI" .`,
+      `<${EX}Meta> <${RDF_NS}type> <http://www.w3.org/2000/01/rdf-schema#Class> .`,
+      `<${EX}Meta> <http://www.w3.org/2000/01/rdf-schema#subClassOf> "still not an IRI" .`,
+      `<${EX}ClassNode> <${RDF_NS}type> <${EX}Meta> .`,
+      `<${EX}CycleA> <${RDF_NS}type> <http://www.w3.org/2000/01/rdf-schema#Class> .`,
+      `<${EX}CycleA> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <${EX}CycleB> .`,
+      `<${EX}CycleB> <${RDF_NS}type> <http://www.w3.org/2000/01/rdf-schema#Class> .`,
+      `<${EX}CycleB> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <${EX}CycleA> .`,
+    );
+    const data = dataOf(
+      `<${EX}Invalid> <${RDF_NS}type> <${EX}RootClass> .`,
+      `<${EX}Invalid> <${EX}subClassProperty1> "1"^^<${XSD}integer> .`,
+      `<${EX}Valid1> <${RDF_NS}type> <${EX}RootClass> .`,
+      `<${EX}Valid1> <${EX}rootClassProperty1> "1"^^<${XSD}integer> .`,
+      `<${EX}Valid1> <${EX}rootShapeProperty1> "2"^^<${XSD}integer> .`,
+      `<${EX}Valid1> <${EX}extra> "allowed" .`,
+      `<${EX}Valid2> <${RDF_NS}type> <${EX}SubClass> .`,
+      `<${EX}Valid2> <${EX}rootClassProperty1> "1"^^<${XSD}integer> .`,
+      `<${EX}Valid2> <${EX}rootShapeProperty1> "2"^^<${XSD}integer> .`,
+      `<${EX}Valid2> <${EX}subClassProperty1> "3"^^<${XSD}integer> .`,
+      `<${EX}Valid2> <${EX}subShapeProperty1> "4"^^<${XSD}integer> .`,
+      `<${EX}Valid2> <${EX}superShapeProperty1> "5"^^<${XSD}integer> .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]).toMatchObject({
+      focusNode: iri(`${EX}Invalid`),
+      resultPath: `${EX}subClassProperty1`,
+      sourceConstraintComponent: 'sh:ClosedConstraintComponent',
+      sourceShape: `I<${EX}RootClass>`,
+    });
+  });
+
+  it('reports invalid boolean and path parameters for the new constraints', () => {
+    const shapes = read(
+      `_:a <${RDF_NS}type> <${SH}NodeShape> .`,
+      `_:a <${SH}uniqueMembers> "yes" .`,
+      `_:b <${RDF_NS}type> <${SH}NodeShape> .`,
+      `_:b <${SH}singleLine> "yes" .`,
+      `_:c <${RDF_NS}type> <${SH}NodeShape> .`,
+      `_:c <${SH}subsetOf> "name" .`,
+    );
+    expect(shapes.ignored).toContain('sh:uniqueMembers (value is not an xsd:boolean)');
+    expect(shapes.ignored).toContain('sh:singleLine (value is not an xsd:boolean)');
+    expect(shapes.ignored).toContain('sh:subsetOf (path not readable: unsupported)');
+  });
+});
+
+describe('multiple nodes linked to one shape through sh:shape', () => {
+  it('validates every linked node and records the shared focus census', () => {
+    const shapes = read(
+      `<${EX}Shape> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Shape> <${SH}property> _:p .`,
+      `_:p <${SH}path> <${EX}name> .`,
+      `_:p <${SH}maxCount> "0"^^<${XSD}integer> .`,
+    );
+    const data = dataOf(
+      `<${EX}a> <${SH}shape> <${EX}Shape> .`,
+      `<${EX}a> <${EX}name> "A" .`,
+      `<${EX}b> <${SH}shape> <${EX}Shape> .`,
+      `<${EX}b> <${EX}name> "B" .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(report.results.map((result) => result.focusNode)).toEqual([
+      iri(`${EX}a`),
+      iri(`${EX}b`),
+    ]);
+    expect(report.focusCensus[`I<${EX}Shape>`]).toBe(2);
+  });
+});

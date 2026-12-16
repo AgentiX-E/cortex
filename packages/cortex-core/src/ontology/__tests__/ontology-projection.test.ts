@@ -89,7 +89,7 @@ describe('compileOntology', () => {
         path: { kind: 'predicate', iri: `${EX}age` },
         constraints: [
           { component: 'sh:MaxCountConstraintComponent', maxCount: 1 },
-          { component: 'sh:DatatypeConstraintComponent', datatype: `${XSD}integer` },
+          { component: 'sh:DatatypeConstraintComponent', datatypes: [`${XSD}integer`] },
           { component: 'sh:NodeKindConstraintComponent', nodeKinds: ['literal'] },
         ],
       },
@@ -106,7 +106,7 @@ describe('compileOntology', () => {
         path: { kind: 'predicate', iri: `${EX}name` },
         constraints: [
           { component: 'sh:MinCountConstraintComponent', minCount: 1 },
-          { component: 'sh:DatatypeConstraintComponent', datatype: `${XSD}string` },
+          { component: 'sh:DatatypeConstraintComponent', datatypes: [`${XSD}string`] },
           { component: 'sh:NodeKindConstraintComponent', nodeKinds: ['literal'] },
         ],
       },
