@@ -15,6 +15,7 @@ import {
   LLMS4OL_SEMANTIC_THRESHOLD,
   alignPredictedTriplesFuzzy,
   alignPredictedTriplesSemantic,
+  buildLlms4olCompletionPrompt,
   buildLlms4olPrompt,
   canAffordCall,
   constrainReusePrediction,
@@ -24,11 +25,13 @@ import {
   llms4olDeepSeekRates,
   llms4olFuzzyRatio,
   llms4olMaxCompletionTokens,
+  mergeCompletionPredictions,
   parsePredictedTriples,
   scoreLlms4olCase,
   scoreLlms4olCaseFuzzy,
   scoreLlms4olCaseSemantic,
   scoreLlms4olDataset,
+  unplacedVocabularyTypes,
   type Llms4olEmbeddingTable,
   type Llms4olTriple,
 } from '../ontology-llms4ol.js';
@@ -458,6 +461,98 @@ describe('the prompt builder', () => {
     const defaulted = buildLlms4olPrompt('A', { context: long, terms: [], types: [] });
     expect(defaulted.user).toContain('a'.repeat(6000));
     expect(defaulted.user).not.toContain(long);
+  });
+});
+
+describe('the vocabulary completion pass', () => {
+  const sample = {
+    context: 'Farm animals include cattle and sheep. Beef is a kind of cattle product.',
+    terms: ['beef'],
+    types: ['Cattle product', 'Sheep product', 'Beef cut', 'Cattle product', ''],
+    initial: [triple('beef', 'is-a', 'cattle product')],
+  };
+
+  it('lists only types absent from the passage and unconnected in the initial ontology', () => {
+    expect(unplacedVocabularyTypes(sample.context, sample.types, sample.initial)).toEqual([
+      'Sheep product',
+      'Beef cut',
+    ]);
+  });
+
+  it('treats a type that appears in the context case-insensitively as placed', () => {
+    expect(unplacedVocabularyTypes('Lamb is a SHEEP PRODUCT.', ['sheep product'], [])).toEqual([]);
+  });
+
+  it('treats initial endpoints as placed and dedupes normalised spellings', () => {
+    const unplaced = unplacedVocabularyTypes(
+      'nothing named here',
+      ['Alpha', 'alpha', 'Beta'],
+      [triple('alpha', 'is-a', 'Gamma')],
+    );
+    expect(unplaced).toEqual(['Beta']);
+  });
+
+  it('returns an empty frozen list when nothing is unplaced', () => {
+    const unplaced = unplacedVocabularyTypes('x', [], []);
+    expect(unplaced).toEqual([]);
+    expect(Object.isFrozen(unplaced)).toBe(true);
+  });
+
+  it('builds a completion prompt that names the unplaced types and asks only for their parents', () => {
+    const prompt = buildLlms4olCompletionPrompt(sample, ['Sheep product', 'Beef cut']);
+    expect(prompt.system).toContain('"is-a"');
+    expect(prompt.user).toContain(
+      'Unplaced types (not named in the passage and absent from the existing triples): Sheep product | Beef cut',
+    );
+    expect(prompt.user).toContain('one new triple per unplaced type');
+    expect(prompt.user).toContain(
+      'The subject of each new triple must be one of the unplaced types',
+    );
+    expect(prompt.user).not.toContain('Add only the new triples that the passage states');
+  });
+
+  it('writes (none) for an empty unplaced list and caps the context', () => {
+    const empty = buildLlms4olCompletionPrompt({ context: 'abcdef', terms: [], types: [] }, [], {
+      maxContextChars: 3,
+    });
+    expect(empty.user).toContain(
+      'Unplaced types (not named in the passage and absent from the existing triples): (none)',
+    );
+    expect(empty.user).toContain('abc\n');
+    expect(empty.user).not.toContain('abcd');
+  });
+
+  it('merges only completion triples whose subject is unplaced, declared and new, sorted', () => {
+    const initial = [triple('a', 'is-a', 'b')];
+    const vocabulary = ['a', 'b', 'c', 'd', 'x'];
+    const prior = [triple('a', 'is-a', 'c'), triple('c', 'is-a', 'x')];
+    const completion = [
+      triple('a', 'is-a', 'b'),
+      triple('b', 'is-a', 'c'),
+      triple('c', 'is-a', 'b'),
+      triple('c', 'is-a', 'x'),
+      triple('d', 'is-a', 'c'),
+      triple('b', 'is-a', 'd'),
+    ];
+    const merged = mergeCompletionPredictions(prior, completion, initial, vocabulary, ['b', 'c']);
+    expect(merged).toEqual([
+      ['a', 'is-a', 'c'],
+      ['b', 'is-a', 'c'],
+      ['b', 'is-a', 'd'],
+      ['c', 'is-a', 'b'],
+      ['c', 'is-a', 'x'],
+    ]);
+  });
+
+  it('drops a completion triple whose unplaced subject is repeated in another case', () => {
+    const merged = mergeCompletionPredictions(
+      [],
+      [triple('u', 'is-a', 'p'), triple('other', 'is-a', 'p')],
+      [],
+      ['u', 'p', 'other'],
+      ['u'],
+    );
+    expect(merged).toEqual([['u', 'is-a', 'p']]);
   });
 });
 

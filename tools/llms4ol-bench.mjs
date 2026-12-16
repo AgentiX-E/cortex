@@ -30,7 +30,7 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy|semantic] [--fuzzy-threshold 0.9] [--semantic-threshold 0.9] [--embeddings vectors.json] [--thinking default|enabled|disabled] [--reasoning-effort default|low|high|max] [--prompt-variant baseline|closed-vocabulary] [--label public-test] [--predictions preds.json] [--out report.json]',
+    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy|semantic] [--fuzzy-threshold 0.9] [--semantic-threshold 0.9] [--embeddings vectors.json] [--thinking default|enabled|disabled] [--reasoning-effort default|low|high|max] [--prompt-variant baseline|closed-vocabulary] [--label public-test] [--predictions preds.json] [--complete-unplaced] [--out report.json]',
   );
 }
 
@@ -51,6 +51,7 @@ function parseArgs(argv) {
     promptVariant: 'baseline',
     label: 'public-test',
     predictions: null,
+    completeUnplaced: false,
     out: null,
   };
   const numeric = new Set(['limit', 'budget-cny', 'fuzzy-threshold', 'semantic-threshold']);
@@ -61,6 +62,10 @@ function parseArgs(argv) {
       process.exit(0);
     }
     if (!arg.startsWith('--')) throw new Error(`unknown argument ${arg}`);
+    if (arg === '--complete-unplaced') {
+      options.completeUnplaced = true;
+      continue;
+    }
     const name = arg.slice(2);
     const value = argv[index + 1];
     if (value === undefined) throw new Error(`${arg} needs a value`);
@@ -253,6 +258,7 @@ async function main() {
   const aiPath = pathToFileURL(join(REPO, 'packages', 'cortex-ai', 'dist', 'index.js')).href;
   const {
     LLMS4OL_DEEPSEEK_RATES,
+    buildLlms4olCompletionPrompt,
     buildLlms4olPrompt,
     canAffordCall,
     constrainReusePrediction,
@@ -260,8 +266,10 @@ async function main() {
     estimateTokenUpperBound,
     llms4olDeepSeekRates,
     llms4olMaxCompletionTokens,
+    mergeCompletionPredictions,
     parsePredictedTriples,
     scoreLlms4olDataset,
+    unplacedVocabularyTypes,
   } = await import(evalPath).catch((error) => {
     throw new Error(`cannot load cortex-eval build; run \`pnpm build\` first: ${error.message}`);
   });
@@ -300,14 +308,141 @@ async function main() {
   let completionTokens = 0;
   let arm = options.arm;
   const rates = llms4olDeepSeekRates(options.model);
+  let completionCases = 0;
+  let completionCalls = 0;
 
-  if (options.predictions !== null) {
+  if (options.completeUnplaced && options.predictions === null) {
+    throw new Error('--complete-unplaced needs --predictions <prior report.json>');
+  }
+  if (options.completeUnplaced && options.task !== 'B') {
+    throw new Error('--complete-unplaced is only defined for Task B');
+  }
+
+  if (options.predictions !== null && !options.completeUnplaced) {
     arm = 'provided-predictions';
     const provided = readPredictions(options.predictions, parsePredictedTriples);
     for (const record of selected) {
       if (provided.has(record.id)) predictions.set(record.id, provided.get(record.id));
     }
     attempted = selected.length;
+  } else if (options.predictions !== null && options.completeUnplaced) {
+    arm = 'deepseek-completion';
+    const provided = readPredictions(options.predictions, parsePredictedTriples);
+    const apiKey = process.env.DEEPSEEK_API_KEY;
+    if (apiKey === undefined || apiKey.trim() === '') {
+      throw new Error('DEEPSEEK_API_KEY is required for the completion pass');
+    }
+    const baseUrl = process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1';
+    const { OpenAICompatibleLLM, createUsageTally, observeUsage } = await import(aiPath).catch(
+      (error) => {
+        throw new Error(`cannot load cortex-ai build; run \`pnpm build\` first: ${error.message}`);
+      },
+    );
+    const llm = new OpenAICompatibleLLM({
+      baseUrl,
+      apiKey,
+      model: options.model,
+      ...(options.thinking === 'default' ? {} : { thinking: { type: options.thinking } }),
+      ...(options.reasoningEffort === 'default'
+        ? {}
+        : { reasoningEffort: options.reasoningEffort }),
+    });
+    const tally = createUsageTally();
+    const restore = observeUsage((usage, truncated, call) => tally.record(usage, truncated, call));
+    const maxTokens = llms4olMaxCompletionTokens(options.task, options.model);
+    try {
+      for (const record of selected) {
+        const prior = provided.get(record.id) ?? [];
+        const unplaced = unplacedVocabularyTypes(
+          record.sample.context,
+          record.sample.types,
+          record.initial,
+        );
+        if (unplaced.length === 0) {
+          predictions.set(
+            record.id,
+            constrainReusePrediction(prior, record.initial, record.vocabulary),
+          );
+          attempted += 1;
+          continue;
+        }
+        completionCases += 1;
+        const prompt = buildLlms4olCompletionPrompt(record.sample, unplaced);
+        const promptTokensEstimate =
+          estimateTokenUpperBound(prompt.system) +
+          estimateTokenUpperBound(prompt.user) +
+          estimateTokenUpperBound('\n\n');
+        if (!canAffordCall(spentCny, options.budgetCny, promptTokensEstimate, maxTokens, rates)) {
+          budgetStopped = selected.length - attempted;
+          break;
+        }
+        let reading;
+        try {
+          reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
+            temperature: 0,
+            maxTokens,
+          });
+        } catch (error) {
+          diagnostics.failedCalls += 1;
+          diagnostics.errors.push(`${record.id}: ${error.message}`);
+          break;
+        }
+        attempted += 1;
+        completionCalls += 1;
+        const snapshot = tally.snapshot();
+        promptTokens = snapshot.promptTokens;
+        completionTokens = snapshot.completionTokens;
+        spentCny = estimateCallCostCny(promptTokens, completionTokens, rates);
+        if (reading.finishReason === 'length') diagnostics.truncated += 1;
+        if (reading.content === '') diagnostics.emptyContent += 1;
+        const parsed = parsePredictedTriples(reading.content);
+        if (!parsed.ok) {
+          diagnostics.unparsed += 1;
+          if (diagnostics.rawSamples.length < 5) {
+            diagnostics.rawSamples.push({
+              id: record.id,
+              kind: parsed.reason,
+              content: reading.content.slice(0, 400),
+            });
+          }
+          predictions.set(
+            record.id,
+            constrainReusePrediction(prior, record.initial, record.vocabulary),
+          );
+          continue;
+        }
+        diagnostics.rejectedEntries += parsed.rejected;
+        if (parsed.triples.length === 0) {
+          diagnostics.parsedEmpty += 1;
+          if (diagnostics.rawSamples.length < 5) {
+            diagnostics.rawSamples.push({
+              id: record.id,
+              kind: 'parsed-empty',
+              content: reading.content.slice(0, 400),
+            });
+          }
+        }
+        const merged = mergeCompletionPredictions(
+          prior,
+          parsed.triples,
+          record.initial,
+          record.vocabulary,
+          unplaced,
+        );
+        if (merged.length === 0 && prior.length > 0) diagnostics.filteredToEmpty += 1;
+        if (parsed.rejected > 0 && diagnostics.rawSamples.length < 5) {
+          diagnostics.rawSamples.push({
+            id: record.id,
+            kind: 'rejected-entries',
+            rejected: parsed.rejected,
+            content: reading.content.slice(0, 400),
+          });
+        }
+        predictions.set(record.id, merged);
+      }
+    } finally {
+      restore();
+    }
   } else {
     const apiKey = process.env.DEEPSEEK_API_KEY;
     if (apiKey === undefined || apiKey.trim() === '') {
@@ -428,7 +563,7 @@ async function main() {
     tool: 'tools/llms4ol-bench.mjs',
     task: options.task,
     arm,
-    model: arm === 'deepseek' ? options.model : null,
+    model: arm === 'provided-predictions' ? null : options.model,
     label: options.label,
     dataset: basename(options.input),
     datasetSha256,
@@ -456,6 +591,9 @@ async function main() {
     thinking: options.thinking === 'default' ? null : options.thinking,
     reasoningEffort: options.reasoningEffort === 'default' ? null : options.reasoningEffort,
     promptVariant: options.promptVariant,
+    completionPass: options.completeUnplaced
+      ? { cases: completionCases, calls: completionCalls }
+      : null,
     evaluator:
       options.family === 'fuzzy'
         ? 'RapidFuzz Indel ratio + Hungarian aligned fuzzy graph similarity + micro task-group rows (no semantic)'
@@ -467,7 +605,7 @@ async function main() {
   console.log(
     `llms4ol: task=${meta.task} arm=${meta.arm} dataset=${meta.dataset} sha256=${datasetSha256.slice(0, 12)} cases=${records.length} requested=${selected.length} attempted=${attempted} budgetStopped=${budgetStopped} complete=${complete}`,
   );
-  if (arm === 'deepseek') {
+  if (arm !== 'provided-predictions') {
     console.log(
       `cost: promptTokens=${promptTokens} completionTokens=${completionTokens} cny=${meta.spent.cny} budgetCny=${options.budgetCny}`,
     );

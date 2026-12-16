@@ -820,6 +820,105 @@ export function constrainReusePrediction(
   return Object.freeze(kept);
 }
 
+/**
+ * The Task B vocabulary items that can only be placed by classifying their own wording: types
+ * that the passage never names and that no existing triple connects. Every one of them still has
+ * a place in the extended ontology; the passage states the surrounding hierarchy and the item's
+ * name carries its parent, so they are listed explicitly for a focused classification pass instead
+ * of being left for the free-generation call to overlook.
+ */
+export function unplacedVocabularyTypes(
+  context: string,
+  types: readonly string[],
+  initial: readonly Llms4olTriple[],
+): readonly string[] {
+  const text = normaliseText(context);
+  const endpoints = new Set<string>();
+  for (const [subject, , object] of initial) {
+    endpoints.add(normaliseText(subject));
+    endpoints.add(normaliseText(object));
+  }
+  const seen = new Set<string>();
+  const unplaced: string[] = [];
+  for (const type of types) {
+    const key = normaliseText(type);
+    if (key === '' || seen.has(key)) continue;
+    seen.add(key);
+    if (endpoints.has(key)) continue;
+    if (text.includes(key)) continue;
+    unplaced.push(type);
+  }
+  return Object.freeze(unplaced);
+}
+
+/**
+ * Build the focused Task B completion prompt for the unplaced vocabulary types of one case.
+ *
+ * The baseline prompt asks for the triples the passage states, which cannot surface an item the
+ * passage never names; this prompt narrows the question to that item's parent in the closed Types
+ * vocabulary and states that the parent must be chosen from the item's wording, domain meaning and
+ * the passage topic. It never asks for anything outside the listed items, so the completion stays
+ * a closed-vocabulary classification rather than a second open extraction pass.
+ */
+export function buildLlms4olCompletionPrompt(
+  sample: Llms4olSample,
+  unplaced: readonly string[],
+  options: { readonly maxContextChars?: number } = {},
+): Llms4olPrompt {
+  const cap = options.maxContextChars ?? 6000;
+  const context = sample.context.slice(0, cap);
+  const list = (items: readonly string[]): string =>
+    items.length === 0 ? '(none)' : items.join(' | ');
+  const initial = JSON.stringify(sample.initial ?? []);
+  return Object.freeze({
+    system: SYSTEM_PROMPT_BASE,
+    user: [
+      'Passage:',
+      context,
+      '',
+      `Types (closed vocabulary): ${list(sample.types)}`,
+      `Terms (closed vocabulary): ${list(sample.terms)}`,
+      `Existing ontology triples (do not repeat): ${initial}`,
+      '',
+      `Unplaced types (not named in the passage and absent from the existing triples): ${list(unplaced)}`,
+      '',
+      'Completion rules:',
+      '- Classify every unplaced type listed above, one new triple per unplaced type.',
+      '- Attach it with "is-a" to its most specific parent type from the Types closed vocabulary, or with "instance-of" when the entry names an individual instance.',
+      '- The passage does not name these entries; infer the parent from the wording and domain meaning of the entry and from the hierarchy the passage and existing triples describe.',
+      '- The subject of each new triple must be one of the unplaced types; use the exact spelling of the vocabulary entries.',
+      'Return the JSON array of new triples now.',
+    ].join('\n'),
+  });
+}
+
+/**
+ * Merge a focused completion pass into prior Task B predictions: prior triples are kept, and the
+ * completion adds only new triples whose subject is one of that case's unplaced types, both
+ * endpoints are declared in the closed vocabulary and the triple is not already in the initial
+ * ontology. The union is sorted by triple key so a report is deterministic.
+ */
+export function mergeCompletionPredictions(
+  prior: readonly Llms4olTriple[],
+  completion: readonly Llms4olTriple[],
+  initial: readonly Llms4olTriple[],
+  vocabulary: readonly string[],
+  unplaced: readonly string[],
+): readonly Llms4olTriple[] {
+  const unplacedKeys = new Set(unplaced.map(normaliseText));
+  const added = constrainReusePrediction(completion, initial, vocabulary).filter(([subject]) =>
+    unplacedKeys.has(normaliseText(subject)),
+  );
+  const merged = new Map<string, Llms4olTriple>();
+  for (const triple of constrainReusePrediction(prior, initial, vocabulary)) {
+    merged.set(tripleKey(triple), triple);
+  }
+  for (const triple of added) merged.set(tripleKey(triple), triple);
+  const out = [...merged.values()];
+  out.sort((left, right) => tripleKey(left).localeCompare(tripleKey(right)));
+  return Object.freeze(out);
+}
+
 /** Build the system/user pair for one sample; the context is capped to bound the call's bill. */
 export function buildLlms4olPrompt(
   task: Llms4olTask,

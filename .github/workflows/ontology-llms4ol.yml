@@ -88,15 +88,21 @@ on:
         required: false
         default: 'public-test'
         type: string
+      prior_run_id:
+        description: 'Run id whose llms4ol-report predictions are reused as the prior pass; enables the Task B vocabulary completion pass'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   llms4ol:
     name: llms4ol (deepseek, budgeted)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -133,6 +139,36 @@ jobs:
             -o "$RUNNER_TEMP/llms4ol-dataset.json" "$URL"
           wc -c "$RUNNER_TEMP/llms4ol-dataset.json"
 
+      - name: Fetch prior predictions for the completion pass
+        if: ${{ github.event.inputs.prior_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.inputs.prior_run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          artifact_id=$(curl -fsSL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/actions/runs/$RUN_ID/artifacts" \
+            | python3 -c "import json,sys; arts=json.load(sys.stdin)['artifacts']; a=[x for x in arts if x['name']=='llms4ol-report'][0]; print(a['id'])")
+          curl -fsSL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -o "$RUNNER_TEMP/llms4ol-prior.zip" \
+            "https://api.github.com/repos/$REPO/actions/artifacts/$artifact_id/zip"
+          unzip -o -q "$RUNNER_TEMP/llms4ol-prior.zip" -d "$RUNNER_TEMP/prior"
+          python3 - "$RUNNER_TEMP/prior/llms4ol-report.json" "$RUNNER_TEMP/llms4ol-prior-predictions.json" <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1]))
+          predictions = report.get('predictions')
+          if not isinstance(predictions, dict):
+              raise SystemExit('prior report has no predictions map')
+          with open(sys.argv[2], 'w') as handle:
+              json.dump(predictions, handle)
+          print('prior predictions', len(predictions))
+          PY
+
       - name: Score the ontology-learning arm
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
@@ -145,7 +181,12 @@ jobs:
           REASONING_EFFORT: ${{ github.event.inputs.reasoning_effort }}
           PROMPT_VARIANT: ${{ github.event.inputs.prompt_variant }}
           LABEL: ${{ github.event.inputs.label }}
+          PRIOR_RUN_ID: ${{ github.event.inputs.prior_run_id }}
         run: |
+          extra=()
+          if [ -n "$PRIOR_RUN_ID" ]; then
+            extra=(--predictions "$RUNNER_TEMP/llms4ol-prior-predictions.json" --complete-unplaced)
+          fi
           node tools/llms4ol-bench.mjs \
             --task "$TASK" \
             --input "$RUNNER_TEMP/llms4ol-dataset.json" \
@@ -158,6 +199,7 @@ jobs:
             --reasoning-effort "$REASONING_EFFORT" \
             --prompt-variant "$PROMPT_VARIANT" \
             --label "$LABEL" \
+            "${extra[@]}" \
             --out "$RUNNER_TEMP/llms4ol-report.json"
 
       - name: Upload the reading
