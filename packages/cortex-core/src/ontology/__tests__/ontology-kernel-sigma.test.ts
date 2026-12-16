@@ -373,7 +373,10 @@ describe('S patches', () => {
     expect(
       apply(
         signed(
-          baseSigma({ a: 'inject', delta: { op: 'inject', unit: 'S', target: 'urn:A', value: bad } }),
+          baseSigma({
+            a: 'inject',
+            delta: { op: 'inject', unit: 'S', target: 'urn:A', value: bad },
+          }),
         ),
       ),
     ).toMatchObject({ ok: false, code: 'dl-violation', path: 'unknown-datatype' });
