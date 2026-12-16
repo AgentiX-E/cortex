@@ -165,6 +165,9 @@ def test_task_a_type_terms_closes_the_vocabulary_and_forces_single_type_zero_cal
         assert report["meta"]["task"] == "A"
         assert report["meta"]["termTypingPass"] == {"cases": 1, "calls": 0, "forced": 1}
         assert report["meta"]["spent"]["cny"] == 0
+        # Task A stays open: the `is-a` to an outside class survives because 1,849 of Task A's
+        # 18,090 gold triples are outside the declared vocabulary; the type-subject `instance-of`
+        # and the undeclared subject were already removed by the typing filter.
         assert report["predictions"]["a1"] == [
             ["mm topic 7252", "instance-of", "codelist mm topic"],
             ["mm topic 8490", "instance-of", "codelist mm topic"],

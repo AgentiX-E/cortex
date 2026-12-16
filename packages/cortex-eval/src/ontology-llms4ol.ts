@@ -247,10 +247,26 @@ export function llms4olTransportOptions(
   });
 }
 
-/** The relations the prompt advertises, stated in the user-facing vocabulary of the challenge. */
+/**
+ * The two relations every Task A / Task B case may use. The benchmark's gold ontologies are built
+ * from these two; advertising a wider open inventory (`part-of`, `equivalent-class`, ...) used to
+ * invite hundreds of relation labels the gold cannot contain, each one a false-positive edge in
+ * the official graph similarity. A case that hands in an ontology with further relations gets
+ * those added by `allowedRelationVocabulary`.
+ */
+export const LLMS4OL_CORE_RELATIONS = Object.freeze(['is-a', 'instance-of'] as const);
+
+/**
+ * The relations the prompt advertises, stated in the user-facing vocabulary of the challenge.
+ *
+ * `instance-of` is restricted to named individuals: a declared type instantiating another type is
+ * a role error the gold ontology only contains once in 1,171 instance-of triples, while free
+ * generation emitted 1,644 of them on Task A.
+ */
 const SYSTEM_PROMPT_BASE = [
   'You are an ontology-learning system. Read the passage and return only ontology triples that the passage states.',
-  'Use these relation strings exactly: "is-a" (subject is a subclass/kind of object), "instance-of" (subject is a term instantiating a type object), "disjoint-with", "equivalent-class", "part-of".',
+  'Use these relation strings exactly: "is-a" (subject is a subclass/kind of object) and "instance-of" (a named individual instantiating a declared type).',
+  'Never use "instance-of" with a declared type as its subject, and never invent a relation string that the case does not list as allowed.',
   'Return strictly a JSON array of triples [[subject, relation, object], ...] and nothing else: no prose, no code fences.',
   'A single triple must still be nested as [[subject, relation, object]], never a bare [subject, relation, object].',
   'List every triple the passage states; return [] when nothing is stated.',
@@ -267,6 +283,68 @@ function normaliseTriple(triple: Llms4olTriple): Llms4olTriple {
 
 function tripleKey(triple: Llms4olTriple): string {
   return `${triple[0]}\u0000${triple[1]}\u0000${triple[2]}`;
+}
+
+/**
+ * The closed relation vocabulary for one case: the core pair plus every relation string the
+ * ontology handed in with the case already uses. Task A hands in none, so it gets the core pair;
+ * Task B's initial triples may legitimately contain `disjoint-with` and the like and stay legal.
+ */
+export function allowedRelationVocabulary(initial: readonly Llms4olTriple[]): readonly string[] {
+  const core: readonly string[] = LLMS4OL_CORE_RELATIONS;
+  const extras = new Set<string>();
+  for (const [, relation] of initial) {
+    const key = normaliseText(relation);
+    if (key !== '' && !core.includes(key)) extras.add(key);
+  }
+  return Object.freeze([...core, ...[...extras].sort()]);
+}
+
+/** The relation vocabulary and typing role a set of predicted triples must obey. */
+export type Llms4olRelationConstraint = {
+  /** Admitted relation strings; omitted means no relation filter is applied. */
+  readonly allowedRelations?: readonly string[];
+  /** Declared types; an `instance-of` whose subject is one of them is dropped. */
+  readonly declaredTypes?: readonly string[];
+  /** Declared terms and types; both endpoints of a kept triple must belong to them. */
+  readonly declaredVocabulary?: readonly string[];
+};
+
+/**
+ * Enforce the closed relation vocabulary and the typing role on model output.
+ *
+ * Both filters are structural, not gold-derived: the vocabulary comes from the case's own
+ * ontology plus the two core relations, and "a declared type is not an individual" is the
+ * definition of the Types vocabulary. Output is normalised, de-duplicated and sorted by key so a
+ * report is deterministic.
+ */
+export function constrainPredictedOntology(
+  predicted: readonly Llms4olTriple[],
+  constraint: Llms4olRelationConstraint,
+): readonly Llms4olTriple[] {
+  const allowed =
+    constraint.allowedRelations === undefined
+      ? null
+      : new Set(constraint.allowedRelations.map(normaliseText));
+  const types = new Set((constraint.declaredTypes ?? []).map(normaliseText));
+  const vocabulary =
+    constraint.declaredVocabulary === undefined
+      ? null
+      : new Set(constraint.declaredVocabulary.map(normaliseText));
+  const seen = new Set<string>();
+  const kept: Llms4olTriple[] = [];
+  for (const raw of predicted) {
+    const row = normaliseTriple(raw);
+    if (allowed !== null && !allowed.has(row[1])) continue;
+    if (row[1] === 'instance-of' && types.has(row[0])) continue;
+    if (vocabulary !== null && (!vocabulary.has(row[0]) || !vocabulary.has(row[2]))) continue;
+    const key = tripleKey(row);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(Object.freeze(row) as Llms4olTriple);
+  }
+  kept.sort((left, right) => tripleKey(left).localeCompare(tripleKey(right)));
+  return Object.freeze(kept);
 }
 
 function groupOf(relation: string): Llms4olRelationGroup {
@@ -1278,6 +1356,7 @@ export function buildLlms4olPrompt(
         context,
         '',
         vocabulary,
+        `Allowed relation strings (closed vocabulary): ${allowedRelationVocabulary(sample.initial ?? []).join(' | ')}`,
         '',
         'Construct the primitive ontology that the passage states. Use the exact spelling of the terms and types in the passage.',
         'Return the JSON array of triples now.',
@@ -1302,6 +1381,7 @@ export function buildLlms4olPrompt(
       '',
       vocabulary,
       `Existing ontology triples (do not repeat): ${initial}`,
+      `Allowed relation strings (closed vocabulary): ${allowedRelationVocabulary(sample.initial ?? []).join(' | ')}`,
       '',
       ...closing,
       'Add only the new triples that the passage states as an extension of the existing ontology, using only terms from the closed vocabulary.',

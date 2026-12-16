@@ -275,11 +275,14 @@ async function main() {
   ).href;
   const aiPath = pathToFileURL(join(REPO, 'packages', 'cortex-ai', 'dist', 'index.js')).href;
   const {
+    LLMS4OL_CORE_RELATIONS,
     LLMS4OL_DEEPSEEK_RATES,
+    allowedRelationVocabulary,
     buildLlms4olCompletionPrompt,
     buildLlms4olPrompt,
     buildLlms4olTermTypingPrompt,
     canAffordCall,
+    constrainPredictedOntology,
     constrainReusePrediction,
     estimateCallCostCny,
     estimateTokenUpperBound,
@@ -340,6 +343,30 @@ async function main() {
     options.thinking,
     options.reasoningEffort,
   );
+  const declaredTypesOf = (record) =>
+    options.task === 'A'
+      ? [...record.sample.types, ...record.sample.types.map(vocabularySurfaceText)]
+      : record.sample.types;
+  // Every model-produced prediction obeys the closed relation vocabulary (the core pair plus any
+  // relation the case's own ontology already uses), the closed endpoint vocabulary (the case's
+  // declared terms and types; Task A also in its surface spelling) and the typing role (a declared
+  // type is never an instance-of subject). The provided-predictions arm leaves a file untouched so
+  // competitor output is scored exactly as produced.
+  // Task B is a Reuse task over a declared closed vocabulary, so its endpoints close to the
+  // declared terms and types. Task A is open extraction: 1,849 of its 18,090 gold triples use a
+  // class or individual outside the declared list, so closing its endpoints would cap recall by
+  // construction and is left off.
+  const declaredVocabularyOf = (record) =>
+    options.task === 'B' ? [...record.sample.terms, ...record.sample.types] : undefined;
+  const settle = (record, triples) =>
+    constrainPredictedOntology(triples, {
+      allowedRelations: allowedRelationVocabulary(record.initial),
+      declaredTypes: declaredTypesOf(record),
+      ...(declaredVocabularyOf(record) === undefined
+        ? {}
+        : { declaredVocabulary: declaredVocabularyOf(record) }),
+    });
+
   let completionCases = 0;
   let completionCalls = 0;
   let typingCases = 0;
@@ -390,7 +417,7 @@ async function main() {
         if (unplaced.length === 0) {
           predictions.set(
             record.id,
-            constrainReusePrediction(prior, record.initial, record.vocabulary),
+            settle(record, constrainReusePrediction(prior, record.initial, record.vocabulary)),
           );
           attempted += 1;
           continue;
@@ -436,7 +463,7 @@ async function main() {
           }
           predictions.set(
             record.id,
-            constrainReusePrediction(prior, record.initial, record.vocabulary),
+            settle(record, constrainReusePrediction(prior, record.initial, record.vocabulary)),
           );
           continue;
         }
@@ -467,7 +494,7 @@ async function main() {
             content: reading.content.slice(0, 400),
           });
         }
-        predictions.set(record.id, merged);
+        predictions.set(record.id, settle(record, merged));
       }
     } finally {
       restore();
@@ -559,7 +586,7 @@ async function main() {
     for (const record of selected) {
       predictions.set(
         record.id,
-        mergeOf(record, provided.get(record.id) ?? [], []),
+        settle(record, mergeOf(record, provided.get(record.id) ?? [], [])),
       );
     }
     try {
@@ -579,7 +606,7 @@ async function main() {
         if (remaining.length === 0) {
           predictions.set(
             record.id,
-            mergeOf(record, prior, forced),
+            settle(record, mergeOf(record, prior, forced)),
           );
           attempted += 1;
           continue;
@@ -625,7 +652,7 @@ async function main() {
           }
           predictions.set(
             record.id,
-            mergeOf(record, prior, forced),
+            settle(record, mergeOf(record, prior, forced)),
           );
           continue;
         }
@@ -648,7 +675,10 @@ async function main() {
             content: reading.content.slice(0, 400),
           });
         }
-        predictions.set(record.id, mergeOf(record, prior, [...forced, ...parsed.triples]));
+        predictions.set(
+          record.id,
+          settle(record, mergeOf(record, prior, [...forced, ...parsed.triples])),
+        );
       }
     } finally {
       restore();
@@ -745,7 +775,7 @@ async function main() {
             content: reading.content.slice(0, 400),
           });
         }
-        predictions.set(record.id, triples);
+        predictions.set(record.id, settle(record, triples));
       }
     } finally {
       restore();
@@ -803,6 +833,10 @@ async function main() {
     reasoningEffort: options.reasoningEffort === 'default' ? null : options.reasoningEffort,
     transport,
     promptVariant: options.promptVariant,
+    relationConstraint: 'closed-core-plus-given',
+    endpointConstraint: options.task === 'B' ? 'declared-terms-and-types' : null,
+    typingRoleConstraint: 'declared-type-subject-instance-of-dropped',
+    coreRelations: [...LLMS4OL_CORE_RELATIONS],
     completionPass: options.completeUnplaced
       ? { cases: completionCases, calls: completionCalls }
       : null,

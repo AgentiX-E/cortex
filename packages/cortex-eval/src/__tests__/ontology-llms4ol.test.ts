@@ -18,7 +18,9 @@ import {
   buildLlms4olCompletionPrompt,
   buildLlms4olPrompt,
   buildLlms4olTermTypingPrompt,
+  allowedRelationVocabulary,
   canAffordCall,
+  constrainPredictedOntology,
   constrainReusePrediction,
   estimateCallCostCny,
   estimateTokenUpperBound,
@@ -1074,5 +1076,88 @@ describe('the semantic graph similarity', () => {
       semanticThreshold: 0.999,
     });
     expect(strict.totals.macroGraph.graphSimilarity).toBeLessThan(0.5);
+  });
+});
+
+
+describe('the closed relation and typing-role constraints', () => {
+  it('allows the core pair plus any relation the given ontology already uses', () => {
+    expect(allowedRelationVocabulary([])).toEqual(['is-a', 'instance-of']);
+    expect(
+      allowedRelationVocabulary([
+        triple('a', 'is-a', 'b'),
+        triple('c', 'disjoint-with', 'd'),
+        triple('e', 'Part-Of', 'f'),
+        triple('g', 'disjoint-with', 'h'),
+      ]),
+    ).toEqual(['is-a', 'instance-of', 'disjoint-with', 'part-of']);
+  });
+
+  it('drops relations outside the closed set and sorts the rest', () => {
+    const kept = constrainPredictedOntology(
+      [
+        triple('a', 'part-of', 'b'),
+        triple('A', 'IS-A', 'B'),
+        triple('c', 'instance-of', 'D'),
+        triple('a', 'is-a', 'b'),
+      ],
+      { allowedRelations: ['is-a', 'instance-of'] },
+    );
+    expect(kept).toEqual([
+      ['a', 'is-a', 'b'],
+      ['c', 'instance-of', 'd'],
+    ]);
+  });
+
+  it('drops an instance-of whose subject is a declared type but keeps one over a term', () => {
+    const kept = constrainPredictedOntology(
+      [
+        triple('animal', 'instance-of', 'mammal'),
+        triple('rex', 'instance-of', 'animal'),
+        triple('animal', 'is-a', 'mammal'),
+      ],
+      { allowedRelations: ['is-a', 'instance-of'], declaredTypes: [' Mammal ', 'animal'] },
+    );
+    expect(kept).toEqual([
+      ['animal', 'is-a', 'mammal'],
+      ['rex', 'instance-of', 'animal'],
+    ]);
+  });
+
+  it('closes both endpoints to the declared vocabulary when one is passed', () => {
+    const kept = constrainPredictedOntology(
+      [
+        triple('alpha', 'is-a', 'Beta'),
+        triple('alpha', 'is-a', 'free phrase'),
+        triple('free phrase', 'instance-of', 'beta'),
+        triple('alpha', 'is-a', 'beta'),
+      ],
+      { declaredVocabulary: ['Alpha', ' beta '] },
+    );
+    expect(kept).toEqual([['alpha', 'is-a', 'beta']]);
+  });
+
+  it('leaves both constraints off when neither is passed', () => {
+    const all = [triple('a', 'part-of', 'b'), triple('c', 'instance-of', 'd')];
+    expect(constrainPredictedOntology(all, {})).toEqual([
+      ['a', 'part-of', 'b'],
+      ['c', 'instance-of', 'd'],
+    ]);
+  });
+
+  it('advertises only the allowed relations in the prompt', () => {
+    const a = buildLlms4olPrompt('A', { context: 'x', terms: [], types: ['T'] });
+    expect(a.system).not.toContain('part-of');
+    expect(a.system).not.toContain('equivalent-class');
+    expect(a.user).toContain('Allowed relation strings (closed vocabulary): is-a | instance-of');
+    const b = buildLlms4olPrompt('B', {
+      context: 'x',
+      terms: ['t'],
+      types: ['T'],
+      initial: [triple('a', 'disjoint-with', 'b')],
+    });
+    expect(b.user).toContain(
+      'Allowed relation strings (closed vocabulary): is-a | instance-of | disjoint-with',
+    );
   });
 });
