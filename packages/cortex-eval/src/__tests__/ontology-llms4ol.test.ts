@@ -27,15 +27,19 @@ import {
   llms4olFuzzyRatio,
   llms4olMaxCompletionTokens,
   mergeCompletionPredictions,
+  mergeTaskATermTypingPredictions,
   mergeTermTypingPredictions,
   parsePredictedTriples,
   scoreLlms4olCase,
   scoreLlms4olCaseFuzzy,
   scoreLlms4olCaseSemantic,
   scoreLlms4olDataset,
+  restrictTaskATermTyping,
   singleTypeAssignments,
+  unplacedTaskATerms,
   unplacedVocabularyTerms,
   unplacedVocabularyTypes,
+  vocabularySurfaceText,
   type Llms4olEmbeddingTable,
   type Llms4olTriple,
 } from '../ontology-llms4ol.js';
@@ -736,6 +740,95 @@ describe('the term typing pass', () => {
     const merged = mergeTermTypingPredictions([], [], [], [], [], []);
     expect(merged).toEqual([]);
     expect(Object.isFrozen(merged)).toBe(true);
+    expect(
+      mergeTermTypingPredictions(
+        [triple('arg', 'instance-of', 'currency')],
+        [],
+        [],
+        ['arg', 'currency'],
+        ['arg'],
+        ['', 'currency'],
+      ),
+    ).toEqual([['arg', 'instance-of', 'currency']]);
+  });
+});
+
+describe('the Task A closed-vocabulary typing pass', () => {
+  const terms = ['mm_topic_7252', 'Codelist_MM', 'mm_topic_7252', ''];
+  const types = ['codelist_mm_topic', 'mm_topic_computational_co2'];
+
+  it('expands underscore identifiers into the natural-language surface form', () => {
+    expect(vocabularySurfaceText('MM_Topic_7252')).toBe('mm topic 7252');
+    expect(vocabularySurfaceText('  plain   text ')).toBe('plain text');
+    expect(vocabularySurfaceText('   ')).toBe('');
+  });
+
+  it('canonicalises endpoints, enforces the closed instance-of vocabulary and keeps other relations', () => {
+    const prior: readonly Llms4olTriple[] = [
+      triple('mm_topic_7252', 'instance-of', 'mm_topic_computational_co2'),
+      triple('mm_topic_7252', 'instance-of', 'mm_topic_7252'),
+      triple('mm_topic_7252', 'instance-of', 'not a type'),
+      triple('undeclared', 'instance-of', 'codelist_mm_topic'),
+      triple('mm topic 7252', 'is-a', 'outside vocabulary'),
+      triple('mm_topic_7252', 'instance-of', 'mm_topic_computational_co2'),
+    ];
+    const kept = restrictTaskATermTyping(prior, terms, [...types, '']);
+    expect(kept).toEqual([
+      ['mm topic 7252', 'instance-of', 'mm topic computational co2'],
+      ['mm topic 7252', 'is-a', 'outside vocabulary'],
+    ]);
+    expect(Object.isFrozen(kept)).toBe(true);
+    expect(Object.isFrozen(kept[0])).toBe(true);
+  });
+
+  it('drops every instance-of triple when the case declares no terms', () => {
+    const prior: readonly Llms4olTriple[] = [
+      triple('some individual', 'instance-of', 'some type'),
+      triple('child', 'is-a', 'parent'),
+    ];
+    expect(restrictTaskATermTyping(prior, [], ['some type'])).toEqual([
+      ['child', 'is-a', 'parent'],
+    ]);
+  });
+
+  it('lists the declared terms that no legal predicted instance-of places yet', () => {
+    const predicted: readonly Llms4olTriple[] = [
+      triple('mm_topic_7252', 'instance-of', 'codelist_mm_topic'),
+      triple('mm topic 7252', 'instance-of', 'codelist mm topic'),
+      triple('codelist_mm', 'is-a', 'mm_topic_computational_co2'),
+      triple('pool', 'instance-of', 'pool'),
+      triple('pool', 'instance-of', 'not a type'),
+    ];
+    expect(unplacedTaskATerms(predicted, [...terms, 'pool'], types)).toEqual([
+      'codelist mm',
+      'pool',
+    ]);
+    expect(Object.isFrozen(unplacedTaskATerms([], [...terms, 'pool'], types))).toBe(true);
+    expect(unplacedTaskATerms([], [], types)).toEqual([]);
+  });
+
+  it('merges a focused typing pass, replacing a conflicting prior type and ignoring illegal rows', () => {
+    const prior: readonly Llms4olTriple[] = [
+      triple('mm_topic_7252', 'instance-of', 'codelist_mm_topic'),
+      triple('mm_topic_7252', 'is-a', 'context class'),
+      triple('mm_topic_7252', 'instance-of', 'mm_topic_computational_co2'),
+      triple('codelist_mm', 'is-a', 'codelist mm topic'),
+    ];
+    const typing: readonly Llms4olTriple[] = [
+      triple('mm_topic_7252', 'instance-of', 'mm_topic_computational_co2'),
+      triple('mm_topic_7252', 'instance-of', 'codelist_mm_topic'),
+      triple('mm_topic_7252', 'is-a', 'ignored'),
+      triple('undeclared', 'instance-of', 'codelist_mm_topic'),
+      triple('codelist_mm', 'instance-of', 'not a type'),
+    ];
+    const merged = mergeTaskATermTypingPredictions(prior, typing, terms, types);
+    expect(merged).toEqual([
+      ['codelist mm', 'is-a', 'codelist mm topic'],
+      ['mm topic 7252', 'instance-of', 'codelist mm topic'],
+      ['mm topic 7252', 'is-a', 'context class'],
+    ]);
+    expect(Object.isFrozen(merged)).toBe(true);
+    expect(mergeTaskATermTypingPredictions([], [], [], [])).toEqual([]);
   });
 });
 

@@ -1088,6 +1088,133 @@ export function mergeTermTypingPredictions(
   return Object.freeze(out);
 }
 
+/**
+ * The surface spelling of a vocabulary identifier in ontology triples.
+ *
+ * Task A publishes some Terms and Types as underscore-separated identifiers (`mm_topic_7252`), while
+ * the triples it states and the official scorer's `normalize` use natural-language text with single
+ * spaces. Expanding underscores gives both the prompt and the closed-vocabulary match the spelling
+ * the triples use; the official normalise (case and whitespace only) is left untouched for scoring.
+ */
+export function vocabularySurfaceText(value: string): string {
+  return normaliseText(value).replace(/_/gu, ' ');
+}
+
+/**
+ * Canonicalise a Task A prediction's spelling and enforce its closed term vocabulary.
+ *
+ * Every endpoint is expanded to its surface spelling and de-duplicated. `instance-of` is closed:
+ * its subject must be a declared term and its object a declared type, so a case that declares no
+ * terms has no `instance-of` triple at all, and a self-typing triple or one outside the two
+ * vocabularies is removed. Every other relation is kept as stated because the passage can name
+ * subclasses beyond the declared Types. The result is sorted by triple key and frozen.
+ */
+export function restrictTaskATermTyping(
+  predicted: readonly Llms4olTriple[],
+  terms: readonly string[],
+  types: readonly string[],
+): readonly Llms4olTriple[] {
+  const termKeys = new Set<string>();
+  for (const term of terms) {
+    const key = vocabularySurfaceText(term);
+    if (key !== '') termKeys.add(key);
+  }
+  const typeKeys = new Set<string>();
+  for (const type of types) {
+    const key = vocabularySurfaceText(type);
+    if (key !== '') typeKeys.add(key);
+  }
+  const seen = new Set<string>();
+  const kept: Llms4olTriple[] = [];
+  for (const [subject, relation, object] of predicted) {
+    const row = Object.freeze([
+      vocabularySurfaceText(subject),
+      normaliseText(relation),
+      vocabularySurfaceText(object),
+    ]) as Llms4olTriple;
+    if (row[1] === 'instance-of') {
+      if (!termKeys.has(row[0]) || !typeKeys.has(row[2]) || row[0] === row[2]) continue;
+    }
+    const key = tripleKey(row);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    kept.push(row);
+  }
+  kept.sort((left, right) => tripleKey(left).localeCompare(tripleKey(right)));
+  return Object.freeze(kept);
+}
+
+/**
+ * Task A terms that no legal predicted `instance-of` places into a declared type yet.
+ *
+ * Terms are expanded to their surface spelling and de-duplicated, so the focused prompt and the
+ * merge refer to the same strings the closed vocabulary admits. A placement only counts when the
+ * subject is a declared term, the object a declared type and the two differ.
+ */
+export function unplacedTaskATerms(
+  predicted: readonly Llms4olTriple[],
+  terms: readonly string[],
+  types: readonly string[],
+): readonly string[] {
+  const typeKeys = new Set<string>();
+  for (const type of types) {
+    const key = vocabularySurfaceText(type);
+    if (key !== '') typeKeys.add(key);
+  }
+  const declared: string[] = [];
+  const declaredKeys = new Set<string>();
+  for (const term of terms) {
+    const key = vocabularySurfaceText(term);
+    if (key === '' || declaredKeys.has(key)) continue;
+    declaredKeys.add(key);
+    declared.push(key);
+  }
+  const placed = new Set<string>();
+  for (const [subject, relation, object] of predicted) {
+    if (normaliseText(relation) !== 'instance-of') continue;
+    const subjectKey = vocabularySurfaceText(subject);
+    const objectKey = vocabularySurfaceText(object);
+    if (subjectKey !== objectKey && declaredKeys.has(subjectKey) && typeKeys.has(objectKey)) {
+      placed.add(subjectKey);
+    }
+  }
+  return Object.freeze(declared.filter((term) => !placed.has(term)));
+}
+
+/**
+ * Merge a focused Task A term-typing pass into prior predictions.
+ *
+ * The constrained prior keeps every non-typing relation and only legal `instance-of` rows. A
+ * focused typing triple is legal under the same closed vocabulary, and the first focused triple for
+ * a term replaces every prior `instance-of` of that term because the focused pass is the later,
+ * narrower answer; focused triples with any other relation are ignored. The result is sorted by
+ * triple key and frozen.
+ */
+export function mergeTaskATermTypingPredictions(
+  prior: readonly Llms4olTriple[],
+  typing: readonly Llms4olTriple[],
+  terms: readonly string[],
+  types: readonly string[],
+): readonly Llms4olTriple[] {
+  const base = restrictTaskATermTyping(prior, terms, types);
+  const focused = restrictTaskATermTyping(typing, terms, types).filter(
+    ([, relation]) => relation === 'instance-of',
+  );
+  const bySubject = new Map<string, Llms4olTriple>();
+  for (const triple of focused) {
+    if (!bySubject.has(triple[0])) bySubject.set(triple[0], triple);
+  }
+  const merged = new Map<string, Llms4olTriple>();
+  for (const triple of base) {
+    if (triple[1] === 'instance-of' && bySubject.has(triple[0])) continue;
+    merged.set(tripleKey(triple), triple);
+  }
+  for (const triple of bySubject.values()) merged.set(tripleKey(triple), triple);
+  const out = [...merged.values()];
+  out.sort((left, right) => tripleKey(left).localeCompare(tripleKey(right)));
+  return Object.freeze(out);
+}
+
 /** Build the system/user pair for one sample; the context is capped to bound the call's bill. */
 export function buildLlms4olPrompt(
   task: Llms4olTask,

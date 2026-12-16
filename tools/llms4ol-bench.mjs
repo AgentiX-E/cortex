@@ -146,9 +146,6 @@ function parseArgs(argv) {
   if (options.termTyping && options.predictions === null) {
     throw new Error('--type-terms needs --predictions <prior report.json>');
   }
-  if (options.termTyping && options.task !== 'B') {
-    throw new Error('--type-terms is only defined for Task B');
-  }
 
   return options;
 }
@@ -289,12 +286,16 @@ async function main() {
     llms4olDeepSeekRates,
     llms4olMaxCompletionTokens,
     mergeCompletionPredictions,
+    mergeTaskATermTypingPredictions,
     mergeTermTypingPredictions,
     parsePredictedTriples,
+    restrictTaskATermTyping,
     scoreLlms4olDataset,
     singleTypeAssignments,
+    unplacedTaskATerms,
     unplacedVocabularyTerms,
     unplacedVocabularyTypes,
+    vocabularySurfaceText,
   } = await import(evalPath).catch((error) => {
     throw new Error(`cannot load cortex-eval build; run \`pnpm build\` first: ${error.message}`);
   });
@@ -497,11 +498,49 @@ async function main() {
       restore = observeUsage((usage, truncated, call) => tally.record(usage, truncated, call));
     };
     const maxTokens = llms4olMaxCompletionTokens(options.task, options.model);
+    // Task A publishes identifiers with underscores while its triples use the natural-language
+    // surface form, so the focused pass asks and assigns in that surface spelling.
+    const surfaceTerms = (record) =>
+      options.task !== 'A'
+        ? record.sample.terms
+        : [...new Set(record.sample.terms.map(vocabularySurfaceText))].filter((v) => v !== '');
+    const surfaceTypes = (record) =>
+      options.task !== 'A'
+        ? record.sample.types
+        : [...new Set(record.sample.types.map(vocabularySurfaceText))].filter((v) => v !== '');
+    const unplacedOf = (record, prior) =>
+      options.task === 'A'
+        ? unplacedTaskATerms(prior, record.sample.terms, record.sample.types)
+        : unplacedVocabularyTerms(record.sample, prior);
+    const promptSample = (record, prior) =>
+      options.task === 'A'
+        ? {
+            context: record.sample.context,
+            terms: surfaceTerms(record),
+            types: surfaceTypes(record),
+            initial: restrictTaskATermTyping(
+              prior,
+              record.sample.terms,
+              record.sample.types,
+            ).filter(([, relation]) => relation === 'instance-of'),
+          }
+        : record.sample;
+    const mergeOf = (record, prior, typing) =>
+      options.task === 'A'
+        ? mergeTaskATermTypingPredictions(prior, typing, record.sample.terms, record.sample.types)
+        : mergeTermTypingPredictions(
+            prior,
+            typing,
+            record.initial,
+            record.vocabulary,
+            record.sample.terms,
+            record.sample.types,
+          );
     const anyAmbiguous = selected.some((record) => {
       const prior = provided.get(record.id) ?? [];
-      const unplaced = unplacedVocabularyTerms(record.sample, prior);
+      const unplaced = unplacedOf(record, prior);
       return (
-        unplaced.length > 0 && singleTypeAssignments(unplaced, record.sample.types).length === 0
+        unplaced.length > 0 && singleTypeAssignments(unplaced, surfaceTypes(record)).length === 0
       );
     });
     if (anyAmbiguous && (process.env.DEEPSEEK_API_KEY ?? '').trim() === '') {
@@ -512,26 +551,19 @@ async function main() {
     for (const record of selected) {
       predictions.set(
         record.id,
-        mergeTermTypingPredictions(
-          provided.get(record.id) ?? [],
-          [],
-          record.initial,
-          record.vocabulary,
-          record.sample.terms,
-          record.sample.types,
-        ),
+        mergeOf(record, provided.get(record.id) ?? [], []),
       );
     }
     try {
       for (const record of selected) {
         const prior = provided.get(record.id) ?? [];
-        const unplaced = unplacedVocabularyTerms(record.sample, prior);
+        const unplaced = unplacedOf(record, prior);
         if (unplaced.length === 0) {
           attempted += 1;
           continue;
         }
         typingCases += 1;
-        const forced = singleTypeAssignments(unplaced, record.sample.types);
+        const forced = singleTypeAssignments(unplaced, surfaceTypes(record));
         forcedTerms += forced.length;
         // A single-type vocabulary forces every unplaced term to that type; only an ambiguous
         // type space needs a model call.
@@ -539,19 +571,12 @@ async function main() {
         if (remaining.length === 0) {
           predictions.set(
             record.id,
-            mergeTermTypingPredictions(
-              prior,
-              forced,
-              record.initial,
-              record.vocabulary,
-              record.sample.terms,
-              record.sample.types,
-            ),
+            mergeOf(record, prior, forced),
           );
           attempted += 1;
           continue;
         }
-        const prompt = buildLlms4olTermTypingPrompt(record.sample, remaining);
+        const prompt = buildLlms4olTermTypingPrompt(promptSample(record, prior), remaining);
         const promptTokensEstimate =
           estimateTokenUpperBound(prompt.system) +
           estimateTokenUpperBound(prompt.user) +
@@ -592,14 +617,7 @@ async function main() {
           }
           predictions.set(
             record.id,
-            mergeTermTypingPredictions(
-              prior,
-              forced,
-              record.initial,
-              record.vocabulary,
-              record.sample.terms,
-              record.sample.types,
-            ),
+            mergeOf(record, prior, forced),
           );
           continue;
         }
@@ -622,17 +640,7 @@ async function main() {
             content: reading.content.slice(0, 400),
           });
         }
-        predictions.set(
-          record.id,
-          mergeTermTypingPredictions(
-            prior,
-            [...forced, ...parsed.triples],
-            record.initial,
-            record.vocabulary,
-            record.sample.terms,
-            record.sample.types,
-          ),
-        );
+        predictions.set(record.id, mergeOf(record, prior, [...forced, ...parsed.triples]));
       }
     } finally {
       restore();
