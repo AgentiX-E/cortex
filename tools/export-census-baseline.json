@@ -4,8 +4,8 @@
   "exports": 2153,
   "withCaller": 1325,
   "orphaned": 828,
-  "referencedLocally": 703,
-  "unreferenced": 125
+  "referencedLocally": 702,
+  "unreferenced": 126
  },
  "groups": [
   {
@@ -958,43 +958,43 @@
     "cortex-eval: Llms4olMatchFamily (packages/cortex-eval/src/ontology-llms4ol.ts:52)",
     "cortex-eval: Llms4olParseReading (packages/cortex-eval/src/ontology-llms4ol.ts:114)",
     "cortex-eval: Llms4olPrompt (packages/cortex-eval/src/ontology-llms4ol.ts:108)",
-    "cortex-eval: Llms4olRelationConstraint (packages/cortex-eval/src/ontology-llms4ol.ts:304)",
+    "cortex-eval: Llms4olRelationConstraint (packages/cortex-eval/src/ontology-llms4ol.ts:302)",
     "cortex-eval: Llms4olRelationGroup (packages/cortex-eval/src/ontology-llms4ol.ts:41)",
     "cortex-eval: Llms4olSample (packages/cortex-eval/src/ontology-llms4ol.ts:100)",
     "cortex-eval: Llms4olScoringOptions (packages/cortex-eval/src/ontology-llms4ol.ts:148)",
     "cortex-eval: Llms4olTask (packages/cortex-eval/src/ontology-llms4ol.ts:35)",
     "cortex-eval: Llms4olTransportOptions (packages/cortex-eval/src/ontology-llms4ol.ts:215)",
     "cortex-eval: Llms4olTriple (packages/cortex-eval/src/ontology-llms4ol.ts:38)",
-    "cortex-eval: alignPredictedTriplesFuzzy (packages/cortex-eval/src/ontology-llms4ol.ts:626)",
-    "cortex-eval: alignPredictedTriplesSemantic (packages/cortex-eval/src/ontology-llms4ol.ts:685)",
-    "cortex-eval: allowedRelationVocabulary (packages/cortex-eval/src/ontology-llms4ol.ts:293)",
-    "cortex-eval: buildLlms4olCompletionPrompt (packages/cortex-eval/src/ontology-llms4ol.ts:979)",
-    "cortex-eval: buildLlms4olPrompt (packages/cortex-eval/src/ontology-llms4ol.ts:1335)",
-    "cortex-eval: buildLlms4olTermTypingPrompt (packages/cortex-eval/src/ontology-llms4ol.ts:1119)",
-    "cortex-eval: canAffordCall (packages/cortex-eval/src/ontology-llms4ol.ts:1416)",
-    "cortex-eval: constrainPredictedOntology (packages/cortex-eval/src/ontology-llms4ol.ts:321)",
-    "cortex-eval: constrainReusePrediction (packages/cortex-eval/src/ontology-llms4ol.ts:918)",
-    "cortex-eval: estimateCallCostCny (packages/cortex-eval/src/ontology-llms4ol.ts:1399)",
-    "cortex-eval: estimateTokenUpperBound (packages/cortex-eval/src/ontology-llms4ol.ts:1394)",
-    "cortex-eval: llms4olCosineSimilarity (packages/cortex-eval/src/ontology-llms4ol.ts:641)",
+    "cortex-eval: alignPredictedTriplesFuzzy (packages/cortex-eval/src/ontology-llms4ol.ts:624)",
+    "cortex-eval: alignPredictedTriplesSemantic (packages/cortex-eval/src/ontology-llms4ol.ts:683)",
+    "cortex-eval: allowedRelationVocabulary (packages/cortex-eval/src/ontology-llms4ol.ts:291)",
+    "cortex-eval: buildLlms4olCompletionPrompt (packages/cortex-eval/src/ontology-llms4ol.ts:977)",
+    "cortex-eval: buildLlms4olPrompt (packages/cortex-eval/src/ontology-llms4ol.ts:1333)",
+    "cortex-eval: buildLlms4olTermTypingPrompt (packages/cortex-eval/src/ontology-llms4ol.ts:1117)",
+    "cortex-eval: canAffordCall (packages/cortex-eval/src/ontology-llms4ol.ts:1412)",
+    "cortex-eval: constrainPredictedOntology (packages/cortex-eval/src/ontology-llms4ol.ts:319)",
+    "cortex-eval: constrainReusePrediction (packages/cortex-eval/src/ontology-llms4ol.ts:916)",
+    "cortex-eval: estimateCallCostCny (packages/cortex-eval/src/ontology-llms4ol.ts:1395)",
+    "cortex-eval: estimateTokenUpperBound (packages/cortex-eval/src/ontology-llms4ol.ts:1390)",
+    "cortex-eval: llms4olCosineSimilarity (packages/cortex-eval/src/ontology-llms4ol.ts:639)",
     "cortex-eval: llms4olDeepSeekRates (packages/cortex-eval/src/ontology-llms4ol.ts:191)",
-    "cortex-eval: llms4olFuzzyRatio (packages/cortex-eval/src/ontology-llms4ol.ts:495)",
+    "cortex-eval: llms4olFuzzyRatio (packages/cortex-eval/src/ontology-llms4ol.ts:493)",
     "cortex-eval: llms4olMaxCompletionTokens (packages/cortex-eval/src/ontology-llms4ol.ts:208)",
     "cortex-eval: llms4olTransportOptions (packages/cortex-eval/src/ontology-llms4ol.ts:234)",
-    "cortex-eval: mergeCompletionPredictions (packages/cortex-eval/src/ontology-llms4ol.ts:1017)",
-    "cortex-eval: mergeTaskATermTypingPredictions (packages/cortex-eval/src/ontology-llms4ol.ts:1309)",
-    "cortex-eval: mergeTermTypingPredictions (packages/cortex-eval/src/ontology-llms4ol.ts:1163)",
-    "cortex-eval: parsePredictedTriples (packages/cortex-eval/src/ontology-llms4ol.ts:815)",
-    "cortex-eval: restrictTaskATermTyping (packages/cortex-eval/src/ontology-llms4ol.ts:1228)",
-    "cortex-eval: scoreLlms4olCase (packages/cortex-eval/src/ontology-llms4ol.ts:739)",
-    "cortex-eval: scoreLlms4olCaseFuzzy (packages/cortex-eval/src/ontology-llms4ol.ts:747)",
-    "cortex-eval: scoreLlms4olCaseSemantic (packages/cortex-eval/src/ontology-llms4ol.ts:761)",
-    "cortex-eval: scoreLlms4olDataset (packages/cortex-eval/src/ontology-llms4ol.ts:1428)",
-    "cortex-eval: singleTypeAssignments (packages/cortex-eval/src/ontology-llms4ol.ts:1086)",
-    "cortex-eval: unplacedTaskATerms (packages/cortex-eval/src/ontology-llms4ol.ts:1270)",
-    "cortex-eval: unplacedVocabularyTerms (packages/cortex-eval/src/ontology-llms4ol.ts:1049)",
-    "cortex-eval: unplacedVocabularyTypes (packages/cortex-eval/src/ontology-llms4ol.ts:946)",
-    "cortex-eval: vocabularySurfaceText (packages/cortex-eval/src/ontology-llms4ol.ts:1215)"
+    "cortex-eval: mergeCompletionPredictions (packages/cortex-eval/src/ontology-llms4ol.ts:1015)",
+    "cortex-eval: mergeTaskATermTypingPredictions (packages/cortex-eval/src/ontology-llms4ol.ts:1307)",
+    "cortex-eval: mergeTermTypingPredictions (packages/cortex-eval/src/ontology-llms4ol.ts:1161)",
+    "cortex-eval: parsePredictedTriples (packages/cortex-eval/src/ontology-llms4ol.ts:813)",
+    "cortex-eval: restrictTaskATermTyping (packages/cortex-eval/src/ontology-llms4ol.ts:1226)",
+    "cortex-eval: scoreLlms4olCase (packages/cortex-eval/src/ontology-llms4ol.ts:737)",
+    "cortex-eval: scoreLlms4olCaseFuzzy (packages/cortex-eval/src/ontology-llms4ol.ts:745)",
+    "cortex-eval: scoreLlms4olCaseSemantic (packages/cortex-eval/src/ontology-llms4ol.ts:759)",
+    "cortex-eval: scoreLlms4olDataset (packages/cortex-eval/src/ontology-llms4ol.ts:1424)",
+    "cortex-eval: singleTypeAssignments (packages/cortex-eval/src/ontology-llms4ol.ts:1084)",
+    "cortex-eval: unplacedTaskATerms (packages/cortex-eval/src/ontology-llms4ol.ts:1268)",
+    "cortex-eval: unplacedVocabularyTerms (packages/cortex-eval/src/ontology-llms4ol.ts:1047)",
+    "cortex-eval: unplacedVocabularyTypes (packages/cortex-eval/src/ontology-llms4ol.ts:944)",
+    "cortex-eval: vocabularySurfaceText (packages/cortex-eval/src/ontology-llms4ol.ts:1213)"
    ]
   }
  ],
@@ -2423,7 +2423,7 @@
   "cortex-eval: WidthPlan": "referenced-locally",
   "cortex-eval: alignPredictedTriplesFuzzy": "referenced-locally",
   "cortex-eval: alignPredictedTriplesSemantic": "referenced-locally",
-  "cortex-eval: allowedRelationVocabulary": "referenced-locally",
+  "cortex-eval: allowedRelationVocabulary": "unreferenced",
   "cortex-eval: answerQueries": "referenced-locally",
   "cortex-eval: answerQuery": "referenced-locally",
   "cortex-eval: answersEqual": "unreferenced",
@@ -4100,7 +4100,7 @@
    "packages/cortex-eval/src/ontology-llms4ol.ts:108"
   ],
   "cortex-eval: Llms4olRelationConstraint": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:304"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:302"
   ],
   "cortex-eval: Llms4olRelationGroup": [
    "packages/cortex-eval/src/ontology-llms4ol.ts:41"
@@ -4436,13 +4436,13 @@
    "packages/cortex-eval/src/bench-memory-arm.ts:132"
   ],
   "cortex-eval: alignPredictedTriplesFuzzy": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:626"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:624"
   ],
   "cortex-eval: alignPredictedTriplesSemantic": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:685"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:683"
   ],
   "cortex-eval: allowedRelationVocabulary": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:293"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:291"
   ],
   "cortex-eval: answerQueries": [
    "packages/cortex-eval/src/ontology-scale.ts:640"
@@ -4475,13 +4475,13 @@
    "packages/cortex-eval/src/natural-language-memory.ts:2088"
   ],
   "cortex-eval: buildLlms4olCompletionPrompt": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:979"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:977"
   ],
   "cortex-eval: buildLlms4olPrompt": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1335"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1333"
   ],
   "cortex-eval: buildLlms4olTermTypingPrompt": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1119"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1117"
   ],
   "cortex-eval: buildPreferencePrompt": [
    "packages/cortex-eval/src/natural-language-memory.ts:2044"
@@ -4508,7 +4508,7 @@
    "packages/cortex-eval/src/natural-language-memory.ts:3015"
   ],
   "cortex-eval: canAffordCall": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1416"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1412"
   ],
   "cortex-eval: candidateSpanCount": [
    "packages/cortex-eval/src/candidate-context.ts:201"
@@ -4538,10 +4538,10 @@
    "packages/cortex-eval/src/model-portability.ts:505"
   ],
   "cortex-eval: constrainPredictedOntology": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:321"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:319"
   ],
   "cortex-eval: constrainReusePrediction": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:918"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:916"
   ],
   "cortex-eval: countLexicalMatches": [
    "packages/cortex-eval/src/retrieval.ts:1397"
@@ -4580,10 +4580,10 @@
    "packages/cortex-eval/src/retrieval.ts:269"
   ],
   "cortex-eval: estimateCallCostCny": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1399"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1395"
   ],
   "cortex-eval: estimateTokenUpperBound": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1394"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1390"
   ],
   "cortex-eval: exactMatch": [
    "packages/cortex-eval/src/metrics.ts:30"
@@ -4646,13 +4646,13 @@
    "packages/cortex-eval/src/ontology-scale.ts:672"
   ],
   "cortex-eval: llms4olCosineSimilarity": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:641"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:639"
   ],
   "cortex-eval: llms4olDeepSeekRates": [
    "packages/cortex-eval/src/ontology-llms4ol.ts:191"
   ],
   "cortex-eval: llms4olFuzzyRatio": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:495"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:493"
   ],
   "cortex-eval: llms4olMaxCompletionTokens": [
    "packages/cortex-eval/src/ontology-llms4ol.ts:208"
@@ -4673,13 +4673,13 @@
    "packages/cortex-eval/src/mechanism-ablation.ts:114"
   ],
   "cortex-eval: mergeCompletionPredictions": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1017"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1015"
   ],
   "cortex-eval: mergeTaskATermTypingPredictions": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1309"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1307"
   ],
   "cortex-eval: mergeTermTypingPredictions": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1163"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1161"
   ],
   "cortex-eval: mulberry32": [
    "packages/cortex-eval/src/datasets/synthetic-benchmark.ts:64"
@@ -4703,7 +4703,7 @@
    "packages/cortex-eval/src/ablation-skip.ts:60"
   ],
   "cortex-eval: parsePredictedTriples": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:815"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:813"
   ],
   "cortex-eval: parseQaAnswer": [
    "packages/cortex-eval/src/natural-language-memory.ts:3172"
@@ -4751,7 +4751,7 @@
    "packages/cortex-eval/src/temporal-engine.ts:271"
   ],
   "cortex-eval: restrictTaskATermTyping": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1228"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1226"
   ],
   "cortex-eval: resumeKey": [
    "packages/cortex-eval/src/review-page.ts:198"
@@ -4766,16 +4766,16 @@
    "packages/cortex-eval/src/runner.ts:297"
   ],
   "cortex-eval: scoreLlms4olCase": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:739"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:737"
   ],
   "cortex-eval: scoreLlms4olCaseFuzzy": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:747"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:745"
   ],
   "cortex-eval: scoreLlms4olCaseSemantic": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:761"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:759"
   ],
   "cortex-eval: scoreLlms4olDataset": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1428"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1424"
   ],
   "cortex-eval: scoreOaeiCase": [
    "packages/cortex-eval/src/ontology-oaei.ts:248"
@@ -4796,7 +4796,7 @@
    "packages/cortex-eval/src/b7-cohort.ts:212"
   ],
   "cortex-eval: singleTypeAssignments": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1086"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1084"
   ],
   "cortex-eval: sourceAwareScorer": [
    "packages/cortex-eval/src/source-aware.ts:231"
@@ -4823,16 +4823,16 @@
    "packages/cortex-eval/src/natural-language-memory.ts:2726"
   ],
   "cortex-eval: unplacedTaskATerms": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1270"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1268"
   ],
   "cortex-eval: unplacedVocabularyTerms": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1049"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1047"
   ],
   "cortex-eval: unplacedVocabularyTypes": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:946"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:944"
   ],
   "cortex-eval: vocabularySurfaceText": [
-   "packages/cortex-eval/src/ontology-llms4ol.ts:1215"
+   "packages/cortex-eval/src/ontology-llms4ol.ts:1213"
   ],
   "cortex-memory: ASK_CHANGES": [
    "packages/cortex-memory/src/prompt.ts:494"
