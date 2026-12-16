@@ -30,7 +30,7 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy|semantic] [--fuzzy-threshold 0.9] [--semantic-threshold 0.9] [--embeddings vectors.json] [--thinking default|enabled|disabled] [--reasoning-effort default|low|high|max] [--prompt-variant baseline|closed-vocabulary] [--label public-test] [--predictions preds.json] [--complete-unplaced] [--out report.json]',
+    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy|semantic] [--fuzzy-threshold 0.9] [--semantic-threshold 0.9] [--embeddings vectors.json] [--thinking default|enabled|disabled] [--reasoning-effort default|low|high|max] [--prompt-variant baseline|closed-vocabulary] [--label public-test] [--predictions preds.json] [--complete-unplaced] [--type-terms] [--out report.json]',
   );
 }
 
@@ -52,6 +52,7 @@ function parseArgs(argv) {
     label: 'public-test',
     predictions: null,
     completeUnplaced: false,
+    termTyping: false,
     out: null,
   };
   const numeric = new Set(['limit', 'budget-cny', 'fuzzy-threshold', 'semantic-threshold']);
@@ -64,6 +65,10 @@ function parseArgs(argv) {
     if (!arg.startsWith('--')) throw new Error(`unknown argument ${arg}`);
     if (arg === '--complete-unplaced') {
       options.completeUnplaced = true;
+      continue;
+    }
+    if (arg === '--type-terms') {
+      options.termTyping = true;
       continue;
     }
     const name = arg.slice(2);
@@ -129,6 +134,22 @@ function parseArgs(argv) {
   if (options.family === 'semantic' && options.embeddings === null) {
     throw new Error('--family semantic requires --embeddings <vectors.json>');
   }
+  if (options.completeUnplaced && options.termTyping) {
+    throw new Error('--complete-unplaced and --type-terms are separate passes; run them in order');
+  }
+  if (options.completeUnplaced && options.predictions === null) {
+    throw new Error('--complete-unplaced needs --predictions <prior report.json>');
+  }
+  if (options.completeUnplaced && options.task !== 'B') {
+    throw new Error('--complete-unplaced is only defined for Task B');
+  }
+  if (options.termTyping && options.predictions === null) {
+    throw new Error('--type-terms needs --predictions <prior report.json>');
+  }
+  if (options.termTyping && options.task !== 'B') {
+    throw new Error('--type-terms is only defined for Task B');
+  }
+
   return options;
 }
 
@@ -260,6 +281,7 @@ async function main() {
     LLMS4OL_DEEPSEEK_RATES,
     buildLlms4olCompletionPrompt,
     buildLlms4olPrompt,
+    buildLlms4olTermTypingPrompt,
     canAffordCall,
     constrainReusePrediction,
     estimateCallCostCny,
@@ -267,8 +289,11 @@ async function main() {
     llms4olDeepSeekRates,
     llms4olMaxCompletionTokens,
     mergeCompletionPredictions,
+    mergeTermTypingPredictions,
     parsePredictedTriples,
     scoreLlms4olDataset,
+    singleTypeAssignments,
+    unplacedVocabularyTerms,
     unplacedVocabularyTypes,
   } = await import(evalPath).catch((error) => {
     throw new Error(`cannot load cortex-eval build; run \`pnpm build\` first: ${error.message}`);
@@ -310,15 +335,11 @@ async function main() {
   const rates = llms4olDeepSeekRates(options.model);
   let completionCases = 0;
   let completionCalls = 0;
+  let typingCases = 0;
+  let typingCalls = 0;
+  let forcedTerms = 0;
 
-  if (options.completeUnplaced && options.predictions === null) {
-    throw new Error('--complete-unplaced needs --predictions <prior report.json>');
-  }
-  if (options.completeUnplaced && options.task !== 'B') {
-    throw new Error('--complete-unplaced is only defined for Task B');
-  }
-
-  if (options.predictions !== null && !options.completeUnplaced) {
+  if (options.predictions !== null && !options.completeUnplaced && !options.termTyping) {
     arm = 'provided-predictions';
     const provided = readPredictions(options.predictions, parsePredictedTriples);
     for (const record of selected) {
@@ -439,6 +460,179 @@ async function main() {
           });
         }
         predictions.set(record.id, merged);
+      }
+    } finally {
+      restore();
+    }
+  } else if (options.predictions !== null && options.termTyping) {
+    arm = 'deepseek-term-typing';
+    const provided = readPredictions(options.predictions, parsePredictedTriples);
+    const baseUrl = process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1';
+    const { OpenAICompatibleLLM, createUsageTally, observeUsage } = await import(aiPath).catch(
+      (error) => {
+        throw new Error(`cannot load cortex-ai build; run \`pnpm build\` first: ${error.message}`);
+      },
+    );
+    // A single-type vocabulary is assigned without any call, so the key is demanded only when an
+    // ambiguous case actually needs the model.
+    let llm = null;
+    let tally = null;
+    let restore = () => {};
+    const ensureLlm = () => {
+      if (llm !== null) return;
+      const apiKey = process.env.DEEPSEEK_API_KEY;
+      if (apiKey === undefined || apiKey.trim() === '') {
+        throw new Error('DEEPSEEK_API_KEY is required for the term typing pass');
+      }
+      llm = new OpenAICompatibleLLM({
+        baseUrl,
+        apiKey,
+        model: options.model,
+        ...(options.thinking === 'default' ? {} : { thinking: { type: options.thinking } }),
+        ...(options.reasoningEffort === 'default'
+          ? {}
+          : { reasoningEffort: options.reasoningEffort }),
+      });
+      tally = createUsageTally();
+      restore = observeUsage((usage, truncated, call) => tally.record(usage, truncated, call));
+    };
+    const maxTokens = llms4olMaxCompletionTokens(options.task, options.model);
+    const anyAmbiguous = selected.some((record) => {
+      const prior = provided.get(record.id) ?? [];
+      const unplaced = unplacedVocabularyTerms(record.sample, prior);
+      return (
+        unplaced.length > 0 && singleTypeAssignments(unplaced, record.sample.types).length === 0
+      );
+    });
+    if (anyAmbiguous && (process.env.DEEPSEEK_API_KEY ?? '').trim() === '') {
+      throw new Error('DEEPSEEK_API_KEY is required for the term typing pass');
+    }
+    // Start from the constrained prior so a budget stop or a failed call keeps every earlier
+    // prediction readable instead of turning the case into an empty answer.
+    for (const record of selected) {
+      predictions.set(
+        record.id,
+        mergeTermTypingPredictions(
+          provided.get(record.id) ?? [],
+          [],
+          record.initial,
+          record.vocabulary,
+          record.sample.terms,
+          record.sample.types,
+        ),
+      );
+    }
+    try {
+      for (const record of selected) {
+        const prior = provided.get(record.id) ?? [];
+        const unplaced = unplacedVocabularyTerms(record.sample, prior);
+        if (unplaced.length === 0) {
+          attempted += 1;
+          continue;
+        }
+        typingCases += 1;
+        const forced = singleTypeAssignments(unplaced, record.sample.types);
+        forcedTerms += forced.length;
+        // A single-type vocabulary forces every unplaced term to that type; only an ambiguous
+        // type space needs a model call.
+        const remaining = forced.length === 0 ? unplaced : [];
+        if (remaining.length === 0) {
+          predictions.set(
+            record.id,
+            mergeTermTypingPredictions(
+              prior,
+              forced,
+              record.initial,
+              record.vocabulary,
+              record.sample.terms,
+              record.sample.types,
+            ),
+          );
+          attempted += 1;
+          continue;
+        }
+        const prompt = buildLlms4olTermTypingPrompt(record.sample, remaining);
+        const promptTokensEstimate =
+          estimateTokenUpperBound(prompt.system) +
+          estimateTokenUpperBound(prompt.user) +
+          estimateTokenUpperBound('\n\n');
+        if (!canAffordCall(spentCny, options.budgetCny, promptTokensEstimate, maxTokens, rates)) {
+          budgetStopped = selected.length - attempted;
+          break;
+        }
+        let reading;
+        try {
+          ensureLlm();
+          reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
+            temperature: 0,
+            maxTokens,
+          });
+        } catch (error) {
+          diagnostics.failedCalls += 1;
+          diagnostics.errors.push(`${record.id}: ${error.message}`);
+          break;
+        }
+        attempted += 1;
+        typingCalls += 1;
+        const snapshot = tally.snapshot();
+        promptTokens = snapshot.promptTokens;
+        completionTokens = snapshot.completionTokens;
+        spentCny = estimateCallCostCny(promptTokens, completionTokens, rates);
+        if (reading.finishReason === 'length') diagnostics.truncated += 1;
+        if (reading.content === '') diagnostics.emptyContent += 1;
+        const parsed = parsePredictedTriples(reading.content);
+        if (!parsed.ok) {
+          diagnostics.unparsed += 1;
+          if (diagnostics.rawSamples.length < 5) {
+            diagnostics.rawSamples.push({
+              id: record.id,
+              kind: parsed.reason,
+              content: reading.content.slice(0, 400),
+            });
+          }
+          predictions.set(
+            record.id,
+            mergeTermTypingPredictions(
+              prior,
+              forced,
+              record.initial,
+              record.vocabulary,
+              record.sample.terms,
+              record.sample.types,
+            ),
+          );
+          continue;
+        }
+        diagnostics.rejectedEntries += parsed.rejected;
+        if (parsed.triples.length === 0) {
+          diagnostics.parsedEmpty += 1;
+          if (diagnostics.rawSamples.length < 5) {
+            diagnostics.rawSamples.push({
+              id: record.id,
+              kind: 'parsed-empty',
+              content: reading.content.slice(0, 400),
+            });
+          }
+        }
+        if (parsed.rejected > 0 && diagnostics.rawSamples.length < 5) {
+          diagnostics.rawSamples.push({
+            id: record.id,
+            kind: 'rejected-entries',
+            rejected: parsed.rejected,
+            content: reading.content.slice(0, 400),
+          });
+        }
+        predictions.set(
+          record.id,
+          mergeTermTypingPredictions(
+            prior,
+            [...forced, ...parsed.triples],
+            record.initial,
+            record.vocabulary,
+            record.sample.terms,
+            record.sample.types,
+          ),
+        );
       }
     } finally {
       restore();
@@ -593,6 +787,9 @@ async function main() {
     promptVariant: options.promptVariant,
     completionPass: options.completeUnplaced
       ? { cases: completionCases, calls: completionCalls }
+      : null,
+    termTypingPass: options.termTyping
+      ? { cases: typingCases, calls: typingCalls, forced: forcedTerms }
       : null,
     evaluator:
       options.family === 'fuzzy'

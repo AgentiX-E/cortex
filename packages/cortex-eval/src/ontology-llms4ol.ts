@@ -919,6 +919,173 @@ export function mergeCompletionPredictions(
   return Object.freeze(out);
 }
 
+/**
+ * The Task B terms that the supplied placed triples do not type yet.
+ *
+ * A term is placed only when a placed triple makes it the subject of an `instance-of` whose
+ * object is one of the declared types: a triple that points a term at a non-type, or an
+ * `instance-of` whose subject is not a declared term, does not count as a placement. The caller
+ * passes the prior predictions as the placed set rather than the initial ontology, because a Task
+ * B extension can refine a term the initial ontology already typed differently. Terms are
+ * normalised and deduplicated the way the closed-vocabulary filter normalises them, and the first
+ * declared spelling of each surviving term is returned.
+ */
+export function unplacedVocabularyTerms(
+  sample: Pick<Llms4olSample, 'terms' | 'types' | 'initial'>,
+  placed: readonly Llms4olTriple[] = sample.initial ?? [],
+): readonly string[] {
+  const declaredTerms = new Set<string>();
+  const terms: string[] = [];
+  for (const term of sample.terms) {
+    const key = normaliseText(term);
+    if (key === '' || declaredTerms.has(key)) continue;
+    declaredTerms.add(key);
+    terms.push(term);
+  }
+  const declaredTypes = new Set<string>();
+  for (const type of sample.types) {
+    const key = normaliseText(type);
+    if (key !== '') declaredTypes.add(key);
+  }
+  const placedTerms = new Set<string>();
+  for (const [subject, relation, object] of placed) {
+    if (normaliseText(relation) !== 'instance-of') continue;
+    const subjectKey = normaliseText(subject);
+    if (!declaredTerms.has(subjectKey)) continue;
+    if (!declaredTypes.has(normaliseText(object))) continue;
+    placedTerms.add(subjectKey);
+  }
+  const unplaced = terms.filter((term) => !placedTerms.has(normaliseText(term)));
+  return Object.freeze(unplaced);
+}
+
+/**
+ * The zero-token assignment a single-type vocabulary forces.
+ *
+ * When the Types vocabulary declares exactly one type, every declared term can only be an instance
+ * of that type: there is no other declared object for `instance-of`. The assignment is computed
+ * from the closed vocabulary alone, with no call and no context, and an ambiguous or empty type
+ * space returns an empty list so the caller asks the model instead of guessing.
+ */
+export function singleTypeAssignments(
+  terms: readonly string[],
+  types: readonly string[],
+): readonly Llms4olTriple[] {
+  const uniqueTypes = new Set<string>();
+  let target: string | null = null;
+  for (const raw of types) {
+    const key = normaliseText(raw);
+    if (key === '') continue;
+    uniqueTypes.add(key);
+    if (target === null) target = raw.trim();
+  }
+  if (uniqueTypes.size !== 1 || target === null) return Object.freeze([]);
+  const seen = new Set<string>();
+  const assigned: Llms4olTriple[] = [];
+  for (const term of terms) {
+    const key = normaliseText(term);
+    if (key === '' || seen.has(key)) continue;
+    seen.add(key);
+    assigned.push(Object.freeze([term.trim(), 'instance-of', target]) as Llms4olTriple);
+  }
+  return Object.freeze(assigned);
+}
+
+/**
+ * Build the focused Task B term-typing prompt for the terms no existing triple places yet.
+ *
+ * Task B's closed vocabulary separates Terms (individual terms) from Types (classes): a term is
+ * placed by an `instance-of` triple into one declared type. The baseline free-generation prompt
+ * can overlook terms when the passage is long or repetitive, so this prompt lists only the still
+ * unplaced terms and asks for exactly one `instance-of` placement per term, bounded to the two
+ * closed vocabularies. It never asks for new terms or types.
+ */
+export function buildLlms4olTermTypingPrompt(
+  sample: Llms4olSample,
+  unplaced: readonly string[],
+  options: { readonly maxContextChars?: number } = {},
+): Llms4olPrompt {
+  const cap = options.maxContextChars ?? 6000;
+  const context = sample.context.slice(0, cap);
+  const list = (items: readonly string[]): string =>
+    items.length === 0 ? '(none)' : items.join(' | ');
+  const initial = JSON.stringify(sample.initial ?? []);
+  return Object.freeze({
+    system: SYSTEM_PROMPT_BASE,
+    user: [
+      'Passage:',
+      context,
+      '',
+      `Types (closed vocabulary): ${list(sample.types)}`,
+      `Terms (closed vocabulary): ${list(sample.terms)}`,
+      `Existing ontology triples (do not repeat): ${initial}`,
+      '',
+      `Unplaced terms (declared in the Terms vocabulary and not yet placed by an existing triple): ${list(unplaced)}`,
+      '',
+      'Term typing rules:',
+      '- For every unplaced term listed above, add exactly one new triple whose relation is "instance-of" and whose object is one declared type from the Types closed vocabulary.',
+      '- The subject of each new triple must be one of the unplaced terms; use the exact spelling of the vocabulary entries.',
+      '- Never use "instance-of" with a subject that is not in the Terms vocabulary or with an object that is not in the Types vocabulary.',
+      '- Choose the type from the existing "instance-of" examples, the passage, and the wording and domain meaning of the term.',
+      'Return the JSON array of new triples now.',
+    ].join('\n'),
+  });
+}
+
+/**
+ * Merge a focused term-typing pass into prior Task B predictions.
+ *
+ * The closed vocabulary is enforced on both sides: every `instance-of` surviving the merge must
+ * connect a declared term to a declared type, so a prior `instance-of` whose subject is not a
+ * declared term (a self-typing class, for example) or whose object is not a declared type is
+ * removed rather than kept. A typed term carries at most one type, and the focused typing triple
+ * replaces any prior `instance-of` for that term because it is the later, narrower pass; all other
+ * relations are preserved. The result is sorted by triple key so a report is deterministic.
+ */
+export function mergeTermTypingPredictions(
+  prior: readonly Llms4olTriple[],
+  typing: readonly Llms4olTriple[],
+  initial: readonly Llms4olTriple[],
+  vocabulary: readonly string[],
+  terms: readonly string[],
+  types: readonly string[],
+): readonly Llms4olTriple[] {
+  const termKeys = new Set<string>();
+  for (const term of terms) {
+    const key = normaliseText(term);
+    if (key !== '') termKeys.add(key);
+  }
+  const typeKeys = new Set<string>();
+  for (const type of types) {
+    const key = normaliseText(type);
+    if (key !== '') typeKeys.add(key);
+  }
+  const isLegalInstanceOf = (triple: Llms4olTriple): boolean =>
+    termKeys.has(normaliseText(triple[0])) && typeKeys.has(normaliseText(triple[2]));
+  const base = constrainReusePrediction(prior, initial, vocabulary).filter(
+    (triple) => normaliseText(triple[1]) !== 'instance-of' || isLegalInstanceOf(triple),
+  );
+  const focused = constrainReusePrediction(typing, initial, vocabulary).filter(
+    (triple) => normaliseText(triple[1]) === 'instance-of' && isLegalInstanceOf(triple),
+  );
+  const bySubject = new Map<string, Llms4olTriple>();
+  for (const triple of focused) {
+    const subject = normaliseText(triple[0]);
+    if (!bySubject.has(subject)) bySubject.set(subject, triple);
+  }
+  const merged = new Map<string, Llms4olTriple>();
+  for (const triple of base) {
+    if (normaliseText(triple[1]) === 'instance-of' && bySubject.has(normaliseText(triple[0]))) {
+      continue;
+    }
+    merged.set(tripleKey(triple), triple);
+  }
+  for (const triple of bySubject.values()) merged.set(tripleKey(triple), triple);
+  const out = [...merged.values()];
+  out.sort((left, right) => tripleKey(left).localeCompare(tripleKey(right)));
+  return Object.freeze(out);
+}
+
 /** Build the system/user pair for one sample; the context is capped to bound the call's bill. */
 export function buildLlms4olPrompt(
   task: Llms4olTask,

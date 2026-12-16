@@ -17,6 +17,7 @@ import {
   alignPredictedTriplesSemantic,
   buildLlms4olCompletionPrompt,
   buildLlms4olPrompt,
+  buildLlms4olTermTypingPrompt,
   canAffordCall,
   constrainReusePrediction,
   estimateCallCostCny,
@@ -26,11 +27,14 @@ import {
   llms4olFuzzyRatio,
   llms4olMaxCompletionTokens,
   mergeCompletionPredictions,
+  mergeTermTypingPredictions,
   parsePredictedTriples,
   scoreLlms4olCase,
   scoreLlms4olCaseFuzzy,
   scoreLlms4olCaseSemantic,
   scoreLlms4olDataset,
+  singleTypeAssignments,
+  unplacedVocabularyTerms,
   unplacedVocabularyTypes,
   type Llms4olEmbeddingTable,
   type Llms4olTriple,
@@ -553,6 +557,179 @@ describe('the vocabulary completion pass', () => {
       ['u'],
     );
     expect(merged).toEqual([['u', 'is-a', 'p']]);
+  });
+});
+
+describe('the term typing pass', () => {
+  const sample = {
+    context: 'Currencies include the new peso and the riel. Both are units of currency.',
+    terms: ['argentine peso', 'cambodian riel', 'Argentine peso', ''],
+    types: ['Measurement unit of currency', 'Document'],
+    initial: [
+      triple('swiss franc', 'instance-of', 'measurement unit of currency'),
+      triple('book', 'instance-of', 'document'),
+    ],
+  };
+
+  it('lists declared terms with no valid instance-of placement in the initial triples', () => {
+    const placed = [
+      triple('Swiss franc', 'instance-of', 'measurement unit of currency'),
+      triple('argentine peso', 'is-a', 'measurement unit of currency'),
+      triple('cambodian riel', 'instance-of', 'document'),
+    ];
+    expect(unplacedVocabularyTerms(sample, placed)).toEqual(['argentine peso']);
+    expect(unplacedVocabularyTerms({ ...sample, initial: [] }, undefined)).toEqual([
+      'argentine peso',
+      'cambodian riel',
+    ]);
+  });
+
+  it('counts a placed triple only when both endpoints belong to the declared vocabulary', () => {
+    const placed = [
+      triple('argentine peso', 'instance-of', 'not a declared type'),
+      triple('cambodian riel', 'instance-of', 'document'),
+    ];
+    expect(unplacedVocabularyTerms(sample, placed)).toEqual(['argentine peso']);
+  });
+
+  it('returns a frozen empty list when every term is placed or the list is empty', () => {
+    const placed = [
+      triple('argentine peso', 'instance-of', 'measurement unit of currency'),
+      triple('cambodian riel', 'instance-of', 'measurement unit of currency'),
+    ];
+    const none = unplacedVocabularyTerms(sample, placed);
+    expect(none).toEqual([]);
+    expect(Object.isFrozen(none)).toBe(true);
+    expect(unplacedVocabularyTerms({ ...sample, terms: [] }, [])).toEqual([]);
+  });
+
+  it('assigns every term to the only declared type when the type space has one entry', () => {
+    const assigned = singleTypeAssignments(['a', 'b', 'A', ''], [' Document ', 'document']);
+    expect(assigned).toEqual([
+      ['a', 'instance-of', 'Document'],
+      ['b', 'instance-of', 'Document'],
+    ]);
+    expect(Object.isFrozen(assigned)).toBe(true);
+    expect(Object.isFrozen(assigned[0])).toBe(true);
+  });
+
+  it('makes no forced assignment when the type space has zero or several types', () => {
+    expect(singleTypeAssignments(['a'], [])).toEqual([]);
+    expect(singleTypeAssignments(['a'], ['x', 'y'])).toEqual([]);
+    expect(singleTypeAssignments([], ['x'])).toEqual([]);
+  });
+
+  it('builds a term typing prompt that asks only for instance-of placements of the listed terms', () => {
+    const prompt = buildLlms4olTermTypingPrompt(sample, ['argentine peso', 'cambodian riel']);
+    expect(prompt.system).toContain('JSON array');
+    expect(prompt.user).toContain(
+      'Unplaced terms (declared in the Terms vocabulary and not yet placed by an existing triple): argentine peso | cambodian riel',
+    );
+    expect(prompt.user).toContain('exactly one new triple');
+    expect(prompt.user).toContain('whose relation is "instance-of"');
+    expect(prompt.user).toContain(
+      'Never use "instance-of" with a subject that is not in the Terms vocabulary',
+    );
+    expect(prompt.user).toContain('Existing ontology triples (do not repeat):');
+    expect(prompt.user).not.toContain('Add only the new triples that the passage states');
+  });
+
+  it('writes (none) for an empty term list and caps the context', () => {
+    const prompt = buildLlms4olTermTypingPrompt(
+      { context: 'abcdef', terms: [], types: ['T'], initial: [] },
+      [],
+      { maxContextChars: 3 },
+    );
+    expect(prompt.user).toContain(
+      'Unplaced terms (declared in the Terms vocabulary and not yet placed by an existing triple): (none)',
+    );
+    expect(prompt.user).toContain('abc\n');
+    expect(prompt.user).not.toContain('abcd');
+  });
+
+  it('drops prior instance-of triples whose subject is not a declared term or object not a declared type', () => {
+    const initial = [triple('seed', 'instance-of', 'currency')];
+    const vocabulary = ['seed', 'currency', 'arg', 'riel', 'document', 'other'];
+    const prior = [
+      triple('seed', 'instance-of', 'currency'),
+      triple('arg', 'instance-of', 'arg'),
+      triple('document', 'instance-of', 'document'),
+      triple('arg', 'is-a', 'document'),
+    ];
+    const merged = mergeTermTypingPredictions(
+      prior,
+      [triple('arg', 'instance-of', 'currency')],
+      initial,
+      vocabulary,
+      ['arg'],
+      ['currency', 'document'],
+    );
+    expect(merged).toEqual([
+      ['arg', 'instance-of', 'currency'],
+      ['arg', 'is-a', 'document'],
+    ]);
+  });
+
+  it('adds valid typing triples, ignores invalid ones, and keeps at most one type per term', () => {
+    const initial = [triple('seed', 'instance-of', 'currency')];
+    const vocabulary = ['seed', 'currency', 'document', 'doc', 'x', 'arg', 'riel', 'missing'];
+    const typing = [
+      triple('arg', 'instance-of', 'document'),
+      triple('arg', 'instance-of', 'currency'),
+      triple('x', 'instance-of', 'currency'),
+      triple('riel', 'is-a', 'currency'),
+      triple('riel', 'instance-of', 'missing'),
+      triple('seed', 'instance-of', 'currency'),
+      triple('arg', 'instance-of', 'currency'),
+    ];
+    const merged = mergeTermTypingPredictions(
+      [],
+      typing,
+      initial,
+      vocabulary,
+      ['arg', 'riel', 'x'],
+      ['currency', 'document'],
+    );
+    expect(merged).toEqual([
+      ['arg', 'instance-of', 'currency'],
+      ['x', 'instance-of', 'currency'],
+    ]);
+  });
+
+  it('lets a focused typing triple replace a conflicting prior type for the same term', () => {
+    const initial: readonly Llms4olTriple[] = [];
+    const vocabulary = ['arg', 'currency', 'document'];
+    const prior = [triple('arg', 'instance-of', 'document'), triple('arg', 'is-a', 'document')];
+    const merged = mergeTermTypingPredictions(
+      prior,
+      [triple('arg', 'instance-of', 'currency')],
+      initial,
+      vocabulary,
+      ['arg'],
+      ['currency', 'document'],
+    );
+    expect(merged).toEqual([
+      ['arg', 'instance-of', 'currency'],
+      ['arg', 'is-a', 'document'],
+    ]);
+  });
+
+  it('removes every prior instance-of triple when the case declares no terms', () => {
+    const merged = mergeTermTypingPredictions(
+      [triple('intel 4004', 'instance-of', 'intel 4004'), triple('a', 'is-a', 'b')],
+      [triple('a', 'instance-of', 'b')],
+      [],
+      ['intel 4004', 'a', 'b'],
+      [],
+      ['intel 4004', 'b'],
+    );
+    expect(merged).toEqual([['a', 'is-a', 'b']]);
+  });
+
+  it('returns a frozen sorted list and tolerates empty prior and typing', () => {
+    const merged = mergeTermTypingPredictions([], [], [], [], [], []);
+    expect(merged).toEqual([]);
+    expect(Object.isFrozen(merged)).toBe(true);
   });
 });
 

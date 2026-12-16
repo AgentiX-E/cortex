@@ -89,10 +89,18 @@ on:
         default: 'public-test'
         type: string
       prior_run_id:
-        description: 'Run id whose llms4ol-report predictions are reused as the prior pass; enables the Task B vocabulary completion pass'
+        description: 'Run id whose llms4ol-report predictions are reused as the prior pass; enables the selected Task B pass'
         required: false
         default: ''
         type: string
+      pass_mode:
+        description: 'Task B pass to run over prior_run_id predictions: complete-unplaced (vocabulary completion) or type-terms (term typing)'
+        required: false
+        default: 'complete-unplaced'
+        type: choice
+        options:
+          - complete-unplaced
+          - type-terms
 
 permissions:
   contents: read
@@ -139,7 +147,7 @@ jobs:
             -o "$RUNNER_TEMP/llms4ol-dataset.json" "$URL"
           wc -c "$RUNNER_TEMP/llms4ol-dataset.json"
 
-      - name: Fetch prior predictions for the completion pass
+      - name: Fetch prior predictions for the Task B pass
         if: ${{ github.event.inputs.prior_run_id != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -182,10 +190,15 @@ jobs:
           PROMPT_VARIANT: ${{ github.event.inputs.prompt_variant }}
           LABEL: ${{ github.event.inputs.label }}
           PRIOR_RUN_ID: ${{ github.event.inputs.prior_run_id }}
+          PASS_MODE: ${{ github.event.inputs.pass_mode }}
         run: |
           extra=()
           if [ -n "$PRIOR_RUN_ID" ]; then
-            extra=(--predictions "$RUNNER_TEMP/llms4ol-prior-predictions.json" --complete-unplaced)
+            case "$PASS_MODE" in
+              complete-unplaced) extra=(--predictions "$RUNNER_TEMP/llms4ol-prior-predictions.json" --complete-unplaced) ;;
+              type-terms) extra=(--predictions "$RUNNER_TEMP/llms4ol-prior-predictions.json" --type-terms) ;;
+              *) echo "unknown pass_mode $PASS_MODE" >&2; exit 1 ;;
+            esac
           fi
           node tools/llms4ol-bench.mjs \
             --task "$TASK" \
