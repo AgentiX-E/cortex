@@ -154,7 +154,7 @@ describe('ontologySupport', () => {
   it('reports an intact inventory with the specification’s denominator', () => {
     const support = ontologySupport();
     expect(support.violations).toEqual([]);
-    expect(support.capabilities).toBe(101);
+    expect(support.capabilities).toBe(118);
     expect(support.census.total).toBe(support.capabilities);
     expect(support.rules.declared).toBe(78);
     expect(support.rules.implemented).toBe(78);
