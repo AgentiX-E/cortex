@@ -260,3 +260,30 @@ describe('projectionsAgree', () => {
     expect(compileOntology(changed).fingerprint).not.toBe(compileOntology(DOCUMENT).fingerprint);
   });
 });
+
+describe('property labels', () => {
+  const labeled: OntologyDocument = {
+    ...DOCUMENT,
+    properties: DOCUMENT.properties.map((property) =>
+      property.id === `${EX}name` ? { ...property, label: 'Full name' } : property,
+    ),
+  };
+
+  it('emits rdfs:label for a labelled property and none for an unlabelled one', () => {
+    const index = indexQuads(exportOWL(labeled));
+    expect(
+      index.has({ s: iri(`${EX}name`), p: iri(`${RDFS}label`), o: literal('Full name') }),
+    ).toBe(true);
+    expect(index.match({ s: iri(`${EX}age`), p: iri(`${RDFS}label`) })).toHaveLength(0);
+  });
+
+  it('carries the property label in JSON-LD only when present', () => {
+    const rendered = toJSONLD(labeled);
+    const person = rendered.find((entry) => entry['@id'] === `${EX}Person`);
+    const name = person?.properties.find((property) => property['@id'] === `${EX}name`);
+    const age = person?.properties.find((property) => property['@id'] === `${EX}age`);
+    expect(name?.label).toBe('Full name');
+    expect(age).not.toHaveProperty('label');
+    expect(projectionsAgree(labeled)).toBe(true);
+  });
+});

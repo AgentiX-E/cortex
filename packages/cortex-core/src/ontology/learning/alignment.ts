@@ -79,11 +79,14 @@ import {
   quadKey,
   type Quad,
 } from '../terms.js';
-import { exportOWL, type OntologyDocument } from '../projection.js';
+import { exportOWL, type OntologyDocument, type OntologyProperty } from '../projection.js';
 import { materializeRl } from '../rl.js';
 
 /** How a candidate relates two classes. Three members, which are the three a merge can act on. */
 type AlignmentRelation = 'same-as' | 'source-under-target' | 'target-under-source';
+
+/** Which kind of entity a candidate relates; classes and properties live in separate alphabets. */
+type AlignmentEntity = 'class' | 'property';
 
 /** One sentence per relation, which is the definition of the enum. */
 export const ALIGNMENT_RELATION_MEANING: Readonly<Record<AlignmentRelation, string>> =
@@ -98,8 +101,9 @@ type AlignmentCue = 'label-exact' | 'label-folded' | 'label-token' | 'caller-sup
 
 /** One correspondence, with the evidence that produced it. */
 type AlignmentCandidate = {
-  /** Content-addressed: the same relation between the same two classes is the same candidate. */
+  /** Content-addressed: the same relation between the same two entities is the same candidate. */
   readonly id: string;
+  readonly entity: AlignmentEntity;
   readonly source: string;
   readonly target: string;
   readonly relation: AlignmentRelation;
@@ -114,12 +118,13 @@ export type AlignmentZone = {
 };
 
 /** Either the zone, or why it could not be built. */
-type ProposalRefusal = 'same-document';
+type ProposalRefusal = 'same-document' | 'zone-mismatch';
 
 /** One sentence per refusal, which is the definition of the enum. */
 export const PROPOSAL_REFUSAL_MEANING: Readonly<Record<ProposalRefusal, string>> = Object.freeze({
   'same-document':
     'the two documents declare the same identifier, so every candidate would be a self-correspondence',
+  'zone-mismatch': 'the class alignment names documents other than the two passed in',
 });
 
 type ProposalReading =
@@ -131,10 +136,11 @@ type CrossOverKind = 'self-correspondence' | 'already-stated' | 'dangling';
 
 /** One sentence per kind, which is the definition of the enum. */
 export const CROSSOVER_MEANING: Readonly<Record<CrossOverKind, string>> = Object.freeze({
-  'self-correspondence': 'the candidate relates a class to itself, so it proposes nothing',
+  'self-correspondence': 'the candidate relates an entity to itself, so it proposes nothing',
   'already-stated':
     'the axiom the candidate proposes is already asserted, so approving it decides nothing',
-  dangling: 'an endpoint is not a declared class of the document the candidate claims it from',
+  dangling:
+    'an endpoint is not a declared entity of the kind the candidate claims it from in its document',
 });
 
 type CrossOverWitness = {
@@ -228,13 +234,15 @@ function tokenKey(text: string): string | null {
   return words.length === 0 ? null : words.join(' ');
 }
 
-/** Label index, keeping only the labels whose key names exactly one class on that side. */
+type LabelledEntity = { readonly id: string; readonly label?: string };
+
+/** Label index, keeping only the labels whose key names exactly one entity on that side. */
 function unambiguous(
-  doc: OntologyDocument,
+  entries: readonly LabelledEntity[],
   keyOf: (text: string) => string | null,
 ): Map<string, { id: string; exact: string }> {
   const seen = new Map<string, { id: string; exact: string } | null>();
-  for (const entry of doc.classes) {
+  for (const entry of entries) {
     const exact = labelOf(entry);
     const key = keyOf(exact);
     if (key === null) continue;
@@ -246,17 +254,39 @@ function unambiguous(
 }
 
 function candidateOf(
+  entity: AlignmentEntity,
   source: string,
   target: string,
   relation: AlignmentRelation,
   cue: AlignmentCue,
 ): AlignmentCandidate {
-  const id = `ALIGN:${sha256Hex(`${relation}|${source}|${target}`).slice(0, 12)}`;
-  return Object.freeze({ id, source, target, relation, cue });
+  const id = `ALIGN:${sha256Hex(`${entity}|${relation}|${source}|${target}`).slice(0, 12)}`;
+  return Object.freeze({ id, entity, source, target, relation, cue });
 }
 
 /** The axiom a candidate proposes. The only place a candidate becomes a quad. */
 export function alignmentAxiom(candidate: AlignmentCandidate): Quad {
+  if (candidate.entity === 'property') {
+    if (candidate.relation === 'same-as') {
+      return {
+        s: iri(candidate.source),
+        p: iri(`${OWL}equivalentProperty`),
+        o: iri(candidate.target),
+      };
+    }
+    if (candidate.relation === 'source-under-target') {
+      return {
+        s: iri(candidate.source),
+        p: iri(`${RDFS}subPropertyOf`),
+        o: iri(candidate.target),
+      };
+    }
+    return {
+      s: iri(candidate.target),
+      p: iri(`${RDFS}subPropertyOf`),
+      o: iri(candidate.source),
+    };
+  }
   if (candidate.relation === 'same-as') {
     return { s: iri(candidate.source), p: iri(`${OWL}equivalentClass`), o: iri(candidate.target) };
   }
@@ -275,23 +305,17 @@ export function alignmentAxiom(candidate: AlignmentCandidate): Quad {
  * layer is tried only when the folded key matched nothing, so an exact or folded reading keeps the
  * stronger cue; an ambiguous token key on either side proposes nothing for the same reason.
  */
-export function proposeAlignments(
-  source: OntologyDocument,
-  target: OntologyDocument,
-): ProposalReading {
-  if (source.id === target.id) {
-    return {
-      ok: false,
-      reason: 'same-document',
-      detail: `${JSON.stringify(source.id)} is both documents' identifier. ${PROPOSAL_REFUSAL_MEANING['same-document']}`,
-    };
-  }
-  const sourceFolded = unambiguous(source, foldKey);
-  const targetFolded = unambiguous(target, foldKey);
-  const sourceTokens = unambiguous(source, tokenKey);
-  const targetTokens = unambiguous(target, tokenKey);
+function lexicalCandidates(
+  sourceEntries: readonly LabelledEntity[],
+  targetEntries: readonly LabelledEntity[],
+  entity: AlignmentEntity,
+): AlignmentCandidate[] {
+  const sourceFolded = unambiguous(sourceEntries, foldKey);
+  const targetFolded = unambiguous(targetEntries, foldKey);
+  const sourceTokens = unambiguous(sourceEntries, tokenKey);
+  const targetTokens = unambiguous(targetEntries, tokenKey);
   const candidates: AlignmentCandidate[] = [];
-  for (const entry of source.classes) {
+  for (const entry of sourceEntries) {
     const exact = labelOf(entry);
     const folded = foldKey(exact);
     if (folded === null) continue;
@@ -303,7 +327,7 @@ export function proposeAlignments(
       // it would be the self-correspondence `alignmentCrossOver` counts.
       if (right.id === entry.id) continue;
       const cue: AlignmentCue = left.exact === right.exact ? 'label-exact' : 'label-folded';
-      candidates.push(candidateOf(left.id, right.id, 'same-as', cue));
+      candidates.push(candidateOf(entity, left.id, right.id, 'same-as', cue));
       continue;
     }
     const tokens = tokenKey(exact);
@@ -312,13 +336,28 @@ export function proposeAlignments(
     if (leftTokens?.id !== entry.id) continue;
     const rightTokens = targetTokens.get(tokens);
     if (rightTokens !== undefined && rightTokens.id !== entry.id) {
-      candidates.push(candidateOf(left.id, rightTokens.id, 'same-as', 'label-token'));
+      candidates.push(candidateOf(entity, left.id, rightTokens.id, 'same-as', 'label-token'));
     }
   }
   // Sorted by the source identifier alone, which is total here: the proposer yields at most one
   // candidate per source (an ambiguous label proposes none), so two candidates cannot share a source.
   // A second tie-break would be a branch no input can reach, and the census refuses that as an orphan.
   candidates.sort((a, b) => codePointCompare(a.source, b.source));
+  return candidates;
+}
+
+function proposalOf(
+  source: OntologyDocument,
+  target: OntologyDocument,
+  candidates: AlignmentCandidate[],
+): ProposalReading {
+  if (source.id === target.id) {
+    return {
+      ok: false,
+      reason: 'same-document',
+      detail: `${JSON.stringify(source.id)} is both documents' identifier. ${PROPOSAL_REFUSAL_MEANING['same-document']}`,
+    };
+  }
   return {
     ok: true,
     zone: Object.freeze({
@@ -329,6 +368,74 @@ export function proposeAlignments(
   };
 }
 
+export function proposeAlignments(
+  source: OntologyDocument,
+  target: OntologyDocument,
+): ProposalReading {
+  return proposalOf(source, target, lexicalCandidates(source.classes, target.classes, 'class'));
+}
+
+function classCorrespondence(classes: AlignmentZone): Map<string, string> {
+  const seen = new Map<string, string | null>();
+  for (const candidate of classes.candidates) {
+    if (candidate.entity !== 'class') continue;
+    seen.set(candidate.source, seen.has(candidate.source) ? null : candidate.target);
+  }
+  const out = new Map<string, string>();
+  for (const [source, target] of seen) if (target !== null) out.set(source, target);
+  return out;
+}
+
+function compatibleProperty(
+  left: OntologyProperty,
+  right: OntologyProperty,
+  classes: ReadonlyMap<string, string>,
+): boolean {
+  if (left.kind !== right.kind) return false;
+  if (classes.get(left.domain) !== right.domain) return false;
+  if (left.kind === 'datatype') return left.range === right.range;
+  return classes.get(left.range) === right.range;
+}
+
+/**
+ * Propose property alignments corroborated by a class alignment.
+ *
+ * Properties are matched within their own alphabet and only when the class alignment already
+ * relates both structural endpoints: the domain classes must correspond, and the range must be the
+ * same XSD datatype for datatype properties or a corresponding class for object properties. A
+ * shared property name alone is not enough — the OAEI vocabularies contain identical local names
+ * whose domains and ranges disagree outright — so a property proposal is made only where the
+ * class correspondence and the name agree. The returned zone holds property candidates only;
+ * `alignmentAxiom` turns a same-as property candidate into `owl:equivalentProperty` and a
+ * directed one into `rdfs:subPropertyOf`.
+ */
+export function proposePropertyAlignments(
+  source: OntologyDocument,
+  target: OntologyDocument,
+  classes: AlignmentZone,
+): ProposalReading {
+  if (source.id === target.id) return proposalOf(source, target, []);
+  if (classes.sourceId !== source.id || classes.targetId !== target.id) {
+    return {
+      ok: false,
+      reason: 'zone-mismatch',
+      detail: `class alignment names ${JSON.stringify(classes.sourceId)} / ${JSON.stringify(classes.targetId)}, not the ${JSON.stringify(source.id)} / ${JSON.stringify(target.id)} passed in. ${PROPOSAL_REFUSAL_MEANING['zone-mismatch']}`,
+    };
+  }
+  const correspondence = classCorrespondence(classes);
+  const sourceById = new Map(source.properties.map((entry) => [entry.id, entry]));
+  const targetById = new Map(target.properties.map((entry) => [entry.id, entry]));
+  const candidates = lexicalCandidates(source.properties, target.properties, 'property').filter(
+    (candidate) =>
+      compatibleProperty(
+        sourceById.get(candidate.source) as OntologyProperty,
+        targetById.get(candidate.target) as OntologyProperty,
+        correspondence,
+      ),
+  );
+  return proposalOf(source, target, candidates);
+}
+
 /** One correspondence a caller supplies to extend a zone. */
 export type AlignmentAssignment = {
   readonly source: string;
@@ -337,16 +444,22 @@ export type AlignmentAssignment = {
 
 /** Why an assignment list could not extend a zone. */
 export type ZoneExtensionRefusal =
-  'zone-mismatch' | 'dangling-endpoint' | 'self-correspondence' | 'conflicting-assignment';
+  | 'zone-mismatch'
+  | 'dangling-endpoint'
+  | 'kind-mismatch'
+  | 'self-correspondence'
+  | 'conflicting-assignment';
 
 /** One sentence per refusal, which is the definition of the enum. */
 export const ZONE_EXTENSION_REFUSAL_MEANING: Readonly<Record<ZoneExtensionRefusal, string>> =
   Object.freeze({
     'zone-mismatch': 'the zone names documents other than the two passed in',
     'dangling-endpoint':
-      'an assigned endpoint is not a class declared by the document it claims to come from',
-    'self-correspondence': 'an assignment relates a class to itself, so it proposes nothing',
-    'conflicting-assignment': 'an assignment gives one source class a second target class',
+      'an assigned endpoint is not a class or property declared by the document it claims to come from',
+    'kind-mismatch':
+      'an assignment pairs a class with a property, so the two endpoints do not speak about one alphabet',
+    'self-correspondence': 'an assignment relates an entity to itself, so it proposes nothing',
+    'conflicting-assignment': 'an assignment gives one source entity a second target entity',
   });
 
 export type ZoneExtensionReading =
@@ -378,26 +491,32 @@ export function extendAlignmentZone(
   }
   const sourceClasses = declaredClasses(source);
   const targetClasses = declaredClasses(target);
+  const sourceProperties = declaredProperties(source);
+  const targetProperties = declaredProperties(target);
   const held = new Map<string, AlignmentCandidate>();
   const targetsBySource = new Map<string, string>();
   for (const candidate of zone.candidates) {
-    held.set(`${candidate.source}\u0000${candidate.target}`, candidate);
-    targetsBySource.set(candidate.source, candidate.target);
+    held.set(`${candidate.entity}\u0000${candidate.source}\u0000${candidate.target}`, candidate);
+    targetsBySource.set(`${candidate.entity}\u0000${candidate.source}`, candidate.target);
   }
   const added: AlignmentCandidate[] = [];
   for (const assignment of assignments) {
-    if (!sourceClasses.has(assignment.source)) {
+    const sourceIsClass = sourceClasses.has(assignment.source);
+    const targetIsClass = targetClasses.has(assignment.target);
+    const sourceIsProperty = sourceProperties.has(assignment.source);
+    const targetIsProperty = targetProperties.has(assignment.target);
+    if (!sourceIsClass && !sourceIsProperty) {
       return {
         ok: false,
         reason: 'dangling-endpoint',
-        detail: `${JSON.stringify(assignment.source)} is not a class of ${JSON.stringify(source.id)}. ${ZONE_EXTENSION_REFUSAL_MEANING['dangling-endpoint']}`,
+        detail: `${JSON.stringify(assignment.source)} is not a class or property of ${JSON.stringify(source.id)}. ${ZONE_EXTENSION_REFUSAL_MEANING['dangling-endpoint']}`,
       };
     }
-    if (!targetClasses.has(assignment.target)) {
+    if (!targetIsClass && !targetIsProperty) {
       return {
         ok: false,
         reason: 'dangling-endpoint',
-        detail: `${JSON.stringify(assignment.target)} is not a class of ${JSON.stringify(target.id)}. ${ZONE_EXTENSION_REFUSAL_MEANING['dangling-endpoint']}`,
+        detail: `${JSON.stringify(assignment.target)} is not a class or property of ${JSON.stringify(target.id)}. ${ZONE_EXTENSION_REFUSAL_MEANING['dangling-endpoint']}`,
       };
     }
     if (assignment.source === assignment.target) {
@@ -407,9 +526,19 @@ export function extendAlignmentZone(
         detail: `${JSON.stringify(assignment.source)} is related to itself. ${ZONE_EXTENSION_REFUSAL_MEANING['self-correspondence']}`,
       };
     }
-    const key = `${assignment.source}\u0000${assignment.target}`;
+    let entity: AlignmentEntity;
+    if (sourceIsClass && targetIsClass) entity = 'class';
+    else if (sourceIsProperty && targetIsProperty) entity = 'property';
+    else {
+      return {
+        ok: false,
+        reason: 'kind-mismatch',
+        detail: `${JSON.stringify(assignment.source)} and ${JSON.stringify(assignment.target)} have different entity kinds. ${ZONE_EXTENSION_REFUSAL_MEANING['kind-mismatch']}`,
+      };
+    }
+    const key = `${entity}\u0000${assignment.source}\u0000${assignment.target}`;
     if (held.has(key)) continue;
-    const prior = targetsBySource.get(assignment.source);
+    const prior = targetsBySource.get(`${entity}\u0000${assignment.source}`);
     if (prior !== undefined && prior !== assignment.target) {
       return {
         ok: false,
@@ -418,13 +547,14 @@ export function extendAlignmentZone(
       };
     }
     const candidate = candidateOf(
+      entity,
       assignment.source,
       assignment.target,
       'same-as',
       'caller-supplied',
     );
     held.set(key, candidate);
-    targetsBySource.set(assignment.source, assignment.target);
+    targetsBySource.set(`${entity}\u0000${assignment.source}`, assignment.target);
     added.push(candidate);
   }
   if (added.length === 0) return { ok: true, zone };
@@ -443,6 +573,10 @@ export function extendAlignmentZone(
 
 function declaredClasses(document: OntologyDocument): ReadonlySet<string> {
   return new Set(document.classes.map((entry) => entry.id));
+}
+
+function declaredProperties(document: OntologyDocument): ReadonlySet<string> {
+  return new Set(document.properties.map((entry) => entry.id));
 }
 
 function stated(source: OntologyDocument, target: OntologyDocument): ReadonlySet<string> {
@@ -466,26 +600,30 @@ export function alignmentCrossOver(
 ): AlignmentCrossOver {
   const sourceClasses = declaredClasses(source);
   const targetClasses = declaredClasses(target);
+  const sourceProperties = declaredProperties(source);
+  const targetProperties = declaredProperties(target);
   const asserted = stated(source, target);
   const witnesses: CrossOverWitness[] = [];
   let redundant = 0;
   let dangling = 0;
   for (const candidate of zone.candidates) {
-    if (!sourceClasses.has(candidate.source)) {
+    const sourceDeclared = candidate.entity === 'property' ? sourceProperties : sourceClasses;
+    const targetDeclared = candidate.entity === 'property' ? targetProperties : targetClasses;
+    if (!sourceDeclared.has(candidate.source)) {
       dangling += 1;
       witnesses.push({
         candidate: candidate.id,
         kind: 'dangling',
-        detail: `${JSON.stringify(candidate.source)} is not a class of ${JSON.stringify(source.id)}. ${CROSSOVER_MEANING.dangling}`,
+        detail: `${JSON.stringify(candidate.source)} is not a declared ${candidate.entity} of ${JSON.stringify(source.id)}. ${CROSSOVER_MEANING.dangling}`,
       });
       continue;
     }
-    if (!targetClasses.has(candidate.target)) {
+    if (!targetDeclared.has(candidate.target)) {
       dangling += 1;
       witnesses.push({
         candidate: candidate.id,
         kind: 'dangling',
-        detail: `${JSON.stringify(candidate.target)} is not a class of ${JSON.stringify(target.id)}. ${CROSSOVER_MEANING.dangling}`,
+        detail: `${JSON.stringify(candidate.target)} is not a declared ${candidate.entity} of ${JSON.stringify(target.id)}. ${CROSSOVER_MEANING.dangling}`,
       });
       continue;
     }
@@ -564,6 +702,7 @@ function pairKey(left: string, right: string): string {
 
 /** The class a candidate empties, or `null` when the asserted disjointness does not apply. */
 function empties(candidate: AlignmentCandidate, disjoint: ReadonlySet<string>): string | null {
+  if (candidate.entity !== 'class') return null;
   if (!disjoint.has(pairKey(candidate.source, candidate.target))) return null;
   // All three relations imply at least one direction of subsumption, and disjointness turns either
   // direction into an empty class. `same-as` empties both; naming the source is enough to locate it.

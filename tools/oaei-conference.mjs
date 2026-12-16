@@ -7,19 +7,30 @@
  * JSON, calls the tested scorer in `packages/cortex-eval/dist/ontology-oaei.js`, and prints both a
  * readable summary and an optional JSON report.
  *
+ * ## Two alphabets, one scored zone
+ *
+ * Classes and properties are proposed separately (`proposeAlignments` and
+ * `proposePropertyAlignments`): each lexical proposer matches labels within its own alphabet
+ * (exact, folded, token-normal), and the two zones are combined before scoring. The variant
+ * selects which alphabet is scored, on the prediction side exactly as on the reference side: `M1`
+ * classes, `M2` properties, `M3` both. `checkAlignment` still reads the whole combined zone, so a
+ * property equivalence is checked as `owl:equivalentProperty` beside the class equivalences.
+ *
  * ## Two arms, one report shape
  *
- * `--oracle none` (the default) is the deterministic arm: the kernel's label proposer (exact, folded,
- * token-normal) and nothing else — 0 LLM calls, 0 embeddings, 0 CNY. `--oracle deepseek` adds the
- * selective completion pass: for each pair whose lexical proposal leaves unmatched classes on both
- * sides, one model call lists the unmatched classes of both vocabularies with their parents and asks
- * for a JSON map from source name to target name. Every proposed map is then admitted through the
- * core's `extendAlignmentZone` (declared endpoints, one target per source, the `caller-supplied`
- * cue) — or, with `--verify`, held until a second strict pass answers true/false for each candidate
- * pair in batches of `--verify-batch`, and only the true ones are admitted. The scorer reads the
- * zone that was actually produced, and `checkAlignment` still reports the two logical criteria over
- * the merged model. The budget guard prices the worst-case prompt and the model line's completion
- * ceiling before every call across both stages; a call that does not fit stops the pass and is
+ * `--oracle none` (the default) is the deterministic arm: 0 LLM calls, 0 embeddings, 0 CNY.
+ * `--oracle deepseek` adds the selective completion pass over the variant's entities: for each pair
+ * whose lexical proposal leaves unmatched entities on both sides, one model call lists the unmatched
+ * entities with their context (a class carries its parents; a property carries its kind, domain and
+ * range) and asks for a JSON map from source name to target name. Every proposed map is then
+ * admitted through the core's `extendAlignmentZone` (declared endpoints of one kind, one target per
+ * source, the `caller-supplied` cue) — or, with `--verify`, held until a second strict pass answers
+ * true/false for each candidate pair in batches of `--verify-batch`, and only the true ones are
+ * admitted. A property oracle call also receives the aligned class pairs as context, so class
+ * completion and property completion compose in that order for `M3`. The scorer reads the zone
+ * that was actually produced, and `checkAlignment` reports the two logical criteria over the
+ * merged model. The budget guard prices the worst-case prompt and the model line's completion
+ * ceiling before every call across all stages; a call that does not fit stops the pass and is
  * counted in `budgetStopped`, never charged past the budget.
  *
  * The workflow that invokes this file is dispatch-only, so no benchmark runs on every commit.
@@ -125,6 +136,57 @@ async function loadModule(path, label) {
   }
 }
 
+function compareCandidates(left, right) {
+  if (left.source !== right.source) return left.source < right.source ? -1 : 1;
+  if (left.target !== right.target) return left.target < right.target ? -1 : 1;
+  if (left.entity !== right.entity) return left.entity < right.entity ? -1 : 1;
+  return 0;
+}
+
+function emptyDropped() {
+  return { unknownSource: 0, unknownTarget: 0, ambiguousName: 0, nonStringTarget: 0 };
+}
+
+function makeScope(name, enabled, verify) {
+  return {
+    name,
+    enabled,
+    calls: 0,
+    promptTokens: 0,
+    completionTokens: 0,
+    spentCny: 0,
+    budgetStopped: 0,
+    proposed: 0,
+    accepted: 0,
+    extensionRefused: 0,
+    unparsed: 0,
+    notAnObject: 0,
+    truncated: 0,
+    emptyContent: 0,
+    failedCalls: 0,
+    dropped: emptyDropped(),
+    verify: verify
+      ? {
+          calls: 0,
+          kept: 0,
+          dropped: 0,
+          missing: 0,
+          invalid: 0,
+          promptTokens: 0,
+          completionTokens: 0,
+          spentCny: 0,
+          budgetStopped: 0,
+          extensionRefused: 0,
+          unparsed: 0,
+          notAnObject: 0,
+          truncated: 0,
+          emptyContent: 0,
+          failedCalls: 0,
+        }
+      : null,
+  };
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const evalDir = join(REPO, 'packages', 'cortex-eval', 'dist');
@@ -142,6 +204,12 @@ async function main() {
   if (!Array.isArray(dataset.cases) || dataset.cases.length === 0) {
     throw new Error(`${options.input} has no cases`);
   }
+  const scopes =
+    options.variant === 'M1'
+      ? ['class']
+      : options.variant === 'M2'
+        ? ['property']
+        : ['class', 'property'];
 
   let oracle = null;
   let llm = null;
@@ -187,159 +255,177 @@ async function main() {
       thinking: options.thinking === 'default' ? null : options.thinking,
       reasoningEffort: options.reasoningEffort === 'default' ? null : options.reasoningEffort,
       transport,
+      scopes,
       calls: 0,
       promptTokens: 0,
       completionTokens: 0,
       spentCny: 0,
       budgetStopped: 0,
-      proposed: 0,
-      accepted: 0,
       extensionRefused: 0,
       unparsed: 0,
       notAnObject: 0,
       truncated: 0,
       emptyContent: 0,
       failedCalls: 0,
-      dropped: { unknownSource: 0, unknownTarget: 0, ambiguousName: 0, nonStringTarget: 0 },
+      dropped: emptyDropped(),
       errors: [],
-      verify: options.verify
-        ? {
-            enabled: true,
-            calls: 0,
-            kept: 0,
-            dropped: 0,
-            missing: 0,
-            invalid: 0,
-            promptTokens: 0,
-            completionTokens: 0,
-            spentCny: 0,
-            budgetStopped: 0,
-            extensionRefused: 0,
-            unparsed: 0,
-            notAnObject: 0,
-            truncated: 0,
-            emptyContent: 0,
-            failedCalls: 0,
-          }
-        : null,
+      class: makeScope('class', scopes.includes('class'), options.verify),
+      property: makeScope('property', scopes.includes('property'), options.verify),
     };
   }
 
-  const zones = new Map();
+  const classZones = new Map();
+  const propertyZones = new Map();
+  const items = [];
   const cases = [...dataset.cases].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const pending = [];
-  let proposePromptTokens = 0;
-  let proposeCompletionTokens = 0;
-  let proposeSpentCny = 0;
+  for (const entry of cases) {
+    const source = dataset.ontologies[entry.source];
+    const target = dataset.ontologies[entry.target];
+    if (source === undefined || target === undefined) continue;
+    const classProposal = core.proposeAlignments(source.document, target.document);
+    if (!classProposal.ok) continue;
+    const propertyProposal = core.proposePropertyAlignments(
+      source.document,
+      target.document,
+      classProposal.zone,
+    );
+    if (!propertyProposal.ok) continue;
+    classZones.set(entry.id, classProposal.zone);
+    propertyZones.set(entry.id, propertyProposal.zone);
+    items.push({ entry, source, target });
+  }
+
   const estimatePrompt = (prompt) =>
     llms.estimateTokenUpperBound(prompt.system) +
     llms.estimateTokenUpperBound(prompt.user) +
     llms.estimateTokenUpperBound('\n\n');
-  const recordUsage = () => {
-    const snapshot = tally.snapshot();
-    oracle.promptTokens = snapshot.promptTokens;
-    oracle.completionTokens = snapshot.completionTokens;
+  const callModel = async (prompt, scope, verifyStage, label) => {
+    oracle.calls += 1;
+    scope.calls += 1;
+    if (verifyStage) scope.verify.calls += 1;
+    const before = tally.snapshot();
+    let reading = null;
+    let callError = null;
+    try {
+      reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
+        temperature: 0,
+        maxTokens,
+      });
+    } catch (error) {
+      callError = error;
+    }
+    if (callError !== null) {
+      oracle.failedCalls += 1;
+      scope.failedCalls += 1;
+      if (verifyStage) scope.verify.failedCalls += 1;
+      oracle.errors.push(`${label}: ${callError.message}`);
+      return null;
+    }
+    const after = tally.snapshot();
+    const promptDelta = after.promptTokens - before.promptTokens;
+    const completionDelta = after.completionTokens - before.completionTokens;
+    oracle.promptTokens += promptDelta;
+    oracle.completionTokens += completionDelta;
     oracle.spentCny = Number(
-      llms.estimateCallCostCny(snapshot.promptTokens, snapshot.completionTokens, rates).toFixed(6),
+      llms.estimateCallCostCny(oracle.promptTokens, oracle.completionTokens, rates).toFixed(6),
     );
+    scope.promptTokens += promptDelta;
+    scope.completionTokens += completionDelta;
+    if (verifyStage) {
+      scope.verify.promptTokens += promptDelta;
+      scope.verify.completionTokens += completionDelta;
+    }
+    if (reading.finishReason === 'length') {
+      oracle.truncated += 1;
+      scope.truncated += 1;
+      if (verifyStage) scope.verify.truncated += 1;
+    }
+    if (reading.content === '') {
+      oracle.emptyContent += 1;
+      scope.emptyContent += 1;
+      if (verifyStage) scope.verify.emptyContent += 1;
+    }
+    return reading;
   };
-  try {
-    // Phase 1: lexical proposal and, when enabled, the completion oracle. With verification on,
-    // the proposals are held pending instead of entering the zone, so a dropped one never was.
-    for (const entry of cases) {
-      const source = dataset.ontologies[entry.source];
-      const target = dataset.ontologies[entry.target];
-      if (source === undefined || target === undefined) continue;
-      const proposal = core.proposeAlignments(source.document, target.document);
-      if (!proposal.ok) continue;
-      let zone = proposal.zone;
-      let inventory = null;
+
+  const runScope = async (kind, zones, contextZones) => {
+    if (oracle === null || !oracle[kind].enabled) return;
+    const scope = oracle[kind];
+    const pending = [];
+    // Phase 1: propose over the unmatched entities of this alphabet.
+    for (const item of items) {
+      const zone = zones.get(item.entry.id);
+      const inventory =
+        kind === 'class'
+          ? oracleModule.oracleInventory(item.source.document, item.target.document, zone)
+          : oracleModule.oraclePropertyInventory(
+              item.source.document,
+              item.target.document,
+              zone,
+              contextZones === null ? undefined : contextZones.get(item.entry.id),
+            );
       let assignments = [];
-      if (oracle !== null) {
-        inventory = oracleModule.oracleInventory(source.document, target.document, zone);
-        if (inventory.source.length > 0 && inventory.target.length > 0) {
-          const prompt = oracleModule.buildOaeiOraclePrompt(inventory);
-          if (
-            !llms.canAffordCall(
-              oracle.spentCny,
-              options.budgetCny,
-              estimatePrompt(prompt),
-              maxTokens,
-              rates,
-            )
-          ) {
-            oracle.budgetStopped += 1;
-          } else {
-            oracle.calls += 1;
-            let reading = null;
-            let callError = null;
-            try {
-              reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
-                temperature: 0,
-                maxTokens,
-              });
-            } catch (error) {
-              callError = error;
-            }
-            if (callError !== null) {
-              oracle.failedCalls += 1;
-              oracle.errors.push(`${entry.id}: ${callError.message}`);
-            } else {
-              recordUsage();
-              if (reading.finishReason === 'length') oracle.truncated += 1;
-              if (reading.content === '') oracle.emptyContent += 1;
-              const parsed = oracleModule.parseOaeiOracleAssignments(reading.content, inventory);
-              if (!parsed.ok) {
-                if (parsed.code === 'unparsed') oracle.unparsed += 1;
-                else oracle.notAnObject += 1;
+      if (inventory.source.length > 0 && inventory.target.length > 0) {
+        const prompt =
+          kind === 'class'
+            ? oracleModule.buildOaeiOraclePrompt(inventory)
+            : oracleModule.buildOaeiPropertyOraclePrompt(inventory);
+        if (
+          !llms.canAffordCall(
+            oracle.spentCny,
+            options.budgetCny,
+            estimatePrompt(prompt),
+            maxTokens,
+            rates,
+          )
+        ) {
+          scope.budgetStopped += 1;
+          oracle.budgetStopped += 1;
+        } else {
+          const reading = await callModel(prompt, scope, false, `${item.entry.id} ${kind}`);
+          if (reading !== null) {
+            const parsed =
+              kind === 'class'
+                ? oracleModule.parseOaeiOracleAssignments(reading.content, inventory)
+                : oracleModule.parseOaeiPropertyOracleAssignments(reading.content, inventory);
+            if (!parsed.ok) {
+              if (parsed.code === 'unparsed') {
+                scope.unparsed += 1;
+                oracle.unparsed += 1;
               } else {
-                for (const key of Object.keys(oracle.dropped)) {
-                  oracle.dropped[key] += parsed.dropped[key];
-                }
-                assignments = parsed.assignments;
-                oracle.proposed += assignments.length;
+                scope.notAnObject += 1;
+                oracle.notAnObject += 1;
               }
+            } else {
+              for (const key of Object.keys(scope.dropped)) {
+                scope.dropped[key] += parsed.dropped[key];
+                oracle.dropped[key] += parsed.dropped[key];
+              }
+              assignments = parsed.assignments;
+              scope.proposed += assignments.length;
             }
           }
         }
       }
-      if (oracle !== null && oracle.verify !== null) {
-        pending.push({ entry, source, target, zone, inventory, assignments });
-      } else if (assignments.length > 0) {
-        const extended = core.extendAlignmentZone(
-          source.document,
-          target.document,
-          zone,
-          assignments,
-        );
-        if (extended.ok) {
-          zone = extended.zone;
-          oracle.accepted += assignments.length;
-        } else {
-          oracle.extensionRefused += 1;
-        }
-      }
-      zones.set(entry.id, zone);
-    }
-    if (oracle !== null) {
-      proposePromptTokens = oracle.promptTokens;
-      proposeCompletionTokens = oracle.completionTokens;
-      proposeSpentCny = oracle.spentCny;
+      pending.push({ item, inventory, assignments });
     }
     // Phase 2: the strict verification pass. Only an explicit boolean true verdict admits a pair
     // through `extendAlignmentZone`; the budget guard runs before every call, and a call that does
     // not fit stops the remaining batches of that pair without charging.
-    if (oracle !== null && oracle.verify !== null) {
-      const verify = oracle.verify;
-      for (const item of pending) {
-        if (item.assignments.length === 0) continue;
-        let zone = item.zone;
+    if (scope.verify !== null) {
+      for (const held of pending) {
+        if (held.assignments.length === 0) continue;
+        const item = held.item;
+        let zone = zones.get(item.entry.id);
         const batches = oracleModule.oracleVerificationBatches(
-          item.assignments,
+          held.assignments,
           options.verifyBatch,
         );
         for (const batch of batches) {
-          const prompt = oracleModule.buildOaeiOracleVerificationPrompt(item.inventory, batch);
+          const prompt =
+            kind === 'class'
+              ? oracleModule.buildOaeiOracleVerificationPrompt(held.inventory, batch)
+              : oracleModule.buildOaeiPropertyOracleVerificationPrompt(held.inventory, batch);
           if (
             !llms.canAffordCall(
               oracle.spentCny,
@@ -349,54 +435,34 @@ async function main() {
               rates,
             )
           ) {
+            scope.budgetStopped += 1;
+            scope.verify.budgetStopped += 1;
             oracle.budgetStopped += 1;
-            verify.budgetStopped += 1;
             break;
           }
-          oracle.calls += 1;
-          verify.calls += 1;
-          let reading = null;
-          let callError = null;
-          try {
-            reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
-              temperature: 0,
-              maxTokens,
-            });
-          } catch (error) {
-            callError = error;
-          }
-          if (callError !== null) {
-            oracle.failedCalls += 1;
-            verify.failedCalls += 1;
-            verify.dropped += batch.length;
-            oracle.errors.push(`${item.entry.id}: ${callError.message}`);
+          const reading = await callModel(prompt, scope, true, `${item.entry.id} ${kind} verify`);
+          if (reading === null) {
+            scope.verify.dropped += batch.length;
             continue;
-          }
-          recordUsage();
-          if (reading.finishReason === 'length') {
-            oracle.truncated += 1;
-            verify.truncated += 1;
-          }
-          if (reading.content === '') {
-            oracle.emptyContent += 1;
-            verify.emptyContent += 1;
           }
           const verdicts = oracleModule.parseOaeiOracleVerdicts(reading.content, batch);
           if (!verdicts.ok) {
             if (verdicts.code === 'unparsed') {
+              scope.unparsed += 1;
+              scope.verify.unparsed += 1;
               oracle.unparsed += 1;
-              verify.unparsed += 1;
             } else {
+              scope.notAnObject += 1;
+              scope.verify.notAnObject += 1;
               oracle.notAnObject += 1;
-              verify.notAnObject += 1;
             }
-            verify.dropped += batch.length;
+            scope.verify.dropped += batch.length;
             continue;
           }
-          verify.kept += verdicts.kept.length;
-          verify.dropped += verdicts.dropped;
-          verify.missing += verdicts.missing;
-          verify.invalid += verdicts.invalid;
+          scope.verify.kept += verdicts.kept.length;
+          scope.verify.dropped += verdicts.dropped;
+          scope.verify.missing += verdicts.missing;
+          scope.verify.invalid += verdicts.invalid;
           if (verdicts.kept.length > 0) {
             const extended = core.extendAlignmentZone(
               item.source.document,
@@ -406,21 +472,51 @@ async function main() {
             );
             if (extended.ok) {
               zone = extended.zone;
-              oracle.accepted += verdicts.kept.length;
+              scope.accepted += verdicts.kept.length;
             } else {
+              scope.extensionRefused += 1;
+              scope.verify.extensionRefused += 1;
               oracle.extensionRefused += 1;
-              verify.extensionRefused += 1;
             }
           }
         }
         zones.set(item.entry.id, zone);
       }
-      verify.promptTokens = oracle.promptTokens - proposePromptTokens;
-      verify.completionTokens = oracle.completionTokens - proposeCompletionTokens;
-      verify.spentCny = Number(Math.max(0, oracle.spentCny - proposeSpentCny).toFixed(6));
+    }
+    scope.spentCny = Number(
+      llms.estimateCallCostCny(scope.promptTokens, scope.completionTokens, rates).toFixed(6),
+    );
+    if (scope.verify !== null) {
+      scope.verify.spentCny = Number(
+        llms
+          .estimateCallCostCny(scope.verify.promptTokens, scope.verify.completionTokens, rates)
+          .toFixed(6),
+      );
+    }
+  };
+
+  try {
+    if (oracle !== null) {
+      await runScope('class', classZones, null);
+      await runScope('property', propertyZones, classZones);
     }
   } finally {
     restore();
+  }
+
+  const zones = new Map();
+  for (const item of items) {
+    const className = classZones.get(item.entry.id);
+    const propertyZone = propertyZones.get(item.entry.id);
+    if (className === undefined || propertyZone === undefined) continue;
+    const candidates = [...className.candidates, ...propertyZone.candidates].sort(
+      compareCandidates,
+    );
+    zones.set(item.entry.id, {
+      sourceId: className.sourceId,
+      targetId: className.targetId,
+      candidates,
+    });
   }
 
   const report = scorer.scoreOaeiDataset(dataset, options.variant, zones);
@@ -445,17 +541,24 @@ async function main() {
   );
   if (oracle !== null) {
     console.log(
-      `oracle: calls=${oracle.calls} proposed=${oracle.proposed} accepted=${oracle.accepted} promptTokens=${oracle.promptTokens} completionTokens=${oracle.completionTokens} cny=${oracle.spentCny} budgetCny=${options.budgetCny} budgetStopped=${oracle.budgetStopped} extensionRefused=${oracle.extensionRefused} unparsed=${oracle.unparsed} notAnObject=${oracle.notAnObject} truncated=${oracle.truncated} emptyContent=${oracle.emptyContent} failedCalls=${oracle.failedCalls}`,
+      `oracle: calls=${oracle.calls} promptTokens=${oracle.promptTokens} completionTokens=${oracle.completionTokens} cny=${oracle.spentCny} budgetCny=${options.budgetCny} budgetStopped=${oracle.budgetStopped} extensionRefused=${oracle.extensionRefused} unparsed=${oracle.unparsed} notAnObject=${oracle.notAnObject} truncated=${oracle.truncated} emptyContent=${oracle.emptyContent} failedCalls=${oracle.failedCalls}`,
     );
-    if (oracle.verify !== null) {
-      const verify = oracle.verify;
+    for (const kind of ['class', 'property']) {
+      const scope = oracle[kind];
+      if (!scope.enabled) continue;
       console.log(
-        `oracle verify: calls=${verify.calls} kept=${verify.kept} dropped=${verify.dropped} missing=${verify.missing} invalid=${verify.invalid} promptTokens=${verify.promptTokens} completionTokens=${verify.completionTokens} cny=${verify.spentCny} budgetStopped=${verify.budgetStopped} extensionRefused=${verify.extensionRefused} unparsed=${verify.unparsed} notAnObject=${verify.notAnObject} failedCalls=${verify.failedCalls}`,
+        `oracle ${kind}: calls=${scope.calls} proposed=${scope.proposed} accepted=${scope.accepted} promptTokens=${scope.promptTokens} completionTokens=${scope.completionTokens} cny=${scope.spentCny} budgetStopped=${scope.budgetStopped} extensionRefused=${scope.extensionRefused} unparsed=${scope.unparsed} notAnObject=${scope.notAnObject} truncated=${scope.truncated} emptyContent=${scope.emptyContent} failedCalls=${scope.failedCalls}`,
+      );
+      if (scope.verify !== null) {
+        const verify = scope.verify;
+        console.log(
+          `oracle ${kind} verify: calls=${verify.calls} kept=${verify.kept} dropped=${verify.dropped} missing=${verify.missing} invalid=${verify.invalid} promptTokens=${verify.promptTokens} completionTokens=${verify.completionTokens} cny=${verify.spentCny} budgetStopped=${verify.budgetStopped} extensionRefused=${verify.extensionRefused} unparsed=${verify.unparsed} notAnObject=${verify.notAnObject} failedCalls=${verify.failedCalls}`,
+        );
+      }
+      console.log(
+        `oracle ${kind} dropped: unknownSource=${scope.dropped.unknownSource} unknownTarget=${scope.dropped.unknownTarget} ambiguousName=${scope.dropped.ambiguousName} nonStringTarget=${scope.dropped.nonStringTarget}`,
       );
     }
-    console.log(
-      `oracle dropped: unknownSource=${oracle.dropped.unknownSource} unknownTarget=${oracle.dropped.unknownTarget} ambiguousName=${oracle.dropped.ambiguousName} nonStringTarget=${oracle.dropped.nonStringTarget}`,
-    );
     for (const message of oracle.errors) console.log(`  oracle error: ${message}`);
   }
   if (options.out !== null) {

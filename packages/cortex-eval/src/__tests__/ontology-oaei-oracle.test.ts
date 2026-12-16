@@ -12,7 +12,11 @@ import type { AlignmentZone, OntologyDocument } from '@agentix-e/cortex-core/ont
 import {
   buildOaeiOraclePrompt,
   buildOaeiOracleVerificationPrompt,
+  buildOaeiPropertyOraclePrompt,
+  buildOaeiPropertyOracleVerificationPrompt,
   oracleInventory,
+  oraclePropertyInventory,
+  parseOaeiPropertyOracleAssignments,
   oracleMaxCompletionTokens,
   oracleVerificationBatches,
   parseOaeiOracleAssignments,
@@ -52,6 +56,7 @@ const zone: AlignmentZone = {
   candidates: [
     {
       id: 'ALIGN:paper',
+      entity: 'class',
       source: `${S}Paper`,
       target: `${T}Paper`,
       relation: 'same-as',
@@ -87,6 +92,7 @@ describe('the oracle inventory', () => {
       candidates: [
         {
           id: 'ALIGN:ghost',
+          entity: 'class',
           source: 'http://ghost.example/a#GhostSource',
           target: 'http://ghost.example/b#GhostTarget',
           relation: 'same-as',
@@ -146,6 +152,7 @@ describe('inventory ordering', () => {
       candidates: [
         {
           id: 'ALIGN:one',
+          entity: 'class',
           source: `${S}One`,
           target: `${T}Zulu`,
           relation: 'same-as',
@@ -153,6 +160,7 @@ describe('inventory ordering', () => {
         },
         {
           id: 'ALIGN:two',
+          entity: 'class',
           source: `${S}Two`,
           target: `${T}Alpha`,
           relation: 'same-as',
@@ -398,5 +406,309 @@ describe('reading verification verdicts', () => {
       ok: false,
       code: 'not-an-object',
     });
+  });
+});
+
+describe('the property oracle', () => {
+  const S2 = 'http://ps.example/onto#';
+  const T2 = 'http://pt.example/onto#';
+  const sourceProperties: OntologyDocument = {
+    id: 'http://ps.example/onto',
+    classes: [
+      { id: `${S2}Person`, label: 'Person' },
+      { id: `${S2}Paper`, label: 'Paper' },
+    ],
+    properties: [
+      {
+        id: `${S2}email`,
+        kind: 'datatype',
+        domain: `${S2}Person`,
+        range: 'http://www.w3.org/2001/XMLSchema#string',
+        label: 'email',
+      },
+      {
+        id: `${S2}hasAuthor`,
+        kind: 'object',
+        domain: `${S2}Paper`,
+        range: `${S2}Person`,
+      },
+    ],
+  };
+  const targetProperties: OntologyDocument = {
+    id: 'http://pt.example/onto',
+    classes: [
+      { id: `${T2}Person`, label: 'Person' },
+      { id: `${T2}Contribution`, label: 'Contribution' },
+    ],
+    properties: [
+      {
+        id: `${T2}hasEmail`,
+        kind: 'datatype',
+        domain: `${T2}Person`,
+        range: 'http://www.w3.org/2001/XMLSchema#string',
+      },
+      {
+        id: `${T2}writtenBy`,
+        kind: 'object',
+        domain: `${T2}Contribution`,
+        range: `${T2}Person`,
+        label: 'written by',
+      },
+    ],
+  };
+  const propertyZone: AlignmentZone = {
+    sourceId: sourceProperties.id,
+    targetId: targetProperties.id,
+    candidates: [
+      {
+        id: 'ALIGN:email',
+        entity: 'property',
+        source: `${S2}email`,
+        target: `${T2}hasEmail`,
+        relation: 'same-as',
+        cue: 'label-exact',
+      },
+    ],
+  };
+  const classZone: AlignmentZone = {
+    sourceId: sourceProperties.id,
+    targetId: targetProperties.id,
+    candidates: [
+      {
+        id: 'ALIGN:person',
+        entity: 'class',
+        source: `${S2}Person`,
+        target: `${T2}Person`,
+        relation: 'same-as',
+        cue: 'label-exact',
+      },
+      {
+        id: 'ALIGN:ghosts',
+        entity: 'class',
+        source: 'http://ghost.example/a#GhostSource',
+        target: 'http://ghost.example/b#GhostTarget',
+        relation: 'same-as',
+        cue: 'caller-supplied',
+      },
+    ],
+  };
+
+  it('lists unmatched properties with kind, domain and range and carries class context', () => {
+    const inventory = oraclePropertyInventory(
+      sourceProperties,
+      targetProperties,
+      propertyZone,
+      classZone,
+    );
+    expect(inventory.matched).toEqual([{ source: 'email', target: 'hasEmail' }]);
+    expect(inventory.source).toEqual([
+      {
+        id: `${S2}hasAuthor`,
+        name: 'hasAuthor',
+        kind: 'object',
+        domain: 'Paper',
+        range: 'Person',
+      },
+    ]);
+    expect(inventory.target).toEqual([
+      {
+        id: `${T2}writtenBy`,
+        name: 'written by',
+        kind: 'object',
+        domain: 'Contribution',
+        range: 'Person',
+      },
+    ]);
+    expect(inventory.classes).toEqual([
+      { source: 'GhostSource', target: 'GhostTarget' },
+      { source: 'Person', target: 'Person' },
+    ]);
+    const bare = oraclePropertyInventory(sourceProperties, targetProperties, propertyZone);
+    expect(bare.classes).toEqual([]);
+  });
+
+  it('falls back to local names for ghost property matches and lists empty sides', () => {
+    const ghostZone: AlignmentZone = {
+      sourceId: sourceProperties.id,
+      targetId: targetProperties.id,
+      candidates: [
+        {
+          id: 'ALIGN:ghost-prop',
+          entity: 'property',
+          source: 'http://ghost.example/a#GhostProp',
+          target: 'http://ghost.example/b#OtherProp',
+          relation: 'same-as',
+          cue: 'caller-supplied',
+        },
+      ],
+    };
+    const inventory = oraclePropertyInventory(sourceProperties, targetProperties, ghostZone, {
+      sourceId: sourceProperties.id,
+      targetId: targetProperties.id,
+      candidates: [],
+    });
+    expect(inventory.matched).toEqual([{ source: 'GhostProp', target: 'OtherProp' }]);
+    expect(inventory.source.map((entry) => entry.name)).toEqual(['email', 'hasAuthor']);
+    expect(inventory.classes).toEqual([]);
+  });
+
+  it('writes the property prompt with class and property context and empty markers', () => {
+    const inventory = oraclePropertyInventory(
+      sourceProperties,
+      targetProperties,
+      propertyZone,
+      classZone,
+    );
+    const prompt = buildOaeiPropertyOraclePrompt(inventory);
+    expect(prompt.system).toContain('Respect property kind');
+    expect(prompt.user).toContain('- Person = Person');
+    expect(prompt.user).toContain('- email = hasEmail');
+    expect(prompt.user).toContain('- hasAuthor (object; domain Paper; range Person)');
+    expect(prompt.user).toContain('- written by (object; domain Contribution; range Person)');
+    const empty = buildOaeiPropertyOraclePrompt({
+      matched: [],
+      classes: [],
+      source: [],
+      target: [],
+    });
+    expect(empty.user).toContain('(none)');
+    expect(empty.system).toContain('JSON object only');
+  });
+
+  it('reads property oracle answers back to IDs and counts every refusal kind', () => {
+    const inventory = oraclePropertyInventory(sourceProperties, targetProperties, {
+      sourceId: sourceProperties.id,
+      targetId: targetProperties.id,
+      candidates: [],
+    });
+    const good = parseOaeiPropertyOracleAssignments(
+      '{"hasAuthor":"written by","email":"hasEmail"}',
+      inventory,
+    );
+    expect(good.ok).toBe(true);
+    if (!good.ok) return;
+    expect(good.assignments).toEqual([
+      { source: `${S2}email`, target: `${T2}hasEmail` },
+      { source: `${S2}hasAuthor`, target: `${T2}writtenBy` },
+    ]);
+    const bad = parseOaeiPropertyOracleAssignments(
+      '{"ghost":"written by","email":"ghost","hasAuthor":7}',
+      inventory,
+    );
+    expect(bad.ok).toBe(true);
+    if (!bad.ok) return;
+    expect(bad.assignments).toEqual([]);
+    expect(bad.dropped).toEqual({
+      unknownSource: 1,
+      unknownTarget: 1,
+      ambiguousName: 0,
+      nonStringTarget: 1,
+    });
+    expect(parseOaeiPropertyOracleAssignments('[]', inventory)).toEqual({
+      ok: false,
+      code: 'not-an-object',
+    });
+  });
+
+  it('breaks property inventory, matched-pair and class-context ties deterministically', () => {
+    const S3 = 'http://tie-p3.example/onto#';
+    const T3 = 'http://tie-p3-t.example/onto#';
+    const prop = (id: string, label: string) => ({
+      id,
+      kind: 'datatype' as const,
+      domain: `${S3}Person`,
+      range: 'http://www.w3.org/2001/XMLSchema#string',
+      label,
+    });
+    const source: OntologyDocument = {
+      id: 'http://tie-p3.example/onto',
+      classes: [
+        { id: `${S3}C1`, label: 'Same' },
+        { id: `${S3}C2`, label: 'Same' },
+      ],
+      properties: [
+        prop(`${S3}p1`, 'Same'),
+        prop(`${S3}p2`, 'Same'),
+        prop(`${S3}p4`, 'Same'),
+        prop(`${S3}p3`, 'Same'),
+      ],
+    };
+    const target: OntologyDocument = {
+      id: 'http://tie-p3-t.example/onto',
+      classes: [
+        { id: `${T3}C1`, label: 'Z' },
+        { id: `${T3}C2`, label: 'A' },
+      ],
+      properties: [prop(`${T3}t1`, 'Zeta'), prop(`${T3}t2`, 'Alpha')],
+    };
+    const propertyZone: AlignmentZone = {
+      sourceId: source.id,
+      targetId: target.id,
+      candidates: [
+        {
+          id: 'p:one',
+          entity: 'property',
+          source: `${S3}p1`,
+          target: `${T3}t1`,
+          relation: 'same-as',
+          cue: 'label-exact',
+        },
+        {
+          id: 'p:two',
+          entity: 'property',
+          source: `${S3}p2`,
+          target: `${T3}t2`,
+          relation: 'same-as',
+          cue: 'label-exact',
+        },
+      ],
+    };
+    const classZone: AlignmentZone = {
+      sourceId: source.id,
+      targetId: target.id,
+      candidates: [
+        {
+          id: 'c:one',
+          entity: 'class',
+          source: `${S3}C1`,
+          target: `${T3}C1`,
+          relation: 'same-as',
+          cue: 'label-exact',
+        },
+        {
+          id: 'c:two',
+          entity: 'class',
+          source: `${S3}C2`,
+          target: `${T3}C2`,
+          relation: 'same-as',
+          cue: 'label-exact',
+        },
+      ],
+    };
+    const inventory = oraclePropertyInventory(source, target, propertyZone, classZone);
+    expect(inventory.matched).toEqual([
+      { source: 'Same', target: 'Alpha' },
+      { source: 'Same', target: 'Zeta' },
+    ]);
+    expect(inventory.source.map((entry) => entry.id)).toEqual([`${S3}p3`, `${S3}p4`]);
+    expect(inventory.classes).toEqual([
+      { source: 'Same', target: 'A' },
+      { source: 'Same', target: 'Z' },
+    ]);
+  });
+
+  it('builds the property verification prompt and describes missing endpoints by local name', () => {
+    const inventory = oraclePropertyInventory(sourceProperties, targetProperties, {
+      sourceId: sourceProperties.id,
+      targetId: targetProperties.id,
+      candidates: [],
+    });
+    const prompt = buildOaeiPropertyOracleVerificationPrompt(inventory, [
+      { source: `${S2}email`, target: `${T2}hasEmail` },
+      { source: 'http://ghost.example/a#Missing', target: `${T2}writtenBy` },
+    ]);
+    expect(prompt.user).toContain('1. source email (datatype; domain Person; range string)');
+    expect(prompt.user).toContain('2. source Missing (object; domain ?; range ?)');
+    expect(prompt.system).toContain('Answer false when one is broader');
   });
 });

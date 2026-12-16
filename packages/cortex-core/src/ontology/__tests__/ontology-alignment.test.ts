@@ -24,6 +24,7 @@ import {
   checkAlignment,
   extendAlignmentZone,
   proposeAlignments,
+  proposePropertyAlignments,
   type AlignmentZone,
 } from '../learning/alignment.js';
 import { OWL, RDFS, XSD, blankNode, iri, literal } from '../terms.js';
@@ -65,7 +66,7 @@ function candidate(
   relation: AlignmentRelation = 'same-as',
   id = `c:${from}->${to}`,
 ): AlignmentCandidate {
-  return { id, source: from, target: to, relation, cue: 'label-exact' };
+  return { id, entity: 'class', source: from, target: to, relation, cue: 'label-exact' };
 }
 
 function proposals(): readonly AlignmentCandidate[] {
@@ -752,6 +753,7 @@ describe('extending a zone with caller-supplied assignments', () => {
     const candidates: readonly AlignmentCandidate[] = [
       {
         id: 'ALIGN:first',
+        entity: 'class',
         source: `${S}Person`,
         target: `${T}Unmatched`,
         relation: 'same-as',
@@ -759,6 +761,7 @@ describe('extending a zone with caller-supplied assignments', () => {
       },
       {
         id: 'ALIGN:second',
+        entity: 'class',
         source: `${S}Person`,
         target: `${T}Customer`,
         relation: 'same-as',
@@ -805,5 +808,466 @@ describe('extending a zone with caller-supplied assignments', () => {
       'http://ext-s.example/onto#Alpha',
       'http://ext-s.example/onto#Beta',
     ]);
+  });
+});
+
+describe('property alignment', () => {
+  const PS = 'http://ps.example/onto#';
+  const PT = 'http://pt.example/onto#';
+  const propertySource: OntologyDocument = {
+    id: 'http://ps.example/onto',
+    classes: [{ id: `${PS}Person`, label: 'Person' }],
+    properties: [
+      {
+        id: `${PS}affiliation`,
+        kind: 'datatype',
+        domain: `${PS}Person`,
+        range: `${XSD}string`,
+        label: 'Affiliation',
+      },
+      {
+        id: `${PS}programmeChair`,
+        kind: 'object',
+        domain: `${PS}Person`,
+        range: `${PS}Person`,
+        label: 'Programme Chair',
+      },
+      {
+        id: `${PS}writes`,
+        kind: 'object',
+        domain: `${PS}Person`,
+        range: `${PS}Person`,
+      },
+    ],
+  };
+  const propertyTarget: OntologyDocument = {
+    id: 'http://pt.example/onto',
+    classes: [{ id: `${PT}Person`, label: 'Person' }],
+    properties: [
+      {
+        id: `${PT}affiliation`,
+        kind: 'datatype',
+        domain: `${PT}Person`,
+        range: `${XSD}string`,
+        label: 'affiliation',
+      },
+      {
+        id: `${PT}programmeChair`,
+        kind: 'object',
+        domain: `${PT}Person`,
+        range: `${PT}Person`,
+        label: 'Programme_Chair',
+      },
+      {
+        id: `${PT}writes`,
+        kind: 'object',
+        domain: `${PT}Person`,
+        range: `${PT}Person`,
+      },
+    ],
+  };
+  const propertyCorrespondence = (): AlignmentZone => {
+    const reading = proposeAlignments(propertySource, propertyTarget);
+    if (!reading.ok) throw new Error(`expected a class zone, got ${reading.reason}`);
+    return reading.zone;
+  };
+  const propertyCandidates = (): readonly AlignmentCandidate[] => {
+    const reading = proposePropertyAlignments(
+      propertySource,
+      propertyTarget,
+      propertyCorrespondence(),
+    );
+    if (!reading.ok) throw new Error(`expected a property zone, got ${reading.reason}`);
+    return reading.zone.candidates;
+  };
+  const propertyZone = (): AlignmentZone => ({
+    sourceId: propertySource.id,
+    targetId: propertyTarget.id,
+    candidates: propertyCandidates(),
+  });
+
+  it('proposes property candidates with folded, token and exact cues, never across alphabets', () => {
+    const candidates = propertyCandidates();
+    expect(candidates.map((one) => one.source)).toEqual([
+      `${PS}affiliation`,
+      `${PS}programmeChair`,
+      `${PS}writes`,
+    ]);
+    expect(candidates.every((one) => one.entity === 'property')).toBe(true);
+    const bySource = new Map(candidates.map((one) => [one.source, one]));
+    expect(bySource.get(`${PS}affiliation`)).toMatchObject({
+      target: `${PT}affiliation`,
+      cue: 'label-folded',
+    });
+    expect(bySource.get(`${PS}programmeChair`)).toMatchObject({
+      target: `${PT}programmeChair`,
+      cue: 'label-token',
+    });
+    expect(bySource.get(`${PS}writes`)).toMatchObject({
+      target: `${PT}writes`,
+      cue: 'label-exact',
+    });
+    expect(
+      proposePropertyAlignments(
+        propertySource,
+        { ...propertyTarget, id: propertySource.id },
+        propertyCorrespondence(),
+      ),
+    ).toMatchObject({ ok: false, reason: 'same-document' });
+    const other = { ...propertyTarget, id: 'http://other.example/onto' };
+    expect(
+      proposePropertyAlignments(propertySource, other, propertyCorrespondence()),
+    ).toMatchObject({ ok: false, reason: 'zone-mismatch' });
+    expect(
+      proposePropertyAlignments(propertySource, propertyTarget, {
+        sourceId: 'http://other.example/onto',
+        targetId: propertyTarget.id,
+        candidates: [],
+      }),
+    ).toMatchObject({ ok: false, reason: 'zone-mismatch' });
+  });
+
+  it('skips an ambiguous property label and compares properties only against properties', () => {
+    const ambiguousSource: OntologyDocument = {
+      id: 'http://amb-s.example/onto',
+      classes: [{ id: 'http://amb-s.example/onto#Person', label: 'Person' }],
+      properties: [
+        {
+          id: 'http://amb-s.example/onto#r',
+          kind: 'object',
+          domain: `${PS}Person`,
+          range: `${PS}Person`,
+          label: 'Relation',
+        },
+      ],
+    };
+    const ambiguousTarget: OntologyDocument = {
+      id: 'http://amb-t.example/onto',
+      classes: [{ id: 'http://amb-t.example/onto#Relation', label: 'Relation' }],
+      properties: [
+        {
+          id: 'http://amb-t.example/onto#a',
+          kind: 'object',
+          domain: `${PT}Person`,
+          range: `${PT}Person`,
+          label: 'Relation',
+        },
+        {
+          id: 'http://amb-t.example/onto#b',
+          kind: 'object',
+          domain: `${PT}Person`,
+          range: `${PT}Person`,
+          label: 'relation',
+        },
+      ],
+    };
+    const classes = proposeAlignments(ambiguousSource, ambiguousTarget);
+    if (!classes.ok) throw new Error('expected a class zone');
+    const reading = proposePropertyAlignments(ambiguousSource, ambiguousTarget, classes.zone);
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.zone.candidates).toEqual([]);
+  });
+
+  it('refuses a property name whose kind, domain, datatype range or class range disagrees', () => {
+    const base: OntologyDocument = {
+      id: 'http://compat-s.example/onto',
+      classes: [
+        { id: 'http://compat-s.example/onto#Person', label: 'Person' },
+        { id: 'http://compat-s.example/onto#Other', label: 'Other' },
+      ],
+      properties: [
+        {
+          id: 'http://compat-s.example/onto#sameName',
+          kind: 'object',
+          domain: 'http://compat-s.example/onto#Person',
+          range: 'http://compat-s.example/onto#Person',
+          label: 'sameName',
+        },
+      ],
+    };
+    const other: OntologyDocument = {
+      id: 'http://compat-t.example/onto',
+      classes: [
+        { id: 'http://compat-t.example/onto#Person', label: 'Person' },
+        { id: 'http://compat-t.example/onto#Other', label: 'Other' },
+        { id: 'http://compat-t.example/onto#Paper', label: 'Paper' },
+      ],
+      properties: [
+        {
+          id: 'http://compat-t.example/onto#sameName',
+          kind: 'object',
+          domain: 'http://compat-t.example/onto#Person',
+          range: 'http://compat-t.example/onto#Person',
+          label: 'sameName',
+        },
+      ],
+    };
+    const aligned = proposeAlignments(base, other);
+    if (!aligned.ok) throw new Error('expected a class zone');
+    const kindMismatch: OntologyDocument = {
+      ...other,
+      properties: [
+        {
+          id: 'http://compat-t.example/onto#sameName',
+          kind: 'datatype',
+          domain: 'http://compat-t.example/onto#Person',
+          range: `${XSD}string`,
+          label: 'sameName',
+        },
+      ],
+    };
+    expect(proposePropertyAlignments(base, kindMismatch, aligned.zone)).toMatchObject({
+      ok: true,
+      zone: { candidates: [] },
+    });
+    const domainMismatch: OntologyDocument = {
+      ...other,
+      properties: [
+        {
+          id: 'http://compat-t.example/onto#sameName',
+          kind: 'object',
+          domain: 'http://compat-t.example/onto#Other',
+          range: 'http://compat-t.example/onto#Person',
+          label: 'sameName',
+        },
+      ],
+    };
+    expect(proposePropertyAlignments(base, domainMismatch, aligned.zone)).toMatchObject({
+      ok: true,
+      zone: { candidates: [] },
+    });
+    const rangeMismatch: OntologyDocument = {
+      ...other,
+      properties: [
+        {
+          id: 'http://compat-t.example/onto#sameName',
+          kind: 'object',
+          domain: 'http://compat-t.example/onto#Person',
+          range: 'http://compat-t.example/onto#Paper',
+          label: 'sameName',
+        },
+      ],
+    };
+    expect(proposePropertyAlignments(base, rangeMismatch, aligned.zone)).toMatchObject({
+      ok: true,
+      zone: { candidates: [] },
+    });
+    const datatypeBase: OntologyDocument = {
+      ...base,
+      properties: [
+        {
+          id: 'http://compat-s.example/onto#label',
+          kind: 'datatype',
+          domain: 'http://compat-s.example/onto#Person',
+          range: `${XSD}string`,
+          label: 'label',
+        },
+      ],
+    };
+    const datatypeOther: OntologyDocument = {
+      ...other,
+      properties: [
+        {
+          id: 'http://compat-t.example/onto#label',
+          kind: 'datatype',
+          domain: 'http://compat-t.example/onto#Person',
+          range: `${XSD}integer`,
+          label: 'label',
+        },
+      ],
+    };
+    const datatypeAligned = proposeAlignments(datatypeBase, datatypeOther);
+    if (!datatypeAligned.ok) throw new Error('expected a class zone');
+    expect(
+      proposePropertyAlignments(datatypeBase, datatypeOther, datatypeAligned.zone),
+    ).toMatchObject({ ok: true, zone: { candidates: [] } });
+    const datatypeMatch: OntologyDocument = {
+      ...datatypeOther,
+      properties: [
+        {
+          id: 'http://compat-t.example/onto#label',
+          kind: 'datatype',
+          domain: 'http://compat-t.example/onto#Person',
+          range: `${XSD}string`,
+          label: 'label',
+        },
+      ],
+    };
+    expect(
+      proposePropertyAlignments(datatypeBase, datatypeMatch, datatypeAligned.zone),
+    ).toMatchObject({ ok: true });
+  });
+
+  it('ignores non-class candidates and conflicting class mappings in the context zone', () => {
+    const mixed: AlignmentZone = {
+      sourceId: propertySource.id,
+      targetId: propertyTarget.id,
+      candidates: [
+        {
+          id: 'mixed:class',
+          entity: 'class',
+          source: `${PS}Person`,
+          target: `${PT}Person`,
+          relation: 'same-as',
+          cue: 'label-exact',
+        },
+        {
+          id: 'mixed:property',
+          entity: 'property',
+          source: `${PS}Person`,
+          target: `${PT}Ghost`,
+          relation: 'same-as',
+          cue: 'caller-supplied',
+        },
+      ],
+    };
+    const admitted = proposePropertyAlignments(propertySource, propertyTarget, mixed);
+    expect(admitted.ok).toBe(true);
+    if (!admitted.ok) return;
+    expect(admitted.zone.candidates.length).toBeGreaterThan(0);
+    const conflicting: AlignmentZone = {
+      ...mixed,
+      candidates: [
+        ...mixed.candidates,
+        {
+          id: 'mixed:class-2',
+          entity: 'class',
+          source: `${PS}Person`,
+          target: `${PT}Ghost`,
+          relation: 'same-as',
+          cue: 'caller-supplied',
+        },
+      ],
+    };
+    expect(proposePropertyAlignments(propertySource, propertyTarget, conflicting)).toMatchObject({
+      ok: true,
+      zone: { candidates: [] },
+    });
+  });
+
+  it('admits a property assignment with the property entity and refuses a kind mismatch', () => {
+    const targetExtra: OntologyDocument = {
+      ...propertyTarget,
+      properties: [
+        ...propertyTarget.properties,
+        { id: `${PT}extra`, kind: 'object', domain: `${PT}Person`, range: `${PT}Person` },
+      ],
+    };
+    const extended = extendAlignmentZone(propertySource, targetExtra, propertyZone(), [
+      { source: `${PS}writes`, target: `${PT}extra` },
+    ]);
+    // A repeated source assignment is a conflict, not a second candidate.
+    expect(extended).toMatchObject({ ok: false, reason: 'conflicting-assignment' });
+    const fresh = extendAlignmentZone(
+      propertySource,
+      targetExtra,
+      {
+        sourceId: propertySource.id,
+        targetId: targetExtra.id,
+        candidates: [],
+      },
+      [{ source: `${PS}writes`, target: `${PT}extra` }],
+    );
+    expect(fresh.ok).toBe(true);
+    if (!fresh.ok) return;
+    expect(fresh.zone.candidates[0]).toMatchObject({
+      entity: 'property',
+      cue: 'caller-supplied',
+    });
+    const mismatched = extendAlignmentZone(propertySource, targetExtra, propertyZone(), [
+      { source: `${PS}Person`, target: `${PT}extra` },
+    ]);
+    expect(mismatched).toMatchObject({ ok: false, reason: 'kind-mismatch' });
+    if (!mismatched.ok) {
+      expect(mismatched.detail).toContain(ZONE_EXTENSION_REFUSAL_MEANING['kind-mismatch']);
+    }
+    const dangling = extendAlignmentZone(propertySource, targetExtra, propertyZone(), [
+      { source: `${PS}ghost`, target: `${PT}extra` },
+    ]);
+    expect(dangling).toMatchObject({ ok: false, reason: 'dangling-endpoint' });
+    const targetDangling = extendAlignmentZone(propertySource, targetExtra, propertyZone(), [
+      { source: `${PS}writes`, target: `${PT}ghost` },
+    ]);
+    expect(targetDangling).toMatchObject({ ok: false, reason: 'dangling-endpoint' });
+  });
+
+  it('emits equivalentProperty and subPropertyOf axioms for property candidates', () => {
+    const same = alignmentAxiom({
+      id: 'p:same',
+      entity: 'property',
+      source: `${PS}writes`,
+      target: `${PT}writes`,
+      relation: 'same-as',
+      cue: 'caller-supplied',
+    });
+    expect(same).toEqual({
+      s: iri(`${PS}writes`),
+      p: iri(`${OWL}equivalentProperty`),
+      o: iri(`${PT}writes`),
+    });
+    const under = alignmentAxiom({
+      id: 'p:under',
+      entity: 'property',
+      source: `${PS}writes`,
+      target: `${PT}writes`,
+      relation: 'source-under-target',
+      cue: 'caller-supplied',
+    });
+    expect(under).toEqual({
+      s: iri(`${PS}writes`),
+      p: iri(`${RDFS}subPropertyOf`),
+      o: iri(`${PT}writes`),
+    });
+    const over = alignmentAxiom({
+      id: 'p:over',
+      entity: 'property',
+      source: `${PS}writes`,
+      target: `${PT}writes`,
+      relation: 'target-under-source',
+      cue: 'caller-supplied',
+    });
+    expect(over).toEqual({
+      s: iri(`${PT}writes`),
+      p: iri(`${RDFS}subPropertyOf`),
+      o: iri(`${PS}writes`),
+    });
+  });
+
+  it('checks a property zone without class-only disjointness or crossover blur', () => {
+    const zone = propertyZone();
+    expect(alignmentCrossOver(propertySource, propertyTarget, zone)).toEqual({
+      redundant: 0,
+      dangling: 0,
+      crossover: 0,
+      witnesses: [],
+    });
+    const dangling = alignmentCrossOver(propertySource, propertyTarget, {
+      sourceId: propertySource.id,
+      targetId: propertyTarget.id,
+      candidates: [
+        {
+          id: 'p:dangling',
+          entity: 'property',
+          source: `${PS}writes`,
+          target: `${PT}ghost`,
+          relation: 'same-as',
+          cue: 'caller-supplied',
+        },
+      ],
+    });
+    expect(dangling.dangling).toBe(1);
+    expect(dangling.witnesses[0]?.detail).toContain('declared property');
+    const check = checkAlignment(propertySource, propertyTarget, zone, {
+      asserted: [
+        {
+          s: iri(`${PS}writes`),
+          p: iri(`${OWL}disjointWith`),
+          o: iri(`${PT}writes`),
+        },
+      ],
+    });
+    expect(check.violations).toEqual([]);
+    expect(check.conservative).toBe(true);
   });
 });

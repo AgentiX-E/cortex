@@ -149,6 +149,7 @@ export {
   checkAlignment,
   extendAlignmentZone,
   proposeAlignments,
+  proposePropertyAlignments,
   type AlignmentAssignment,
   type AlignmentCheck,
   type AlignmentCheckOptions,

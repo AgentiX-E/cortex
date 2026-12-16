@@ -157,6 +157,12 @@ function canonicalPairs(pairs: readonly OaeiAlignmentPair[]): OaeiAlignmentPair[
   );
 }
 
+function inVariant(entity: 'class' | 'property', variant: OaeiReferenceVariant): boolean {
+  if (variant === 'M1') return entity === 'class';
+  if (variant === 'M2') return entity === 'property';
+  return true;
+}
+
 function inKind(value: string, kinds: OaeiEntityKinds, variant: OaeiReferenceVariant): boolean {
   if (variant === 'M1') return kinds.classes.has(value);
   if (variant === 'M2') return kinds.properties.has(value);
@@ -242,9 +248,11 @@ function disjointnessQuads(pairs: readonly (readonly [string, string])[]): reado
  *
  * The proposal is the kernel's lexical `proposeAlignments` unless the caller passes a zone: a
  * selective oracle pass builds its zone by extending that proposal, and the scorer must read the
- * zone that was actually produced rather than recompute the lexical half. A zone naming other
- * documents, or a same-document refusal, is returned as a named refusal rather than thrown, so a
- * malformed case in a batch cannot turn a report into a stack trace.
+ * zone that was actually produced rather than recompute the lexical half. A zone may hold class and
+ * property candidates together; the variant selects which alphabet is scored, on the prediction
+ * side exactly as on the reference side. A zone naming other documents, or a same-document refusal,
+ * is returned as a named refusal rather than thrown, so a malformed case in a batch cannot turn a
+ * report into a stack trace.
  */
 export function scoreOaeiCase(
   input: OaeiCaseInput,
@@ -264,8 +272,13 @@ export function scoreOaeiCase(
     }
     zone = extended;
   }
+  const activeZone: AlignmentZone = {
+    sourceId: zone.sourceId,
+    targetId: zone.targetId,
+    candidates: zone.candidates.filter((candidate) => inVariant(candidate.entity, variant)),
+  };
   const predicted = canonicalPairs(
-    zone.candidates.map((candidate) => ({
+    activeZone.candidates.map((candidate) => ({
       source: candidate.source,
       target: candidate.target,
     })),
@@ -277,7 +290,7 @@ export function scoreOaeiCase(
     input.targetEntities,
   );
   const score = scorePrediction(predicted, reference);
-  const check = checkAlignment(input.source, input.target, zone, {
+  const check = checkAlignment(input.source, input.target, activeZone, {
     asserted: disjointnessQuads(input.disjointness),
   });
   return Object.freeze({

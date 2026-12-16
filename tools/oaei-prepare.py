@@ -97,6 +97,37 @@ def extract_ontology(data_dir: Path, name: str) -> dict[str, Any]:
             if isinstance(subject, module.URIRef)
         }
     )
+    # The kernel's document model states a domain and a range for every property. Properties that
+    # omit either remain in the reference alphabet above (so scoring can count them) but stay out of
+    # the document, where a guessed domain or range would become a false axiom.
+    property_entries: list[dict[str, Any]] = []
+    for property_id in properties:
+        node = module.URIRef(property_id)
+        kind = 'object' if (node, module.RDF.type, module.OWL.ObjectProperty) in graph else 'datatype'
+        domain = next(
+            (str(o) for o in graph.objects(node, module.RDFS.domain) if isinstance(o, module.URIRef)),
+            None,
+        )
+        range_iri = next(
+            (str(o) for o in graph.objects(node, module.RDFS.range) if isinstance(o, module.URIRef)),
+            None,
+        )
+        if domain is None or range_iri is None:
+            continue
+        labels = sorted(
+            literal_text(label)
+            for label in graph.objects(node, module.RDFS.label)
+            if isinstance(label, module.Literal)
+        )
+        entry: dict[str, Any] = {
+            "id": property_id,
+            "kind": kind,
+            "domain": domain,
+            "range": range_iri,
+        }
+        if labels:
+            entry["label"] = labels[0]
+        property_entries.append(entry)
 
     disjoint_pairs: list[list[str]] = []
     for subject, obj in graph.subject_objects(module.OWL.disjointWith):
@@ -106,7 +137,7 @@ def extract_ontology(data_dir: Path, name: str) -> dict[str, Any]:
     disjoint_pairs = sorted({tuple(pair) for pair in disjoint_pairs})
 
     return {
-        "document": {"id": f"http://{name}", "classes": classes, "properties": []},
+        "document": {"id": f"http://{name}", "classes": classes, "properties": property_entries},
         "classes": class_ids,
         "properties": properties,
         "disjointness": [list(pair) for pair in disjoint_pairs],

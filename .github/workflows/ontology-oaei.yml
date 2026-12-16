@@ -2,16 +2,20 @@
 #
 # ## What this job produces
 #
-# For each of the 21 OntoFarm pair alignments the kernel proposes correspondences with
-# `proposeAlignments` (unambiguous label / local-name equality: exact, case-folded or token-normal)
-# and the harness scores them against the crisp reference fetched at run time. The report is micro
-# precision/recall/F1, F2 and F0.5 over absolute TP/FP/FN sums, alongside the consistency and
-# conservativity readings of `checkAlignment` with each pair's asserted `owl:disjointWith` axioms
-# in the bridge graph.
+# For each of the 21 OntoFarm pair alignments the kernel proposes class correspondences with
+# `proposeAlignments` and property correspondences with `proposePropertyAlignments` (which also
+# requires a corroborating class alignment for domain and range); both use unambiguous label /
+# local-name equality: exact, case-folded or token-normal. The harness scores them against the
+# crisp reference fetched at run time. The report is micro precision/recall/F1, F2 and F0.5 over
+# absolute TP/FP/FN sums, alongside the consistency and conservativity readings of `checkAlignment`
+# with each pair's asserted `owl:disjointWith` axioms in the bridge graph. The variant selects the
+# scored alphabet on both sides: M1 classes, M2 properties, M3 both.
 #
-# With `oracle=deepseek`, one selective completion call per pair asks for a JSON map from unmatched
-# source class names to unmatched target class names; the answer is mapped back to declared IDs and
-# admitted through `extendAlignmentZone` (declared endpoints, one target per source, the
+# With `oracle=deepseek`, one selective completion call per pair asks for a JSON map over the
+# variant's unmatched entities: a class carries its parents, a property carries its kind, domain and
+# range, and the property prompt also receives the aligned class pairs as context (class completion
+# runs before property completion for M3). The answer is mapped back to declared IDs and admitted
+# through `extendAlignmentZone` (declared endpoints of one kind, one target per source, the
 # `caller-supplied` cue) under a pre-call budget guard. With `verify=true` (the default when the
 # oracle arm is selected), those proposals are then held and sent to a second strict yes/no pass in
 # batches of `verify-batch` pairs; only candidates answered true are admitted. The lexical arm stays
@@ -40,7 +44,7 @@ on:
   workflow_dispatch:
     inputs:
       variant:
-        description: 'Reference variant to score: M1 (classes), M2 (properties) or M3 (both)'
+        description: 'Reference variant to score: M1 (classes), M2 (properties) or M3 (both); selects the scored and oracle alphabet'
         required: false
         default: 'M1'
         type: string
@@ -50,7 +54,7 @@ on:
         default: 'ra1'
         type: string
       oracle:
-        description: 'Selective oracle pass: none (lexical only, 0 CNY) or deepseek (completes unmatched classes on both closed vocabularies)'
+        description: 'Selective oracle pass: none (lexical only, 0 CNY) or deepseek (completes unmatched entities of the variant alphabet on both closed vocabularies)'
         required: false
         default: 'none'
         type: string

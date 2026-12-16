@@ -63,6 +63,8 @@ export type OntologyClass = {
 export type OntologyProperty = {
   readonly id: string;
   readonly kind: 'datatype' | 'object';
+  /** Human-readable label, when the source ontology declares one. */
+  readonly label?: string;
   readonly domain: string;
   readonly range: string;
   /** At least one value required on every instance of `domain`. Projected to `sh:minCount 1`. */
@@ -231,6 +233,9 @@ export function exportOWL(document: OntologyDocument): readonly Quad[] {
       p: iri(`${RDF}type`),
       o: iri(property.kind === 'datatype' ? `${OWL}DatatypeProperty` : `${OWL}ObjectProperty`),
     });
+    if (property.label !== undefined) {
+      quads.push({ s: subject, p: iri(`${RDFS}label`), o: literal(property.label) });
+    }
     quads.push({ s: subject, p: iri(`${RDFS}domain`), o: iri(property.domain) });
     quads.push({ s: subject, p: iri(`${RDFS}range`), o: iri(property.range) });
   }
@@ -289,6 +294,7 @@ export type JsonLdClass = {
   readonly properties: readonly {
     readonly '@id': string;
     readonly '@type': 'owl:DatatypeProperty' | 'owl:ObjectProperty';
+    readonly label?: string;
     readonly domain: string;
     readonly range: string;
   }[];
@@ -303,6 +309,7 @@ export function toJSONLD(document: OntologyDocument): readonly JsonLdClass[] {
         '@id': property.id,
         '@type': (property.kind === 'datatype' ? 'owl:DatatypeProperty' : 'owl:ObjectProperty') as
           'owl:DatatypeProperty' | 'owl:ObjectProperty',
+        ...(property.label === undefined ? {} : { label: property.label }),
         domain: property.domain,
         range: property.range,
       }));

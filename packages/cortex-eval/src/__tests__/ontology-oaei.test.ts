@@ -10,6 +10,8 @@ import { describe, expect, it } from 'vitest';
 import {
   extendAlignmentZone,
   proposeAlignments,
+  proposePropertyAlignments,
+  type AlignmentZone,
   type OntologyDocument,
 } from '@agentix-e/cortex-core/ontology';
 
@@ -339,5 +341,110 @@ describe('scoring a dataset', () => {
     expect(() => scoreOaeiDataset(broken, 'M1')).toThrow(
       'OAEI case missing names an ontology missing from the dataset: source / nope',
     );
+  });
+});
+
+describe('variant selection on the prediction side', () => {
+  const withProperties: OntologyDocument = {
+    id: 'http://with-properties.example/onto',
+    classes: [{ id: `${S}Person`, label: 'Person' }],
+    properties: [
+      {
+        id: `${S}knows`,
+        kind: 'object',
+        domain: `${S}Person`,
+        range: `${S}Person`,
+        label: 'knows',
+      },
+    ],
+  };
+  const targetWithProperties: OntologyDocument = {
+    id: 'http://target-properties.example/onto',
+    classes: [{ id: `${T}Person`, label: 'Person' }],
+    properties: [
+      {
+        id: `${T}knows`,
+        kind: 'object',
+        domain: `${T}Person`,
+        range: `${T}Person`,
+        label: 'knows',
+      },
+    ],
+  };
+  const combined = (): AlignmentZone => {
+    const classes = proposeAlignments(withProperties, targetWithProperties);
+    if (!classes.ok) throw new Error('expected a class zone');
+    const properties = proposePropertyAlignments(
+      withProperties,
+      targetWithProperties,
+      classes.zone,
+    );
+    if (!properties.ok) throw new Error('expected a property zone');
+    return {
+      sourceId: withProperties.id,
+      targetId: targetWithProperties.id,
+      candidates: [...classes.zone.candidates, ...properties.zone.candidates],
+    };
+  };
+  const caseWithProperties = (): OaeiCaseInput =>
+    caseOf({
+      source: withProperties,
+      target: targetWithProperties,
+      sourceEntities: kinds([`${S}Person`], [`${S}knows`]),
+      targetEntities: kinds([`${T}Person`], [`${T}knows`]),
+      reference: [
+        [`${S}Person`, `${T}Person`],
+        [`${S}knows`, `${T}knows`],
+      ],
+    });
+
+  it('scores only the variant alphabet from a combined zone', () => {
+    const input = caseWithProperties();
+    const zone = combined();
+    expect(scoreOaeiCase(input, 'M1', zone)).toMatchObject({
+      ok: true,
+      predicted: 1,
+      reference: 1,
+      tp: 1,
+      fp: 0,
+      fn: 0,
+    });
+    expect(scoreOaeiCase(input, 'M2', zone)).toMatchObject({
+      ok: true,
+      predicted: 1,
+      reference: 1,
+      tp: 1,
+      fp: 0,
+      fn: 0,
+    });
+    expect(scoreOaeiCase(input, 'M3', zone)).toMatchObject({
+      ok: true,
+      predicted: 2,
+      reference: 2,
+      tp: 2,
+      fp: 0,
+      fn: 0,
+    });
+  });
+
+  it('treats a class-only lexical proposal as zero predictions on M2', () => {
+    const input = caseWithProperties();
+    expect(scoreOaeiCase(input, 'M2')).toMatchObject({
+      ok: true,
+      predicted: 0,
+      reference: 1,
+      tp: 0,
+      fp: 0,
+      fn: 1,
+      f1: 0,
+    });
+    expect(scoreOaeiCase(input, 'M3')).toMatchObject({
+      ok: true,
+      predicted: 1,
+      reference: 2,
+      tp: 1,
+      fp: 0,
+      fn: 1,
+    });
   });
 });

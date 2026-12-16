@@ -43,6 +43,23 @@ export type OaeiOracleInventory = {
   readonly target: readonly OaeiOracleClass[];
 };
 
+/** One unmatched property as the property oracle sees it: name, kind, domain and range. */
+export type OaeiOracleProperty = {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: 'object' | 'datatype';
+  readonly domain: string;
+  readonly range: string;
+};
+
+/** The prompt inventory for one ontology pair's properties, with aligned classes as context. */
+export type OaeiOraclePropertyInventory = {
+  readonly matched: readonly { readonly source: string; readonly target: string }[];
+  readonly classes: readonly { readonly source: string; readonly target: string }[];
+  readonly source: readonly OaeiOracleProperty[];
+  readonly target: readonly OaeiOracleProperty[];
+};
+
 /** The two prompt halves, recorded so a reading names the exact text the model answered. */
 export type OaeiOraclePrompt = {
   readonly system: string;
@@ -183,7 +200,9 @@ export function buildOaeiOraclePrompt(inventory: OaeiOracleInventory): OaeiOracl
  * The oracle reads names, so a name that occurs twice among the unmatched classes of one side
  * cannot identify a class; the parser refuses every answer that uses it and counts it.
  */
-function nameIndex(entries: readonly OaeiOracleClass[]): Map<string, string | null> {
+function nameIndex(
+  entries: readonly { readonly id: string; readonly name: string }[],
+): Map<string, string | null> {
   const index = new Map<string, string | null>();
   for (const entry of entries) {
     index.set(entry.name, index.has(entry.name) ? null : entry.id);
@@ -229,15 +248,16 @@ function extractAnswer(content: string): ExtractResult {
  * a value that is not a string or not an unmatched target class, and a name that occurs twice in an
  * inventory list are each counted in `dropped` rather than guessed at.
  */
-export function parseOaeiOracleAssignments(
+function parseAssignments(
   content: string,
-  inventory: OaeiOracleInventory,
+  sourceEntries: readonly { readonly id: string; readonly name: string }[],
+  targetEntries: readonly { readonly id: string; readonly name: string }[],
 ): OaeiOracleParseReading {
   const answer = extractAnswer(content);
   if (!answer.ok) return Object.freeze({ ok: false as const, code: answer.code });
   const parsed = answer.value;
-  const sourceIds = nameIndex(inventory.source);
-  const targetIds = nameIndex(inventory.target);
+  const sourceIds = nameIndex(sourceEntries);
+  const targetIds = nameIndex(targetEntries);
   const assignments: OaeiOracleAssignment[] = [];
   let unknownSource = 0;
   let unknownTarget = 0;
@@ -276,6 +296,21 @@ export function parseOaeiOracleAssignments(
     assignments: Object.freeze(assignments.map((entry) => Object.freeze(entry))),
     dropped: Object.freeze({ unknownSource, unknownTarget, ambiguousName, nonStringTarget }),
   });
+}
+
+export function parseOaeiOracleAssignments(
+  content: string,
+  inventory: OaeiOracleInventory,
+): OaeiOracleParseReading {
+  return parseAssignments(content, inventory.source, inventory.target);
+}
+
+/** Read one property-oracle answer back into declared property IDs. */
+export function parseOaeiPropertyOracleAssignments(
+  content: string,
+  inventory: OaeiOraclePropertyInventory,
+): OaeiOracleParseReading {
+  return parseAssignments(content, inventory.source, inventory.target);
 }
 
 /**
@@ -409,5 +444,183 @@ export function parseOaeiOracleVerdicts(
     dropped: batch.length - kept.length,
     missing,
     invalid,
+  });
+}
+
+function propertyLabel(entry: { readonly id: string; readonly label?: string }): string {
+  return entry.label ?? localName(entry.id);
+}
+
+function propertyOf(
+  document: OntologyDocument,
+  matched: ReadonlySet<string>,
+): readonly OaeiOracleProperty[] {
+  const properties = document.properties
+    .filter((entry) => !matched.has(entry.id))
+    .map((entry) => ({
+      id: entry.id,
+      name: propertyLabel(entry),
+      kind: entry.kind,
+      domain: localName(entry.domain),
+      range: localName(entry.range),
+    }))
+    .sort(
+      (left, right) =>
+        codePointCompare(left.name, right.name) || codePointCompare(left.id, right.id),
+    );
+  return Object.freeze(properties.map((entry) => Object.freeze(entry)));
+}
+
+function classMatchesOf(
+  source: OntologyDocument,
+  target: OntologyDocument,
+  classes: AlignmentZone | undefined,
+): readonly { readonly source: string; readonly target: string }[] {
+  if (classes === undefined) return Object.freeze([]);
+  const sourceNames = new Map(source.classes.map((entry) => [entry.id, labelOf(entry)]));
+  const targetNames = new Map(target.classes.map((entry) => [entry.id, labelOf(entry)]));
+  const pairs = classes.candidates.map((candidate) => ({
+    source: sourceNames.get(candidate.source) ?? localName(candidate.source),
+    target: targetNames.get(candidate.target) ?? localName(candidate.target),
+  }));
+  pairs.sort(
+    (left, right) =>
+      codePointCompare(left.source, right.source) || codePointCompare(left.target, right.target),
+  );
+  return Object.freeze(pairs.map((entry) => Object.freeze(entry)));
+}
+
+/**
+ * The unmatched properties of both documents, with the class alignment as context.
+ *
+ * A property is unmatched when the property zone already relates it; a property whose domain or
+ * range the ontology does not declare is absent from the document by construction and therefore
+ * never listed. Aligned class pairs are carried as context because a property's domain and range
+ * are the strongest structural evidence available when its name differs between vocabularies.
+ */
+export function oraclePropertyInventory(
+  source: OntologyDocument,
+  target: OntologyDocument,
+  zone: AlignmentZone,
+  classes?: AlignmentZone,
+): OaeiOraclePropertyInventory {
+  const sourceNames = new Map(source.properties.map((entry) => [entry.id, propertyLabel(entry)]));
+  const targetNames = new Map(target.properties.map((entry) => [entry.id, propertyLabel(entry)]));
+  const matchedSource = new Set<string>();
+  const matchedTarget = new Set<string>();
+  const matched: { source: string; target: string }[] = [];
+  for (const candidate of zone.candidates) {
+    matchedSource.add(candidate.source);
+    matchedTarget.add(candidate.target);
+    matched.push({
+      source: sourceNames.get(candidate.source) ?? localName(candidate.source),
+      target: targetNames.get(candidate.target) ?? localName(candidate.target),
+    });
+  }
+  matched.sort(
+    (left, right) =>
+      codePointCompare(left.source, right.source) || codePointCompare(left.target, right.target),
+  );
+  return Object.freeze({
+    matched: Object.freeze(matched.map((entry) => Object.freeze(entry))),
+    classes: classMatchesOf(source, target, classes),
+    source: propertyOf(source, matchedSource),
+    target: propertyOf(target, matchedTarget),
+  });
+}
+
+function propertyText(entry: OaeiOracleProperty): string {
+  return `${entry.name} (${entry.kind}; domain ${entry.domain}; range ${entry.range})`;
+}
+
+const PROPERTY_ORACLE_SYSTEM_PROMPT = [
+  'You are completing an ontology alignment between two conference-management ontologies.',
+  'Match unmatched source properties to unmatched target properties that express the same relation.',
+  'Respect property kind: object properties align with object properties, datatype properties with datatype properties.',
+  "Use each property's domain and range as context; propose a pair only when the two properties mean the same thing.",
+  'Answer with a JSON object only, mapping each unmatched source property name to the one unmatched target property name.',
+  'Omit any source property you are not confident about; map a source property to at most one target property; never invent a name.',
+].join(' ');
+
+/** Build the property-oracle prompt for one pair. */
+export function buildOaeiPropertyOraclePrompt(
+  inventory: OaeiOraclePropertyInventory,
+): OaeiOraclePrompt {
+  const list = (entries: readonly OaeiOracleProperty[], empty: string): string =>
+    entries.length === 0 ? empty : entries.map((entry) => `- ${propertyText(entry)}`).join('\n');
+  const pairs = (
+    entries: readonly { readonly source: string; readonly target: string }[],
+  ): string =>
+    entries.length === 0
+      ? '(none)'
+      : entries.map((pair) => `- ${pair.source} = ${pair.target}`).join('\n');
+  return Object.freeze({
+    system: PROPERTY_ORACLE_SYSTEM_PROMPT,
+    user: [
+      'Already aligned classes (source = target):',
+      pairs(inventory.classes),
+      '',
+      'Already aligned properties (source = target):',
+      pairs(inventory.matched),
+      '',
+      'Unmatched source properties:',
+      list(inventory.source, '(none)'),
+      '',
+      'Unmatched target properties:',
+      list(inventory.target, '(none)'),
+      '',
+      'Return the JSON object {"SourceName": "TargetName", ...} now, or {} when no unmatched source property has a confident equivalent target.',
+    ].join('\n'),
+  });
+}
+
+const PROPERTY_VERIFY_SYSTEM_PROMPT = [
+  'You are validating candidate equivalences between properties of two conference-management ontologies.',
+  'Each item names one source property and one target property with its kind, domain and range.',
+  'Answer true only when the two properties express exactly the same relation with the same meaning and compatible domains and ranges.',
+  'Answer false when one is broader, narrower, inverse, a different relation, or only shares a domain or range; when unsure answer false.',
+  'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
+].join(' ');
+
+function propertyIndex(
+  entries: readonly OaeiOracleProperty[],
+): ReadonlyMap<string, OaeiOracleProperty> {
+  return new Map(entries.map((entry) => [entry.id, entry]));
+}
+
+function propertyOrGhost(
+  index: ReadonlyMap<string, OaeiOracleProperty>,
+  id: string,
+): OaeiOracleProperty {
+  return (
+    index.get(id) ?? {
+      id,
+      name: localName(id),
+      kind: 'object',
+      domain: '?',
+      range: '?',
+    }
+  );
+}
+
+/** Build the strict verification prompt for one batch of proposed property assignments. */
+export function buildOaeiPropertyOracleVerificationPrompt(
+  inventory: OaeiOraclePropertyInventory,
+  batch: readonly OaeiOracleAssignment[],
+): OaeiOraclePrompt {
+  const source = propertyIndex(inventory.source);
+  const target = propertyIndex(inventory.target);
+  const items = batch.map(
+    (assignment, position) =>
+      `${position + 1}. source ${propertyText(propertyOrGhost(source, assignment.source))} == target ${propertyText(propertyOrGhost(target, assignment.target))}`,
+  );
+  return Object.freeze({
+    system: PROPERTY_VERIFY_SYSTEM_PROMPT,
+    user: [
+      'Candidate property equivalences:',
+      ...items,
+      '',
+      'Return the JSON object mapping each item number to true or false now.',
+    ].join('\n'),
   });
 }
