@@ -249,24 +249,22 @@ export function llms4olTransportOptions(
 
 /**
  * The two relations every Task A / Task B case may use. The benchmark's gold ontologies are built
- * from these two; advertising a wider open inventory (`part-of`, `equivalent-class`, ...) used to
- * invite hundreds of relation labels the gold cannot contain, each one a false-positive edge in
- * the official graph similarity. A case that hands in an ontology with further relations gets
- * those added by `allowedRelationVocabulary`.
+ * from these two; an open inventory (`part-of`, `equivalent-class`, ...) in a model answer used to
+ * leave hundreds of relation labels the gold cannot contain, each one a false-positive edge in the
+ * official graph similarity. A case that hands in an ontology with further relations gets those
+ * added by `allowedRelationVocabulary`.
  */
 export const LLMS4OL_CORE_RELATIONS = Object.freeze(['is-a', 'instance-of'] as const);
 
 /**
- * The relations the prompt advertises, stated in the user-facing vocabulary of the challenge.
- *
- * `instance-of` is restricted to named individuals: a declared type instantiating another type is
- * a role error the gold ontology only contains once in 1,171 instance-of triples, while free
- * generation emitted 1,644 of them on Task A.
+ * The prompt as the Flash runs were recorded with. The closed relation vocabulary is enforced
+ * deterministically on the answer (see `constrainPredictedOntology`) rather than by editing this
+ * text: changing these lines in the same round moved one Task A typing case from 29 to 4 triples
+ * and lowered Term-Typing F1 by 0.74, so the prompt is held for a separate controlled experiment.
  */
 const SYSTEM_PROMPT_BASE = [
   'You are an ontology-learning system. Read the passage and return only ontology triples that the passage states.',
-  'Use these relation strings exactly: "is-a" (subject is a subclass/kind of object) and "instance-of" (a named individual instantiating a declared type).',
-  'Never use "instance-of" with a declared type as its subject, and never invent a relation string that the case does not list as allowed.',
+  'Use these relation strings exactly: "is-a" (subject is a subclass/kind of object), "instance-of" (subject is a term instantiating a type object), "disjoint-with", "equivalent-class", "part-of".',
   'Return strictly a JSON array of triples [[subject, relation, object], ...] and nothing else: no prose, no code fences.',
   'A single triple must still be nested as [[subject, relation, object]], never a bare [subject, relation, object].',
   'List every triple the passage states; return [] when nothing is stated.',
@@ -1356,7 +1354,6 @@ export function buildLlms4olPrompt(
         context,
         '',
         vocabulary,
-        `Allowed relation strings (closed vocabulary): ${allowedRelationVocabulary(sample.initial ?? []).join(' | ')}`,
         '',
         'Construct the primitive ontology that the passage states. Use the exact spelling of the terms and types in the passage.',
         'Return the JSON array of triples now.',
@@ -1381,7 +1378,6 @@ export function buildLlms4olPrompt(
       '',
       vocabulary,
       `Existing ontology triples (do not repeat): ${initial}`,
-      `Allowed relation strings (closed vocabulary): ${allowedRelationVocabulary(sample.initial ?? []).join(' | ')}`,
       '',
       ...closing,
       'Add only the new triples that the passage states as an extension of the existing ontology, using only terms from the closed vocabulary.',

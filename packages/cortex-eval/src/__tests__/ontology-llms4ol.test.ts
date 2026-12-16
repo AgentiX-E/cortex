@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  LLMS4OL_CORE_RELATIONS,
   LLMS4OL_DEEPSEEK_PRO_RATES,
   LLMS4OL_DEEPSEEK_RATES,
   LLMS4OL_FUZZY_THRESHOLD,
@@ -1079,7 +1080,6 @@ describe('the semantic graph similarity', () => {
   });
 });
 
-
 describe('the closed relation and typing-role constraints', () => {
   it('allows the core pair plus any relation the given ontology already uses', () => {
     expect(allowedRelationVocabulary([])).toEqual(['is-a', 'instance-of']);
@@ -1145,19 +1145,10 @@ describe('the closed relation and typing-role constraints', () => {
     ]);
   });
 
-  it('advertises only the allowed relations in the prompt', () => {
+  it('keeps the recorded prompt while exporting the core relation pair', () => {
+    expect(LLMS4OL_CORE_RELATIONS).toEqual(['is-a', 'instance-of']);
     const a = buildLlms4olPrompt('A', { context: 'x', terms: [], types: ['T'] });
-    expect(a.system).not.toContain('part-of');
-    expect(a.system).not.toContain('equivalent-class');
-    expect(a.user).toContain('Allowed relation strings (closed vocabulary): is-a | instance-of');
-    const b = buildLlms4olPrompt('B', {
-      context: 'x',
-      terms: ['t'],
-      types: ['T'],
-      initial: [triple('a', 'disjoint-with', 'b')],
-    });
-    expect(b.user).toContain(
-      'Allowed relation strings (closed vocabulary): is-a | instance-of | disjoint-with',
-    );
+    expect(a.system).toContain('"is-a"');
+    expect(a.system).toContain('"instance-of"');
   });
 });
