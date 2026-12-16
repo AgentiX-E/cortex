@@ -32,8 +32,8 @@ describe('the declared inventory', () => {
     expect(numbered).toEqual([...numbered].sort((left, right) => left - right));
     expect(numbered).toEqual(numbered.map((_, index) => index + 1));
     expect(ids[0]).toBe('O-01');
-    expect(ids[ids.length - 1]).toBe('O-119');
-    expect(ids).toHaveLength(119);
+    expect(ids[ids.length - 1]).toBe('O-120');
+    expect(ids).toHaveLength(120);
   });
 
   it('has no integrity violation', () => {
@@ -59,7 +59,7 @@ describe('the declared inventory', () => {
 describe('census', () => {
   it('counts what the rows say, and the counts add up', () => {
     const census = capabilityCensus();
-    expect(census.total).toBe(119);
+    expect(census.total).toBe(120);
     expect(census.shipped + census.specified).toBe(census.total);
     expect(census.byTier.offline + census.byTier.runner).toBe(census.total);
     const byFamily = Object.values(census.byFamily).reduce((sum, count) => sum + count, 0);

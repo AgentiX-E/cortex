@@ -1465,6 +1465,16 @@ const ROWS: readonly Row[] = [
     'token-normalised label keys lift the Conference ra1-M1 reading from 129/18/130 to 139/19/120 (P 0.8797, R 0.5367, F1 0.6667) with consistency violations 0; a caller assignment is admitted only for declared classes of both sides, at most one target per source, and carries the caller-supplied cue',
     'shipped',
   ],
+  [
+    'O-120',
+    'Property alignment under a class correspondence',
+    'learning',
+    'core/ontology/learning/alignment.ts: proposePropertyAlignments',
+    ['ontology-alignment', 'ontology-projection', 'ontology-oaei-oracle'],
+    ['OAEI'],
+    'property candidates are proposed lexically (exact, case-folded, token) and kept only when both kinds agree and the domain and range endpoints correspond in the class zone; admitted pairs assert equivalentProperty/subPropertyOf and pair kind mismatches are refused; OAEI ra1-M2 credits 18 true pairs (P 0.8571, R 0.3913, F1 0.5373) with consistency violations 0; a recall-first prompt variant cost 2.46 times more with no true-pair gain and was reverted',
+    'shipped',
+  ],
 ];
 
 export const ONTOLOGY_CAPABILITIES: readonly Capability[] = ROWS.map((row) => {

@@ -428,6 +428,45 @@ reference with `model=deepseek-chat`, `budget-cny=0.5`:
   6 false ones, lifting F1 by 0.0739 over the lexical baseline (0.6667) at a cost of 0.070264 CNY
   for the verification stage.
 
+Properties are a second alphabet (`variant=M2`, `entity: 'property'`). On the distributed `ra1`
+reference 46 of the 305 reference mappings are property pairs. `tools/oaei-prepare.py` extracts
+every declared property with its `kind`, `domain`, `range` and optional label; properties missing a
+domain or a range stay in the reference alphabet but are kept out of the document so the OWL and DL
+checks still compile, which leaves **41 of 46** reference pairs exercisable (5 have an endpoint the
+source or target ontology never declares completely). `proposePropertyAlignments(source, target,
+classes)` proposes properties lexically (exact, then case-folded, then token-normal, unambiguous on
+both sides) and keeps a pair only when both kinds agree, the domains correspond in the supplied
+class zone, and the ranges agree as the same XSD IRI for datatypes or correspond in the zone for
+object properties; a mixed zone ignores non-class candidates and treats a conflicting class
+correspondence as no correspondence, and a zone for another ontology pair is refused with
+`zone-mismatch`. Admitted property pairs assert `owl:equivalentProperty` (or `rdfs:subPropertyOf`
+with the relation flag) through `extendAlignmentZone`, which also refuses a class paired with a
+property (`kind-mismatch`); `scoreOaeiCase` filters the zone by the variant's entity set before
+scoring, so a combined zone reads class-only, property-only or both correctly.
+
+The property oracle channel (`oraclePropertyInventory`,
+`buildOaeiPropertyOraclePrompt`, `buildOaeiPropertyOracleVerificationPrompt`,
+`parseOaeiOraclePropertyAssignments` in `cortex-eval/src/ontology-oaei-oracle.ts`) lists the
+unmatched properties of both sides with their kind, domain and range names plus the aligned class
+context, asks one completion per pair for `same-as` assignments (kind constraints stated, unknown
+names dropped), and verifies each proposal in batches with the same strict yes/no pass as classes.
+Two dispatches on `ra1` `variant=M2` with `model=deepseek-chat`, `budget-cny=0.5`, `verify=true`,
+`verify-batch=10`:
+
+- **Recorded arm** (run `49927934074`, strict proposal prompt): 35 calls (21 proposal + 14
+  verification); 45 proposals, 20 kept, 25 dropped, no unparsed/truncated/failed readings; 29,639
+  prompt + 634 completion tokens (**¥0.064350**, of which verification spent 3,134 + 223, ¥0.008052).
+  Micro precision **0.8571**, recall **0.3913**, F1 **0.5373**, F2 0.4390, F0.5 0.6923
+  (tp 18, fp 3, fn 28; predicted 21 of 46), consistency violations 0, non-conservative cases 0,
+  leaked entailments 0, added entailments 160, all 21 cases conservative. The property recall is
+  no longer zero; 20 of the 46 pairs remain unrepresented in the document or unproposed.
+- **Recall-first prompt variant** (run `49928807089`, since reverted): 75 calls (21 proposal + 54
+  verification); 432 proposals (2 unknown targets dropped), 19 kept, 413 dropped, 48,460 prompt +
+  7,710 completion tokens (**¥0.158600**, verification 20,989 + 2,581, ¥0.062626); micro precision
+  0.9000, recall 0.3913, F1 0.5455 (tp 18, fp 2, fn 28; predicted 20). Recall did not move, the
+  true-pair count did not move, and the spend rose 2.46×, so the strict prompt is retained on
+  evidence.
+
 The verified arm is the recorded best combination for the oracle channel; the deterministic lexical
 arm remains the default (`oracle=none`, 0 CNY) and every number states which arm and model produced
 it. The readings above without a run id remain the deterministic lexical baseline.
@@ -981,6 +1020,7 @@ row in the code that cites a benchmark `BENCHMARKS` does not declare.
 | O-117 | Round cap and deterministic 20% sampling | kernel | roundSample | CONTRACT | offline | rounds above 5 are refused; the sample is max(1, ceil(0.2 n)) items ordered by the digest of round:item | shipped |
 | O-118 | Scoring denominator, counted outcomes and paired reporting | measurement | reconcileDenominator / finalizeResult / holmAdjust / clusterBootstrap / signFlipExact / cohenDz / passAtK | BOOTSTRAP | offline | missing, duplicate and unknown scores are refused; empty/error/abstain count as 0; Holm, seeded cluster bootstrap, exact sign-flip (n<=16), dz and pass^k are fixed | shipped |
 | O-119 | Selective alignment completion on closed vocabularies | learning | core/ontology/learning/alignment.ts: proposeAlignments, extendAlignmentZone | OAEI | runner | token-normalised label keys lift the Conference ra1-M1 reading from 129/18/130 to 139/19/120 (P 0.8797, R 0.5367, F1 0.6667) with consistency violations 0; a caller assignment is admitted only for declared classes of both sides, at most one target per source, and carries the caller-supplied cue | shipped |
+| O-120 | Property alignment under a class correspondence | learning | core/ontology/learning/alignment.ts: proposePropertyAlignments | OAEI | runner | property candidates are proposed lexically (exact, case-folded, token) and kept only when both kinds agree and the domain and range endpoints correspond in the class zone; admitted pairs assert equivalentProperty/subPropertyOf and pair kind mismatches are refused; OAEI ra1-M2 credits 18 true pairs (P 0.8571, R 0.3913, F1 0.5373) with consistency violations 0; a recall-first prompt variant cost 2.46 times more with no true-pair gain and was reverted | shipped |
 <!-- ontology-capabilities:end -->
 
 ## 7. Acceptance without an ontology database
@@ -1027,7 +1067,7 @@ this claim inside this repository:
   gzip for the root, **75,104 B gzip** for `./ontology`; after the token-normal alignment and
   `extendAlignmentZone` the `./ontology` reading is **75,943 B gzip**, +839 B, and after the shared
   `XSD_RANGES` set of the kernel datatype rule it is **76,145 B gzip**, +1,041 B (+1.39%) inside the
-  2% band);
+  2% band), after property alignment under a class correspondence it is **76,626 B gzip**, +481 B (+0.63%), and after the `O-120` capability row it is **76,819 B gzip**, +193 B (+0.25%), each reading inside the 2% band and recorded as the refreshed baseline;
 - `tools/ontology-kernel.mjs` walks the built closure and verifies the manifest against the built
   module, including the `sha256Hex("abc")` vector.
 
@@ -1035,11 +1075,11 @@ this claim inside this repository:
 
 `ONTOLOGY_KERNEL_MANIFEST` is exported from the same subpath. It states the `subpath`, `entry`,
 `types`, the `runtime` (`browser: true`, `worker: true`, `node: ">=22.0.0"`, `io: false`) and the
-**68 guaranteed exports**, each with `kind: "function"` and its JavaScript `arity` (`Function.length`).
+**69 guaranteed exports**, each with `kind: "function"` and its JavaScript `arity` (`Function.length`).
 `tools/ontology-kernel.mjs --self-test` proves a missing symbol, a wrong arity, a missing runtime
 condition, a `node:` import and a bare package import each fail.
 
-The 68 guaranteed names are the original 30: `compileOntology`, `exportOWL`, `exportSHACL`,
+The 69 guaranteed names are the original 30: `compileOntology`, `exportOWL`, `exportSHACL`,
 `validateShapes`, `materializeRl`, `declareIds`, `groundMentions`, `declareCatalog`, `verifyCatalog`,
 `compileModel`, `matchTerm`, `enumerateBridges`, `compileMetric`, `planAnswer`, `admitOperation`,
 `createProposal`, `decide`, `applyPatch`, `diffDocuments`, `traverseTyped`, `declareDocuments`,
@@ -1053,7 +1093,7 @@ The 68 guaranteed names are the original 30: `compileOntology`, `exportOWL`, `ex
 `gateGraph` (1), `gateRows` (2), `mergeSnapshots` (3), `compileKernel` (1), `verifyKernelDigest` (1),
 `mutateKernel` (2), `executeKernel` (2), `parseSigma` (1), `signApproval` (2), `applySigmaPatch` (3),
 `roundSample` (2), `reconcileDenominator` (2), `finalizeResult` (1), `holmAdjust` (1),
-`clusterBootstrap` (2), `signFlipExact` (1), `cohenDz` (1), `passAtK` (2) and `extendAlignmentZone` (4). The subpath also
+`clusterBootstrap` (2), `signFlipExact` (1), `cohenDz` (1), `passAtK` (2), `extendAlignmentZone` (4) and `proposePropertyAlignments` (3). The subpath also
 exports three named constants that travel with those ports: `DEFAULT_GRAPH_KEY`,
 `NAMED_GRAPH_REFUSAL_REASON` and `RL_TRUNCATION_REFUSAL_REASON`.
 
@@ -1116,6 +1156,7 @@ through the public subpath only). The conformance claims behind the counts are �
 | P3k  | **done**: the host-link ports — named-graph folding with provenance (`named-graphs.ts`), the caller-owned shapes cache key (`shape-cache.ts`), predicate partitioning with a frozen census (`partition.ts`), the guarded truncated RL closure (`materializeRlGuarded`), the benchmark-domain sidecar (`domain-sidecar.ts`) and the two report ports (`report-ports.ts`)                                                                                                                                                                                                                                  | 9 new guaranteed exports (39 total); five new modules at 100% coverage on all four dimensions; 78/78, 17/17, 101/101, 19 benchmark ids and 98 SHACL cases unchanged; purity, three pinned edges and bundle/entry budgets held                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | P3l  | **done**: the compile gate (`O-102`–`O-118`) — the typed function DSL and forbidden-node refusal (`functions.ts`), the closed nine-operator table (`operators.ts`), the canonical `GraphSnapshot` with quarantine, derived edges, gates and merge (`snapshot.ts`), the frozen kernel and `kernelId` over every part (`kernel.ts`), the controlled patch `σ` with signature, anchor check and round cap (`sigma.ts`), and the scoring arithmetic (`evaluator.ts`)                                                                                                                                         | 118 of 118 rows shipped; 28 new guaranteed exports (67 total); six modules at 100% coverage on all four dimensions; `ontology-kernel.mjs` reads 67 exports / 54 built modules / 157 specifiers; entry closure 857,321 B over 54 files (904 KiB budget), `./ontology` bundle 75,104 B gzip; `compileOntology.fingerprint` unchanged; zero new runtime dependencies                                                                                                                                                                                                                                                                                                                                                                                           |
 | P3n  | **done**: strict verification pass for the selective oracle — `oracleVerificationBatches`, `buildOaeiOracleVerificationPrompt` and `parseOaeiOracleVerdicts` in `ontology-oaei-oracle.ts`, `--verify`/`--verify-batch` in `tools/oaei-conference.mjs`, workflow input `verify` defaulting to true when the oracle arm is selected, plus a CLI argument regression test (kebab-case flags now reach their validators) | 119 of 119 rows shipped; 68 guaranteed exports unchanged; `ontology-oaei-oracle.ts` at 100% coverage on all four dimensions; verified `ra1-M1` reads P 0.8698 / R 0.6448 / F1 0.7406 (tp 167, fp 25, fn 92), up from the lexical 0.6667 and proposal-only 0.4810, at ¥0.184548 total (verify stage ¥0.070264); export census 907 orphans / 23 groups |
+| P3o  | **done**: property alignment under a class correspondence — `proposePropertyAlignments` in `alignment.ts` (entity-tagged candidates, `kind-mismatch` and `zone-mismatch` refusals, `owl:equivalentProperty`/`rdfs:subPropertyOf` axioms, property kinds/domains/ranges checked against the class zone), converter property extraction with incomplete properties kept out of the document, variant-filtered scoring in `cortex-eval/src/ontology-oaei.ts`, and the property oracle inventory/prompts/parser in `ontology-oaei-oracle.ts` with workflow `variant=M2`/`M3` scopes | 120 of 120 rows shipped (`O-120`); 69 guaranteed exports; `ontology-oaei-oracle.ts` and `ontology-oaei.ts` at 100% coverage on all four dimensions; `ra1-M2` verified arm run `49927934074` reads P 0.8571 / R 0.3913 / F1 0.5373 (tp 18, fp 3, fn 28) at ¥0.064350, consistency violations 0, conservative 21/21; a recall-first prompt variant (run `49928807089`, ¥0.158600) did not add a true pair and was reverted; `./ontology` bundle 76,819 B gzip; export census 914 orphans / 23 groups |
 | P3m  | **done**: the alignment baseline and the selective oracle — token-normal label matching (camelCase, digit and separator boundaries, unambiguous on both sides) in `proposeAlignments`, `extendAlignmentZone` admitting caller-supplied `same-as` pairs with declared endpoints and one target per source (`O-119`), the oracle inventory/prompt/parser module (`cortex-eval/src/ontology-oaei-oracle.ts`), the `--oracle deepseek` channel in `tools/oaei-conference.mjs` and the dispatch inputs that bound it                                                                                          | 119 of 119 rows shipped; 1 new guaranteed export (68 total); `ontology-oaei-oracle.ts` at 100% coverage on all four dimensions; `ra1-M1` reads P 0.8797 / R 0.5367 / F1 0.6667 (tp 139, fp 19, fn 120), up from 0.6355, with consistency violations 0; `./ontology` bundle 75,943 B gzip (+839 B inside the 2% band); export census 903 orphans / 23 groups; first oracle dispatch (run `49827618448`, ¥0.115732) reads F1 0.4810 at recall 0.9266, kept opt-in                                                                                                                                                                                                                                                                                                                                                                    |
 | P3g  | the surface check: read `dist/*.d.ts` and assert every `shipped` row's `surface` names a symbol the published entry exports                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 21 of 87 rows cannot be checked by a name grep, almost all because the surface names a _type_, which is not a value at run time; the check needs the declaration files, not the module namespace                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | P4   | **in progress**: LLMs4OL harness — tested scorer, prompt/parser/budget arithmetic (`cortex-eval/src/ontology-llms4ol.ts`), CLI (`tools/llms4ol-bench.mjs`) and dispatch-only workflows (`ontology-llms4ol.yml`, `ontology-competitor.yml`) with a DeepSeek arm, closed-vocabulary Reuse filter, the vocabulary completion pass (`--complete-unplaced`), the term typing pass (`--type-terms`, `pass_mode`, Task A and Task B) with a bounded coverage follow-up, the closed relation/endpoint/typing-role constraint (`constrainPredictedOntology`) and the 2026 champion pipeline run at the same model | exact graph similarity and the three task rows (Term-Typing / Taxonomy / Non-Taxonomic-RE) scored separately; Task B typing pass run `49794649077` (¥0.011072) reaches exact 0.9266 / fuzzy 0.9291 / semantic 0.9322 / Term-Typing F1 0.9936 / taxonomy F1 0.9562; Task A typing pass run `49794637254` (¥0.067712) reaches exact 0.6659 / fuzzy 0.7539 / semantic 0.7514 / Term-Typing F1 0.8265 / taxonomy F1 0.7168; under the same constraint Pro reads Task B 0.9267 / 0.9979 and Task A 0.6661 / 0.8305 (offline rescore of runs `49774468959` and `49778473602`, ¥0.3645 / ¥0.270027); same-model champion pipeline over 100 Task B cases reads 0.9127 graph vs cortex's 0.9202; product gate edge F1 0.7944 (B) / 0.6495 micro (A), `fabricated: 0` |

@@ -534,12 +534,12 @@ function propertyText(entry: OaeiOracleProperty): string {
 }
 
 const PROPERTY_ORACLE_SYSTEM_PROMPT = [
-  'You are generating candidate equivalences between properties of two conference-management ontologies in a two-stage alignment pipeline.',
-  'A strict validation pass rejects wrong pairs afterwards, so favour recall: for each unmatched source property, when any unmatched target property could express the same relation, include your best candidate even if the names differ in wording.',
+  'You are completing an ontology alignment between two conference-management ontologies.',
+  'Match unmatched source properties to unmatched target properties that express the same relation.',
   'Respect property kind: object properties align with object properties, datatype properties with datatype properties.',
-  "Use each property's domain and range, and the aligned classes, as context; identical domains and ranges with a similar name are strong evidence.",
+  "Use each property's domain and range as context; propose a pair only when the two properties mean the same thing.",
   'Answer with a JSON object only, mapping each unmatched source property name to the one unmatched target property name.',
-  'Omit only a source property for which no unmatched target property plausibly corresponds; map a source property to at most one target property; never invent a name.',
+  'Omit any source property you are not confident about; map a source property to at most one target property; never invent a name.',
 ].join(' ');
 
 /** Build the property-oracle prompt for one pair. */
