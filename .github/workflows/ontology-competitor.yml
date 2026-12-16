@@ -1,0 +1,196 @@
+# The LLMs4OL 2026 champion (pro-team) Task B pipeline, run with DeepSeek on a public subset.
+#
+# ## What this job measures
+#
+# Constraint 18: a leading open-source competitor is executed on a GitHub Runner with the same LLM
+# cortex uses instead of being quoted from a paper whose model and harness differ. The pinned
+# competitor commit is the public submission of the 2026 pro-team
+# (`team-pro-integration_OntoLearner_Submission`): two retrieved training demonstrations per case
+# via `all-MiniLM-L6-v2`, the repository's own system prompt and user formatter, its JSON triple
+# parser, its pattern term-typing pass and its deterministic closed-vocabulary filter. Only the
+# generator is replaced — Qwen2.5-14B-Instruct with DeepSeek Flash — and the retrieval runs on
+# CPU because a hosted runner has no GPU.
+#
+# The same N cases, selected by sorting the public test file by `id` exactly as `--limit N` does
+# in `tools/llms4ol-bench.mjs`, are scored for both sides with the repository's exact graph
+# similarity. Cortex's predictions come from the recorded full Task B typing run named by
+# `prior_run_id`; its cost for that run is the recorded ledger, not this job's.
+#
+# ## Why dispatch-only
+#
+# It spends model tokens and downloads a third-party repository; constraint 15 keeps every
+# competitor measurement off the per-commit path. One dispatch records one reading.
+name: LLMs4OL competitor arm (pro-team pipeline on DeepSeek)
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Number of cases after sorting by id'
+        required: false
+        default: '100'
+        type: string
+      budget_cny:
+        description: 'Worst-case CNY ceiling for the competitor calls'
+        required: false
+        default: '1'
+        type: string
+      model:
+        description: 'DeepSeek model id used as the competitor generator'
+        required: false
+        default: 'deepseek-chat'
+        type: string
+      prior_run_id:
+        description: 'Cortex Task B run whose llms4ol-report predictions are scored on the same subset'
+        required: false
+        default: '49752284730'
+        type: string
+      label:
+        description: 'Label written into the competitor meta'
+        required: false
+        default: 'competitor-pro-team-task-b'
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  competitor:
+    name: llms4ol competitor (pro-team pipeline, DeepSeek)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          pnpm build
+          python3 -m pip install --upgrade pip
+          python3 -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.4.1
+          python3 -m pip install sentence-transformers==3.0.1
+
+      - name: Fetch the public LLMs4OL 2026 Task B files
+        env:
+          TEST_URL: https://raw.githubusercontent.com/sciknoworg/LLMs4OL-Challenge/main/2026/TaskB-Reuse/test_task_b.json
+          TRAIN_URL: https://raw.githubusercontent.com/sciknoworg/LLMs4OL-Challenge/main/2026/TaskB-Reuse/train_task_b.json
+        run: |
+          set -euo pipefail
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/test_task_b.json" "$TEST_URL"
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/train_task_b.json" "$TRAIN_URL"
+          wc -c "$RUNNER_TEMP/test_task_b.json" "$RUNNER_TEMP/train_task_b.json"
+
+      - name: Fetch the pinned competitor implementation
+        env:
+          COMPETITOR_SHA: 7c43bf7c4bad9d160552b23cdfedf17845cc6e94
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/competitor"
+          base="https://raw.githubusercontent.com/shivam07041/team-pro-integration_OntoLearner_Submission/$COMPETITOR_SHA"
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/competitor/START_HERE.py" "$base/START_HERE.py"
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/competitor/task_b_reuse.py" "$base/task_b_reuse.py"
+          wc -c "$RUNNER_TEMP/competitor/START_HERE.py" "$RUNNER_TEMP/competitor/task_b_reuse.py"
+
+      - name: Run the competitor pipeline with DeepSeek
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          LIMIT: ${{ github.event.inputs.limit }}
+          BUDGET: ${{ github.event.inputs.budget_cny }}
+          MODEL: ${{ github.event.inputs.model }}
+          LABEL: ${{ github.event.inputs.label }}
+        run: |
+          set -euo pipefail
+          python3 tools/llms4ol-competitor.py \
+            --input "$RUNNER_TEMP/test_task_b.json" \
+            --train "$RUNNER_TEMP/train_task_b.json" \
+            --competitor-dir "$RUNNER_TEMP/competitor" \
+            --model "$MODEL" \
+            --limit "$LIMIT" \
+            --budget-cny "$BUDGET" \
+            --label "$LABEL" \
+            --out "$RUNNER_TEMP/competitor-predictions.json" \
+            --meta-out "$RUNNER_TEMP/competitor-meta.json"
+
+      - name: Fetch the recorded cortex predictions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.inputs.prior_run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          artifact_id=$(curl -fsSL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/actions/runs/$RUN_ID/artifacts" \
+            | python3 -c "import json,sys; arts=json.load(sys.stdin)['artifacts']; a=[x for x in arts if x['name']=='llms4ol-report'][0]; print(a['id'])")
+          curl -fsSL \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -o "$RUNNER_TEMP/cortex-prior.zip" \
+            "https://api.github.com/repos/$REPO/actions/artifacts/$artifact_id/zip"
+          unzip -o -q "$RUNNER_TEMP/cortex-prior.zip" -d "$RUNNER_TEMP/prior"
+          python3 - "$RUNNER_TEMP/prior/llms4ol-report.json" "$RUNNER_TEMP/cortex-predictions.json" <<'PY'
+          import json, sys
+          report = json.load(open(sys.argv[1]))
+          predictions = report.get('predictions')
+          if not isinstance(predictions, dict):
+              raise SystemExit('prior report has no predictions map')
+          with open(sys.argv[2], 'w') as handle:
+              json.dump(predictions, handle)
+          print('cortex predictions', len(predictions))
+          PY
+
+      - name: Score both sides on the same subset
+        run: |
+          set -euo pipefail
+          attempted=$(python3 -c "import json; print(json.load(open('$RUNNER_TEMP/competitor-meta.json'))['attempted'])")
+          effective_limit="$LIMIT"
+          if [ "$attempted" -lt "$LIMIT" ]; then
+            effective_limit="$attempted"
+            echo "competitor stopped early; scoring the $attempted attempted cases on both sides"
+          fi
+          node tools/llms4ol-bench.mjs \
+            --task b \
+            --input "$RUNNER_TEMP/test_task_b.json" \
+            --limit "$effective_limit" \
+            --predictions "$RUNNER_TEMP/competitor-predictions.json" \
+            --label "$LABEL-scored" \
+            --out "$RUNNER_TEMP/competitor-report.json"
+          node tools/llms4ol-bench.mjs \
+            --task b \
+            --input "$RUNNER_TEMP/test_task_b.json" \
+            --limit "$effective_limit" \
+            --predictions "$RUNNER_TEMP/cortex-predictions.json" \
+            --label cortex-same-subset \
+            --out "$RUNNER_TEMP/cortex-subset-report.json"
+        env:
+          LIMIT: ${{ github.event.inputs.limit }}
+          LABEL: ${{ github.event.inputs.label }}
+
+      - name: Upload the readings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: llms4ol-competitor-report
+          path: |
+            ${{ runner.temp }}/competitor-meta.json
+            ${{ runner.temp }}/competitor-report.json
+            ${{ runner.temp }}/cortex-subset-report.json
+          if-no-files-found: warn

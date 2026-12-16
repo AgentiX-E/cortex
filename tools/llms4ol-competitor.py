@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Run the LLMs4OL 2026 champion Task B pipeline with DeepSeek as its generator.
+
+## Why this script exists
+
+Constraint 18 of the campaign asks for the open-source competitors to be measured on a GitHub
+Runner with the same LLM cortex uses, not quoted from a paper whose model and harness differ. The
+2026 champion (pro-team) published its pipeline at commit `7c43bf7c4bad9d160552b23cdfedf17845cc6e94`
+(see `.github/workflows/ontology-competitor.yml` for the pinned revision): a few-shot prompt built
+from the two most similar training contexts retrieved with `all-MiniLM-L6-v2`, a robust JSON triple
+parser, a pattern-based term-typing pass, and a deterministic closed-vocabulary filter.
+
+This driver keeps every one of those steps identical and replaces only the generation backend: the
+competitor's `build_prompt_b`, `pattern_type_terms`, `parse_triples` and `constrain_b` are imported
+from the downloaded repository, while the Qwen2.5-14B-Instruct completion is requested from
+DeepSeek's OpenAI-compatible endpoint. The retrieval code is the same `all-MiniLM-L6-v2` model with
+the same normalised dot-product ranking, instantiated on CPU because a GitHub Runner has no GPU.
+
+## Reproducibility and budget
+
+Cases are read from the public 2026 test file and ordered by `id`, the same deterministic subset
+`tools/llms4ol-bench.mjs` selects with `--limit N`. Every call is guarded against a worst-case
+CNY ceiling at the declared Flash rates before it is sent, and the returned `usage` is accumulated
+into the same token-and-cost ledger the cortex arm prints. A run that stops at the ceiling reports
+`complete: false` and the number of cases actually attempted, so a partial reading cannot be
+mistaken for a full one.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+RATES_CNY_PER_MILLION = {
+    "deepseek-chat": (2.0, 8.0),
+    "deepseek-flash": (2.0, 8.0),
+    "deepseek-v4-flash": (2.0, 8.0),
+}
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", required=True, help="public test_task_b.json")
+    parser.add_argument("--train", required=True, help="public train_task_b.json")
+    parser.add_argument("--competitor-dir", required=True, help="directory holding START_HERE.py and task_b_reuse.py")
+    parser.add_argument("--model", default=os.environ.get("DEEPSEEK_MODEL", "deepseek-chat"))
+    parser.add_argument("--limit", type=int, default=100)
+    parser.add_argument("--budget-cny", type=float, default=1.0)
+    parser.add_argument("--label", default="competitor-pro-team-task-b")
+    parser.add_argument("--out", required=True, help="predictions map: case id to triples")
+    parser.add_argument("--meta-out", required=True, help="run ledger: tokens, cost, completeness")
+    return parser.parse_args(argv)
+
+
+def rates_for(model: str) -> tuple[float, float]:
+    if model not in RATES_CNY_PER_MILLION:
+        raise SystemExit(f"unknown model {model!r}; add its rates before running it")
+    return RATES_CNY_PER_MILLION[model]
+
+
+def worst_case_cost_cny(messages: list[dict], max_tokens: int, rates: tuple[float, float]) -> float:
+    """Upper bound for one call: prompt characters cannot need fewer than one token per three."""
+    text = json.dumps(messages, ensure_ascii=False)
+    prompt_tokens = math.ceil(len(text) / 3)
+    return (prompt_tokens * rates[0] + max_tokens * rates[1]) / 1_000_000
+
+
+def call_deepseek(
+    endpoint: str,
+    api_key: str,
+    model: str,
+    messages: list[dict],
+    max_tokens: int,
+) -> tuple[str, int, int]:
+    payload = json.dumps(
+        {
+            "model": model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": 0,
+            "stream": False,
+        }
+    ).encode()
+    request = urllib.request.Request(
+        endpoint,
+        data=payload,
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    last_error: Exception | None = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response:
+                body = json.loads(response.read().decode())
+            choices = body.get("choices")
+            usage = body.get("usage")
+            if not isinstance(choices, list) or not choices or not isinstance(usage, dict):
+                raise ValueError("response carries no choices or usage")
+            content = choices[0].get("message", {}).get("content")
+            if not isinstance(content, str):
+                raise ValueError("response message has no string content")
+            return (
+                content,
+                int(usage.get("prompt_tokens", 0)),
+                int(usage.get("completion_tokens", 0)),
+            )
+        except urllib.error.HTTPError as error:
+            last_error = error
+            if error.code not in (429, 500, 502, 503, 504):
+                break
+            time.sleep(2 * (attempt + 1))
+        except (urllib.error.URLError, TimeoutError) as error:
+            last_error = error
+            time.sleep(2 * (attempt + 1))
+    raise RuntimeError(f"DeepSeek call failed: {last_error}")
+
+
+def retrieve_examples(train: list[dict], queries: list[str], top_k: int) -> list[list[dict]]:
+    """The competitor's normalised dot-product retrieval, on CPU with the same MiniLM model."""
+    from sentence_transformers import SentenceTransformer
+    import numpy as np
+
+    model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2", device="cpu")
+    train_embeddings = model.encode(
+        [item["context"] for item in train],
+        batch_size=256,
+        normalize_embeddings=True,
+        convert_to_numpy=True,
+    )
+    query_embeddings = model.encode(
+        queries,
+        batch_size=256,
+        normalize_embeddings=True,
+        convert_to_numpy=True,
+    )
+    scores = query_embeddings @ train_embeddings.T
+    results: list[list[dict]] = []
+    for row in scores:
+        indices = np.argpartition(row, -top_k)[-top_k:]
+        indices = indices[np.argsort(row[indices])[::-1]]
+        results.append([train[i] for i in indices])
+    return results
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    competitor = Path(args.competitor_dir).resolve()
+    sys.path.insert(0, str(competitor))
+    import START_HERE  # type: ignore[import-not-found]
+    import task_b_reuse  # type: ignore[import-not-found]
+
+    api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+    if api_key == "":
+        raise SystemExit("DEEPSEEK_API_KEY is required for the competitor run")
+    raw_cases = json.loads(Path(args.input).read_text())
+    if not isinstance(raw_cases, list) or not raw_cases:
+        raise SystemExit(f"{args.input} is not a non-empty JSON array")
+    train = json.loads(Path(args.train).read_text())
+    ordered = sorted(raw_cases, key=lambda case: str(case["id"]))
+    selected = ordered if args.limit == 0 else ordered[: args.limit]
+
+    examples = retrieve_examples(train, [case["context"] for case in selected], top_k=2)
+    messages_list = [
+        task_b_reuse.build_prompt_b(case, retrieved)
+        for case, retrieved in zip(selected, examples)
+    ]
+    base_url = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1").rstrip("/")
+    endpoint = f"{base_url}/chat/completions"
+    rates = rates_for(args.model)
+    max_tokens = int(getattr(task_b_reuse, "MAX_NEW_TOKENS", 200))
+
+    predictions: dict[str, list[list[str]]] = {}
+    prompt_tokens = 0
+    completion_tokens = 0
+    spent_cny = 0.0
+    attempted = 0
+    budget_stopped = 0
+    for index, (case, messages) in enumerate(zip(selected, messages_list)):
+        worst = worst_case_cost_cny(messages, max_tokens, rates)
+        if spent_cny + worst > args.budget_cny:
+            budget_stopped = len(selected) - index
+            break
+        content, prompt_used, completion_used = call_deepseek(
+            endpoint, api_key, args.model, messages, max_tokens
+        )
+        prompt_tokens += prompt_used
+        completion_tokens += completion_used
+        spent_cny += (prompt_used * rates[0] + completion_used * rates[1]) / 1_000_000
+        llm_triples = START_HERE.parse_triples(content)
+        pattern_triples = task_b_reuse.pattern_type_terms(case)
+        merged = {tuple(t) for t in llm_triples} | {tuple(t) for t in pattern_triples}
+        final = START_HERE.constrain_b([list(t) for t in sorted(merged)], case)
+        predictions[str(case["id"])] = final
+        attempted += 1
+
+    meta = {
+        "tool": "tools/llms4ol-competitor.py",
+        "competitor": "team-pro-integration_OntoLearner_Submission",
+        "task": "B",
+        "model": args.model,
+        "label": args.label,
+        "requested": len(selected),
+        "attempted": attempted,
+        "budgetStopped": budget_stopped,
+        "budgetCny": args.budget_cny,
+        "complete": attempted == len(selected) and budget_stopped == 0,
+        "spent": {
+            "promptTokens": prompt_tokens,
+            "completionTokens": completion_tokens,
+            "cny": round(spent_cny, 6),
+            "rates": {"promptPerMillionCny": rates[0], "completionPerMillionCny": rates[1]},
+        },
+        "maxTokens": max_tokens,
+        "examplesPerCase": 2,
+    }
+    Path(args.out).write_text(json.dumps(predictions, indent=2) + "\n")
+    Path(args.meta_out).write_text(json.dumps(meta, indent=2) + "\n")
+    print(json.dumps(meta, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
