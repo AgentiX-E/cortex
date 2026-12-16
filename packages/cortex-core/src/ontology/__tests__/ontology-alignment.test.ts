@@ -18,9 +18,11 @@ import {
   ALIGNMENT_RELATION_MEANING,
   CROSSOVER_MEANING,
   PROPOSAL_REFUSAL_MEANING,
+  ZONE_EXTENSION_REFUSAL_MEANING,
   alignmentAxiom,
   alignmentCrossOver,
   checkAlignment,
+  extendAlignmentZone,
   proposeAlignments,
   type AlignmentZone,
 } from '../learning/alignment.js';
@@ -495,5 +497,313 @@ describe('the logical criteria', () => {
     // the source document alone would report a leak here and blame the proposal for the caller's data —
     // and would report a different number for the same proposal on a caller with more instances.
     expect(alignment.leakedCount).toBe(0);
+  });
+});
+
+describe('token-normal label matching', () => {
+  it('pairs labels that differ only in wording boundaries and records the token cue', () => {
+    const fromDoc: OntologyDocument = {
+      id: 'http://token-s.example/onto',
+      classes: [
+        {
+          id: 'http://token-s.example/onto#ProgramCommitteeMember',
+          label: 'ProgramCommitteeMember',
+        },
+        { id: 'http://token-s.example/onto#SocialEvent', label: 'SocialEvent' },
+      ],
+      properties: [],
+    };
+    const toDoc: OntologyDocument = {
+      id: 'http://token-t.example/onto',
+      classes: [
+        {
+          id: 'http://token-t.example/onto#Program_Committee_member',
+          label: 'Program_Committee_member',
+        },
+        { id: 'http://token-t.example/onto#Social_Event', label: 'Social_Event' },
+      ],
+      properties: [],
+    };
+    const reading = proposeAlignments(fromDoc, toDoc);
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.zone.candidates.map((one) => [one.source, one.target, one.cue])).toEqual([
+      [
+        'http://token-s.example/onto#ProgramCommitteeMember',
+        'http://token-t.example/onto#Program_Committee_member',
+        'label-token',
+      ],
+      [
+        'http://token-s.example/onto#SocialEvent',
+        'http://token-t.example/onto#Social_Event',
+        'label-token',
+      ],
+    ]);
+  });
+
+  it('keeps the stronger cue when a folded label matches', () => {
+    const fromDoc: OntologyDocument = {
+      id: 'http://token-s2.example/onto',
+      classes: [{ id: 'http://token-s2.example/onto#Paper', label: 'Paper' }],
+      properties: [],
+    };
+    const toDoc: OntologyDocument = {
+      id: 'http://token-t2.example/onto',
+      classes: [{ id: 'http://token-t2.example/onto#Paper', label: 'paper' }],
+      properties: [],
+    };
+    const reading = proposeAlignments(fromDoc, toDoc);
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.zone.candidates[0]?.cue).toBe('label-folded');
+  });
+
+  it('proposes nothing when a token key names two classes on one side', () => {
+    const fromDoc: OntologyDocument = {
+      id: 'http://token-s3.example/onto',
+      classes: [
+        {
+          id: 'http://token-s3.example/onto#ProgramCommitteeMember',
+          label: 'ProgramCommitteeMember',
+        },
+      ],
+      properties: [],
+    };
+    const toDoc: OntologyDocument = {
+      id: 'http://token-t3.example/onto',
+      classes: [
+        { id: 'http://token-t3.example/onto#A', label: 'Program_Committee_member' },
+        { id: 'http://token-t3.example/onto#B', label: 'Program Committee member' },
+      ],
+      properties: [],
+    };
+    const reading = proposeAlignments(fromDoc, toDoc);
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.zone.candidates).toEqual([]);
+  });
+
+  it('skips a class whose label has no folded text', () => {
+    const fromDoc: OntologyDocument = {
+      id: 'http://token-s5.example/onto',
+      classes: [{ id: 'http://token-s5.example/onto#Blank', label: '   ' }],
+      properties: [],
+    };
+    const toDoc: OntologyDocument = {
+      id: 'http://token-t5.example/onto',
+      classes: [{ id: 'http://token-t5.example/onto#Blank', label: 'Blank' }],
+      properties: [],
+    };
+    const reading = proposeAlignments(fromDoc, toDoc);
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.zone.candidates).toEqual([]);
+  });
+
+  it('proposes nothing when a folded key names two source classes', () => {
+    const fromDoc: OntologyDocument = {
+      id: 'http://token-s6.example/onto',
+      classes: [
+        { id: 'http://token-s6.example/onto#First', label: 'Person' },
+        { id: 'http://token-s6.example/onto#Second', label: 'person' },
+      ],
+      properties: [],
+    };
+    const toDoc: OntologyDocument = {
+      id: 'http://token-t6.example/onto',
+      classes: [{ id: 'http://token-t6.example/onto#Person', label: 'Person' }],
+      properties: [],
+    };
+    const reading = proposeAlignments(fromDoc, toDoc);
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.zone.candidates).toEqual([]);
+  });
+
+  it('proposes nothing when a token key names two source classes', () => {
+    const fromDoc: OntologyDocument = {
+      id: 'http://token-s7.example/onto',
+      classes: [
+        { id: 'http://token-s7.example/onto#One', label: 'ProgramChair' },
+        { id: 'http://token-s7.example/onto#Two', label: 'Program Chair' },
+      ],
+      properties: [],
+    };
+    const toDoc: OntologyDocument = {
+      id: 'http://token-t7.example/onto',
+      classes: [{ id: 'http://token-t7.example/onto#Chair', label: 'program_chair' }],
+      properties: [],
+    };
+    const reading = proposeAlignments(fromDoc, toDoc);
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.zone.candidates).toEqual([]);
+  });
+
+  it('does not match a label whose token key is empty', () => {
+    const fromDoc: OntologyDocument = {
+      id: 'http://token-s4.example/onto',
+      classes: [{ id: 'http://token-s4.example/onto#Blank', label: '---' }],
+      properties: [],
+    };
+    const toDoc: OntologyDocument = {
+      id: 'http://token-t4.example/onto',
+      classes: [{ id: 'http://token-t4.example/onto#Blank', label: '***' }],
+      properties: [],
+    };
+    const reading = proposeAlignments(fromDoc, toDoc);
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.zone.candidates).toEqual([]);
+  });
+});
+
+describe('extending a zone with caller-supplied assignments', () => {
+  const base = (): AlignmentZone => zoneOf(proposals());
+
+  it('admits a declared pair with the caller-supplied cue and keeps the zone sorted and frozen', () => {
+    const extended = extendAlignmentZone(source, target, base(), [
+      { source: `${S}Lone`, target: `${T}Unmatched` },
+    ]);
+    expect(extended.ok).toBe(true);
+    if (!extended.ok) return;
+    const added = extended.zone.candidates.find((one) => one.source === `${S}Lone`);
+    expect(added?.target).toBe(`${T}Unmatched`);
+    expect(added?.cue).toBe('caller-supplied');
+    expect(added?.relation).toBe('same-as');
+    const keys = extended.zone.candidates.map((one) => one.source);
+    expect(keys).toEqual([...keys].sort());
+    expect(Object.isFrozen(extended.zone)).toBe(true);
+    expect(Object.isFrozen(extended.zone.candidates)).toBe(true);
+  });
+
+  it('returns the zone unchanged when the assignment repeats a held pair', () => {
+    const held = base();
+    const extended = extendAlignmentZone(source, target, held, [
+      { source: `${S}Person`, target: `${T}Person` },
+    ]);
+    expect(extended.ok).toBe(true);
+    if (!extended.ok) return;
+    expect(extended.zone).toBe(held);
+  });
+
+  it('refuses a zone that names other documents', () => {
+    const extended = extendAlignmentZone(
+      source,
+      target,
+      { sourceId: source.id, targetId: 'http://other.example/onto', candidates: [] },
+      [],
+    );
+    expect(extended.ok).toBe(false);
+    if (extended.ok) return;
+    expect(extended.reason).toBe('zone-mismatch');
+    expect(extended.detail).toContain(ZONE_EXTENSION_REFUSAL_MEANING['zone-mismatch']);
+  });
+
+  it('refuses a source endpoint the source document does not declare', () => {
+    const extended = extendAlignmentZone(source, target, base(), [
+      { source: `${S}Ghost`, target: `${T}Unmatched` },
+    ]);
+    expect(extended.ok).toBe(false);
+    if (extended.ok) return;
+    expect(extended.reason).toBe('dangling-endpoint');
+    expect(extended.detail).toContain(ZONE_EXTENSION_REFUSAL_MEANING['dangling-endpoint']);
+    expect(extended.detail).toContain(source.id);
+  });
+
+  it('refuses a target endpoint the target document does not declare', () => {
+    const extended = extendAlignmentZone(source, target, base(), [
+      { source: `${S}Lone`, target: `${T}Ghost` },
+    ]);
+    expect(extended.ok).toBe(false);
+    if (extended.ok) return;
+    expect(extended.reason).toBe('dangling-endpoint');
+    expect(extended.detail).toContain(target.id);
+  });
+
+  it('refuses an assignment that relates a class to itself', () => {
+    const shared: OntologyDocument = {
+      id: 'http://shared.example/onto',
+      classes: [{ id: `${S}Person`, label: 'Person' }],
+      properties: [],
+    };
+    const zone: AlignmentZone = { sourceId: source.id, targetId: shared.id, candidates: [] };
+    const extended = extendAlignmentZone(source, shared, zone, [
+      { source: `${S}Person`, target: `${S}Person` },
+    ]);
+    expect(extended.ok).toBe(false);
+    if (extended.ok) return;
+    expect(extended.reason).toBe('self-correspondence');
+    expect(extended.detail).toContain(ZONE_EXTENSION_REFUSAL_MEANING['self-correspondence']);
+  });
+
+  it('refuses a second target for a source class that already maps', () => {
+    const extended = extendAlignmentZone(source, target, base(), [
+      { source: `${S}Person`, target: `${T}Unmatched` },
+    ]);
+    expect(extended.ok).toBe(false);
+    if (extended.ok) return;
+    expect(extended.reason).toBe('conflicting-assignment');
+    expect(extended.detail).toContain(ZONE_EXTENSION_REFUSAL_MEANING['conflicting-assignment']);
+    expect(extended.detail).toContain(`${T}Person`);
+  });
+
+  it('orders a zone that repeats a source deterministically while admitting a new pair', () => {
+    const candidates: readonly AlignmentCandidate[] = [
+      {
+        id: 'ALIGN:first',
+        source: `${S}Person`,
+        target: `${T}Unmatched`,
+        relation: 'same-as',
+        cue: 'label-exact',
+      },
+      {
+        id: 'ALIGN:second',
+        source: `${S}Person`,
+        target: `${T}Customer`,
+        relation: 'same-as',
+        cue: 'label-exact',
+      },
+    ];
+    const extended = extendAlignmentZone(source, target, zoneOf(candidates), [
+      { source: `${S}Lone`, target: `${T}Person` },
+    ]);
+    expect(extended.ok).toBe(true);
+    if (!extended.ok) return;
+    expect(extended.zone.candidates.map((one) => [one.source, one.target])).toEqual([
+      [`${S}Lone`, `${T}Person`],
+      [`${S}Person`, `${T}Customer`],
+      [`${S}Person`, `${T}Unmatched`],
+    ]);
+  });
+
+  it('sorts several admitted assignments by source then target', () => {
+    const fromDoc: OntologyDocument = {
+      id: 'http://ext-s.example/onto',
+      classes: [
+        { id: 'http://ext-s.example/onto#Beta', label: 'Beta' },
+        { id: 'http://ext-s.example/onto#Alpha', label: 'Alpha' },
+      ],
+      properties: [],
+    };
+    const toDoc: OntologyDocument = {
+      id: 'http://ext-t.example/onto',
+      classes: [
+        { id: 'http://ext-t.example/onto#One', label: 'One' },
+        { id: 'http://ext-t.example/onto#Two', label: 'Two' },
+      ],
+      properties: [],
+    };
+    const zone: AlignmentZone = { sourceId: fromDoc.id, targetId: toDoc.id, candidates: [] };
+    const extended = extendAlignmentZone(fromDoc, toDoc, zone, [
+      { source: 'http://ext-s.example/onto#Beta', target: 'http://ext-t.example/onto#Two' },
+      { source: 'http://ext-s.example/onto#Alpha', target: 'http://ext-t.example/onto#One' },
+    ]);
+    expect(extended.ok).toBe(true);
+    if (!extended.ok) return;
+    expect(extended.zone.candidates.map((one) => one.source)).toEqual([
+      'http://ext-s.example/onto#Alpha',
+      'http://ext-s.example/onto#Beta',
+    ]);
   });
 });

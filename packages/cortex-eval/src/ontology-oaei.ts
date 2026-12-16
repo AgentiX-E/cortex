@@ -240,17 +240,30 @@ function disjointnessQuads(pairs: readonly (readonly [string, string])[]): reado
 /**
  * Score one Conference pair and read its logical criteria.
  *
- * The proposal is the kernel's lexical `proposeAlignments`; the logical check is
- * `checkAlignment` with the pair's asserted disjointness passed as the asserted bridge graph. A
- * same-document refusal is returned as a named refusal rather than thrown, so a malformed case in a
- * batch cannot turn a report into a stack trace.
+ * The proposal is the kernel's lexical `proposeAlignments` unless the caller passes a zone: a
+ * selective oracle pass builds its zone by extending that proposal, and the scorer must read the
+ * zone that was actually produced rather than recompute the lexical half. A zone naming other
+ * documents, or a same-document refusal, is returned as a named refusal rather than thrown, so a
+ * malformed case in a batch cannot turn a report into a stack trace.
  */
-export function scoreOaeiCase(input: OaeiCaseInput, variant: OaeiReferenceVariant): OaeiCaseResult {
-  const proposal = proposeAlignments(input.source, input.target);
-  if (!proposal.ok) {
-    return Object.freeze({ ok: false as const, id: input.id, reason: proposal.reason });
+export function scoreOaeiCase(
+  input: OaeiCaseInput,
+  variant: OaeiReferenceVariant,
+  extended?: AlignmentZone,
+): OaeiCaseResult {
+  let zone: AlignmentZone;
+  if (extended === undefined) {
+    const proposal = proposeAlignments(input.source, input.target);
+    if (!proposal.ok) {
+      return Object.freeze({ ok: false as const, id: input.id, reason: proposal.reason });
+    }
+    zone = proposal.zone;
+  } else {
+    if (extended.sourceId !== input.source.id || extended.targetId !== input.target.id) {
+      return Object.freeze({ ok: false as const, id: input.id, reason: 'zone-mismatch' });
+    }
+    zone = extended;
   }
-  const zone: AlignmentZone = proposal.zone;
   const predicted = canonicalPairs(
     zone.candidates.map((candidate) => ({
       source: candidate.source,
@@ -297,7 +310,11 @@ function kindsOf(entry: OaeiOntologyInput): OaeiEntityKinds {
  * from those sums once. Refused cases are listed separately and excluded from the sums, and the
  * totals keep both `cases` and `scored` so a denominator can never silently shrink.
  */
-export function scoreOaeiDataset(dataset: OaeiDataset, variant: OaeiReferenceVariant): OaeiReport {
+export function scoreOaeiDataset(
+  dataset: OaeiDataset,
+  variant: OaeiReferenceVariant,
+  zones?: ReadonlyMap<string, AlignmentZone>,
+): OaeiReport {
   const cases = [...dataset.cases].sort((a, b) => codePointCompare(a.id, b.id));
   const results: OaeiCaseResult[] = [];
   const refused: { id: string; reason: string }[] = [];
@@ -326,7 +343,7 @@ export function scoreOaeiDataset(dataset: OaeiDataset, variant: OaeiReferenceVar
       disjointness: [...source.disjointness, ...target.disjointness],
       reference: entry.reference,
     };
-    const result = scoreOaeiCase(input, variant);
+    const result = scoreOaeiCase(input, variant, zones?.get(entry.id));
     results.push(result);
     if (!result.ok) {
       refused.push({ id: result.id, reason: result.reason });

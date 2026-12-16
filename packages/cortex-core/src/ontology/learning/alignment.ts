@@ -93,8 +93,8 @@ export const ALIGNMENT_RELATION_MEANING: Readonly<Record<AlignmentRelation, stri
     'target-under-source': 'every instance of the target class is an instance of the source class',
   });
 
-/** What made the proposer pair two classes. Carried, because a folded match is weaker evidence. */
-type AlignmentCue = 'label-exact' | 'label-folded';
+/** What made the proposer pair two classes. Carried, because a weaker cue is weaker evidence. */
+type AlignmentCue = 'label-exact' | 'label-folded' | 'label-token' | 'caller-supplied';
 
 /** One correspondence, with the evidence that produced it. */
 type AlignmentCandidate = {
@@ -202,13 +202,42 @@ function labelOf(entry: { readonly id: string; readonly label?: string }): strin
   return entry.id.slice(Math.max(entry.id.lastIndexOf('#'), entry.id.lastIndexOf('/')) + 1);
 }
 
-/** Label index, keeping only the labels that name exactly one class on that side. */
-function unambiguous(doc: OntologyDocument): Map<string, { id: string; exact: string }> {
+/** The folded label, or `null` when a label has no text at all. */
+function foldKey(text: string): string | null {
+  const key = foldLabel(text);
+  return key === '' ? null : key;
+}
+
+/**
+ * The token key of a label: words split at camelCase, digit and separator boundaries, lower-cased.
+ *
+ * The Conference ontologies name the same concept with different joiners and casing
+ * (`ProgramCommitteeMember` against `Program_Committee_member`, `SocialEvent` against
+ * `Social_Event`). Word order is kept: `PaperAuthor` and `AuthorPaper` share a token set but not a
+ * reading, and a set comparison would pair them on no evidence.
+ */
+function tokenKey(text: string): string | null {
+  const spaced = text
+    .replace(/([a-z0-9])([A-Z])/gu, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/gu, '$1 $2')
+    .replace(/[^A-Za-z0-9]+/gu, ' ');
+  const words = spaced
+    .split(' ')
+    .filter((word) => word !== '')
+    .map((word) => word.toLowerCase());
+  return words.length === 0 ? null : words.join(' ');
+}
+
+/** Label index, keeping only the labels whose key names exactly one class on that side. */
+function unambiguous(
+  doc: OntologyDocument,
+  keyOf: (text: string) => string | null,
+): Map<string, { id: string; exact: string }> {
   const seen = new Map<string, { id: string; exact: string } | null>();
   for (const entry of doc.classes) {
     const exact = labelOf(entry);
-    const key = foldLabel(exact);
-    if (key === '') continue;
+    const key = keyOf(exact);
+    if (key === null) continue;
     seen.set(key, seen.has(key) ? null : { id: entry.id, exact });
   }
   const out = new Map<string, { id: string; exact: string }>();
@@ -238,11 +267,13 @@ export function alignmentAxiom(candidate: AlignmentCandidate): Quad {
 }
 
 /**
- * Propose alignments between two documents on label evidence alone.
+ * Propose alignments between two documents on label evidence alone: exact, folded, then token-normal.
  *
  * A label that names more than one class on either side proposes nothing: with two classes called
  * `Person` in the target, a match on `Person` is a coin flip, and a baseline that flips coins is a
- * false-positive generator whose precision is invisible in a candidate count.
+ * false-positive generator whose precision is invisible in a candidate count. The token-normal
+ * layer is tried only when the folded key matched nothing, so an exact or folded reading keeps the
+ * stronger cue; an ambiguous token key on either side proposes nothing for the same reason.
  */
 export function proposeAlignments(
   source: OntologyDocument,
@@ -255,27 +286,156 @@ export function proposeAlignments(
       detail: `${JSON.stringify(source.id)} is both documents' identifier. ${PROPOSAL_REFUSAL_MEANING['same-document']}`,
     };
   }
-  const sourceLabels = unambiguous(source);
-  const targetLabels = unambiguous(target);
+  const sourceFolded = unambiguous(source, foldKey);
+  const targetFolded = unambiguous(target, foldKey);
+  const sourceTokens = unambiguous(source, tokenKey);
+  const targetTokens = unambiguous(target, tokenKey);
   const candidates: AlignmentCandidate[] = [];
-  for (const [key, left] of sourceLabels) {
-    const right = targetLabels.get(key);
-    if (right === undefined) continue;
-    // A shared IRI is not a correspondence: the two documents already name one node, and proposing it
-    // would be the self-correspondence `alignmentCrossOver` counts.
-    if (left.id === right.id) continue;
-    const cue: AlignmentCue = left.exact === right.exact ? 'label-exact' : 'label-folded';
-    candidates.push(candidateOf(left.id, right.id, 'same-as', cue));
+  for (const entry of source.classes) {
+    const exact = labelOf(entry);
+    const folded = foldKey(exact);
+    if (folded === null) continue;
+    const left = sourceFolded.get(folded);
+    if (left?.id !== entry.id) continue;
+    const right = targetFolded.get(folded);
+    if (right !== undefined) {
+      // A shared IRI is not a correspondence: the two documents already name one node, and proposing
+      // it would be the self-correspondence `alignmentCrossOver` counts.
+      if (right.id === entry.id) continue;
+      const cue: AlignmentCue = left.exact === right.exact ? 'label-exact' : 'label-folded';
+      candidates.push(candidateOf(left.id, right.id, 'same-as', cue));
+      continue;
+    }
+    const tokens = tokenKey(exact);
+    if (tokens === null) continue;
+    const leftTokens = sourceTokens.get(tokens);
+    if (leftTokens?.id !== entry.id) continue;
+    const rightTokens = targetTokens.get(tokens);
+    if (rightTokens !== undefined && rightTokens.id !== entry.id) {
+      candidates.push(candidateOf(left.id, rightTokens.id, 'same-as', 'label-token'));
+    }
   }
-  // Sorted by the source identifier alone, which is total here: a folded label proposes at most one
-  // candidate (an ambiguous label proposes none), so two candidates cannot share a source. A second
-  // tie-break would be a branch no input can reach, and the census refuses that as an orphan.
+  // Sorted by the source identifier alone, which is total here: the proposer yields at most one
+  // candidate per source (an ambiguous label proposes none), so two candidates cannot share a source.
+  // A second tie-break would be a branch no input can reach, and the census refuses that as an orphan.
   candidates.sort((a, b) => codePointCompare(a.source, b.source));
   return {
     ok: true,
     zone: Object.freeze({
       sourceId: source.id,
       targetId: target.id,
+      candidates: Object.freeze(candidates),
+    }),
+  };
+}
+
+/** One correspondence a caller supplies to extend a zone. */
+export type AlignmentAssignment = {
+  readonly source: string;
+  readonly target: string;
+};
+
+/** Why an assignment list could not extend a zone. */
+export type ZoneExtensionRefusal =
+  'zone-mismatch' | 'dangling-endpoint' | 'self-correspondence' | 'conflicting-assignment';
+
+/** One sentence per refusal, which is the definition of the enum. */
+export const ZONE_EXTENSION_REFUSAL_MEANING: Readonly<Record<ZoneExtensionRefusal, string>> =
+  Object.freeze({
+    'zone-mismatch': 'the zone names documents other than the two passed in',
+    'dangling-endpoint':
+      'an assigned endpoint is not a class declared by the document it claims to come from',
+    'self-correspondence': 'an assignment relates a class to itself, so it proposes nothing',
+    'conflicting-assignment': 'an assignment gives one source class a second target class',
+  });
+
+export type ZoneExtensionReading =
+  | { readonly ok: true; readonly zone: AlignmentZone }
+  | { readonly ok: false; readonly reason: ZoneExtensionRefusal; readonly detail: string };
+
+/**
+ * Extend an existing zone with correspondences a caller supplies (a model oracle, a curator).
+ *
+ * The proposer can only speak about labels; a selective oracle reads the unmatched classes of both
+ * vocabularies and answers in the same terms. This function is where that answer enters the zone
+ * without becoming an axiom: endpoints must be declared classes of their own documents, a class is
+ * never paired with itself, a source class keeps at most one target, and a pair the zone already
+ * holds is not repeated. Every refused assignment names its reason and its endpoint, and an accepted
+ * one carries the `caller-supplied` cue so a report can tell it from a label reading.
+ */
+export function extendAlignmentZone(
+  source: OntologyDocument,
+  target: OntologyDocument,
+  zone: AlignmentZone,
+  assignments: readonly AlignmentAssignment[],
+): ZoneExtensionReading {
+  if (zone.sourceId !== source.id || zone.targetId !== target.id) {
+    return {
+      ok: false,
+      reason: 'zone-mismatch',
+      detail: `zone names ${JSON.stringify(zone.sourceId)} / ${JSON.stringify(zone.targetId)}, not the ${JSON.stringify(source.id)} / ${JSON.stringify(target.id)} passed in. ${ZONE_EXTENSION_REFUSAL_MEANING['zone-mismatch']}`,
+    };
+  }
+  const sourceClasses = declaredClasses(source);
+  const targetClasses = declaredClasses(target);
+  const held = new Map<string, AlignmentCandidate>();
+  const targetsBySource = new Map<string, string>();
+  for (const candidate of zone.candidates) {
+    held.set(`${candidate.source}\u0000${candidate.target}`, candidate);
+    targetsBySource.set(candidate.source, candidate.target);
+  }
+  const added: AlignmentCandidate[] = [];
+  for (const assignment of assignments) {
+    if (!sourceClasses.has(assignment.source)) {
+      return {
+        ok: false,
+        reason: 'dangling-endpoint',
+        detail: `${JSON.stringify(assignment.source)} is not a class of ${JSON.stringify(source.id)}. ${ZONE_EXTENSION_REFUSAL_MEANING['dangling-endpoint']}`,
+      };
+    }
+    if (!targetClasses.has(assignment.target)) {
+      return {
+        ok: false,
+        reason: 'dangling-endpoint',
+        detail: `${JSON.stringify(assignment.target)} is not a class of ${JSON.stringify(target.id)}. ${ZONE_EXTENSION_REFUSAL_MEANING['dangling-endpoint']}`,
+      };
+    }
+    if (assignment.source === assignment.target) {
+      return {
+        ok: false,
+        reason: 'self-correspondence',
+        detail: `${JSON.stringify(assignment.source)} is related to itself. ${ZONE_EXTENSION_REFUSAL_MEANING['self-correspondence']}`,
+      };
+    }
+    const key = `${assignment.source}\u0000${assignment.target}`;
+    if (held.has(key)) continue;
+    const prior = targetsBySource.get(assignment.source);
+    if (prior !== undefined && prior !== assignment.target) {
+      return {
+        ok: false,
+        reason: 'conflicting-assignment',
+        detail: `${JSON.stringify(assignment.source)} already maps to ${JSON.stringify(prior)}, and ${JSON.stringify(assignment.target)} is a second target. ${ZONE_EXTENSION_REFUSAL_MEANING['conflicting-assignment']}`,
+      };
+    }
+    const candidate = candidateOf(
+      assignment.source,
+      assignment.target,
+      'same-as',
+      'caller-supplied',
+    );
+    held.set(key, candidate);
+    targetsBySource.set(assignment.source, assignment.target);
+    added.push(candidate);
+  }
+  if (added.length === 0) return { ok: true, zone };
+  const candidates = [...zone.candidates, ...added].sort(
+    (a, b) => codePointCompare(a.source, b.source) || codePointCompare(a.target, b.target),
+  );
+  return {
+    ok: true,
+    zone: Object.freeze({
+      sourceId: zone.sourceId,
+      targetId: zone.targetId,
       candidates: Object.freeze(candidates),
     }),
   };

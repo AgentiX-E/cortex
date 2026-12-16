@@ -143,13 +143,18 @@ export {
   ALIGNMENT_RELATION_MEANING,
   CROSSOVER_MEANING,
   PROPOSAL_REFUSAL_MEANING,
+  ZONE_EXTENSION_REFUSAL_MEANING,
   alignmentAxiom,
   alignmentCrossOver,
   checkAlignment,
+  extendAlignmentZone,
   proposeAlignments,
+  type AlignmentAssignment,
   type AlignmentCheck,
   type AlignmentCheckOptions,
   type AlignmentZone,
+  type ZoneExtensionRefusal,
+  type ZoneExtensionReading,
 } from './learning/alignment.js';
 
 export {

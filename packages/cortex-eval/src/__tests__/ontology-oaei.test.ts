@@ -7,7 +7,11 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { OntologyDocument } from '@agentix-e/cortex-core/ontology';
+import {
+  extendAlignmentZone,
+  proposeAlignments,
+  type OntologyDocument,
+} from '@agentix-e/cortex-core/ontology';
 
 import {
   filterReference,
@@ -186,6 +190,35 @@ describe('scoring one pair', () => {
     expect(result.logical.violations).toBe(1);
   });
 
+  it('scores a caller-supplied zone and refuses one naming other documents', () => {
+    const base = proposeAlignments(sourceDoc, targetDoc);
+    if (!base.ok) throw new Error('expected a lexical zone');
+    const extended = extendAlignmentZone(sourceDoc, targetDoc, base.zone, [
+      { source: `${S}Lone`, target: `${T}Wide` },
+    ]);
+    if (!extended.ok) throw new Error('expected the extension to be admitted');
+    const result = scoreOaeiCase(
+      caseOf({
+        reference: [
+          [`${S}Person`, `${T}Person`],
+          [`${S}Paper`, `${T}Paper`],
+          [`${S}Lone`, `${T}Wide`],
+        ],
+      }),
+      'M1',
+      extended.zone,
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result).toMatchObject({ predicted: 3, tp: 3, fp: 0, fn: 0 });
+    const mismatched = scoreOaeiCase(caseOf(), 'M1', {
+      sourceId: sourceDoc.id,
+      targetId: 'http://other.example/onto',
+      candidates: [],
+    });
+    expect(mismatched).toEqual({ ok: false, id: 's-t', reason: 'zone-mismatch' });
+  });
+
   it('reports a non-conservative merge when the target widens a source class', () => {
     const widening: OntologyDocument = {
       id: 'http://t2.example/onto',
@@ -278,6 +311,25 @@ describe('scoring a dataset', () => {
     });
     expect(report.micro).toMatchObject({ tp: 3, fp: 0, fn: 1, precision: 1, recall: 3 / 4 });
   }, 30000);
+
+  it('reads a caller-supplied zone map instead of recomputing the lexical proposal', () => {
+    const sourceOntology = dataset.ontologies['source'];
+    const targetOntology = dataset.ontologies['target'];
+    if (sourceOntology === undefined || targetOntology === undefined) {
+      throw new Error('expected the fixture to declare both source and target ontologies');
+    }
+    const from = sourceOntology.document;
+    const to = targetOntology.document;
+    const base = proposeAlignments(from, to);
+    if (!base.ok) throw new Error('expected a lexical zone');
+    const extended = extendAlignmentZone(from, to, base.zone, [
+      { source: `${S}Lone`, target: `${T}Extra` },
+    ]);
+    if (!extended.ok) throw new Error('expected the extension to be admitted');
+    const report = scoreOaeiDataset(dataset, 'M1', new Map([['source-target', extended.zone]]));
+    expect(report.micro).toMatchObject({ tp: 3, fp: 1, fn: 1 });
+    expect(report.cases[2]).toMatchObject({ ok: true, predicted: 1, tp: 1 });
+  });
 
   it('refuses a case that names an ontology missing from the dataset', () => {
     const broken: OaeiDataset = {

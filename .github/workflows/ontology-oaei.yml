@@ -1,12 +1,19 @@
-# The OAEI Conference alignment arm, scored by the lexical proposer with no model.
+# The OAEI Conference alignment arm, scored by the lexical proposer, plus an optional selective oracle.
 #
 # ## What this job produces
 #
 # For each of the 21 OntoFarm pair alignments the kernel proposes correspondences with
-# `proposeAlignments` (unambiguous label / local-name equality, case-folded) and the harness scores
-# them against the crisp reference fetched at run time. The report is micro precision/recall/F1,
-# F2 and F0.5 over absolute TP/FP/FN sums, alongside the consistency and conservativity readings of
-# `checkAlignment` with each pair's asserted `owl:disjointWith` axioms in the bridge graph.
+# `proposeAlignments` (unambiguous label / local-name equality: exact, case-folded or token-normal)
+# and the harness scores them against the crisp reference fetched at run time. The report is micro
+# precision/recall/F1, F2 and F0.5 over absolute TP/FP/FN sums, alongside the consistency and
+# conservativity readings of `checkAlignment` with each pair's asserted `owl:disjointWith` axioms
+# in the bridge graph.
+#
+# With `oracle=deepseek`, one selective completion call per pair asks for a JSON map from unmatched
+# source class names to unmatched target class names; the answer is mapped back to declared IDs and
+# admitted through `extendAlignmentZone` (declared endpoints, one target per source, the
+# `caller-supplied` cue) under a pre-call budget guard. The lexical arm stays the default and costs
+# 0 CNY; the oracle arm is one deliberate dispatch and records its token bill beside the score.
 #
 # ## Which reference this is, stated on every run
 #
@@ -38,6 +45,31 @@ on:
         description: 'Label for the fetched reference archive (the distributed file is ra1; rar2-M3 is the official 2025 table reference)'
         required: false
         default: 'ra1'
+        type: string
+      oracle:
+        description: 'Selective oracle pass: none (lexical only, 0 CNY) or deepseek (completes unmatched classes on both closed vocabularies)'
+        required: false
+        default: 'none'
+        type: string
+      model:
+        description: 'Model id for the oracle pass when oracle=deepseek'
+        required: false
+        default: 'deepseek-chat'
+        type: string
+      budget-cny:
+        description: 'Worst-case CNY ceiling for the oracle pass'
+        required: false
+        default: '0.5'
+        type: string
+      thinking:
+        description: 'Thinking mode for the oracle model: default, enabled or disabled'
+        required: false
+        default: 'default'
+        type: string
+      reasoning-effort:
+        description: 'Reasoning effort for the oracle model: default, low, high or max'
+        required: false
+        default: 'default'
         type: string
 
 permissions:
@@ -92,15 +124,26 @@ jobs:
           python3 -m pip install --quiet rdflib==7.5.0
           python3 tools/oaei-prepare.py --data "$RUNNER_TEMP/oaei" --out "$RUNNER_TEMP/oaei-cases.json"
 
-      - name: Score the lexical alignment
+      - name: Score the alignment
         env:
           VARIANT: ${{ github.event.inputs.variant }}
           LABEL: ${{ github.event.inputs.label }}
+          ORACLE: ${{ github.event.inputs.oracle }}
+          MODEL: ${{ github.event.inputs.model }}
+          BUDGET_CNY: ${{ github.event.inputs.budget-cny }}
+          THINKING: ${{ github.event.inputs.thinking }}
+          REASONING_EFFORT: ${{ github.event.inputs.reasoning-effort }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
           node tools/oaei-conference.mjs \
             --input "$RUNNER_TEMP/oaei-cases.json" \
             --variant "$VARIANT" \
             --label "$LABEL" \
+            --oracle "$ORACLE" \
+            --model "$MODEL" \
+            --budget-cny "$BUDGET_CNY" \
+            --thinking "$THINKING" \
+            --reasoning-effort "$REASONING_EFFORT" \
             --out "$RUNNER_TEMP/oaei-report.json"
 
       - name: Upload the reading
