@@ -1,0 +1,53 @@
+# The LUBM-shaped and WatDiv-shaped scale reading, measured on a runner against the built kernel.
+#
+# ## What this job produces
+#
+# One reading from the same build:
+#   - four LUBM-shaped sizes (1, 2, 4, 8 universities) and four WatDiv-shaped sizes (2, 4, 8, 16
+#     blocks), each reporting index-build and query milliseconds over the deterministic generator;
+#   - the least-squares R² of the index and query curves against the quad count, gated at ≥ 0.95;
+#   - the answer-equivalence check: every shaped query returns the same rows and digest over the
+#     full graph, the query-relevant partition slice and the reassembled graph;
+#   - a drift check of the deterministic reading (quad counts, row counts, digests) against
+#     `tools/ontology-scale-baseline.json`.
+#
+# ## Why it is dispatch-only
+#
+# No model, no embedding, no credential, no download: 0 CNY. The generators are synthetic and
+# shaped like LUBM/WatDiv, not the official UBA or WatDiv generators; the runner prints that label
+# with the reading. Timings are printed, never stored in the baseline, because a stored millisecond
+# is a property of the machine.
+name: Ontology scale (LUBM-shaped and WatDiv-shaped load curves)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ontology-scale:
+    name: lubm and watdiv scale curve (no model, no credential)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Run the scale reading
+        run: node tools/ontology-scale.mjs --check

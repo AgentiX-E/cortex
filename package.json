@@ -81,7 +81,8 @@
     "guard:arm-config": "node tools/arm-config-guard.mjs",
     "guard:ontology": "node tools/ontology-independence.mjs --self-test && node tools/ontology-independence.mjs",
     "guard:ontology-kernel": "node tools/ontology-kernel.mjs --self-test && node tools/ontology-kernel.mjs",
-    "guard:shacl": "node tools/shacl-conformance.mjs --check"
+    "guard:shacl": "node tools/shacl-conformance.mjs --check && node tools/shacl-conformance.mjs --suite core12 --check",
+    "ontology:scale": "node tools/ontology-scale.mjs --check"
   },
   "devDependencies": {
     "@eslint/js": "^9.0.0",

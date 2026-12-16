@@ -5,10 +5,8 @@
 # Three readings from the same build:
 #   - the committed SHACL 1.0 Core fixture verified against its manifest and run with `--check`
 #     (98/98 partial and full, the strict gate);
-#   - the committed SHACL 1.2 Core fixture verified against its manifest and run with `--drift`:
-#     the recorded split (121 runnable, partial/full counts, blocked reasons, the eight known
-#     failures and the ten RDF 1.2 files the rdflib converter cannot parse) is held steady, while
-#     any change to the reading fails the job;
+#   - the committed SHACL 1.2 Core fixture verified against its manifest and run with `--check`
+#     (197/197 files converted, 173/173 runnable partial and full, blocked 0, failed 0);
 #   - the OWL 2 RL table test, which is where the 78/78 rule and 17/17 refutation readings are
 #     produced.
 #
@@ -61,7 +59,7 @@ jobs:
         run: node tools/shacl-conformance.mjs --check
 
       - name: Run the SHACL 1.2 suite
-        run: node tools/shacl-conformance.mjs --suite core12 --drift
+        run: node tools/shacl-conformance.mjs --suite core12 --check
 
       - name: Run the OWL 2 RL table tests
         run: pnpm --filter @agentix-e/cortex-core test:owl2rl

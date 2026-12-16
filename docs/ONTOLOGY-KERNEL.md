@@ -467,6 +467,23 @@ node kind, and `sh:uniqueLang` distinguishes `ar--ltr` from `ar--rtl`.
 `docs/SHACL-CONFORMANCE.md` §8 lists each delta. `.github/workflows/ontology-conformance.yml` runs
 both snapshots and the OWL 2 RL table tests on a runner when dispatched (¥0, no credential).
 
+### The scale reading, measured on a runner
+
+`packages/cortex-eval/src/ontology-scale.ts` owns the deterministic LUBM-shaped and WatDiv-shaped
+generators (9,189 quads per LUBM-shaped university, 3,280 per WatDiv-shaped block), a conjunctive
+query evaluator over the product's `QuadIndex` (14 LUBM-shaped queries and 5 WatDiv-shaped query
+classes), the least-squares fit for the R² gate, and the answer-equivalence comparison across the
+full graph, the query-relevant `partitionByPredicate` slice and its reassembled union.
+`tools/ontology-scale.mjs --check` measures four sizes per family against the built kernel and
+gates on three things: the deterministic reading (quad counts, row counts, per-query digests)
+matching `tools/ontology-scale-baseline.json`, every answer-equivalence comparison true, and every
+index/query curve's R² at least 0.95. Local reading (2026-12-15): LUBM-shaped 9,189 → 73,512 quads,
+index R² 0.9999 and query R² 0.9993; WatDiv-shaped 6,560 → 52,480 quads, index R² 1.0000 and query
+R² 0.9969; slice equivalence yes for both. The generators are **synthetic and labeled as shaped**:
+the published UBA reference line (LUBM1 82,415 triples, LUBM5 2,224,750 triples) is context, not
+this reading's triple counts. `.github/workflows/ontology-scale.yml` runs the reading when
+dispatched (¥0, no credential); timings are printed and never stored in the baseline.
+
 The reading is also a **unit test**. `runConformanceSuite` lives in the package
 (`src/ontology/conformance.ts`) and `src/ontology/__tests__/ontology-conformance.test.ts` drives the
 committed fixture through it, asserting `cases 98 / runnable 98 / partial 98 / full 98 / blocked 0`.
@@ -716,6 +733,7 @@ through the public subpath only). The conformance claims behind the counts are �
 | P3g | the surface check: read `dist/*.d.ts` and assert every `shipped` row's `surface` names a symbol the published entry exports | 21 of 87 rows cannot be checked by a name grep, almost all because the surface names a *type*, which is not a value at run time; the check needs the declaration files, not the module namespace |
 | P4 | **in progress**: LLMs4OL harness — tested scorer, prompt/parser/budget arithmetic (`cortex-eval/src/ontology-llms4ol.ts`), CLI (`tools/llms4ol-bench.mjs`) and dispatch-only workflow (`ontology-llms4ol.yml`) with a DeepSeek arm and closed-vocabulary Reuse filter | exact graph similarity and the three task rows (Term-Typing / Taxonomy / Non-Taxonomic-RE) scored separately; session readings recorded in the tracking report |
 | P5 | **done**: OAEI Conference harness — converter (`tools/oaei-prepare.py`), tested scorer (`cortex-eval/src/ontology-oaei.ts`), CLI (`tools/oaei-conference.mjs`) and dispatch-only workflow (`ontology-oaei.yml`) | 21/21 pairs scored on the distributed `ra1` reference with the reference and variant printed beside every number; consistency violations 0, non-conservative merges reported; official `rar2-M3` reference not distributed |
+| P6 | **done**: LUBM-shaped and WatDiv-shaped scale instrument — deterministic generators, conjunctive query evaluator, least-squares R² and partition answer-equivalence (`cortex-eval/src/ontology-scale.ts`), CLI (`tools/ontology-scale.mjs`) and dispatch-only workflow (`ontology-scale.yml`) | four sizes per family; index/query R² ≥ 0.95; full = relevant slice = reassembly answers; deterministic row/digest baseline locked; labeled as synthetic shaped data |
 
 What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over
 the ontology, or a model call inside a judgement. Each would make the layer need something the

@@ -104,7 +104,7 @@ So the column records the claim and says what it was based on. Where the claim i
 work — the rows the audit grouped as "the instrument ranks, the product does not" — the
 evidence is the `state` column, which is derived.
 
-## The boundary (67 product exports)
+## The boundary (68 product exports)
 
 Product exports whose only callers are the instrument. This is the audit's §3.3 argument as a
 set of names rather than a paragraph, and `pnpm ledger:check` fails on a new member: a
@@ -170,4 +170,10 @@ The arithmetic cores of the three replicated SOTA mechanisms (SF-AMS survival, H
 `BM25_DEFAULTS` is the pair of constants the lexical floor is read at. Inside the product its reader is `rankByBm25` itself -- the defaults a host gets when it passes none -- and the first external reader is `cortex-eval/src/beir.ts`, which scores one index twice and has to name both constant pairs in the artifact, so that `+0.0022` and `−0.1466` are statements about a named configuration rather than about a number that happened to be in the code. What is instrument-only here is the *named pair*, not the scorer: `rankByBm25` is reached by `cortex-memory`'s ontology façade, and the capability row is `O-90`. A host that tunes `k1`/`b` passes its own values, which is why a product default is a declaration and not wiring.
 
 `BM25_DEFAULTS`
+
+### ontology-host-partition-port (1)
+
+`partitionByPredicate` is the X3 dirty-set host port: it splits a host quad set into a rule-relevant slice and the rest with a frozen census for a host that keeps incremental closure. The current caller is the scale instrument (`cortex-eval` / `tools/ontology-scale.mjs`), which checks that queries over the relevant slice answer the same as over the full graph.
+
+`partitionByPredicate`
 
