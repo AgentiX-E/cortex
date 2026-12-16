@@ -30,7 +30,7 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy|semantic] [--fuzzy-threshold 0.9] [--semantic-threshold 0.9] [--embeddings vectors.json] [--thinking default|enabled|disabled] [--reasoning-effort default|low|high|max] [--label public-test] [--predictions preds.json] [--out report.json]',
+    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy|semantic] [--fuzzy-threshold 0.9] [--semantic-threshold 0.9] [--embeddings vectors.json] [--thinking default|enabled|disabled] [--reasoning-effort default|low|high|max] [--prompt-variant baseline|closed-vocabulary] [--label public-test] [--predictions preds.json] [--out report.json]',
   );
 }
 
@@ -48,6 +48,7 @@ function parseArgs(argv) {
     embeddings: null,
     thinking: 'default',
     reasoningEffort: 'default',
+    promptVariant: 'baseline',
     label: 'public-test',
     predictions: null,
     out: null,
@@ -89,6 +90,11 @@ function parseArgs(argv) {
         throw new Error('--reasoning-effort must be default, low, high or max');
       }
       options.reasoningEffort = value;
+    } else if (name === 'prompt-variant') {
+      if (value !== 'baseline' && value !== 'closed-vocabulary') {
+        throw new Error('--prompt-variant must be baseline or closed-vocabulary');
+      }
+      options.promptVariant = value;
     } else if (name === 'label') options.label = value;
     else if (name === 'predictions') options.predictions = value;
     else if (name === 'out') options.out = value;
@@ -327,7 +333,9 @@ async function main() {
     const maxTokens = llms4olMaxCompletionTokens(options.task, options.model);
     try {
       for (const record of selected) {
-        const prompt = buildLlms4olPrompt(options.task, record.sample);
+        const prompt = buildLlms4olPrompt(options.task, record.sample, {
+          variant: options.promptVariant,
+        });
         const promptTokensEstimate =
           estimateTokenUpperBound(prompt.system) +
           estimateTokenUpperBound(prompt.user) +
@@ -447,6 +455,7 @@ async function main() {
         : { model: embeddings.model, terms: embeddings.vectors.size, sha256: embeddings.sha256 },
     thinking: options.thinking === 'default' ? null : options.thinking,
     reasoningEffort: options.reasoningEffort === 'default' ? null : options.reasoningEffort,
+    promptVariant: options.promptVariant,
     evaluator:
       options.family === 'fuzzy'
         ? 'RapidFuzz Indel ratio + Hungarian aligned fuzzy graph similarity + micro task-group rows (no semantic)'

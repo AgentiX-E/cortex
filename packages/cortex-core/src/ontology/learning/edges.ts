@@ -82,6 +82,12 @@ export type Edge = {
   readonly span: { readonly start: number; readonly end: number };
   /** How many mentions of this edge the corpus contains. One edge, N sentences. */
   readonly count: number;
+  /**
+   * Absent when a declared cue matched the text between two mentions. `proposal` when a proposal
+   * asserted the relation and admission grounded it on the window between two admitted mentions
+   * instead of a cue match; such an edge carries that window in `cue` and both mentions in `span`.
+   */
+  readonly origin?: 'proposal';
 };
 
 /** Why an edge the corpus supported is not in the graph. */

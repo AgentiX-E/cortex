@@ -416,6 +416,22 @@ describe('the prompt builder', () => {
     expect(prompt.user).toContain('Add only the new triples');
   });
 
+  it('adds the closed-vocabulary rules only when that variant is asked for', () => {
+    const sample = {
+      context: 'Alpha is a kind of beta.',
+      terms: ['t1'],
+      types: ['T1', 'T2'],
+      initial: [triple('a', 'is-a', 'b')],
+    };
+    const baseline = buildLlms4olPrompt('B', sample);
+    expect(baseline.user).not.toContain('Closed-vocabulary rules:');
+    const variant = buildLlms4olPrompt('B', sample, { variant: 'closed-vocabulary' });
+    expect(variant.user).toContain('Closed-vocabulary rules:');
+    expect(variant.user).toContain('not an endpoint of an existing triple');
+    expect(variant.user).toContain('Do not omit a vocabulary item');
+    expect(variant.user).toContain('Add only the new triples');
+  });
+
   it('writes (none) for empty vocabularies and [] for an absent initial ontology', () => {
     const prompt = buildLlms4olPrompt('B', { context: 'x', terms: [], types: [] });
     expect(prompt.user).toContain('Types (closed vocabulary): (none)');

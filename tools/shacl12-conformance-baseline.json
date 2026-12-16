@@ -5,9 +5,9 @@
  "files": 187,
  "unconvertible": 10,
  "cases": 163,
- "runnable": 121,
- "partial": 121,
- "full": 121,
- "blocked": 43,
+ "runnable": 132,
+ "partial": 132,
+ "full": 132,
+ "blocked": 32,
  "failed": 0
 }

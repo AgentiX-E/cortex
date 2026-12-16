@@ -598,6 +598,30 @@ describe('cortex-memory extraction surface, through the published entry', () => 
       ]);
     });
 
+    it('grounds a model relation on the window between two admitted mentions', () => {
+      const opened = open();
+      // No cue separates inhibition and inflammation, so the lexical rules never derive the edge.
+      // The proposal asserts it; admission re-reads the window and tags the edge as a proposal.
+      const decision = opened.admit({
+        terms: [
+          { key: 'kinase', type: 'Enzyme', span: { docId: 'd1', start: 0, end: 6 } },
+          { key: 'enzyme', type: 'Enzyme', span: { docId: 'd1', start: 12, end: 18 } },
+          { key: 'inhibition', type: 'Disease', span: { docId: 'd1', start: 27, end: 37 } },
+          { key: 'inflammation', type: 'Disease', span: { docId: 'd1', start: 45, end: 57 } },
+        ],
+        edges: [{ from: 'inhibition', relation: 'rdfs:subClassOf', to: 'inflammation' }],
+      });
+      expect(decision.ok).toBe(true);
+      if (!decision.ok) return;
+      expect(decision.report.fabricated).toBe(0);
+      expect(decision.report.heldEdges).toHaveLength(0);
+      expect(decision.report.subsumption.find((edge) => edge.from === 'inhibition')).toMatchObject({
+        to: 'inflammation',
+        cue: 'treats',
+        origin: 'proposal',
+      });
+    });
+
     it('ranks the corpus with the lexical arm, which is the floor a model has to beat', () => {
       const hits = open().rank('kinase', 5);
       expect(hits.map((one) => one.docId)).toContain('d1');

@@ -75,6 +75,14 @@ on:
           - low
           - high
           - max
+      prompt_variant:
+        description: 'Prompt variant: baseline or closed-vocabulary (Task B closed-vocabulary classification rules)'
+        required: false
+        default: 'baseline'
+        type: choice
+        options:
+          - baseline
+          - closed-vocabulary
       label:
         description: 'Label written into the report meta (identifies the dataset snapshot)'
         required: false
@@ -135,6 +143,7 @@ jobs:
           FAMILY: ${{ github.event.inputs.family }}
           THINKING: ${{ github.event.inputs.thinking }}
           REASONING_EFFORT: ${{ github.event.inputs.reasoning_effort }}
+          PROMPT_VARIANT: ${{ github.event.inputs.prompt_variant }}
           LABEL: ${{ github.event.inputs.label }}
         run: |
           node tools/llms4ol-bench.mjs \
@@ -147,6 +156,7 @@ jobs:
             --family "$FAMILY" \
             --thinking "$THINKING" \
             --reasoning-effort "$REASONING_EFFORT" \
+            --prompt-variant "$PROMPT_VARIANT" \
             --label "$LABEL" \
             --out "$RUNNER_TEMP/llms4ol-report.json"
 

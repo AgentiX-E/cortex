@@ -99,6 +99,12 @@ def test_task_a_model_admission_counts_unlocatable_and_keeps_fabricated_zero() -
         assert model["groundedTriples"] == 2
         assert model["predictedTriples"] == 3
         assert model["fabricated"] == 0
+        assert model["proposalEdges"] == 0
+        assert model["heldEdges"] == 3
+        assert model["heldEdgeReasons"] == {
+            "duplicate-edge": 2,
+            "endpoint-not-admitted": 1,
+        }
         assert artifact["totals"]["cue"]["admittedTerms"] == 2
         assert artifact["totals"]["cue"]["fabricated"] == 0
         assert artifact["summary"]["modelTermRecall"] == 1
@@ -130,6 +136,49 @@ def test_task_b_excludes_initial_triples_from_predicted_edges() -> None:
         assert artifact["meta"]["task"] == "B"
 
 
+def test_proposed_relations_are_grounded_and_counted_apart_from_cues() -> None:
+    with tempfile.TemporaryDirectory() as raw:
+        directory = Path(raw)
+        # The passage never uses the declared cue "part of", so the lexical arm cannot derive the
+        # edge; the proposal's relation enters only through the window between the two mentions.
+        dataset = directory / "dataset.json"
+        dataset.write_text(
+            json.dumps(
+                [
+                    {
+                        "id": "c3",
+                        "context": "A cherry belongs with fruit.",
+                        "terms": [],
+                        "types": ["cherry", "fruit"],
+                        "primitive-ontology-triples": [["cherry", "part-of", "fruit"]],
+                    }
+                ]
+            ),
+            encoding="utf-8",
+        )
+        report = directory / "report.json"
+        report.write_text(
+            json.dumps({"predictions": {"c3": [["cherry", "part-of", "fruit"]]}}),
+            encoding="utf-8",
+        )
+        out = directory / "gate.json"
+        proc = run_cli(
+            "--task", "a", "--input", str(dataset), "--report", str(report), "--out", str(out)
+        )
+        assert proc.returncode == 0, proc.stderr
+        artifact = json.loads(out.read_text(encoding="utf-8"))
+        model = artifact["totals"]["model"]
+        assert model["proposalEdges"] == 1
+        assert model["heldEdges"] == 0
+        assert model["predictedEdges"] == 1
+        assert model["edgeTruePositives"] == 1
+        assert artifact["totals"]["cue"]["predictedEdges"] == 0
+        assert artifact["summary"]["modelEdge"]["f1"] == 1
+        assert artifact["summary"]["cueEdge"]["predicted"] == 0
+        assert artifact["cases"][0]["model"]["proposalEdges"] == 1
+        assert "proposalEdges=1" in proc.stdout
+
+
 def test_missing_report_and_malformed_predictions_are_refused() -> None:
     with tempfile.TemporaryDirectory() as raw:
         directory = Path(raw)
@@ -156,5 +205,6 @@ def test_missing_report_and_malformed_predictions_are_refused() -> None:
 if __name__ == "__main__":
     test_task_a_model_admission_counts_unlocatable_and_keeps_fabricated_zero()
     test_task_b_excludes_initial_triples_from_predicted_edges()
+    test_proposed_relations_are_grounded_and_counted_apart_from_cues()
     test_missing_report_and_malformed_predictions_are_refused()
     print("ok")

@@ -410,3 +410,260 @@ describe('a proposal that is not a proposal', () => {
     expect(nothing.fingerprint).toMatch(/^[0-9a-f]{64}$/);
   });
 });
+
+describe('a proposal that carries relation claims', () => {
+  const EXTRA_RULES: readonly EdgeRule[] = [
+    ...RULES,
+    { id: 'related', kind: 'relation', relation: 'related-to', cues: ['relates to'] },
+  ];
+
+  function relationContext(text: string, types: unknown[], rules: readonly EdgeRule[]) {
+    const declared = declareDocuments([{ id: 'd1', text }]);
+    if (!declared.ok) throw new Error(JSON.stringify(declared.problems));
+    const typed = declareTypeSpace(types);
+    if (!typed.ok) throw new Error(JSON.stringify(typed.problems));
+    return {
+      documents: declared.documents,
+      typeSpace: typed.space,
+      graph: { nodes: [], subsumption: [], relations: [], held: [] },
+      rules,
+    } satisfies LearningContext;
+  }
+
+  const RELATION_TEXT = 'aspirin may inflammation';
+  const RELATION_TYPES = [
+    { id: 'Drug', label: 'drug', cues: [{ kind: 'suffix', text: 'prin' }] },
+    { id: 'Disease', label: 'disease', cues: [{ kind: 'suffix', text: 'ation' }] },
+  ];
+  const RELATION_TERMS = [
+    { key: 'aspirin', type: 'Drug', span: { docId: 'd1', start: 0, end: 7 } },
+    { key: 'inflammation', type: 'Disease', span: { docId: 'd1', start: 12, end: 24 } },
+  ];
+
+  it('grounds a proposed relation on the window between two admitted mentions', () => {
+    // The passage never says "treats", so no cue rule fires; the proposal's relation enters only
+    // because both endpoints were admitted with spans and the window between them re-reads.
+    const reading = report(
+      {
+        terms: RELATION_TERMS,
+        edges: [{ from: 'aspirin', relation: 'treats', to: 'inflammation' }],
+      },
+      relationContext(RELATION_TEXT, RELATION_TYPES, EXTRA_RULES),
+    );
+    expect(reading.held).toHaveLength(0);
+    expect(reading.heldEdges).toHaveLength(0);
+    expect(reading.relations).toHaveLength(1);
+    expect(reading.relations[0]).toMatchObject({
+      from: 'aspirin',
+      to: 'inflammation',
+      relation: 'treats',
+      rule: 'treats',
+      cue: 'may',
+      docId: 'd1',
+      span: { start: 0, end: 24 },
+      count: 1,
+      origin: 'proposal',
+    });
+  });
+
+  it('admits a proposed subsumption edge the cues did not match, tagged as a proposal', () => {
+    const text = 'kinase may enzyme';
+    const reading = report(
+      {
+        terms: [
+          { key: 'kinase', type: 'Enzyme', span: { docId: 'd1', start: 0, end: 6 } },
+          { key: 'enzyme', type: 'Protein', span: { docId: 'd1', start: 11, end: 17 } },
+        ],
+        edges: [{ from: 'kinase', relation: 'rdfs:subClassOf', to: 'enzyme' }],
+      },
+      relationContext(text, TYPES, RULES),
+    );
+    expect(reading.heldEdges).toHaveLength(0);
+    expect(reading.subsumption).toHaveLength(1);
+    expect(reading.subsumption[0]).toMatchObject({
+      from: 'kinase',
+      to: 'enzyme',
+      origin: 'proposal',
+      cue: 'may',
+      rule: 'kind-of',
+    });
+  });
+
+  it('accepts a rule with no signature and reads a window whose mentions run right to left', () => {
+    const reading = report(
+      {
+        terms: RELATION_TERMS,
+        edges: [{ from: 'inflammation', relation: 'related-to', to: 'aspirin' }],
+      },
+      relationContext(RELATION_TEXT, RELATION_TYPES, EXTRA_RULES),
+    );
+    expect(reading.heldEdges).toHaveLength(0);
+    expect(reading.relations.map((edge) => `${edge.from}->${edge.to}`)).toEqual([
+      'inflammation->aspirin',
+    ]);
+    expect(reading.relations[0]?.cue).toBe('may');
+    expect(reading.relations[0]?.span).toEqual({ start: 0, end: 24 });
+  });
+
+  it('keeps a cue edge untagged and holds a proposal that repeats it', () => {
+    const admitted = report(
+      {
+        terms: [KINASE, ENZYME],
+        edges: [{ from: 'kinase', relation: 'rdfs:subClassOf', to: 'enzyme' }],
+      },
+      { documents: documents(), typeSpace: space(), graph: graph(), rules: RULES },
+    );
+    expect(admitted.subsumption).toHaveLength(1);
+    expect(admitted.subsumption[0]?.origin).toBeUndefined();
+    expect(admitted.heldEdges.map((one) => one.reason)).toEqual(['duplicate-edge']);
+  });
+
+  it('holds every relation refusal with its reason, in input order', () => {
+    const admitted = report(
+      {
+        terms: [KINASE, ENZYME, ASPIRIN, INFLAMMATION],
+        edges: [
+          null,
+          { from: 'kinase', relation: 'causes', to: 'enzyme' },
+          { from: 'kinase', relation: 'rdfs:subClassOf', to: 'ghost' },
+          { from: 'ghost', relation: 'rdfs:subClassOf', to: 'kinase' },
+          { from: 'kinase', relation: 'rdfs:subClassOf', to: 'enzyme' },
+          { from: 'kinase', relation: 'rdfs:subClassOf', to: 'aspirin' },
+          { from: 'enzyme', relation: 'rdfs:subClassOf', to: 'kinase' },
+          { from: 'enzyme', relation: 'treats', to: 'inflammation' },
+          { from: 'aspirin', relation: 'treats', to: 'enzyme' },
+        ],
+      },
+      { documents: documents(), typeSpace: space(), graph: graph(), rules: EXTRA_RULES },
+    );
+    expect(admitted.heldEdges.map((one) => one.reason)).toEqual([
+      'not-an-edge',
+      'undeclared-relation',
+      'endpoint-not-admitted',
+      'endpoint-not-admitted',
+      'duplicate-edge',
+      'second-parent',
+      'would-create-cycle',
+      'domain-violation',
+      'range-violation',
+    ]);
+    for (const held of admitted.heldEdges) {
+      expect(held.detail).toContain(held.reason === 'not-an-edge' ? 'from, relation and to' : '');
+    }
+    expect(admitted.heldEdges[1]?.detail).toContain('3 declared rules');
+    expect(admitted.heldEdges[2]?.detail).toContain('ghost');
+    expect(admitted.heldEdges[5]?.detail).toContain('already has parent enzyme');
+  });
+
+  it('holds claims that are malformed, or unevidenced across documents, adjacency or overlap', () => {
+    const malformed = admitLearning(
+      {
+        terms: [],
+        edges: [
+          { from: 1, relation: 'x', to: 'y' },
+          { from: 'a', relation: '  ', to: 'b' },
+          { from: ' ', relation: 'x', to: 'b' },
+        ],
+      },
+      context(),
+    );
+    expect(malformed.ok).toBe(true);
+    if (malformed.ok) {
+      expect(malformed.report.heldEdges.map((one) => one.reason)).toEqual([
+        'not-an-edge',
+        'not-an-edge',
+        'not-an-edge',
+      ]);
+    }
+
+    const twoDocs = declareDocuments([
+      { id: 'm1', text: 'kinase alpha' },
+      { id: 'm2', text: 'enzyme beta' },
+    ]);
+    if (!twoDocs.ok) throw new Error(JSON.stringify(twoDocs.problems));
+    const cross = report(
+      {
+        terms: [
+          { key: 'kinase', type: 'Enzyme', span: { docId: 'm1', start: 0, end: 6 } },
+          { key: 'enzyme', type: 'Protein', span: { docId: 'm2', start: 0, end: 6 } },
+        ],
+        edges: [{ from: 'kinase', relation: 'rdfs:subClassOf', to: 'enzyme' }],
+      },
+      { documents: twoDocs.documents, typeSpace: space(), graph: graph(), rules: RULES },
+    );
+    expect(cross.heldEdges.map((one) => one.reason)).toEqual(['unevidenced']);
+    expect(cross.heldEdges[0]?.detail).toContain('different documents');
+
+    const adjacent = relationContext('kinaseenzyme', TYPES, RULES);
+    const blank = report(
+      {
+        terms: [
+          { key: 'kinase', type: 'Enzyme', span: { docId: 'd1', start: 0, end: 6 } },
+          { key: 'enzyme', type: 'Protein', span: { docId: 'd1', start: 6, end: 12 } },
+        ],
+        edges: [{ from: 'kinase', relation: 'rdfs:subClassOf', to: 'enzyme' }],
+      },
+      adjacent,
+    );
+    expect(blank.heldEdges.map((one) => one.reason)).toEqual(['unevidenced']);
+
+    const overlapping = relationContext('alpha beta', TYPES, RULES);
+    const nested = report(
+      {
+        terms: [
+          { key: 'alpha beta', type: 'Enzyme', span: { docId: 'd1', start: 0, end: 10 } },
+          { key: 'alpha', type: 'Enzyme', span: { docId: 'd1', start: 0, end: 5 } },
+        ],
+        edges: [{ from: 'alpha beta', relation: 'rdfs:subClassOf', to: 'alpha' }],
+      },
+      overlapping,
+    );
+    expect(nested.heldEdges.map((one) => one.reason)).toEqual(['unevidenced']);
+  });
+
+  it('holds every proposed relation when the context declares no rules', () => {
+    const admitted = report({
+      terms: [KINASE, ENZYME],
+      edges: [{ from: 'kinase', relation: 'rdfs:subClassOf', to: 'enzyme' }],
+    });
+    expect(admitted.heldEdges.map((one) => one.reason)).toEqual(['undeclared-relation']);
+    expect(admitted.subsumption.map((edge) => `${edge.from}->${edge.to}`)).toEqual([
+      'kinase->enzyme',
+    ]);
+  });
+
+  it('refuses an edges value that is not a list', () => {
+    const refused = admitLearning({ terms: [], edges: {} }, context());
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.detail).toContain('$.edges');
+      expect(refused.detail).toContain('a list');
+    }
+  });
+
+  it('sorts accepted proposal edges with the cue edges deterministically', () => {
+    const text = 'aspirin may enzyme may inflammation';
+    const terms = [
+      { key: 'aspirin', type: 'Drug', span: { docId: 'd1', start: 0, end: 7 } },
+      { key: 'enzyme', type: 'Protein', span: { docId: 'd1', start: 12, end: 18 } },
+      { key: 'inflammation', type: 'Disease', span: { docId: 'd1', start: 23, end: 35 } },
+    ];
+    const admitted = report(
+      {
+        terms,
+        edges: [
+          { from: 'enzyme', relation: 'related-to', to: 'inflammation' },
+          { from: 'aspirin', relation: 'related-to', to: 'inflammation' },
+          { from: 'aspirin', relation: 'related-to', to: 'enzyme' },
+        ],
+      },
+      relationContext(text, TYPES, EXTRA_RULES),
+    );
+    expect(admitted.heldEdges).toHaveLength(0);
+    expect(admitted.relations.map((edge) => `${edge.from}->${edge.to}`)).toEqual([
+      'aspirin->enzyme',
+      'aspirin->inflammation',
+      'enzyme->inflammation',
+    ]);
+  });
+});

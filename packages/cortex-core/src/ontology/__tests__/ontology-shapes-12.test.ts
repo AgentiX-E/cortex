@@ -204,3 +204,113 @@ describe('SHACL 1.2 conformance severities', () => {
     expect(verdict.partial).toBe(false);
   });
 });
+
+describe('sh:condition gates a shape on conformance to another shape', () => {
+  it('applies the shape only to focus nodes that conform to every condition', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}alice> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}bob> .`,
+      `<${EX}S> <${SH}condition> <${EX}C1> .`,
+      `<${EX}S> <${SH}condition> <${EX}C2> .`,
+      `<${EX}S> <${SH}property> _:p .`,
+      `_:p <${SH}path> <${EX}value> .`,
+      `_:p <${SH}minCount> "1"^^<${XSD}integer> .`,
+      `<${EX}C1> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}C1> <${SH}property> _:c1 .`,
+      `_:c1 <${SH}path> <${EX}first> .`,
+      `_:c1 <${SH}minCount> "1"^^<${XSD}integer> .`,
+      `<${EX}C2> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}C2> <${SH}property> _:c2 .`,
+      `_:c2 <${SH}path> <${EX}second> .`,
+      `_:c2 <${SH}minCount> "1"^^<${XSD}integer> .`,
+    );
+    const data: Quad[] = [
+      { s: iri(`${EX}alice`), p: iri(`${EX}first`), o: literal('1') },
+      { s: iri(`${EX}alice`), p: iri(`${EX}second`), o: literal('2') },
+      { s: iri(`${EX}bob`), p: iri(`${EX}first`), o: literal('1') },
+    ];
+    const report = validateShapes(data, shapes);
+    expect(report.conforms).toBe(false);
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]).toMatchObject({
+      focusNode: iri(`${EX}alice`),
+      resultPath: `${EX}value`,
+      sourceConstraintComponent: 'sh:MinCountConstraintComponent',
+    });
+  });
+
+  it('treats a deactivated condition and an unknown condition id as conforming', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}n> .`,
+      `<${EX}S> <${SH}condition> <${EX}Off> .`,
+      `<${EX}S> <${SH}condition> <${EX}Missing> .`,
+      `<${EX}S> <${SH}class> <${EX}Person> .`,
+      `<${EX}Off> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Off> <${SH}deactivated> "true"^^<${XSD}boolean> .`,
+      `<${EX}Off> <${SH}property> _:off .`,
+      `_:off <${SH}path> <${EX}missing> .`,
+      `_:off <${SH}minCount> "1"^^<${XSD}integer> .`,
+    );
+    const report = validateShapes([], shapes);
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]?.sourceConstraintComponent).toBe('sh:ClassConstraintComponent');
+  });
+
+  it('includes the node shapes of a class condition superclasses', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}n1> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}n2> .`,
+      `<${EX}S> <${SH}condition> <${EX}Sub> .`,
+      `<${EX}S> <${SH}property> _:s .`,
+      `_:s <${SH}path> <${EX}c> .`,
+      `_:s <${SH}minCount> "1"^^<${XSD}integer> .`,
+      `<${EX}Sub> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Sub> <${RDF_NS}type> <http://www.w3.org/2000/01/rdf-schema#Class> .`,
+      `<${EX}Sub> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <${EX}Super> .`,
+      `<${EX}Sub> <${SH}property> _:sub .`,
+      `_:sub <${SH}path> <${EX}b> .`,
+      `_:sub <${SH}minCount> "1"^^<${XSD}integer> .`,
+      `<${EX}Super> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Super> <${RDF_NS}type> <http://www.w3.org/2000/01/rdf-schema#Class> .`,
+      `<${EX}Super> <${SH}property> _:super .`,
+      `_:super <${SH}path> <${EX}a> .`,
+      `_:super <${SH}minCount> "1"^^<${XSD}integer> .`,
+    );
+    const data: Quad[] = [
+      { s: iri(`${EX}n1`), p: iri(`${EX}a`), o: literal('1') },
+      { s: iri(`${EX}n1`), p: iri(`${EX}b`), o: literal('2') },
+      { s: iri(`${EX}n2`), p: iri(`${EX}b`), o: literal('2') },
+    ];
+    const report = validateShapes(data, shapes);
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]).toMatchObject({
+      focusNode: iri(`${EX}n1`),
+      resultPath: `${EX}c`,
+    });
+  });
+
+  it('applies a condition on a property shape to the focus node', () => {
+    const shapes = read(
+      `<${EX}S> <${RDF_NS}type> <${SH}PropertyShape> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}withFlag> .`,
+      `<${EX}S> <${SH}targetNode> <${EX}withoutFlag> .`,
+      `<${EX}S> <${SH}path> <${EX}postalCode> .`,
+      `<${EX}S> <${SH}condition> <${EX}US> .`,
+      `<${EX}S> <${SH}minCount> "1"^^<${XSD}integer> .`,
+      `<${EX}US> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}US> <${SH}property> _:country .`,
+      `_:country <${SH}path> <${EX}country> .`,
+      `_:country <${SH}hasValue> "US"^^<${XSD}string> .`,
+    );
+    const data: Quad[] = [
+      { s: iri(`${EX}withFlag`), p: iri(`${EX}country`), o: literal('US') },
+      { s: iri(`${EX}withoutFlag`), p: iri(`${EX}country`), o: literal('DE') },
+    ];
+    const report = validateShapes(data, shapes);
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]?.focusNode).toEqual(iri(`${EX}withFlag`));
+  });
+});

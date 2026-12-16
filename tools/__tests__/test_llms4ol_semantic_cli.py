@@ -198,6 +198,51 @@ def test_reasoning_effort_is_validated_and_recorded_even_offline() -> None:
         assert bad.returncode != 0
         assert "--reasoning-effort must be default, low, high or max" in bad.stderr
 
+        variant = run_cli(
+            "--task",
+            "a",
+            "--input",
+            str(dataset),
+            "--limit",
+            "0",
+            "--predictions",
+            str(predictions),
+            "--family",
+            "exact",
+            "--prompt-variant",
+            "closed-vocabulary",
+            "--out",
+            str(out),
+        )
+        assert variant.returncode == 0, variant.stderr
+        assert json.loads(out.read_text(encoding="utf-8"))["meta"]["promptVariant"] == "closed-vocabulary"
+        baseline = run_cli(
+            "--task",
+            "a",
+            "--input",
+            str(dataset),
+            "--limit",
+            "0",
+            "--predictions",
+            str(predictions),
+            "--out",
+            str(out),
+        )
+        assert baseline.returncode == 0, baseline.stderr
+        assert json.loads(out.read_text(encoding="utf-8"))["meta"]["promptVariant"] == "baseline"
+        bad_variant = run_cli(
+            "--task",
+            "a",
+            "--input",
+            str(dataset),
+            "--predictions",
+            str(predictions),
+            "--prompt-variant",
+            "wide",
+        )
+        assert bad_variant.returncode != 0
+        assert "--prompt-variant must be baseline or closed-vocabulary" in bad_variant.stderr
+
 
 if __name__ == "__main__":
     test_semantic_artifact_records_the_embedding_model_and_scores_one()

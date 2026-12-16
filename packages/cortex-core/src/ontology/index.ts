@@ -580,10 +580,12 @@ export {
   type AdmittedTerm,
   type DroppedEdge,
   type HeldLearnTerm,
+  type HeldProposedEdge,
   type LearnReason,
   type Learning,
   type LearningContext,
   type LearningReport,
+  type ProposedEdgeReason,
 } from './learning/admission.js';
 
 export {

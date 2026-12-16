@@ -138,6 +138,7 @@ export function compileOntology(document: OntologyDocument): CompiledOntology {
           path: predicatePath(property.id),
           targets: [],
           constraints,
+          conditions: [],
           properties: [],
         };
       });
@@ -145,6 +146,7 @@ export function compileOntology(document: OntologyDocument): CompiledOntology {
       id: `${entry.id}#shape`,
       targets: [{ kind: 'class', classIri: entry.id }],
       constraints: [],
+      conditions: [],
       properties,
     };
   });

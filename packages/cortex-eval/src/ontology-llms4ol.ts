@@ -824,7 +824,10 @@ export function constrainReusePrediction(
 export function buildLlms4olPrompt(
   task: Llms4olTask,
   sample: Llms4olSample,
-  options: { readonly maxContextChars?: number } = {},
+  options: {
+    readonly maxContextChars?: number;
+    readonly variant?: 'baseline' | 'closed-vocabulary';
+  } = {},
 ): Llms4olPrompt {
   const cap = options.maxContextChars ?? 6000;
   const context = sample.context.slice(0, cap);
@@ -849,6 +852,15 @@ export function buildLlms4olPrompt(
     });
   }
   const initial = JSON.stringify(sample.initial ?? []);
+  const closing =
+    options.variant === 'closed-vocabulary'
+      ? [
+          'Closed-vocabulary rules:',
+          '- Every type in the Types vocabulary that is not an endpoint of an existing triple and every term in the Terms vocabulary must be placed: use the passage categories and the wording of each item to choose the most specific type in the Types vocabulary it belongs to.',
+          '- Use "is-a" when the subject is a subclass or kind of the object, and "instance-of" when the subject is an individual term and the object is a type.',
+          '- Do not omit a vocabulary item merely because the passage does not name it; infer its place from the passage and the vocabulary wording.',
+        ]
+      : [];
   return Object.freeze({
     system: SYSTEM_PROMPT_BASE,
     user: [
@@ -858,6 +870,7 @@ export function buildLlms4olPrompt(
       vocabulary,
       `Existing ontology triples (do not repeat): ${initial}`,
       '',
+      ...closing,
       'Add only the new triples that the passage states as an extension of the existing ontology, using only terms from the closed vocabulary.',
       'Return the JSON array of new triples now.',
     ].join('\n'),

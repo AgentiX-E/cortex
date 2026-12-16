@@ -191,7 +191,7 @@ This is a **reading, not a conformance claim**, and the tool prints every part o
 
 ```
 suite core12  snapshot 6c5ff0401783  fixture 187 files  digest fe044825f549d606
-cases 163  runnable 121  partial 121/121  full 121/121  blocked 43
+cases 163  runnable 132  partial 132/132  full 132/132  blocked 32
 ```
 
 | part | count | meaning |
@@ -200,14 +200,14 @@ cases 163  runnable 121  partial 121/121  full 121/121  blocked 43
 | converted files | 187 | parsed and canonicalised to N-Triples |
 | unconvertible files | 10 | use RDF 1.2 Turtle annotation syntax (`{\| … \|}`) or triple terms (`<<( … )>>`), which `rdflib 7.5.0` cannot parse; each is recorded in the manifest with its blob hash and parser error rather than dropped silently |
 | cases | 163 | `sht:Validate` entries discovered in the converted files (includes `sht:proposed` entries; the suite marks 11 of them so) |
-| runnable | 121 | cases whose shapes graph uses no uninterpreted predicate |
-| partial / full | 121 / 121 | `sh:conforms` matches / the report matches after the suite's normalisation |
-| blocked | 43 | cases whose shapes graph names a SHACL 1.2 feature this build does not interpret yet |
+| runnable | 132 | cases whose shapes graph uses no uninterpreted predicate |
+| partial / full | 132 / 132 | `sh:conforms` matches / the report matches after the suite's normalisation |
+| blocked | 32 | cases whose shapes graph names a SHACL 1.2 feature this build does not interpret yet |
 | failed | 0 | runnable cases whose report differs |
 
-Blocked cases are dominated by 1.2 additions: `sh:condition` (11 cases), list constraints
-(`sh:minListLength`, `sh:maxListLength`, `sh:memberShape`, `sh:uniqueMembers`), `sh:uniqueValuesFor`,
-`sh:rootClass`, `sh:subsetOf`, `sh:targetWhere`, `sh:singleLine`, `sh:values`, plus shape values the
+Blocked cases are dominated by 1.2 additions: list constraints (`sh:minListLength`,
+`sh:maxListLength`, `sh:memberShape`, `sh:uniqueMembers`), `sh:uniqueValuesFor`, `sh:rootClass`,
+`sh:subsetOf`, `sh:targetWhere`, `sh:singleLine`, `sh:values`, `sh:someValue`, plus shape values the
 1.0 reader rejects (`sh:closed` as `sh:ByTypes`/expression, list-valued `sh:datatype`, `sh:nodeKind`
 with a non-1.0 value).
 
@@ -229,11 +229,15 @@ special case for its fixture:
 - `targets/shape-001` — `sh:shape` in the data graph contributes focus nodes to the named shape.
 - `targets/targetClassImplicit-002` — `sh:ShapeClass` is read as an implicit class target, including
   the subclass closure.
+- `misc/condition-001` … `condition-011` — `sh:condition` gates a shape on the focus node's
+  conformance to every named condition shape; a deactivated condition conforms, a condition that is
+  also a class includes the node shapes of its `rdfs:subClassOf` ancestors, and a condition on a
+  property shape checks the focus node rather than each value.
 
-The 43 blocked cases remain the 1.2 additions listed above (`sh:condition`, list constraints,
-`sh:uniqueValuesFor`, `sh:rootClass`, `sh:subsetOf`, `sh:targetWhere`, `sh:singleLine`, `sh:values`,
-and shape values the reader still rejects), plus the 10 RDF 1.2 syntax files the snapshot cannot
-convert with `rdflib 7.5.0`.
+The 32 blocked cases remain the 1.2 additions listed above (list constraints, `sh:uniqueValuesFor`,
+`sh:rootClass`, `sh:subsetOf`, `sh:targetWhere`, `sh:singleLine`, `sh:values`, `sh:someValue`, and
+shape values the reader still rejects), plus the 10 RDF 1.2 syntax files the snapshot cannot convert
+with `rdflib 7.5.0`.
 
 `--check` stays strict for the 1.0 suite; `--drift` holds the recorded 1.2 split steady and fails only
 when the reading moves, so the known gaps are recorded as a baseline rather than gating the build.

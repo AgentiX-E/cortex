@@ -28,6 +28,18 @@
  * contains — but admission may still hold a term (`untyped`, say), and an edge into a term that did not
  * enter is an edge into nothing. So every edge is checked against the admitted set, and the ones that
  * fail are *reported* with the edge rather than counted: a silent drop is a fact nobody knows was lost.
+ *
+ * ## Why a proposed relation needs its own door
+ *
+ * A cue-derived edge is justified by the words between two mentions, but a model can assert a relation
+ * the passage paraphrases and no declared cue will ever match. Refusing all such edges leaves the graph
+ * empty on corpora whose wording does not match the rule phrases. A proposal may therefore carry an
+ * `edges` list, and each entry is admitted only when its relation is declared by a rule, both endpoints
+ * are admitted terms in one document, and a non-blank window of text exists between the two mentions
+ * that admission re-reads. The edge is tagged `origin: 'proposal'` and carries that window and both
+ * mentions as its span, so a reviewer can re-read exactly what grounded it. The proposal's claim is
+ * still checked by the same policy as a cue edge — single inheritance, no cycles, declared domain and
+ * range — and every refused claim is held with its reason.
  */
 
 import { hexOf, sha256OfBytes, utf8Of } from '../../cache/sha256.js';
@@ -104,6 +116,44 @@ export type DroppedEdge = {
   readonly reason: 'endpoint-not-admitted';
 };
 
+/** Why a relation a proposal asserted did not enter the graph. Closed, one sentence each. */
+export type ProposedEdgeReason =
+  | 'not-an-edge'
+  | 'undeclared-relation'
+  | 'endpoint-not-admitted'
+  | 'unevidenced'
+  | 'duplicate-edge'
+  | 'second-parent'
+  | 'would-create-cycle'
+  | 'domain-violation'
+  | 'range-violation';
+
+/** One sentence per reason, which is the definition of the enum. */
+const PROPOSED_EDGE_MEANING: Readonly<Record<string, string>> = Object.freeze({
+  'not-an-edge': 'the value is not a relation claim, so it has no endpoints or relation to check',
+  'undeclared-relation':
+    'no declared rule carries that relation, so accepting it would mint a label nothing can interpret',
+  'endpoint-not-admitted':
+    'an endpoint did not enter the graph, so the edge would point at a term no span supports',
+  unevidenced:
+    'the two admitted mentions do not sit in one document with text between them, so no window grounds the edge',
+  'duplicate-edge': 'the edge is already in the graph, so the proposal adds nothing to it',
+  'second-parent':
+    'the subject already has a parent and the policy is single inheritance, so one of the two claims is wrong',
+  'would-create-cycle':
+    'accepting it would make a term its own ancestor, and a closure over that never terminates',
+  'domain-violation': 'the subject carries a type the declaring rule does not allow as a domain',
+  'range-violation': 'the object carries a type the declaring rule does not allow as a range',
+});
+
+/** A relation claim that did not enter the graph, with the identifiers it named. */
+export type HeldProposedEdge = {
+  readonly path: string;
+  readonly edge: { readonly from: string; readonly relation: string; readonly to: string };
+  readonly reason: ProposedEdgeReason;
+  readonly detail: string;
+};
+
 /** The admitted graph, the held claims, and the counts that must be zero. */
 export type LearningReport = {
   readonly terms: readonly AdmittedTerm[];
@@ -111,6 +161,8 @@ export type LearningReport = {
   readonly relations: readonly Edge[];
   readonly held: readonly HeldLearnTerm[];
   readonly dropped: readonly DroppedEdge[];
+  /** Relation claims the proposal asserted that did not enter the graph, each with its reason. */
+  readonly heldEdges: readonly HeldProposedEdge[];
   /**
    * Literal `0`, not `number`.
    *
@@ -311,6 +363,250 @@ function resolve(
   });
 }
 
+function isRecordEdge(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+type ProposedClaim = { readonly from: string; readonly relation: string; readonly to: string };
+
+const NO_CLAIM: ProposedClaim = Object.freeze({ from: '', relation: '', to: '' });
+
+/** Read one relation claim, normalising the endpoints and keeping the relation label as declared. */
+function readProposedClaim(value: unknown): ProposedClaim | undefined {
+  if (!isRecordEdge(value)) return undefined;
+  const from = value['from'];
+  const relation = value['relation'];
+  const to = value['to'];
+  if (typeof from !== 'string' || typeof relation !== 'string' || typeof to !== 'string') {
+    return undefined;
+  }
+  const fromKey = normaliseSurface(from);
+  const toKey = normaliseSurface(to);
+  const label = relation.trim();
+  if (fromKey === '' || toKey === '' || label === '') return undefined;
+  return Object.freeze({ from: fromKey, relation: label, to: toKey });
+}
+
+function heldEdge(
+  path: string,
+  claim: ProposedClaim,
+  reason: ProposedEdgeReason,
+  detail: string,
+): HeldProposedEdge {
+  return Object.freeze({
+    path,
+    edge: claim,
+    reason,
+    detail: `${detail}. ${PROPOSED_EDGE_MEANING[reason]}`,
+  });
+}
+
+type EdgeAdmission = {
+  readonly subsumption: readonly Edge[];
+  readonly relations: readonly Edge[];
+  readonly held: readonly HeldProposedEdge[];
+};
+
+/**
+ * Admit the relation claims a proposal asserted.
+ *
+ * Cue-derived edges already in the graph are seeded first so a proposal cannot displace a rule-backed
+ * edge with the same identity. Each accepted claim becomes an edge whose `cue` is the normalised text
+ * between the two admitted mentions and whose `span` covers both mentions, tagged
+ * `origin: 'proposal'`. The policy checks match `searchEdges`: a subsumption edge may not close a
+ * cycle or give a subject a second parent, and a relation rule's declared domain and range apply.
+ */
+function admitProposedEdges(
+  claims: readonly unknown[],
+  context: LearningContext,
+  admittedTerms: ReadonlyMap<string, AdmittedTerm>,
+  cueSubsumption: readonly Edge[],
+  cueRelations: readonly Edge[],
+): EdgeAdmission {
+  const subsumption: Edge[] = [...cueSubsumption];
+  const relations: Edge[] = [...cueRelations];
+  const heldOut: HeldProposedEdge[] = [];
+  const rules = context.rules ?? [];
+  const byRelation = new Map<string, EdgeRule>();
+  for (const rule of rules) {
+    if (!byRelation.has(rule.relation)) byRelation.set(rule.relation, rule);
+  }
+  const seen = new Set<string>();
+  const parents = new Map<string, string>();
+  for (const edge of subsumption) {
+    parents.set(edge.from, edge.to);
+    seen.add(`subsumption|${edge.relation}|${edge.from}|${edge.to}`);
+  }
+  for (const edge of relations) seen.add(`relation|${edge.relation}|${edge.from}|${edge.to}`);
+
+  for (const [index, entry] of claims.entries()) {
+    const path = `$.edges[${index}]`;
+    const claim = readProposedClaim(entry);
+    if (claim === undefined) {
+      heldOut.push(
+        heldEdge(path, NO_CLAIM, 'not-an-edge', `${path}: expected from, relation and to strings`),
+      );
+      continue;
+    }
+    const rule = byRelation.get(claim.relation);
+    if (rule === undefined) {
+      heldOut.push(
+        heldEdge(
+          path,
+          claim,
+          'undeclared-relation',
+          `${path}.relation: ${JSON.stringify(claim.relation)} is not carried by any of the ${rules.length} declared rules`,
+        ),
+      );
+      continue;
+    }
+    const fromTerm = admittedTerms.get(claim.from);
+    const toTerm = admittedTerms.get(claim.to);
+    if (fromTerm === undefined || toTerm === undefined) {
+      const missing = fromTerm === undefined ? claim.from : claim.to;
+      heldOut.push(
+        heldEdge(
+          path,
+          claim,
+          'endpoint-not-admitted',
+          `${path}: ${JSON.stringify(missing)} did not enter the graph`,
+        ),
+      );
+      continue;
+    }
+    if (fromTerm.span.docId !== toTerm.span.docId) {
+      heldOut.push(
+        heldEdge(
+          path,
+          claim,
+          'unevidenced',
+          `${path}: ${claim.from} and ${claim.to} were admitted in different documents`,
+        ),
+      );
+      continue;
+    }
+    // Both spans were read from this document during term admission, so the lookup cannot miss.
+    const document = documentById(context.documents, fromTerm.span.docId)!;
+    const [left, right] =
+      fromTerm.span.start <= toTerm.span.start
+        ? [fromTerm.span, toTerm.span]
+        : [toTerm.span, fromTerm.span];
+    const between =
+      left.end <= right.start
+        ? normaliseSurface(sliceText(document.text, left.end, right.start))
+        : '';
+    if (between === '') {
+      heldOut.push(
+        heldEdge(
+          path,
+          claim,
+          'unevidenced',
+          `${path}: no non-blank text separates ${claim.from} and ${claim.to} in ${document.id}`,
+        ),
+      );
+      continue;
+    }
+    const identity = `${rule.kind}|${rule.relation}|${claim.from}|${claim.to}`;
+    if (seen.has(identity)) {
+      heldOut.push(
+        heldEdge(
+          path,
+          claim,
+          'duplicate-edge',
+          `${path}: ${claim.from} ${claim.relation} ${claim.to} is already in the graph`,
+        ),
+      );
+      continue;
+    }
+    if (rule.kind === 'subsumption') {
+      let at: string | undefined = claim.to;
+      let cycle = false;
+      while (at !== undefined) {
+        if (at === claim.from) {
+          cycle = true;
+          break;
+        }
+        at = parents.get(at);
+      }
+      if (cycle) {
+        heldOut.push(
+          heldEdge(
+            path,
+            claim,
+            'would-create-cycle',
+            `${path}: ${claim.from} → ${claim.to} would close a cycle`,
+          ),
+        );
+        continue;
+      }
+      const existing = parents.get(claim.from);
+      if (existing !== undefined && existing !== claim.to) {
+        heldOut.push(
+          heldEdge(
+            path,
+            claim,
+            'second-parent',
+            `${path}: ${claim.from} already has parent ${existing}`,
+          ),
+        );
+        continue;
+      }
+    } else {
+      if (rule.domain !== undefined && fromTerm.type !== rule.domain) {
+        heldOut.push(
+          heldEdge(
+            path,
+            claim,
+            'domain-violation',
+            `${path}: ${claim.from} is ${fromTerm.type}, not ${rule.domain}`,
+          ),
+        );
+        continue;
+      }
+      if (rule.range !== undefined && toTerm.type !== rule.range) {
+        heldOut.push(
+          heldEdge(
+            path,
+            claim,
+            'range-violation',
+            `${path}: ${claim.to} is ${toTerm.type}, not ${rule.range}`,
+          ),
+        );
+        continue;
+      }
+    }
+    const edge: Edge = Object.freeze({
+      from: claim.from,
+      to: claim.to,
+      rule: rule.id,
+      relation: rule.relation,
+      cue: between,
+      docId: document.id,
+      span: Object.freeze({ start: left.start, end: right.end }),
+      count: 1,
+      origin: 'proposal',
+    });
+    seen.add(identity);
+    if (rule.kind === 'subsumption') {
+      subsumption.push(edge);
+      parents.set(claim.from, claim.to);
+    } else {
+      relations.push(edge);
+    }
+  }
+  return { subsumption, relations, held: heldOut };
+}
+
+function orderEdges(edges: Edge[]): readonly Edge[] {
+  edges.sort(
+    (left, right) =>
+      codePointCompare(left.from, right.from) ||
+      codePointCompare(left.to, right.to) ||
+      codePointCompare(left.rule, right.rule),
+  );
+  return Object.freeze(edges);
+}
+
 /**
  * Admit a learned term set.
  *
@@ -333,6 +629,14 @@ export function admitLearning(proposal: unknown, context: LearningContext): Lear
       ok: false,
       reason: 'not-a-proposal',
       detail: `$.terms: expected a list, found ${describe(claims)}`,
+    };
+  }
+  const edgeClaims = proposal['edges'];
+  if (edgeClaims !== undefined && !Array.isArray(edgeClaims)) {
+    return {
+      ok: false,
+      reason: 'not-a-proposal',
+      detail: `$.edges: expected a list, found ${describe(edgeClaims)}`,
     };
   }
   const terms: AdmittedTerm[] = [];
@@ -363,8 +667,8 @@ export function admitLearning(proposal: unknown, context: LearningContext): Lear
   }
   terms.sort((left, right) => codePointCompare(left.key, right.key));
   const admitted = new Set(byKey.keys());
-  let subsumption: readonly Edge[];
-  let relations: readonly Edge[];
+  let cueSubsumption: readonly Edge[];
+  let cueRelations: readonly Edge[];
   let dropped: readonly DroppedEdge[];
   if (context.rules !== undefined) {
     // The rules were validated where the gate was declared; the search reads the admitted terms as
@@ -374,8 +678,8 @@ export function admitLearning(proposal: unknown, context: LearningContext): Lear
       terms.map((one) => ({ key: one.key, type: one.type })),
       context.rules,
     );
-    subsumption = rebuilt.subsumption;
-    relations = rebuilt.relations;
+    cueSubsumption = rebuilt.subsumption;
+    cueRelations = rebuilt.relations;
     dropped = [];
   } else {
     const removed: DroppedEdge[] = [];
@@ -384,10 +688,16 @@ export function admitLearning(proposal: unknown, context: LearningContext): Lear
       removed.push(Object.freeze({ edge, reason: 'endpoint-not-admitted' }));
       return false;
     };
-    subsumption = context.graph.subsumption.filter(keep);
-    relations = context.graph.relations.filter(keep);
+    cueSubsumption = context.graph.subsumption.filter(keep);
+    cueRelations = context.graph.relations.filter(keep);
     dropped = removed;
   }
+  const proposed =
+    edgeClaims === undefined
+      ? { subsumption: cueSubsumption, relations: cueRelations, held: [] as HeldProposedEdge[] }
+      : admitProposedEdges(edgeClaims, context, byKey, cueSubsumption, cueRelations);
+  const subsumption = orderEdges([...proposed.subsumption]);
+  const relations = orderEdges([...proposed.relations]);
   const fingerprint = hexOf(
     sha256OfBytes(
       utf8Of(
@@ -407,6 +717,7 @@ export function admitLearning(proposal: unknown, context: LearningContext): Lear
       relations: Object.freeze(relations),
       held: Object.freeze(heldTerms),
       dropped: Object.freeze(dropped),
+      heldEdges: Object.freeze(proposed.held),
       fabricated: 0,
       total: claims.length,
       fingerprint,

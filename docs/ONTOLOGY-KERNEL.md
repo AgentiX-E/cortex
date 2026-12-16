@@ -382,18 +382,33 @@ accepts an optional `rules` list on its context; when provided, it re-reads corp
 whole admitted term set with the same `searchEdges` the lexical arm uses instead of filtering
 pre-computed edges, so a term the model admitted (which the cue-typed lexical graph never contained)
 can gain its edge. `createLearningGate` passes its validated `options.rules` into that context, so
-`admit` performs the same span-checked admission and edge re-read. On the full reports:
+`admit` performs the same span-checked admission and edge re-read.
 
-| task | model admitted | cue admitted | model macro term recall / precision | grounded triple rate | edge F1 (model / cue) | fabricated |
+A term claim is not the only thing a proposal can carry. A model may assert a relation the passage
+paraphrases and no declared cue will match, so an optional `edges` list on the proposal is admitted
+through its own door: the relation must be carried by a declared rule, both endpoints must be
+admitted terms in one document, and a non-blank window of text must sit between the two mentions
+that admission re-reads. The accepted edge is tagged `origin: 'proposal'`, carries that window in
+`cue` and both mentions in `span`, and passes the same policy as a cue edge (single inheritance, no
+cycles, declared domain and range); every refused claim is held in `heldEdges` with a closed reason
+(`not-an-edge`, `undeclared-relation`, `endpoint-not-admitted`, `unevidenced`, `duplicate-edge`,
+`second-parent`, `would-create-cycle`, `domain-violation`, `range-violation`). Cue edges are seeded
+first, so a proposal cannot displace a rule-backed edge and a repeat is held as `duplicate-edge`.
+`tools/llms4ol-gate.mjs` passes the predicted triples as relation claims. On the full reports:
+
+| task | model admitted | cue admitted | model macro term recall / precision | grounded triple rate | edge F1 model / cue (proposal edges) | fabricated |
 | --- | --- | --- | --- | --- | --- | --- |
-| B (1799) | 7,558 / 8,444 (886 unlocatable) | 5,555 | 0.3673 / 0.8916 | 0.7739 | 0.0023 / 0.0023 | 0 |
-| A (2018) | 18,825 / 20,833 (2,008 unlocatable) | 12,987 | 0.7646 / 0.8755 | 0.8365 | 0.0037 / 0.0024 | 0 |
+| B (1799) | 7,558 / 8,444 (886 unlocatable) | 5,555 | 0.3673 / 0.8916 | 0.7739 | **0.7199** / 0.0023 (4,889) | 0 |
+| A (2018) | 18,825 / 20,833 (2,008 unlocatable) | 12,987 | 0.7646 / 0.8755 | 0.8365 | **0.5770** / 0.0024 (12,178) | 0 |
 
-The gate admits only spans that match the proposal surface (`fabricated: 0` in both arms) and the
-model arm outperforms the zero-token cue arm on term recall/precision and grounded triple rate. The
-edge F1 near zero is the honest mechanism gap: the learning layer's edges come from exact rule cues
-in the text, while LLMs4OL contexts paraphrase relations; to cover model-proposed relations the gate
-needs a relation proposal with span review, which is named work rather than claimed.
+Micro edge totals: Task B 4,787 true positives of 4,900 predicted against 7,261 reference
+(precision 0.9769, recall 0.6593, F1 0.7873); Task A 9,094 of 12,244 against 18,090 (precision
+0.7427, recall 0.5027, F1 0.5996). Held relation claims are mostly `endpoint-not-admitted`
+(1,038 / 2,406), then `unevidenced` (110 / 903), `second-parent` (12 / 148), `duplicate-edge`
+(11 / 62) and one cycle refusal on Task A. The gate admits only spans that match the proposal
+surface (`fabricated: 0` in both arms) and the model arm now outperforms the zero-token cue arm on
+every product-gate dimension; the remaining edge recall gap is the term admission rate and the
+single-inheritance policy, not a missing relation path.
 
 ### The SHACL claim, measured rather than described
 
@@ -426,15 +441,18 @@ was dropped from the graph, so `sh:node` and `sh:not` silently became no-ops.
 
 The same tool reads the SHACL 1.2 Core suite as a split rather than a claim: the committed
 `shacl12-core` fixture (snapshot `6c5ff0401783`, 187 converted files plus 10 RDF 1.2-syntax files the
-rdflib converter records as unconvertible) has 163 cases, of which **121 runnable and all 121 pass
-both the `sh:conforms` check and full report comparison** (0 failed), with 43 blocked on 1.2-only
-predicates (`sh:condition`, list constraints, `sh:targetWhere`, `sh:rootClass`, `sh:subsetOf`, …).
-The eight 1.2 semantic deltas the first reading exposed are implemented: `sh:Debug`/`sh:Trace` never
-break conformance on their own (while Warning/Info/custom still do), `validateShapes` accepts a
-`conformanceDisallows` set that the suite reader parses and compares as part of the partial verdict,
-`sh:closed` iterates value nodes on property shapes, `sh:class` accepts an RDF list as a disjunction,
-`sh:defaultValue` supplies the sole value node when a path selects none, data-graph `sh:shape` links
-contribute focus nodes, and `sh:ShapeClass` is an implicit class target with subclass closure.
+rdflib converter records as unconvertible) has 163 cases, of which **132 runnable and all 132 pass
+both the `sh:conforms` check and full report comparison** (0 failed), with 32 blocked on 1.2-only
+predicates (list constraints, `sh:uniqueValuesFor`, `sh:targetWhere`, `sh:rootClass`, `sh:subsetOf`,
+`sh:singleLine`, `sh:values`, `sh:someValue`, …). The eight 1.2 semantic deltas the first reading
+exposed are implemented: `sh:Debug`/`sh:Trace` never break conformance on their own (while
+Warning/Info/custom still do), `validateShapes` accepts a `conformanceDisallows` set that the suite
+reader parses and compares as part of the partial verdict, `sh:closed` iterates value nodes on
+property shapes, `sh:class` accepts an RDF list as a disjunction, `sh:defaultValue` supplies the
+sole value node when a path selects none, data-graph `sh:shape` links contribute focus nodes, and
+`sh:ShapeClass` is an implicit class target with subclass closure. `sh:condition` is implemented as
+a gate on the focus node's conformance to every named condition shape, including a class condition's
+superclass node shapes and deactivated conditions; the eleven `misc/condition-*` cases pass.
 `docs/SHACL-CONFORMANCE.md` §8 lists each delta and the remaining blocked families. `.github/workflows/ontology-conformance.yml` runs
 both snapshots and the OWL 2 RL table tests on a runner when dispatched (¥0, no credential).
 

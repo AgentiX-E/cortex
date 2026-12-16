@@ -32,7 +32,14 @@ function usage() {
 }
 
 function parseArgs(argv) {
-  const options = { task: null, input: null, report: null, limit: 0, label: 'public-test', out: null };
+  const options = {
+    task: null,
+    input: null,
+    report: null,
+    limit: 0,
+    label: 'public-test',
+    out: null,
+  };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--help' || arg === '-h') {
@@ -80,10 +87,7 @@ function escapeRegExp(text) {
 
 /** Locate the first occurrence of a normalised term in the passage, in code-point offsets. */
 function locateSpan(text, key, docId) {
-  const pattern = key
-    .split(' ')
-    .map(escapeRegExp)
-    .join('\\s+');
+  const pattern = key.split(' ').map(escapeRegExp).join('\\s+');
   const match = new RegExp(pattern, 'iu').exec(text);
   if (match === null) return null;
   return {
@@ -108,16 +112,54 @@ function triplesOf(value, field, id) {
 }
 
 function stringsOf(value, field, id) {
-  if (!Array.isArray(value) || !value.every((part) => typeof part === 'string' && part.trim() !== '')) {
+  if (
+    !Array.isArray(value) ||
+    !value.every((part) => typeof part === 'string' && part.trim() !== '')
+  ) {
     throw new Error(`case ${id}: ${field} is not a list of non-empty strings`);
   }
   return value;
 }
 
 const STOPWORDS = [
-  'the', 'a', 'an', 'of', 'in', 'on', 'and', 'or', 'is', 'are', 'as', 'to', 'by', 'with',
-  'for', 'from', 'that', 'this', 'which', 'their', 'its', 'be', 'been', 'has', 'have', 'into',
-  'within', 'such', 'these', 'those', 'it', 'at', 'not', 'but', 'also', 'than', 'where', 'when',
+  'the',
+  'a',
+  'an',
+  'of',
+  'in',
+  'on',
+  'and',
+  'or',
+  'is',
+  'are',
+  'as',
+  'to',
+  'by',
+  'with',
+  'for',
+  'from',
+  'that',
+  'this',
+  'which',
+  'their',
+  'its',
+  'be',
+  'been',
+  'has',
+  'have',
+  'into',
+  'within',
+  'such',
+  'these',
+  'those',
+  'it',
+  'at',
+  'not',
+  'but',
+  'also',
+  'than',
+  'where',
+  'when',
 ];
 
 // The declared relation vocabulary and the surface cues the gate may match between two mentions.
@@ -129,9 +171,22 @@ const RULES = [
     kind: 'subsumption',
     relation: 'is-a',
     cues: [
-      'is a', 'is an', 'is a kind of', 'is a type of', 'is a class of', 'classified as',
-      'categorized as', 'recognized as', 'defined as', 'grouped as', 'derivative of', 'kind of',
-      'as a class of', 'a class of', 'extends', 'subclass of',
+      'is a',
+      'is an',
+      'is a kind of',
+      'is a type of',
+      'is a class of',
+      'classified as',
+      'categorized as',
+      'recognized as',
+      'defined as',
+      'grouped as',
+      'derivative of',
+      'kind of',
+      'as a class of',
+      'a class of',
+      'extends',
+      'subclass of',
     ],
   },
   {
@@ -196,6 +251,19 @@ function heldReasonsOf(report, into) {
   for (const held of report.held) into[held.reason] = (into[held.reason] ?? 0) + 1;
 }
 
+function heldEdgeReasonsOf(report, into) {
+  for (const held of report.heldEdges) into[held.reason] = (into[held.reason] ?? 0) + 1;
+}
+
+function edgeOriginCounts(report) {
+  const counts = { cue: 0, proposal: 0 };
+  for (const edge of [...report.subsumption, ...report.relations]) {
+    if (edge.origin === 'proposal') counts.proposal += 1;
+    else counts.cue += 1;
+  }
+  return counts;
+}
+
 async function main() {
   const options = parseArgs(process.argv.slice(2));
   const rawText = readFileSync(options.input, 'utf8');
@@ -215,10 +283,14 @@ async function main() {
     throw new Error(`${options.report}: expected a bench report with a predictions map`);
   }
   const predictions = sourceReport.predictions;
-  const sorted = [...records].sort((left, right) => String(left.id).localeCompare(String(right.id)));
+  const sorted = [...records].sort((left, right) =>
+    String(left.id).localeCompare(String(right.id)),
+  );
   const selected = options.limit === 0 ? sorted : sorted.slice(0, options.limit);
 
-  const memoryPath = pathToFileURL(join(REPO, 'packages', 'cortex-memory', 'dist', 'index.js')).href;
+  const memoryPath = pathToFileURL(
+    join(REPO, 'packages', 'cortex-memory', 'dist', 'index.js'),
+  ).href;
   const { createLearningGate } = await importCortexMemory(memoryPath);
 
   const totals = {
@@ -237,8 +309,11 @@ async function main() {
       predictedEdges: 0,
       referenceEdges: 0,
       edgeTruePositives: 0,
+      proposalEdges: 0,
+      heldEdges: 0,
       fabricated: 0,
       heldReasons: {},
+      heldEdgeReasons: {},
     },
     cue: {
       admittedTerms: 0,
@@ -269,7 +344,11 @@ async function main() {
     const gold =
       options.task === 'A'
         ? triplesOf(raw['primitive-ontology-triples'], 'primitive-ontology-triples', id)
-        : triplesOf(raw['extended-primitive-ontology-triples'], 'extended-primitive-ontology-triples', id);
+        : triplesOf(
+            raw['extended-primitive-ontology-triples'],
+            'extended-primitive-ontology-triples',
+            id,
+          );
     const initial =
       options.task === 'A'
         ? []
@@ -278,9 +357,7 @@ async function main() {
             'initial-primitive-ontology-triples',
             id,
           );
-    const goldTerms = new Set(
-      [...gold, ...initial].flatMap((triple) => [triple[0], triple[2]]),
-    );
+    const goldTerms = new Set([...gold, ...initial].flatMap((triple) => [triple[0], triple[2]]));
     const goldEdges = tripleRows(gold);
     const initialEdges = tripleRows(initial);
     const rawPredicted = predictions[id];
@@ -306,7 +383,9 @@ async function main() {
       const trimmed = type.trim();
       typeIds.set(normalise(trimmed), trimmed);
     }
-    const fallbackType = typeIds.has('ontology-term') ? typeIds.get('ontology-term') : 'ontology-term';
+    const fallbackType = typeIds.has('ontology-term')
+      ? typeIds.get('ontology-term')
+      : 'ontology-term';
     const typeInput = [...typeIds.values()].map((type) => ({
       id: type,
       label: type,
@@ -348,9 +427,7 @@ async function main() {
         typeOf.set(subject, typeIds.get(object));
       }
     }
-    const entities = [
-      ...new Set(predicted.flatMap((triple) => [triple[0], triple[2]])),
-    ].sort();
+    const entities = [...new Set(predicted.flatMap((triple) => [triple[0], triple[2]]))].sort();
     const claims = [];
     let unlocatable = 0;
     const unlocatableSamples = [];
@@ -365,8 +442,12 @@ async function main() {
       if (type === undefined) type = typeIds.get(key) ?? fallbackType;
       claims.push({ key, form: key, type, span });
     }
-    const admittedReading = gate.admit({ terms: claims });
-    if (!admittedReading.ok) throw new Error(`case ${id}: admission refused: ${admittedReading.detail}`);
+    const admittedReading = gate.admit({
+      terms: claims,
+      edges: predicted.map(([from, relation, to]) => ({ from, relation, to })),
+    });
+    if (!admittedReading.ok)
+      throw new Error(`case ${id}: admission refused: ${admittedReading.detail}`);
     const modelReport = admittedReading.report;
     const modelTerms = new Set(modelReport.terms.map((one) => one.key));
     const modelEdges = edgeRows(modelReport, initialEdges);
@@ -388,8 +469,12 @@ async function main() {
     totals.model.predictedEdges += modelEdge.predicted;
     totals.model.referenceEdges += modelEdge.reference;
     totals.model.edgeTruePositives += modelEdge.tp;
+    const origins = edgeOriginCounts(modelReport);
+    totals.model.proposalEdges += origins.proposal;
+    totals.model.heldEdges += modelReport.heldEdges.length;
     totals.model.fabricated += modelReport.fabricated;
     heldReasonsOf(modelReport, totals.model.heldReasons);
+    heldEdgeReasonsOf(modelReport, totals.model.heldEdgeReasons);
 
     const termRecall = (hit, size) => (size === 0 ? 0 : hit / size);
     const termPrecision = (hit, admitted) => (admitted === 0 ? 0 : hit / admitted);
@@ -411,6 +496,8 @@ async function main() {
         groundedTripleRate: predicted.length === 0 ? 0 : groundedTriples / predicted.length,
         edgeF1: modelEdge.f1,
         edges: { ...modelEdge },
+        proposalEdges: origins.proposal,
+        heldEdges: modelReport.heldEdges.length,
         fabricated: modelReport.fabricated,
         fingerprint: modelReport.fingerprint,
       },
@@ -503,14 +590,14 @@ async function main() {
     edgeDefinition:
       'Task A primitive triples; Task B extended triples with initial triples excluded from the predicted edge set',
     productPath:
-      'cortex-memory createLearningGate: lexical cue arm and model proposal admitted by the span re-read gate (fabricated: 0)',
+      'cortex-memory createLearningGate: term claims span-checked and relation claims grounded on the window between two admitted mentions (edges tagged origin: proposal), fabricated: 0',
   };
 
   console.log(
     `llms4ol gate: task=${meta.task} dataset=${meta.dataset} cases=${cases} modelAdmitted=${totals.model.admittedTerms}/${totals.model.proposedTerms} (located=${totals.model.locatedTerms} unlocatable=${totals.model.unlocatableTerms}) cueAdmitted=${totals.cue.admittedTerms}`,
   );
   console.log(
-    `model arm: termRecall=${totals.macro.model.termRecall.toFixed(4)} termPrecision=${totals.macro.model.termPrecision.toFixed(4)} groundedTripleRate=${totals.macro.model.groundedTripleRate.toFixed(4)} edgeF1=${totals.macro.model.edgeF1.toFixed(4)} fabricated=${totals.model.fabricated}`,
+    `model arm: termRecall=${totals.macro.model.termRecall.toFixed(4)} termPrecision=${totals.macro.model.termPrecision.toFixed(4)} groundedTripleRate=${totals.macro.model.groundedTripleRate.toFixed(4)} edgeF1=${totals.macro.model.edgeF1.toFixed(4)} proposalEdges=${totals.model.proposalEdges} heldEdges=${totals.model.heldEdges} fabricated=${totals.model.fabricated}`,
   );
   console.log(
     `cue arm:   termRecall=${totals.macro.cue.termRecall.toFixed(4)} termPrecision=${totals.macro.cue.termPrecision.toFixed(4)} edgeF1=${totals.macro.cue.edgeF1.toFixed(4)} fabricated=${totals.cue.fabricated}`,

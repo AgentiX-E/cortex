@@ -203,6 +203,12 @@ export type Shape = {
   readonly severity?: ShapeSeverity;
   readonly deactivated?: boolean;
   readonly constraints: readonly Constraint[];
+  /**
+   * `sh:condition` shape ids: the shape applies only to a focus node that conforms to every one.
+   * A condition that is also a class also names the node shapes of its `rdfs:subClassOf` ancestors,
+   * which the reader resolves against the shapes graph.
+   */
+  readonly conditions?: readonly string[];
   /** `sh:defaultValue` on a property shape: the value node used when the path selects none. */
   readonly defaultValue?: Term;
   /** `sh:message`, carried onto every result this shape produces. */
@@ -436,6 +442,7 @@ type Draft = {
   defaultValue?: Term;
   message?: string;
   readonly constraints: Constraint[];
+  readonly conditions: string[];
   readonly properties: Shape[];
 };
 
@@ -459,7 +466,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     // Registered before it is filled, so a shape that references itself finds the draft rather than
     // recursing. A cycle through `sh:property` is pathological, but a cycle through `sh:node` is an
     // ordinary recursive shape and must terminate.
-    const draft: Draft = { id: key, targets: [], constraints: [], properties: [] };
+    const draft: Draft = { id: key, targets: [], constraints: [], conditions: [], properties: [] };
     drafts.set(key, draft);
     fill(index, node, draft, ignored, parse);
     return draft;
@@ -474,6 +481,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     'property',
     'path',
     'severity',
+    'condition',
   ]) {
     for (const quadruple of index.match({ p: iri(`${SHACL}${property}`) }))
       roots.add(termKey(quadruple.s));
@@ -502,6 +510,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
       ...(draft.defaultValue === undefined ? {} : { defaultValue: draft.defaultValue }),
       ...(draft.message === undefined ? {} : { message: draft.message }),
       constraints: [...draft.constraints],
+      ...(draft.conditions.length === 0 ? {} : { conditions: [...draft.conditions] }),
       properties: [...draft.properties],
     }));
   return { shapes, ignored: [...ignored].sort(codePointCompare) };
@@ -759,6 +768,50 @@ function fill(
     ignored.add('sh:closed (value is not a boolean)');
   }
 
+  const isShapeNode = (candidate: Term): boolean =>
+    index.objectsOf(candidate, RDF_TYPE).some((type) => {
+      const local = localName(type, SHACL);
+      return local === 'NodeShape' || local === 'PropertyShape';
+    });
+  const isClassNode = (candidate: Term): boolean =>
+    index.objectsOf(candidate, RDF_TYPE).some((type) => {
+      if (type.kind !== 'iri') return false;
+      return (
+        type.value === `${RDFS}Class` ||
+        type.value === `${OWL}Class` ||
+        type.value === `${SHACL}ShapeClass`
+      );
+    });
+  const addCondition = (condition: Term): void => {
+    const key = termKey(condition);
+    if (!draft.conditions.includes(key)) {
+      parse(condition);
+      draft.conditions.push(key);
+    }
+    if (condition.kind !== 'iri' || !isClassNode(condition)) return;
+    // A condition that is also a class requires conformance to the node shapes of its superclasses
+    // as well (SHACL 1.2), so a subclass shape cannot weaken a superclass constraint.
+    const seen = new Set<string>([condition.value]);
+    const queue: string[] = [condition.value];
+    while (queue.length > 0) {
+      const current = queue.shift() as string;
+      for (const quadruple of index.match({
+        s: iri(current),
+        p: iri(`${RDFS}subClassOf`),
+      })) {
+        if (quadruple.o.kind !== 'iri' || seen.has(quadruple.o.value)) continue;
+        seen.add(quadruple.o.value);
+        queue.push(quadruple.o.value);
+        if (!isShapeNode(quadruple.o)) continue;
+        const superKey = termKey(quadruple.o);
+        if (draft.conditions.includes(superKey)) continue;
+        parse(quadruple.o);
+        draft.conditions.push(superKey);
+      }
+    }
+  };
+  for (const condition of read('condition')) addCondition(condition);
+
   const logic = [
     ['and', 'sh:AndConstraintComponent'],
     ['or', 'sh:OrConstraintComponent'],
@@ -829,6 +882,7 @@ function fill(
       ...(parsed.defaultValue === undefined ? {} : { defaultValue: parsed.defaultValue }),
       ...(parsed.message === undefined ? {} : { message: parsed.message }),
       constraints: [...parsed.constraints],
+      ...(parsed.conditions.length === 0 ? {} : { conditions: [...parsed.conditions] }),
       properties: [...parsed.properties],
     });
   }
@@ -1181,6 +1235,11 @@ function evaluateShape(
 ): ValidationResult[] {
   if (depth > MAX_SHAPE_DEPTH) return [];
   if (shape.deactivated === true) return [];
+  // `sh:condition`: the shape applies only to a focus node that conforms to every condition.
+  const conditions = shape.conditions ?? [];
+  if (conditions.length > 0 && !conditions.every((id) => conformsTo(context, id, focus, depth))) {
+    return [];
+  }
   const out: ValidationResult[] = [];
   // A property shape that declares no severity takes the one of the shape that owns it. Without
   // this, a node shape marked `sh:Info` reports its own constraints as Info and its properties' as
