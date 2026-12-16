@@ -611,74 +611,94 @@ async function main() {
           attempted += 1;
           continue;
         }
-        const prompt = buildLlms4olTermTypingPrompt(promptSample(record, prior), remaining);
-        const promptTokensEstimate =
-          estimateTokenUpperBound(prompt.system) +
-          estimateTokenUpperBound(prompt.user) +
-          estimateTokenUpperBound('\n\n');
-        if (!canAffordCall(spentCny, options.budgetCny, promptTokensEstimate, maxTokens, rates)) {
-          budgetStopped = selected.length - attempted;
-          break;
-        }
-        let reading;
-        try {
-          ensureLlm();
-          reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
-            temperature: 0,
-            maxTokens,
-          });
-        } catch (error) {
-          diagnostics.failedCalls += 1;
-          diagnostics.errors.push(`${record.id}: ${error.message}`);
-          break;
-        }
-        attempted += 1;
-        typingCalls += 1;
-        const snapshot = tally.snapshot();
-        promptTokens = snapshot.promptTokens;
-        completionTokens = snapshot.completionTokens;
-        spentCny = estimateCallCostCny(promptTokens, completionTokens, rates);
-        if (reading.finishReason === 'length') diagnostics.truncated += 1;
-        if (reading.content === '') diagnostics.emptyContent += 1;
-        const parsed = parsePredictedTriples(reading.content);
-        if (!parsed.ok) {
-          diagnostics.unparsed += 1;
-          if (diagnostics.rawSamples.length < 5) {
+        // A short answer that leaves requested terms unplaced is a coverage failure the parser
+        // cannot see: every triple returned is valid JSON. One bounded follow-up call asks only
+        // for what is still unplaced; two calls per case is the ceiling, so a model that keeps
+        // under-answering cannot run up the bill.
+        let acc = [...forced];
+        let callsForCase = 0;
+        let stopped = false;
+        while (callsForCase < 2) {
+          const mergedSoFar = mergeOf(record, prior, acc);
+          const pending = unplacedOf(record, mergedSoFar);
+          if (pending.length === 0) break;
+          const prompt = buildLlms4olTermTypingPrompt(promptSample(record, mergedSoFar), pending);
+          const promptTokensEstimate =
+            estimateTokenUpperBound(prompt.system) +
+            estimateTokenUpperBound(prompt.user) +
+            estimateTokenUpperBound('\n\n');
+          if (!canAffordCall(spentCny, options.budgetCny, promptTokensEstimate, maxTokens, rates)) {
+            budgetStopped = selected.length - attempted;
+            stopped = true;
+            break;
+          }
+          let reading;
+          try {
+            ensureLlm();
+            reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
+              temperature: 0,
+              maxTokens,
+            });
+          } catch (error) {
+            diagnostics.failedCalls += 1;
+            diagnostics.errors.push(`${record.id}: ${error.message}`);
+            stopped = true;
+            break;
+          }
+          callsForCase += 1;
+          if (callsForCase === 1) attempted += 1;
+          typingCalls += 1;
+          const snapshot = tally.snapshot();
+          promptTokens = snapshot.promptTokens;
+          completionTokens = snapshot.completionTokens;
+          spentCny = estimateCallCostCny(promptTokens, completionTokens, rates);
+          if (reading.finishReason === 'length') diagnostics.truncated += 1;
+          if (reading.content === '') diagnostics.emptyContent += 1;
+          const parsed = parsePredictedTriples(reading.content);
+          if (!parsed.ok) {
+            diagnostics.unparsed += 1;
+            if (diagnostics.rawSamples.length < 5) {
+              diagnostics.rawSamples.push({
+                id: record.id,
+                kind: parsed.reason,
+                content: reading.content.slice(0, 400),
+              });
+            }
+            break;
+          }
+          diagnostics.rejectedEntries += parsed.rejected;
+          if (parsed.triples.length === 0) {
+            diagnostics.parsedEmpty += 1;
+            if (diagnostics.rawSamples.length < 5) {
+              diagnostics.rawSamples.push({
+                id: record.id,
+                kind: 'parsed-empty',
+                content: reading.content.slice(0, 400),
+              });
+            }
+          }
+          if (parsed.rejected > 0 && diagnostics.rawSamples.length < 5) {
             diagnostics.rawSamples.push({
               id: record.id,
-              kind: parsed.reason,
+              kind: 'rejected-entries',
+              rejected: parsed.rejected,
               content: reading.content.slice(0, 400),
             });
           }
+          acc = [...acc, ...parsed.triples];
           predictions.set(
             record.id,
-            settle(record, mergeOf(record, prior, forced)),
+            settle(record, mergeOf(record, prior, acc)),
           );
-          continue;
+          if (callsForCase >= 2 || parsed.triples.length === 0) break;
         }
-        diagnostics.rejectedEntries += parsed.rejected;
-        if (parsed.triples.length === 0) {
-          diagnostics.parsedEmpty += 1;
-          if (diagnostics.rawSamples.length < 5) {
-            diagnostics.rawSamples.push({
-              id: record.id,
-              kind: 'parsed-empty',
-              content: reading.content.slice(0, 400),
-            });
-          }
+        if (callsForCase > 0 && predictions.get(record.id) === undefined) {
+          predictions.set(
+            record.id,
+            settle(record, mergeOf(record, prior, acc)),
+          );
         }
-        if (parsed.rejected > 0 && diagnostics.rawSamples.length < 5) {
-          diagnostics.rawSamples.push({
-            id: record.id,
-            kind: 'rejected-entries',
-            rejected: parsed.rejected,
-            content: reading.content.slice(0, 400),
-          });
-        }
-        predictions.set(
-          record.id,
-          settle(record, mergeOf(record, prior, [...forced, ...parsed.triples])),
-        );
+        if (stopped) break;
       }
     } finally {
       restore();
