@@ -110,6 +110,7 @@ const EXPORTS: readonly KernelExport[] = Object.freeze([
   { name: 'signFlipExact', kind: 'function', arity: 1 },
   { name: 'cohenDz', kind: 'function', arity: 1 },
   { name: 'passAtK', kind: 'function', arity: 2 },
+  { name: 'extendAlignmentZone', kind: 'function', arity: 4 },
 ]);
 
 export const ONTOLOGY_KERNEL_MANIFEST: KernelManifest = Object.freeze({

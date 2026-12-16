@@ -1455,6 +1455,16 @@ const ROWS: readonly Row[] = [
     'missing, duplicate and unknown scores are refused; empty/error/abstain count as 0; Holm, seeded cluster bootstrap, exact sign-flip (n<=16), dz and pass^k are fixed',
     'shipped',
   ],
+  [
+    'O-119',
+    'Selective alignment completion on closed vocabularies',
+    'learning',
+    'core/ontology/learning/alignment.ts: proposeAlignments, extendAlignmentZone',
+    ['ontology-alignment', 'ontology-oaei-oracle'],
+    ['OAEI'],
+    'token-normalised label keys lift the Conference ra1-M1 reading from 129/18/130 to 139/19/120 (P 0.8797, R 0.5367, F1 0.6667) with consistency violations 0; a caller assignment is admitted only for declared classes of both sides, at most one target per source, and carries the caller-supplied cue',
+    'shipped',
+  ],
 ];
 
 export const ONTOLOGY_CAPABILITIES: readonly Capability[] = ROWS.map((row) => {

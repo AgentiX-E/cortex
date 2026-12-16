@@ -292,6 +292,7 @@ HYBRID_SCORING_PATH = "cortex-core/src/retrieval/hybrid-scoring.ts"
 MECHANISM_ABLATION_PATH = "cortex-eval/src/mechanism-ablation.ts"
 DOMAIN_TOOLS_PATH = "cortex-ai/src/agent/domain-tools.ts"
 OAEI_PATH = "cortex-eval/src/ontology-oaei.ts"
+OAEI_ORACLE_PATH = "cortex-eval/src/ontology-oaei-oracle.ts"
 LLMS4OL_PATH = "cortex-eval/src/ontology-llms4ol.ts"
 # The ontology kernel is two files wide in the sense that matters: the subpath is the surface and
 # the gate is the one product-side consumer. Matched by prefix and by suffix rather than by listing
@@ -396,7 +397,7 @@ def category(orphan: str) -> str:
             return "failure-stability-public-api"
         if path.endswith(MECHANISM_ABLATION_PATH):
             return "mechanism-ablation-instrument-api"
-        if path.endswith(OAEI_PATH):
+        if path.endswith(OAEI_PATH) or path.endswith(OAEI_ORACLE_PATH):
             return "oaei-conference-instrument-api"
         if path.endswith(LLMS4OL_PATH):
             return "llms4ol-challenge-instrument-api"
