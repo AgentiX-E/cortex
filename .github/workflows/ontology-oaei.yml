@@ -12,10 +12,11 @@
 # With `oracle=deepseek`, one selective completion call per pair asks for a JSON map from unmatched
 # source class names to unmatched target class names; the answer is mapped back to declared IDs and
 # admitted through `extendAlignmentZone` (declared endpoints, one target per source, the
-# `caller-supplied` cue) under a pre-call budget guard. With `verify=true`, those proposals are then
-# held and sent to a second strict yes/no pass in batches of `verify-batch` pairs; only candidates
-# answered true are admitted. The lexical arm stays the default and costs 0 CNY; the oracle arm is
-# one deliberate dispatch and records its token bill beside the score.
+# `caller-supplied` cue) under a pre-call budget guard. With `verify=true` (the default when the
+# oracle arm is selected), those proposals are then held and sent to a second strict yes/no pass in
+# batches of `verify-batch` pairs; only candidates answered true are admitted. The lexical arm stays
+# the default and costs 0 CNY; the oracle arm is one deliberate dispatch and records its token bill
+# beside the score.
 #
 # ## Which reference this is, stated on every run
 #
@@ -74,9 +75,9 @@ on:
         default: 'default'
         type: string
       verify:
-        description: 'Verify proposed oracle assignments with a strict second pass (requires oracle=deepseek)'
+        description: 'Verify proposed oracle assignments with a strict second pass (default true; requires oracle=deepseek; false keeps the proposal-only ablation arm)'
         required: false
-        default: 'false'
+        default: 'true'
         type: string
       verify-batch:
         description: 'Candidate pairs per verification call'
