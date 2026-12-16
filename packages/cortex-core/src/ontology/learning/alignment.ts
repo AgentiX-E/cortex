@@ -387,13 +387,14 @@ function isLanguage(iriValue: string): boolean {
  *   malformed quad rather than a statement about the model — counting it would make a caller's typo
  *   look like a non-conservative merge.
  * - A blank object is refused: it names a class expression whose vocabulary is somewhere else.
+ *   A triple term object is refused for the same reason: its vocabulary is nested inside it.
  */
 function mentionsOnly(quad: Quad, vocabulary: ReadonlySet<string>): boolean {
   if (quad.s.kind !== 'iri' || !vocabulary.has(quad.s.value)) return false;
   if (quad.p.kind !== 'iri') return false;
   if (!isLanguage(quad.p.value) && !vocabulary.has(quad.p.value)) return false;
   if (quad.o.kind === 'literal') return vocabulary.has(quad.p.value);
-  if (quad.o.kind === 'blank') return false;
+  if (quad.o.kind === 'blank' || quad.o.kind === 'triple') return false;
   return vocabulary.has(quad.o.value) || isLanguage(quad.o.value);
 }
 

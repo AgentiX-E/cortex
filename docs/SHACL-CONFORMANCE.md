@@ -57,7 +57,7 @@ network. With no arguments the tool verifies the committed files against the man
 
 | feature | state |
 |---|---|
-| constraint components | 28 of 28 in SHACL 1.0 Core plus 9 SHACL 1.2 components (37 total), listed in `IMPLEMENTED_COMPONENTS` |
+| constraint components | 28 of 28 in SHACL 1.0 Core plus 10 SHACL 1.2 components (38 total), listed in `IMPLEMENTED_COMPONENTS` |
 | target selectors | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, implicit class targets, `sh:targetWhere` |
 | property paths | all six constructors, with cycle-safe closures and a depth budget |
 | `sh:severity` | any IRI, with the three well-known ones rendered by local name |
@@ -190,18 +190,18 @@ publication base, content-addressed blank nodes, unnormalised literals), and
 This is a **reading, not a conformance claim**, and the tool prints every part of the denominator:
 
 ```
-suite core12  snapshot 6c5ff0401783  fixture 187 files  digest fe044825f549d606
-cases 163  runnable 163  partial 163/163  full 163/163  blocked 0
+suite core12  snapshot 6c5ff0401783  fixture 197 files  digest 2fbfd54ed00ab943
+cases 173  runnable 173  partial 173/173  full 173/173  blocked 0
 ```
 
 | part | count | meaning |
 |---|---|---|
 | source files | 197 | every `.ttl` under `shacl12-test-suite/tests/core/` |
-| converted files | 187 | parsed and canonicalised to N-Triples |
-| unconvertible files | 10 | use RDF 1.2 Turtle annotation syntax (`{\| … \|}`) or triple terms (`<<( … )>>`), which `rdflib 7.5.0` cannot parse; each is recorded in the manifest with its blob hash and parser error rather than dropped silently |
-| cases | 163 | `sht:Validate` entries discovered in the converted files (includes `sht:proposed` entries; the suite marks 11 of them so) |
-| runnable | 163 | cases whose shapes graph uses no uninterpreted predicate |
-| partial / full | 163 / 163 | `sh:conforms` matches / the report matches after the suite's normalisation |
+| converted files | 197 | parsed and canonicalised to N-Triples (RDF 1.1 Turtle with `rdflib`, RDF 1.2 syntax with the `pyoxigraph` fallback) |
+| unconvertible files | 0 | the ten files that use RDF 1.2 annotation syntax (`{\| … \|}`), triple terms (`<<( … )>>`) and directional language tags (`@ar--ltr`) now convert; the earlier 163-case reading omitted the ten cases those files declare |
+| cases | 173 | `sht:Validate` entries discovered in the converted files (includes `sht:proposed` entries; the suite marks 11 of them so) |
+| runnable | 173 | cases whose shapes graph uses no uninterpreted predicate |
+| partial / full | 173 / 173 | `sh:conforms` matches / the report matches after the suite's normalisation |
 | blocked | 0 | every converted case runs against an interpreted shapes graph |
 | failed | 0 | runnable cases whose report differs |
 
@@ -244,8 +244,25 @@ shape, `sh:values` adds constant node expressions to a property shape's value no
 sh:ByTypes` derives the allow-list with the specification's `collectProperties` algorithm over the
 shapes graph plus `rdf:type`, `sh:someValue` requires at least one conforming value node, and
 `sh:singleLine` rejects the four line-break characters for literals. Every accompanying malformed
-parameter is reported in `ignored` rather than dropped. The remaining gap of the snapshot is the 10
-RDF 1.2 syntax files the converter cannot parse with `rdflib 7.5.0`.
+parameter is reported in `ignored` rather than dropped.
+
+RDF 1.2 terms and the reifier rules are implemented end to end in the product kernel rather than
+reserved for the fixtures:
+
+- `terms.ts` gains a `TripleTerm` kind (canonical key `T(<<subject predicate object>>)`) and a
+  `direction` field on literals (`rdf:dirLangString`); `ntriples.ts` parses and serialises
+  `<<( … )>>` and `@lang--ltr`/`@lang--rtl`.
+- `sh:nodeKind` adds `sh:TripleTerm` (seven node kinds total; triple terms match only it).
+- Reifier annotations (`S P O {| sh:message … |}`) are indexed from `rdf:reifies` triples: a
+  `sh:message` or `sh:severity` on a reifier overrides the shape's value for that constraint, and
+  `sh:deactivated true` removes that one constraint or `sh:property` link without deactivating the
+  shape.
+- `sh:reifierShape` / `sh:reificationRequired` (`sh:ReifierShapeConstraintComponent`, the 38th
+  component): every reifier of `(focus, path, value)` must conform to the named shape, one result per
+  non-conforming reifier, and a missing reifier fails when required.
+- `sh:uniqueLang` keys directional tags by language plus direction (`ar--ltr` and `ar--rtl` differ).
+- The converter tries `rdflib` first and falls back to `pyoxigraph` on RDF 1.2 Turtle; all 197 files
+  convert and no file is recorded as unconvertible.
 
 `--check` stays strict for the 1.0 suite; `--drift` holds the recorded 1.2 split steady and fails only
 when the reading moves, so the known gaps are recorded as a baseline rather than gating the build.

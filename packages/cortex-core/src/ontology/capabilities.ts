@@ -1361,7 +1361,7 @@ export function validateCapabilities(
     if (seen.has(capability.id)) violations.push({ id: capability.id, problem: 'duplicate id' });
     seen.add(capability.id);
     // Three digits are allowed because the inventory is no longer bounded by ninety rows: the
-    // constraint table alone is thirty-seven components across SHACL 1.0 and 1.2, and grouping them
+    // constraint table alone is thirty-eight components across SHACL 1.0 and 1.2, and grouping them
     // into ten rows to stay under an arbitrary ceiling would hide the granularity a reader is here for.
     if (!/^O-\d{2,3}$/.test(capability.id)) {
       violations.push({ id: capability.id, problem: 'id is not O-N or O-NNN' });

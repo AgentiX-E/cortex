@@ -76,12 +76,32 @@ export type Literal = {
    * would otherwise produce different `value`s for the same term.
    */
   readonly language?: string;
+  /**
+   * The base direction of an `rdf:dirLangString` literal (`ltr` or `rtl`), or absent.
+   *
+   * RDF 1.2 adds directional language-tagged strings; the direction participates in term identity
+   * and in `sh:uniqueLang`, where `"A"@ar--ltr` and `"A"@ar--rtl` are different language tags.
+   */
+  readonly direction?: 'ltr' | 'rtl';
 };
 
 /** A blank node. `label` is content-derived for projections; see `blankFrom`. */
 export type BlankNode = { readonly kind: 'blank'; readonly label: string };
 
-export type Term = Iri | Literal | BlankNode;
+/**
+ * A triple term (RDF 1.2): a subject, an IRI predicate and an object treated as one term.
+ *
+ * It is a value like any other term, so `termKey` gives it a canonical spelling and it can appear
+ * as the object of `rdf:reifies` or as a value node checked against `sh:nodeKind sh:TripleTerm`.
+ */
+export type TripleTerm = {
+  readonly kind: 'triple';
+  readonly subject: Term;
+  readonly predicate: Iri;
+  readonly object: Term;
+};
+
+export type Term = Iri | Literal | BlankNode | TripleTerm;
 
 /**
  * A triple in the default graph.
@@ -112,6 +132,22 @@ export function literal(value: string, datatype: string = `${XSD}string`): Liter
  */
 export function langLiteral(value: string, language: string): Literal {
   return { kind: 'literal', value, datatype: `${RDF}langString`, language: language.toLowerCase() };
+}
+
+/** A directional language-tagged literal (`rdf:dirLangString`, RDF 1.2). */
+export function dirLangLiteral(value: string, language: string, direction: 'ltr' | 'rtl'): Literal {
+  return {
+    kind: 'literal',
+    value,
+    datatype: `${RDF}dirLangString`,
+    language: language.toLowerCase(),
+    direction,
+  };
+}
+
+/** A triple term: three terms as one value. */
+export function tripleTerm(subject: Term, predicate: Iri, object: Term): TripleTerm {
+  return { kind: 'triple', subject, predicate, object };
 }
 
 export function blankNode(label: string): BlankNode {
@@ -155,8 +191,12 @@ export function termKey(term: Term): string {
     // The tag sits between the text and the datatype rather than replacing it: `rdf:langString` is
     // the datatype of a tagged literal, so dropping it would make `"a"@en` and `"a"` differ only by
     // a field a consumer might not look at. Keeping both makes every difference visible in one key.
-    const tag = term.language === undefined ? '' : `@${term.language}`;
+    const suffix = term.direction === undefined ? '' : `--${term.direction}`;
+    const tag = term.language === undefined ? '' : `@${term.language}${suffix}`;
     return `L"${term.value}"${tag}^^<${term.datatype}>`;
+  }
+  if (term.kind === 'triple') {
+    return `T(<<${termKey(term.subject)} ${termKey(term.predicate)} ${termKey(term.object)}>>)`;
   }
   return `B_:${term.label}`;
 }

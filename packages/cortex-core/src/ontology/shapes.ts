@@ -114,6 +114,7 @@ export const IMPLEMENTED_COMPONENTS = [
   'sh:SubsetOfConstraintComponent',
   'sh:RootClassConstraintComponent',
   'sh:UniqueValuesForConstraintComponent',
+  'sh:ReifierShapeConstraintComponent',
 ] as const;
 
 export type ConstraintComponent = (typeof IMPLEMENTED_COMPONENTS)[number];
@@ -133,7 +134,7 @@ export type ShapeSeverity = string;
 /** The five severities SHACL 1.2 names, in decreasing order of weight. */
 export const WELL_KNOWN_SEVERITIES = ['Violation', 'Warning', 'Info', 'Debug', 'Trace'] as const;
 
-export type NodeKind = 'iri' | 'literal' | 'blank';
+export type NodeKind = 'iri' | 'literal' | 'blank' | 'triple';
 
 /** One target selector. A shape may declare several; the focus set is their union. */
 export type ShapeTarget =
@@ -143,8 +144,18 @@ export type ShapeTarget =
   | { readonly kind: 'objectsOf'; readonly predicate: string }
   | { readonly kind: 'where'; readonly shape: string };
 
-/** A constraint as data. The `component` field is what the report names. */
-export type Constraint =
+/**
+ * Constraint-level overrides declared by reifying a shape's parameter triple (SHACL 1.2).
+ *
+ * `sh:message` and `sh:severity` on a reifier take precedence over the shape's own declarations,
+ * and `sh:deactivated` removes that one constraint rather than the whole shape.
+ */
+export type ConstraintAnnotations = {
+  readonly message?: string;
+  readonly severity?: ShapeSeverity;
+};
+
+type ConstraintCore =
   | { readonly component: 'sh:MinCountConstraintComponent'; readonly minCount: number }
   | { readonly component: 'sh:MaxCountConstraintComponent'; readonly maxCount: number }
   | {
@@ -217,7 +228,15 @@ export type Constraint =
   | {
       readonly component: 'sh:UniqueValuesForConstraintComponent';
       readonly properties: readonly string[];
+    }
+  | {
+      readonly component: 'sh:ReifierShapeConstraintComponent';
+      readonly shape: string;
+      readonly required: boolean;
     };
+
+/** A constraint as data. The `component` field is what the report names. */
+export type Constraint = ConstraintCore & ConstraintAnnotations;
 
 /**
  * A shape: a node shape when `path` is absent, a property shape when it is present.
@@ -437,7 +456,7 @@ function numberAt(read: Reader, property: string, ignored: Set<string>): number 
 function stringAt(read: Reader, property: string): string | undefined {
   const term = single(read, property);
   if (term === undefined) return undefined;
-  return term.kind === 'blank' ? undefined : term.value;
+  return term.kind === 'blank' || term.kind === 'triple' ? undefined : term.value;
 }
 
 function iriObjects(read: Reader, property: string): readonly string[] {
@@ -499,6 +518,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   const index = indexQuads(quads);
   const ignored = new Set<string>();
   const drafts = new Map<string, Draft>();
+  const notes = reifierNotes(index);
 
   const parse = (node: Term): Draft => {
     const key = termKey(node);
@@ -509,7 +529,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     // ordinary recursive shape and must terminate.
     const draft: Draft = { id: key, targets: [], constraints: [], conditions: [], properties: [] };
     drafts.set(key, draft);
-    fill(index, node, draft, ignored, parse);
+    fill(index, node, draft, ignored, parse, notes);
     return draft;
   };
 
@@ -641,12 +661,59 @@ function closedTypesIndex(index: QuadIndex): Readonly<Record<string, readonly st
   return record;
 }
 
+/** The key of one statement, so a reifier of `(s p o)` can be found from the triple alone. */
+function tripleKey(subject: Term, predicate: Term, object: Term): string {
+  return `${termKey(subject)}\u0000${termKey(predicate)}\u0000${termKey(object)}`;
+}
+
+type ReifierNote = {
+  readonly message?: string;
+  readonly severity?: ShapeSeverity;
+  readonly deactivated?: boolean;
+};
+
+type ReifierNotes = ReadonlyMap<string, readonly ReifierNote[]>;
+
+/**
+ * Index the reifiers of every triple in one graph (SHACL 1.2).
+ *
+ * RDF 1.2 annotation syntax `S P O {| sh:message ... |}` adds a node `r` with
+ * `r rdf:reifies <<( S P O )>>` and the annotation triples. `sh:message` and `sh:severity` on such
+ * a reifier take precedence over the shape's own declarations for that parameter, and
+ * `sh:deactivated true` removes that one parameter (constraint or property link) without turning
+ * off the whole shape.
+ */
+function reifierNotes(index: QuadIndex): ReifierNotes {
+  const out = new Map<string, ReifierNote[]>();
+  for (const quadruple of index.match({ p: iri(`${RDF}reifies`) })) {
+    if (quadruple.o.kind !== 'triple') continue;
+    const reifier = quadruple.s;
+    const messageTerm = index.objectsOf(reifier, iri(`${SHACL}message`))[0];
+    const message =
+      messageTerm !== undefined && messageTerm.kind === 'literal' ? messageTerm.value : undefined;
+    const severity = severityOf(index.objectsOf(reifier, iri(`${SHACL}severity`))[0]);
+    const deactivated = isTrue(index.objectsOf(reifier, iri(`${SHACL}deactivated`))[0]);
+    if (message === undefined && severity === undefined && !deactivated) continue;
+    const key = tripleKey(quadruple.o.subject, quadruple.o.predicate, quadruple.o.object);
+    const note: ReifierNote = {
+      ...(message === undefined ? {} : { message }),
+      ...(severity === undefined ? {} : { severity }),
+      ...(deactivated ? { deactivated: true } : {}),
+    };
+    const existing = out.get(key);
+    if (existing === undefined) out.set(key, [note]);
+    else existing.push(note);
+  }
+  return out;
+}
+
 function fill(
   index: QuadIndex,
   node: Term,
   draft: Draft,
   ignored: Set<string>,
   parse: (node: Term) => Draft,
+  notes: ReifierNotes,
 ): void {
   const consumed = new Set<string>();
   const read: Reader = (property) => {
@@ -774,7 +841,7 @@ function fill(
         if (valid) kinds = [...collected].sort(codePointCompare);
       }
     }
-    if (kinds === undefined) ignored.add('sh:nodeKind (value is not one of the six node kinds)');
+    if (kinds === undefined) ignored.add('sh:nodeKind (value is not one of the seven node kinds)');
     else draft.constraints.push({ component: 'sh:NodeKindConstraintComponent', nodeKinds: kinds });
   }
 
@@ -1137,7 +1204,20 @@ function fill(
     }
   }
 
+  const reifierShape = take('reifierShape');
+  const reificationRequired = isTrue(single(read, 'reificationRequired'));
+  if (reifierShape !== undefined) {
+    parse(reifierShape);
+    draft.constraints.push({
+      component: 'sh:ReifierShapeConstraintComponent',
+      shape: termKey(reifierShape),
+      required: reificationRequired,
+    });
+  }
+
   for (const child of read('property')) {
+    const propertyKey = tripleKey(node, iri(`${SHACL}property`), child);
+    if (notes.get(propertyKey)?.some((note) => note.deactivated === true) === true) continue;
     const parsed = parse(child);
     draft.properties.push({
       id: parsed.id,
@@ -1153,6 +1233,25 @@ function fill(
       properties: [...parsed.properties],
     });
   }
+
+  // Apply constraint-level reifier annotations (SHACL 1.2): a reifier on the parameter triple can
+  // deactivate that constraint or override its message and severity while the shape stays active.
+  const annotated: Constraint[] = [];
+  for (const constraint of draft.constraints) {
+    const parameter = COMPONENT_PARAMETER[constraint.component];
+    const value = index.objectsOf(node, iri(`${SHACL}${parameter}`))[0];
+    const note =
+      value === undefined
+        ? undefined
+        : notes.get(tripleKey(node, iri(`${SHACL}${parameter}`), value))?.[0];
+    if (note?.deactivated === true) continue;
+    annotated.push({
+      ...constraint,
+      ...(note?.message === undefined ? {} : { message: note.message }),
+      ...(note?.severity === undefined ? {} : { severity: note.severity }),
+    });
+  }
+  draft.constraints.splice(0, draft.constraints.length, ...annotated);
 
   // What this shape states in the SHACL namespace and nothing above read.
   //
@@ -1174,19 +1273,66 @@ function fill(
 }
 
 /**
- * The six node kinds: three atomic and three disjunctive.
+ * The seven node kinds: four atomic and three disjunctive.
  *
  * The disjunctions are not a convenience — `core/node/nodeKind-001` uses them, and a reader that
- * only knew the three atomic values would decline the whole case.
+ * only knew the three atomic values would decline the whole case. SHACL 1.2 adds the atomic
+ * `sh:TripleTerm`.
  */
 const NODE_KINDS: ReadonlyMap<string, readonly NodeKind[]> = new Map<string, readonly NodeKind[]>([
   [`${SHACL}IRI`, ['iri']],
   [`${SHACL}Literal`, ['literal']],
   [`${SHACL}BlankNode`, ['blank']],
+  [`${SHACL}TripleTerm`, ['triple']],
   [`${SHACL}BlankNodeOrIRI`, ['blank', 'iri']],
   [`${SHACL}BlankNodeOrLiteral`, ['blank', 'literal']],
   [`${SHACL}IRIOrLiteral`, ['iri', 'literal']],
 ]);
+
+/**
+ * The primary SHACL parameter each constraint is read from, so a reifier on that parameter triple
+ * can carry `sh:message` / `sh:severity` / `sh:deactivated` for that constraint alone.
+ */
+const COMPONENT_PARAMETER: Readonly<Record<ConstraintComponent, string>> = {
+  'sh:MinCountConstraintComponent': 'minCount',
+  'sh:MaxCountConstraintComponent': 'maxCount',
+  'sh:DatatypeConstraintComponent': 'datatype',
+  'sh:NodeKindConstraintComponent': 'nodeKind',
+  'sh:ClassConstraintComponent': 'class',
+  'sh:InConstraintComponent': 'in',
+  'sh:HasValueConstraintComponent': 'hasValue',
+  'sh:MinLengthConstraintComponent': 'minLength',
+  'sh:MaxLengthConstraintComponent': 'maxLength',
+  'sh:PatternConstraintComponent': 'pattern',
+  'sh:MinInclusiveConstraintComponent': 'minInclusive',
+  'sh:MaxInclusiveConstraintComponent': 'maxInclusive',
+  'sh:MinExclusiveConstraintComponent': 'minExclusive',
+  'sh:MaxExclusiveConstraintComponent': 'maxExclusive',
+  'sh:EqualsConstraintComponent': 'equals',
+  'sh:DisjointConstraintComponent': 'disjoint',
+  'sh:LessThanConstraintComponent': 'lessThan',
+  'sh:LessThanOrEqualsConstraintComponent': 'lessThanOrEquals',
+  'sh:LanguageInConstraintComponent': 'languageIn',
+  'sh:UniqueLangConstraintComponent': 'uniqueLang',
+  'sh:ClosedConstraintComponent': 'closed',
+  'sh:AndConstraintComponent': 'and',
+  'sh:OrConstraintComponent': 'or',
+  'sh:XoneConstraintComponent': 'xone',
+  'sh:NotConstraintComponent': 'not',
+  'sh:NodeConstraintComponent': 'node',
+  'sh:QualifiedMinCountConstraintComponent': 'qualifiedMinCount',
+  'sh:QualifiedMaxCountConstraintComponent': 'qualifiedMaxCount',
+  'sh:MinListLengthConstraintComponent': 'minListLength',
+  'sh:MaxListLengthConstraintComponent': 'maxListLength',
+  'sh:MemberShapeConstraintComponent': 'memberShape',
+  'sh:UniqueMembersConstraintComponent': 'uniqueMembers',
+  'sh:SomeValueConstraintComponent': 'someValue',
+  'sh:SingleLineConstraintComponent': 'singleLine',
+  'sh:SubsetOfConstraintComponent': 'subsetOf',
+  'sh:RootClassConstraintComponent': 'rootClass',
+  'sh:UniqueValuesForConstraintComponent': 'uniqueValuesFor',
+  'sh:ReifierShapeConstraintComponent': 'reifierShape',
+};
 
 /**
  * The numeric value of a literal, or `null` when the literal is not a number.
@@ -1281,7 +1427,7 @@ function hasLineBreak(text: string): boolean {
 }
 
 function stringForm(term: Term): string | null {
-  return term.kind === 'blank' ? null : term.value;
+  return term.kind === 'blank' || term.kind === 'triple' ? null : term.value;
 }
 
 /**
@@ -1402,6 +1548,7 @@ function wellFormed(term: Term): boolean {
 type Context = {
   readonly index: QuadIndex;
   readonly shapes: ReadonlyMap<string, Shape>;
+  readonly reifiers: ReadonlyMap<string, readonly Term[]>;
   readonly closedTypes?: Readonly<Record<string, readonly string[]>>;
   uniqueValueIndex?: Map<string, ReadonlyMap<string, readonly Term[]>>;
 };
@@ -1584,17 +1731,23 @@ function evaluateShape(
   }
   const resultPath = path === undefined ? undefined : renderPath(path);
   const message = shape.message;
-  const base = (component: ConstraintComponent, value?: Term): ValidationResult => ({
-    focusNode: focus,
-    ...(resultPath === undefined ? {} : { resultPath }),
-    sourceConstraintComponent: component,
-    sourceShape: shape.id,
-    severity,
-    ...(value === undefined ? {} : { value }),
-    ...(message === undefined ? {} : { message }),
-  });
+  let active: Constraint | undefined;
+  const base = (component: ConstraintComponent, value?: Term): ValidationResult => {
+    const resultSeverity = active?.severity ?? severity;
+    const resultMessage = active?.message ?? message;
+    return {
+      focusNode: focus,
+      ...(resultPath === undefined ? {} : { resultPath }),
+      sourceConstraintComponent: component,
+      sourceShape: shape.id,
+      severity: resultSeverity,
+      ...(value === undefined ? {} : { value }),
+      ...(resultMessage === undefined ? {} : { message: resultMessage }),
+    };
+  };
 
   for (const constraint of shape.constraints) {
+    active = constraint;
     switch (constraint.component) {
       case 'sh:MinCountConstraintComponent':
         if (values.length < constraint.minCount) out.push(base(constraint.component));
@@ -1745,8 +1898,14 @@ function evaluateShape(
         const duplicate = new Set<string>();
         for (const value of values) {
           if (value.kind !== 'literal' || value.language === undefined) continue;
-          if (seen.has(value.language)) duplicate.add(value.language);
-          seen.add(value.language);
+          // A directional language tag is part of the tag identity: `ar--ltr` and `ar--rtl` are two
+          // languages, while two `ar--ltr` values collide.
+          const tag =
+            value.direction === undefined
+              ? value.language
+              : `${value.language}--${value.direction}`;
+          if (seen.has(tag)) duplicate.add(tag);
+          seen.add(tag);
         }
         for (const tag of [...duplicate].sort(codePointCompare)) {
           void tag;
@@ -1773,6 +1932,8 @@ function evaluateShape(
         }
         // On a property shape the value nodes are constrained, not the focus node
         // (`core12/property/closed-001`); on a node shape it is the focus node itself.
+        const closedSeverity = constraint.severity ?? severity;
+        const closedMessage = constraint.message ?? message;
         for (const node of values) {
           for (const quadruple of context.index.match({ s: node })) {
             if (quadruple.p.kind !== 'iri' || allowed.has(quadruple.p.value)) continue;
@@ -1781,9 +1942,9 @@ function evaluateShape(
               resultPath: quadruple.p.value,
               sourceConstraintComponent: constraint.component,
               sourceShape: shape.id,
-              severity,
+              severity: closedSeverity,
               value: quadruple.o,
-              ...(message === undefined ? {} : { message }),
+              ...(closedMessage === undefined ? {} : { message: closedMessage }),
             });
           }
         }
@@ -1894,6 +2055,25 @@ function evaluateShape(
           if (!ok) out.push(base(constraint.component, value));
         }
         break;
+      case 'sh:ReifierShapeConstraintComponent': {
+        // SHACL 1.2: for each value node, every reifier of `(focus, path, value)` must conform to
+        // the named shape; a required reification that is absent is itself a failure.
+        if (shape.path?.kind !== 'predicate') break;
+        const predicate = iri(shape.path.iri);
+        for (const value of values) {
+          const reifierNodes = context.reifiers.get(tripleKey(focus, predicate, value)) ?? [];
+          if (reifierNodes.length === 0) {
+            if (constraint.required) out.push(base(constraint.component, value));
+            continue;
+          }
+          for (const reifierNode of reifierNodes) {
+            if (!conformsTo(context, constraint.shape, reifierNode, depth)) {
+              out.push(base(constraint.component, value));
+            }
+          }
+        }
+        break;
+      }
       case 'sh:UniqueValuesForConstraintComponent': {
         const properties = [...constraint.properties].sort(codePointCompare);
         const cacheKey = `${shape.id}\u0000${properties.join('\u0000')}`;
@@ -1976,9 +2156,18 @@ export function validateShapes(
     for (const property of shape.properties) register(property);
   };
   for (const shape of shapes.shapes) register(shape);
+  const reifierIndex = new Map<string, Term[]>();
+  for (const quadruple of index.match({ p: iri(`${RDF}reifies`) })) {
+    if (quadruple.o.kind !== 'triple') continue;
+    const key = tripleKey(quadruple.o.subject, quadruple.o.predicate, quadruple.o.object);
+    const existing = reifierIndex.get(key);
+    if (existing === undefined) reifierIndex.set(key, [quadruple.s]);
+    else existing.push(quadruple.s);
+  }
   const context: Context = {
     index,
     shapes: byId,
+    reifiers: reifierIndex,
     ...(shapes.closedTypes === undefined ? {} : { closedTypes: shapes.closedTypes }),
   };
 

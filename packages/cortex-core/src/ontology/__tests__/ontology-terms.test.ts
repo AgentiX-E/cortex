@@ -11,14 +11,17 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  RDF,
   blankFrom,
   canonicalQuads,
   codePointCompare,
+  dirLangLiteral,
   fingerprintQuads,
   iri,
   literal,
   quadKey,
   termKey,
+  tripleTerm,
   type Quad,
 } from '../terms.js';
 
@@ -135,5 +138,27 @@ describe('blankFrom', () => {
 
   it('separates parts, so a join of two parts cannot equal a join of one', () => {
     expect(blankFrom('ab').label).not.toBe(blankFrom('a', 'b').label);
+  });
+});
+
+describe('RDF 1.2 term identity', () => {
+  it('gives a triple term a canonical spelling that includes its three parts', () => {
+    const term = tripleTerm(iri(`${EX}a`), iri(`${EX}p`), literal('1'));
+    expect(termKey(term)).toBe(
+      `T(<<I<${EX}a> I<${EX}p> L"1"^^<http://www.w3.org/2001/XMLSchema#string>>>)`,
+    );
+  });
+
+  it('separates directional language tags from each other and from plain language tags', () => {
+    const ltr = dirLangLiteral('A', 'ar', 'ltr');
+    const rtl = dirLangLiteral('A', 'ar', 'rtl');
+    const plain = {
+      kind: 'literal' as const,
+      value: 'A',
+      datatype: `${RDF}langString`,
+      language: 'ar',
+    };
+    expect(new Set([termKey(ltr), termKey(rtl), termKey(plain)]).size).toBe(3);
+    expect(termKey(ltr)).toContain('@ar--ltr');
   });
 });

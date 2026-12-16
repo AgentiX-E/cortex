@@ -30,3 +30,10 @@ requests>=2.31,<3
 # argument that a control which skips is a control that is not there, so an undeclared
 # dependency here fails the gate on a clean runner instead of passing quietly.
 PyYAML>=6,<7
+
+# RDF parsers for `tools/shacl-core-snapshot.py`. The converter prefers `rdflib` for RDF 1.1
+# Turtle and falls back to `pyoxigraph` for the RDF 1.2 syntax (triple terms, annotation blocks,
+# directional language tags) that `rdflib 7.x` rejects. Declared here because the snapshot tests
+# exercise a real conversion rather than injecting a fake parser for it.
+rdflib>=7.5,<8
+pyoxigraph>=0.5,<0.6

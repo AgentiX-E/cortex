@@ -1,9 +1,10 @@
 {
  "converted": {
+  "pyoxigraph": "0.5.14",
   "rdflib": "7.5.0",
   "tool": "tools/shacl-core-snapshot.py"
  },
- "digest": "fe044825f549d60698c90b6a61b15c125603295eb6aa1aaab25bc9d49fecf563",
+ "digest": "2fbfd54ed00ab94308fc6f770da79d1641c054438d3a7f276a9248ecff5d5e75",
  "files": {
   "complex/manifest.ttl": {
    "blob": "7053bdc5a1359492ce4597581f85bfa9107b8207",
@@ -95,6 +96,11 @@
    "nt": "0535c470fa3c56b8784b4166d9c5e5bb316bda43a2a49837283a4bd9c40dc993",
    "statements": 25
   },
+  "misc/deactivated-003.ttl": {
+   "blob": "563d2353976ec787c395c700a380c67c6692ba2a",
+   "nt": "7962bfb5e2e1d2e6782836d70c06e689ad3e383824517238262721eeedcc0d6a",
+   "statements": 26
+  },
   "misc/deactivated-004.ttl": {
    "blob": "b091dfeb82e8ad6db24ca55d2b8259c2f777c3e7",
    "nt": "5a8b304c9a0b034f14845f8863b00c01f01656b9308d2b23256a9b3d8a305a6a",
@@ -110,6 +116,16 @@
    "nt": "13e56c64099d413f9397562f0382eeb45ed2c2ce3bf13b1794d5f77937cd7994",
    "statements": 27
   },
+  "misc/message-002.ttl": {
+   "blob": "17c225ff0ad2de6f19974c189854dba5e3ae7620",
+   "nt": "53e9a81ba9470d90d0842f9967db4ffe90328c403445deebc959c0286e9e6a39",
+   "statements": 28
+  },
+  "misc/message-003.ttl": {
+   "blob": "69e7af8e718608f1afe4e5a8917916e1d09f3956",
+   "nt": "81079f769f54c1d1bd5632a73f3d2adf2ba17978db164fe8ba0de75d9754b0d0",
+   "statements": 37
+  },
   "misc/severity-001.ttl": {
    "blob": "d50ad73d7be91c1e726dc5756715765eca8b06f7",
    "nt": "035fd8fde491493bfbdf7a281c1d2ed775fb0e80d415680bc7d7d8b28ca29ce0",
@@ -120,6 +136,11 @@
    "nt": "dfe965bd062a4292d9864857097ec833758bdbc369157508c5ecdb4891916e9d",
    "statements": 37
   },
+  "misc/severity-003.ttl": {
+   "blob": "065abd8a7eb5ff3e77de423c4faab6f65abbf165",
+   "nt": "11c0f420a3a4806838b7766893bbe09b55e1e70a716d0dbcd39f2e007aba218c",
+   "statements": 26
+  },
   "misc/severity-004.ttl": {
    "blob": "b1c3f66097946285015170721be84abf4335e245",
    "nt": "acf19012dc59b4708ce7e08ee096bf89e0a3b15b56a414be4d941a5c9dd2fd3e",
@@ -129,6 +150,11 @@
    "blob": "dc3c491c9245837fb0941956cfc8ae567266755b",
    "nt": "d7c63c3c9ca0bfe82f3427d06e28ead49f78e886a6cbaf81449689cae445893d",
    "statements": 25
+  },
+  "misc/severity-006.ttl": {
+   "blob": "c005a3889444d9baa15961f46887f5ba0e41145b",
+   "nt": "571fc3c14a1b77720f88277647e53c56e1fff18a6db3c16c5a43d95288719a91",
+   "statements": 35
   },
   "node/and-001.ttl": {
    "blob": "087708baee0d451db76819fc7ef38155b7e1fca0",
@@ -735,6 +761,11 @@
    "nt": "86e1b6ba79ba8ea33d7571284701d8844d25a97a50c10327217aeb74f8d92221",
    "statements": 283
   },
+  "property/nodeKind-002.ttl": {
+   "blob": "a7e1cb3bf6c0e96fdf46b9c710640d539368ff3c",
+   "nt": "2b4f1de2651349bf82f1176860804b0facb54ec7997af2e89d635cc5a12b93c3",
+   "statements": 33
+  },
   "property/not-001.ttl": {
    "blob": "35baeec233103ccdbaccd40899c79f54b5bb20f1",
    "nt": "663422ddb71fdc9351acf1a1366ac8d04916ac338431d275b3c4d18b9e7946c8",
@@ -785,6 +816,21 @@
    "nt": "08842ac6c148f67864a1552d95a6c8365571333858ea777755ab369d6d6a16ad",
    "statements": 81
   },
+  "property/reifierShape-001.ttl": {
+   "blob": "eec9ef7896464fa87faba9f9c2346dcf1df34cae",
+   "nt": "f694c4d83dd7d89d2c667ee5b59b20276e860e31242c0367b69b037b804c05bf",
+   "statements": 41
+  },
+  "property/reifierShape-002.ttl": {
+   "blob": "e0b6327bcde1b53259a0b46c61fd4cb59164217a",
+   "nt": "05e504307beca03f68d94792c31a50f8c2c5f33ec314a183d811128cf43528fa",
+   "statements": 37
+  },
+  "property/reifierShape-003.ttl": {
+   "blob": "bb47e038b28481d9bf4f21e87388ca33a7eaaabd",
+   "nt": "d91261c2950af4d50b22e7f8ac31acde5a91b72f683b2108c2ba43265ca23fd2",
+   "statements": 45
+  },
   "property/rootClass-001.ttl": {
    "blob": "353a7ce448dbf25605c7e953ad06cb4b0781216e",
    "nt": "b9e257de364eec695a3eb6ec9ed85216029dcf05bf7e662bd38cef9f45d60265",
@@ -834,6 +880,11 @@
    "blob": "3604e892e2a0192405bf71ebf60eabffd805b214",
    "nt": "e6cc3cef08604abe2d94cd068734c281893614c9aa163845c963c4b21dd24481",
    "statements": 14
+  },
+  "property/uniqueLang-003.ttl": {
+   "blob": "08445d137ff1444abc795b09fdcfcea302c9b957",
+   "nt": "90c239f76b4a38b83dcd23348928b82ab561149eb5412924f9831fa0cd564823",
+   "statements": 37
   },
   "property/uniqueMembers-001.ttl": {
    "blob": "2f19704ae0cd84c48a796254df1f2e6aed12b8d6",
@@ -948,47 +999,5 @@
   "ref": "gh-pages",
   "repository": "w3c/data-shapes",
   "suite": "core12"
- },
- "unconvertible": {
-  "misc/deactivated-003.ttl": {
-   "blob": "563d2353976ec787c395c700a380c67c6692ba2a",
-   "error": "at line 16 of <>:"
-  },
-  "misc/message-002.ttl": {
-   "blob": "17c225ff0ad2de6f19974c189854dba5e3ae7620",
-   "error": "at line 13 of <>:"
-  },
-  "misc/message-003.ttl": {
-   "blob": "69e7af8e718608f1afe4e5a8917916e1d09f3956",
-   "error": "at line 13 of <>:"
-  },
-  "misc/severity-003.ttl": {
-   "blob": "065abd8a7eb5ff3e77de423c4faab6f65abbf165",
-   "error": "at line 13 of <>:"
-  },
-  "misc/severity-006.ttl": {
-   "blob": "c005a3889444d9baa15961f46887f5ba0e41145b",
-   "error": "at line 13 of <>:"
-  },
-  "property/nodeKind-002.ttl": {
-   "blob": "a7e1cb3bf6c0e96fdf46b9c710640d539368ff3c",
-   "error": "at line 15 of <>:"
-  },
-  "property/reifierShape-001.ttl": {
-   "blob": "eec9ef7896464fa87faba9f9c2346dcf1df34cae",
-   "error": "at line 12 of <>:"
-  },
-  "property/reifierShape-002.ttl": {
-   "blob": "e0b6327bcde1b53259a0b46c61fd4cb59164217a",
-   "error": "at line 34 of <>:"
-  },
-  "property/reifierShape-003.ttl": {
-   "blob": "bb47e038b28481d9bf4f21e87388ca33a7eaaabd",
-   "error": "at line 15 of <>:"
-  },
-  "property/uniqueLang-003.ttl": {
-   "blob": "08445d137ff1444abc795b09fdcfcea302c9b957",
-   "error": "at line 14 of <>:"
-  }
  }
 }

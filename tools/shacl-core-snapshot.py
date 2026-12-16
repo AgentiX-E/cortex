@@ -73,6 +73,24 @@ def rdflib() -> Any:
     module.NORMALIZE_LITERALS = False
     return module
 
+def oxigraph() -> Any:
+    """The `pyoxigraph` module, for RDF 1.2 Turtle that `rdflib` cannot parse.
+
+    RDF 1.2 adds triple terms `<<( s p o )>>`, annotation syntax `{| ... |}` and directional
+    language tags `@lang--ltr`. `rdflib 7.x` rejects all three, so the converter falls back to
+    `pyoxigraph`, whose Turtle parser implements RDF 1.2. Imported lazily for the same reasons as
+    `rdflib`: the verification path parses nothing and a clean runner without it must still be able
+    to print usage.
+    """
+    try:
+        import pyoxigraph as module
+    except ModuleNotFoundError as error:  # pragma: no cover - the message is the test
+        raise RuntimeError(
+            "pyoxigraph is required to convert RDF 1.2 Turtle; install it with `pip install pyoxigraph`"
+        ) from error
+    return module
+
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 REPO = "w3c/data-shapes"
@@ -147,9 +165,13 @@ def sparql_escape(text: str) -> str:
     return "".join(out)
 
 
-def iri_text(term: URIRef) -> str:
+XSD_STRING = "http://www.w3.org/2001/XMLSchema#string"
+RDF_DIR_LANG_STRING = "http://www.w3.org/1999/02/22-rdf-syntax-ns#dirLangString"
+
+
+def iri_text(value: str) -> str:
     out = []
-    for character in str(term):
+    for character in value:
         code = ord(character)
         if character in '<>"{}|^`\\' or code < 0x20:
             out.append(f"\\u{code:04X}" if code <= 0xFFFF else f"\\U{code:08X}")
@@ -158,27 +180,85 @@ def iri_text(term: URIRef) -> str:
     return "".join(out)
 
 
-def term_raw(term: Any, labels: dict[BNode, str] | None) -> str:
-    """One term as N-Triples, with blank nodes replaced by their canonical label."""
+# A term is a tuple so rdflib and pyoxigraph terms canonicalise through one code path:
+#   ('iri', value)
+#   ('blank', document-local label)
+#   ('literal', lexical, datatype or None, language or None, direction or None)
+#   ('triple', subject, predicate, object)
+def from_rdflib_term(term: Any) -> tuple[Any, ...]:
     module = rdflib()
     if isinstance(term, module.URIRef):
-        return f"<{iri_text(term)}>"
+        return ("iri", str(term))
     if isinstance(term, module.BNode):
-        if labels is None:
-            return "_:_"
-        return f"_:{labels[term]}"
+        return ("blank", str(term))
     if isinstance(term, module.Literal):
-        body = f'"{sparql_escape(str(term))}"'
-        if term.language:
-            return f"{body}@{term.language.lower()}"
-        datatype = term.datatype
-        if datatype is None:
-            return f"{body}^^<http://www.w3.org/2001/XMLSchema#string>"
-        return f"{body}^^<{iri_text(datatype)}>"
+        datatype = None if term.datatype is None else str(term.datatype)
+        language = None if term.language is None else term.language.lower()
+        return ("literal", str(term), datatype, language, None)
     raise TypeError(f"unexpected term {term!r}")
 
 
-def signatures(triples: list[tuple[Any, Any, Any]], rounds: int = 8) -> dict[BNode, str]:
+def from_ox_term(module: Any, term: Any) -> tuple[Any, ...]:
+    if isinstance(term, module.NamedNode):
+        return ("iri", str(term.value))
+    if isinstance(term, module.BlankNode):
+        return ("blank", str(term.value))
+    if isinstance(term, module.Triple):
+        return (
+            "triple",
+            from_ox_term(module, term.subject),
+            from_ox_term(module, term.predicate),
+            from_ox_term(module, term.object),
+        )
+    if isinstance(term, module.Literal):
+        value = str(term.value)
+        language = getattr(term, "language", None)
+        direction = getattr(term, "direction", None)
+        if direction is not None:
+            return ("literal", value, RDF_DIR_LANG_STRING, language.lower() if language else None, str(direction).lower())
+        if language is not None:
+            return ("literal", value, None, language.lower(), None)
+        datatype = getattr(term, "datatype", None)
+        return ("literal", value, None if datatype is None else str(datatype.value), None, None)
+    raise TypeError(f"unexpected term {term!r}")
+
+
+def term_raw(term: tuple[Any, ...], labels: dict[str, str] | None) -> str:
+    """One term as N-Triples (RDF 1.2 for triple terms and directional language tags)."""
+    kind = term[0]
+    if kind == "iri":
+        return f"<{iri_text(term[1])}>"
+    if kind == "blank":
+        if labels is None:
+            return "_:_"
+        return f"_:{labels[term[1]]}"
+    if kind == "literal":
+        _, value, datatype, language, direction = term
+        body = f'"{sparql_escape(value)}"'
+        if language:
+            suffix = f"--{direction}" if direction else ""
+            return f"{body}@{language.lower()}{suffix}"
+        if datatype is None:
+            return f"{body}^^<{XSD_STRING}>"
+        return f"{body}^^<{iri_text(datatype)}>"
+    if kind == "triple":
+        return (
+            f"<<( {term_raw(term[1], labels)} {term_raw(term[2], labels)} "
+            f"{term_raw(term[3], labels)} )>>"
+        )
+    raise TypeError(f"unexpected term {term!r}")
+
+
+def blank_keys(term: tuple[Any, ...], into: set[str]) -> None:
+    if term[0] == "blank":
+        into.add(term[1])
+    elif term[0] == "triple":
+        blank_keys(term[1], into)
+        blank_keys(term[2], into)
+        blank_keys(term[3], into)
+
+
+def signatures(triples: list[tuple[Any, ...]], rounds: int = 8) -> dict[str, str]:
     """Neighbourhood hashing: each round sees the previous round's labels of the neighbours.
 
     One round is not enough. Two blank nodes that differ only in what *their* neighbours point at are
@@ -190,18 +270,28 @@ def signatures(triples: list[tuple[Any, Any, Any]], rounds: int = 8) -> dict[BNo
     statements, so the bytes are stable even though the labels are arbitrary. That is the reason the
     loop may stop with a collision instead of raising.
     """
-    module = rdflib()
-    nodes = sorted({node for triple in triples for node in triple if isinstance(node, module.BNode)}, key=str)
+    nodes: set[str] = set()
+    for triple in triples:
+        for term in triple:
+            blank_keys(term, nodes)
+    ordered = sorted(nodes)
 
-    def round_of(table: dict[BNode, str] | None) -> dict[BNode, str]:
-        seen: dict[BNode, list[str]] = {node: [] for node in nodes}
+    def note(term: tuple[Any, ...], line: str, seen: dict[str, list[str]]) -> None:
+        if term[0] == "blank":
+            seen[term[1]].append(line)
+        elif term[0] == "triple":
+            note(term[1], line, seen)
+            note(term[2], line, seen)
+            note(term[3], line, seen)
+
+    def round_of(table: dict[str, str] | None) -> dict[str, str]:
+        seen: dict[str, list[str]] = {node: [] for node in ordered}
         for subject, predicate, obj in triples:
             line = f"{term_raw(subject, table)} {term_raw(predicate, table)} {term_raw(obj, table)}"
-            for node in (subject, obj):
-                if isinstance(node, module.BNode):
-                    seen[node].append(line)
+            note(subject, line, seen)
+            note(obj, line, seen)
         return {
-            node: hashlib.sha256("\n".join(sorted(seen[node])).encode()).hexdigest() for node in nodes
+            node: hashlib.sha256("\n".join(sorted(seen[node])).encode()).hexdigest() for node in ordered
         }
 
     current = round_of(None)
@@ -213,24 +303,45 @@ def signatures(triples: list[tuple[Any, Any, Any]], rounds: int = 8) -> dict[BNo
     return current
 
 
-def canonicalise(triples: list[tuple[Any, Any, Any]]) -> list[str]:
+def canonicalise(triples: list[tuple[Any, ...]]) -> list[str]:
     hashed = signatures(triples)
     order = sorted(hashed, key=lambda node: (hashed[node], str(node)))
-    labels: dict[BNode, str] = {}
-    for index, node in enumerate(order):
-        labels[node] = f"b{index}"
+    labels = {node: f"b{index}" for index, node in enumerate(order)}
     # A remaining collision is an automorphic pair, and any assignment of labels to it yields the
     # same statement set; `signatures` explains why that keeps the bytes stable.
     lines = [f"{term_raw(s, labels)} {term_raw(p, labels)} {term_raw(o, labels)} ." for s, p, o in triples]
     return sorted(lines)
 
 
+def convert_rdf12(path: pathlib.Path, public: str) -> list[tuple[Any, ...]]:
+    """Parse RDF 1.2 Turtle (triple terms, annotations, directional tags) with pyoxigraph."""
+    module = oxigraph()
+    store = module.Store()
+    store.load(path.read_bytes(), module.RdfFormat.TURTLE, base_iri=public)
+    return [
+        tuple(from_ox_term(module, term) for term in (quad.subject, quad.predicate, quad.object))
+        for quad in store
+    ]
+
+
 def convert(path: pathlib.Path, relative: str, base: str) -> tuple[str, int]:
-    graph = rdflib().Graph()
-    graph.parse(path, format="turtle", publicID=base + relative[: -len(".ttl")])
-    lines = canonicalise(list(graph))
+    public = base + relative[: -len(".ttl")]
+    try:
+        graph = rdflib().Graph()
+        graph.parse(path, format="turtle", publicID=public)
+        triples = [tuple(from_rdflib_term(term) for term in triple) for triple in graph]
+        size = len(graph)
+    except Exception as error:
+        # RDF 1.2 syntax is the known reason rdflib refuses a file; a file that is genuinely broken
+        # fails in pyoxigraph too, and the original error is then the one reported.
+        try:
+            triples = convert_rdf12(path, public)
+        except Exception:
+            raise error from None
+        size = len(triples)
+    lines = canonicalise(triples)
     text = "".join(f"{line}\n" for line in lines)
-    return text, len(graph)
+    return text, size
 
 
 def fetch(ref: str | None, prefix: str, fixture: pathlib.Path) -> str:
@@ -280,6 +391,20 @@ def build(fixture: pathlib.Path, base: str) -> dict[str, Any]:
     return result
 
 
+def converter_versions() -> dict[str, str]:
+    """The parsers used for this snapshot, recorded in the manifest.
+
+    `pyoxigraph` is listed only when installed because it is the fallback for RDF 1.2 syntax; the
+    187 RDF 1.1 files are still converted by `rdflib` alone.
+    """
+    versions = {"tool": "tools/shacl-core-snapshot.py", "rdflib": __import__("rdflib").__version__}
+    try:
+        import pyoxigraph
+    except ModuleNotFoundError:  # pragma: no cover - present in the dev toolchain
+        return versions
+    return {**versions, "pyoxigraph": pyoxigraph.__version__}
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -305,7 +430,7 @@ def main(argv: list[str]) -> int:
         manifest = build(fixture, base)
         previous = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
         manifest["source"] = previous.get("source", {})
-        manifest["converted"] = {"tool": "tools/shacl-core-snapshot.py", "rdflib": __import__("rdflib").__version__}
+        manifest["converted"] = converter_versions()
         manifest_path.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         print(f"wrote {len(manifest['files'])} files, digest {manifest['digest'][:16]}")
         return 0
@@ -321,7 +446,7 @@ def main(argv: list[str]) -> int:
             "base": base,
             "suite": args.suite,
         }
-        manifest["converted"] = {"tool": "tools/shacl-core-snapshot.py", "rdflib": __import__("rdflib").__version__}
+        manifest["converted"] = converter_versions()
         manifest_path.write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n", encoding="utf-8")
         print(f"wrote {len(manifest['files'])} files, digest {manifest['digest'][:16]}")
         return 0

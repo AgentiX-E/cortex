@@ -66,7 +66,7 @@ describe('a value the reader cannot interpret is reported, not dropped', () => {
     [
       'a node kind outside the six',
       `_:property <${SH}nodeKind> <${SH}Thing> .`,
-      'sh:nodeKind (value is not one of the six node kinds)',
+      'sh:nodeKind (value is not one of the seven node kinds)',
     ],
     [
       'an sh:in that is not a list',
@@ -427,7 +427,7 @@ describe('values that are present but unusable', () => {
 
   it('reports a nodeKind written as a literal', () => {
     const graph = read(`_:property <${SH}nodeKind> "iri" .`);
-    expect(graph.ignored).toContain('sh:nodeKind (value is not one of the six node kinds)');
+    expect(graph.ignored).toContain('sh:nodeKind (value is not one of the seven node kinds)');
   });
 
   it('carries a nested property shape without a path, and one that is deactivated', () => {

@@ -16,10 +16,13 @@ import {
   XSD,
   blankNode,
   canonicalQuads,
+  dirLangLiteral,
   iri,
   langLiteral,
   literal,
   quadKey,
+  termKey,
+  tripleTerm,
   type Quad,
 } from '../terms.js';
 
@@ -203,11 +206,11 @@ describe('refusing what it cannot read', () => {
       ),
     );
     // Canonical order is by term key, and `B_` sorts before `I<`: the two blank subjects come first.
-    expect(quads.map((quad) => (quad.s.kind === 'blank' ? quad.s.label : quad.s.value))).toEqual([
-      'a.b',
-      'a.c',
-      `${EX}s`,
-    ]);
+    expect(
+      quads.map((quad) =>
+        quad.s.kind === 'blank' ? quad.s.label : quad.s.kind === 'iri' ? quad.s.value : '',
+      ),
+    ).toEqual(['a.b', 'a.c', `${EX}s`]);
   });
 
   it('refuses a language tag cut off by the end of the file', () => {
@@ -261,5 +264,50 @@ describe('serialising', () => {
     const second = serializeNTriples(canonicalQuads([...quads].reverse()));
     expect(first).toBe(second);
     expect(parseNTriples(first).map(quadKey)).toEqual(parseNTriples(second).map(quadKey));
+  });
+});
+
+describe('RDF 1.2 terms', () => {
+  it('parses a triple term as an object and serialises it back', () => {
+    const text = `<${EX}s> <${RDF}reifies> <<( <${EX}a> <${EX}p> "23"^^<${XSD}integer> )>> .`;
+    const quads = parseNTriples(text);
+    const expected = tripleTerm(iri(`${EX}a`), iri(`${EX}p`), literal('23', `${XSD}integer`));
+    expect(quads).toEqual([{ s: iri(`${EX}s`), p: iri(`${RDF}reifies`), o: expected }]);
+    expect(serializeNTriples(quads)).toBe(text + '\n');
+    expect(parseNTriples(serializeNTriples(quads))).toEqual(quads);
+  });
+
+  it('keeps nested triple terms distinct in a term key', () => {
+    const plain = tripleTerm(iri(`${EX}a`), iri(`${EX}p`), iri(`${EX}b`));
+    const nested = tripleTerm(iri(`${EX}a`), iri(`${EX}p`), plain);
+    expect(termKey(plain)).not.toBe(termKey(nested));
+    expect(termKey(nested)).toContain(termKey(plain));
+  });
+
+  it('parses directional language tags as rdf:dirLangString literals', () => {
+    const quads = parseNTriples(`<${EX}s> <${EX}p> "A"@ar--ltr .\n<${EX}s> <${EX}p> "A"@ar--rtl .`);
+    expect(quads.map((quad) => quad.o)).toEqual([
+      dirLangLiteral('A', 'ar', 'ltr'),
+      dirLangLiteral('A', 'ar', 'rtl'),
+    ]);
+    expect(quads[0]?.o).toMatchObject({ datatype: `${RDF}dirLangString` });
+    expect(serializeNTriples(quads)).toBe(
+      `<${EX}s> <${EX}p> "A"@ar--ltr .\n<${EX}s> <${EX}p> "A"@ar--rtl .\n`,
+    );
+  });
+
+  it('refuses malformed triple terms and directional tags with a line name', () => {
+    expect(() => parseNTriples(`<${EX}s> <${EX}p> <<( "a" <${EX}p> <${EX}o> )>> .`)).toThrow(
+      /line 1: literal in triple term subject position/,
+    );
+    expect(() => parseNTriples(`<${EX}s> <${EX}p> <<( <${EX}a> "p" <${EX}o> )>> .`)).toThrow(
+      /line 1: predicate in a triple term must be an IRI/,
+    );
+    expect(() => parseNTriples(`<${EX}s> <${EX}p> <<( <${EX}a> <${EX}p> <${EX}o> .`)).toThrow(
+      /line 1: expected \) in a triple term/,
+    );
+    expect(() => parseNTriples(`<${EX}s> <${EX}p> "A"@ar--sideways .`)).toThrow(
+      /line 1: bad language tag/,
+    );
   });
 });

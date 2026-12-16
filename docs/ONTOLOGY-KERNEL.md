@@ -175,7 +175,7 @@ pinned local edge, a clock, a random source or an I/O call.
 | `terms.ts` | Term and quad values, the one code-point comparator, content-addressed blank nodes, fingerprints | generate an id from a counter; rely on `Array.sort`'s UTF-16 order |
 | `quad-index.ts` | An in-memory index over an immutable quad array, as the replacement for a graph store | outlive the call; cache across calls |
 | `paths.ts` | The six SHACL property path constructors, a cycle-safe evaluator, and the one renderer that both a reported path and an expected path go through | iterate a data graph it does not own; recurse without a depth budget |
-| `shapes.ts` | SHACL 1.0 and 1.2 Core: thirty-seven constraint components, all five target selectors, structured report, the suite's asymmetric rule for `sh:message`, W3C normalisation | reach a SPARQL engine or a script runtime; drop an `sh:` predicate it does not interpret without saying so |
+| `shapes.ts` | SHACL 1.0 and 1.2 Core: thirty-eight constraint components, all five target selectors, structured report, the suite's asymmetric rule for `sh:message`, W3C normalisation | reach a SPARQL engine or a script runtime; drop an `sh:` predicate it does not interpret without saying so |
 | `ntriples.ts` | N-Triples in and out, with a line number on every refusal | skip a line it cannot read |
 | `conformance.ts` | Reads a `sht:Validate` suite into cases and outcomes: three of them — ran, blocked, failed — with the blocked reason named | filter a case before counting it; treat an unimplemented component as a wrong answer |
 | `projection.ts` | `OntologyDocument` → shapes, OWL, SHACL, JSON-LD, fingerprint | read a graph back into the model |
@@ -412,12 +412,12 @@ single-inheritance policy, not a missing relation path.
 
 ### The SHACL claim, measured rather than described
 
-The validator implements **thirty-seven** constraint components — the twenty-eight of SHACL 1.0 Core
-from `sh:minCount` to the `sh:qualifiedValueShape` family plus nine SHACL 1.2 additions (list
-constraints, `sh:someValue`, `sh:singleLine`, `sh:subsetOf`, `sh:rootClass`, `sh:uniqueValuesFor`) —
-all five target selectors including the implicit class target and `sh:targetWhere`, all
-six property path constructors, and shapes read from RDF rather than from a JavaScript literal. That
-is a list, and a list is not a measurement. The measurement is `tools/shacl-conformance.mjs`: it
+The validator implements **thirty-eight** constraint components — the twenty-eight of SHACL 1.0 Core
+from `sh:minCount` to the `sh:qualifiedValueShape` family plus ten SHACL 1.2 additions (list
+constraints, `sh:someValue`, `sh:singleLine`, `sh:subsetOf`, `sh:rootClass`, `sh:uniqueValuesFor`,
+`sh:reifierShape`) — all five target selectors including the implicit class target and
+`sh:targetWhere`, all six property path constructors, and shapes read from RDF rather than from a
+JavaScript literal. That is a list, and a list is not a measurement. The measurement is `tools/shacl-conformance.mjs`: it
 loads a pinned snapshot of the W3C suite (121 files, 98 approved cases, digest `512a8e3f4beba453`),
 runs every case, and prints the counts a reader needs in one line.
 
@@ -442,9 +442,11 @@ that catches it. The most expensive was not a wrong answer: a shape reachable on
 was dropped from the graph, so `sh:node` and `sh:not` silently became no-ops.
 
 The same tool reads the SHACL 1.2 Core suite as a split rather than a claim: the committed
-`shacl12-core` fixture (snapshot `6c5ff0401783`, 187 converted files plus 10 RDF 1.2-syntax files the
-rdflib converter records as unconvertible) has 163 cases, and **all 163 are runnable and pass both
-the `sh:conforms` check and full report comparison** (blocked 0, failed 0). The eight 1.2 semantic
+`shacl12-core` fixture (snapshot `6c5ff0401783`, all 197 source files converted; RDF 1.2 Turtle is
+parsed with the `pyoxigraph` fallback) has 173 cases, and **all 173 are runnable and pass both the
+`sh:conforms` check and full report comparison** (blocked 0, failed 0). The ten cases in the RDF 1.2
+syntax files that an earlier reading left outside the denominator are now included. The eight 1.2
+semantic
 deltas the first reading exposed are implemented: `sh:Debug`/`sh:Trace` never break conformance on
 their own (while Warning/Info/custom still do), `validateShapes` accepts a `conformanceDisallows` set
 that the suite reader parses and compares as part of the partial verdict, `sh:closed` iterates value
@@ -457,8 +459,12 @@ constraint additions are implemented as components: list constraints (`sh:minLis
 `sh:maxListLength`, `sh:memberShape`, `sh:uniqueMembers`), `sh:someValue`, `sh:singleLine`,
 `sh:subsetOf`, `sh:rootClass`, `sh:uniqueValuesFor`, `sh:values` value nodes, `sh:targetWhere`
 targets, list-valued `sh:datatype`/`sh:nodeKind`, and `sh:closed sh:ByTypes` (the specification's
-`collectProperties` allow-list over the shapes graph plus `rdf:type`). `docs/SHACL-CONFORMANCE.md` §8
-lists each delta. `.github/workflows/ontology-conformance.yml` runs
+`collectProperties` allow-list over the shapes graph plus `rdf:type`). RDF 1.2 terms are part of
+the term model (`TripleTerm`, `rdf:dirLangString` with direction), reifier annotations override a
+single constraint's message/severity or deactivate it, `sh:reifierShape` with
+`sh:reificationRequired` is the thirty-eighth component, `sh:nodeKind sh:TripleTerm` is the seventh
+node kind, and `sh:uniqueLang` distinguishes `ar--ltr` from `ar--rtl`.
+`docs/SHACL-CONFORMANCE.md` §8 lists each delta. `.github/workflows/ontology-conformance.yml` runs
 both snapshots and the OWL 2 RL table tests on a runner when dispatched (¥0, no credential).
 
 The reading is also a **unit test**. `runConformanceSuite` lives in the package

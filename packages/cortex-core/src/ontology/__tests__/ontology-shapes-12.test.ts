@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { parseNTriples } from '../ntriples.js';
+import { termKey } from '../terms.js';
 import { compareReports, readShapesGraph, validateShapes, type ShapesGraph } from '../shapes.js';
 import { XSD, iri, literal, type Quad } from '../terms.js';
 
@@ -374,7 +375,7 @@ describe('SHACL 1.2 list-valued datatype and nodeKind parameters', () => {
       `_:bad <${RDF_NS}rest> <${RDF_NS}nil> .`,
     );
     expect(shapes.ignored).toContain('sh:datatype (a list member is not an IRI)');
-    expect(shapes.ignored).toContain('sh:nodeKind (value is not one of the six node kinds)');
+    expect(shapes.ignored).toContain('sh:nodeKind (value is not one of the seven node kinds)');
   });
 
   it('reports a nodeKind blank node that is not a list', () => {
@@ -382,7 +383,7 @@ describe('SHACL 1.2 list-valued datatype and nodeKind parameters', () => {
       `_:kind <${RDF_NS}type> <${SH}NodeShape> .`,
       `_:kind <${SH}nodeKind> _:notAList .`,
     );
-    expect(shapes.ignored).toContain('sh:nodeKind (value is not one of the six node kinds)');
+    expect(shapes.ignored).toContain('sh:nodeKind (value is not one of the seven node kinds)');
   });
 });
 
@@ -876,5 +877,174 @@ describe('multiple nodes linked to one shape through sh:shape', () => {
       iri(`${EX}b`),
     ]);
     expect(report.focusCensus[`I<${EX}Shape>`]).toBe(2);
+  });
+});
+
+describe('SHACL 1.2 triple-term node kinds and reifiers', () => {
+  it('matches only triple terms against sh:TripleTerm, and a list as a union', () => {
+    const shapes = read(
+      `<${EX}Only> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Only> <${SH}targetNode> <${EX}holder> .`,
+      `<${EX}Only> <${SH}property> <${EX}OnlyP> .`,
+      `<${EX}OnlyP> <${SH}path> <${RDF_NS}reifies> .`,
+      `<${EX}OnlyP> <${SH}nodeKind> <${SH}TripleTerm> .`,
+      `<${EX}Either> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Either> <${SH}targetNode> <${EX}holder> .`,
+      `<${EX}Either> <${SH}property> <${EX}EitherP> .`,
+      `<${EX}EitherP> <${SH}path> <${RDF_NS}reifies> .`,
+      `<${EX}EitherP> <${SH}nodeKind> _:list .`,
+      `_:list <${RDF_NS}first> <${SH}TripleTerm> .`,
+      `_:list <${RDF_NS}rest> _:rest .`,
+      `_:rest <${RDF_NS}first> <${SH}IRI> .`,
+      `_:rest <${RDF_NS}rest> <${RDF_NS}nil> .`,
+    );
+    const data = dataOf(
+      `<${EX}holder> <${RDF_NS}reifies> <<( <${EX}Alice> <${EX}age> "23"^^<${XSD}integer> )>> .`,
+      `<${EX}holder> <${RDF_NS}reifies> <${EX}NotATripleTerm> .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(
+      report.results.map((result) => [
+        result.sourceShape === `I<${EX}OnlyP>`,
+        termKey(result.value!),
+      ]),
+    ).toEqual([[true, termKey(iri(`${EX}NotATripleTerm`))]]);
+  });
+
+  it('requires every reifier of a value triple to conform to sh:reifierShape', () => {
+    const shapes = read(
+      `<${EX}Test> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Test> <${SH}targetNode> <${EX}Alice> .`,
+      `<${EX}Test> <${SH}property> _:age .`,
+      `_:age <${SH}path> <${EX}age> .`,
+      `_:age <${SH}reifierShape> <${EX}SourceShape> .`,
+      `<${EX}SourceShape> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}SourceShape> <${SH}property> _:source .`,
+      `_:source <${SH}path> <${EX}source> .`,
+      `_:source <${SH}minCount> "1"^^<${XSD}integer> .`,
+    );
+    const data = dataOf(
+      `<${EX}Alice> <${EX}age> "23"^^<${XSD}integer> .`,
+      `<${EX}Good> <${RDF_NS}reifies> <<( <${EX}Alice> <${EX}age> "23"^^<${XSD}integer> )>> .`,
+      `<${EX}Good> <${EX}source> <${EX}Document> .`,
+      `<${EX}Bad1> <${RDF_NS}reifies> <<( <${EX}Alice> <${EX}age> "23"^^<${XSD}integer> )>> .`,
+      `<${EX}Bad1> <${EX}note> "No source" .`,
+      `<${EX}Bad2> <${RDF_NS}reifies> <<( <${EX}Alice> <${EX}age> "23"^^<${XSD}integer> )>> .`,
+    );
+    const report = validateShapes(data, shapes);
+    expect(report.results).toHaveLength(2);
+    expect(
+      report.results.every(
+        (result) =>
+          result.sourceConstraintComponent === 'sh:ReifierShapeConstraintComponent' &&
+          result.focusNode.kind === 'iri' &&
+          result.focusNode.value === `${EX}Alice` &&
+          result.value?.kind === 'literal' &&
+          result.value.value === '23',
+      ),
+    ).toBe(true);
+  });
+
+  it('fails a missing reification when sh:reificationRequired is true', () => {
+    const shapes = read(
+      `<${EX}Test> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Test> <${SH}targetNode> <${EX}Alice> .`,
+      `<${EX}Test> <${SH}property> _:age .`,
+      `_:age <${SH}path> <${EX}age> .`,
+      `_:age <${SH}reifierShape> <${EX}SourceShape> .`,
+      `_:age <${SH}reificationRequired> "true"^^<${XSD}boolean> .`,
+      `<${EX}SourceShape> <${RDF_NS}type> <${SH}NodeShape> .`,
+    );
+    const data = dataOf(`<${EX}Alice> <${EX}age> "23"^^<${XSD}integer> .`);
+    const report = validateShapes(data, shapes);
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]?.sourceConstraintComponent).toBe('sh:ReifierShapeConstraintComponent');
+  });
+
+  it('applies reifier deactivated to one constraint or property link without disabling the shape', () => {
+    const shapes = read(
+      `<${EX}Shape> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Shape> <${SH}targetNode> "Hello" .`,
+      `<${EX}Shape> <${SH}datatype> <${XSD}boolean> .`,
+      `<${EX}Shape> <${SH}minLength> "50"^^<${XSD}integer> .`,
+      `<${EX}Shape> <${SH}property> <${EX}Child> .`,
+      `<${EX}Child> <${RDF_NS}type> <${SH}PropertyShape> .`,
+      `<${EX}Child> <${SH}path> <${EX}property> .`,
+      `<${EX}Child> <${SH}minCount> "1"^^<${XSD}integer> .`,
+      `_:a <${RDF_NS}reifies> <<( <${EX}Shape> <${SH}datatype> <${XSD}boolean> )>> .`,
+      `_:a <${SH}deactivated> "true"^^<${XSD}boolean> .`,
+      `_:b <${RDF_NS}reifies> <<( <${EX}Shape> <${SH}property> <${EX}Child> )>> .`,
+      `_:b <${SH}deactivated> "true"^^<${XSD}boolean> .`,
+    );
+    const report = validateShapes([], shapes);
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]?.sourceConstraintComponent).toBe('sh:MinLengthConstraintComponent');
+  });
+
+  it('lets a reifier message and severity override the shape declarations for one constraint', () => {
+    const shapes = read(
+      `<${EX}Shape> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Shape> <${SH}targetNode> "Hi" .`,
+      `<${EX}Shape> <${SH}datatype> <${XSD}integer> .`,
+      `<${EX}Shape> <${SH}minLength> "50"^^<${XSD}integer> .`,
+      `<${EX}Shape> <${SH}message> "Shape message"@en .`,
+      `<${EX}Shape> <${SH}severity> <${SH}Warning> .`,
+      `_:a <${RDF_NS}reifies> <<( <${EX}Shape> <${SH}datatype> <${XSD}integer> )>> .`,
+      `_:a <${SH}message> "Constraint message"@en .`,
+      `_:a <${SH}severity> <${SH}Info> .`,
+    );
+    const report = validateShapes([], shapes);
+    const datatype = report.results.find(
+      (result) => result.sourceConstraintComponent === 'sh:DatatypeConstraintComponent',
+    );
+    const length = report.results.find(
+      (result) => result.sourceConstraintComponent === 'sh:MinLengthConstraintComponent',
+    );
+    expect(datatype).toMatchObject({ message: 'Constraint message', severity: 'Info' });
+    expect(length).toMatchObject({ message: 'Shape message', severity: 'Warning' });
+  });
+
+  it('treats directional language tags as distinct in sh:uniqueLang', () => {
+    const shapes = read(
+      `<${EX}Shape> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Shape> <${RDF_NS}type> <http://www.w3.org/2000/01/rdf-schema#Class> .`,
+      `<${EX}Shape> <${SH}property> _:p .`,
+      `_:p <${SH}path> <${EX}label> .`,
+      `_:p <${SH}uniqueLang> "true"^^<${XSD}boolean> .`,
+    );
+    const bad = parseNTriples(
+      [
+        `<${EX}Bad> <${RDF_NS}type> <${EX}Shape> .`,
+        `<${EX}Bad> <${EX}label> "A"@ar--ltr .`,
+        `<${EX}Bad> <${EX}label> "B"@ar--ltr .`,
+      ].join('\n'),
+    );
+    const good = parseNTriples(
+      [
+        `<${EX}Good> <${RDF_NS}type> <${EX}Shape> .`,
+        `<${EX}Good> <${EX}label> "A"@ar .`,
+        `<${EX}Good> <${EX}label> "A"@ar--ltr .`,
+        `<${EX}Good> <${EX}label> "A"@ar--rtl .`,
+      ].join('\n'),
+    );
+    expect(validateShapes(bad, shapes).results).toHaveLength(1);
+    expect(validateShapes(bad, shapes).results[0]?.focusNode).toEqual(iri(`${EX}Bad`));
+    expect(validateShapes(good, shapes).results).toHaveLength(0);
+  });
+
+  it('ignores a reifies triple whose object is not a triple term', () => {
+    const shapes = read(
+      `<${EX}Shape> <${RDF_NS}type> <${SH}NodeShape> .`,
+      `<${EX}Shape> <${SH}targetNode> <${EX}Alice> .`,
+      `<${EX}Shape> <${SH}property> _:age .`,
+      `_:age <${SH}path> <${EX}age> .`,
+      `_:age <${SH}reifierShape> <${EX}Any> .`,
+      `<${EX}Any> <${RDF_NS}type> <${SH}NodeShape> .`,
+    );
+    const data = dataOf(
+      `<${EX}Alice> <${EX}age> "23"^^<${XSD}integer> .`,
+      `<${EX}NotReifier> <${RDF_NS}reifies> <${EX}NotATripleTerm> .`,
+    );
+    expect(validateShapes(data, shapes).results).toHaveLength(0);
   });
 });

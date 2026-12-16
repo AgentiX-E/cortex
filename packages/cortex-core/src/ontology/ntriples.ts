@@ -32,9 +32,11 @@ import {
   XSD,
   blankNode,
   canonicalQuads,
+  dirLangLiteral,
   iri,
   langLiteral,
   literal,
+  tripleTerm,
   type Quad,
   type Term,
 } from './terms.js';
@@ -221,6 +223,14 @@ function parseLiteral(cursor: Cursor): Term {
       if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n' || ch === '.') break;
       tag += advance(cursor);
     }
+    const direction = tag.endsWith('--ltr') || tag.endsWith('--rtl');
+    if (direction) {
+      const base = tag.slice(0, -5);
+      const dir = tag.slice(-3) as 'ltr' | 'rtl';
+      if (!LANGUAGE_TAG.test(base))
+        throw new NTriplesError(cursor.line, `bad language tag @${tag}`);
+      return dirLangLiteral(text, base, dir);
+    }
     if (!LANGUAGE_TAG.test(tag)) throw new NTriplesError(cursor.line, `bad language tag @${tag}`);
     return langLiteral(text, tag);
   }
@@ -233,9 +243,38 @@ function parseLiteral(cursor: Cursor): Term {
   return literal(text, `${XSD}string`);
 }
 
+/** `<<( subject predicate object )>>` — an RDF 1.2 triple term. */
+function parseTripleTerm(cursor: Cursor): Term {
+  for (const expected of '<<(') {
+    const ch = advance(cursor);
+    if (ch !== expected)
+      throw new NTriplesError(cursor.line, `expected ${expected} in a triple term`);
+  }
+  skipSpace(cursor);
+  const subject = parseTerm(cursor);
+  skipSpace(cursor);
+  const predicate = parseTerm(cursor);
+  skipSpace(cursor);
+  const object = parseTerm(cursor);
+  skipSpace(cursor);
+  for (const expected of ')>>') {
+    const ch = advance(cursor);
+    if (ch !== expected)
+      throw new NTriplesError(cursor.line, `expected ${expected} in a triple term`);
+  }
+  if (subject.kind === 'literal')
+    throw new NTriplesError(cursor.line, 'literal in triple term subject position');
+  if (predicate.kind !== 'iri')
+    throw new NTriplesError(cursor.line, 'predicate in a triple term must be an IRI');
+  return tripleTerm(subject, predicate, object);
+}
+
 function parseTerm(cursor: Cursor): Term {
   const ch = peek(cursor);
-  if (ch === '<') return iri(parseIri(cursor));
+  if (ch === '<') {
+    if (cursor.text.startsWith('<<(', cursor.at)) return parseTripleTerm(cursor);
+    return iri(parseIri(cursor));
+  }
   if (ch === '_') return parseBlank(cursor);
   if (ch === '"') return parseLiteral(cursor);
   throw new NTriplesError(cursor.line, `expected a term, found ${ch ?? 'end of input'}`);
@@ -311,6 +350,9 @@ function escapeLiteral(value: string): string {
 
 function termToNTriples(term: Term): string {
   if (term.kind === 'iri') return `<${escapeIri(term.value)}>`;
+  if (term.kind === 'triple') {
+    return `<<( ${termToNTriples(term.subject)} ${termToNTriples(term.predicate)} ${termToNTriples(term.object)} )>>`;
+  }
   if (term.kind === 'blank') {
     if (!BLANK_LABEL.test(term.label)) {
       // Thrown rather than escaped: N-Triples has no escape for a blank label, so the only honest
@@ -320,7 +362,10 @@ function termToNTriples(term: Term): string {
     return `_:${term.label}`;
   }
   const body = `"${escapeLiteral(term.value)}"`;
-  if (term.language !== undefined) return `${body}@${term.language}`;
+  if (term.language !== undefined) {
+    const suffix = term.direction === undefined ? '' : `--${term.direction}`;
+    return `${body}@${term.language}${suffix}`;
+  }
   // `xsd:string` is left implicit: `"a"` and `"a"^^<xsd:string>` are the same term in RDF 1.1, and
   // writing the datatype every time makes every fixture twice as wide for no information.
   if (term.datatype === `${XSD}string`) return body;

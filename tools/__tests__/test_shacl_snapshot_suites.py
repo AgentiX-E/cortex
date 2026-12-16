@@ -46,19 +46,41 @@ def test_committed_fixtures_match_their_manifests() -> None:
     assert module.main(['--suite', 'core12']) == 0
 
 
-def test_core12_manifest_records_the_unconvertible_files_instead_of_hiding_them() -> None:
+def test_core12_manifest_converts_every_file_including_rdf12_syntax() -> None:
     module = _load()
-    manifest = json.loads((module.ROOT / 'tools' / 'fixtures' / 'shacl12-core' / 'manifest.json').read_text())
-    assert len(manifest['files']) == 187
-    assert len(manifest['unconvertible']) == 10
-    # The annotation syntax and triple terms are RDF 1.2 Turtle, which rdflib 7.5 does not parse;
-    # these are the names the split report has to keep visible as its excluded denominator.
-    assert 'misc/deactivated-003.ttl' in manifest['unconvertible']
-    assert 'property/nodeKind-002.ttl' in manifest['unconvertible']
-    assert all(entry['error'] and entry['blob'] for entry in manifest['unconvertible'].values())
+    fixture = module.ROOT / 'tools' / 'fixtures' / 'shacl12-core'
+    manifest = json.loads((fixture / 'manifest.json').read_text())
+    # Every source file converts. The ten RDF 1.2 files that rdflib rejected are now parsed by the
+    # pyoxigraph fallback, so the reading's denominator is all 173 cases the suite declares rather
+    # than the 163 that happened to parse.
+    assert len(manifest['files']) == 197
+    assert 'unconvertible' not in manifest
+    deactivated = (fixture / 'nt' / 'misc' / 'deactivated-003.nt').read_text()
+    assert '<<( <http://example.com/ns#TestShape> <http://www.w3.org/ns/shacl#datatype> ' in deactivated
+    directional = (fixture / 'nt' / 'property' / 'uniqueLang-003.nt').read_text()
+    assert '"A"@ar--ltr' in directional
     assert 'unconvertible' not in json.loads(
         (module.ROOT / 'tools' / 'fixtures' / 'shacl-core' / 'manifest.json').read_text()
     )
+
+
+def test_convert_falls_back_for_rdf12_turtle(tmp_path: Path) -> None:
+    module = _load()
+    source = tmp_path / 'rdf12.ttl'
+    source.write_text(
+        '@prefix ex: <http://example.test/> .\n'
+        '@prefix sh: <http://www.w3.org/ns/shacl#> .\n'
+        'ex:s ex:p "A"@ar--ltr {| sh:message "m" |} .\n'
+        'ex:r <http://www.w3.org/1999/02/22-rdf-syntax-ns#reifies> <<( ex:s ex:p ex:o )>> .\n',
+        encoding='utf-8',
+    )
+    text, size = module.convert(source, 'rdf12.ttl', 'https://example.test/')
+    assert size == 4
+    assert '<<( <http://example.test/s> <http://example.test/p> <http://example.test/o> )>>' in text
+    assert '"A"@ar--ltr' in text
+    assert 'shacl#message> "m"' in text
+    # Blank-node labels are content-addressed, so a second conversion produces identical bytes.
+    assert module.convert(source, 'rdf12.ttl', 'https://example.test/')[0] == text
 
 
 def test_build_records_an_unparseable_source_file(tmp_path: Path, monkeypatch) -> None:
