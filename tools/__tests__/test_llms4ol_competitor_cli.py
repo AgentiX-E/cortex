@@ -50,13 +50,12 @@ def build_fixture(directory: Path) -> tuple[Path, Path, Path, Path]:
     stub.mkdir()
     write_module(
         stub / "sentence_transformers.py",
-        "import numpy as np\n"
         "class SentenceTransformer:\n"
         "    def __init__(self, name, device=None):\n"
         "        self.name = name\n"
         "        self.device = device\n"
         "    def encode(self, texts, **kwargs):\n"
-        "        return np.array([[float(len(t) % 7), 1.0] for t in texts], dtype=float)\n",
+        "        return [[float(len(text) % 7), 1.0] for text in texts]\n",
     )
     dataset = directory / "test.json"
     dataset.write_text(

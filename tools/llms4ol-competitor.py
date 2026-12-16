@@ -123,29 +123,36 @@ def call_deepseek(
 
 
 def retrieve_examples(train: list[dict], queries: list[str], top_k: int) -> list[list[dict]]:
-    """The competitor's normalised dot-product retrieval, on CPU with the same MiniLM model."""
+    """The competitor's normalised dot-product retrieval, on CPU with the same MiniLM model.
+
+    The arithmetic is written over plain Python sequences (the model's `tolist()` output) rather
+    than importing numpy here: the repository's CI Python has no scientific stack, and the driver
+    tests must exercise this exact function without one. Dot products, normalisation by the model
+    and the top-k order are identical to the competitor's `argpartition`/`argsort` path.
+    """
     from sentence_transformers import SentenceTransformer
-    import numpy as np
 
     model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2", device="cpu")
-    train_embeddings = model.encode(
-        [item["context"] for item in train],
-        batch_size=256,
-        normalize_embeddings=True,
-        convert_to_numpy=True,
-    )
-    query_embeddings = model.encode(
-        queries,
-        batch_size=256,
-        normalize_embeddings=True,
-        convert_to_numpy=True,
-    )
-    scores = query_embeddings @ train_embeddings.T
+
+    def encode(texts: list[str]) -> list[list[float]]:
+        raw = model.encode(
+            texts,
+            batch_size=256,
+            normalize_embeddings=True,
+            convert_to_numpy=True,
+        )
+        return [[float(value) for value in row] for row in raw]
+
+    train_embeddings = encode([item["context"] for item in train])
+    query_embeddings = encode(queries)
     results: list[list[dict]] = []
-    for row in scores:
-        indices = np.argpartition(row, -top_k)[-top_k:]
-        indices = indices[np.argsort(row[indices])[::-1]]
-        results.append([train[i] for i in indices])
+    for query in query_embeddings:
+        scored = [
+            (sum(left * right for left, right in zip(query, row)), index)
+            for index, row in enumerate(train_embeddings)
+        ]
+        scored.sort(key=lambda pair: (-pair[0], pair[1]))
+        results.append([train[index] for _, index in scored[:top_k]])
     return results
 
 
