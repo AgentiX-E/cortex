@@ -142,10 +142,14 @@ export function oracleInventory(
   });
 }
 
-function describeClass(entry: OaeiOracleClass): string {
+function classText(entry: OaeiOracleClass): string {
   return entry.parents.length === 0
-    ? `- ${entry.name}`
-    : `- ${entry.name} (subclass of ${entry.parents.join(', ')})`;
+    ? entry.name
+    : `${entry.name} (subclass of ${entry.parents.join(', ')})`;
+}
+
+function describeClass(entry: OaeiOracleClass): string {
+  return `- ${classText(entry)}`;
 }
 
 /** Build the prompt for one pair from its inventory. */
@@ -284,4 +288,126 @@ export function parseOaeiOracleAssignments(
  */
 export function oracleMaxCompletionTokens(model: string): number {
   return llms4olDeepSeekRates(model) === LLMS4OL_DEEPSEEK_PRO_RATES ? 12288 : 2048;
+}
+
+/**
+ * Split proposed assignments into batches for the verification pass.
+ *
+ * The verification call carries a fixed system prompt and a numbered list, so batching bounds the
+ * per-call prompt size while keeping each candidate's own evidence separate from its neighbours.
+ * Order is preserved: the parse maps item numbers back to the batch positions.
+ */
+export function oracleVerificationBatches(
+  assignments: readonly OaeiOracleAssignment[],
+  batchSize: number,
+): readonly (readonly OaeiOracleAssignment[])[] {
+  if (!Number.isInteger(batchSize) || batchSize < 1) {
+    throw new RangeError(`batchSize must be a positive integer, got ${JSON.stringify(batchSize)}`);
+  }
+  const batches: OaeiOracleAssignment[][] = [];
+  for (let start = 0; start < assignments.length; start += batchSize) {
+    batches.push(assignments.slice(start, start + batchSize));
+  }
+  return Object.freeze(batches.map((batch) => Object.freeze(batch)));
+}
+
+const VERIFY_SYSTEM_PROMPT = [
+  'You are validating candidate equivalences between two conference-management ontologies.',
+  'Each item names one source class and one target class with their direct parent classes.',
+  'Answer true only when the two classes denote exactly the same concept: every instance of one is necessarily an instance of the other and vice versa.',
+  'Answer false when one is broader, narrower, a part, an event, a role, or merely related; when unsure answer false.',
+  'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
+].join(' ');
+
+function classIndex(entries: readonly OaeiOracleClass[]): ReadonlyMap<string, OaeiOracleClass> {
+  return new Map(entries.map((entry) => [entry.id, entry]));
+}
+
+function classOrGhost(index: ReadonlyMap<string, OaeiOracleClass>, id: string): OaeiOracleClass {
+  return index.get(id) ?? { id, name: localName(id), parents: [] };
+}
+
+/**
+ * Build the strict verification prompt for one batch of proposed assignments.
+ *
+ * A proposal call is asked to complete both vocabularies, which an uncalibrated model answers by
+ * pairing too many classes; the verification call asks a narrower question — is this particular
+ * pair the same concept — and receives each pair's own labels and parents rather than the whole
+ * inventory, so unrelated names cannot influence the verdict. An endpoint missing from the
+ * inventory is still described by its local name rather than dropped, so a caller can see the item.
+ */
+export function buildOaeiOracleVerificationPrompt(
+  inventory: OaeiOracleInventory,
+  batch: readonly OaeiOracleAssignment[],
+): OaeiOraclePrompt {
+  const source = classIndex(inventory.source);
+  const target = classIndex(inventory.target);
+  const items = batch.map(
+    (assignment, position) =>
+      `${position + 1}. source ${classText(classOrGhost(source, assignment.source))} == target ${classText(classOrGhost(target, assignment.target))}`,
+  );
+  return Object.freeze({
+    system: VERIFY_SYSTEM_PROMPT,
+    user: [
+      'Candidate equivalences:',
+      ...items,
+      '',
+      'Return the JSON object mapping each item number to true or false now.',
+    ].join('\n'),
+  });
+}
+
+/** The reading of one verification answer: the kept subset or a named parse refusal. */
+export type OaeiOracleVerdictReading =
+  | { readonly ok: false; readonly code: 'unparsed' | 'not-an-object' }
+  | {
+      readonly ok: true;
+      readonly kept: readonly OaeiOracleAssignment[];
+      readonly dropped: number;
+      readonly missing: number;
+      readonly invalid: number;
+    };
+
+/**
+ * Read a verification answer back into the subset of the batch that passed.
+ *
+ * Only an explicit boolean `true` keeps an item; `false`, a missing number, or an entry whose key
+ * is not an item number or whose value is not a boolean all leave the item out. `invalid` counts
+ * the ignored entries, `missing` counts items without any valid boolean verdict, and `dropped` is
+ * the batch size minus the kept count so the three counts cannot disagree.
+ */
+export function parseOaeiOracleVerdicts(
+  content: string,
+  batch: readonly OaeiOracleAssignment[],
+): OaeiOracleVerdictReading {
+  const answer = extractAnswer(content);
+  if (!answer.ok) return Object.freeze({ ok: false as const, code: answer.code });
+  const seen = new Map<number, boolean>();
+  let invalid = 0;
+  for (const [key, value] of Object.entries(answer.value)) {
+    if (!/^[1-9]\d*$/.test(key)) {
+      invalid += 1;
+      continue;
+    }
+    const index = Number(key);
+    if (index > batch.length || typeof value !== 'boolean') {
+      invalid += 1;
+      continue;
+    }
+    seen.set(index, value);
+  }
+  let missing = 0;
+  const kept: OaeiOracleAssignment[] = [];
+  batch.forEach((assignment, position) => {
+    const verdict = seen.get(position + 1);
+    if (verdict === undefined) missing += 1;
+    else if (verdict) kept.push(assignment);
+  });
+  return Object.freeze({
+    ok: true as const,
+    kept: Object.freeze(kept.map((entry) => Object.freeze(entry))),
+    dropped: batch.length - kept.length,
+    missing,
+    invalid,
+  });
 }

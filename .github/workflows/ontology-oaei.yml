@@ -12,8 +12,10 @@
 # With `oracle=deepseek`, one selective completion call per pair asks for a JSON map from unmatched
 # source class names to unmatched target class names; the answer is mapped back to declared IDs and
 # admitted through `extendAlignmentZone` (declared endpoints, one target per source, the
-# `caller-supplied` cue) under a pre-call budget guard. The lexical arm stays the default and costs
-# 0 CNY; the oracle arm is one deliberate dispatch and records its token bill beside the score.
+# `caller-supplied` cue) under a pre-call budget guard. With `verify=true`, those proposals are then
+# held and sent to a second strict yes/no pass in batches of `verify-batch` pairs; only candidates
+# answered true are admitted. The lexical arm stays the default and costs 0 CNY; the oracle arm is
+# one deliberate dispatch and records its token bill beside the score.
 #
 # ## Which reference this is, stated on every run
 #
@@ -70,6 +72,16 @@ on:
         description: 'Reasoning effort for the oracle model: default, low, high or max'
         required: false
         default: 'default'
+        type: string
+      verify:
+        description: 'Verify proposed oracle assignments with a strict second pass (requires oracle=deepseek)'
+        required: false
+        default: 'false'
+        type: string
+      verify-batch:
+        description: 'Candidate pairs per verification call'
+        required: false
+        default: '10'
         type: string
 
 permissions:
@@ -133,18 +145,24 @@ jobs:
           BUDGET_CNY: ${{ github.event.inputs.budget-cny }}
           THINKING: ${{ github.event.inputs.thinking }}
           REASONING_EFFORT: ${{ github.event.inputs.reasoning-effort }}
+          VERIFY: ${{ github.event.inputs.verify }}
+          VERIFY_BATCH: ${{ github.event.inputs.verify-batch }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
-          node tools/oaei-conference.mjs \
-            --input "$RUNNER_TEMP/oaei-cases.json" \
-            --variant "$VARIANT" \
-            --label "$LABEL" \
-            --oracle "$ORACLE" \
-            --model "$MODEL" \
-            --budget-cny "$BUDGET_CNY" \
-            --thinking "$THINKING" \
-            --reasoning-effort "$REASONING_EFFORT" \
+          args=(
+            --input "$RUNNER_TEMP/oaei-cases.json"
+            --variant "$VARIANT"
+            --label "$LABEL"
+            --oracle "$ORACLE"
+            --model "$MODEL"
+            --budget-cny "$BUDGET_CNY"
+            --thinking "$THINKING"
+            --reasoning-effort "$REASONING_EFFORT"
+            --verify-batch "$VERIFY_BATCH"
             --out "$RUNNER_TEMP/oaei-report.json"
+          )
+          if [ "$VERIFY" = "true" ]; then args+=(--verify); fi
+          node tools/oaei-conference.mjs "${args[@]}"
 
       - name: Upload the reading
         if: always()

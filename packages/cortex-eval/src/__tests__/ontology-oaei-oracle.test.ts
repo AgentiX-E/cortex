@@ -11,9 +11,12 @@ import type { AlignmentZone, OntologyDocument } from '@agentix-e/cortex-core/ont
 
 import {
   buildOaeiOraclePrompt,
+  buildOaeiOracleVerificationPrompt,
   oracleInventory,
   oracleMaxCompletionTokens,
+  oracleVerificationBatches,
   parseOaeiOracleAssignments,
+  parseOaeiOracleVerdicts,
   type OaeiOracleClass,
   type OaeiOracleInventory,
 } from '../ontology-oaei-oracle.js';
@@ -279,5 +282,121 @@ describe('the completion ceiling by model line', () => {
   it('gives the Flash line 2,048 tokens and the reasoning line 12,288', () => {
     expect(oracleMaxCompletionTokens('deepseek-chat')).toBe(2048);
     expect(oracleMaxCompletionTokens('deepseek-v4-pro')).toBe(12288);
+  });
+});
+
+describe('verification batches', () => {
+  const assignments = [
+    { source: `${S}Author`, target: `${T}Person` },
+    { source: `${S}NoLabel`, target: `${T}Unlabeled` },
+    { source: `${S}Paper`, target: `${T}Paper` },
+    { source: `${S}Author`, target: `${T}Agent` },
+    { source: `${S}NoLabel`, target: `${T}Agent` },
+  ];
+
+  it('splits assignments into ordered batches with a shorter tail', () => {
+    const batches = oracleVerificationBatches(assignments, 2);
+    expect(batches.map((batch) => batch.length)).toEqual([2, 2, 1]);
+    expect(batches[0]).toEqual(assignments.slice(0, 2));
+    expect(batches[2]).toEqual(assignments.slice(4));
+    expect(oracleVerificationBatches([], 3)).toEqual([]);
+  });
+
+  it('refuses a batch size that is not a positive integer', () => {
+    expect(() => oracleVerificationBatches(assignments, 0)).toThrow(RangeError);
+    expect(() => oracleVerificationBatches(assignments, -2)).toThrow(RangeError);
+    expect(() => oracleVerificationBatches(assignments, 1.5)).toThrow(RangeError);
+    expect(() => oracleVerificationBatches(assignments, Number.NaN)).toThrow(RangeError);
+  });
+});
+
+describe('the verification prompt', () => {
+  const inventory: OaeiOracleInventory = {
+    matched: [],
+    source: [
+      classOf(`${S}Author`, 'Author', ['Agent', 'Person']),
+      classOf(`${S}NoLabel`, 'NoLabel'),
+    ],
+    target: [classOf(`${T}Person`, 'Person'), classOf(`${T}Unlabeled`, 'Unlabeled')],
+  };
+
+  it('numbers each candidate with both class names and their parents', () => {
+    const prompt = buildOaeiOracleVerificationPrompt(inventory, [
+      { source: `${S}Author`, target: `${T}Person` },
+      { source: `${S}NoLabel`, target: `${T}Unlabeled` },
+    ]);
+    expect(prompt.system).toContain('exactly the same concept');
+    expect(prompt.system).toContain('when unsure answer false');
+    expect(prompt.user).toContain('1. source Author (subclass of Agent, Person) == target Person');
+    expect(prompt.user).toContain('2. source NoLabel == target Unlabeled');
+    expect(prompt.user).toContain('mapping each item number to true or false');
+  });
+
+  it('falls back to the local name for an endpoint the inventory does not list', () => {
+    const prompt = buildOaeiOracleVerificationPrompt(inventory, [
+      {
+        source: 'http://other.example/x#LocalSource',
+        target: 'http://other.example/y#LocalTarget',
+      },
+    ]);
+    expect(prompt.user).toContain('source LocalSource == target LocalTarget');
+  });
+});
+
+describe('reading verification verdicts', () => {
+  const batch = [
+    { source: `${S}Author`, target: `${T}Person` },
+    { source: `${S}NoLabel`, target: `${T}Unlabeled` },
+    { source: `${S}Paper`, target: `${T}Paper` },
+  ];
+
+  it('keeps only the items answered true, in batch order', () => {
+    const reading = parseOaeiOracleVerdicts('{"3":true,"1":true,"2":false}', batch);
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.kept).toEqual([
+      { source: `${S}Author`, target: `${T}Person` },
+      { source: `${S}Paper`, target: `${T}Paper` },
+    ]);
+    expect(reading.dropped).toBe(1);
+    expect(reading.missing).toBe(0);
+    expect(reading.invalid).toBe(0);
+  });
+
+  it('drops items a reading leaves out and counts ignored entries', () => {
+    const partial = parseOaeiOracleVerdicts(
+      '{"1":true,"0":true,"01":true,"4":true,"a":true,"2":"yes"}',
+      batch,
+    );
+    expect(partial.ok).toBe(true);
+    if (!partial.ok) return;
+    expect(partial.kept).toEqual([{ source: `${S}Author`, target: `${T}Person` }]);
+    expect(partial.invalid).toBe(5);
+    expect(partial.missing).toBe(2);
+    expect(partial.dropped).toBe(2);
+    const allFalse = parseOaeiOracleVerdicts('{"1":false,"2":false,"3":false}', batch);
+    expect(allFalse.ok).toBe(true);
+    if (!allFalse.ok) return;
+    expect(allFalse.kept).toEqual([]);
+    expect(allFalse.dropped).toBe(3);
+    expect(allFalse.missing).toBe(0);
+  });
+
+  it('reads a fenced verdict object and tolerates surrounding prose', () => {
+    const fenced = parseOaeiOracleVerdicts('```json\n{"2":true}\n```', batch);
+    expect(fenced.ok).toBe(true);
+    if (!fenced.ok) return;
+    expect(fenced.kept).toEqual([{ source: `${S}NoLabel`, target: `${T}Unlabeled` }]);
+    const prose = parseOaeiOracleVerdicts('Verdicts: {"3":true} done.', batch);
+    expect(prose.ok && prose.kept).toEqual([{ source: `${S}Paper`, target: `${T}Paper` }]);
+  });
+
+  it('refuses unparseable or non-object answers', () => {
+    expect(parseOaeiOracleVerdicts('', batch)).toEqual({ ok: false, code: 'unparsed' });
+    expect(parseOaeiOracleVerdicts('none', batch)).toEqual({ ok: false, code: 'unparsed' });
+    expect(parseOaeiOracleVerdicts('[true,false]', batch)).toEqual({
+      ok: false,
+      code: 'not-an-object',
+    });
   });
 });
