@@ -396,9 +396,10 @@ With the official nomic vectors the three-family table is closed for the Flash p
 Non-Taxonomic-RE 0, at the same ¥2.916804 token ledger (semantic rescore ¥0). Task A 2018: exact
 graph **0.6355**, fuzzy **0.7396**, semantic **0.7372** (edge 0.7607, neighbourhood 0.7317,
 taxonomy 0.7193), Term-Typing **0.3204**, Taxonomy **0.7051**, Non-Taxonomic-RE 0, at ¥4.109882.
-Against the 2026 champion baseline, Task B semantic trails 0.8692 by 3.60 points and Task A semantic
-trails 0.7416 by only 0.44 points, while Task A exact leads the champion's 0.5353 by 10.02 points
-and Task B exact trails 0.8480 by 1.83 points.
+Against the 2026 champion baseline at this baseline stage, Task B semantic trailed 0.8692 by 3.60
+points and Task A semantic trailed 0.7416 by only 0.44 points, while Task A exact led the
+champion's 0.5353 by 10.02 points and Task B exact trailed 0.8480 by 1.83 points; the two focused
+passes below close both gaps.
 
 #### The term typing pass
 
@@ -429,10 +430,45 @@ reported row: exact +7.60 points (0.8480), semantic +6.21 points (0.8692), Term-
 (0.9200) and Taxonomy +10.06 points (0.8540). The same predictions through the product learning
 gate admit 7,558 terms (2,044 unlocatable passages), grounded triple rate 0.7355 and edge micro F1
 **0.7908** (4,806 true positives of 4,892 predicted against 7,261 reference; 2,086 held edges,
-mostly endpoint-not-admitted 1,968), with `fabricated: 0`. Task A remains unchanged (exact 0.6355 /
-fuzzy 0.7396 / semantic 0.7372, Term-Typing 0.3204), so Task A semantic trails the champion's
-0.7416 by 0.44 points and Task A Term-Typing trails 0.4956 by 17.52 points; the Pro reasoning line
-has not yet overtaken Flash on Task B.
+mostly endpoint-not-admitted 1,968), with `fabricated: 0`. The Pro reasoning line has not yet overtaken Flash on Task B.
+
+#### The Task A closed-vocabulary typing pass
+
+Task A publishes its closed vocabularies differently from Task B: 188 of 2018 cases declare Terms
+(1,173 entries, 185 of them carrying all 1,171 gold `instance-of` triples) and 1,830 cases declare no
+terms at all. The vocabulary writes some identifiers with underscores (`mm_topic_7252`) while the
+stated triples and the scorer's `normalize` use natural-language single spaces, and the open
+generation prompt asked for every sentence the passage states, so the baseline predicted 2,593
+`instance-of` triples with only 603 true positives: 1,657 false ones sat in cases that declare no
+terms, and the remaining ones pointed declared terms at undeclared objects or repeated spelling with
+underscores. `restrictTaskATermTyping` expands identifier underscores to the surface spelling and
+enforces the closed relation rule on `instance-of` only (subject a declared term, object a declared
+type, no self-typing, and none at all when a case declares no terms) while keeping every other
+relation as stated because the passage can name subclasses beyond the declared Types.
+`unplacedTaskATerms` lists the declared terms no legal prediction places yet;
+`singleTypeAssignments` assigns all of them at zero tokens when the Types vocabulary has one entry
+(14 cases, 113 terms), `buildLlms4olTermTypingPrompt` asks one focused question for the remaining
+ambiguous cases (25 calls), and `mergeTaskATermTypingPredictions` keeps one type per term with the
+focused pass replacing a conflicting prior type. The CLI's existing `--predictions prior.json
+--type-terms` now accepts Task A as well.
+
+Run `49763930038` (`complete=true`, 39 cases needed typing, 25 model calls, 113 forced assignments,
+18,479 prompt + 2,680 completion tokens, **¥0.058398**) takes Task A to **exact graph 0.6610** (edge
+0.6977, neighbourhood 0.6497, taxonomy 0.6355), **fuzzy graph 0.7484** (offline rescore),
+**semantic graph 0.7459** (run `49764309003` with the official nomic vectors, ¥0), **Term-Typing F1
+0.8239** (964 true positives of 1,169 predicted against 1,171 reference; precision 0.8246, recall
+0.8232), Taxonomy F1 **0.7168** and Non-Taxonomic-RE 0, at ¥0.058398 incremental (¥4.168280
+pipeline ledger). Against the 2026 champion baseline pro-team, Task A now leads on every reported
+row: exact +12.57 points (0.5353), fuzzy +5.95 points (0.6889), semantic +0.43 points (0.7416),
+Term-Typing +32.83 points (0.4956) and Taxonomy +12.42 points (0.5926). The same predictions
+through the product learning gate admit 17,136 terms of 19,012 proposed (1,876 unlocatable), macro
+term recall/precision 0.6781/0.9260, grounded triple rate 0.8179 (micro 0.8457), edge micro F1
+**0.6373** (9,317 true positives of 11,149 predicted against 18,090 reference; 3,188 held edges,
+mostly endpoint-not-admitted 2,203 and unevidenced 773), with `fabricated: 0`. The remaining
+Term-Typing residuals are 111 wrong-type choices on the same term, driven by four cases whose
+declared type is written joined (`namedindividual`) where gold uses `named individual`, and 100
+gold `instance-of` objects outside the declared Types vocabulary; both Task A and Task B now lead
+every reported row, but the Pro reasoning line is still not shown to beat Flash.
 
 #### From the gate back into the product learning layer
 
@@ -459,13 +495,13 @@ first, so a proposal cannot displace a rule-backed edge and a repeat is held as 
 | task | model admitted | cue admitted | model macro term recall / precision | grounded triple rate | edge F1 model / cue (proposal edges) | fabricated |
 | --- | --- | --- | --- | --- | --- | --- |
 | B (1799) | 7,558 / 8,444 (886 unlocatable) | 5,555 | 0.3673 / 0.8916 | 0.7739 | **0.7199** / 0.0023 (4,889) | 0 |
-| A (2018) | 18,825 / 20,833 (2,008 unlocatable) | 12,987 | 0.7646 / 0.8755 | 0.8365 | **0.5770** / 0.0024 (12,178) | 0 |
+| A (2018) | 17,136 / 19,012 (1,876 unlocatable) | 12,987 | 0.6781 / 0.9260 | 0.8179 | **0.5956** / 0.0024 (11,086) | 0 |
 
 Micro edge totals: Task B 4,787 true positives of 4,900 predicted against 7,261 reference
-(precision 0.9769, recall 0.6593, F1 0.7873); Task A 9,094 of 12,244 against 18,090 (precision
-0.7427, recall 0.5027, F1 0.5996). Held relation claims are mostly `endpoint-not-admitted`
-(1,038 / 2,406), then `unevidenced` (110 / 903), `second-parent` (12 / 148), `duplicate-edge`
-(11 / 62) and one cycle refusal on Task A. The gate admits only spans that match the proposal
+(precision 0.9769, recall 0.6593, F1 0.7873); Task A 9,317 of 11,149 against 18,090 (precision
+0.8357, recall 0.5150, F1 0.6373; the product gate for the §236.236 Task A pass). Held relation
+claims are mostly `endpoint-not-admitted` (1,038 / 2,203), then `unevidenced` (110 / 773),
+`second-parent` (12 / 150), `duplicate-edge` (11 / 61) and one cycle refusal on Task A. The gate admits only spans that match the proposal
 surface (`fabricated: 0` in both arms) and the model arm now outperforms the zero-token cue arm on
 every product-gate dimension; the remaining edge recall gap is the term admission rate and the
 single-inheritance policy, not a missing relation path.
@@ -791,7 +827,7 @@ through the public subpath only). The conformance claims behind the counts are �
 | P3h | **done**: ontology learning and the paired instrument — the corpus (`documents.ts`), candidates (`O-01`), cue typing (`O-02`), subsumption and relations (`O-03`, `O-04`), the lexical floor (`O-90`), the exact paired test (`O-87`) and the gate that uses it (`O-75`) | 94 of 101 rows shipped; learning goes from 4/11 to 9/11; `fabricated: 0` on the learning path too, `null` never returned by the instrument, and the guard drives the whole path with no adapter |
 | P3k | **done**: the host-link ports — named-graph folding with provenance (`named-graphs.ts`), the caller-owned shapes cache key (`shape-cache.ts`), predicate partitioning with a frozen census (`partition.ts`), the guarded truncated RL closure (`materializeRlGuarded`), the benchmark-domain sidecar (`domain-sidecar.ts`) and the two report ports (`report-ports.ts`) | 9 new guaranteed exports (39 total); five new modules at 100% coverage on all four dimensions; 78/78, 17/17, 101/101, 19 benchmark ids and 98 SHACL cases unchanged; purity, three pinned edges and bundle/entry budgets held |
 | P3g | the surface check: read `dist/*.d.ts` and assert every `shipped` row's `surface` names a symbol the published entry exports | 21 of 87 rows cannot be checked by a name grep, almost all because the surface names a *type*, which is not a value at run time; the check needs the declaration files, not the module namespace |
-| P4 | **in progress**: LLMs4OL harness — tested scorer, prompt/parser/budget arithmetic (`cortex-eval/src/ontology-llms4ol.ts`), CLI (`tools/llms4ol-bench.mjs`) and dispatch-only workflow (`ontology-llms4ol.yml`) with a DeepSeek arm, closed-vocabulary Reuse filter, the vocabulary completion pass (`--complete-unplaced`) and the term typing pass (`--type-terms`, `pass_mode`) | exact graph similarity and the three task rows (Term-Typing / Taxonomy / Non-Taxonomic-RE) scored separately; term typing pass run `49752284730` (¥0.011008) reaches Task B exact 0.9240 / fuzzy 0.9280 / semantic 0.9313 / Term-Typing F1 0.9946 / taxonomy F1 0.9546; product gate edge F1 0.7908, `fabricated: 0`; Task A readings and Pro comparison recorded in the tracking report |
+| P4 | **in progress**: LLMs4OL harness — tested scorer, prompt/parser/budget arithmetic (`cortex-eval/src/ontology-llms4ol.ts`), CLI (`tools/llms4ol-bench.mjs`) and dispatch-only workflow (`ontology-llms4ol.yml`) with a DeepSeek arm, closed-vocabulary Reuse filter, the vocabulary completion pass (`--complete-unplaced`) and the term typing pass (`--type-terms`, `pass_mode`, Task A and Task B) | exact graph similarity and the three task rows (Term-Typing / Taxonomy / Non-Taxonomic-RE) scored separately; Task B term typing pass run `49752284730` (¥0.011008) reaches exact 0.9240 / fuzzy 0.9280 / semantic 0.9313 / Term-Typing F1 0.9946 / taxonomy F1 0.9546; Task A term typing pass run `49763930038` (¥0.058398) reaches exact 0.6610 / fuzzy 0.7484 / semantic 0.7459 / Term-Typing F1 0.8239 / taxonomy F1 0.7168; product gate edge F1 0.7908 (B) / 0.6373 micro (A), `fabricated: 0`; Pro comparison recorded in the tracking report |
 | P5 | **done**: OAEI Conference harness — converter (`tools/oaei-prepare.py`), tested scorer (`cortex-eval/src/ontology-oaei.ts`), CLI (`tools/oaei-conference.mjs`) and dispatch-only workflow (`ontology-oaei.yml`) | 21/21 pairs scored on the distributed `ra1` reference with the reference and variant printed beside every number; consistency violations 0, non-conservative merges reported; official `rar2-M3` reference not distributed |
 | P6 | **done**: LUBM-shaped and WatDiv-shaped scale instrument — deterministic generators, conjunctive query evaluator, least-squares R² and partition answer-equivalence (`cortex-eval/src/ontology-scale.ts`), CLI (`tools/ontology-scale.mjs`) and dispatch-only workflow (`ontology-scale.yml`) | four sizes per family; index/query R² ≥ 0.95; full = relevant slice = reassembly answers; deterministic row/digest baseline locked; labeled as synthetic shaped data |
 
