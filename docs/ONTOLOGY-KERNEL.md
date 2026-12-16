@@ -112,6 +112,52 @@ governedRead(port, 'how many hosts'); // served, or one of five named refusals
 is typed `0` rather than measured. Evidence it serves is signed with HMAC-SHA256 over this repository's
 one canonical JSON, so two hosts holding the same document agree on its signature.
 
+The agentic kernel is the same kind of value one level up: a frozen tuple whose every part is a value
+and whose identity is a digest over those parts:
+
+```ts
+import {
+  buildGraphSnapshot,
+  compileKernel,
+  createFunctionCatalog,
+  trialFunction,
+  registerFunction,
+  freezeFunctionCatalog,
+  executeKernel,
+  parseSigma,
+  applySigmaPatch,
+} from '@agentix-e/cortex-core/ontology';
+
+const graph = buildGraphSnapshot(records, { quarantine: false, chunkSize: 64 });
+const catalog = freezeFunctionCatalog(
+  registerFunction(
+    createFunctionCatalog(),
+    spec,
+    trialFunction(spec, { sample: sampleGraph, full: graph }),
+  ),
+);
+const compiled = compileKernel({
+  S: document,
+  F: catalog,
+  O,
+  G: graph,
+  OWS: { questions },
+  policy,
+  evaluator: { id, digest },
+  toolchain,
+});
+if (!compiled.ok) throw new Error(compiled.code); // the refusal code is the whole answer
+const span = executeKernel(compiled.kernel, { function: spec.name, tick: 0 });
+span.span; // { kernelId, generation, refused, code, rows, operators, repairs, tick, ticks }
+```
+
+A candidate kernel is reached through a controlled patch `σ = (u, a, δ, ρ)` that must be signed, must
+name the kernel it was written against, is capped at five rounds of deterministic 20% sampling, is
+rechecked through the same gates (DL for `S`, the dual-graph trial for `F`, an anchor regression check
+for every declared case) and compiles to `generation + 1` with `parentRef` pointing at the previous
+`kernelId`. Nothing in that path reads a clock, a random source or a network; the sampling order is
+the digest of `round:item`.
+
 Four properties of that surface matter:
 
 1. **Nothing is passed in but the document.** No storage, no connection string, no endpoint, no
@@ -127,7 +173,7 @@ Four properties of that surface matter:
 
 ## 3. The modules
 
-The layer is **45 implementation modules** (`packages/cortex-core/src/ontology/**`, tests excluded);
+The layer is **51 implementation modules** (`packages/cortex-core/src/ontology/**`, tests excluded);
 `capabilities.ts` is the layer's own account of itself, and it is data rather than prose so that §6
 can be generated from it. Earlier drafts of this section counted the first seventeen modules as they
 arrived in their own rounds; the table below is the current inventory and the paragraphs keep that
@@ -173,9 +219,22 @@ quads onto the triple model with an explicit policy and returned provenance; `sh
 content-addressed shapes cache key while the map stays with the caller; `partition.ts` splits a quad
 set by predicate with a frozen census and states its claim as a dirty-set boundary rather than an
 equivalence; `domain-sidecar.ts` registers a host's benchmark sidecar without touching the 19-id
-`BENCHMARKS` table or the 101-row ledger; and `report-ports.ts` projects and lifts the validation
+`BENCHMARKS` table or the 118-row ledger; and `report-ports.ts` projects and lifts the validation
 report with both accounts stated rather than equated (`accountsNotEquated: true`). None adds a fourth
 pinned local edge, a clock, a random source or an I/O call.
+
+Six more arrived in the compile-gate round, and they close the F side the earlier rounds left open:
+an ontology that cannot state its own queries as typed values, or be compiled into a frozen kernel
+with an identity, cannot serve as the gate a candidate change must pass. `operators.ts` is the closed
+nine-operator table with declared argument kinds and repair reasons; `functions.ts` is the typed step
+DSL with forbidden-node refusal, canonical digest, dual-graph trial and a catalog that freezes;
+`snapshot.ts` is the canonical graph snapshot with conflict folding, quarantine, derived edges and
+gates; `kernel.ts` is the kernel tuple, `kernelId` over every part, the DL recheck, deep freeze,
+mutation refusal and the execution span with logical ticks; `sigma.ts` is the controlled patch, its
+approval signature, anchor regression check, round cap and deterministic sampling; and `evaluator.ts`
+is the scoring arithmetic a compiled kernel is measured with (denominator reconciliation, counted
+outcomes, Holm, seeded cluster bootstrap, exact sign-flip, `dz` and `pass^k`). None reads a clock, a
+random source, a network or a store; the six are at 100% coverage on all four dimensions.
 
 | module                   | responsibility                                                                                                                                                                                                                                                         | what it may not do                                                                                                                                                                     |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -216,12 +275,18 @@ pinned local edge, a clock, a random source or an I/O call.
 | `graph.ts`               | A graph as a projection of an append-only log: operations rather than tombstones, last-op-wins, and a signature over the graph rather than over the log, so two logs describing one graph agree                                                                        | write through a mutable graph and call it a projection; hash the log and call two identical graphs different; count a re-asserted quad as a change                                     |
 | `traverse.ts`            | Multi-hop traversal where the model licenses each hop: domain inherited by subclass, range declared, datatype properties refused, the cap explicit and truncation reported                                                                                             | follow every object property; take a literal as a hop; stop at a bound and call it completeness                                                                                        |
 | `learning/alignment.ts`  | Cross-ontology correspondence as a zone that holds candidates and no axioms, a cross-over count over the three ways to leak, and two logical criteria — an emptied class and a merge that rewrites one side                                                            | merge the proposal into the graph on arrival; count candidates rather than check them; accept a merge that adds a source-vocabulary entailment                                         |
-| `capabilities.ts`        | The 101-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus`                                                                                                                                        | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site                                                                              |
+| `capabilities.ts`        | The 118-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus`                                                                                                                                        | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site                                                                              |
 | `named-graphs.ts`        | Fold named-graph quads onto the kernel's triple model: per-graph provenance in `codePointCompare` order, a fingerprint over the folded triples, and a named refusal when a non-default graph is present under `refuse`                                                 | drop or rename a graph component silently; keep state between calls                                                                                                                    |
 | `shape-cache.ts`         | A content-addressed shapes key (`fingerprintQuads`) and a cached read whose `Map` is owned by the caller; `readShapesGraph` remains the one compiler                                                                                                                   | hold a module-level cache; compile a shapes graph on a hit                                                                                                                             |
 | `partition.ts`           | Split quads by predicate into relevant/irrelevant slices with a frozen relevant-only census, ordered and lossless; a dirty-set boundary, not an equivalence                                                                                                            | claim the relevant slice replaces the full closure; drop duplicates or reorder silently                                                                                                |
 | `domain-sidecar.ts`      | A host's benchmark sidecar (`declareBenchmarkDomain`): sorted frozen rows, distinct domains, both tier counts, with duplicate ids kept visible                                                                                                                         | read or mutate `BENCHMARKS` or `ONTOLOGY_CAPABILITIES`; collapse duplicate ids                                                                                                         |
 | `report-ports.ts`        | The two report directions: `projectReport` keeps the six-field comparison row and states `focusCount`/`scannedCount` beside `accountsNotEquated: true`; `liftReport` resolves focus/shape keys against a `ShapesGraph` and names unknown shapes                        | equate the two accounts; accept a shape key the graph does not declare                                                                                                                 |
+`kernel/operators.ts`    | The closed nine-operator table: declared argument kinds, kind flow, a repair reason when a slot or entity is missing, and deterministic output over a snapshot index                                                                                                   | add a tenth operator without the table; read anything but the arguments and the snapshot                                                                                                 |
+`kernel/functions.ts`    | The typed step DSL: forbidden nodes and strings refused with a path, type flow across steps, a canonical digest, a dual-graph trial before registration, and a catalog that freezes                                                                                  | evaluate a string as code; register a function the trial did not stabilise; reopen a frozen catalog                                                                                     |
+`kernel/snapshot.ts`     | The canonical graph snapshot: records folded by `(type, pk)`, conflicts counted and resolved canonically, quarantine iterated to a fixed point, derived edges, index, gates and incremental merge                                                                    | depend on input order or chunk size; let a dangling link survive quarantine; drop a conflicting record without counting it                                                              |
+`kernel/kernel.ts`       | `K=(S,F,O,G,OWS,policy,evaluator,toolchain,generation,parentRef)`, `kernelId` over every part, the deterministic DL recheck, deep freeze, mutation refusal, and the execution span with logical ticks                                                                | mutate a compiled kernel; read a clock or model in an execution; return a span with a tag outside the closed set                                                                       |
+`kernel/sigma.ts`        | The controlled patch `σ=(u,a,δ,ρ)`: shape parse, approval signature over canonical content, base-kernel check, unit patches rechecked through the same gates, anchor regression, round cap and 20% sampling                                                           | apply a patch to another base; accept an unsigned or tampered patch; let an anchor answer regress; sample by a clock or insertion order                                              |
+`kernel/evaluator.ts`    | Scoring arithmetic: denominator reconciliation with named refusals, counted outcomes where every non-correct label is 0, Holm adjustment, seeded cluster bootstrap, exact sign-flip with its size limit, `dz` and `pass^k`                                              | drop a missing score or count only the scored subset; approximate the exact test above its bound; use an unseeded generator                                                               |
 
 Each of them is clock-free, environment-free and free of external dependencies; the closure walk
 refuses `node:`, `fs`, `http`, `pg`, `better-sqlite3`, `process.env`, `Date.now`, `Math.random`,
@@ -243,6 +308,14 @@ serialisation is canonical, and canonical only if there is one total order. Thre
   content that identifies it.
 - **Input order is discarded at the door.** `compileOntology` and `export*` sort by IRI and walk that
   order; `projectionsAgree` asserts that reversing the document changes nothing.
+- **The kernel is a digest of every part.** `kernelId` is SHA-256 over the canonical form of `S`, `F`,
+  `O`, `G.fingerprint`, `OWS`, `policy`, `evaluator`, `toolchain`, `generation` and `parentRef`; a
+  change to any one of them is a different kernel. `compileOntology.fingerprint` is unchanged and
+  still covers `S` alone.
+- **Time on the execution path is a logical tick.** A kernel span carries a caller-supplied `tick`
+  and `ticks = operators.length`; there is no wall-clock duration to disagree between two machines.
+  The same rule governs sampling: `roundSample` orders by the digest of `round:item`, never by a
+  generator.
 
 ## 5. What is measured, and by which authority
 
@@ -605,6 +678,40 @@ surface (`fabricated: 0` in both arms) and the model arm now outperforms the zer
 every product-gate dimension; the remaining edge recall gap is the term admission rate and the
 single-inheritance policy, not a missing relation path.
 
+### The compile gate, a local equivalent construction
+
+The F side and the frozen kernel are measured the same way the S side is: by a harness whose
+arithmetic is a pure value and whose claims are paired comparisons, not by a dashboard. The host
+experiment that motivated the layer (`AgentiX-E/operon-docs`, `operon-lab/oak/`) ran **eight task
+families × five seeds × twelve arms** with a fixed denominator and a per-case trajectory; its readings
+are recorded here as **REFERENCE_ONLY** — a protocol alignment, not a dataset ingested, and not a
+score on any public leaderboard:
+
+| arm (host, REFERENCE_ONLY) | delta on the main hypothesis | what it removes |
+| -------------------------- | ---------------------------- | --------------- |
+| B6 − B0                    | +75.00 pp, paired cluster bootstrap 95% CI [60.00, 87.50], p = 0, Cohen's dz = 1.71, n = 40 | the whole gate |
+| no Schema                  | −25.00 pp                    | S-side typing |
+| no graph gate              | −12.50 pp                    | `GraphSnapshot` and its gates |
+| no composition             | −12.50 pp                    | `F` function composition |
+| no σ loop                  | −12.50 pp                    | the controlled-patch cycle |
+| no deterministic close     | −12.50 pp                    | deterministic finalisation |
+
+Each ablation arm removes only its own family, which is the property a family-level attribution has
+to show. The cortex side reproduces the **structure** with local assertions over the value modules
+(`ontology-kernel-functions`, `-snapshot`, `-kernel`, `-sigma`, `-evaluator`): the dual-graph trial
+refuses an unstable function, `gateGraph`/`gateRows` refuse a moved digest or an out-of-snapshot row,
+`applySigmaPatch` refuses an unsigned, foreign-base or anchor-regressing patch, and `reconcileDenominator`
+refuses a missing, duplicate or unknown score. The scoring arithmetic is fixed so that a future
+harness reading is commensurable: `clusterBootstrap` is seeded (`0x5eed`) with 2,000 resamples at
+α = 0.05, `signFlipExact` is exact and reports `too-many-differences` above n = 16 rather than
+approximating, `holmAdjust` orders family-wise, and `finalizeResult` counts every label with every
+non-correct outcome as `0` instead of dropping it.
+
+The rule for reporting is the same one §5 states elsewhere: **protocol alignment is not dataset
+ingestion, and dataset ingestion is not a leaderboard placement.** A reading constructed locally over
+synthetic task families is labelled as such and is never written next to an LLMs4OL, OAEI or SHACL
+number as if the two shared a denominator.
+
 ### The SHACL claim, measured rather than described
 
 The validator implements **thirty-eight** constraint components — the twenty-eight of SHACL 1.0 Core
@@ -699,7 +806,7 @@ closure.
 
 ## 6. The capability inventory
 
-One hundred and one capabilities, ten families, in `packages/cortex-core/src/ontology/capabilities.ts`. Each row
+One hundred and eighteen capabilities, ten families, in `packages/cortex-core/src/ontology/capabilities.ts`. Each row
 carries the surface a user reaches it through, the tests that exercise it, the benchmarks that score
 it, a binary acceptance criterion with its threshold, and whether it ships now or is specified.
 
@@ -811,6 +918,23 @@ row in the code that cites a benchmark `BENCHMARKS` does not declare.
 | O-99 | Property paths, all six constructors | reasoning | evaluatePath / renderPath / readPath | SHACL-1.0 | runner | canonical results, cycle-safe closures, and oneOrMore differs from zeroOrMore by the start node | shipped |
 | O-100 | Shapes read from RDF | contract | readShapesGraph | SHACL-1.0 | runner | every uninterpreted sh: predicate is reported in `ignored`, never dropped silently | shipped |
 | O-101 | SHACL Core conformance run | measurement | tools/shacl-conformance.mjs | SHACL-1.0 | runner | 98/98 partial and full on snapshot f8f2489a46b1, with the blocked count printed beside it | shipped |
+| O-102 | Typed function DSL and forbidden-node refusal | kernel | checkDsl | CONTRACT | offline | every forbidden key or string, unknown operator, bad reference, missing/extra/bad argument is refused with its path; the nine-operator set is closed | shipped |
+| O-103 | Function composition, type flow and canonical digest | kernel | composeFunction | CONTRACT | offline | a reference only points to an earlier step, slot or input of the operator's input kind; the digest is over the canonical content | shipped |
+| O-104 | Function execution with operator and repair trace | kernel | executeFunction | CONTRACT | offline | execution is a pure function of spec, snapshot and slots and reports the operator sequence and deduplicated repair reasons | shipped |
+| O-105 | Dual-graph trial before registration | kernel | trialFunction | CONTRACT | offline | sample then full graph run; declared return kind equals produced kind, sample rows exist in sample, two full runs share a digest | shipped |
+| O-106 | Closed function catalog and freeze digest | kernel | createFunctionCatalog / registerFunction / freezeFunctionCatalog / verifyFunctionCatalog | CONTRACT | offline | unique names, frozen catalogs refuse registration, and the digest is over the sorted (name, digest) list | shipped |
+| O-107 | Nine typed reasoning operators | kernel | OPERATOR_TABLE / executeFunction | CONTRACT | offline | each operator validates its declared argument kinds and filters, traverses, projects or aggregates deterministically over the snapshot index | shipped |
+| O-108 | GraphSnapshot canonical fold, conflict and chunking | kernel | buildGraphSnapshot | CONTRACT | offline | reverse input and any chunk size give one fingerprint; same (type, pk) folds count and conflicting bodies keep the canonical smaller one | shipped |
+| O-109 | Snapshot quarantine and dangling-link refusal | kernel | buildGraphSnapshot / gateGraph | CONTRACT | offline | with quarantine off malformed or dangling input is refused; with it on the record is excluded and counted until no link dangles | shipped |
+| O-110 | Derived edges and incremental merge | kernel | mergeSnapshots | CONTRACT | offline | derived edges follow declared rules from values rather than a model; merge equals a build over the concatenation and carries quarantine forward | shipped |
+| O-111 | Snapshot digest and result-row gates | kernel | gateGraph / gateRows | CONTRACT | offline | a moved digest is refused; a result row that names no snapshot entity is refused | shipped |
+| O-112 | Compiled kernel and kernelId coverage | kernel | compileKernel | CONTRACT | offline | kernelId hashes S, F, O, G_fingerprint, OWS, policy, evaluator, toolchain, generation and parentRef; compileOntology.fingerprint is unchanged | shipped |
+| O-113 | Frozen kernel, deep freeze and mutation refusal | kernel | verifyKernelDigest / mutateKernel | CONTRACT | offline | the kernel is deep-frozen; a write attempt answers frozen-kernel; a re-derived id that differs is refused | shipped |
+| O-114 | Kernel execution span with logical ticks | kernel | executeKernel | CONTRACT | offline | one span per execution with closed tags and logical tick/ticks; no clock, model or I/O on the execution path | shipped |
+| O-115 | Sigma shape, approval signature and base check | kernel | parseSigma / signApproval | CONTRACT | offline | u, a, delta op/unit, rho and baseKernelId are validated; the signature covers canonical content and a tampered field is refused | shipped |
+| O-116 | Controlled patch rechecks, anchor regression and lineage | kernel | applySigmaPatch | CONTRACT | offline | S changes pass checkDl, F changes pass the dual-graph trial, anchor answers may not regress, and generation+1 keeps the previous kernel readable | shipped |
+| O-117 | Round cap and deterministic 20% sampling | kernel | roundSample | CONTRACT | offline | rounds above 5 are refused; the sample is max(1, ceil(0.2 n)) items ordered by the digest of round:item | shipped |
+| O-118 | Scoring denominator, counted outcomes and paired reporting | measurement | reconcileDenominator / finalizeResult / holmAdjust / clusterBootstrap / signFlipExact / cohenDz / passAtK | BOOTSTRAP | offline | missing, duplicate and unknown scores are refused; empty/error/abstain count as 0; Holm, seeded cluster bootstrap, exact sign-flip (n<=16), dz and pass^k are fixed | shipped |
 <!-- ontology-capabilities:end -->
 
 ## 7. Acceptance without an ontology database
@@ -844,17 +968,17 @@ import { ONTOLOGY_KERNEL_MANIFEST, compileOntology } from '@agentix-e/cortex-cor
 `packages/cortex-core/package.json` maps `"./ontology"` to `./dist/ontology/index.js` (types at
 `./dist/ontology/index.d.ts`) under the `import`, `browser`, `worker`, `node` and `default`
 conditions, and declares `sideEffects: false`; `engines.node` is `>=22.0.0`. The built closure of
-the entry is **48 modules and 131 import/export specifiers**, every one relative and inside `dist/` —
+the entry is **54 modules and 157 import/export specifiers**, every one relative and inside `dist/` —
 no `node:` builtin, no package specifier, no absolute path. The kernel therefore loads unchanged in a
 browser, a no-I/O worker or Node, and has no I/O, clock or network to provide. Three checks hold
 this claim inside this repository:
 
 - `tools/entry-guard.mjs` walks the source closure of `src/ontology/index.ts` as portable (budget
-  **746 KiB**, measured **707,298 B = 691 KiB** over 48 files after the host-link ports; the budget
+  **904 KiB**, measured **857,321 B = 837 KiB** over 54 files after the compile-gate modules; the budget
   follows the recorded 1.08 headroom rule applied to the new reading);
-- `tools/bundle-guard.mjs --package packages/cortex-core` bundles both subpaths with esbuild for
-  `platform: browser` against `tools/bundle-guard-core-baseline.json` (58,554 B gzip for the root,
-  **59,993 B gzip** for `./ontology` at the baseline);
+- `tools/bundle-guard.mjs --package packages/cortex-core --baseline tools/bundle-guard-core-baseline.json`
+  bundles both subpaths with esbuild for `platform: browser` against the recorded baseline (58,571 B
+  gzip for the root, **75,104 B gzip** for `./ontology`);
 - `tools/ontology-kernel.mjs` walks the built closure and verifies the manifest against the built
   module, including the `sha256Hex("abc")` vector.
 
@@ -862,11 +986,11 @@ this claim inside this repository:
 
 `ONTOLOGY_KERNEL_MANIFEST` is exported from the same subpath. It states the `subpath`, `entry`,
 `types`, the `runtime` (`browser: true`, `worker: true`, `node: ">=22.0.0"`, `io: false`) and the
-**39 guaranteed exports**, each with `kind: "function"` and its JavaScript `arity` (`Function.length`).
+**67 guaranteed exports**, each with `kind: "function"` and its JavaScript `arity` (`Function.length`).
 `tools/ontology-kernel.mjs --self-test` proves a missing symbol, a wrong arity, a missing runtime
 condition, a `node:` import and a bare package import each fail.
 
-The 39 guaranteed names are the original 30: `compileOntology`, `exportOWL`, `exportSHACL`,
+The 67 guaranteed names are the original 30: `compileOntology`, `exportOWL`, `exportSHACL`,
 `validateShapes`, `materializeRl`, `declareIds`, `groundMentions`, `declareCatalog`, `verifyCatalog`,
 `compileModel`, `matchTerm`, `enumerateBridges`, `compileMetric`, `planAnswer`, `admitOperation`,
 `createProposal`, `decide`, `applyPatch`, `diffDocuments`, `traverseTyped`, `declareDocuments`,
@@ -874,8 +998,15 @@ The 39 guaranteed names are the original 30: `compileOntology`, `exportOWL`, `ex
 `canonicalQuads`, `fingerprintQuads`; plus the nine host-link ports: `foldNamedGraphs` (arity 1),
 `shapesCacheKey` (1), `readShapesGraphCached` (2), `partitionByPredicate` (2),
 `materializeRlGuarded` (2), `declareBenchmarkDomain` (1), `projectReport` (1), `liftReport` (2) and
-`violationRowKey` (1). The subpath also exports three named constants that travel with those ports:
-`DEFAULT_GRAPH_KEY`, `NAMED_GRAPH_REFUSAL_REASON` and `RL_TRUNCATION_REFUSAL_REASON`.
+`violationRowKey` (1); plus the 28 compile-gate symbols: `checkDsl` (1), `composeFunction` (1),
+`executeFunction` (2), `trialFunction` (2), `createFunctionCatalog` (0), `registerFunction` (3),
+`freezeFunctionCatalog` (1), `verifyFunctionCatalog` (1), `buildGraphSnapshot` (2), `graphIndex` (1),
+`gateGraph` (1), `gateRows` (2), `mergeSnapshots` (3), `compileKernel` (1), `verifyKernelDigest` (1),
+`mutateKernel` (2), `executeKernel` (2), `parseSigma` (1), `signApproval` (2), `applySigmaPatch` (3),
+`roundSample` (2), `reconcileDenominator` (2), `finalizeResult` (1), `holmAdjust` (1),
+`clusterBootstrap` (2), `signFlipExact` (1), `cohenDz` (1) and `passAtK` (2). The subpath also
+exports three named constants that travel with those ports: `DEFAULT_GRAPH_KEY`,
+`NAMED_GRAPH_REFUSAL_REASON` and `RL_TRUNCATION_REFUSAL_REASON`.
 
 Two notes on the contract a consumer should not guess: `sha256Hex` is exported by this subpath, so
 a consumer never needs to reach into `dist/cache/sha256.js`; and an error class named
@@ -900,8 +1031,17 @@ throws on a non-string (including `undefined`). `materializeRl` returns
 | `shapesCacheKey` / `readShapesGraphCached`                      | key is `fingerprintQuads(triples)`; cached read returns `{graph, fingerprint, hit}` and mutates only the caller's `Map`                                                                                                                                                                                     |
 | `partitionByPredicate`                                          | `{relevant, irrelevant, census}`; frozen, order-stable, lossless as a multiset, census sums over the relevant slice only                                                                                                                                                                                    |
 | `materializeRlGuarded`                                          | `RlClosure` unchanged (78/78, 17/17, same fingerprint), or `{refused: true, reason: "datatypePairLimit reached before all pairs were compared"}` under `onTruncated: "refuse"` when `datatypePairs.truncated` is true                                                                                       |
-| `declareBenchmarkDomain`                                        | `{rows, domains, byTier: {runner, offline}}`; rows sorted and frozen, duplicate ids kept visible, `BENCHMARKS` (19) and the 101-row ledger untouched                                                                                                                                                        |
+| `declareBenchmarkDomain`                                        | `{rows, domains, byTier: {runner, offline}}`; rows sorted and frozen, duplicate ids kept visible, `BENCHMARKS` (19) and the 118-row ledger untouched                                                                                                                                                        |
 | `projectReport` / `liftReport`                                  | projection `{conforms, violations, focusCount, scannedCount, accountsNotEquated: true}` with violations keyed by `violationRowKey` equal to the W3C normalised row; lift `{conforms, resultCount, focusKeys, shapeKeys, unknownShapes}`                                                                     |
+| `composeFunction` / `checkDsl`                                  | `{ok: true, spec}` with a canonical `digest`, or `{ok: false, code, path}`; a forbidden node or string (`eval`, `Function`, `require`, `process`, `constructor`, `prototype`, `__proto__`, `$*`) is `forbidden-node` with its path                                                                          |
+| `trialFunction` / `registerFunction` / `freezeFunctionCatalog`  | trial `{ok: true, digest, operators, rows}` or `{ok: false, code, path?}` (`return-kind-mismatch`, `row-outside-snapshot`, `missing-slot`, `bad-input`, `unstable-trial`); registration refuses `duplicate-name`, `catalog-frozen`, `not-composed`, `digest-mismatch`, `trial-mismatch`; a frozen catalog refuses further registration while its digest equals the open catalog's |
+| `buildGraphSnapshot` / `mergeSnapshots` / `gateGraph`           | `{snapshot, conflicted, quarantined}` or a refusal (`malformed-record`, `dangling-link`, `bad-input`); the fingerprint is invariant under reversal and chunk size; `mergeSnapshots(previous, records, options)` equals a build over the concatenation and carries quarantine forward; `gateGraph` refuses a non-snapshot or a moved fingerprint |
+| `compileKernel` / `verifyKernelDigest` / `mutateKernel`         | `{ok: true, kernel}` deep-frozen with `kernelId` over all ten parts, or `{ok: false, code, path?}` (`bad-parts`, `dl-violation`, `function-catalog-invalid`, `bad-graph`, `bad-evaluator`, `bad-generation`, `bad-parent`); `verifyKernelDigest` refuses `not-a-kernel`, `not-frozen`, `kernelId-mismatch`; `mutateKernel` returns `{refused: true, code: "frozen-kernel", kernelId, attempt}` |
+| `executeKernel`                                                 | `{ok, code, value, span}` with `span = {kernelId, generation, refused, code, rows, operators, repairs, tick, ticks}`; refusals include `bad-tick`, `kernelId-mismatch`, `unknown-function`, and any execution refusal code; a result row outside the snapshot is refused before it is returned |
+| `parseSigma` / `signApproval` / `applySigmaPatch`               | shape refusals (`not-a-sigma`, `unsigned`, `signature-mismatch`, `base-mismatch`, `bad-round`, `round-cap`, `unsupported-op`, `unknown-target`, `duplicate-target`, `bad-value`, `unknown-edge`, `invalid-function`, `trial-failed`, `dl-violation`, `anchor-regressed`) each with its path; success returns `{ok: true, kernel, previous}` with `generation + 1` and `parentRef = previous.kernelId` |
+| `roundSample`                                                   | `max(1, ceil(0.2 n))` items ordered by `sha256Hex("${round}:${item}")`; an empty list returns `[]`, a round outside `1..5` or non-integer raises `RangeError` |
+| `reconcileDenominator` / `finalizeResult`                       | refuses `missing-score`, `duplicate-score`, `unknown-item`, `bad-input`; counts every outcome with `correct = 1` and every other label `0` |
+| `holmAdjust` / `clusterBootstrap` / `signFlipExact` / `cohenDz` / `passAtK` | Holm step-down p-values; seeded cluster bootstrap with `{resamples: 2000, seed: 0x5eed, alpha: 0.05}` and a refusal for a non-finite seed; exact sign-flip with `too-many-differences` above n = 16; `cohenDz` from paired differences; `pass^k` over per-trial success counts |
 
 The behavioural halves of this table are pinned by
 `packages/cortex-core/src/ontology/__tests__/ontology-kernel-contract.test.ts` (13 cases, imported
@@ -925,6 +1065,7 @@ through the public subpath only). The conformance claims behind the counts are �
 | P3j  | **done**: the last four rows closed — alignment candidates isolated with a measurable cross-over (`O-07`), the two logical criteria with conservativity attributed against the merge rather than against one side (`O-08`), typed multi-hop traversal where the model licenses every hop (`O-24`), and a graph projection that is rebuilt and compared on every call (`O-30`)                                                                                                                                                                                                                            | 101 of 101 rows shipped; the guard now projects a graph, rebuilds it from its own quads, walks a capped chain and reviews an alignment, still with no adapter and no network; the module census gained the two import roots (`cortex-memory/src/index.ts`, `cortex-core/src/ontology/index.ts`) that had hidden five modules from the reach walk                                                                                                                                                                                                                                                                                                                                                                                                            |
 | P3h  | **done**: ontology learning and the paired instrument — the corpus (`documents.ts`), candidates (`O-01`), cue typing (`O-02`), subsumption and relations (`O-03`, `O-04`), the lexical floor (`O-90`), the exact paired test (`O-87`) and the gate that uses it (`O-75`)                                                                                                                                                                                                                                                                                                                                 | 94 of 101 rows shipped; learning goes from 4/11 to 9/11; `fabricated: 0` on the learning path too, `null` never returned by the instrument, and the guard drives the whole path with no adapter                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | P3k  | **done**: the host-link ports — named-graph folding with provenance (`named-graphs.ts`), the caller-owned shapes cache key (`shape-cache.ts`), predicate partitioning with a frozen census (`partition.ts`), the guarded truncated RL closure (`materializeRlGuarded`), the benchmark-domain sidecar (`domain-sidecar.ts`) and the two report ports (`report-ports.ts`)                                                                                                                                                                                                                                  | 9 new guaranteed exports (39 total); five new modules at 100% coverage on all four dimensions; 78/78, 17/17, 101/101, 19 benchmark ids and 98 SHACL cases unchanged; purity, three pinned edges and bundle/entry budgets held                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| P3l  | **done**: the compile gate (`O-102`–`O-118`) — the typed function DSL and forbidden-node refusal (`functions.ts`), the closed nine-operator table (`operators.ts`), the canonical `GraphSnapshot` with quarantine, derived edges, gates and merge (`snapshot.ts`), the frozen kernel and `kernelId` over every part (`kernel.ts`), the controlled patch `σ` with signature, anchor check and round cap (`sigma.ts`), and the scoring arithmetic (`evaluator.ts`)                                                                                                                                     | 118 of 118 rows shipped; 28 new guaranteed exports (67 total); six modules at 100% coverage on all four dimensions; `ontology-kernel.mjs` reads 67 exports / 54 built modules / 157 specifiers; entry closure 857,321 B over 54 files (904 KiB budget), `./ontology` bundle 75,104 B gzip; `compileOntology.fingerprint` unchanged; zero new runtime dependencies                                                                                                                                                                                                                                                                                                                                                                                   |
 | P3g  | the surface check: read `dist/*.d.ts` and assert every `shipped` row's `surface` names a symbol the published entry exports                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 21 of 87 rows cannot be checked by a name grep, almost all because the surface names a _type_, which is not a value at run time; the check needs the declaration files, not the module namespace                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | P4   | **in progress**: LLMs4OL harness — tested scorer, prompt/parser/budget arithmetic (`cortex-eval/src/ontology-llms4ol.ts`), CLI (`tools/llms4ol-bench.mjs`) and dispatch-only workflows (`ontology-llms4ol.yml`, `ontology-competitor.yml`) with a DeepSeek arm, closed-vocabulary Reuse filter, the vocabulary completion pass (`--complete-unplaced`), the term typing pass (`--type-terms`, `pass_mode`, Task A and Task B) with a bounded coverage follow-up, the closed relation/endpoint/typing-role constraint (`constrainPredictedOntology`) and the 2026 champion pipeline run at the same model | exact graph similarity and the three task rows (Term-Typing / Taxonomy / Non-Taxonomic-RE) scored separately; Task B typing pass run `49794649077` (¥0.011072) reaches exact 0.9266 / fuzzy 0.9291 / semantic 0.9322 / Term-Typing F1 0.9936 / taxonomy F1 0.9562; Task A typing pass run `49794637254` (¥0.067712) reaches exact 0.6659 / fuzzy 0.7539 / semantic 0.7514 / Term-Typing F1 0.8265 / taxonomy F1 0.7168; under the same constraint Pro reads Task B 0.9267 / 0.9979 and Task A 0.6661 / 0.8305 (offline rescore of runs `49774468959` and `49778473602`, ¥0.3645 / ¥0.270027); same-model champion pipeline over 100 Task B cases reads 0.9127 graph vs cortex's 0.9202; product gate edge F1 0.7944 (B) / 0.6495 micro (A), `fabricated: 0` |
 | P5   | **done**: OAEI Conference harness — converter (`tools/oaei-prepare.py`), tested scorer (`cortex-eval/src/ontology-oaei.ts`), CLI (`tools/oaei-conference.mjs`) and dispatch-only workflow (`ontology-oaei.yml`)                                                                                                                                                                                                                                                                                                                                                                                          | 21/21 pairs scored on the distributed `ra1` reference with the reference and variant printed beside every number; consistency violations 0, non-conservative merges reported; official `rar2-M3` reference not distributed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

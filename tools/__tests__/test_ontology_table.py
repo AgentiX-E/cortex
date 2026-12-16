@@ -115,7 +115,7 @@ def cells(line: str) -> list[str]:
 # that a change to the inventory is a deliberate edit here rather than a silent one there. It has been
 # updated once on purpose -- 90 to 101, when the validator's constraint table stopped being a subset
 # and eleven rows were added for the components and the conformance run.
-EXPECTED_ROWS = 101
+EXPECTED_ROWS = 118
 
 
 def test_every_shipped_row_has_the_header_cell_count() -> None:
