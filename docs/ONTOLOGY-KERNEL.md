@@ -364,6 +364,32 @@ one Task A subset and trails on one Task B subset, costs 20–40x per case, and 
 default; the report records `requested`, `attempted`, `complete`, the rates applied and the actual
 token spend, and scores only the attempted records, so a budget stop cannot read as a full run.
 
+#### The vocabulary completion pass
+
+A Task B passage does not name every item in its closed Types vocabulary, yet those items still have
+a place in the extended ontology: on the 1799 public test cases, 566 cases contain 1,420 types that
+the passage never mentions and no existing triple connects, and every one of them is a gold subject
+with a parent that the passage or initial ontology does name. The baseline prompt asks for triples
+the passage states, so it cannot surface these items (538 of 1,422 recovered). The completion pass
+closes that gap without re-running the whole dataset: `unplacedVocabularyTypes` finds the unplaced
+types of a case, `buildLlms4olCompletionPrompt` asks one focused question listing only those items
+and requiring one new triple per item with its parent from the closed Types vocabulary, and
+`mergeCompletionPredictions` keeps the prior triples while adding only completion triples whose
+subject is unplaced, whose endpoints are declared and which are not already in the initial
+ontology. `tools/llms4ol-bench.mjs --predictions prior.json --complete-unplaced` reuses the prior
+report's predictions, calls the model only for cases with unplaced types, and scores the full
+dataset; `.github/workflows/ontology-llms4ol.yml` accepts `prior_run_id` and fetches that
+artifact. Run `49718116605` (`complete=true`, 566 calls, 426,273 prompt + 26,933 completion tokens,
+**¥1.068010**): Task B exact graph **0.9212** (edge 0.9354, neighbourhood 0.9238, taxonomy
+0.9043), fuzzy graph **0.9252** (offline rescore, same ledger), taxonomy F1 **0.9546**, Term-Typing
+F1 **0.8663**; semantic rescore run `49719011040` with the official nomic vectors gives graph
+**0.9285** (edge 0.9432, neighbourhood 0.9323, taxonomy 0.9100) at ¥0. The same predictions through
+the product learning gate admit 7,592 terms with `fabricated: 0` and edge micro F1 **0.7873**
+(4,787 true positives of 4,900 predicted against 7,261 reference; 2,051 held edges, mostly
+endpoint-not-admitted 1,918). Against the 2026 champion baseline, Task B graph now leads by 7.32
+points exact (0.8480) and 5.93 points semantic (0.8692), and Taxonomy F1 leads 0.9546 vs 0.8540;
+Term-Typing F1 still trails 0.9200 by 5.37 points.
+
 With the official nomic vectors the three-family table is closed for the Flash predictions. Task B
 1799: exact graph **0.8297**, fuzzy **0.8318**, semantic **0.8332** (edge 0.8534, neighbourhood
 0.8346, taxonomy 0.8117), task rows unchanged at Term-Typing **0.8663**, Taxonomy **0.8911**,
@@ -731,7 +757,7 @@ through the public subpath only). The conformance claims behind the counts are �
 | P3h | **done**: ontology learning and the paired instrument — the corpus (`documents.ts`), candidates (`O-01`), cue typing (`O-02`), subsumption and relations (`O-03`, `O-04`), the lexical floor (`O-90`), the exact paired test (`O-87`) and the gate that uses it (`O-75`) | 94 of 101 rows shipped; learning goes from 4/11 to 9/11; `fabricated: 0` on the learning path too, `null` never returned by the instrument, and the guard drives the whole path with no adapter |
 | P3k | **done**: the host-link ports — named-graph folding with provenance (`named-graphs.ts`), the caller-owned shapes cache key (`shape-cache.ts`), predicate partitioning with a frozen census (`partition.ts`), the guarded truncated RL closure (`materializeRlGuarded`), the benchmark-domain sidecar (`domain-sidecar.ts`) and the two report ports (`report-ports.ts`) | 9 new guaranteed exports (39 total); five new modules at 100% coverage on all four dimensions; 78/78, 17/17, 101/101, 19 benchmark ids and 98 SHACL cases unchanged; purity, three pinned edges and bundle/entry budgets held |
 | P3g | the surface check: read `dist/*.d.ts` and assert every `shipped` row's `surface` names a symbol the published entry exports | 21 of 87 rows cannot be checked by a name grep, almost all because the surface names a *type*, which is not a value at run time; the check needs the declaration files, not the module namespace |
-| P4 | **in progress**: LLMs4OL harness — tested scorer, prompt/parser/budget arithmetic (`cortex-eval/src/ontology-llms4ol.ts`), CLI (`tools/llms4ol-bench.mjs`) and dispatch-only workflow (`ontology-llms4ol.yml`) with a DeepSeek arm and closed-vocabulary Reuse filter | exact graph similarity and the three task rows (Term-Typing / Taxonomy / Non-Taxonomic-RE) scored separately; session readings recorded in the tracking report |
+| P4 | **in progress**: LLMs4OL harness — tested scorer, prompt/parser/budget arithmetic (`cortex-eval/src/ontology-llms4ol.ts`), CLI (`tools/llms4ol-bench.mjs`) and dispatch-only workflow (`ontology-llms4ol.yml`) with a DeepSeek arm, closed-vocabulary Reuse filter and the vocabulary completion pass (`--complete-unplaced`, `prior_run_id`) | exact graph similarity and the three task rows (Term-Typing / Taxonomy / Non-Taxonomic-RE) scored separately; completion pass run `49718116605` reaches Task B exact 0.9212 / semantic 0.9285 / taxonomy F1 0.9546; session readings recorded in the tracking report |
 | P5 | **done**: OAEI Conference harness — converter (`tools/oaei-prepare.py`), tested scorer (`cortex-eval/src/ontology-oaei.ts`), CLI (`tools/oaei-conference.mjs`) and dispatch-only workflow (`ontology-oaei.yml`) | 21/21 pairs scored on the distributed `ra1` reference with the reference and variant printed beside every number; consistency violations 0, non-conservative merges reported; official `rar2-M3` reference not distributed |
 | P6 | **done**: LUBM-shaped and WatDiv-shaped scale instrument — deterministic generators, conjunctive query evaluator, least-squares R² and partition answer-equivalence (`cortex-eval/src/ontology-scale.ts`), CLI (`tools/ontology-scale.mjs`) and dispatch-only workflow (`ontology-scale.yml`) | four sizes per family; index/query R² ≥ 0.95; full = relevant slice = reassembly answers; deterministic row/digest baseline locked; labeled as synthetic shaped data |
 

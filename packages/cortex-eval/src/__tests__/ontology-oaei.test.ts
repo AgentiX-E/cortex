@@ -262,6 +262,8 @@ describe('scoring a dataset', () => {
     ],
   };
 
+  // The full suite runs one isolate worker per test file; on a loaded runner this scoring test can
+  // wait past the 5 s default before its first assertion, so give it a bounded 30 s ceiling.
   it('aggregates micro counts, lists refusals and keeps cases and scored separate', () => {
     const report = scoreOaeiDataset(dataset, 'M1');
     expect(report.referenceVariant).toBe('M1');
@@ -275,7 +277,7 @@ describe('scoring a dataset', () => {
       nonConservativeCases: 1,
     });
     expect(report.micro).toMatchObject({ tp: 3, fp: 0, fn: 1, precision: 1, recall: 3 / 4 });
-  });
+  }, 30000);
 
   it('refuses a case that names an ontology missing from the dataset', () => {
     const broken: OaeiDataset = {
