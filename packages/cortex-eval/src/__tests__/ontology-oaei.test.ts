@@ -564,10 +564,7 @@ describe('scoring submitted alignments', () => {
     });
     expect(report.system).toBe('ALIN');
     expect(report.referenceVariant).toBe('M3');
-    expect(report.cases.map((entry) => entry.id)).toEqual([
-      'a-source-target',
-      'z-source-target',
-    ]);
+    expect(report.cases.map((entry) => entry.id)).toEqual(['a-source-target', 'z-source-target']);
     expect(report.refused).toEqual([{ id: 'a-source-target', reason: 'missing-submission' }]);
     expect(report.totals).toEqual({ cases: 2, scored: 1, refused: 1 });
     expect(report.micro).toMatchObject({ tp: 3, fp: 0, fn: 0, precision: 1, recall: 1 });

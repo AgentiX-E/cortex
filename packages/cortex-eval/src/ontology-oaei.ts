@@ -429,7 +429,9 @@ export function scoreSubmission(
     const pairs = submissions[entry.id];
     if (pairs === undefined) {
       refused.push({ id: entry.id, reason: 'missing-submission' });
-      results.push(Object.freeze({ ok: false as const, id: entry.id, reason: 'missing-submission' }));
+      results.push(
+        Object.freeze({ ok: false as const, id: entry.id, reason: 'missing-submission' }),
+      );
       continue;
     }
     const score = scoreSubmittedAlignment(
