@@ -598,3 +598,179 @@ describe('hybrid fusion designs', () => {
     expect(result.value.fusion?.designs[0]?.perQuery).toEqual([]);
   });
 });
+
+describe('hybrid rerank stage', () => {
+  function rerankFixture(tag: string): BeirSources {
+    return sources(tag, {
+      corpus: [
+        { id: 'd1', text: `gold${tag}` },
+        { id: 'd2', text: `alpha${tag}` },
+      ],
+      queries: [{ id: 'q1', text: `alpha${tag}` }],
+      qrels: [['q1', 'd1', 1]],
+    });
+  }
+
+  function rerankModel(tag: string): EmbeddingModel {
+    return fakeModel({
+      table: {
+        [`gold${tag}`]: [0, 1],
+        [`alpha${tag}`]: [1, 0],
+      },
+      dimension: 2,
+      id: { provider: 'fake', model: 'fake-rerank', endpoint: null, dimensions: 2 },
+    });
+  }
+
+  it('reorders the product RRF pool with the product rerankHits and reports pairs and moves', async () => {
+    const tag = 'rerank';
+    const pairsSeen: string[] = [];
+    const result = await scoreBeirHybrid(rerankFixture(tag), rerankModel(tag), {
+      depth: 1,
+      candidates: 2,
+      rerank: {
+        model: 'fake-cross-encoder',
+        pool: 2,
+        score: async (pairs) => {
+          for (const pair of pairs) pairsSeen.push(pair.candidateId);
+          return pairs.map((pair) => (pair.candidateId === `d1-${tag}` ? 10 : 0));
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The hybrid order puts the lexical-and-dense `d2` first and misses the gold `d1`; the reranker
+    // promotes the gold to the head, so the gain is measurable on the same candidate list.
+    expect(result.value.ndcg10).toBe(0);
+    const rerank = result.value.rerank;
+    expect(rerank).toBeDefined();
+    if (rerank === undefined) return;
+    expect(rerank.model).toBe('fake-cross-encoder');
+    expect(rerank.pool).toBe(2);
+    expect(rerank.ndcg10).toBeCloseTo(1, 12);
+    expect(rerank.perQuery).toHaveLength(1);
+    expect(rerank.perQuery[0]!.query).toBe(`q1-${tag}`);
+    expect(rerank.perQuery[0]!.ndcg10).toBeCloseTo(1, 12);
+    expect(rerank.pairs).toBe(2);
+    expect(rerank.moved).toBe(1);
+    expect(pairsSeen).toEqual([`d2-${tag}`, `d1-${tag}`]);
+  });
+
+  it('reports no move when the reranker preserves the fused order', async () => {
+    const tag = 'rerankflat';
+    const result = await scoreBeirHybrid(rerankFixture(tag), rerankModel(tag), {
+      depth: 1,
+      candidates: 2,
+      rerank: {
+        model: 'flat-score',
+        score: async (pairs) => pairs.map(() => 1),
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.rerank?.moved).toBe(0);
+    expect(result.value.rerank?.ndcg10).toBeCloseTo(result.value.ndcg10, 12);
+    expect(result.value.rerank?.pairs).toBe(2);
+    expect(result.value.rerank?.pool).toBe(2);
+  });
+
+  it('leaves the rerank field absent when no reranker is requested', async () => {
+    const tag = 'norerank';
+    const result = await scoreBeirHybrid(complement(tag), complementModel(tag));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect('rerank' in result.value).toBe(false);
+  });
+
+  it('refuses invalid rerank options before any provider call', async () => {
+    const tag = 'rerankbad';
+    const data = complement(tag);
+    const scorer = async (pairs: readonly unknown[]): Promise<number[]> =>
+      pairs.map(() => 0) as number[];
+    const blank = await scoreBeirHybrid(data, fakeModel({ table: { x: [1, 0] }, dimension: 2 }), {
+      rerank: { model: '  ', score: scorer },
+    });
+    expect(blank.ok).toBe(false);
+    if (!blank.ok) expect(blank.reason).toBe('invalid-options');
+    const deep = await scoreBeirHybrid(data, fakeModel({ table: { x: [1, 0] }, dimension: 2 }), {
+      depth: 5,
+      rerank: { model: 'm', pool: 2, score: scorer },
+    });
+    expect(deep.ok).toBe(false);
+    if (!deep.ok) expect(deep.reason).toBe('invalid-options');
+    const wide = await scoreBeirHybrid(data, fakeModel({ table: { x: [1, 0] }, dimension: 2 }), {
+      depth: 1,
+      candidates: 2,
+      rerank: { model: 'm', pool: 3, score: scorer },
+    });
+    expect(wide.ok).toBe(false);
+    if (!wide.ok) expect(wide.reason).toBe('invalid-options');
+  });
+
+  it('refuses a reranker that throws, returns a non-list, a short list or a non-finite score', async () => {
+    const cases: {
+      readonly tag: string;
+      readonly score: (pairs: readonly unknown[]) => Promise<unknown>;
+      readonly detail: string;
+    }[] = [
+      {
+        tag: 'throwerr',
+        score: async () => {
+          throw new Error('endpoint down');
+        },
+        detail: 'endpoint down',
+      },
+      {
+        tag: 'throwstr',
+        score: async () => {
+          throw 'string failure';
+        },
+        detail: 'string failure',
+      },
+      {
+        tag: 'nonlist',
+        score: async () => 'not-a-list',
+        detail: 'not a list of scores',
+      },
+      {
+        tag: 'short',
+        score: async () => [1],
+        detail: 'returned 1 score(s) for 3 pair(s)',
+      },
+      {
+        tag: 'nan',
+        score: async (pairs) => pairs.map(() => Number.NaN),
+        detail: 'non-finite score',
+      },
+    ];
+    for (const entry of cases) {
+      const result = await scoreBeirHybrid(complement(entry.tag), complementModel(entry.tag), {
+        rerank: { model: 'broken', score: entry.score as never },
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.reason).toBe('rerank-refused');
+        expect(result.detail).toContain(entry.detail);
+      }
+    }
+  });
+
+  it('reports zero for the rerank arm when no query has positive qrels', async () => {
+    const tag = 'rerankzerogold';
+    const data = sources(tag, {
+      corpus: [{ id: 'd1', text: `doc${tag}` }],
+      queries: [{ id: 'q1', text: `query${tag}` }],
+      qrels: [['q1', 'd1', 0]],
+    });
+    const model = fakeModel({
+      table: { [`doc${tag}`]: [1, 0], [`query${tag}`]: [1, 0] },
+      dimension: 2,
+    });
+    const result = await scoreBeirHybrid(data, model, {
+      rerank: { model: 'zero', score: async (pairs) => pairs.map(() => 0) },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.rerank?.ndcg10).toBe(0);
+    expect(result.value.rerank?.perQuery).toEqual([]);
+  });
+});

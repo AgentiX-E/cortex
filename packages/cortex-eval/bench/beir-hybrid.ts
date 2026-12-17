@@ -6,7 +6,7 @@
  *                                           [--out report.json] [--budget-cny 1]
  *                                           [--depth 10] [--max-chars 12000] [--candidates 100]
  *                                           [--analyzer english] [--k1 1.2] [--b 0.75] [--rrf-k 60]
- *                                           [--price-per-million 0.5]
+ *                                           [--price-per-million 0.5] [--rerank]
  *
  * ## Why this arm exists
  *
@@ -16,6 +16,13 @@
  * channels clear both of them? Every row reports the three scores over the same scored query set
  * (`arms.lexical`, `arms.dense`, `arms.hybrid`) so the answer is a subtraction on one artifact
  * rather than a comparison across runs.
+ *
+ * ## Optional rerank stage
+ *
+ * `--rerank` enables the product `OpenAICompatibleReranker` against `RERANK_BASE_URL` /
+ * `RERANK_API_KEY` / `RERANK_MODEL` (the workflow serves a local fastembed cross-encoder over the
+ * same `/rerank` protocol, so the eval calls the same adapter a deployment would). The report adds
+ * a `rerank` block with paired per-query scores against the hybrid order.
  *
  * ## Cost
  *
@@ -28,6 +35,7 @@ import { join } from 'node:path';
 
 import { DEFAULT_RRF_K, type AnalyzerName } from '@agentix-e/cortex-core';
 import { BM25_DEFAULTS } from '@agentix-e/cortex-core/ontology';
+import { OpenAICompatibleReranker } from '@agentix-e/cortex-ai';
 
 import { createEmbeddingWithProvenanceFromEnv } from '../src/embedding-factory.js';
 import { preflightEmbedding } from '../src/embedding-preflight.js';
@@ -55,6 +63,7 @@ type Args = {
   readonly k1: number;
   readonly b: number;
   readonly rrfK: number;
+  readonly rerank: boolean;
 };
 
 function parseAnalyzer(value: string): AnalyzerName {
@@ -78,10 +87,13 @@ function parseArgs(argv: readonly string[]): Args {
   let k1 = BM25_DEFAULTS.k1;
   let b = BM25_DEFAULTS.b;
   let rrfK = DEFAULT_RRF_K;
+  let rerank = false;
   for (let at = 0; at < argv.length; at += 1) {
     const flag = argv[at];
     const value = argv[at + 1];
-    if (flag === '--data' && value !== undefined) {
+    if (flag === '--rerank') {
+      rerank = true;
+    } else if (flag === '--data' && value !== undefined) {
       data = value;
       at += 1;
     } else if (flag === '--out' && value !== undefined) {
@@ -147,6 +159,7 @@ function parseArgs(argv: readonly string[]): Args {
     k1,
     b,
     rrfK,
+    rerank,
   };
 }
 
@@ -160,6 +173,23 @@ async function main(): Promise<void> {
       'beir-hybrid: no embedding credential in the environment (ZHIPU_API_KEY); refusing to score the offline hash vectors as a dense channel',
     );
     process.exit(2);
+  }
+  const rerankModel = (process.env['RERANK_MODEL'] ?? '').trim();
+  const rerankBaseUrl = (process.env['RERANK_BASE_URL'] ?? '').trim();
+  const rerankApiKey = (process.env['RERANK_API_KEY'] ?? '').trim();
+  let reranker: OpenAICompatibleReranker | null = null;
+  if (args.rerank) {
+    if (rerankModel === '' || rerankBaseUrl === '' || rerankApiKey === '') {
+      console.error(
+        'beir-hybrid: --rerank requires RERANK_MODEL, RERANK_BASE_URL and RERANK_API_KEY; refusing to publish the hybrid order as a reranked reading',
+      );
+      process.exit(2);
+    }
+    reranker = new OpenAICompatibleReranker({
+      baseUrl: rerankBaseUrl,
+      apiKey: rerankApiKey,
+      model: rerankModel,
+    });
   }
   const preflight = await preflightEmbedding(embedding);
   if (!preflight.ok) {
@@ -195,6 +225,25 @@ async function main(): Promise<void> {
       readonly estimatedCostCny: number;
     };
     readonly fusion: readonly BeirFusionDesignScore[];
+    readonly rerank?: {
+      readonly model: string;
+      readonly pool: number;
+      readonly ndcg10: number;
+      readonly pairs: number;
+      readonly moved: number;
+      readonly deltaVsHybrid: number;
+      readonly wins: number;
+      readonly ties: number;
+      readonly losses: number;
+      readonly perQuery: readonly { readonly query: string; readonly ndcg10: number }[];
+      readonly baseline: readonly {
+        readonly query: string;
+        readonly ndcg10: number;
+        readonly hits: number;
+        readonly gold: number;
+        readonly retrieved: number;
+      }[];
+    };
   }[] = [];
   const skipped: { readonly dataset: string; readonly reason: string }[] = [];
   const failures: { readonly dataset: string; readonly reason: string; readonly detail: string }[] =
@@ -230,6 +279,7 @@ async function main(): Promise<void> {
       b: args.b,
       rrfK: args.rrfK,
       fusionDesigns: BEIR_FUSION_DESIGNS,
+      ...(reranker === null ? {} : { rerank: { score: reranker.score, model: rerankModel } }),
     });
     if (!scored.ok) {
       failures.push({ dataset, reason: scored.reason, detail: scored.detail });
@@ -238,6 +288,36 @@ async function main(): Promise<void> {
     }
     const value = scored.value;
     spentEstimate += value.embedding.estimatedCostCny;
+    let rowRerank: (typeof rows)[number]['rerank'];
+    if (value.rerank !== undefined) {
+      const baseline = value.perQuery;
+      const reranked = value.rerank.perQuery;
+      let delta = 0;
+      let wins = 0;
+      let ties = 0;
+      let losses = 0;
+      for (let index = 0; index < reranked.length; index += 1) {
+        const left = reranked[index]!.ndcg10;
+        const right = baseline[index]!.ndcg10;
+        delta += left - right;
+        if (left > right + 1e-12) wins += 1;
+        else if (left < right - 1e-12) losses += 1;
+        else ties += 1;
+      }
+      rowRerank = {
+        model: value.rerank.model,
+        pool: value.rerank.pool,
+        ndcg10: value.rerank.ndcg10,
+        pairs: value.rerank.pairs,
+        moved: value.rerank.moved,
+        deltaVsHybrid: reranked.length === 0 ? 0 : delta / reranked.length,
+        wins,
+        ties,
+        losses,
+        perQuery: reranked,
+        baseline,
+      };
+    }
     rows.push({
       dataset,
       ndcg10: value.ndcg10,
@@ -249,9 +329,10 @@ async function main(): Promise<void> {
       missed: value.missed,
       embedding: value.embedding,
       fusion: value.fusion?.designs ?? [],
+      ...(rowRerank === undefined ? {} : { rerank: rowRerank }),
     });
     console.error(
-      `scored ${dataset}: hybrid ${value.ndcg10.toFixed(4)} (lexical ${value.arms.lexical.toFixed(4)}, dense ${value.arms.dense.toFixed(4)}; ${value.scored} queries, ${value.documents} docs, est ${value.embedding.estimatedCostCny.toFixed(4)} CNY)`,
+      `scored ${dataset}: hybrid ${value.ndcg10.toFixed(4)} (lexical ${value.arms.lexical.toFixed(4)}, dense ${value.arms.dense.toFixed(4)}${value.rerank === undefined ? '' : `, reranked ${value.rerank.ndcg10.toFixed(4)}`}; ${value.scored} queries, ${value.documents} docs, est ${value.embedding.estimatedCostCny.toFixed(4)} CNY)`,
     );
     if (value.fusion !== undefined) {
       const variants = value.fusion.designs
@@ -265,6 +346,15 @@ async function main(): Promise<void> {
     hybrid: meanNdcg10(rows.map((row) => row.ndcg10)),
     lexical: meanNdcg10(rows.map((row) => row.arms.lexical)),
     dense: meanNdcg10(rows.map((row) => row.arms.dense)),
+    ...(rows.some((row) => row.rerank !== undefined)
+      ? {
+          reranked: meanNdcg10(
+            rows
+              .map((row) => row.rerank?.ndcg10)
+              .filter((value): value is number => value !== undefined),
+          ),
+        }
+      : {}),
   };
   const baselineName = 'rrf-1:1';
   const fusionSummaries = BEIR_FUSION_DESIGNS.map((design) => {
@@ -304,6 +394,44 @@ async function main(): Promise<void> {
       byDataset,
     };
   });
+  let rerankWins = 0;
+  let rerankTies = 0;
+  let rerankLosses = 0;
+  let rerankDeltaSum = 0;
+  let rerankPairsQueries = 0;
+  for (const row of rows) {
+    if (row.rerank === undefined) continue;
+    rerankWins += row.rerank.wins;
+    rerankTies += row.rerank.ties;
+    rerankLosses += row.rerank.losses;
+    const count = row.rerank.wins + row.rerank.ties + row.rerank.losses;
+    rerankDeltaSum += row.rerank.deltaVsHybrid * count;
+    rerankPairsQueries += count;
+  }
+  const rerankSummary =
+    reranker === null
+      ? null
+      : {
+          model: rerankModel,
+          pool: args.candidates,
+          baseline: 'hybrid',
+          mean: mean.reranked?.mean ?? 0,
+          deltaVsBaseline: rerankPairsQueries === 0 ? 0 : rerankDeltaSum / rerankPairsQueries,
+          wins: rerankWins,
+          ties: rerankTies,
+          losses: rerankLosses,
+          byDataset: rows
+            .filter((row) => row.rerank !== undefined)
+            .map((row) => ({
+              dataset: row.dataset,
+              hybrid: row.ndcg10,
+              reranked: row.rerank!.ndcg10,
+              delta: row.rerank!.deltaVsHybrid,
+              wins: row.rerank!.wins,
+              ties: row.rerank!.ties,
+              losses: row.rerank!.losses,
+            })),
+        };
   const report = {
     depth: args.depth,
     maxChars: args.maxChars,
@@ -318,13 +446,14 @@ async function main(): Promise<void> {
     rows,
     mean,
     fusion: { baseline: baselineName, designs: fusionSummaries },
+    ...(rerankSummary === null ? {} : { rerank: rerankSummary }),
     spending: { estimatedCny: spentEstimate },
     skipped,
     failures,
   };
   const lines = [
     `# BEIR hybrid arm — depth ${args.depth}, model ${provenance.model ?? 'unknown'} @ ${provenance.dimensions} dims, maxChars ${args.maxChars}`,
-    `# lexical: BM25 analyzer=${args.analyzer} k1=${args.k1} b=${args.b}; fusion: RRF k=${args.rrfK}, candidates=${args.candidates}`,
+    `# lexical: BM25 analyzer=${args.analyzer} k1=${args.k1} b=${args.b}; fusion: RRF k=${args.rrfK}, candidates=${args.candidates}${rerankSummary === null ? '' : `; rerank: ${rerankSummary.model} over ${rerankSummary.pool}`}`,
     `# pricing: ${pricing.model} ${pricing.cnyPerMillionTokens} CNY/M tokens (${pricing.source})`,
     '',
     '| dataset | lexical | dense | hybrid | scored | docs | truncated | empty | missed | tokens est | cost est CNY |',
@@ -356,6 +485,20 @@ async function main(): Promise<void> {
         })
       : []),
   ];
+  if (rerankSummary !== null) {
+    lines.push(
+      '',
+      `Rerank (product rerankHits over the fused pool, paired against the hybrid order):`,
+      '',
+      '| dataset | hybrid | reranked | Δ vs hybrid | wins | ties | losses |',
+      '| --- | --- | --- | --- | --- | --- | --- |',
+      ...rerankSummary.byDataset.map(
+        (entry) =>
+          `| ${entry.dataset} | ${entry.hybrid.toFixed(4)} | ${entry.reranked.toFixed(4)} | ${entry.delta >= 0 ? '+' : ''}${entry.delta.toFixed(4)} | ${entry.wins} | ${entry.ties} | ${entry.losses} |`,
+      ),
+      `| **mean (${mean.hybrid.over})** | ${mean.hybrid.mean.toFixed(4)} | ${rerankSummary.mean.toFixed(4)} | ${rerankSummary.deltaVsBaseline >= 0 ? '+' : ''}${rerankSummary.deltaVsBaseline.toFixed(4)} | ${rerankSummary.wins} | ${rerankSummary.ties} | ${rerankSummary.losses} |`,
+    );
+  }
   if (skipped.length > 0)
     lines.push('', `skipped: ${skipped.map((one) => `${one.dataset} (${one.reason})`).join('; ')}`);
   if (failures.length > 0)

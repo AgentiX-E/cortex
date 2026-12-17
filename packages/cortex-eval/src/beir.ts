@@ -83,7 +83,9 @@ export type BeirRefusal =
   /** The embedding model returned a vector count or width that contradicts its own declaration. */
   | 'embedding-refused'
   /** The estimated embedding cost would cross the caller's ceiling before any call was made. */
-  | 'budget-exceeded';
+  | 'budget-exceeded'
+  /** The cross-encoder reranker failed to score a pool, so its order cannot be published as a reading. */
+  | 'rerank-refused';
 
 /** One sentence per refusal, so a caller never renders free text. */
 export const BEIR_REFUSAL_MEANING: Readonly<Record<BeirRefusal, string>> = Object.freeze({
@@ -100,6 +102,8 @@ export const BEIR_REFUSAL_MEANING: Readonly<Record<BeirRefusal, string>> = Objec
     'the embedding model returned vectors that contradict its declared dimension or the input count, so no cosine can be trusted',
   'budget-exceeded':
     'the estimated embedding cost crosses the ceiling, so the run is refused before any provider call',
+  'rerank-refused':
+    'the reranker failed to score a candidate pool, so the degraded input order is refused rather than published as a reranked reading',
 });
 
 /** A parsed value, or the refusal that stopped it. */

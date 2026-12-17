@@ -28,19 +28,32 @@
  * `scoreBeirDense`'s score and `arms.lexical` equals the lexical arm's production score, which is
  * what makes "the channels are the product's channels" a checked claim.
  *
+ * ## Optional cross-encoder stage
+ *
+ * When `rerank` is supplied, the first `pool` items of the product RRF are ordered by the product's
+ * `rerankHits` (candidate text is the same truncated document text the dense channel embedded) and
+ * the headline depth is scored from that order. A scoring failure is refused as `rerank-refused`
+ * rather than published as the degraded input order: `rerankHits` intentionally falls back to the
+ * input order, and an arm that reported that fallback as a reranked reading would be wrong without
+ * looking wrong. `moved` counts queries whose top-`depth` order actually changed.
+ *
  * ## Cost
  *
  * Pricing, preflight and the refusal to spend above `budgetCny` are the dense arm's: the token
  * estimate is `ceil(chars / 4)` over the texts actually sent, priced at the injected rate, checked
- * before the first provider call. Lexical scoring is free and the fusion is arithmetic.
+ * before the first provider call. Lexical scoring is free and the fusion is arithmetic. A local
+ * cross-encoder is self-hosted and therefore zero-cost; the paired counts (`pairs`) are what a
+ * hosted reranker would invoice against.
  */
 import {
   DEFAULT_RRF_K,
   dot,
   normalize,
   reciprocalRankFusion,
+  rerankHits,
   type AnalyzerName,
   type EmbeddingModel,
+  type RerankScoreFn,
 } from '@agentix-e/cortex-core';
 import {
   BM25_DEFAULTS,
@@ -105,6 +118,22 @@ export type BeirFusionScore = {
   readonly designs: readonly BeirFusionDesignScore[];
 };
 
+/** One query's score under the cross-encoder rerank stage. */
+export type BeirRerankQueryScore = {
+  readonly query: string;
+  readonly ndcg10: number;
+};
+
+/** The cross-encoder stage over the fused pool, with every query kept for paired checks. */
+export type BeirRerankScore = {
+  readonly model: string;
+  readonly pool: number;
+  readonly ndcg10: number;
+  readonly pairs: number;
+  readonly moved: number;
+  readonly perQuery: readonly BeirRerankQueryScore[];
+};
+
 /** How one dataset scored with the fused channels, and what was paid to score it. */
 export type BeirHybridScore = {
   readonly dataset: string;
@@ -125,6 +154,7 @@ export type BeirHybridScore = {
   readonly arms: BeirHybridArms;
   readonly perQuery: readonly BeirHybridQueryScore[];
   readonly fusion?: BeirFusionScore;
+  readonly rerank?: BeirRerankScore;
   readonly embedding: {
     readonly texts: number;
     readonly requests: number;
@@ -156,6 +186,16 @@ export type BeirHybridOptions = {
   readonly rrfK?: number;
   /** Pre-registered fusion designs to evaluate on the same candidate lists; absent keeps the old report. */
   readonly fusionDesigns?: readonly BeirFusionDesign[];
+  /**
+   * Optional cross-encoder stage over the fused pool. The pool is the first `pool` items of the
+   * product's RRF (default `candidates`, matching `SearchIndex.search(candidates)` followed by the
+   * reranker), re-ordered by the product's `rerankHits`, and the headline depth is scored from it.
+   */
+  readonly rerank?: {
+    readonly score: RerankScoreFn;
+    readonly model: string;
+    readonly pool?: number;
+  };
 };
 
 function invalid(detail: string): BeirParse<never> {
@@ -222,6 +262,24 @@ export async function scoreBeirHybrid(
     const problem = fusionDesignProblem(fusionDesigns);
     if (problem !== null) return invalid(problem);
   }
+  const rerank = options.rerank;
+  let rerankPool = candidates;
+  if (rerank !== undefined) {
+    if (rerank.model.trim() === '') {
+      return invalid('rerank.model: expected a non-empty model id.');
+    }
+    rerankPool = rerank.pool ?? candidates;
+    if (!Number.isSafeInteger(rerankPool) || rerankPool < depth) {
+      return invalid(
+        `rerank.pool: expected a safe integer of at least depth (${depth}), found ${rerankPool}.`,
+      );
+    }
+    if (rerankPool > candidates) {
+      return invalid(
+        `rerank.pool: expected at most candidates (${candidates}), found ${rerankPool}.`,
+      );
+    }
+  }
   const parsed = buildBeirTextCorpus(sources);
   if (!parsed.ok) return parsed;
   const { documents, queries, judgements } = parsed.value;
@@ -283,6 +341,39 @@ export async function scoreBeirHybrid(
   let missed = 0;
   const designTotals: number[] = (fusionDesigns ?? []).map(() => 0);
   const designQueries: BeirFusionQueryScore[][] = (fusionDesigns ?? []).map(() => []);
+  const documentTextById = new Map<string, string>();
+  for (const [documentIndex, document] of documents.entries()) {
+    documentTextById.set(document.id, documentTexts[documentIndex]!);
+  }
+  let rerankFailure: string | null = null;
+  const strictRerank: RerankScoreFn | undefined =
+    rerank === undefined
+      ? undefined
+      : async (pairs) => {
+          try {
+            const answer: unknown = await rerank.score(pairs);
+            if (!Array.isArray(answer)) {
+              rerankFailure ??= 'the scorer answered with something that is not a list of scores';
+              return [];
+            }
+            if (answer.length !== pairs.length) {
+              rerankFailure ??= `the scorer returned ${answer.length} score(s) for ${pairs.length} pair(s)`;
+              return [];
+            }
+            if (answer.some((value) => typeof value !== 'number' || !Number.isFinite(value))) {
+              rerankFailure ??= 'the scorer returned a non-finite score';
+              return [];
+            }
+            return answer as number[];
+          } catch (error) {
+            rerankFailure ??= error instanceof Error ? error.message : String(error);
+            throw error;
+          }
+        };
+  let rerankTotal = 0;
+  let rerankPairs = 0;
+  let rerankMoved = 0;
+  const rerankPerQuery: BeirRerankQueryScore[] = [];
   const keyOf = (id: string): string => id;
   for (const [queryIndex, query] of queries.entries()) {
     const judged = judgements.get(query.id);
@@ -312,7 +403,8 @@ export async function scoreBeirHybrid(
       left.score === right.score ? left.index - right.index : right.score - left.score,
     );
     const dense = scoredDocuments.slice(0, candidates).map((hit) => hit.id);
-    const fused = reciprocalRankFusion([lexical, dense], keyOf, rrfK).slice(0, depth);
+    const fullFused = reciprocalRankFusion([lexical, dense], keyOf, rrfK);
+    const fused = fullFused.slice(0, depth);
     const ideal = dcgAtK(
       [...judged.values()].sort((left, right) => right - left),
       depth,
@@ -324,6 +416,25 @@ export async function scoreBeirHybrid(
     const lexicalNdcg = ndcgOf(lexical);
     const denseNdcg = ndcgOf(dense);
     const hybridNdcg = ndcgOf(fused);
+    if (rerank !== undefined) {
+      const poolCandidates = fullFused
+        .slice(0, rerankPool)
+        .map((id) => ({ id, text: documentTextById.get(id)!, score: 0 }));
+      rerankPairs += poolCandidates.length;
+      const ordered = await rerankHits(poolCandidates, query.text, strictRerank!);
+      if (rerankFailure !== null) {
+        return {
+          ok: false,
+          reason: 'rerank-refused',
+          detail: `${rerankFailure}. ${BEIR_REFUSAL_MEANING['rerank-refused']}`,
+        };
+      }
+      const rerankedIds = ordered.slice(0, depth).map((entry) => entry.id);
+      const rerankedNdcg = ndcgOf(rerankedIds);
+      rerankTotal += rerankedNdcg;
+      if (rerankedIds.some((id, position) => id !== fused[position])) rerankMoved += 1;
+      rerankPerQuery.push(Object.freeze({ query: query.id, ndcg10: rerankedNdcg }));
+    }
     for (const [designIndex, design] of (fusionDesigns ?? []).entries()) {
       const designNdcg = ndcgOf(fuseBeirDesign(lexical, dense, design.weights, depth, rrfK));
       designTotals[designIndex] = designTotals[designIndex]! + designNdcg;
@@ -364,6 +475,17 @@ export async function scoreBeirHybrid(
             ),
           ),
         });
+  const rerankScore =
+    rerank === undefined
+      ? undefined
+      : Object.freeze({
+          model: rerank.model,
+          pool: rerankPool,
+          ndcg10: scored === 0 ? 0 : rerankTotal / scored,
+          pairs: rerankPairs,
+          moved: rerankMoved,
+          perQuery: Object.freeze(rerankPerQuery),
+        });
   return {
     ok: true,
     value: Object.freeze({
@@ -389,6 +511,7 @@ export async function scoreBeirHybrid(
       }),
       perQuery: Object.freeze(perQuery),
       ...(fusion === undefined ? {} : { fusion }),
+      ...(rerankScore === undefined ? {} : { rerank: rerankScore }),
       embedding: Object.freeze({
         texts: liveTexts,
         requests: after.liveRequests - before.liveRequests,
