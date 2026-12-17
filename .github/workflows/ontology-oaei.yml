@@ -20,9 +20,8 @@
 # oracle arm is selected), those proposals are then held and sent to a second strict yes/no pass in
 # batches of `verify-batch` pairs; only candidates answered true are admitted. The verification
 # question is governed by `verify-profile`: `strict` (the original wording, exact concept identity
-# only), `concept` (the same false conditions, but synonyms, spelling variants and compound
-# paraphrases of the same concept pass) or `concept-correspondence` (the `concept` question without
-# the blanket broader/narrower refusal). The property prompt reads the deterministic class
+# only) or `concept` (the same false conditions, but synonyms, spelling variants and compound
+# paraphrases of the same concept pass). The property prompt reads the deterministic class
 # correspondence as its context, not the zone the class oracle extended. The lexical arm stays
 # the default and costs 0 CNY; the oracle arm is one deliberate dispatch and records its token bill
 # beside the score.
@@ -94,7 +93,7 @@ on:
         default: '10'
         type: string
       verify-profile:
-        description: 'Verification prompt profile: strict (exact concept identity only), concept (synonyms, spelling variants and compound paraphrases pass) or concept-correspondence (concept without the blanket broader/narrower refusal, for conference correspondence pairs)'
+        description: 'Verification prompt profile: strict (exact concept identity only) or concept (synonyms, spelling variants and compound paraphrases pass)'
         required: false
         default: 'strict'
         type: string

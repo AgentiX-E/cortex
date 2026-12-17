@@ -361,23 +361,6 @@ describe('the verification prompt', () => {
     expect(concept.system).not.toContain('exactly the same concept');
     expect(concept.user).toBe(strict.user);
   });
-
-  it('asks the concept-correspondence profile without the blanket broader and narrower refusal', () => {
-    const batch = [{ source: `${S}Author`, target: `${T}Person` }];
-    const concept = buildOaeiOracleVerificationPrompt(inventory, batch, 'concept');
-    const correspondence = buildOaeiOracleVerificationPrompt(
-      inventory,
-      batch,
-      'concept-correspondence',
-    );
-    expect(correspondence.system).toContain('slightly broader or narrower');
-    expect(correspondence.system).toContain('closest counterpart');
-    expect(correspondence.system).toContain('Different wording is not a reason to answer false');
-    expect(correspondence.system).toContain('person and a document');
-    expect(correspondence.system).not.toContain('strictly broader');
-    expect(correspondence.system).not.toBe(concept.system);
-    expect(correspondence.user).toBe(concept.user);
-  });
 });
 
 describe('reading verification verdicts', () => {
@@ -751,15 +734,5 @@ describe('the property oracle', () => {
     expect(concept.system).toContain('organise and organize');
     expect(concept.system).not.toContain('exactly the same relation');
     expect(concept.user).toBe(prompt.user);
-    const correspondence = buildOaeiPropertyOracleVerificationPrompt(
-      inventory,
-      [
-        { source: `${S2}email`, target: `${T2}hasEmail` },
-        { source: 'http://ghost.example/a#Missing', target: `${T2}writtenBy` },
-      ],
-      'concept-correspondence',
-    );
-    expect(correspondence.system).toBe(concept.system);
-    expect(correspondence.user).toBe(prompt.user);
   });
 });

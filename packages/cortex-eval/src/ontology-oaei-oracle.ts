@@ -353,15 +353,9 @@ export function oracleVerificationBatches(
  * identity counts, and synonyms are answered false. `concept` keeps the same false conditions
  * (broader, narrower, part, role, related) but states that different wording of the same concept —
  * synonyms, spelling variants and compound paraphrases — is true, so a proposal the completion pass
- * made on semantic evidence is not rejected for its surface form alone. `concept-correspondence`
- * keeps the `concept` wording but drops the blanket "strictly broader or narrower" refusal for
- * conference ontologies, whose reference correspondence pairs the closest counterpart across
- * ontologies even when one vocabulary splits a notion into more classes than the other (for example
- * a paper class on one side and the contribution class on the other); it still answers false for
- * different kinds of things, parts and loosely related classes. Property verification has no
- * subclass hierarchy and keeps the `concept` wording for the same profile name.
+ * made on semantic evidence is not rejected for its surface form alone.
  */
-export type OaeiVerifyProfile = 'strict' | 'concept' | 'concept-correspondence';
+export type OaeiVerifyProfile = 'strict' | 'concept';
 
 const VERIFY_SYSTEM_PROMPTS: Record<OaeiVerifyProfile, string> = {
   strict: [
@@ -377,15 +371,6 @@ const VERIFY_SYSTEM_PROMPTS: Record<OaeiVerifyProfile, string> = {
     'Answer true when the two classes denote the same concept: every instance of one is necessarily an instance of the other and vice versa.',
     'Different wording is not a reason to answer false: synonyms, spelling variants (for example Organisation and Organization), abbreviations and compound paraphrases of the same concept are true.',
     'Answer false when one is strictly broader, narrower, a part, an event, a role, or merely related; when unsure answer false.',
-    'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
-  ].join(' '),
-  'concept-correspondence': [
-    'You are validating candidate equivalences between two conference-management ontologies.',
-    'Each item names one source class and one target class with their direct parent classes.',
-    'Answer true when the two classes are the same concept at the level of detail these conference ontologies use: the class in one ontology that names the same kind of thing as the other, including the closest counterpart when one ontology splits a notion into more classes than the other.',
-    'Different wording is not a reason to answer false: synonyms, spelling variants (for example Organisation and Organization), abbreviations and compound paraphrases of the same concept are true.',
-    'A class that is slightly broader or narrower than the other is still the same concept when no closer counterpart exists; do not answer false for that reason alone.',
-    'Answer false when the two classes name different kinds of things (for example a person and a document, an event and a role, a submission and a review), when one is a part of the other, or when they are only loosely related; when unsure answer false.',
     'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
   ].join(' '),
 };
@@ -620,17 +605,6 @@ const PROPERTY_VERIFY_SYSTEM_PROMPTS: Record<OaeiVerifyProfile, string> = {
     'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
   ].join(' '),
   concept: [
-    'You are validating candidate equivalences between properties of two conference-management ontologies.',
-    'Each item names one source property and one target property with its kind, domain and range.',
-    'Answer true when the two properties express the same relation with the same meaning and compatible domains and ranges.',
-    'Different wording is not a reason to answer false: synonyms, spelling variants (for example organise and organize), abbreviations and compound paraphrases of the same relation are true.',
-    'Answer false when one is strictly broader, narrower, inverse, a different relation, or only shares a domain or range; when unsure answer false.',
-    'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
-  ].join(' '),
-  // A property has a kind, a domain and a range, not a subclass hierarchy, so the
-  // `concept-correspondence` class relaxation has no class-level evidence to act on and the
-  // `concept` question stands.
-  'concept-correspondence': [
     'You are validating candidate equivalences between properties of two conference-management ontologies.',
     'Each item names one source property and one target property with its kind, domain and range.',
     'Answer true when the two properties express the same relation with the same meaning and compatible domains and ranges.',
