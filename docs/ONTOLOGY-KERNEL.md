@@ -366,6 +366,37 @@ embedding-3. The earlier gap was the embedding weights, not the arm or the parsi
 one split with 300 scored queries, so it is recorded as same-table evidence rather than a
 board-wide SOTA claim.
 
+**The hybrid arm.** `bench/beir-hybrid.ts` scores the product's retrieval path on the same six `BEIR`
+collections: the lexical channel is the product's `BM25` index at the anchored `english` analysis and
+production constants, the dense channel is the same truncated `title + body` embedding the dense arm
+uses, and the two candidate lists (100 deep) are fused by `cortex-core`'s own
+`reciprocalRankFusion` at `DEFAULT_RRF_K = 60` — the same function and constant `cortex-memory`'s
+`SearchIndex` fuses its channels with. Every row reports `arms.lexical`, `arms.dense` and the fused
+`ndcg10` over the same scored query set, and a fixture test asserts the two arm scores equal the
+single-channel arms' own arithmetic. On the six datasets, depth 10, with the self-hosted
+`BAAI/bge-small-en-v1.5` INT8 ONNX backend (`fastembed`, 384 dimensions, normalized, zero cost; runs
+`49996977031` SciFact/NFCorpus/ArguAna, `49996981764` FiQA/SciDocs, `49996987353` TREC-COVID, all
+success, ¥0):
+
+| dataset | lexical (english) | dense (INT8 ONNX) | hybrid (RRF) | BM25 anchor |
+| --- | --- | --- | --- | --- |
+| SciFact | 0.6827 | 0.7201 | **0.7382** | 0.6789 |
+| NFCorpus | 0.3228 | 0.3385 | **0.3634** | 0.3218 |
+| FiQA | 0.2512 | **0.3848** | 0.3628 | 0.2361 |
+| ArguAna | 0.4865 | **0.5973** | 0.5882 | 0.3970 |
+| SciDocs | 0.1559 | **0.1969** | 0.1951 | 0.1490 |
+| TREC-COVID | 0.6052 | 0.6636 | **0.7682** | 0.5947 |
+| **mean (6)** | 0.4174 | 0.4835 | **0.5027** | 0.3963 |
+
+The fusion beats the lexical channel on all six datasets (+3.9 to +16.3 points), beats the dense
+channel on three (SciFact +1.81, NFCorpus +2.49, TREC-COVID +10.46) and trails it on three (FiQA
+−2.20, ArguAna −0.91, SciDocs −0.18), while its six-set mean is **+1.91 over dense** and **+8.53
+over lexical**. Equal-weight RRF therefore helps where the lexical channel is competitive and can
+hurt where dense retrieval already dominates; the shipped `SearchIndex` exposes `channels` so a
+deployment can choose either single channel or the hybrid default. The dense channel here is the
+quantized ONNX export: it reads 0.7201 on SciFact against the float `bge-small-en-v1.5` dense arm's
+0.7200, so the backend shift is +0.01 points and does not change the comparison.
+
 **All 78 rules are implemented** — 61 with a triple head and 17 with a `false` head — and the
 per-table split is part of the claim: 9 equality, 20 property, 19 class, 5 class-axiom, 5 datatype,
 20 schema-vocabulary. `ontologySupport().rules.tables` returns those six counts, so a total can be
