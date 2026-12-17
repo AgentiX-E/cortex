@@ -486,7 +486,8 @@ instrument on the same reference: `tools/oaei-competitors.mjs` reads the fixture
 
 | System | M1 P / R / F1 | M2 P / R / F1 | M3 P / R / F1 |
 |---|---|---|---|
-| **cortex (lexical+oracle+verify)** | 0.8698 / 0.6448 / 0.7406 | **0.8571 / 0.3913 / 0.5373** | **0.8713 / 0.5770 / 0.6943** |
+| **cortex (lexical+oracle+concept verify)** | **0.7912 / 0.7606 / 0.7756** | **0.8148 / 0.4783 / 0.6027** | **0.8022 / 0.7049 / 0.7504** |
+| cortex (lexical+oracle+strict verify) | 0.8698 / 0.6448 / 0.7406 | 0.8571 / 0.3913 / 0.5373 | 0.8713 / 0.5770 / 0.6943 |
 | Matcha | **0.8000 / 0.6950 / 0.7438** | 0.2824 / 0.5217 / 0.3664 | 0.6581 / 0.6689 / 0.6634 |
 | LogMap | 0.8367 / 0.6332 / 0.7209 | 0.5909 / 0.2826 / 0.3824 | 0.8119 / 0.5803 / 0.6769 |
 | AgentOM | 0.7652 / 0.6795 / 0.7198 | 0.1556 / 0.1522 / 0.1538 | 0.6655 / 0.6000 / 0.6310 |
@@ -496,15 +497,51 @@ instrument on the same reference: `tools/oaei-competitors.mjs` reads the fixture
 | LSMatch | 0.8776 / 0.4981 / 0.6355 | 0.0000 / 0.0000 / 0.0000 | 0.8776 / 0.4230 / 0.5708 |
 
 These are `ra1` instrument readings for every row (the official table remains `rar2-M3`, which is not
-distributed; its SOTA is ALIN 0.65). On the shared `ra1` reference cortex's verified M3 arm leads the
-seven published systems on F1 (+0.0149 over ALIN) and on M2 (+0.0373 over ALIN); on M1 it sits
-0.0032 behind Matcha. The sweep's converter canonicalises mixed namespace casing and refuses an
-ambiguous case-folded reference, keeps equivalence cells whose endpoints are declared, and drops a
-published synthetic `#root` endpoint that no ontology declares.
+distributed; its SOTA is ALIN 0.65; the 2025 results page re-checked on 2026-12-17 still links only
+`conference-track-2025.zip` and the `ra1` archive). The `concept` verification profile (below) puts
+cortex first on all three variants on the shared `ra1` reference: M1 +0.0318 over Matcha, M2 +0.1027
+over ALIN, M3 +0.0710 over ALIN. The strict-profile row is kept for history. The sweep's converter
+canonicalises mixed namespace casing and refuses an ambiguous case-folded reference, keeps
+equivalence cells whose endpoints are declared, and drops a published synthetic `#root` endpoint that
+no ontology declares.
+
+### The concept verification profile and the M3 property context
+
+Two defects held the verified arm back from the completion pass's own recall. First, the strict
+verification prompt answers false for every paraphrase of the same concept, so on `ra1-M1` the
+completion pass proposed at recall 0.9266 and the strict verification pass left 0.6448 — it discarded
+most of the true proposals. `OaeiVerifyProfile` (`ontology-oaei-oracle.ts`) adds a `concept` profile
+that keeps the same false conditions (strictly broader, narrower, a part, an event, a role, merely
+related) while stating that different wording of the same concept — synonyms, spelling variants such
+as Organisation/Organization, abbreviations and compound paraphrases — is true. `strict` remains the
+default so every earlier reading reproduces; `--verify-profile strict|concept` (workflow input
+`verify-profile`) selects the question and the report records the profile it ran. Second, the M3
+property scope received the class zone *after* the class oracle extended it, while the standalone M2
+arm was read with the deterministic class zone; a wrong oracle class pair presented as aligned
+domain/range context pulled the property pass off target (M3 properties credited 9 true pairs where
+M2 credited 18). The property scope now reads the deterministic class zone as its context (the same
+context M2 was read with) while scoring still uses the extended class zone.
+
+| variant | run | calls | prompt + completion tokens | CNY | P | R | F1 | F2 | F0.5 |
+|---|---|---|---|---|---|---|---|---|---|
+| M1 | `49950390139` | 93 | 56,327 + 11,012 | 0.200750 | 0.7912 | 0.7606 | **0.7756** | 0.7665 | 0.7849 |
+| M2 | `49951233826` | 36 | 30,246 + 645 | 0.065652 | 0.8148 | 0.4783 | **0.6027** | 0.5213 | 0.7143 |
+| M3 | `49950387188` | 131 | 86,877 + 11,884 | 0.268826 | 0.8022 | 0.7049 | **0.7504** | 0.7224 | 0.7807 |
+
+M1 (tp 197, fp 52, fn 62; predicted 249 of 259): class scope proposed 622, kept 91 of 531 dropped,
+verification 72 calls ¥0.081538, budgetStopped 0. M2 (tp 22, fp 5, fn 24; predicted 27 of 46):
+property scope proposed 45, kept 26 of 19 dropped, verification 15 calls ¥0.009282. M3 (tp 215,
+fp 53, fn 90; predicted 268 of 305): class scope proposed 642, kept 87 of 555 dropped, verification
+74 calls ¥0.083202; property scope proposed 46, kept 22 of 24 dropped, verification 15 calls
+¥0.009354. All three runs: consistency violations 0, budgetStopped 0, no unparsed/truncated/failed
+answers; non-conservative cases 15 / 1 / 15 and leaked entailments 195 / 5 / 189. Against the
+strict arms the spend rises 8.8% (M1 ¥0.184548→¥0.200750), 2.0% (M2 ¥0.064350→¥0.065652) and 7.2%
+(M3 ¥0.250860→¥0.268826) for F1 +0.0350, +0.0654 and +0.0561; F0.5 trades 0.0058 on M3 and none
+material on M1/M2, which is recorded as the precision/recall trade of the profile.
 
 The verified arm is the recorded best combination for the oracle channel; the deterministic lexical
-arm remains the default (`oracle=none`, 0 CNY) and every number states which arm and model produced
-it. The readings above without a run id remain the deterministic lexical baseline.
+arm remains the default (`oracle=none`, 0 CNY) and every number states which arm, profile and model
+produced it. The readings above without a run id remain the deterministic lexical baseline.
 
 ### The LLMs4OL ontology-learning harness, dispatch-only
 
@@ -1193,6 +1230,7 @@ through the public subpath only). The conformance claims behind the counts are �
 | P3n  | **done**: strict verification pass for the selective oracle — `oracleVerificationBatches`, `buildOaeiOracleVerificationPrompt` and `parseOaeiOracleVerdicts` in `ontology-oaei-oracle.ts`, `--verify`/`--verify-batch` in `tools/oaei-conference.mjs`, workflow input `verify` defaulting to true when the oracle arm is selected, plus a CLI argument regression test (kebab-case flags now reach their validators) | 119 of 119 rows shipped; 68 guaranteed exports unchanged; `ontology-oaei-oracle.ts` at 100% coverage on all four dimensions; verified `ra1-M1` reads P 0.8698 / R 0.6448 / F1 0.7406 (tp 167, fp 25, fn 92), up from the lexical 0.6667 and proposal-only 0.4810, at ¥0.184548 total (verify stage ¥0.070264); export census 907 orphans / 23 groups |
 | P3o  | **done**: property alignment under a class correspondence — `proposePropertyAlignments` in `alignment.ts` (entity-tagged candidates, `kind-mismatch` and `zone-mismatch` refusals, `owl:equivalentProperty`/`rdfs:subPropertyOf` axioms, property kinds/domains/ranges checked against the class zone), converter property extraction with incomplete properties kept out of the document, variant-filtered scoring in `cortex-eval/src/ontology-oaei.ts`, and the property oracle inventory/prompts/parser in `ontology-oaei-oracle.ts` with workflow `variant=M2`/`M3` scopes | 120 of 120 rows shipped (`O-120`); 69 guaranteed exports; `ontology-oaei-oracle.ts` and `ontology-oaei.ts` at 100% coverage on all four dimensions; `ra1-M2` verified arm run `49927934074` reads P 0.8571 / R 0.3913 / F1 0.5373 (tp 18, fp 3, fn 28) at ¥0.064350, consistency violations 0, conservative 21/21; a recall-first prompt variant (run `49928807089`, ¥0.158600) did not add a true pair and was reverted; `./ontology` bundle 76,819 B gzip; export census 914 orphans / 23 groups |
 | P3p  | **done**: shared-reference competitor readout and combined M3 verified arm — `scoreSubmission`/`scoreSubmittedAlignment`/`selectSubmittedPairs` in `cortex-eval/src/ontology-oaei.ts` (variant-paired filtering, missing-case refusal, micro sums), `tools/oaei-prepare.py --submissions` (case-folded entity resolution with exact-first and ambiguous-fold refusal), dispatch-only `tools/oaei-competitors.mjs` + `ontology-oaei-competitors.yml` | `ra1` all-variant sweep run `49939483604` (0 CNY) ranks the 7 published systems on the same scorer; combined `ra1-M3` verified run `49939506091` reads P 0.8713 / R 0.5770 / F1 0.6943 (tp 176, fp 26, fn 129) at ¥0.250860, consistency violations 0; leads the 7 systems on ra1-M3 F1 and ra1-M2 F1, 0.0032 behind Matcha on ra1-M1; 120 of 120 rows, 69 guaranteed exports unchanged; export census 919 orphans / 23 groups (the five new instrument-side submission exports recorded with rationale) |
+| P3q  | **done**: concept verification profile and M3 property context — `OaeiVerifyProfile` (`strict`/`concept`) parameterises `buildOaeiOracleVerificationPrompt` and `buildOaeiPropertyOracleVerificationPrompt` in `cortex-eval/src/ontology-oaei-oracle.ts`; `--verify-profile` in `tools/oaei-conference.mjs` and input `verify-profile` in `ontology-oaei.yml`; the M3 property scope reads the deterministic class zone as domain/range context | `ra1` concept-profile runs `49950390139` (M1 F1 0.7756, ¥0.200750), `49951233826` (M2 F1 0.6027, ¥0.065652) and `49950387188` (M3 F1 0.7504, ¥0.268826) all lead the seven published systems on the shared reference (M1 +0.0318 over Matcha, M2 +0.1027 over ALIN, M3 +0.0710 over ALIN), consistency violations 0; `ontology-oaei-oracle.ts` 100/100/100/100 coverage; 120 of 120 rows, 69 guaranteed exports unchanged; export census 920 orphans / 23 groups |
 | P3m  | **done**: the alignment baseline and the selective oracle — token-normal label matching (camelCase, digit and separator boundaries, unambiguous on both sides) in `proposeAlignments`, `extendAlignmentZone` admitting caller-supplied `same-as` pairs with declared endpoints and one target per source (`O-119`), the oracle inventory/prompt/parser module (`cortex-eval/src/ontology-oaei-oracle.ts`), the `--oracle deepseek` channel in `tools/oaei-conference.mjs` and the dispatch inputs that bound it                                                                                          | 119 of 119 rows shipped; 1 new guaranteed export (68 total); `ontology-oaei-oracle.ts` at 100% coverage on all four dimensions; `ra1-M1` reads P 0.8797 / R 0.5367 / F1 0.6667 (tp 139, fp 19, fn 120), up from 0.6355, with consistency violations 0; `./ontology` bundle 75,943 B gzip (+839 B inside the 2% band); export census 903 orphans / 23 groups; first oracle dispatch (run `49827618448`, ¥0.115732) reads F1 0.4810 at recall 0.9266, kept opt-in                                                                                                                                                                                                                                                                                                                                                                    |
 | P3g  | the surface check: read `dist/*.d.ts` and assert every `shipped` row's `surface` names a symbol the published entry exports                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 21 of 87 rows cannot be checked by a name grep, almost all because the surface names a _type_, which is not a value at run time; the check needs the declaration files, not the module namespace                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | P4   | **in progress**: LLMs4OL harness — tested scorer, prompt/parser/budget arithmetic (`cortex-eval/src/ontology-llms4ol.ts`), CLI (`tools/llms4ol-bench.mjs`) and dispatch-only workflows (`ontology-llms4ol.yml`, `ontology-competitor.yml`) with a DeepSeek arm, closed-vocabulary Reuse filter, the vocabulary completion pass (`--complete-unplaced`), the term typing pass (`--type-terms`, `pass_mode`, Task A and Task B) with a bounded coverage follow-up, the closed relation/endpoint/typing-role constraint (`constrainPredictedOntology`) and the 2026 champion pipeline run at the same model | exact graph similarity and the three task rows (Term-Typing / Taxonomy / Non-Taxonomic-RE) scored separately; Task B typing pass run `49794649077` (¥0.011072) reaches exact 0.9266 / fuzzy 0.9291 / semantic 0.9322 / Term-Typing F1 0.9936 / taxonomy F1 0.9562; Task A typing pass run `49794637254` (¥0.067712) reaches exact 0.6659 / fuzzy 0.7539 / semantic 0.7514 / Term-Typing F1 0.8265 / taxonomy F1 0.7168; under the same constraint Pro reads Task B 0.9267 / 0.9979 and Task A 0.6661 / 0.8305 (offline rescore of runs `49774468959` and `49778473602`, ¥0.3645 / ¥0.270027); same-model champion pipeline over 100 Task B cases reads 0.9127 graph vs cortex's 0.9202; product gate edge F1 0.7944 (B) / 0.6495 micro (A), `fabricated: 0` |
