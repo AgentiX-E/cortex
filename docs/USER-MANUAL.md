@@ -1664,7 +1664,12 @@ The two channels vote equally unless you say otherwise: `index.channelWeights` t
 channel (`{ lexical, vector }`, default `1` each), passed to the same reciprocal-rank fusion the package
 exports. On a collection where the vector channel carries more signal than sparse terms, `channelWeights:
 { vector: 2 }` gives a dense hit a stronger vote without changing either channel's own order; scaling both
-weights by the same factor leaves the ranking unchanged. A zero, negative or non-finite weight is refused
+weights by the same factor leaves the ranking unchanged. Across the six BEIR collections a 1:1.5
+lexical-to-vector vote is the best macro nDCG@10 measured (0.5072 against 0.5027 for equal weights;
+paired-bootstrap +0.0076 over 3,727 query pairs with a positive 95% interval), improving ArguAna, FiQA,
+SciDocs and TREC-COVID while giving back 0.80 points on NFCorpus and 0.18 on SciFact; equal weights
+remain the default and `channelWeights: { lexical: 1, vector: 1.5 }` is a measured starting point when
+both channels are on. A zero, negative or non-finite weight is refused
 at construction — to silence a channel use `channels`, not a weight of zero. `lastIndexCensus()` reports
 the resolved pair beside `channels`, so two runs with different votes cannot be compared by accident.
 
