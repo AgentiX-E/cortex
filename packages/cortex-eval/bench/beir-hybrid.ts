@@ -1,0 +1,297 @@
+/**
+ * Score the product's hybrid retrieval path on `BEIR`: lexical and dense channels fused by the
+ * product's own reciprocal rank fusion, on the same corpus, queries and judgements.
+ *
+ *     node --import tsx bench/beir-hybrid.ts --data /tmp/beir [--only scifact,nfcorpus,fiqa,arguana,scidocs,trec-covid]
+ *                                           [--out report.json] [--budget-cny 1]
+ *                                           [--depth 10] [--max-chars 12000] [--candidates 100]
+ *                                           [--analyzer english] [--k1 1.2] [--b 0.75] [--rrf-k 60]
+ *                                           [--price-per-million 0.5]
+ *
+ * ## Why this arm exists
+ *
+ * Two single-channel arms have readings: the lexical floor reproduces the anchored `BM25` inside
+ * ±0.02 on six datasets, and the dense arm reads `0.7200` on `SciFact` with the self-hosted
+ * `bge-small-en-v1.5` weights. The fusion question is separate: does the product's RRF over the two
+ * channels clear both of them? Every row reports the three scores over the same scored query set
+ * (`arms.lexical`, `arms.dense`, `arms.hybrid`) so the answer is a subtraction on one artifact
+ * rather than a comparison across runs.
+ *
+ * ## Cost
+ *
+ * Only the dense channel calls the provider. Pricing, preflight and the per-dataset budget check
+ * are the dense arm's; lexical scoring and fusion are arithmetic and free. Without a credential the
+ * factory's offline hash embedding is refused rather than published as a dense reading.
+ */
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { DEFAULT_RRF_K, type AnalyzerName } from '@agentix-e/cortex-core';
+import { BM25_DEFAULTS } from '@agentix-e/cortex-core/ontology';
+
+import { createEmbeddingWithProvenanceFromEnv } from '../src/embedding-factory.js';
+import { preflightEmbedding } from '../src/embedding-preflight.js';
+import { BEIR_DEPTH, PYSERINI_BM25_ANCHORS, meanNdcg10, type BeirSources } from '../src/beir.js';
+import { DENSE_MAX_CHARS, EMBEDDING3_PRICING } from '../src/beir-dense.js';
+import { HYBRID_CANDIDATES, scoreBeirHybrid } from '../src/beir-hybrid.js';
+import { setEmbeddingBatchIntervalMs } from '../src/retrieval.js';
+
+type Args = {
+  readonly data: string;
+  readonly out: string | null;
+  readonly only: readonly string[];
+  readonly depth: number;
+  readonly maxChars: number;
+  readonly candidates: number;
+  readonly budgetCny: number;
+  readonly intervalMs: number;
+  readonly pricePerMillion: number;
+  readonly analyzer: AnalyzerName;
+  readonly k1: number;
+  readonly b: number;
+  readonly rrfK: number;
+};
+
+function parseAnalyzer(value: string): AnalyzerName {
+  if (value === 'none' || value === 'english') return value;
+  throw new Error(`--analyzer: ${value} is not one of none, english`);
+}
+
+function parseArgs(argv: readonly string[]): Args {
+  let data = '';
+  let out: string | null = null;
+  let only: string[] = [];
+  let depth = BEIR_DEPTH;
+  let maxChars = DENSE_MAX_CHARS;
+  let candidates = HYBRID_CANDIDATES;
+  let budgetCny = 1;
+  let intervalMs = Number(process.env['EMBEDDING_BATCH_INTERVAL_MS'] ?? 100);
+  let pricePerMillion = Number(
+    process.env['EMBEDDING_CNY_PER_MILLION'] ?? EMBEDDING3_PRICING.cnyPerMillionTokens,
+  );
+  let analyzer: AnalyzerName = 'english';
+  let k1 = BM25_DEFAULTS.k1;
+  let b = BM25_DEFAULTS.b;
+  let rrfK = DEFAULT_RRF_K;
+  for (let at = 0; at < argv.length; at += 1) {
+    const flag = argv[at];
+    const value = argv[at + 1];
+    if (flag === '--data' && value !== undefined) {
+      data = value;
+      at += 1;
+    } else if (flag === '--out' && value !== undefined) {
+      out = value;
+      at += 1;
+    } else if (flag === '--only' && value !== undefined) {
+      only = value
+        .split(',')
+        .map((one) => one.trim())
+        .filter((one) => one !== '');
+      at += 1;
+    } else if (flag === '--depth' && value !== undefined) {
+      depth = Number(value);
+      at += 1;
+    } else if (flag === '--max-chars' && value !== undefined) {
+      maxChars = Number(value);
+      at += 1;
+    } else if (flag === '--candidates' && value !== undefined) {
+      candidates = Number(value);
+      at += 1;
+    } else if (flag === '--budget-cny' && value !== undefined) {
+      budgetCny = Number(value);
+      at += 1;
+    } else if (flag === '--interval-ms' && value !== undefined) {
+      intervalMs = Number(value);
+      at += 1;
+    } else if (flag === '--price-per-million' && value !== undefined) {
+      pricePerMillion = Number(value);
+      at += 1;
+    } else if (flag === '--analyzer' && value !== undefined) {
+      analyzer = parseAnalyzer(value);
+      at += 1;
+    } else if (flag === '--k1' && value !== undefined) {
+      k1 = Number(value);
+      at += 1;
+    } else if (flag === '--b' && value !== undefined) {
+      b = Number(value);
+      at += 1;
+    } else if (flag === '--rrf-k' && value !== undefined) {
+      rrfK = Number(value);
+      at += 1;
+    }
+  }
+  if (data === '')
+    throw new Error('--data <dir> is required: the directory holding <dataset>/ subdirs');
+  if (!Number.isFinite(intervalMs) || intervalMs < 0) {
+    throw new Error(`--interval-ms: ${String(intervalMs)} is not a duration`);
+  }
+  if (!Number.isFinite(pricePerMillion) || pricePerMillion < 0) {
+    throw new Error(`--price-per-million: ${String(pricePerMillion)} is not a non-negative rate`);
+  }
+  return {
+    data,
+    out,
+    only,
+    depth,
+    maxChars,
+    candidates,
+    budgetCny,
+    intervalMs,
+    pricePerMillion,
+    analyzer,
+    k1,
+    b,
+    rrfK,
+  };
+}
+
+const FILES = ['corpus.jsonl', 'queries.jsonl', join('qrels', 'test.tsv')] as const;
+
+async function main(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2));
+  const { embedding, provenance } = createEmbeddingWithProvenanceFromEnv(process.env);
+  if (provenance.provider !== 'openai-compatible') {
+    console.error(
+      'beir-hybrid: no embedding credential in the environment (ZHIPU_API_KEY); refusing to score the offline hash vectors as a dense channel',
+    );
+    process.exit(2);
+  }
+  const preflight = await preflightEmbedding(embedding);
+  if (!preflight.ok) {
+    console.error(
+      `beir-hybrid: embedding preflight failed (vectors=${preflight.vectors}, dimension=${preflight.dimension}): ${preflight.message}`,
+    );
+    process.exit(3);
+  }
+  setEmbeddingBatchIntervalMs(args.intervalMs);
+  const pricing = {
+    model: provenance.model ?? EMBEDDING3_PRICING.model,
+    cnyPerMillionTokens: args.pricePerMillion,
+    source:
+      args.pricePerMillion === EMBEDDING3_PRICING.cnyPerMillionTokens
+        ? EMBEDDING3_PRICING.source
+        : `--price-per-million ${args.pricePerMillion} (self-hosted)`,
+  };
+  const wanted =
+    args.only.length === 0 ? PYSERINI_BM25_ANCHORS.map((one) => one.dataset) : args.only;
+  const rows: {
+    readonly dataset: string;
+    readonly ndcg10: number;
+    readonly arms: { readonly lexical: number; readonly dense: number; readonly hybrid: number };
+    readonly scored: number;
+    readonly documents: number;
+    readonly truncatedDocuments: number;
+    readonly empty: number;
+    readonly missed: number;
+    readonly embedding: {
+      readonly texts: number;
+      readonly requests: number;
+      readonly tokensEstimate: number;
+      readonly estimatedCostCny: number;
+    };
+  }[] = [];
+  const skipped: { readonly dataset: string; readonly reason: string }[] = [];
+  const failures: { readonly dataset: string; readonly reason: string; readonly detail: string }[] =
+    [];
+  let spentEstimate = 0;
+
+  for (const dataset of wanted) {
+    if (args.pricePerMillion > 0 && spentEstimate >= args.budgetCny) {
+      skipped.push({ dataset, reason: 'budget exhausted before this dataset' });
+      continue;
+    }
+    const dir = join(args.data, dataset);
+    const missing = FILES.filter((file) => !existsSync(join(dir, file)));
+    if (missing.length > 0) {
+      skipped.push({ dataset, reason: `missing ${missing.join(', ')} under ${dir}` });
+      continue;
+    }
+    const sources: BeirSources = {
+      name: dataset,
+      corpus: readFileSync(join(dir, 'corpus.jsonl'), 'utf8'),
+      queries: readFileSync(join(dir, 'queries.jsonl'), 'utf8'),
+      qrels: readFileSync(join(dir, join('qrels', 'test.tsv')), 'utf8'),
+    };
+    const scored = await scoreBeirHybrid(sources, embedding, {
+      depth: args.depth,
+      maxChars: args.maxChars,
+      candidates: args.candidates,
+      batchIntervalMs: args.intervalMs,
+      budgetCny: args.budgetCny - spentEstimate,
+      pricing,
+      analyzer: args.analyzer,
+      k1: args.k1,
+      b: args.b,
+      rrfK: args.rrfK,
+    });
+    if (!scored.ok) {
+      failures.push({ dataset, reason: scored.reason, detail: scored.detail });
+      if (scored.reason === 'budget-exceeded') break;
+      continue;
+    }
+    const value = scored.value;
+    spentEstimate += value.embedding.estimatedCostCny;
+    rows.push({
+      dataset,
+      ndcg10: value.ndcg10,
+      arms: value.arms,
+      scored: value.scored,
+      documents: value.documents,
+      truncatedDocuments: value.truncatedDocuments,
+      empty: value.empty,
+      missed: value.missed,
+      embedding: value.embedding,
+    });
+    console.error(
+      `scored ${dataset}: hybrid ${value.ndcg10.toFixed(4)} (lexical ${value.arms.lexical.toFixed(4)}, dense ${value.arms.dense.toFixed(4)}; ${value.scored} queries, ${value.documents} docs, est ${value.embedding.estimatedCostCny.toFixed(4)} CNY)`,
+    );
+  }
+
+  const mean = {
+    hybrid: meanNdcg10(rows.map((row) => row.ndcg10)),
+    lexical: meanNdcg10(rows.map((row) => row.arms.lexical)),
+    dense: meanNdcg10(rows.map((row) => row.arms.dense)),
+  };
+  const report = {
+    depth: args.depth,
+    maxChars: args.maxChars,
+    candidates: args.candidates,
+    analyzer: args.analyzer,
+    k1: args.k1,
+    b: args.b,
+    rrfK: args.rrfK,
+    budgetCny: args.budgetCny,
+    pricing,
+    provenance,
+    rows,
+    mean,
+    spending: { estimatedCny: spentEstimate },
+    skipped,
+    failures,
+  };
+  const lines = [
+    `# BEIR hybrid arm — depth ${args.depth}, model ${provenance.model ?? 'unknown'} @ ${provenance.dimensions} dims, maxChars ${args.maxChars}`,
+    `# lexical: BM25 analyzer=${args.analyzer} k1=${args.k1} b=${args.b}; fusion: RRF k=${args.rrfK}, candidates=${args.candidates}`,
+    `# pricing: ${pricing.model} ${pricing.cnyPerMillionTokens} CNY/M tokens (${pricing.source})`,
+    '',
+    '| dataset | lexical | dense | hybrid | scored | docs | truncated | empty | missed | tokens est | cost est CNY |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...rows.map(
+      (row) =>
+        `| ${row.dataset} | ${row.arms.lexical.toFixed(4)} | ${row.arms.dense.toFixed(4)} | ${row.ndcg10.toFixed(4)} | ${row.scored} | ${row.documents} | ${row.truncatedDocuments} | ${row.empty} | ${row.missed} | ${row.embedding.tokensEstimate} | ${row.embedding.estimatedCostCny.toFixed(6)} |`,
+    ),
+    `| **mean (${mean.hybrid.over})** | ${mean.lexical.mean.toFixed(4)} | ${mean.dense.mean.toFixed(4)} | ${mean.hybrid.mean.toFixed(4)} | | | | | | | ${spentEstimate.toFixed(6)} |`,
+  ];
+  if (skipped.length > 0)
+    lines.push('', `skipped: ${skipped.map((one) => `${one.dataset} (${one.reason})`).join('; ')}`);
+  if (failures.length > 0)
+    lines.push(
+      '',
+      `failed: ${failures.map((one) => `${one.dataset} ${one.reason}: ${one.detail}`).join('; ')}`,
+    );
+  console.log(lines.join('\n'));
+  if (args.out !== null) writeFileSync(args.out, `${JSON.stringify(report, null, 2)}\n`);
+  if (failures.length > 0) process.exit(1);
+}
+
+await main();
