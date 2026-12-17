@@ -31,8 +31,10 @@
  * deterministic class zone (`proposeAlignments`) rather than the class zone the oracle extended,
  * so an unverified class proposal cannot steer the property pass. The verification prompt has two
  * recorded profiles: `strict` (the original conservative wording, only an exact concept identity
- * passes) and `concept` (the same false conditions, but synonyms, spelling variants and compound
- * paraphrases of the same concept pass). The scorer reads the zone that was actually produced, and
+ * passes), `concept` (the same false conditions, but synonyms, spelling variants and compound
+ * paraphrases of the same concept pass) and `concept-context` (the `concept` question carried in
+ * sentences with two-level lineage and subclasses as structural evidence). The scorer reads the
+ * zone that was actually produced, and
  * `checkAlignment` reports the two logical criteria over the merged model. The budget guard prices
  * the worst-case prompt and the model line's completion ceiling before every call across all
  * stages; a call that does not fit stops the pass and is counted in `budgetStopped`, never charged
@@ -52,11 +54,11 @@ const VARIANTS = new Set(['M1', 'M2', 'M3']);
 const ORACLES = new Set(['none', 'deepseek']);
 const THINKING = new Set(['default', 'enabled', 'disabled']);
 const EFFORTS = new Set(['default', 'low', 'high', 'max']);
-const VERIFY_PROFILES = new Set(['strict', 'concept']);
+const VERIFY_PROFILES = new Set(['strict', 'concept', 'concept-context']);
 
 function usage() {
   console.error(
-    'usage: node tools/oaei-conference.mjs --input <cases.json> [--variant M1|M2|M3] [--label ra1] [--out report.json] [--oracle none|deepseek] [--verify] [--verify-batch 10] [--verify-profile strict|concept] [--model deepseek-chat] [--budget-cny 0.5] [--thinking default|enabled|disabled] [--reasoning-effort default|low|high|max]',
+    'usage: node tools/oaei-conference.mjs --input <cases.json> [--variant M1|M2|M3] [--label ra1] [--out report.json] [--oracle none|deepseek] [--verify] [--verify-batch 10] [--verify-profile strict|concept|concept-context] [--model deepseek-chat] [--budget-cny 0.5] [--thinking default|enabled|disabled] [--reasoning-effort default|low|high|max]',
   );
 }
 
@@ -124,7 +126,7 @@ function parseArgs(argv) {
   }
   if (!VERIFY_PROFILES.has(options.verifyProfile)) {
     throw new Error(
-      `--verify-profile must be one of strict, concept (got ${JSON.stringify(options.verifyProfile)})`,
+      `--verify-profile must be one of strict, concept, concept-context (got ${JSON.stringify(options.verifyProfile)})`,
     );
   }
   options.verifyBatch = Number(options.verifyBatch);

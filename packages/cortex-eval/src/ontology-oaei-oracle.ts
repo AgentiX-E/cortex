@@ -29,11 +29,20 @@ import {
 
 import { LLMS4OL_DEEPSEEK_PRO_RATES, llms4olDeepSeekRates } from './ontology-llms4ol.js';
 
-/** One unmatched class as the oracle sees it: its declared ID, display name and parents' names. */
+/**
+ * One unmatched class as the oracle sees it: its declared ID, display name and structural context.
+ *
+ * `parents` are the local names of its direct `rdfs:subClassOf` entries; `grandparents` are the
+ * local names of those parents' own parents (the two-level lineage an LLM oracle reads as
+ * structural evidence); `children` are the display names of the classes that declare this class as
+ * a direct parent. All three are sorted and deduplicated sets of display strings.
+ */
 export type OaeiOracleClass = {
   readonly id: string;
   readonly name: string;
   readonly parents: readonly string[];
+  readonly grandparents: readonly string[];
+  readonly children: readonly string[];
 };
 
 /** The prompt inventory for one ontology pair. */
@@ -107,14 +116,31 @@ function classesFor(
   document: OntologyDocument,
   matched: ReadonlySet<string>,
 ): readonly OaeiOracleClass[] {
+  const parentsOf = new Map<string, readonly string[]>();
+  const childrenOf = new Map<string, string[]>();
+  for (const entry of document.classes) {
+    const parents = entry.subClassOf ?? [];
+    parentsOf.set(entry.id, parents);
+    for (const parent of parents) {
+      const listed = childrenOf.get(parent) ?? [];
+      listed.push(labelOf(entry));
+      childrenOf.set(parent, listed);
+    }
+  }
+  const uniqueSorted = (values: readonly string[]): readonly string[] =>
+    Object.freeze([...new Set(values)].sort(codePointCompare));
   const classes = document.classes
     .filter((entry) => !matched.has(entry.id))
     .map((entry) => ({
       id: entry.id,
       name: labelOf(entry),
-      parents: Object.freeze(
-        [...new Set((entry.subClassOf ?? []).map(localName))].sort(codePointCompare),
+      parents: uniqueSorted((entry.subClassOf ?? []).map(localName)),
+      grandparents: uniqueSorted(
+        (entry.subClassOf ?? []).flatMap((parent) =>
+          (parentsOf.get(parent) ?? []).map(localName),
+        ),
       ),
+      children: uniqueSorted(childrenOf.get(entry.id) ?? []),
     }))
     .sort(
       (left, right) =>
@@ -353,9 +379,15 @@ export function oracleVerificationBatches(
  * identity counts, and synonyms are answered false. `concept` keeps the same false conditions
  * (broader, narrower, part, role, related) but states that different wording of the same concept —
  * synonyms, spelling variants and compound paraphrases — is true, so a proposal the completion pass
- * made on semantic evidence is not rejected for its surface form alone.
+ * made on semantic evidence is not rejected for its surface form alone. `concept-context` keeps the
+ * `concept` question and adds the pair's structural evidence to each item — the parents, the
+ * parents' parents (two-level lineage) and the subclasses — in a natural-language sentence instead
+ * of the compact `A (subclass of P) == B` line; the LLM-as-oracle study found natural-language
+ * prompts more stable and extended context and synonyms helpful, and listed wider structural
+ * context as the next step. Property verification has no subclass hierarchy, so the
+ * `concept-context` property prompt keeps the `concept` wording.
  */
-export type OaeiVerifyProfile = 'strict' | 'concept';
+export type OaeiVerifyProfile = 'strict' | 'concept' | 'concept-context';
 
 const VERIFY_SYSTEM_PROMPTS: Record<OaeiVerifyProfile, string> = {
   strict: [
@@ -373,6 +405,15 @@ const VERIFY_SYSTEM_PROMPTS: Record<OaeiVerifyProfile, string> = {
     'Answer false when one is strictly broader, narrower, a part, an event, a role, or merely related; when unsure answer false.',
     'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
   ].join(' '),
+  'concept-context': [
+    'You are validating candidate equivalences between two conference-management ontologies.',
+    "Each item names one source class and one target class with their structural context: the classes they are a subclass of, the classes their parents are a subclass of, and the subclasses each class contains.",
+    'Answer true when the two classes denote the same concept: every instance of one is necessarily an instance of the other and vice versa.',
+    'Different wording is not a reason to answer false: synonyms, spelling variants (for example Organisation and Organization), abbreviations and compound paraphrases of the same concept are true.',
+    'Use the structural context as evidence: aligned parents or subclasses support equivalence, while one class being a broader category, a narrower category, a part, an event or a role of the other is false.',
+    'Answer false when one is strictly broader, narrower, a part, an event, a role, or merely related; when unsure answer false.',
+    'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
+  ].join(' '),
 };
 
 function classIndex(entries: readonly OaeiOracleClass[]): ReadonlyMap<string, OaeiOracleClass> {
@@ -380,7 +421,13 @@ function classIndex(entries: readonly OaeiOracleClass[]): ReadonlyMap<string, Oa
 }
 
 function classOrGhost(index: ReadonlyMap<string, OaeiOracleClass>, id: string): OaeiOracleClass {
-  return index.get(id) ?? { id, name: localName(id), parents: [] };
+  return index.get(id) ?? { id, name: localName(id), parents: [], grandparents: [], children: [] };
+}
+
+function classEvidence(entry: OaeiOracleClass): string {
+  const list = (values: readonly string[]): string =>
+    values.length === 0 ? 'none' : values.join(', ');
+  return `subclass of: ${list(entry.parents)}; parents' parents: ${list(entry.grandparents)}; subclasses: ${list(entry.children)}`;
 }
 
 /**
@@ -391,6 +438,9 @@ function classOrGhost(index: ReadonlyMap<string, OaeiOracleClass>, id: string): 
  * pair the same concept — and receives each pair's own labels and parents rather than the whole
  * inventory, so unrelated names cannot influence the verdict. An endpoint missing from the
  * inventory is still described by its local name rather than dropped, so a caller can see the item.
+ * The `concept-context` profile renders the same batch as sentences carrying the two-level lineage
+ * and the subclasses; the earlier profiles keep the compact numbered lines byte for byte so their
+ * recorded readings reproduce.
  */
 export function buildOaeiOracleVerificationPrompt(
   inventory: OaeiOracleInventory,
@@ -399,14 +449,17 @@ export function buildOaeiOracleVerificationPrompt(
 ): OaeiOraclePrompt {
   const source = classIndex(inventory.source);
   const target = classIndex(inventory.target);
-  const items = batch.map(
-    (assignment, position) =>
-      `${position + 1}. source ${classText(classOrGhost(source, assignment.source))} == target ${classText(classOrGhost(target, assignment.target))}`,
+  const items = batch.map((assignment, position) =>
+    profile === 'concept-context'
+      ? `${position + 1}. The source class is "${classOrGhost(source, assignment.source).name}" (${classEvidence(classOrGhost(source, assignment.source))}). The target class is "${classOrGhost(target, assignment.target).name}" (${classEvidence(classOrGhost(target, assignment.target))}). Do these two classes denote the same concept?`
+      : `${position + 1}. source ${classText(classOrGhost(source, assignment.source))} == target ${classText(classOrGhost(target, assignment.target))}`,
   );
   return Object.freeze({
     system: VERIFY_SYSTEM_PROMPTS[profile],
     user: [
-      'Candidate equivalences:',
+      profile === 'concept-context'
+        ? 'Candidate class equivalences, each with its structural context:'
+        : 'Candidate equivalences:',
       ...items,
       '',
       'Return the JSON object mapping each item number to true or false now.',
@@ -605,6 +658,16 @@ const PROPERTY_VERIFY_SYSTEM_PROMPTS: Record<OaeiVerifyProfile, string> = {
     'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
   ].join(' '),
   concept: [
+    'You are validating candidate equivalences between properties of two conference-management ontologies.',
+    'Each item names one source property and one target property with its kind, domain and range.',
+    'Answer true when the two properties express the same relation with the same meaning and compatible domains and ranges.',
+    'Different wording is not a reason to answer false: synonyms, spelling variants (for example organise and organize), abbreviations and compound paraphrases of the same relation are true.',
+    'Answer false when one is strictly broader, narrower, inverse, a different relation, or only shares a domain or range; when unsure answer false.',
+    'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
+  ].join(' '),
+  // A property has a kind, a domain and a range, not a subclass hierarchy, so the `concept-context`
+  // class wording has no extra structural evidence to carry here and the `concept` question stands.
+  'concept-context': [
     'You are validating candidate equivalences between properties of two conference-management ontologies.',
     'Each item names one source property and one target property with its kind, domain and range.',
     'Answer true when the two properties express the same relation with the same meaning and compatible domains and ranges.',
