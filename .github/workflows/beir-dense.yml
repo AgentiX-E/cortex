@@ -1,0 +1,116 @@
+# The dense arm of the BEIR measurement: the product's vector channel on the same corpus, same
+# queries and same judgements as the lexical floor.
+#
+# ## What this job produces
+#
+# One row per dataset with `nDCG@10` at depth 10, the embedding provenance (model, endpoint,
+# dimension), the document and truncation counts, the estimated token and CNY cost, and a macro
+# mean over the datasets actually scored. `scifact` is the dataset where the board is led by dense
+# systems (`bge-small-en-v1.5` reads 0.7130), so the default is `scifact,nfcorpus`, the two corpora
+# whose embedding bill fits the default ceiling of 2 CNY at the published `embedding-3` rate of
+# 0.5 CNY per million tokens.
+#
+# ## Why it is dispatch-only
+#
+# It spends provider tokens, so it follows constraint 15: one deliberate dispatch, one recorded
+# reading. The arithmetic and the parsing run on every commit in
+# `packages/cortex-eval/src/__tests__/beir-dense.test.ts` over a fixture; this workflow only
+# re-derives the reading on the real corpus with the org-level embedding credential.
+name: BEIR dense arm (embedding-3)
+
+on:
+  # Dispatch only, deliberately and permanently.
+  workflow_dispatch:
+    inputs:
+      datasets:
+        description: 'Comma-separated dataset names to score'
+        required: false
+        default: 'scifact,nfcorpus'
+        type: string
+      budget_cny:
+        description: 'Ceiling in CNY for the estimated embedding cost of the whole run (checked per dataset before any call)'
+        required: false
+        default: '2'
+        type: string
+      depth:
+        description: 'Ranking depth for nDCG@k (default 10, the BEIR headline)'
+        required: false
+        default: '10'
+        type: string
+      max_chars:
+        description: 'Per-text character ceiling before embedding (keeps an input inside the 3,072-token provider cap)'
+        required: false
+        default: '12000'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  beir-dense:
+    name: beir dense (embedding-3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Fetch the BEIR datasets
+        env:
+          DATASETS: ${{ github.event.inputs.datasets }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/beir"
+          for dataset in $(printf '%s' "$DATASETS" | tr ',' ' '); do
+            echo "::group::fetch $dataset"
+            curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 \
+              -o "$RUNNER_TEMP/beir/$dataset.zip" \
+              "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/$dataset.zip"
+            unzip -q -o "$RUNNER_TEMP/beir/$dataset.zip" -d "$RUNNER_TEMP/beir"
+            rm -f "$RUNNER_TEMP/beir/$dataset.zip"
+            echo "::endgroup::"
+          done
+          du -sh "$RUNNER_TEMP"/beir/*
+
+      - name: Score the dense arm
+        working-directory: packages/cortex-eval
+        env:
+          ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+          EMBEDDING_BATCH_INTERVAL_MS: '100'
+          DATASETS: ${{ github.event.inputs.datasets }}
+          BUDGET: ${{ github.event.inputs.budget_cny }}
+          DEPTH: ${{ github.event.inputs.depth }}
+          MAX_CHARS: ${{ github.event.inputs.max_chars }}
+        run: |
+          set -euo pipefail
+          node --import tsx bench/beir-dense.ts \
+            --data "$RUNNER_TEMP/beir" \
+            --only "$DATASETS" \
+            --depth "$DEPTH" \
+            --max-chars "$MAX_CHARS" \
+            --budget-cny "$BUDGET" \
+            --out "$RUNNER_TEMP/beir/dense-report.json"
+
+      - name: Upload the reading
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beir-dense
+          path: |
+            ${{ runner.temp }}/beir/dense-report.json
+          if-no-files-found: warn

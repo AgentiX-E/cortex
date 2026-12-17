@@ -1475,6 +1475,16 @@ const ROWS: readonly Row[] = [
     'property candidates are proposed lexically (exact, case-folded, token) and kept only when both kinds agree and the domain and range endpoints correspond in the class zone; admitted pairs assert equivalentProperty/subPropertyOf and pair kind mismatches are refused; OAEI ra1-M2 credits 18 true pairs (P 0.8571, R 0.3913, F1 0.5373) with consistency violations 0; a recall-first prompt variant cost 2.46 times more with no true-pair gain and was reverted',
     'shipped',
   ],
+  [
+    'O-121',
+    'Refutation lane for negative entailments',
+    'reasoning',
+    'core/ontology/refutation.ts: refuteNegativeFacts',
+    ['ontology-refutation'],
+    ['OWL2-RL'],
+    'a negative fact (distinct or not-instance-of) is entailed only when a consistent premise plus its asserted negation clashes in the same 78-rule chase; an inconsistent premise never reaches the lane; a consistent extension reports not-established, never false; budget exhaustion is undecided',
+    'shipped',
+  ],
 ];
 
 export const ONTOLOGY_CAPABILITIES: readonly Capability[] = ROWS.map((row) => {

@@ -178,6 +178,16 @@ export {
 } from './rl.js';
 
 export {
+  REFUTATION_BUDGET,
+  negationOf,
+  refuteNegativeFacts,
+  type NegativeFact,
+  type NegativeRefutation,
+  type RefutationOptions,
+  type RefutationReport,
+} from './refutation.js';
+
+export {
   PROPOSAL_ACTIONS,
   PROPOSAL_STATES,
   TRANSITIONS,

@@ -58,16 +58,16 @@ type BeirRecord = {
 };
 
 /** One query, as `BEIR`'s `queries.jsonl` declares it. */
-type BeirQuery = {
+export type BeirQuery = {
   readonly id: string;
   readonly text: string;
 };
 
 /** Judgements per query and per document, graded. `0` is a judged non-match, not an absence. */
-type BeirJudgements = ReadonlyMap<string, ReadonlyMap<string, number>>;
+export type BeirJudgements = ReadonlyMap<string, ReadonlyMap<string, number>>;
 
 /** Why a file could not be read as the format its name promises. */
-type BeirRefusal =
+export type BeirRefusal =
   /** A line that is not `JSON` or not a row of the width the file requires. */
   | 'malformed-line'
   /** The corpus parsed and holds no document. */
@@ -79,10 +79,14 @@ type BeirRefusal =
   /** A `BM25` constant outside its admissible range, which makes every score incomparable. */
   | 'invalid-options'
   /** A document the core's own declaration refused, reported rather than silently dropped. */
-  | 'document-refused';
+  | 'document-refused'
+  /** The embedding model returned a vector count or width that contradicts its own declaration. */
+  | 'embedding-refused'
+  /** The estimated embedding cost would cross the caller's ceiling before any call was made. */
+  | 'budget-exceeded';
 
 /** One sentence per refusal, so a caller never renders free text. */
-const BEIR_REFUSAL_MEANING: Readonly<Record<BeirRefusal, string>> = Object.freeze({
+export const BEIR_REFUSAL_MEANING: Readonly<Record<BeirRefusal, string>> = Object.freeze({
   'malformed-line':
     'a line of the file is not a record of the expected shape, so the corpus or the judgements would be a partial one',
   'empty-corpus': 'the corpus parsed and holds no document, so no ranking can be produced',
@@ -92,10 +96,14 @@ const BEIR_REFUSAL_MEANING: Readonly<Record<BeirRefusal, string>> = Object.freez
   'invalid-options': 'a BM25 constant is outside its admissible range',
   'document-refused':
     "the core's document declaration refused a record, and dropping it would change the corpus this reading names",
+  'embedding-refused':
+    'the embedding model returned vectors that contradict its declared dimension or the input count, so no cosine can be trusted',
+  'budget-exceeded':
+    'the estimated embedding cost crosses the ceiling, so the run is refused before any provider call',
 });
 
 /** A parsed value, or the refusal that stopped it. */
-type BeirParse<T> =
+export type BeirParse<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly reason: BeirRefusal; readonly detail: string };
 
@@ -303,6 +311,51 @@ export type BeirSources = {
  */
 const NO_TERMS = '\u2014';
 
+/** One document of a parsed corpus, with the title and body already joined. */
+export type BeirTextDocument = {
+  readonly id: string;
+  readonly text: string;
+};
+
+/** The three parsed files of one dataset, before an index or a vector exists. */
+export type BeirTextCorpus = {
+  readonly name: string;
+  readonly documents: readonly BeirTextDocument[];
+  readonly queries: readonly BeirQuery[];
+  readonly judgements: BeirJudgements;
+};
+
+/**
+ * Parse the three `BEIR` files into documents, queries and judgements.
+ *
+ * Shared by the lexical and the dense arm so one corpus cannot be read two ways: both arms score
+ * the same documents, the same queries and the same qrels, and the title joins the body with one
+ * space exactly as `BEIR`'s own harness indexes it. A blank document is declared under a single
+ * em dash because a provider refuses an empty input and an empty document is a document with no
+ * characters, not an absent one.
+ */
+export function buildBeirTextCorpus(sources: BeirSources): BeirParse<BeirTextCorpus> {
+  const corpus = parseBeirCorpus(sources.corpus);
+  if (!corpus.ok) return corpus;
+  const queries = parseBeirQueries(sources.queries);
+  if (!queries.ok) return queries;
+  const judgements = parseBeirQrels(sources.qrels);
+  if (!judgements.ok) return judgements;
+  const documents = corpus.value.map((record) => {
+    const text = `${record.title} ${record.text}`.trim();
+    return Object.freeze({ id: record.id, text: text === '' ? NO_TERMS : text });
+  });
+  return {
+    ok: true,
+    value: Object.freeze({
+      name: sources.name,
+      documents: Object.freeze(documents),
+      queries: queries.value,
+      judgements: judgements.value,
+    }),
+  };
+}
+
 /**
  * Build a dataset: parse, declare through the core, index once.
  *
@@ -324,21 +377,10 @@ export function buildBeirDataset(
   sources: BeirSources,
   analyzer: AnalyzerName = 'none',
 ): BeirParse<BeirDataset> {
-  const corpus = parseBeirCorpus(sources.corpus);
-  if (!corpus.ok) return corpus;
-  const queries = parseBeirQueries(sources.queries);
-  if (!queries.ok) return queries;
-  const judgements = parseBeirQrels(sources.qrels);
-  if (!judgements.ok) return judgements;
-
-  // The title and the body joined once, into the array that is declared, so the count of blank documents
-  // reads the same string the declaration carries. A second array of texts was the first version and cost
-  // a full copy of the corpus — which matters at `TREC-COVID`'s 171,332 documents rather than at
-  // `SciFact`'s 5,183.
-  const declaredInput = corpus.value.map((record) => {
-    const text = `${record.title} ${record.text}`.trim();
-    return { id: record.id, text: text === '' ? NO_TERMS : text };
-  });
+  const parsed = buildBeirTextCorpus(sources);
+  if (!parsed.ok) return parsed;
+  const { queries, judgements } = parsed.value;
+  const declaredInput = parsed.value.documents;
   const blankDocuments = declaredInput.filter((one) => one.text === NO_TERMS).length;
   const declared = declareDocuments(declaredInput);
   if (!declared.ok) {
@@ -356,17 +398,17 @@ export function buildBeirDataset(
   // where the constants are actually applied — in `scoreBeirDataset`. The analyzer needs no check: it is
   // a union type, and the string that arrives from a command line is narrowed before it gets here.
   const index = indexDocuments(declared.documents, analyzer);
-  const judged = new Set(judgements.value.keys());
+  const judged = new Set(judgements.keys());
   let unjudged = 0;
-  for (const query of queries.value) if (!judged.has(query.id)) unjudged += 1;
+  for (const query of queries) if (!judged.has(query.id)) unjudged += 1;
   return {
     ok: true,
     value: Object.freeze({
       name: sources.name,
       index,
       analyzer,
-      queries: queries.value,
-      judgements: judgements.value,
+      queries,
+      judgements,
       blankDocuments,
       unjudged,
     }),
