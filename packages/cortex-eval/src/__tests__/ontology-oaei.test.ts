@@ -20,6 +20,9 @@ import {
   scoreOaeiCase,
   scoreOaeiDataset,
   scorePrediction,
+  scoreSubmission,
+  scoreSubmittedAlignment,
+  selectSubmittedPairs,
   type OaeiCaseInput,
   type OaeiDataset,
   type OaeiEntityKinds,
@@ -445,6 +448,137 @@ describe('variant selection on the prediction side', () => {
       tp: 1,
       fp: 0,
       fn: 1,
+    });
+  });
+});
+
+describe('scoring submitted alignments', () => {
+  const source = kinds([`${S}Person`, `${S}Paper`], [`${S}rel`]);
+  const target = kinds([`${T}Person`, `${T}Paper`, `${T}Extra`], [`${T}rel`]);
+  const owlThing = 'http://www.w3.org/2002/07/owl#Thing';
+  const ontology = (
+    document: OntologyDocument,
+    classes: readonly string[],
+    properties: readonly string[] = [],
+  ) => ({ document, classes, properties, disjointness: [] });
+  const dataset: OaeiDataset = {
+    ontologies: {
+      source: ontology(
+        sourceDoc,
+        sourceDoc.classes.map((entry) => entry.id),
+        [`${S}rel`],
+      ),
+      target: ontology(
+        targetDoc,
+        targetDoc.classes.map((entry) => entry.id),
+        [`${T}rel`],
+      ),
+    },
+    cases: [
+      {
+        id: 'z-source-target',
+        source: 'source',
+        target: 'target',
+        reference: [
+          [`${S}Person`, `${T}Person`],
+          [`${S}Paper`, `${T}Paper`],
+          [`${S}rel`, `${T}rel`],
+        ],
+      },
+      {
+        id: 'a-source-target',
+        source: 'source',
+        target: 'target',
+        reference: [[`${S}Person`, `${T}Person`]],
+      },
+    ],
+  };
+
+  it('filters a submission by variant, declared entities and owl:Thing, then deduplicates', () => {
+    const pairs: readonly (readonly [string, string])[] = [
+      [`${S}Paper`, `${T}Paper`],
+      [`${S}Person`, `${T}Person`],
+      [`${S}Person`, `${T}Person`],
+      [`${S}rel`, `${T}rel`],
+      [`${S}rel`, `${T}Person`],
+      [`${S}Ghost`, `${T}Person`],
+      [`${S}Person`, owlThing],
+    ];
+    expect(selectSubmittedPairs(pairs, 'M1', source, target)).toEqual([
+      { source: `${S}Paper`, target: `${T}Paper` },
+      { source: `${S}Person`, target: `${T}Person` },
+    ]);
+    expect(selectSubmittedPairs(pairs, 'M2', source, target)).toEqual([
+      { source: `${S}rel`, target: `${T}rel` },
+    ]);
+    expect(selectSubmittedPairs(pairs, 'M3', source, target)).toEqual([
+      { source: `${S}Paper`, target: `${T}Paper` },
+      { source: `${S}Person`, target: `${T}Person` },
+      { source: `${S}rel`, target: `${T}rel` },
+    ]);
+  });
+
+  it('scores one submitted list after both prediction and reference filters', () => {
+    const reference: readonly (readonly [string, string])[] = [
+      [`${S}Person`, `${T}Person`],
+      [`${S}Paper`, `${T}Paper`],
+      [`${S}rel`, `${T}rel`],
+    ];
+    const pairs: readonly (readonly [string, string])[] = [
+      [`${S}Person`, `${T}Person`],
+      [`${S}Paper`, `${T}Paper`],
+      [`${S}Paper`, `${T}Extra`],
+      [`${S}rel`, `${T}rel`],
+    ];
+    expect(scoreSubmittedAlignment(pairs, reference, 'M1', source, target)).toMatchObject({
+      predicted: 3,
+      reference: 2,
+      tp: 2,
+      fp: 1,
+      fn: 0,
+    });
+    expect(scoreSubmittedAlignment(pairs, reference, 'M2', source, target)).toMatchObject({
+      predicted: 1,
+      reference: 1,
+      tp: 1,
+      fp: 0,
+      fn: 0,
+    });
+    expect(scoreSubmittedAlignment(pairs, reference, 'M3', source, target)).toMatchObject({
+      predicted: 4,
+      reference: 3,
+      tp: 3,
+      fp: 1,
+      fn: 0,
+    });
+  });
+
+  it('aggregates a submission, refuses a missing case and ignores extra case keys', () => {
+    const report = scoreSubmission(dataset, 'M3', 'ALIN', {
+      'z-source-target': [
+        [`${S}Person`, `${T}Person`],
+        [`${S}Paper`, `${T}Paper`],
+        [`${S}rel`, `${T}rel`],
+      ],
+      'not-a-case': [[`${S}Person`, `${T}Person`]],
+    });
+    expect(report.system).toBe('ALIN');
+    expect(report.referenceVariant).toBe('M3');
+    expect(report.cases.map((entry) => entry.id)).toEqual([
+      'a-source-target',
+      'z-source-target',
+    ]);
+    expect(report.refused).toEqual([{ id: 'a-source-target', reason: 'missing-submission' }]);
+    expect(report.totals).toEqual({ cases: 2, scored: 1, refused: 1 });
+    expect(report.micro).toMatchObject({ tp: 3, fp: 0, fn: 0, precision: 1, recall: 1 });
+    expect(report.cases[0]).toMatchObject({ ok: false, reason: 'missing-submission' });
+    expect(report.cases[1]).toMatchObject({
+      ok: true,
+      id: 'z-source-target',
+      variant: 'M3',
+      source: sourceDoc.id,
+      target: targetDoc.id,
+      tp: 3,
     });
   });
 });

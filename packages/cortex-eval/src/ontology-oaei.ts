@@ -163,10 +163,18 @@ function inVariant(entity: 'class' | 'property', variant: OaeiReferenceVariant):
   return true;
 }
 
-function inKind(value: string, kinds: OaeiEntityKinds, variant: OaeiReferenceVariant): boolean {
-  if (variant === 'M1') return kinds.classes.has(value);
-  if (variant === 'M2') return kinds.properties.has(value);
-  return kinds.classes.has(value) || kinds.properties.has(value);
+function inKindPair(
+  source: string,
+  target: string,
+  sourceEntities: OaeiEntityKinds,
+  targetEntities: OaeiEntityKinds,
+  variant: OaeiReferenceVariant,
+): boolean {
+  const classes = sourceEntities.classes.has(source) && targetEntities.classes.has(target);
+  const properties = sourceEntities.properties.has(source) && targetEntities.properties.has(target);
+  if (variant === 'M1') return classes;
+  if (variant === 'M2') return properties;
+  return classes || properties;
 }
 
 /**
@@ -187,8 +195,7 @@ export function filterReference(
   const kept: OaeiAlignmentPair[] = [];
   for (const [source, target] of reference) {
     if (source === thing || target === thing) continue;
-    if (!inKind(source, sourceEntities, variant)) continue;
-    if (!inKind(target, targetEntities, variant)) continue;
+    if (!inKindPair(source, target, sourceEntities, targetEntities, variant)) continue;
     kept.push({ source, target });
   }
   return canonicalPairs(kept);
@@ -316,6 +323,150 @@ function kindsOf(entry: OaeiOntologyInput): OaeiEntityKinds {
   };
 }
 
+/** One case of a submitted alignment, scored against the reference or refused when absent. */
+export type OaeiSubmissionCaseResult =
+  | { readonly ok: false; readonly id: string; readonly reason: string }
+  | ({
+      readonly ok: true;
+      readonly id: string;
+      readonly variant: OaeiReferenceVariant;
+      readonly source: string;
+      readonly target: string;
+    } & OaeiScore);
+
+/** The aggregate reading of one system's submitted alignments on one dataset. */
+export type OaeiSubmissionReport = {
+  readonly system: string;
+  readonly referenceVariant: OaeiReferenceVariant;
+  readonly cases: readonly OaeiSubmissionCaseResult[];
+  readonly refused: readonly { readonly id: string; readonly reason: string }[];
+  readonly micro: OaeiScore;
+  readonly totals: {
+    readonly cases: number;
+    readonly scored: number;
+    readonly refused: number;
+  };
+};
+
+/**
+ * Filter a submitted alignment to the variant's declared entities.
+ *
+ * The official evaluation removes `owl:Thing`-to-any and instance-to-any correspondences and scores
+ * only the selected alphabet, so a prediction whose endpoint is not a declared entity of the variant
+ * is not a candidate at all. Applying the same filter here keeps one denominator rule for generated
+ * zones and submitted files.
+ */
+export function selectSubmittedPairs(
+  pairs: readonly (readonly [string, string])[],
+  variant: OaeiReferenceVariant,
+  sourceEntities: OaeiEntityKinds,
+  targetEntities: OaeiEntityKinds,
+): readonly OaeiAlignmentPair[] {
+  const thing = `${OWL}Thing`;
+  const kept: OaeiAlignmentPair[] = [];
+  for (const [source, target] of pairs) {
+    if (source === thing || target === thing) continue;
+    if (!inKindPair(source, target, sourceEntities, targetEntities, variant)) continue;
+    kept.push({ source, target });
+  }
+  return canonicalPairs(kept);
+}
+
+/** Score one submitted alignment pair list against one reference list under the variant filter. */
+export function scoreSubmittedAlignment(
+  pairs: readonly (readonly [string, string])[],
+  reference: readonly (readonly [string, string])[],
+  variant: OaeiReferenceVariant,
+  sourceEntities: OaeiEntityKinds,
+  targetEntities: OaeiEntityKinds,
+): OaeiScore {
+  const predicted = selectSubmittedPairs(pairs, variant, sourceEntities, targetEntities);
+  const keptReference = filterReference(reference, variant, sourceEntities, targetEntities);
+  return scorePrediction(predicted, keptReference);
+}
+
+function caseInputOf(dataset: OaeiDataset, entry: OaeiCasePayload): OaeiCaseInput {
+  const source = dataset.ontologies[entry.source];
+  const target = dataset.ontologies[entry.target];
+  if (source === undefined || target === undefined) {
+    throw new Error(
+      `OAEI case ${entry.id} names an ontology missing from the dataset: ${entry.source} / ${entry.target}`,
+    );
+  }
+  return {
+    id: entry.id,
+    source: source.document,
+    target: target.document,
+    sourceEntities: kindsOf(source),
+    targetEntities: kindsOf(target),
+    disjointness: [...source.disjointness, ...target.disjointness],
+    reference: entry.reference,
+  };
+}
+
+/**
+ * Score one system's submitted alignment files on the converted dataset.
+ *
+ * The map is keyed by case id and holds already-normalised entity ids (the converter maps each
+ * submitted IRI to the declared entity it names). A case missing from the map becomes a named
+ * refusal rather than a silent zero, and the micro aggregate sums the raw counts so the reported
+ * precision and recall come from one denominator across all 21 pairs.
+ */
+export function scoreSubmission(
+  dataset: OaeiDataset,
+  variant: OaeiReferenceVariant,
+  system: string,
+  submissions: Readonly<Record<string, readonly (readonly [string, string])[]>>,
+): OaeiSubmissionReport {
+  const cases = [...dataset.cases].sort((a, b) => codePointCompare(a.id, b.id));
+  const results: OaeiSubmissionCaseResult[] = [];
+  const refused: { id: string; reason: string }[] = [];
+  let tp = 0;
+  let fp = 0;
+  let fn = 0;
+  for (const entry of cases) {
+    const input = caseInputOf(dataset, entry);
+    const pairs = submissions[entry.id];
+    if (pairs === undefined) {
+      refused.push({ id: entry.id, reason: 'missing-submission' });
+      results.push(Object.freeze({ ok: false as const, id: entry.id, reason: 'missing-submission' }));
+      continue;
+    }
+    const score = scoreSubmittedAlignment(
+      pairs,
+      input.reference,
+      variant,
+      input.sourceEntities,
+      input.targetEntities,
+    );
+    tp += score.tp;
+    fp += score.fp;
+    fn += score.fn;
+    results.push(
+      Object.freeze({
+        ok: true as const,
+        id: entry.id,
+        variant,
+        source: input.source.id,
+        target: input.target.id,
+        ...score,
+      }),
+    );
+  }
+  return Object.freeze({
+    system,
+    referenceVariant: variant,
+    cases: Object.freeze(results),
+    refused: Object.freeze(refused),
+    micro: Object.freeze(scoreFromCounts(tp, fp, fn)),
+    totals: Object.freeze({
+      cases: cases.length,
+      scored: results.length - refused.length,
+      refused: refused.length,
+    }),
+  });
+}
+
 /**
  * Run all cases of a converted OAEI Conference dataset.
  *
@@ -340,22 +491,7 @@ export function scoreOaeiDataset(
   let addedEntailments = 0;
 
   for (const entry of cases) {
-    const source = dataset.ontologies[entry.source];
-    const target = dataset.ontologies[entry.target];
-    if (source === undefined || target === undefined) {
-      throw new Error(
-        `OAEI case ${entry.id} names an ontology missing from the dataset: ${entry.source} / ${entry.target}`,
-      );
-    }
-    const input: OaeiCaseInput = {
-      id: entry.id,
-      source: source.document,
-      target: target.document,
-      sourceEntities: kindsOf(source),
-      targetEntities: kindsOf(target),
-      disjointness: [...source.disjointness, ...target.disjointness],
-      reference: entry.reference,
-    };
+    const input = caseInputOf(dataset, entry);
     const result = scoreOaeiCase(input, variant, zones?.get(entry.id));
     results.push(result);
     if (!result.ok) {

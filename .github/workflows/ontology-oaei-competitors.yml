@@ -1,0 +1,90 @@
+name: OAEI Conference competitor readout
+
+# Scores the alignment files the OAEI 2025 Conference track publishes for its seven systems against
+# the distributed `ra1` reference with the same scorer cortex uses. Dispatch-only: no model, no
+# credential, 0 CNY, and never triggered by a push (competitor runs are on demand).
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: 'Label for the reference archive (the distributed file is ra1; rar2-M3 is the official 2025 table reference)'
+        required: false
+        default: 'ra1'
+      variants:
+        description: 'Comma-separated variants to score (M1 classes, M2 properties, M3 both)'
+        required: false
+        default: 'M1,M2,M3'
+
+permissions:
+  contents: read
+
+jobs:
+  oaei-competitors:
+    name: oaei competitors (no model, no credential)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Fetch the OAEI Conference data and published submissions
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/oaei/data" "$RUNNER_TEMP/oaei/submissions"
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 \
+            -o "$RUNNER_TEMP/oaei/conference.zip" \
+            "https://oaei.ontologymatching.org/2025/conference/data/conference.zip"
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 \
+            -o "$RUNNER_TEMP/oaei/reference-alignment.zip" \
+            "https://oaei.ontologymatching.org/2025/conference/data/reference-alignment.zip"
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 \
+            -o "$RUNNER_TEMP/oaei/conference-track-2025.zip" \
+            "https://oaei.ontologymatching.org/2025/results/conference/conference_files/conference-track-2025.zip"
+          unzip -q -o "$RUNNER_TEMP/oaei/conference.zip" -d "$RUNNER_TEMP/oaei/data"
+          unzip -q -o "$RUNNER_TEMP/oaei/reference-alignment.zip" -d "$RUNNER_TEMP/oaei/data"
+          unzip -q -o "$RUNNER_TEMP/oaei/conference-track-2025.zip" -d "$RUNNER_TEMP/oaei/submissions"
+          rm -f "$RUNNER_TEMP/oaei/conference.zip" "$RUNNER_TEMP/oaei/reference-alignment.zip" "$RUNNER_TEMP/oaei/conference-track-2025.zip"
+
+      - name: Convert the distribution and submissions to the harness fixture
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet rdflib==7.5.0
+          python3 tools/oaei-prepare.py \
+            --data "$RUNNER_TEMP/oaei/data" \
+            --submissions "$RUNNER_TEMP/oaei/submissions" \
+            --out "$RUNNER_TEMP/oaei-cases.json"
+
+      - name: Score the published submissions
+        env:
+          LABEL: ${{ github.event.inputs.label }}
+          VARIANTS: ${{ github.event.inputs.variants }}
+        run: |
+          node tools/oaei-competitors.mjs \
+            --input "$RUNNER_TEMP/oaei-cases.json" \
+            --label "$LABEL" \
+            --variants "$VARIANTS" \
+            --out "$RUNNER_TEMP/oaei-competitors.json"
+
+      - name: Upload the reading
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oaei-competitors
+          path: |
+            ${{ runner.temp }}/oaei-competitors.json
+          if-no-files-found: warn

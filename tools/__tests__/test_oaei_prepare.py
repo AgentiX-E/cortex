@@ -132,3 +132,104 @@ def test_extract_ontology_reads_complete_properties_and_keeps_incomplete_out_of_
             },
         ],
     }
+
+
+def test_parse_submission_normalises_case_keeps_equivalence_and_drops_unknown(
+    tmp_path: Path,
+) -> None:
+    module = _load()
+    ontology = {
+        'classes': ['http://confOf#Person', 'http://confOf#Paper'],
+        'properties': ['http://confOf#writes'],
+    }
+    lookup = module.entity_lookup(ontology)
+    path = tmp_path / 'ALIN-cmt-confOf.rdf'
+    path.write_text(
+        """
+        <rdf:RDF><Alignment>
+          <map><Cell>
+            <entity1 rdf:resource="http://cmt#Person"/>
+            <entity2 rdf:resource="http://confof#person"/>
+            <relation>=</relation>
+            <measure rdf:datatype="xsd:float">1.0</measure>
+          </Cell></map>
+          <map><Cell>
+            <entity1 rdf:resource="http://cmt#Person"/>
+            <entity2 rdf:resource="http://confof#person"/>
+            <relation>=</relation>
+          </Cell></map>
+          <map><Cell>
+            <entity1 rdf:resource="http://cmt#Paper"/>
+            <entity2 rdf:resource="http://confOf#Paper"/>
+            <relation>&lt;</relation>
+          </Cell></map>
+          <map><Cell>
+            <entity1 rdf:resource="http://cmt#root"/>
+            <entity2 rdf:resource="http://confOf#root"/>
+            <relation>=</relation>
+          </Cell></map>
+        </Alignment></rdf:RDF>
+        """,
+        encoding='utf-8',
+    )
+    source = module.entity_lookup(
+        {'classes': ['http://cmt#Person', 'http://cmt#Paper'], 'properties': []}
+    )
+    assert module.parse_submission(path, source, lookup) == [
+        ['http://cmt#Person', 'http://confOf#Person']
+    ]
+
+
+def test_parse_submission_refuses_a_cell_without_an_endpoint(tmp_path: Path) -> None:
+    module = _load()
+    path = tmp_path / 'broken.rdf'
+    path.write_text(
+        "<Cell><entity1 rdf:resource='http://a#A'/></Cell>",
+        encoding='utf-8',
+    )
+    with pytest.raises(SystemExit, match='lacks entity1 or entity2'):
+        module.parse_submission(path, {}, {})
+
+
+def test_parse_submission_refuses_an_ambiguous_folded_reference(tmp_path: Path) -> None:
+    module = _load()
+    lookup = module.entity_lookup(
+        {'classes': ['http://confOf#Person', 'http://confOf#person'], 'properties': []}
+    )
+    assert lookup['http://confof#person'] == ['http://confOf#Person', 'http://confOf#person']
+    path = tmp_path / 'ALIN-cmt-confOf.rdf'
+    path.write_text(
+        """<Cell>
+          <entity1 rdf:resource='http://cmt#Person'/>
+          <entity2 rdf:resource='http://confOf#PERSON'/>
+          <relation>=</relation>
+        </Cell>""",
+        encoding='utf-8',
+    )
+    source = module.entity_lookup({'classes': ['http://cmt#Person'], 'properties': []})
+    with pytest.raises(SystemExit, match='ambiguous entity reference'):
+        module.parse_submission(path, source, lookup)
+
+
+def test_collect_submissions_matches_case_ids_and_rejects_unknown_files(tmp_path: Path) -> None:
+    module = _load()
+    ontologies = {
+        'cmt': {'classes': ['http://cmt#Person'], 'properties': []},
+        'confof': {'classes': ['http://confOf#Person'], 'properties': []},
+    }
+    cases = [{'id': 'cmt-confOf', 'source': 'cmt', 'target': 'confof'}]
+    (tmp_path / 'ALIN-cmt-confOf.rdf').write_text(
+        """<Cell>
+          <entity1 rdf:resource='http://cmt#Person'/>
+          <entity2 rdf:resource='http://confOf#Person'/>
+          <relation>=</relation>
+        </Cell>""",
+        encoding='utf-8',
+    )
+    collected = module.collect_submissions(tmp_path, ontologies, cases)
+    assert collected == {
+        'ALIN': {'cmt-confOf': [['http://cmt#Person', 'http://confOf#Person']]}
+    }
+    (tmp_path / 'mystery.rdf').write_text('<rdf:RDF/>', encoding='utf-8')
+    with pytest.raises(SystemExit, match='unrecognised submission file mystery.rdf'):
+        module.collect_submissions(tmp_path, ontologies, cases)

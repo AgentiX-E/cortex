@@ -154,7 +154,100 @@ def parse_reference(path: Path) -> list[list[str]]:
     return sorted({(a, b) for a, b in zip(left, right)})
 
 
-def build(data_dir: Path) -> dict[str, Any]:
+_CELL = re.compile(r"<Cell\b[^>]*>(.*?)</Cell>", re.DOTALL)
+_ENTITY1 = re.compile(r"""<entity1[^>]*rdf:resource=["']([^"']+)["']""")
+_ENTITY2 = re.compile(r"""<entity2[^>]*rdf:resource=["']([^"']+)["']""")
+_RELATION = re.compile(r"<relation>\s*([^<]*?)\s*</relation>")
+
+
+def entity_lookup(ontology: dict[str, Any]) -> dict[str, list[str]]:
+    """Map lowercased entity ids of one ontology to every declared spelling.
+
+    Published submissions mix namespace casing (`http://confof#` against `http://confOf#`). The
+    ontology itself can hold two entities differing only by case (sigkdd declares `Award` and
+    `award`), so the lookup keeps the list: an exact spelling resolves first, and a folded reference
+    that matches more than one declared entity is refused instead of guessing.
+    """
+    lookup: dict[str, list[str]] = {}
+    for entity_id in [*ontology["classes"], *ontology["properties"]]:
+        lookup.setdefault(entity_id.lower(), []).append(entity_id)
+    return {key: sorted(values) for key, values in lookup.items()}
+
+
+def parse_submission(
+    path: Path, source: dict[str, list[str]], target: dict[str, list[str]]
+) -> list[list[str]]:
+    """Read one submitted alignment file into sorted declared entity pairs.
+
+    Equivalence cells whose endpoints are declared on both sides are kept; other relations and
+    endpoints naming entities the ontology never declares (for example a synthetic `#root`) are
+    dropped because the variant scorer could not place them in either alphabet.
+    """
+
+    def resolve(value: str, lookup: dict[str, list[str]]) -> str | None:
+        candidates = lookup.get(value.lower())
+        if not candidates:
+            return None
+        if value in candidates:
+            return value
+        if len(candidates) == 1:
+            return candidates[0]
+        raise SystemExit(f"{path.name}: ambiguous entity reference {value} -> {candidates}")
+
+    text = path.read_text(encoding="utf-8")
+    pairs: set[tuple[str, str]] = set()
+    for block in _CELL.findall(text):
+        left_match = _ENTITY1.search(block)
+        right_match = _ENTITY2.search(block)
+        if left_match is None or right_match is None:
+            raise SystemExit(f"{path.name}: a Cell lacks entity1 or entity2")
+        relation = _RELATION.search(block)
+        if relation is not None and relation.group(1) != "=":
+            continue
+        left = resolve(left_match.group(1), source)
+        right = resolve(right_match.group(1), target)
+        if left is None or right is None:
+            continue
+        pairs.add((left, right))
+    return [list(pair) for pair in sorted(pairs)]
+
+
+def collect_submissions(
+    directory: Path, ontologies: dict[str, dict[str, Any]], cases: list[dict[str, Any]]
+) -> dict[str, dict[str, list[list[str]]]]:
+    """Read every `{System}-{case-id}.rdf` file in a submissions directory.
+
+    The case id is matched case-insensitively as a suffix of the file stem so the system prefix may
+    contain any spelling; an unrecognised file is an error rather than a silent omission, because a
+    missing system would otherwise leave the ranking without the row it exists to compare.
+    """
+    lookups = {name: entity_lookup(ontology) for name, ontology in ontologies.items()}
+    ordered_cases = sorted(cases, key=lambda case: len(case["id"]), reverse=True)
+    collected: dict[str, dict[str, list[list[str]]]] = {}
+    for path in sorted(directory.glob("*.rdf")):
+        stem = path.stem
+        matched = next(
+            (case for case in ordered_cases if stem.lower().endswith("-" + case["id"].lower())),
+            None,
+        )
+        if matched is None:
+            raise SystemExit(f"unrecognised submission file {path.name}")
+        system = stem[: len(stem) - len(matched["id"]) - 1]
+        if not system:
+            raise SystemExit(f"submission file {path.name} has no system prefix")
+        source = lookups[matched["source"]]
+        target = lookups[matched["target"]]
+        pairs = parse_submission(path, source, target)
+        cases_of_system = collected.setdefault(system, {})
+        if matched["id"] in cases_of_system:
+            raise SystemExit(f"system {system} submits {matched['id']} twice")
+        cases_of_system[matched["id"]] = pairs
+    if not collected:
+        raise SystemExit(f"no submissions found in {directory}")
+    return {system: dict(sorted(cases_of_system.items())) for system, cases_of_system in sorted(collected.items())}
+
+
+def build(data_dir: Path, submissions_dir: Path | None = None) -> dict[str, Any]:
     ontologies = {name: extract_ontology(data_dir, name) for name in ONTOLOGIES}
     cases: list[dict[str, Any]] = []
     for path in sorted(data_dir.glob("*.rdf")):
@@ -175,15 +268,25 @@ def build(data_dir: Path) -> dict[str, Any]:
         )
     if len(cases) != 21:
         raise SystemExit(f"expected 21 OAEI Conference pairs, found {len(cases)}")
-    return {"ontologies": ontologies, "cases": sorted(cases, key=lambda case: case["id"])}
+    cases = sorted(cases, key=lambda case: case["id"])
+    payload: dict[str, Any] = {"ontologies": ontologies, "cases": cases}
+    if submissions_dir is not None:
+        payload["submissions"] = collect_submissions(submissions_dir, ontologies, cases)
+    return payload
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", required=True, type=Path, help="directory holding *.owl and *.rdf")
     parser.add_argument("--out", required=True, type=Path, help="path for the canonical JSON output")
+    parser.add_argument(
+        "--submissions",
+        type=Path,
+        default=None,
+        help="optional directory of {System}-{case-id}.rdf competitor alignments to include",
+    )
     args = parser.parse_args()
-    payload = build(args.data)
+    payload = build(args.data, args.submissions)
     args.out.write_text(
         json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8"
     )
@@ -191,6 +294,11 @@ def main() -> None:
         f"oaei fixture: {len(payload['ontologies'])} ontologies, "
         f"{len(payload['cases'])} cases, "
         f"{sum(len(case['reference']) for case in payload['cases'])} reference mappings"
+        + (
+            f", {len(payload['submissions'])} submitted systems"
+            if "submissions" in payload
+            else ""
+        )
     )
 
 
