@@ -83,6 +83,27 @@ on:
         options:
           - baseline
           - closed-vocabulary
+      few_shot:
+        description: 'Retrieve k training demonstrations (cosine over context embeddings, champion SemanticRetriever)'
+        required: false
+        default: 'off'
+        type: choice
+        options:
+          - 'off'
+          - 'on'
+      few_shot_k:
+        description: 'Training demonstrations per case when few_shot is on (default 2 = champion TOP_K_EXAMPLES)'
+        required: false
+        default: '2'
+        type: string
+      few_shot_embedding:
+        description: 'Embedding backend for few-shot retrieval: zhipu (embedding-3, needs ZHIPU_API_KEY) or hash (offline fallback)'
+        required: false
+        default: 'zhipu'
+        type: choice
+        options:
+          - zhipu
+          - hash
       label:
         description: 'Label written into the report meta (identifies the dataset snapshot)'
         required: false
@@ -147,6 +168,26 @@ jobs:
             -o "$RUNNER_TEMP/llms4ol-dataset.json" "$URL"
           wc -c "$RUNNER_TEMP/llms4ol-dataset.json"
 
+      # Few-shot retrieval needs the same task's training split. The embedding provider is the
+      # shared factory (Zhipu embedding-3 when ZHIPU_API_KEY is present, the offline hash fallback
+      # otherwise); the report's `meta.retrieval.embedding.provider` records which one answered,
+      # and the embedding estimate is printed beside the DeepSeek ledger rather than deducted
+      # from the model-call ceiling.
+      - name: Fetch the LLMs4OL 2026 training split for few-shot retrieval
+        if: ${{ github.event.inputs.few_shot == 'on' }}
+        env:
+          TASK: ${{ github.event.inputs.task }}
+        run: |
+          set -euo pipefail
+          case "$TASK" in
+            b) URL="https://raw.githubusercontent.com/sciknoworg/LLMs4OL-Challenge/main/2026/TaskB-Reuse/train_task_b.json" ;;
+            a) URL="https://raw.githubusercontent.com/sciknoworg/LLMs4OL-Challenge/main/2026/TaskA-Flagship/train_task_a.json" ;;
+            *) echo "unknown task $TASK" >&2; exit 1 ;;
+          esac
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 \
+            -o "$RUNNER_TEMP/llms4ol-train.json" "$URL"
+          wc -c "$RUNNER_TEMP/llms4ol-train.json"
+
       - name: Fetch prior predictions for the Task B pass
         if: ${{ github.event.inputs.prior_run_id != '' }}
         env:
@@ -180,6 +221,7 @@ jobs:
       - name: Score the ontology-learning arm
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
           TASK: ${{ github.event.inputs.task }}
           LIMIT: ${{ github.event.inputs.limit }}
           BUDGET: ${{ github.event.inputs.budget_cny }}
@@ -188,6 +230,9 @@ jobs:
           THINKING: ${{ github.event.inputs.thinking }}
           REASONING_EFFORT: ${{ github.event.inputs.reasoning_effort }}
           PROMPT_VARIANT: ${{ github.event.inputs.prompt_variant }}
+          FEW_SHOT: ${{ github.event.inputs.few_shot }}
+          FEW_SHOT_K: ${{ github.event.inputs.few_shot_k }}
+          FEW_SHOT_EMBEDDING: ${{ github.event.inputs.few_shot_embedding }}
           LABEL: ${{ github.event.inputs.label }}
           PRIOR_RUN_ID: ${{ github.event.inputs.prior_run_id }}
           PASS_MODE: ${{ github.event.inputs.pass_mode }}
@@ -199,6 +244,12 @@ jobs:
               type-terms) extra=(--predictions "$RUNNER_TEMP/llms4ol-prior-predictions.json" --type-terms) ;;
               *) echo "unknown pass_mode $PASS_MODE" >&2; exit 1 ;;
             esac
+          fi
+          if [ "$FEW_SHOT" = "on" ]; then
+            if [ "$FEW_SHOT_EMBEDDING" = "hash" ]; then
+              export ZHIPU_API_KEY=""
+            fi
+            extra+=(--examples-from "$RUNNER_TEMP/llms4ol-train.json" --examples-k "$FEW_SHOT_K")
           fi
           node tools/llms4ol-bench.mjs \
             --task "$TASK" \

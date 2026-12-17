@@ -39,6 +39,7 @@ import {
   scoreLlms4olCaseSemantic,
   scoreLlms4olDataset,
   restrictTaskATermTyping,
+  selectRetrievedExamples,
   singleTypeAssignments,
   unplacedTaskATerms,
   unplacedVocabularyTerms,
@@ -473,6 +474,114 @@ describe('the prompt builder', () => {
     const defaulted = buildLlms4olPrompt('A', { context: long, terms: [], types: [] });
     expect(defaulted.user).toContain('a'.repeat(6000));
     expect(defaulted.user).not.toContain(long);
+  });
+});
+
+describe('the retrieval-augmented prompt', () => {
+  it('builds a Task B prompt with retrieved examples before the current case', () => {
+    const prompt = buildLlms4olPrompt(
+      'B',
+      {
+        context: 'Current passage.',
+        terms: ['t1'],
+        types: ['T1'],
+        initial: [triple('a', 'is-a', 'b')],
+      },
+      {
+        examples: [
+          {
+            context: 'Example passage one.',
+            terms: ['e1'],
+            types: ['E1'],
+            initial: [triple('x', 'is-a', 'y')],
+            triples: [triple('e1', 'instance-of', 'E1')],
+          },
+          {
+            context: 'Example passage two.',
+            triples: [triple('e2', 'instance-of', 'E2')],
+          },
+        ],
+      },
+    );
+    expect(prompt.user).toContain('Examples (retrieved from the training split');
+    expect(prompt.user).toContain('Example 1:');
+    expect(prompt.user).toContain('Example passage one.');
+    expect(prompt.user).toContain('Types (closed vocabulary): E1');
+    expect(prompt.user).toContain('Terms (closed vocabulary): e1');
+    expect(prompt.user).toContain('Existing ontology triples (do not repeat): [["x","is-a","y"]]');
+    expect(prompt.user).toContain('Extension triples: [["e1","instance-of","E1"]]');
+    expect(prompt.user).toContain('Example 2:');
+    expect(prompt.user).toContain('Extension triples: [["e2","instance-of","E2"]]');
+    expect(prompt.user.indexOf('Example passage two.')).toBeLessThan(
+      prompt.user.indexOf('Current passage.'),
+    );
+    expect(prompt.user).toContain('Now solve the following case.');
+    expect(prompt.user).toContain('Add only the new triples');
+  });
+
+  it('labels Task A demonstrations as Triples and caps each example context', () => {
+    const prompt = buildLlms4olPrompt(
+      'A',
+      { context: 'Current.', terms: [], types: ['T'] },
+      {
+        examples: [
+          {
+            context: 'abcdefghij',
+            triples: [triple('a', 'is-a', 'b')],
+          },
+        ],
+        exampleContextChars: 4,
+      },
+    );
+    expect(prompt.user).toContain('Triples: [["a","is-a","b"]]');
+    expect(prompt.user).not.toContain('Extension triples');
+    expect(prompt.user).toContain('abcd\n');
+    expect(prompt.user).not.toContain('abcde');
+    expect(prompt.user).toContain('Construct the primitive ontology');
+  });
+
+  it('caps the default example context at 1500 characters and omits the block with no examples', () => {
+    const long = 'a'.repeat(1500) + 'b';
+    const prompt = buildLlms4olPrompt(
+      'B',
+      { context: 'x', terms: [], types: [] },
+      { examples: [{ context: long, triples: [] }] },
+    );
+    expect(prompt.user).toContain('a'.repeat(1500));
+    expect(prompt.user).not.toContain(long);
+    const none = buildLlms4olPrompt('B', { context: 'x', terms: [], types: [] }, { examples: [] });
+    expect(none.user).not.toContain('Examples (retrieved');
+    expect(none.user).not.toContain('Now solve the following case.');
+  });
+
+  it('ranks retrieval candidates by cosine with a stable candidate-order tie-break', () => {
+    const query = [1, 0];
+    const candidates = [
+      { embedding: [0, 1], item: 'orthogonal' },
+      { embedding: [1, 1], item: 'tie-a' },
+      { embedding: [1, 1], item: 'tie-b' },
+      { embedding: [1, 0], item: 'best' },
+      { embedding: [0, 0], item: 'blank' },
+    ];
+    expect(selectRetrievedExamples(query, candidates, 3)).toEqual(['best', 'tie-a', 'tie-b']);
+    expect(selectRetrievedExamples(query, candidates, 5)).toEqual([
+      'best',
+      'tie-a',
+      'tie-b',
+      'orthogonal',
+      'blank',
+    ]);
+    expect(selectRetrievedExamples(query, candidates, 0)).toEqual([]);
+    expect(selectRetrievedExamples(query, [], 2)).toEqual([]);
+  });
+
+  it('refuses an invalid topK and a dimension mismatch', () => {
+    for (const topK of [-1, 1.5, Number.NaN]) {
+      expect(() => selectRetrievedExamples([1, 0], [], topK)).toThrow(RangeError);
+    }
+    expect(() =>
+      selectRetrievedExamples([1, 0], [{ embedding: [1, 0, 0], item: 'wrong' }], 1),
+    ).toThrow(RangeError);
   });
 });
 

@@ -110,6 +110,21 @@ export type Llms4olPrompt = {
   readonly user: string;
 };
 
+/** One retrieved training demonstration: what the prompt shows and what answer it pairs it with. */
+export type Llms4olPromptExample = {
+  readonly context: string;
+  readonly triples: readonly Llms4olTriple[];
+  readonly terms?: readonly string[];
+  readonly types?: readonly string[];
+  readonly initial?: readonly Llms4olTriple[];
+};
+
+/** A candidate for retrieval: its vector and the item the caller gets back when it is selected. */
+export type Llms4olRetrievalCandidate<T> = {
+  readonly embedding: readonly number[];
+  readonly item: T;
+};
+
 /** Either the parsed triples (with a count of malformed entries), or why there was no array. */
 export type Llms4olParseReading =
   | {
@@ -652,6 +667,35 @@ export function llms4olCosineSimilarity(left: readonly number[], right: readonly
   }
   if (leftNorm === 0 || rightNorm === 0) return 0;
   return dot / Math.sqrt(leftNorm * rightNorm);
+}
+
+/**
+ * Rank retrieval candidates by cosine similarity to one query and return the top `topK` items.
+ *
+ * The order is deterministic: equal scores keep the candidate order the caller supplied, so two
+ * runs over the same training file (sorted by id before this call) select the same demonstrations.
+ * A negative or fractional `topK` is refused, `topK: 0` selects nothing, and a dimension mismatch
+ * is refused by the cosine rather than padded. Zero vectors score `0`, so a blank candidate can
+ * never outrank a real match.
+ */
+export function selectRetrievedExamples<T>(
+  query: readonly number[],
+  candidates: readonly Llms4olRetrievalCandidate<T>[],
+  topK: number,
+): readonly T[] {
+  if (!Number.isSafeInteger(topK) || topK < 0) {
+    throw new RangeError(`topK must be a non-negative integer, received ${String(topK)}`);
+  }
+  if (topK === 0) return [];
+  const scored = candidates.map((candidate, index) => ({
+    index,
+    item: candidate.item,
+    score: llms4olCosineSimilarity(query, candidate.embedding),
+  }));
+  scored.sort((left, right) =>
+    left.score === right.score ? left.index - right.index : right.score - left.score,
+  );
+  return scored.slice(0, topK).map((entry) => entry.item);
 }
 
 function tripleSemanticSimilarity(
@@ -1336,9 +1380,12 @@ export function buildLlms4olPrompt(
   options: {
     readonly maxContextChars?: number;
     readonly variant?: 'baseline' | 'closed-vocabulary';
+    readonly examples?: readonly Llms4olPromptExample[];
+    readonly exampleContextChars?: number;
   } = {},
 ): Llms4olPrompt {
   const cap = options.maxContextChars ?? 6000;
+  const exampleCap = options.exampleContextChars ?? 1500;
   const context = sample.context.slice(0, cap);
   const list = (items: readonly string[]): string =>
     items.length === 0 ? '(none)' : items.join(' | ');
@@ -1346,10 +1393,38 @@ export function buildLlms4olPrompt(
     `Types (closed vocabulary): ${list(sample.types)}`,
     `Terms (closed vocabulary): ${list(sample.terms)}`,
   ].join('\n');
+  const exampleLines: string[] = [];
+  if (options.examples !== undefined && options.examples.length > 0) {
+    exampleLines.push(
+      'Examples (retrieved from the training split; use them only as format and reasoning demonstrations, never copy their terms):',
+    );
+    for (const [index, example] of options.examples.entries()) {
+      exampleLines.push(`Example ${index + 1}:`);
+      exampleLines.push('Passage:');
+      exampleLines.push(example.context.slice(0, exampleCap));
+      if (example.types !== undefined) {
+        exampleLines.push(`Types (closed vocabulary): ${list(example.types)}`);
+      }
+      if (example.terms !== undefined) {
+        exampleLines.push(`Terms (closed vocabulary): ${list(example.terms)}`);
+      }
+      if (example.initial !== undefined) {
+        exampleLines.push(
+          `Existing ontology triples (do not repeat): ${JSON.stringify(example.initial)}`,
+        );
+      }
+      exampleLines.push(
+        `${task === 'A' ? 'Triples' : 'Extension triples'}: ${JSON.stringify(example.triples)}`,
+      );
+      exampleLines.push('');
+    }
+    exampleLines.push('Now solve the following case.', '');
+  }
   if (task === 'A') {
     return Object.freeze({
       system: SYSTEM_PROMPT_BASE,
       user: [
+        ...exampleLines,
         'Passage:',
         context,
         '',
@@ -1373,6 +1448,7 @@ export function buildLlms4olPrompt(
   return Object.freeze({
     system: SYSTEM_PROMPT_BASE,
     user: [
+      ...exampleLines,
       'Passage:',
       context,
       '',

@@ -6,8 +6,14 @@
  * takes typed cases; the arithmetic, prompt construction, answer parsing and closed-vocabulary
  * filter live in the tested `packages/cortex-eval/dist/ontology-llms4ol.js`. The model arm uses
  * `@agentix-e/cortex-ai`'s OpenAI-compatible adapter with DeepSeek, a per-call worst-case budget
- * guard, and the process usage ledger for the actual token bill. The workflow that invokes this
- * file is dispatch-only, so no benchmark runs on every commit.
+ * guard, and the process usage ledger for the actual token bill.
+ *
+ * `--examples-from <train.json>` adds the champion's retrieval-augmented prompting: every training
+ * context and every selected case context is embedded through the shared embedding factory, and
+ * the `--examples-k` nearest training passages (cosine, deterministic id order, query id excluded)
+ * are prepended to the prompt as format demonstrations. The embedding provenance and its estimated
+ * bill are written to `meta.retrieval`; the DeepSeek ledger and ceiling are unchanged. The workflow
+ * that invokes this file is dispatch-only, so no benchmark runs on every commit.
  *
  * ## Sampling and completeness
  *
@@ -30,7 +36,7 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy|semantic] [--fuzzy-threshold 0.9] [--semantic-threshold 0.9] [--embeddings vectors.json] [--thinking default|enabled|disabled] [--reasoning-effort default|low|high|max] [--prompt-variant baseline|closed-vocabulary] [--label public-test] [--predictions preds.json] [--complete-unplaced] [--type-terms] [--out report.json]',
+    'usage: node tools/llms4ol-bench.mjs --task a|b --input <dataset.json> [--arm deepseek] [--limit 120] [--budget-cny 3] [--model deepseek-chat] [--family exact|fuzzy|semantic] [--fuzzy-threshold 0.9] [--semantic-threshold 0.9] [--embeddings vectors.json] [--thinking default|enabled|disabled] [--reasoning-effort default|low|high|max] [--prompt-variant baseline|closed-vocabulary] [--examples-from train.json] [--examples-k 2] [--example-context-chars 1500] [--label public-test] [--predictions preds.json] [--complete-unplaced] [--type-terms] [--out report.json]',
   );
 }
 
@@ -49,13 +55,25 @@ function parseArgs(argv) {
     thinking: 'default',
     reasoningEffort: 'default',
     promptVariant: 'baseline',
+    examplesFrom: null,
+    examplesK: 2,
+    exampleContextChars: 1500,
     label: 'public-test',
     predictions: null,
     completeUnplaced: false,
     termTyping: false,
     out: null,
   };
-  const numeric = new Set(['limit', 'budget-cny', 'fuzzy-threshold', 'semantic-threshold']);
+  const numeric = new Set([
+    'limit',
+    'budget-cny',
+    'fuzzy-threshold',
+    'semantic-threshold',
+    'examples-k',
+    'example-context-chars',
+  ]);
+  let examplesKProvided = false;
+  let exampleContextCharsProvided = false;
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--help' || arg === '-h') {
@@ -105,7 +123,8 @@ function parseArgs(argv) {
         throw new Error('--prompt-variant must be baseline or closed-vocabulary');
       }
       options.promptVariant = value;
-    } else if (name === 'label') options.label = value;
+    } else if (name === 'examples-from') options.examplesFrom = value;
+    else if (name === 'label') options.label = value;
     else if (name === 'predictions') options.predictions = value;
     else if (name === 'out') options.out = value;
     else if (numeric.has(name)) {
@@ -116,6 +135,15 @@ function parseArgs(argv) {
       if (name === 'limit') {
         if (!Number.isInteger(parsed)) throw new Error('--limit must be an integer');
         options.limit = parsed;
+      } else if (name === 'examples-k') {
+        if (!Number.isInteger(parsed)) throw new Error('--examples-k must be an integer');
+        options.examplesK = parsed;
+        examplesKProvided = true;
+      } else if (name === 'example-context-chars') {
+        if (!Number.isInteger(parsed))
+          throw new Error('--example-context-chars must be an integer');
+        options.exampleContextChars = parsed;
+        exampleContextCharsProvided = true;
       } else if (name === 'budget-cny') {
         options.budgetCny = parsed;
       } else if (name === 'fuzzy-threshold') {
@@ -145,6 +173,17 @@ function parseArgs(argv) {
   }
   if (options.termTyping && options.predictions === null) {
     throw new Error('--type-terms needs --predictions <prior report.json>');
+  }
+  if ((examplesKProvided || exampleContextCharsProvided) && options.examplesFrom === null) {
+    throw new Error(
+      '--examples-k and --example-context-chars require --examples-from <train.json>',
+    );
+  }
+  if (
+    options.examplesFrom !== null &&
+    (options.predictions !== null || options.completeUnplaced || options.termTyping)
+  ) {
+    throw new Error('--examples-from applies to the main prediction pass only');
   }
 
   return options;
@@ -206,8 +245,52 @@ function readRecord(raw, task) {
   return { id, sample: { context, terms, types, initial }, gold, initial, vocabulary };
 }
 
-/** Load `--predictions`: a JSON object mapping case id to a list of triples. */
-function readPredictions(path, parsePredictedTriples) {
+/**
+ * Load `--examples-from`: the same task's training split, parsed with the same record reader so
+ * each demonstration carries the gold triples the case format declares. Records keep their id
+ * order so equal cosine scores always pick the same demonstration on every run.
+ */
+function readTrainingExamples(path, task) {
+  const rawText = readFileSync(path, 'utf8');
+  const rawEntries = JSON.parse(rawText);
+  if (!Array.isArray(rawEntries) || rawEntries.length === 0) {
+    throw new Error(`${path} is not a non-empty JSON array`);
+  }
+  const seen = new Set();
+  const records = rawEntries.map((raw) => readRecord(raw, task));
+  for (const record of records) {
+    if (seen.has(record.id)) throw new Error(`${path}: duplicate training id ${record.id}`);
+    seen.add(record.id);
+  }
+  records.sort((left, right) => left.id.localeCompare(right.id));
+  return {
+    sha256: createHash('sha256').update(rawText).digest('hex'),
+    records: records.map((record) => ({
+      id: record.id,
+      context: record.sample.context,
+      example:
+        task === 'A'
+          ? {
+              context: record.sample.context,
+              triples: record.gold,
+              terms: record.sample.terms,
+              types: record.sample.types,
+            }
+          : {
+              context: record.sample.context,
+              triples: record.gold,
+              terms: record.sample.terms,
+              types: record.sample.types,
+              initial: record.sample.initial,
+            },
+    })),
+  };
+}
+
+/** Load `--predictions`: a JSON object mapping case id to a list of triples. */ function readPredictions(
+  path,
+  parsePredictedTriples,
+) {
   const raw = JSON.parse(readFileSync(path, 'utf8'));
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
     throw new Error(`${path}: predictions must be an object mapping case id to triples`);
@@ -295,6 +378,7 @@ async function main() {
     parsePredictedTriples,
     restrictTaskATermTyping,
     scoreLlms4olDataset,
+    selectRetrievedExamples,
     singleTypeAssignments,
     unplacedTaskATerms,
     unplacedVocabularyTerms,
@@ -318,6 +402,95 @@ async function main() {
   }
   records.sort((left, right) => left.id.localeCompare(right.id));
   const selected = options.limit === 0 ? records : records.slice(0, options.limit);
+
+  // Retrieval-augmented prompting (the champion's `SemanticRetriever` seam): embed every training
+  // context and every selected case context once through the shared embedding factory, then pick
+  // the top-k training demonstrations by cosine similarity per case. The backend and its
+  // provenance are recorded in the meta so a hash-embedding run can never read as a remote one.
+  // The embedding bill is estimated separately from the DeepSeek ledger: this guard bounds model
+  // calls, while the embedding estimate is printed and written beside the reading.
+  let retrieval = null;
+  let trainingCandidates = null;
+  const queryVectors = new Map();
+  if (options.examplesFrom !== null) {
+    const training = readTrainingExamples(options.examplesFrom, options.task);
+    const evalIndexPath = pathToFileURL(
+      join(REPO, 'packages', 'cortex-eval', 'dist', 'index.js'),
+    ).href;
+    const { createEmbeddingWithProvenanceFromEnv, embedManyCached, embeddingSourceStats } =
+      await import(evalIndexPath).catch((error) => {
+        throw new Error(
+          `cannot load cortex-eval build; run \`pnpm build\` first: ${error.message}`,
+        );
+      });
+    const { EMBEDDING3_PRICING } = await import(
+      pathToFileURL(join(REPO, 'packages', 'cortex-eval', 'dist', 'beir-dense.js')).href
+    ).catch((error) => {
+      throw new Error(`cannot load cortex-eval build; run \`pnpm build\` first: ${error.message}`);
+    });
+    const { embedding: embeddingModel, provenance } = createEmbeddingWithProvenanceFromEnv(
+      process.env,
+    );
+    const texts = [
+      ...training.records.map((entry) => entry.context),
+      ...selected.map((record) => record.sample.context),
+    ];
+    const beforeStats = embeddingSourceStats();
+    const vectors = await embedManyCached(embeddingModel, texts);
+    const afterStats = embeddingSourceStats();
+    const width = embeddingModel.dimension();
+    for (const [index, vector] of vectors.entries()) {
+      if (vector.length !== width) {
+        throw new Error(
+          `embedding backend returned a ${vector.length}-dimension vector for text ${index}; expected ${width}`,
+        );
+      }
+    }
+    trainingCandidates = training.records.map((entry, index) => ({
+      id: entry.id,
+      item: entry.example,
+      embedding: Array.from(vectors[index]),
+    }));
+    for (const [index, record] of selected.entries()) {
+      queryVectors.set(record.id, Array.from(vectors[training.records.length + index]));
+    }
+    const tokensEstimate =
+      provenance.provider === 'hash'
+        ? 0
+        : texts.reduce((sum, text) => sum + Math.ceil(text.length / 4), 0);
+    const estimatedCostCny =
+      provenance.provider === 'hash'
+        ? 0
+        : (tokensEstimate / 1_000_000) * EMBEDDING3_PRICING.cnyPerMillionTokens;
+    retrieval = {
+      trainFile: basename(options.examplesFrom),
+      trainSha256: training.sha256,
+      trainCases: training.records.length,
+      k: options.examplesK,
+      exampleContextChars: options.exampleContextChars,
+      strategy:
+        'cosine over context embeddings; training split sorted by id; query case id excluded',
+      embedding: {
+        provider: provenance.provider,
+        model: provenance.model,
+        baseUrl: provenance.baseUrl,
+        dimensions: provenance.dimensions,
+        pricing: provenance.provider === 'hash' ? null : EMBEDDING3_PRICING,
+        texts: texts.length,
+        liveTexts: afterStats.liveTexts - beforeStats.liveTexts,
+        cachedTexts: afterStats.cachedTexts - beforeStats.cachedTexts,
+        requests: afterStats.liveRequests - beforeStats.liveRequests,
+        tokensEstimate,
+        estimatedCostCny: Number(estimatedCostCny.toFixed(6)),
+      },
+    };
+  }
+  const examplesFor = (record) => {
+    if (retrieval === null) return undefined;
+    if (options.examplesK === 0) return [];
+    const candidates = trainingCandidates.filter((candidate) => candidate.id !== record.id);
+    return selectRetrievedExamples(queryVectors.get(record.id), candidates, options.examplesK);
+  };
 
   const predictions = new Map();
   const diagnostics = {
@@ -604,10 +777,7 @@ async function main() {
         // type space needs a model call.
         const remaining = forced.length === 0 ? unplaced : [];
         if (remaining.length === 0) {
-          predictions.set(
-            record.id,
-            settle(record, mergeOf(record, prior, forced)),
-          );
+          predictions.set(record.id, settle(record, mergeOf(record, prior, forced)));
           attempted += 1;
           continue;
         }
@@ -686,17 +856,11 @@ async function main() {
             });
           }
           acc = [...acc, ...parsed.triples];
-          predictions.set(
-            record.id,
-            settle(record, mergeOf(record, prior, acc)),
-          );
+          predictions.set(record.id, settle(record, mergeOf(record, prior, acc)));
           if (callsForCase >= 2 || parsed.triples.length === 0) break;
         }
         if (callsForCase > 0 && predictions.get(record.id) === undefined) {
-          predictions.set(
-            record.id,
-            settle(record, mergeOf(record, prior, acc)),
-          );
+          predictions.set(record.id, settle(record, mergeOf(record, prior, acc)));
         }
         if (stopped) break;
       }
@@ -729,8 +893,12 @@ async function main() {
     const maxTokens = llms4olMaxCompletionTokens(options.task, options.model);
     try {
       for (const record of selected) {
+        const examples = examplesFor(record);
         const prompt = buildLlms4olPrompt(options.task, record.sample, {
           variant: options.promptVariant,
+          ...(examples === undefined
+            ? {}
+            : { examples, exampleContextChars: options.exampleContextChars }),
         });
         const promptTokensEstimate =
           estimateTokenUpperBound(prompt.system) +
@@ -853,6 +1021,7 @@ async function main() {
     reasoningEffort: options.reasoningEffort === 'default' ? null : options.reasoningEffort,
     transport,
     promptVariant: options.promptVariant,
+    retrieval,
     relationConstraint: 'closed-core-plus-given',
     endpointConstraint: options.task === 'B' ? 'declared-terms-and-types' : null,
     typingRoleConstraint: 'declared-type-subject-instance-of-dropped',
@@ -886,6 +1055,11 @@ async function main() {
   if (embeddings !== null) {
     console.log(
       `embeddings: model=${embeddings.model} terms=${embeddings.vectors.size} semanticThreshold=${options.semanticThreshold}`,
+    );
+  }
+  if (retrieval !== null) {
+    console.log(
+      `retrieval: train=${retrieval.trainFile} trainCases=${retrieval.trainCases} k=${retrieval.k} provider=${retrieval.embedding.provider} model=${retrieval.embedding.model ?? 'none'} dims=${retrieval.embedding.dimensions} tokensEstimate=${retrieval.embedding.tokensEstimate} estimatedCostCny=${retrieval.embedding.estimatedCostCny}`,
     );
   }
   const graph = report.totals.macroGraph;
