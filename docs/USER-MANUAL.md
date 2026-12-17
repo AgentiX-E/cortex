@@ -1660,6 +1660,14 @@ refusals are `[]`, which ranks on nothing, and `['vector']` without an `embed`, 
 cannot run — naming `['lexical', 'vector']` without an embedder stays legal, because that is the ordinary
 lexical index and the census says the vector channel did not run.
 
+The two channels vote equally unless you say otherwise: `index.channelWeights` takes a relative weight per
+channel (`{ lexical, vector }`, default `1` each), passed to the same reciprocal-rank fusion the package
+exports. On a collection where the vector channel carries more signal than sparse terms, `channelWeights:
+{ vector: 2 }` gives a dense hit a stronger vote without changing either channel's own order; scaling both
+weights by the same factor leaves the ranking unchanged. A zero, negative or non-finite weight is refused
+at construction — to silence a channel use `channels`, not a weight of zero. `lastIndexCensus()` reports
+the resolved pair beside `channels`, so two runs with different votes cannot be compared by accident.
+
 ### 6.10 What a query term is worth
 
 `channels` decides which rankings pay; `lexicalWeighting` decides what the lexical one charges for a word.

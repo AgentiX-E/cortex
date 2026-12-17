@@ -854,3 +854,77 @@ describe('SearchIndex channel selection', () => {
     expect(index.census().pool).toBe(1);
   });
 });
+
+describe('SearchIndex channel weights', () => {
+  const turns = ['car', 'automobile fare'];
+
+  it('defaults to equal votes and reports the pair on the census', async () => {
+    const index = new SearchIndex({ embed });
+    index.add(turns);
+    await index.prime();
+    expect(index.census().channelWeights).toEqual({ lexical: 1, vector: 1 });
+    // Equal votes tie on `[turn0]` vs `[turn1]`; first appearance (the lexical list) breaks it.
+    const hits = await index.search('car price', 1);
+    expect(hits.map((hit) => hit.turn)).toEqual([0]);
+  });
+
+  it('lets a denser vote move a decision the equal vote gave to the lexical channel', async () => {
+    const index = new SearchIndex({ embed, channelWeights: { vector: 2 } });
+    index.add(turns);
+    await index.prime();
+    expect(index.census().channelWeights).toEqual({ lexical: 1, vector: 2 });
+    // The lexical channel ranks `car` first (the only turn sharing a query term); the vector channel ranks
+    // `automobile fare` first (full concept overlap). At weight two its single vote outweighs the lexical one.
+    const hits = await index.search('car price', 1);
+    expect(hits.map((hit) => hit.turn)).toEqual([1]);
+  });
+
+  it('keeps relative scaling order-invariant and reads a partial pair', async () => {
+    const doubled = new SearchIndex({ embed, channelWeights: { lexical: 2, vector: 4 } });
+    const pair = new SearchIndex({ embed, channelWeights: { lexical: 1, vector: 2 } });
+    for (const index of [doubled, pair]) {
+      index.add(turns);
+      await index.prime();
+    }
+    expect((await doubled.search('car price', 1)).map((hit) => hit.turn)).toEqual(
+      (await pair.search('car price', 1)).map((hit) => hit.turn),
+    );
+    const partial = new SearchIndex({ channelWeights: { vector: 3 } });
+    expect(partial.census().channelWeights).toEqual({ lexical: 1, vector: 3 });
+    const lexicalOnly = new SearchIndex({ channels: ['lexical'], channelWeights: { lexical: 2 } });
+    expect(lexicalOnly.census().channelWeights).toEqual({ lexical: 2, vector: 1 });
+  });
+
+  it('applies the same weights on the multi-query fusion path', async () => {
+    // Two queries make the index fuse per-channel lists first and then fuse the channels; the channel pair
+    // has to be the same on that path or an expansion plan would silently change the vote.
+    const plan = ['car price', 'automobile fare'];
+    const equal = new SearchIndex({ embed, queryPlan: () => plan, k: 1 });
+    const dense = new SearchIndex({
+      embed,
+      queryPlan: () => plan,
+      channelWeights: { vector: 2 },
+    });
+    for (const index of [equal, dense]) {
+      index.add(turns);
+      await index.prime();
+    }
+    const equalHits = await equal.search('car price', 1);
+    const denseHits = await dense.search('car price', 1);
+    expect(equalHits).not.toEqual(denseHits);
+    expect(denseHits.map((hit) => hit.turn)).toEqual([1]);
+  });
+
+  it('refuses a weight that is not a positive finite number', () => {
+    for (const lexical of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new SearchIndex({ channelWeights: { lexical } })).toThrow(
+        /channelWeights\.lexical/,
+      );
+    }
+    for (const vector of [0, -2, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new SearchIndex({ channelWeights: { vector } })).toThrow(
+        /channelWeights\.vector/,
+      );
+    }
+  });
+});

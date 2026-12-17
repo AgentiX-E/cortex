@@ -1325,7 +1325,7 @@ this claim inside this repository:
   **904 KiB**, measured **881,224 B = 861 KiB** over 55 files, including the compile-gate modules and
   the refutation lane; the budget follows the recorded 1.08 headroom rule applied to the reading);
 - `tools/bundle-guard.mjs --package packages/cortex-core --baseline tools/bundle-guard-core-baseline.json`
-  bundles both subpaths with esbuild for `platform: browser` against the recorded baseline (**58,571 B
+  bundles both subpaths with esbuild for `platform: browser` against the recorded baseline (**58,746 B
   gzip** for the root, **77,285 B gzip** for `./ontology`); a re-run reproduces both byte counts;
 - `tools/ontology-kernel.mjs` walks the built closure and verifies the manifest against the built
   module, including the `sha256Hex("abc")` vector.

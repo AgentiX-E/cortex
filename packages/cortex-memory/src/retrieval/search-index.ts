@@ -61,6 +61,7 @@
 import {
   DEFAULT_RRF_K,
   EmbeddingMemo,
+  fuseWithScores,
   type AnalyzerName,
   rerankHits,
   type EmbedFn,
@@ -210,6 +211,31 @@ export type SearchIndexOptions = {
   readonly batch?: number;
   /** The RRF constant. Exposed because a second index in the same run must not silently use another one. */
   readonly rrfK?: number;
+  /**
+   * Relative voting weights of the lexical and vector channels in the fusion. Defaults to one each.
+   *
+   * ## Why a deployment can weight the channels
+   *
+   * Equal-vote RRF is the configuration every archived reading was taken under, and it is the default
+   * for that reason. It is not always the right vote: on collections where the vector channel carries
+   * far more signal than sparse terms (measured on `BEIR`'s `FiQA`, `ArguAna` and `SciDocs`), an equal
+   * vote lets lexical noise displace a dense hit. The weighting is passed straight to the product's
+   * fusion function, so the evaluation arm and the shipped path compute the same arithmetic with the
+   * same constant.
+   *
+   * ## What it refuses
+   *
+   * A weight that is not finite or not strictly positive is refused at construction. Zero is refused
+   * rather than treated as "off" because a disabled channel is `channels: ['vector']`: leaving an
+   * active channel with no vote makes the index report a channel that ranked nothing. Both weights are
+   * kept relative; scaling both by the same factor does not change the order.
+   */
+  readonly channelWeights?:
+    | {
+        readonly lexical?: number;
+        readonly vector?: number;
+      }
+    | undefined;
   /**
    * How the lexical channel values one query term. Defaults to `flat`.
    *
@@ -513,6 +539,14 @@ export type SearchCensus = {
    */
   readonly k: number;
   readonly channels: readonly ('lexical' | 'vector' | 'rerank')[];
+  /**
+   * Relative voting weights the two channels were fused with.
+   *
+   * Reported because an accuracy difference between two runs that fused differently is not a
+   * difference in the inputs: without this pair, an equal-vote run and a dense-prior run produce
+   * censuses that read the same while ranking differently.
+   */
+  readonly channelWeights: { readonly lexical: number; readonly vector: number };
 };
 
 /**
@@ -681,6 +715,33 @@ function normalizeChannels(
  * first `remember()` -- on a store that may already hold the user's data -- while the typo is in the
  * `assembleMemory` call the caller can read. The message lives here so both moments give the same one.
  */
+/**
+ * Refuse a channel-weight pair the product does not administer.
+ *
+ * Absent entries default to one, which is the equal vote. Every present entry must be finite and
+ * strictly positive: zero would leave an active channel voting for nothing, negative would invert
+ * its ranking, and a non-finite number would make every fused score NaN with no way to explain it.
+ */
+function normalizeChannelWeights(
+  weights: { readonly lexical?: number; readonly vector?: number } | undefined,
+): { readonly lexical: number; readonly vector: number } {
+  const lexical = weights?.lexical ?? 1;
+  const vector = weights?.vector ?? 1;
+  if (!Number.isFinite(lexical) || lexical <= 0) {
+    throw new Error(
+      `SearchIndexOptions.channelWeights.lexical must be a positive finite number, got ${String(lexical)}. ` +
+        'Disable the channel with `channels` instead of giving it a zero or negative vote.',
+    );
+  }
+  if (!Number.isFinite(vector) || vector <= 0) {
+    throw new Error(
+      `SearchIndexOptions.channelWeights.vector must be a positive finite number, got ${String(vector)}. ` +
+        'Disable the channel with `channels` instead of giving it a zero or negative vote.',
+    );
+  }
+  return Object.freeze({ lexical, vector });
+}
+
 export function assertLexicalWeighting(weighting: string | undefined): void {
   if (weighting === undefined || weighting === 'flat' || weighting === 'idf') return;
   throw new Error(
@@ -758,6 +819,8 @@ export class SearchIndex implements VectorEraser {
   readonly #lexical: boolean;
   /** Whether the vector channel ranks. See `SearchIndexOptions.channels`. */
   readonly #vector: boolean;
+  /** Relative votes the two channels cast in the fusion. See `SearchIndexOptions.channelWeights`. */
+  readonly #channelWeights: { readonly lexical: number; readonly vector: number };
   /**
    * What the lexical channel charges for a query term.
    *
@@ -822,6 +885,7 @@ export class SearchIndex implements VectorEraser {
     const channels = normalizeChannels(options.channels, options.embed !== undefined);
     this.#lexical = channels.lexical;
     this.#vector = channels.vector;
+    this.#channelWeights = normalizeChannelWeights(options.channelWeights);
     assertLexicalWeighting(options.lexicalWeighting);
     assertLexicalAnalysis(options.lexicalAnalysis);
     this.#analysis = options.lexicalAnalysis ?? 'none';
@@ -1007,7 +1071,10 @@ export class SearchIndex implements VectorEraser {
       }));
     }
 
-    const fused = this.#fuse([lexical, vectors], k);
+    const fused = this.#fuse([lexical, vectors], k, [
+      this.#channelWeights.lexical,
+      this.#channelWeights.vector,
+    ]);
     const graded = await this.#rerank(fused, query);
     return this.#byRank(graded ?? fused);
   }
@@ -1037,13 +1104,16 @@ export class SearchIndex implements VectorEraser {
     k: number,
   ): Promise<readonly SearchHit[]> {
     const lists: number[][] = [];
-    if (this.#lexical)
+    const weights: number[] = [];
+    if (this.#lexical) {
       lists.push(
         this.#fuse(
           queries.map((query) => this.#lexicalOrder(query)),
           k,
         ),
       );
+      weights.push(this.#channelWeights.lexical);
+    }
     if (this.#vector) {
       // One request for the whole set: four phrases are four texts in one batch, not four calls. The
       // provider's cap is on texts, and its bill is on texts, so the split that matters is the batch.
@@ -1055,9 +1125,10 @@ export class SearchIndex implements VectorEraser {
             k,
           ),
         );
+        weights.push(this.#channelWeights.vector);
       }
     }
-    const fused = this.#fuse(lists, k);
+    const fused = this.#fuse(lists, k, weights);
     const graded = await this.#rerank(fused, question);
     return this.#byRank(graded ?? fused);
   }
@@ -1194,6 +1265,7 @@ export class SearchIndex implements VectorEraser {
       pool: this.#lastPool,
       k: this.#lastK ?? this.#options.k ?? DEFAULT_K,
       channels,
+      channelWeights: this.#channelWeights,
     };
   }
 
@@ -1255,16 +1327,11 @@ export class SearchIndex implements VectorEraser {
    * enter except by constructing an exact rank permutation -- which is precisely the shape this file's
    * coverage floor refuses.
    */
-  #fuse(lists: readonly number[][], k: number): number[] {
+  #fuse(lists: readonly number[][], k: number, weights?: readonly number[]): number[] {
     const rrfK = this.#options.rrfK ?? DEFAULT_RRF_K;
-    const scores = new Map<number, number>();
-    for (const list of lists) {
-      for (let rank = 0; rank < list.length; rank += 1) {
-        const turn = list[rank]!;
-        scores.set(turn, (scores.get(turn) ?? 0) + 1 / (rrfK + rank + 1));
-      }
-    }
-    return [...scores.keys()].sort((a, b) => scores.get(b)! - scores.get(a)!).slice(0, k);
+    return fuseWithScores(lists, (turn) => String(turn), rrfK, weights)
+      .slice(0, k)
+      .map((entry) => entry.item);
   }
 
   /**

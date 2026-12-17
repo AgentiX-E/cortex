@@ -33,7 +33,12 @@ import { createEmbeddingWithProvenanceFromEnv } from '../src/embedding-factory.j
 import { preflightEmbedding } from '../src/embedding-preflight.js';
 import { BEIR_DEPTH, PYSERINI_BM25_ANCHORS, meanNdcg10, type BeirSources } from '../src/beir.js';
 import { DENSE_MAX_CHARS, EMBEDDING3_PRICING } from '../src/beir-dense.js';
-import { HYBRID_CANDIDATES, scoreBeirHybrid } from '../src/beir-hybrid.js';
+import { BEIR_FUSION_DESIGNS } from '../src/beir-fusion.js';
+import {
+  HYBRID_CANDIDATES,
+  scoreBeirHybrid,
+  type BeirFusionDesignScore,
+} from '../src/beir-hybrid.js';
 import { setEmbeddingBatchIntervalMs } from '../src/retrieval.js';
 
 type Args = {
@@ -189,6 +194,7 @@ async function main(): Promise<void> {
       readonly tokensEstimate: number;
       readonly estimatedCostCny: number;
     };
+    readonly fusion: readonly BeirFusionDesignScore[];
   }[] = [];
   const skipped: { readonly dataset: string; readonly reason: string }[] = [];
   const failures: { readonly dataset: string; readonly reason: string; readonly detail: string }[] =
@@ -223,6 +229,7 @@ async function main(): Promise<void> {
       k1: args.k1,
       b: args.b,
       rrfK: args.rrfK,
+      fusionDesigns: BEIR_FUSION_DESIGNS,
     });
     if (!scored.ok) {
       failures.push({ dataset, reason: scored.reason, detail: scored.detail });
@@ -241,10 +248,17 @@ async function main(): Promise<void> {
       empty: value.empty,
       missed: value.missed,
       embedding: value.embedding,
+      fusion: value.fusion?.designs ?? [],
     });
     console.error(
       `scored ${dataset}: hybrid ${value.ndcg10.toFixed(4)} (lexical ${value.arms.lexical.toFixed(4)}, dense ${value.arms.dense.toFixed(4)}; ${value.scored} queries, ${value.documents} docs, est ${value.embedding.estimatedCostCny.toFixed(4)} CNY)`,
     );
+    if (value.fusion !== undefined) {
+      const variants = value.fusion.designs
+        .map((design) => `${design.name} ${design.ndcg10.toFixed(4)}`)
+        .join(', ');
+      console.error(`  fusion designs: ${variants}`);
+    }
   }
 
   const mean = {
@@ -252,6 +266,44 @@ async function main(): Promise<void> {
     lexical: meanNdcg10(rows.map((row) => row.arms.lexical)),
     dense: meanNdcg10(rows.map((row) => row.arms.dense)),
   };
+  const baselineName = 'rrf-1:1';
+  const fusionSummaries = BEIR_FUSION_DESIGNS.map((design) => {
+    const byDataset = rows.map((row) => ({
+      dataset: row.dataset,
+      ndcg10: row.fusion.find((entry) => entry.name === design.name)?.ndcg10,
+    }));
+    const baselineQueries = rows.flatMap(
+      (row) => row.fusion.find((entry) => entry.name === baselineName)?.perQuery ?? [],
+    );
+    const designQueries = rows.flatMap(
+      (row) => row.fusion.find((entry) => entry.name === design.name)?.perQuery ?? [],
+    );
+    let delta = 0;
+    let wins = 0;
+    let ties = 0;
+    let losses = 0;
+    for (let index = 0; index < designQueries.length; index += 1) {
+      const left = designQueries[index]!.ndcg10;
+      const right = baselineQueries[index]!.ndcg10;
+      delta += left - right;
+      if (left > right + 1e-12) wins += 1;
+      else if (left < right - 1e-12) losses += 1;
+      else ties += 1;
+    }
+    const values = byDataset
+      .map((entry) => entry.ndcg10)
+      .filter((value): value is number => value !== undefined);
+    return {
+      name: design.name,
+      weights: design.weights,
+      mean: meanNdcg10(values),
+      deltaVsBaseline: designQueries.length === 0 ? 0 : delta / designQueries.length,
+      wins,
+      ties,
+      losses,
+      byDataset,
+    };
+  });
   const report = {
     depth: args.depth,
     maxChars: args.maxChars,
@@ -265,6 +317,7 @@ async function main(): Promise<void> {
     provenance,
     rows,
     mean,
+    fusion: { baseline: baselineName, designs: fusionSummaries },
     spending: { estimatedCny: spentEstimate },
     skipped,
     failures,
@@ -281,6 +334,27 @@ async function main(): Promise<void> {
         `| ${row.dataset} | ${row.arms.lexical.toFixed(4)} | ${row.arms.dense.toFixed(4)} | ${row.ndcg10.toFixed(4)} | ${row.scored} | ${row.documents} | ${row.truncatedDocuments} | ${row.empty} | ${row.missed} | ${row.embedding.tokensEstimate} | ${row.embedding.estimatedCostCny.toFixed(6)} |`,
     ),
     `| **mean (${mean.hybrid.over})** | ${mean.lexical.mean.toFixed(4)} | ${mean.dense.mean.toFixed(4)} | ${mean.hybrid.mean.toFixed(4)} | | | | | | | ${spentEstimate.toFixed(6)} |`,
+    '',
+    `Fusion designs (paired against ${baselineName} over every scored query):`,
+    '',
+    '| design | lexical | dense | mean | Δ vs baseline | wins | ties | losses |',
+    '| --- | --- | --- | --- | --- | --- | --- | --- |',
+    ...fusionSummaries.map(
+      (entry) =>
+        `| ${entry.name} | ${entry.weights[0]} | ${entry.weights[1]} | ${entry.mean.mean.toFixed(4)} | ${entry.deltaVsBaseline >= 0 ? '+' : ''}${entry.deltaVsBaseline.toFixed(4)} | ${entry.wins} | ${entry.ties} | ${entry.losses} |`,
+    ),
+    '',
+    `| dataset | ${BEIR_FUSION_DESIGNS.map((design) => design.name).join(' | ')} |`,
+    `| --- | ${BEIR_FUSION_DESIGNS.map(() => '---').join(' | ')} |`,
+    ...(fusionSummaries[0]?.byDataset.length
+      ? fusionSummaries[0].byDataset.map((entry, index) => {
+          const cells = fusionSummaries.map((summary) => {
+            const value = summary.byDataset[index]?.ndcg10;
+            return value === undefined ? '—' : value.toFixed(4);
+          });
+          return `| ${entry.dataset} | ${cells.join(' | ')} |`;
+        })
+      : []),
   ];
   if (skipped.length > 0)
     lines.push('', `skipped: ${skipped.map((one) => `${one.dataset} (${one.reason})`).join('; ')}`);

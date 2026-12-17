@@ -40,7 +40,14 @@ export type RankedItem<T> = {
 };
 
 /**
- * Fuse ranked lists by `Σ 1 / (k + rank)`.
+ * Fuse ranked lists by `Σ weight / (k + rank)`.
+ *
+ * `weights` is optional and defaults to one per list, which is the equal-vote fusion every archived
+ * reading was taken under. Supplying it scales a list's contribution without changing its order or
+ * the constant: a dense-prior design is a deployment's statement about which channel it trusts, and
+ * the product must be able to express that statement with the same arithmetic the evaluation arm
+ * uses. A list given weight zero is skipped entirely — not emitted at score zero — so a zero weight
+ * means the channel did not vote rather than that it voted for nothing.
  *
  * Ties are broken by first appearance across the lists in argument order, so the result is a function
  * of the inputs alone. An item appearing in several lists is emitted once, at its best fused score —
@@ -50,8 +57,9 @@ export function reciprocalRankFusion<T>(
   lists: readonly (readonly T[])[],
   keyOf: (item: T) => string,
   k = DEFAULT_RRF_K,
+  weights?: readonly number[],
 ): T[] {
-  return fuseWithScores(lists, keyOf, k).map((entry) => entry.item);
+  return fuseWithScores(lists, keyOf, k, weights).map((entry) => entry.item);
 }
 
 /** The same fusion, with the score kept. Used by a report; never by a gate. */
@@ -59,12 +67,30 @@ export function fuseWithScores<T>(
   lists: readonly (readonly T[])[],
   keyOf: (item: T) => string,
   k = DEFAULT_RRF_K,
+  weights?: readonly number[],
 ): { item: T; score: number }[] {
+  if (weights !== undefined) {
+    if (weights.length !== lists.length) {
+      throw new RangeError(
+        `weights must have one entry per list: got ${weights.length} weight(s) for ${lists.length} list(s)`,
+      );
+    }
+    if (weights.some((weight) => !Number.isFinite(weight) || weight < 0)) {
+      throw new RangeError(
+        `weights must be finite and non-negative, got ${weights.map(String).join(', ')}`,
+      );
+    }
+    if (!weights.some((weight) => weight > 0)) {
+      throw new RangeError('weights must contain at least one positive weight');
+    }
+  }
   const first = new Map<string, T>();
   const scores = new Map<string, number>();
   const order: string[] = [];
 
-  for (const list of lists) {
+  for (const [listIndex, list] of lists.entries()) {
+    const weight = weights?.[listIndex] ?? 1;
+    if (weight === 0) continue;
     for (let rank = 0; rank < list.length; rank += 1) {
       const item = list[rank]!;
       const key = keyOf(item);
@@ -72,7 +98,7 @@ export function fuseWithScores<T>(
         first.set(key, item);
         order.push(key);
       }
-      scores.set(key, (scores.get(key) ?? 0) + 1 / (k + rank + 1));
+      scores.set(key, (scores.get(key) ?? 0) + weight / (k + rank + 1));
     }
   }
 

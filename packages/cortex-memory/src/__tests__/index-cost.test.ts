@@ -201,6 +201,7 @@ function census(overrides: Partial<SearchCensus> = {}): SearchCensus {
     // over searches would describe a corpus.
     pool: 4,
     channels: ['lexical', 'vector'],
+    channelWeights: { lexical: 1, vector: 1 },
     ...overrides,
   };
 }
@@ -296,6 +297,7 @@ describe('foldIndexCost', () => {
       pool: 0,
       k: 1,
       channels: [],
+      channelWeights: { lexical: 1, vector: 1 },
     });
     const first = foldIndexCost(undefined, census('the endpoint said 401'));
     const second = foldIndexCost(first, census('the socket closed'));

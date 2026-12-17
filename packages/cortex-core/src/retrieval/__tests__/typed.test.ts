@@ -312,6 +312,82 @@ describe('reciprocalRankFusion: ranks, not scores', () => {
       reciprocalRankFusion(lists, (item) => item, DEFAULT_RRF_K),
     );
   });
+
+  it('scales a list contribution by its weight without changing its order', () => {
+    const lists = [
+      ['a', 'b'],
+      ['b', 'c'],
+    ];
+    const weighted = fuseWithScores(lists, (item) => item, DEFAULT_RRF_K, [1, 3]);
+    expect(weighted.map((entry) => entry.item)).toEqual(['b', 'c', 'a']);
+    expect(weighted[0]!.score).toBeCloseTo(1 / (DEFAULT_RRF_K + 2) + 3 / (DEFAULT_RRF_K + 1), 12);
+    expect(weighted[1]!.score).toBeCloseTo(3 / (DEFAULT_RRF_K + 2), 12);
+    expect(weighted[2]!.score).toBeCloseTo(1 / (DEFAULT_RRF_K + 1), 12);
+    expect(reciprocalRankFusion(lists, (item) => item, DEFAULT_RRF_K, [1, 3])).toEqual([
+      'b',
+      'c',
+      'a',
+    ]);
+  });
+
+  it('matches the unweighted fusion when every weight is one', () => {
+    const lists = [
+      ['a', 'b', 'c'],
+      ['c', 'a'],
+    ];
+    expect(fuseWithScores(lists, (item) => item, DEFAULT_RRF_K, [1, 1])).toEqual(
+      fuseWithScores(lists, (item) => item, DEFAULT_RRF_K),
+    );
+  });
+
+  it('breaks a weighted tie by first appearance, as the unweighted path does', () => {
+    expect(fuseWithScores([['a'], ['b']], (item) => item, DEFAULT_RRF_K, [2, 3])[0]!.item).toBe(
+      'b',
+    );
+    expect(fuseWithScores([['a'], ['b']], (item) => item, DEFAULT_RRF_K, [3, 2])[0]!.item).toBe(
+      'a',
+    );
+    expect(
+      fuseWithScores([['a'], ['b']], (item) => item, DEFAULT_RRF_K, [1, 1]).map((e) => e.item),
+    ).toEqual(['a', 'b']);
+  });
+
+  it('skips a list whose weight is zero instead of emitting it at score zero', () => {
+    const lists = [
+      ['a', 'b'],
+      ['b', 'c'],
+    ];
+    expect(reciprocalRankFusion(lists, (item) => item, DEFAULT_RRF_K, [1, 0])).toEqual(['a', 'b']);
+    expect(reciprocalRankFusion(lists, (item) => item, DEFAULT_RRF_K, [0, 1])).toEqual(['b', 'c']);
+    expect(fuseWithScores(lists, (item) => item, DEFAULT_RRF_K, [0, 1])).toEqual(
+      fuseWithScores([['b', 'c']], (item) => item, DEFAULT_RRF_K),
+    );
+  });
+
+  it('refuses malformed weights rather than publishing a different fusion', () => {
+    const lists = [['a'], ['b']];
+    expect(() => fuseWithScores(lists, (item) => item, DEFAULT_RRF_K, [1])).toThrow(
+      /one entry per list/,
+    );
+    expect(() => fuseWithScores(lists, (item) => item, DEFAULT_RRF_K, [1, 1, 1])).toThrow(
+      RangeError,
+    );
+    expect(() => fuseWithScores(lists, (item) => item, DEFAULT_RRF_K, [-1, 1])).toThrow(
+      /finite and non-negative/,
+    );
+    expect(() => fuseWithScores(lists, (item) => item, DEFAULT_RRF_K, [Number.NaN, 1])).toThrow(
+      RangeError,
+    );
+    expect(() =>
+      fuseWithScores(lists, (item) => item, DEFAULT_RRF_K, [1, Number.POSITIVE_INFINITY]),
+    ).toThrow(RangeError);
+    expect(() => fuseWithScores(lists, (item) => item, DEFAULT_RRF_K, [0, 0])).toThrow(
+      /at least one positive weight/,
+    );
+    expect(() => reciprocalRankFusion(lists, (item) => item, DEFAULT_RRF_K, [0, 0])).toThrow(
+      RangeError,
+    );
+  });
 });
 
 describe('fillBudget: spend tokens, not slots', () => {

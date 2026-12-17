@@ -12,6 +12,7 @@ import type { EmbeddingModel, EmbeddingIdentity } from '@agentix-e/cortex-core';
 
 import { buildBeirDataset, calibrateBeirDataset, type BeirSources } from '../beir.js';
 import { scoreBeirDense } from '../beir-dense.js';
+import { BEIR_FUSION_DESIGNS } from '../beir-fusion.js';
 import { HYBRID_CANDIDATES, scoreBeirHybrid } from '../beir-hybrid.js';
 
 type FakeOptions = {
@@ -526,5 +527,74 @@ describe('hybrid refusals', () => {
     );
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.reason).toBe('embedding-refused');
+  });
+
+  it('refuses malformed fusion designs before any provider call', async () => {
+    const seen = model();
+    const empty = await scoreBeirHybrid(data, seen, { fusionDesigns: [] });
+    expect(empty.ok).toBe(false);
+    if (!empty.ok) expect(empty.reason).toBe('invalid-options');
+    const negative = await scoreBeirHybrid(data, seen, {
+      fusionDesigns: [{ name: 'bad', weights: [1, -2] }],
+    });
+    expect(negative.ok).toBe(false);
+    if (!negative.ok) expect(negative.reason).toBe('invalid-options');
+    expect(seen.seen).toEqual([]);
+  });
+});
+
+describe('hybrid fusion designs', () => {
+  it('evaluates every design on the same candidate lists and reproduces the anchors', async () => {
+    const tag = 'designs';
+    const result = await scoreBeirHybrid(complement(tag), complementModel(tag), {
+      fusionDesigns: BEIR_FUSION_DESIGNS,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const fusion = result.value.fusion;
+    expect(fusion).toBeDefined();
+    if (fusion === undefined) return;
+    expect(fusion.designs.map((entry) => entry.name)).toEqual(
+      BEIR_FUSION_DESIGNS.map((entry) => entry.name),
+    );
+    const byName = new Map(fusion.designs.map((entry) => [entry.name, entry]));
+    const baseline = byName.get('rrf-1:1')!;
+    expect(baseline.ndcg10).toBeCloseTo(result.value.ndcg10, 12);
+    expect(baseline.perQuery).toHaveLength(result.value.scored);
+    expect(baseline.perQuery[0]!.query).toBe(`q1-${tag}`);
+    expect(baseline.perQuery[0]!.ndcg10).toBeCloseTo(result.value.ndcg10, 12);
+    // A silenced channel reproduces its single-channel arm exactly: the candidate lists and the
+    // scoring are shared, and the weights move only the relative vote.
+    expect(byName.get('rrf-1:0')!.ndcg10).toBeCloseTo(result.value.arms.lexical, 12);
+    expect(byName.get('rrf-0:1')!.ndcg10).toBeCloseTo(result.value.arms.dense, 12);
+    // On the complement fixture the dense-prior weight places `d3` first and lowers the gain; the
+    // design is not a no-op.
+    expect(byName.get('rrf-1:2')!.ndcg10).toBeLessThan(baseline.ndcg10);
+  });
+
+  it('leaves the fusion field absent when no designs are requested', async () => {
+    const result = await scoreBeirHybrid(complement('nodesign'), complementModel('nodesign'));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect('fusion' in result.value).toBe(false);
+  });
+
+  it('reports zero for every design when no query has positive qrels', async () => {
+    const tag = 'desigzerogold';
+    const data = sources(tag, {
+      corpus: [{ id: 'd1', text: `doc${tag}` }],
+      queries: [{ id: 'q1', text: `query${tag}` }],
+      qrels: [['q1', 'd1', 0]],
+    });
+    const model = fakeModel({
+      table: { [`doc${tag}`]: [1, 0], [`query${tag}`]: [1, 0] },
+      dimension: 2,
+    });
+    const result = await scoreBeirHybrid(data, model, {
+      fusionDesigns: [{ name: 'rrf-1:1', weights: [1, 1] }],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.fusion?.designs[0]?.ndcg10).toBe(0);
+    expect(result.value.fusion?.designs[0]?.perQuery).toEqual([]);
   });
 });

@@ -58,6 +58,7 @@ import {
   type BeirSources,
 } from './beir.js';
 import { DENSE_MAX_CHARS, EMBEDDING3_PRICING } from './beir-dense.js';
+import { fuseBeirDesign, fusionDesignProblem, type BeirFusionDesign } from './beir-fusion.js';
 import { embedManyCached, embeddingSourceStats } from './retrieval.js';
 
 /**
@@ -85,6 +86,25 @@ export type BeirHybridArms = {
   readonly hybrid: number;
 };
 
+/** One query's score under one pre-registered fusion design. */
+export type BeirFusionQueryScore = {
+  readonly query: string;
+  readonly ndcg10: number;
+};
+
+/** One pre-registered fusion design's score on the dataset, with every query kept for paired checks. */
+export type BeirFusionDesignScore = {
+  readonly name: string;
+  readonly weights: readonly [number, number];
+  readonly ndcg10: number;
+  readonly perQuery: readonly BeirFusionQueryScore[];
+};
+
+/** The pre-registered fusion designs evaluated alongside the equal-vote baseline. */
+export type BeirFusionScore = {
+  readonly designs: readonly BeirFusionDesignScore[];
+};
+
 /** How one dataset scored with the fused channels, and what was paid to score it. */
 export type BeirHybridScore = {
   readonly dataset: string;
@@ -104,6 +124,7 @@ export type BeirHybridScore = {
   readonly ndcg10: number;
   readonly arms: BeirHybridArms;
   readonly perQuery: readonly BeirHybridQueryScore[];
+  readonly fusion?: BeirFusionScore;
   readonly embedding: {
     readonly texts: number;
     readonly requests: number;
@@ -133,6 +154,8 @@ export type BeirHybridOptions = {
   readonly candidates?: number;
   /** Reciprocal-rank constant; defaults to the product's `DEFAULT_RRF_K`. */
   readonly rrfK?: number;
+  /** Pre-registered fusion designs to evaluate on the same candidate lists; absent keeps the old report. */
+  readonly fusionDesigns?: readonly BeirFusionDesign[];
 };
 
 function invalid(detail: string): BeirParse<never> {
@@ -194,6 +217,11 @@ export async function scoreBeirHybrid(
       `pricing.cnyPerMillionTokens: expected a non-negative finite number, found ${String(pricing.cnyPerMillionTokens)}.`,
     );
   }
+  const fusionDesigns = options.fusionDesigns;
+  if (fusionDesigns !== undefined) {
+    const problem = fusionDesignProblem(fusionDesigns);
+    if (problem !== null) return invalid(problem);
+  }
   const parsed = buildBeirTextCorpus(sources);
   if (!parsed.ok) return parsed;
   const { documents, queries, judgements } = parsed.value;
@@ -253,6 +281,8 @@ export async function scoreBeirHybrid(
   let denseTotal = 0;
   let empty = 0;
   let missed = 0;
+  const designTotals: number[] = (fusionDesigns ?? []).map(() => 0);
+  const designQueries: BeirFusionQueryScore[][] = (fusionDesigns ?? []).map(() => []);
   const keyOf = (id: string): string => id;
   for (const [queryIndex, query] of queries.entries()) {
     const judged = judgements.get(query.id);
@@ -294,6 +324,11 @@ export async function scoreBeirHybrid(
     const lexicalNdcg = ndcgOf(lexical);
     const denseNdcg = ndcgOf(dense);
     const hybridNdcg = ndcgOf(fused);
+    for (const [designIndex, design] of (fusionDesigns ?? []).entries()) {
+      const designNdcg = ndcgOf(fuseBeirDesign(lexical, dense, design.weights, depth, rrfK));
+      designTotals[designIndex] = designTotals[designIndex]! + designNdcg;
+      designQueries[designIndex]!.push(Object.freeze({ query: query.id, ndcg10: designNdcg }));
+    }
     let found = 0;
     for (const id of fused) if ((judged.get(id) ?? 0) > 0) found += 1;
     if (fused.length === 0) empty += 1;
@@ -314,6 +349,21 @@ export async function scoreBeirHybrid(
   const scored = perQuery.length;
   const liveTexts = after.liveTexts - before.liveTexts;
   const identity = embedding.identity?.();
+  const fusion =
+    fusionDesigns === undefined
+      ? undefined
+      : Object.freeze({
+          designs: Object.freeze(
+            fusionDesigns.map((design, designIndex) =>
+              Object.freeze({
+                name: design.name,
+                weights: design.weights,
+                ndcg10: scored === 0 ? 0 : designTotals[designIndex]! / scored,
+                perQuery: Object.freeze(designQueries[designIndex]!),
+              }),
+            ),
+          ),
+        });
   return {
     ok: true,
     value: Object.freeze({
@@ -338,6 +388,7 @@ export async function scoreBeirHybrid(
         hybrid: scored === 0 ? 0 : hybridTotal / scored,
       }),
       perQuery: Object.freeze(perQuery),
+      ...(fusion === undefined ? {} : { fusion }),
       embedding: Object.freeze({
         texts: liveTexts,
         requests: after.liveRequests - before.liveRequests,
