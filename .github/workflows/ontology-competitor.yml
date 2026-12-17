@@ -1,20 +1,23 @@
-# The LLMs4OL 2026 champion (pro-team) Task B pipeline, run with DeepSeek on a public subset.
+# The LLMs4OL 2026 champion (pro-team) Task A / Task B pipeline, run with DeepSeek on a public subset.
 #
 # ## What this job measures
 #
 # Constraint 18: a leading open-source competitor is executed on a GitHub Runner with the same LLM
 # cortex uses instead of being quoted from a paper whose model and harness differ. The pinned
 # competitor commit is the public submission of the 2026 pro-team
-# (`team-pro-integration_OntoLearner_Submission`): two retrieved training demonstrations per case
-# via `all-MiniLM-L6-v2`, the repository's own system prompt and user formatter, its JSON triple
-# parser, its pattern term-typing pass and its deterministic closed-vocabulary filter. Only the
-# generator is replaced — Qwen2.5-14B-Instruct with DeepSeek Flash — and the retrieval runs on
-# CPU because a hosted runner has no GPU.
+# (`team-pro-integration_OntoLearner_Submission`). Task B is two retrieved training demonstrations
+# per case via `all-MiniLM-L6-v2`, the repository's own system prompt and user formatter, its JSON
+# triple parser, its pattern term-typing pass and its deterministic closed-vocabulary filter.
+# Task A is the improved flagship pipeline `main.py` dispatches (`task_a_flagship_v2.py`): five
+# retrieved demonstrations, its sharpened system prompt, 900 output tokens, its parser and
+# order-preserving deduplication (its own run intentionally leaves the regex extractor out).
+# Only the generator is replaced — Qwen2.5-14B-Instruct with DeepSeek Flash — and the retrieval
+# runs on CPU because a hosted runner has no GPU.
 #
 # The same N cases, selected by sorting the public test file by `id` exactly as `--limit N` does
 # in `tools/llms4ol-bench.mjs`, are scored for both sides with the repository's exact graph
-# similarity. Cortex's predictions come from the recorded full Task B typing run named by
-# `prior_run_id`; its cost for that run is the recorded ledger, not this job's.
+# similarity. Cortex's predictions come from the recorded full typing run named by `prior_run_id`
+# on the matching task; its cost for that run is the recorded ledger, not this job's.
 #
 # ## Why dispatch-only
 #
@@ -25,6 +28,14 @@ name: LLMs4OL competitor arm (pro-team pipeline on DeepSeek)
 on:
   workflow_dispatch:
     inputs:
+      task:
+        description: 'LLMs4OL task whose champion pipeline to mirror: a (Flagship) or b (Reuse)'
+        required: false
+        default: 'b'
+        type: choice
+        options:
+          - b
+          - a
       limit:
         description: 'Number of cases after sorting by id'
         required: false
@@ -87,15 +98,20 @@ jobs:
           python3 -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.4.1
           python3 -m pip install sentence-transformers==3.0.1
 
-      - name: Fetch the public LLMs4OL 2026 Task B files
+      - name: Fetch the public LLMs4OL 2026 task files
         env:
-          TEST_URL: https://raw.githubusercontent.com/sciknoworg/LLMs4OL-Challenge/main/2026/TaskB-Reuse/test_task_b.json
-          TRAIN_URL: https://raw.githubusercontent.com/sciknoworg/LLMs4OL-Challenge/main/2026/TaskB-Reuse/train_task_b.json
+          TASK: ${{ github.event.inputs.task }}
         run: |
           set -euo pipefail
-          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/test_task_b.json" "$TEST_URL"
-          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/train_task_b.json" "$TRAIN_URL"
-          wc -c "$RUNNER_TEMP/test_task_b.json" "$RUNNER_TEMP/train_task_b.json"
+          case "$TASK" in
+            b) DIR="TaskB-Reuse"; TEST="test_task_b.json"; TRAIN="train_task_b.json" ;;
+            a) DIR="TaskA-Flagship"; TEST="test_task_a.json"; TRAIN="train_task_a.json" ;;
+            *) echo "unknown task $TASK" >&2; exit 1 ;;
+          esac
+          BASE="https://raw.githubusercontent.com/sciknoworg/LLMs4OL-Challenge/main/2026/$DIR"
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/test_task.json" "$BASE/$TEST"
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/train_task.json" "$BASE/$TRAIN"
+          wc -c "$RUNNER_TEMP/test_task.json" "$RUNNER_TEMP/train_task.json"
 
       - name: Fetch the pinned competitor implementation
         env:
@@ -106,11 +122,13 @@ jobs:
           base="https://raw.githubusercontent.com/shivam07041/team-pro-integration_OntoLearner_Submission/$COMPETITOR_SHA"
           curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/competitor/START_HERE.py" "$base/START_HERE.py"
           curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/competitor/task_b_reuse.py" "$base/task_b_reuse.py"
-          wc -c "$RUNNER_TEMP/competitor/START_HERE.py" "$RUNNER_TEMP/competitor/task_b_reuse.py"
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 -o "$RUNNER_TEMP/competitor/task_a_flagship_v2.py" "$base/task_a_flagship_v2.py"
+          wc -c "$RUNNER_TEMP/competitor/START_HERE.py" "$RUNNER_TEMP/competitor/task_b_reuse.py" "$RUNNER_TEMP/competitor/task_a_flagship_v2.py"
 
       - name: Run the competitor pipeline with DeepSeek
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          TASK: ${{ github.event.inputs.task }}
           LIMIT: ${{ github.event.inputs.limit }}
           BUDGET: ${{ github.event.inputs.budget_cny }}
           MODEL: ${{ github.event.inputs.model }}
@@ -118,8 +136,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/llms4ol-competitor.py \
-            --input "$RUNNER_TEMP/test_task_b.json" \
-            --train "$RUNNER_TEMP/train_task_b.json" \
+            --task "$TASK" \
+            --input "$RUNNER_TEMP/test_task.json" \
+            --train "$RUNNER_TEMP/train_task.json" \
             --competitor-dir "$RUNNER_TEMP/competitor" \
             --model "$MODEL" \
             --limit "$LIMIT" \
@@ -167,20 +186,21 @@ jobs:
             echo "competitor stopped early; scoring the $attempted attempted cases on both sides"
           fi
           node tools/llms4ol-bench.mjs \
-            --task b \
-            --input "$RUNNER_TEMP/test_task_b.json" \
+            --task "$TASK" \
+            --input "$RUNNER_TEMP/test_task.json" \
             --limit "$effective_limit" \
             --predictions "$RUNNER_TEMP/competitor-predictions.json" \
             --label "$LABEL-scored" \
             --out "$RUNNER_TEMP/competitor-report.json"
           node tools/llms4ol-bench.mjs \
-            --task b \
-            --input "$RUNNER_TEMP/test_task_b.json" \
+            --task "$TASK" \
+            --input "$RUNNER_TEMP/test_task.json" \
             --limit "$effective_limit" \
             --predictions "$RUNNER_TEMP/cortex-predictions.json" \
             --label cortex-same-subset \
             --out "$RUNNER_TEMP/cortex-subset-report.json"
         env:
+          TASK: ${{ github.event.inputs.task }}
           LIMIT: ${{ github.event.inputs.limit }}
           LABEL: ${{ github.event.inputs.label }}
 

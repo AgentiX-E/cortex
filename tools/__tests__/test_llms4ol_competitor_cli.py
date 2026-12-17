@@ -241,3 +241,52 @@ def test_missing_key_is_refused_before_any_sentence_is_retrieved() -> None:
             assert "DEEPSEEK_API_KEY is required" in (proc.stderr + proc.stdout)
     finally:
         server.shutdown()
+
+def test_task_a_mirrors_the_flagship_v2_pipeline_and_dedupes_in_order() -> None:
+    StubDeepSeek.requests = []
+    StubDeepSeek.answer = '[["bronze", "is-a", "metal"], ["bronze", "is-a", "metal"], ["zinc", "is-a", "metal"]]'
+    server, base_url = start_server()
+    try:
+        with tempfile.TemporaryDirectory() as raw:
+            directory = Path(raw)
+            dataset, train, competitor, stub = build_fixture(directory)
+            write_module(
+                competitor / "task_a_flagship_v2.py",
+                "MAX_NEW_TOKENS = 900\n"
+                "TOP_K_EXAMPLES = 5\n"
+                "import json\n"
+                "def parse_triples(raw):\n"
+                "    return [list(t) for t in json.loads(raw)]\n"
+                "def build_prompt_improved(context, examples):\n"
+                "    return [{'role': 'user', 'content': f\"{context}:{len(examples)}\"}]\n",
+            )
+            proc = run_driver(
+                directory,
+                dataset,
+                train,
+                competitor,
+                stub,
+                base_url,
+                "--task",
+                "a",
+                "--model",
+                "deepseek-chat",
+                "--limit",
+                "1",
+                "--budget-cny",
+                "1",
+            )
+            assert proc.returncode == 0, proc.stderr
+            predictions = json.loads((directory / "predictions.json").read_text())
+            meta = json.loads((directory / "meta.json").read_text())
+            assert predictions["a1"] == [["bronze", "is-a", "metal"], ["zinc", "is-a", "metal"]]
+            assert meta["task"] == "A"
+            assert meta["maxTokens"] == 900
+            assert meta["examplesPerCase"] == 5
+            assert len(StubDeepSeek.requests) == 1
+            request = StubDeepSeek.requests[0]
+            assert request["body"]["max_tokens"] == 900
+            assert request["body"]["messages"][0]["content"] == "second:2"
+    finally:
+        StubDeepSeek.answer = '[["bronze", "is-a", "metal"]]'
+        server.shutdown()

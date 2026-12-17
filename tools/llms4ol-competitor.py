@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
-"""Run the LLMs4OL 2026 champion Task B pipeline with DeepSeek as its generator.
+"""Run the LLMs4OL 2026 champion Task A or Task B pipeline with DeepSeek as its generator.
 
 ## Why this script exists
 
 Constraint 18 of the campaign asks for the open-source competitors to be measured on a GitHub
 Runner with the same LLM cortex uses, not quoted from a paper whose model and harness differ. The
 2026 champion (pro-team) published its pipeline at commit `7c43bf7c4bad9d160552b23cdfedf17845cc6e94`
-(see `.github/workflows/ontology-competitor.yml` for the pinned revision): a few-shot prompt built
-from the two most similar training contexts retrieved with `all-MiniLM-L6-v2`, a robust JSON triple
-parser, a pattern-based term-typing pass, and a deterministic closed-vocabulary filter.
+(see `.github/workflows/ontology-competitor.yml` for the pinned revision). Task B is a few-shot
+prompt built from the two most similar training contexts retrieved with `all-MiniLM-L6-v2`, a
+robust JSON triple parser, a pattern-based term-typing pass, and a deterministic closed-vocabulary
+filter. Task A (`task_a_flagship_v2.py`, the module `main.py` dispatches) is the improved flagship
+pipeline: five retrieved training contexts, its own sharpened system prompt, `MAX_NEW_TOKENS=900`,
+its robust parser and order-preserving deduplication; the repository's own `run()` intentionally
+does not merge the regex pattern extractor for Task A, so neither does this driver.
 
 This driver keeps every one of those steps identical and replaces only the generation backend: the
-competitor's `build_prompt_b`, `pattern_type_terms`, `parse_triples` and `constrain_b` are imported
-from the downloaded repository, while the Qwen2.5-14B-Instruct completion is requested from
-DeepSeek's OpenAI-compatible endpoint. The retrieval code is the same `all-MiniLM-L6-v2` model with
-the same normalised dot-product ranking, instantiated on CPU because a GitHub Runner has no GPU.
+competitor's `build_prompt_b` / `pattern_type_terms` / `constrain_b` (Task B) or
+`build_prompt_improved` (Task A) and parsers are imported from the downloaded repository, while the
+Qwen2.5-14B-Instruct completion is requested from DeepSeek's OpenAI-compatible endpoint. The
+retrieval code is the same `all-MiniLM-L6-v2` model with the same normalised dot-product ranking,
+instantiated on CPU because a GitHub Runner has no GPU.
 
 ## Reproducibility and budget
 
@@ -47,9 +52,10 @@ RATES_CNY_PER_MILLION = {
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", required=True, help="public test_task_b.json")
-    parser.add_argument("--train", required=True, help="public train_task_b.json")
-    parser.add_argument("--competitor-dir", required=True, help="directory holding START_HERE.py and task_b_reuse.py")
+    parser.add_argument("--task", choices=["a", "b"], default="b", help="LLMs4OL task whose champion pipeline to mirror")
+    parser.add_argument("--input", required=True, help="public test_task_{a,b}.json")
+    parser.add_argument("--train", required=True, help="public train_task_{a,b}.json")
+    parser.add_argument("--competitor-dir", required=True, help="directory holding START_HERE.py and the task module")
     parser.add_argument("--model", default=os.environ.get("DEEPSEEK_MODEL", "deepseek-chat"))
     parser.add_argument("--limit", type=int, default=100)
     parser.add_argument("--budget-cny", type=float, default=1.0)
@@ -161,7 +167,17 @@ def main(argv: list[str]) -> int:
     competitor = Path(args.competitor_dir).resolve()
     sys.path.insert(0, str(competitor))
     import START_HERE  # type: ignore[import-not-found]
-    import task_b_reuse  # type: ignore[import-not-found]
+
+    if args.task == "a":
+        import task_a_flagship_v2  # type: ignore[import-not-found]
+
+        pipeline = task_a_flagship_v2
+        top_k = int(getattr(pipeline, "TOP_K_EXAMPLES", 5))
+    else:
+        import task_b_reuse  # type: ignore[import-not-found]
+
+        pipeline = task_b_reuse
+        top_k = 2
 
     api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
     if api_key == "":
@@ -173,15 +189,21 @@ def main(argv: list[str]) -> int:
     ordered = sorted(raw_cases, key=lambda case: str(case["id"]))
     selected = ordered if args.limit == 0 else ordered[: args.limit]
 
-    examples = retrieve_examples(train, [case["context"] for case in selected], top_k=2)
-    messages_list = [
-        task_b_reuse.build_prompt_b(case, retrieved)
-        for case, retrieved in zip(selected, examples)
-    ]
+    examples = retrieve_examples(train, [case["context"] for case in selected], top_k=top_k)
+    if args.task == "a":
+        messages_list = [
+            pipeline.build_prompt_improved(case["context"], retrieved)
+            for case, retrieved in zip(selected, examples)
+        ]
+    else:
+        messages_list = [
+            pipeline.build_prompt_b(case, retrieved)
+            for case, retrieved in zip(selected, examples)
+        ]
     base_url = os.environ.get("DEEPSEEK_BASE_URL", "https://api.deepseek.com/v1").rstrip("/")
     endpoint = f"{base_url}/chat/completions"
     rates = rates_for(args.model)
-    max_tokens = int(getattr(task_b_reuse, "MAX_NEW_TOKENS", 200))
+    max_tokens = int(getattr(pipeline, "MAX_NEW_TOKENS", 200))
 
     predictions: dict[str, list[list[str]]] = {}
     prompt_tokens = 0
@@ -200,17 +222,30 @@ def main(argv: list[str]) -> int:
         prompt_tokens += prompt_used
         completion_tokens += completion_used
         spent_cny += (prompt_used * rates[0] + completion_used * rates[1]) / 1_000_000
-        llm_triples = START_HERE.parse_triples(content)
-        pattern_triples = task_b_reuse.pattern_type_terms(case)
-        merged = {tuple(t) for t in llm_triples} | {tuple(t) for t in pattern_triples}
-        final = START_HERE.constrain_b([list(t) for t in sorted(merged)], case)
+        if args.task == "a":
+            # The champion's Task A run keeps the LLM triples only (its own comment: the regex
+            # pattern extractor produced sentence fragments that hurt precision) and dedupes in
+            # emission order before writing the submission.
+            seen: set[tuple[str, ...]] = set()
+            final = []
+            for triple in pipeline.parse_triples(content):
+                key = tuple(triple)
+                if key in seen:
+                    continue
+                seen.add(key)
+                final.append(list(triple))
+        else:
+            llm_triples = START_HERE.parse_triples(content)
+            pattern_triples = pipeline.pattern_type_terms(case)
+            merged = {tuple(t) for t in llm_triples} | {tuple(t) for t in pattern_triples}
+            final = START_HERE.constrain_b([list(t) for t in sorted(merged)], case)
         predictions[str(case["id"])] = final
         attempted += 1
 
     meta = {
         "tool": "tools/llms4ol-competitor.py",
         "competitor": "team-pro-integration_OntoLearner_Submission",
-        "task": "B",
+        "task": args.task.upper(),
         "model": args.model,
         "label": args.label,
         "requested": len(selected),
@@ -225,7 +260,7 @@ def main(argv: list[str]) -> int:
             "rates": {"promptPerMillionCny": rates[0], "completionPerMillionCny": rates[1]},
         },
         "maxTokens": max_tokens,
-        "examplesPerCase": 2,
+        "examplesPerCase": top_k,
     }
     Path(args.out).write_text(json.dumps(predictions, indent=2) + "\n")
     Path(args.meta_out).write_text(json.dumps(meta, indent=2) + "\n")
