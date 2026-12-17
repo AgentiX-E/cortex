@@ -65,13 +65,8 @@ const zone: AlignmentZone = {
   ],
 };
 
-function classOf(
-  id: string,
-  name: string,
-  parents: readonly string[] = [],
-  rest: Partial<Pick<OaeiOracleClass, 'grandparents' | 'children'>> = {},
-): OaeiOracleClass {
-  return { id, name, parents, grandparents: [], children: [], ...rest };
+function classOf(id: string, name: string, parents: readonly string[] = []): OaeiOracleClass {
+  return { id, name, parents };
 }
 
 describe('the oracle inventory', () => {
@@ -79,20 +74,14 @@ describe('the oracle inventory', () => {
     const inventory = oracleInventory(sourceDoc, targetDoc, zone);
     expect(inventory.matched).toEqual([{ source: 'Paper', target: 'Paper' }]);
     expect(inventory.source).toEqual([
-      {
-        id: `${S}Author`,
-        name: 'Author',
-        parents: ['Agent', 'Person'],
-        grandparents: [],
-        children: [],
-      },
-      { id: `${S}NoLabel`, name: 'NoLabel', parents: [], grandparents: [], children: [] },
+      { id: `${S}Author`, name: 'Author', parents: ['Agent', 'Person'] },
+      { id: `${S}NoLabel`, name: 'NoLabel', parents: [] },
     ]);
     expect(inventory.target).toEqual([
-      { id: `${T}Agent`, name: 'Agent', parents: [], grandparents: [], children: [] },
-      { id: `${T}Contribution`, name: 'Contribution', parents: [], grandparents: [], children: [] },
-      { id: `${T}Person`, name: 'Person', parents: [], grandparents: [], children: [] },
-      { id: `${T}Unlabeled`, name: 'Unlabeled', parents: [], grandparents: [], children: [] },
+      { id: `${T}Agent`, name: 'Agent', parents: [] },
+      { id: `${T}Contribution`, name: 'Contribution', parents: [] },
+      { id: `${T}Person`, name: 'Person', parents: [] },
+      { id: `${T}Unlabeled`, name: 'Unlabeled', parents: [] },
     ]);
   });
 
@@ -114,78 +103,6 @@ describe('the oracle inventory', () => {
     const inventory = oracleInventory(sourceDoc, targetDoc, ghost);
     expect(inventory.matched).toEqual([{ source: 'GhostSource', target: 'GhostTarget' }]);
     expect(inventory.source.map((entry) => entry.name)).toContain('Paper');
-  });
-});
-
-describe('the oracle inventory structural context', () => {
-  it('derives the parents, grandparents and subclasses of an unmatched class', () => {
-    const doc: OntologyDocument = {
-      id: 'http://nested.example/onto',
-      classes: [
-        { id: `${S}Root`, label: 'Root' },
-        { id: `${S}Mid`, label: 'Mid', subClassOf: [`${S}Root`] },
-        { id: `${S}Leaf`, subClassOf: [`${S}Mid`] },
-        { id: `${S}Twin`, label: 'Twin', subClassOf: [`${S}Mid`, `${S}Missing`] },
-      ],
-      properties: [],
-    };
-    const empty: OntologyDocument = { id: 'http://nested-t.example/onto', classes: [], properties: [] };
-    const inventory = oracleInventory(doc, empty, {
-      sourceId: doc.id,
-      targetId: empty.id,
-      candidates: [],
-    });
-    const byId = new Map(inventory.source.map((entry) => [entry.id, entry]));
-    expect(byId.get(`${S}Mid`)).toEqual({
-      id: `${S}Mid`,
-      name: 'Mid',
-      parents: ['Root'],
-      grandparents: [],
-      children: ['Leaf', 'Twin'],
-    });
-    expect(byId.get(`${S}Root`)).toEqual({
-      id: `${S}Root`,
-      name: 'Root',
-      parents: [],
-      grandparents: [],
-      children: ['Mid'],
-    });
-    expect(byId.get(`${S}Leaf`)).toEqual({
-      id: `${S}Leaf`,
-      name: 'Leaf',
-      parents: ['Mid'],
-      grandparents: ['Root'],
-      children: [],
-    });
-    expect(byId.get(`${S}Twin`)).toEqual({
-      id: `${S}Twin`,
-      name: 'Twin',
-      parents: ['Mid', 'Missing'],
-      grandparents: ['Root'],
-      children: [],
-    });
-  });
-
-  it('lists a grandparent name once when both parents share it', () => {
-    const doc: OntologyDocument = {
-      id: 'http://diamond.example/onto',
-      classes: [
-        { id: `${S}Top`, label: 'Top' },
-        { id: `${S}Left`, label: 'Left', subClassOf: [`${S}Top`] },
-        { id: `${S}Right`, label: 'Right', subClassOf: [`${S}Top`] },
-        { id: `${S}Bottom`, label: 'Bottom', subClassOf: [`${S}Left`, `${S}Right`] },
-      ],
-      properties: [],
-    };
-    const empty: OntologyDocument = { id: 'http://diamond-t.example/onto', classes: [], properties: [] };
-    const inventory = oracleInventory(doc, empty, {
-      sourceId: doc.id,
-      targetId: empty.id,
-      candidates: [],
-    });
-    const bottom = inventory.source.find((entry) => entry.id === `${S}Bottom`);
-    expect(bottom?.parents).toEqual(['Left', 'Right']);
-    expect(bottom?.grandparents).toEqual(['Top']);
   });
 });
 
@@ -443,40 +360,6 @@ describe('the verification prompt', () => {
     expect(concept.system).toContain('when unsure answer false');
     expect(concept.system).not.toContain('exactly the same concept');
     expect(concept.user).toBe(strict.user);
-  });
-
-  it('renders the concept-context profile with two-level lineage and subclasses', () => {
-    const contextInventory: OaeiOracleInventory = {
-      matched: [],
-      source: [
-        classOf(`${S}Mid`, 'Mid', ['Root'], { grandparents: ['Universe'], children: ['Leaf'] }),
-      ],
-      target: [classOf(`${T}Tree`, 'Tree')],
-    };
-    const prompt = buildOaeiOracleVerificationPrompt(
-      contextInventory,
-      [{ source: `${S}Mid`, target: `${T}Tree` }],
-      'concept-context',
-    );
-    expect(prompt.system).toContain('structural context');
-    expect(prompt.system).toContain('Different wording is not a reason to answer false');
-    expect(prompt.system).toContain('aligned parents or subclasses support equivalence');
-    expect(prompt.user).toContain(
-      "1. The source class is \"Mid\" (subclass of: Root; parents' parents: Universe; subclasses: Leaf).",
-    );
-    expect(prompt.user).toContain(
-      "The target class is \"Tree\" (subclass of: none; parents' parents: none; subclasses: none).",
-    );
-    expect(prompt.user).toContain('Do these two classes denote the same concept?');
-    expect(prompt.user).toContain('Candidate class equivalences, each with its structural context:');
-    const ghost = buildOaeiOracleVerificationPrompt(
-      contextInventory,
-      [{ source: 'http://ghost.example/x#GhostSource', target: 'http://ghost.example/y#GhostTarget' }],
-      'concept-context',
-    );
-    expect(ghost.user).toContain(
-      'The source class is "GhostSource" (subclass of: none; parents\' parents: none; subclasses: none).',
-    );
   });
 });
 
@@ -851,15 +734,5 @@ describe('the property oracle', () => {
     expect(concept.system).toContain('organise and organize');
     expect(concept.system).not.toContain('exactly the same relation');
     expect(concept.user).toBe(prompt.user);
-    const context = buildOaeiPropertyOracleVerificationPrompt(
-      inventory,
-      [
-        { source: `${S2}email`, target: `${T2}hasEmail` },
-        { source: 'http://ghost.example/a#Missing', target: `${T2}writtenBy` },
-      ],
-      'concept-context',
-    );
-    expect(context.system).toBe(concept.system);
-    expect(context.user).toBe(prompt.user);
   });
 });

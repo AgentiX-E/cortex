@@ -38,7 +38,7 @@ def test_verify_profile_must_be_strict_or_concept() -> None:
     for value in ("loose", "STRICT", "any"):
         result = run_cli("--input", "unused.json", "--verify-profile", value)
         assert result.returncode == 1, value
-        assert "--verify-profile must be one of strict, concept, concept-context" in result.stderr, value
+        assert "--verify-profile must be one of strict, concept" in result.stderr, value
 
     missing = run_cli("--input", "unused.json", "--verify-profile")
     assert missing.returncode == 1
