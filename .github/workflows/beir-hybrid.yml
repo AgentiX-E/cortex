@@ -18,7 +18,8 @@
 #
 # ## The self-hosted backend
 #
-# `embedding_backend: local-bge-small` serves `BAAI/bge-small-en-v1.5` (384 dimensions) locally over
+# `embedding_backend: local-bge-small` serves `BAAI/bge-small-en-v1.5` (384 dimensions) and
+# `local-bge-base` serves `BAAI/bge-base-en-v1.5` (768 dimensions) locally over
 # the OpenAI-compatible protocol so the arm, the fusion and the scoring are identical to the remote
 # backend and only the embedding weights change. The local server runs the INT8 ONNX export through
 # `fastembed` on CPU, which is several times faster than the PyTorch float pass the dense arm used and
@@ -65,12 +66,13 @@ on:
           - english
           - none
       embedding_backend:
-        description: 'Embedding backend: local-bge-small (self-hosted BAAI/bge-small-en-v1.5, zero cost) or zhipu (embedding-3 via the org secret)'
+        description: 'Embedding backend: local-bge-small (self-hosted BAAI/bge-small-en-v1.5, zero cost), local-bge-base (BAAI/bge-base-en-v1.5, 768 dims, zero cost) or zhipu (embedding-3 via the org secret)'
         required: false
         default: 'local-bge-small'
         type: choice
         options:
           - local-bge-small
+          - local-bge-base
           - zhipu
       rerank_backend:
         description: 'Optional self-hosted cross-encoder over the fused pool: none (default), local-ms-marco-minilm (Xenova/ms-marco-MiniLM-L-6-v2) or local-bge-reranker-base (BAAI/bge-reranker-base)'
@@ -128,20 +130,28 @@ jobs:
           done
           du -sh "$RUNNER_TEMP"/beir/*
 
-      - name: Start the local bge-small embedding server
-        if: ${{ github.event.inputs.embedding_backend == 'local-bge-small' }}
+      - name: Start the local embedding server
+        if: ${{ startsWith(github.event.inputs.embedding_backend || 'local-bge-small', 'local-') }}
+        env:
+          EMBEDDING_BACKEND: ${{ github.event.inputs.embedding_backend || 'local-bge-small' }}
         run: |
           set -euo pipefail
           python3 -m pip install --quiet --disable-pip-version-check fastembed
           cat > "$RUNNER_TEMP/embedding_server.py" <<'PY'
           import json
+          import os
           from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
           import numpy as np
           from fastembed import TextEmbedding
 
-          MODEL = 'BAAI/bge-small-en-v1.5 (INT8 ONNX via fastembed)'
-          model = TextEmbedding(model_name='BAAI/bge-small-en-v1.5')
+          MODEL_NAME = (
+              'BAAI/bge-base-en-v1.5'
+              if os.environ.get('EMBEDDING_BACKEND') == 'local-bge-base'
+              else 'BAAI/bge-small-en-v1.5'
+          )
+          MODEL = f'{MODEL_NAME} (INT8 ONNX via fastembed)'
+          model = TextEmbedding(model_name=MODEL_NAME)
 
 
           def encode(texts):
@@ -272,10 +282,10 @@ jobs:
         env:
           EMBEDDING_BACKEND: ${{ github.event.inputs.embedding_backend }}
           ZHIPU_API_KEY: ${{ github.event.inputs.embedding_backend == 'zhipu' && secrets.ZHIPU_API_KEY || '' }}
-          EMBEDDING_API_KEY: ${{ github.event.inputs.embedding_backend == 'local-bge-small' && 'local-bge-small' || '' }}
-          EMBEDDING_BASE_URL: ${{ github.event.inputs.embedding_backend == 'local-bge-small' && 'http://127.0.0.1:8787/v1' || '' }}
-          EMBEDDING_MODEL: ${{ github.event.inputs.embedding_backend == 'local-bge-small' && 'BAAI/bge-small-en-v1.5 (INT8 ONNX via fastembed)' || '' }}
-          EMBEDDING_DIMENSIONS: ${{ github.event.inputs.embedding_backend == 'local-bge-small' && '384' || '1024' }}
+          EMBEDDING_API_KEY: ${{ startsWith(github.event.inputs.embedding_backend || 'local-bge-small', 'local-') && 'local-embedding' || '' }}
+          EMBEDDING_BASE_URL: ${{ startsWith(github.event.inputs.embedding_backend || 'local-bge-small', 'local-') && 'http://127.0.0.1:8787/v1' || '' }}
+          EMBEDDING_MODEL: ${{ github.event.inputs.embedding_backend != 'zhipu' && (github.event.inputs.embedding_backend == 'local-bge-base' && 'BAAI/bge-base-en-v1.5 (INT8 ONNX via fastembed)' || 'BAAI/bge-small-en-v1.5 (INT8 ONNX via fastembed)') || '' }}
+          EMBEDDING_DIMENSIONS: ${{ github.event.inputs.embedding_backend == 'zhipu' && '1024' || github.event.inputs.embedding_backend == 'local-bge-base' && '768' || '384' }}
           EMBEDDING_BATCH_INTERVAL_MS: '100'
           DATASETS: ${{ github.event.inputs.datasets }}
           BUDGET: ${{ github.event.inputs.budget_cny }}
@@ -290,9 +300,9 @@ jobs:
         run: |
           set -euo pipefail
           extra=()
-          if [ "$EMBEDDING_BACKEND" = "local-bge-small" ]; then
-            extra=(--price-per-million 0 --interval-ms 0)
-          fi
+          case "$EMBEDDING_BACKEND" in
+            local-*) extra=(--price-per-million 0 --interval-ms 0) ;;
+          esac
           if [ "$RERANK_BACKEND" != "none" ]; then
             extra+=(--rerank)
           fi
