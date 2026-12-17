@@ -543,6 +543,15 @@ The verified arm is the recorded best combination for the oracle channel; the de
 arm remains the default (`oracle=none`, 0 CNY) and every number states which arm, profile and model
 produced it. The readings above without a run id remain the deterministic lexical baseline.
 
+The OAEI 2025 evaluation page (`results/conference/eval.html`, re-read on 2026-12-17) publishes
+official tables for the same three reference variants on `ra1` in addition to the main `rar2-M3`
+table whose reference file is still not distributed. On those published `ra1` tables the best
+submitted systems read `ra1-M1` 0.74 (Matcha), `ra1-M2` 0.50 (ALIN) and `ra1-M3` 0.68
+(Matcha/ALIN/LogMap), while the cortex concept profile reads **0.7756 / 0.6027 / 0.7504**; the
+repository's rescorer over the published submission archive returns 0.7438 / 0.5000 / 0.6794 for
+those best systems, within 0.02 of the official tables. The official main table (`rar2-M3`, SOTA
+ALIN 0.65 / LogMap 0.64) cannot be scored without its reference file.
+
 ### Verification profile experiments that did not improve F1
 
 Two further verification prompts were dispatched on `ra1-M1` (`deepseek-chat`, `verify=true`,
@@ -819,8 +828,39 @@ The competitor pipeline reads exact graph **0.9127** (edge 0.9362, neighbourhood
 graph **0.9202** (edge 0.9380, neighbourhood 0.9270, taxonomy 0.8955), Term-Typing F1 **1.0000**
 (29/29/29) and Taxonomy F1 **0.9586** (347/354/370): +0.75 graph, +1.75 Term-Typing and +3.31
 Taxonomy at the same model. The competitor spends ¥0.455 per 100 cases against the cortex
-pipeline's ledger of ¥0.222 per 100 (¥3.995822 over 1,799 cases). Task A has not yet been run
-through the competitor pipeline, and the subset is 100 of 1,799 Task B cases.
+pipeline's ledger of ¥0.222 per 100 (¥3.995822 over 1,799 cases). The subset is 100 of 1,799
+Task B cases.
+
+Task A was measured the same way on the same id-sorted 100-case subset (run `49964437098`,
+`complete=true`, 242,320 prompt + 15,409 completion tokens = **¥0.607912**). The champion's Task A
+pipeline is `task_a_flagship_v2.py`, the module its `main.py` dispatches: five retrieved
+demonstrations, its sharpened system prompt, `MAX_NEW_TOKENS=900`, its parser and order-preserving
+deduplication; the repository's own run intentionally leaves the regex extractor out, so the driver
+does too. The competitor reads exact graph **0.6319** (edge 0.6758, neighbourhood 0.6130, taxonomy
+0.6069), Term-Typing F1 **0.4776**, Taxonomy F1 **0.6758**. cortex on the same 100 cases reads
+exact graph **0.6854** (edge 0.7249, neighbourhood 0.6806, taxonomy 0.6506), Term-Typing F1
+**0.9693**, Taxonomy F1 **0.6820**: +5.35 graph, +49.17 Term-Typing and +0.62 Taxonomy at the same
+model and subset. The champion spends ¥0.608 per 100 cases against the cortex pipeline's ledger of
+¥0.207 per 100 (¥4.177594 over 2,018 cases), about 2.9x.
+
+Non-taxonomic relations are zero on both sides for a benchmark reason rather than a modelling gap.
+Census of the public gold (`evidence/llms4ol-nontax-census.json`): Task A has 16 non-taxonomic
+triples of 18,090, 14 self-referential `is-defined-by` loops (subject equals object, seven cases)
+and two `disjoint-with` pairs; Task B has two `disjoint-with` pairs of 7,261. None is verbalised in
+the passage. A deterministic symmetry closure on `disjoint-with` (adding the inverse of every
+initial or predicted pair) added five Task B edges with one true and four false and lowered exact
+graph similarity from 0.92662 to 0.92654, so it was rejected.
+
+The strong model was also measured on the full generation stage (not only the typing pass) on the
+id-sorted Task B subset with `deepseek-v4-pro`, thinking enabled and `reasoning_effort=low`
+(run `49965151950`, budget ceiling ¥1.8). It attempted 35 of 50 cases before the budget guard
+stopped it (`complete=false`, 20,626 prompt + 50,585 completion tokens, **¥1.551429**): exact graph
+**0.8762** (edge 0.9000, neighbourhood 0.8786, taxonomy 0.8500), Term-Typing F1 **1.0000**,
+Taxonomy F1 **0.9027**. Flash on the same 35 cases reads exact graph **0.9531** (edge 0.9690,
+neighbourhood 0.9615, taxonomy 0.9289), Term-Typing F1 **1.0000**, Taxonomy F1 **0.9600**:
+the strong model is 7.69 points lower on the generation stage at about 27x the Flash ledger per
+case, consistent with the earlier 20-case reading (0.8781 vs 0.8904). The recorded best combination
+therefore keeps Flash for generation; Pro remains a verified option for the typing pass only.
 
 #### From the gate back into the product learning layer
 
