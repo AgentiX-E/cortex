@@ -27,11 +27,16 @@
  * source, the `caller-supplied` cue) — or, with `--verify`, held until a second strict pass answers
  * true/false for each candidate pair in batches of `--verify-batch`, and only the true ones are
  * admitted. A property oracle call also receives the aligned class pairs as context, so class
- * completion and property completion compose in that order for `M3`. The scorer reads the zone
- * that was actually produced, and `checkAlignment` reports the two logical criteria over the
- * merged model. The budget guard prices the worst-case prompt and the model line's completion
- * ceiling before every call across all stages; a call that does not fit stops the pass and is
- * counted in `budgetStopped`, never charged past the budget.
+ * completion and property completion compose in that order for `M3`; that context is the
+ * deterministic class zone (`proposeAlignments`) rather than the class zone the oracle extended,
+ * so an unverified class proposal cannot steer the property pass. The verification prompt has two
+ * recorded profiles: `strict` (the original conservative wording, only an exact concept identity
+ * passes) and `concept` (the same false conditions, but synonyms, spelling variants and compound
+ * paraphrases of the same concept pass). The scorer reads the zone that was actually produced, and
+ * `checkAlignment` reports the two logical criteria over the merged model. The budget guard prices
+ * the worst-case prompt and the model line's completion ceiling before every call across all
+ * stages; a call that does not fit stops the pass and is counted in `budgetStopped`, never charged
+ * past the budget.
  *
  * The workflow that invokes this file is dispatch-only, so no benchmark runs on every commit.
  */
@@ -47,10 +52,11 @@ const VARIANTS = new Set(['M1', 'M2', 'M3']);
 const ORACLES = new Set(['none', 'deepseek']);
 const THINKING = new Set(['default', 'enabled', 'disabled']);
 const EFFORTS = new Set(['default', 'low', 'high', 'max']);
+const VERIFY_PROFILES = new Set(['strict', 'concept']);
 
 function usage() {
   console.error(
-    'usage: node tools/oaei-conference.mjs --input <cases.json> [--variant M1|M2|M3] [--label ra1] [--out report.json] [--oracle none|deepseek] [--verify] [--verify-batch 10] [--model deepseek-chat] [--budget-cny 0.5] [--thinking default|enabled|disabled] [--reasoning-effort default|low|high|max]',
+    'usage: node tools/oaei-conference.mjs --input <cases.json> [--variant M1|M2|M3] [--label ra1] [--out report.json] [--oracle none|deepseek] [--verify] [--verify-batch 10] [--verify-profile strict|concept] [--model deepseek-chat] [--budget-cny 0.5] [--thinking default|enabled|disabled] [--reasoning-effort default|low|high|max]',
   );
 }
 
@@ -67,6 +73,7 @@ function parseArgs(argv) {
     reasoningEffort: 'default',
     verify: false,
     verifyBatch: 10,
+    verifyProfile: 'strict',
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -80,7 +87,8 @@ function parseArgs(argv) {
       arg === '--budget-cny' ||
       arg === '--thinking' ||
       arg === '--reasoning-effort' ||
-      arg === '--verify-batch'
+      arg === '--verify-batch' ||
+      arg === '--verify-profile'
     ) {
       const value = argv[index + 1];
       if (value === undefined) throw new Error(`${arg} needs a value`);
@@ -113,6 +121,11 @@ function parseArgs(argv) {
   }
   if (!EFFORTS.has(options.reasoningEffort)) {
     throw new Error(`--reasoning-effort must be one of default, low, high, max`);
+  }
+  if (!VERIFY_PROFILES.has(options.verifyProfile)) {
+    throw new Error(
+      `--verify-profile must be one of strict, concept (got ${JSON.stringify(options.verifyProfile)})`,
+    );
   }
   options.verifyBatch = Number(options.verifyBatch);
   if (!Number.isInteger(options.verifyBatch) || options.verifyBatch < 1) {
@@ -254,6 +267,7 @@ async function main() {
       maxTokens,
       thinking: options.thinking === 'default' ? null : options.thinking,
       reasoningEffort: options.reasoningEffort === 'default' ? null : options.reasoningEffort,
+      verifyProfile: options.verifyProfile,
       transport,
       scopes,
       calls: 0,
@@ -424,8 +438,16 @@ async function main() {
         for (const batch of batches) {
           const prompt =
             kind === 'class'
-              ? oracleModule.buildOaeiOracleVerificationPrompt(held.inventory, batch)
-              : oracleModule.buildOaeiPropertyOracleVerificationPrompt(held.inventory, batch);
+              ? oracleModule.buildOaeiOracleVerificationPrompt(
+                  held.inventory,
+                  batch,
+                  options.verifyProfile,
+                )
+              : oracleModule.buildOaeiPropertyOracleVerificationPrompt(
+                  held.inventory,
+                  batch,
+                  options.verifyProfile,
+                );
           if (
             !llms.canAffordCall(
               oracle.spentCny,
@@ -497,8 +519,13 @@ async function main() {
 
   try {
     if (oracle !== null) {
+      // The property scope reads the deterministic class correspondence as its domain/range
+      // context — the same context the standalone M2 arm was read with — rather than the zone
+      // after the class oracle ran. A wrong oracle class pair would otherwise be presented to the
+      // property pass as an accepted equivalence and pull its domain/range reasoning off target.
+      const lexicalClassZones = new Map(classZones);
       await runScope('class', classZones, null);
-      await runScope('property', propertyZones, classZones);
+      await runScope('property', propertyZones, lexicalClassZones);
     }
   } finally {
     restore();

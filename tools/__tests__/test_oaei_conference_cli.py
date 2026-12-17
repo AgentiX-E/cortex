@@ -31,6 +31,18 @@ def test_help_lists_the_verification_flags() -> None:
     assert result.returncode == 0
     assert "--verify" in result.stderr
     assert "--verify-batch" in result.stderr
+    assert "--verify-profile" in result.stderr
+
+
+def test_verify_profile_must_be_strict_or_concept() -> None:
+    for value in ("loose", "STRICT", "any"):
+        result = run_cli("--input", "unused.json", "--verify-profile", value)
+        assert result.returncode == 1, value
+        assert "--verify-profile must be one of strict, concept" in result.stderr, value
+
+    missing = run_cli("--input", "unused.json", "--verify-profile")
+    assert missing.returncode == 1
+    assert "--verify-profile needs a value" in missing.stderr
 
 
 def test_verify_requires_the_oracle_arm() -> None:

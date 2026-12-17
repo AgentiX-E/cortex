@@ -18,7 +18,11 @@
 # through `extendAlignmentZone` (declared endpoints of one kind, one target per source, the
 # `caller-supplied` cue) under a pre-call budget guard. With `verify=true` (the default when the
 # oracle arm is selected), those proposals are then held and sent to a second strict yes/no pass in
-# batches of `verify-batch` pairs; only candidates answered true are admitted. The lexical arm stays
+# batches of `verify-batch` pairs; only candidates answered true are admitted. The verification
+# question is governed by `verify-profile`: `strict` (the original wording, exact concept identity
+# only) or `concept` (the same false conditions, but synonyms, spelling variants and compound
+# paraphrases of the same concept pass). The property prompt reads the deterministic class
+# correspondence as its context, not the zone the class oracle extended. The lexical arm stays
 # the default and costs 0 CNY; the oracle arm is one deliberate dispatch and records its token bill
 # beside the score.
 #
@@ -88,6 +92,11 @@ on:
         required: false
         default: '10'
         type: string
+      verify-profile:
+        description: 'Verification prompt profile: strict (exact concept identity only) or concept (synonyms, spelling variants and compound paraphrases pass)'
+        required: false
+        default: 'strict'
+        type: string
 
 permissions:
   contents: read
@@ -152,6 +161,7 @@ jobs:
           REASONING_EFFORT: ${{ github.event.inputs.reasoning-effort }}
           VERIFY: ${{ github.event.inputs.verify }}
           VERIFY_BATCH: ${{ github.event.inputs.verify-batch }}
+          VERIFY_PROFILE: ${{ github.event.inputs.verify-profile }}
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
           args=(
@@ -164,6 +174,7 @@ jobs:
             --thinking "$THINKING"
             --reasoning-effort "$REASONING_EFFORT"
             --verify-batch "$VERIFY_BATCH"
+            --verify-profile "$VERIFY_PROFILE"
             --out "$RUNNER_TEMP/oaei-report.json"
           )
           if [ "$VERIFY" = "true" ]; then args+=(--verify); fi

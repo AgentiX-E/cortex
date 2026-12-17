@@ -346,13 +346,34 @@ export function oracleVerificationBatches(
   return Object.freeze(batches.map((batch) => Object.freeze(batch)));
 }
 
-const VERIFY_SYSTEM_PROMPT = [
-  'You are validating candidate equivalences between two conference-management ontologies.',
-  'Each item names one source class and one target class with their direct parent classes.',
-  'Answer true only when the two classes denote exactly the same concept: every instance of one is necessarily an instance of the other and vice versa.',
-  'Answer false when one is broader, narrower, a part, an event, a role, or merely related; when unsure answer false.',
-  'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
-].join(' ');
+/**
+ * Which question the verification pass asks about one candidate pair.
+ *
+ * `strict` is the conservative record used by the earlier verified arms: only an exact concept
+ * identity counts, and synonyms are answered false. `concept` keeps the same false conditions
+ * (broader, narrower, part, role, related) but states that different wording of the same concept —
+ * synonyms, spelling variants and compound paraphrases — is true, so a proposal the completion pass
+ * made on semantic evidence is not rejected for its surface form alone.
+ */
+export type OaeiVerifyProfile = 'strict' | 'concept';
+
+const VERIFY_SYSTEM_PROMPTS: Record<OaeiVerifyProfile, string> = {
+  strict: [
+    'You are validating candidate equivalences between two conference-management ontologies.',
+    'Each item names one source class and one target class with their direct parent classes.',
+    'Answer true only when the two classes denote exactly the same concept: every instance of one is necessarily an instance of the other and vice versa.',
+    'Answer false when one is broader, narrower, a part, an event, a role, or merely related; when unsure answer false.',
+    'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
+  ].join(' '),
+  concept: [
+    'You are validating candidate equivalences between two conference-management ontologies.',
+    'Each item names one source class and one target class with their direct parent classes.',
+    'Answer true when the two classes denote the same concept: every instance of one is necessarily an instance of the other and vice versa.',
+    'Different wording is not a reason to answer false: synonyms, spelling variants (for example Organisation and Organization), abbreviations and compound paraphrases of the same concept are true.',
+    'Answer false when one is strictly broader, narrower, a part, an event, a role, or merely related; when unsure answer false.',
+    'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
+  ].join(' '),
+};
 
 function classIndex(entries: readonly OaeiOracleClass[]): ReadonlyMap<string, OaeiOracleClass> {
   return new Map(entries.map((entry) => [entry.id, entry]));
@@ -374,6 +395,7 @@ function classOrGhost(index: ReadonlyMap<string, OaeiOracleClass>, id: string): 
 export function buildOaeiOracleVerificationPrompt(
   inventory: OaeiOracleInventory,
   batch: readonly OaeiOracleAssignment[],
+  profile: OaeiVerifyProfile = 'strict',
 ): OaeiOraclePrompt {
   const source = classIndex(inventory.source);
   const target = classIndex(inventory.target);
@@ -382,7 +404,7 @@ export function buildOaeiOracleVerificationPrompt(
       `${position + 1}. source ${classText(classOrGhost(source, assignment.source))} == target ${classText(classOrGhost(target, assignment.target))}`,
   );
   return Object.freeze({
-    system: VERIFY_SYSTEM_PROMPT,
+    system: VERIFY_SYSTEM_PROMPTS[profile],
     user: [
       'Candidate equivalences:',
       ...items,
@@ -574,13 +596,23 @@ export function buildOaeiPropertyOraclePrompt(
   });
 }
 
-const PROPERTY_VERIFY_SYSTEM_PROMPT = [
-  'You are validating candidate equivalences between properties of two conference-management ontologies.',
-  'Each item names one source property and one target property with its kind, domain and range.',
-  'Answer true only when the two properties express exactly the same relation with the same meaning and compatible domains and ranges.',
-  'Answer false when one is broader, narrower, inverse, a different relation, or only shares a domain or range; when unsure answer false.',
-  'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
-].join(' ');
+const PROPERTY_VERIFY_SYSTEM_PROMPTS: Record<OaeiVerifyProfile, string> = {
+  strict: [
+    'You are validating candidate equivalences between properties of two conference-management ontologies.',
+    'Each item names one source property and one target property with its kind, domain and range.',
+    'Answer true only when the two properties express exactly the same relation with the same meaning and compatible domains and ranges.',
+    'Answer false when one is broader, narrower, inverse, a different relation, or only shares a domain or range; when unsure answer false.',
+    'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
+  ].join(' '),
+  concept: [
+    'You are validating candidate equivalences between properties of two conference-management ontologies.',
+    'Each item names one source property and one target property with its kind, domain and range.',
+    'Answer true when the two properties express the same relation with the same meaning and compatible domains and ranges.',
+    'Different wording is not a reason to answer false: synonyms, spelling variants (for example organise and organize), abbreviations and compound paraphrases of the same relation are true.',
+    'Answer false when one is strictly broader, narrower, inverse, a different relation, or only shares a domain or range; when unsure answer false.',
+    'Reply with a JSON object only, mapping each item number as a string to true or false, for every item.',
+  ].join(' '),
+};
 
 function propertyIndex(
   entries: readonly OaeiOracleProperty[],
@@ -607,6 +639,7 @@ function propertyOrGhost(
 export function buildOaeiPropertyOracleVerificationPrompt(
   inventory: OaeiOraclePropertyInventory,
   batch: readonly OaeiOracleAssignment[],
+  profile: OaeiVerifyProfile = 'strict',
 ): OaeiOraclePrompt {
   const source = propertyIndex(inventory.source);
   const target = propertyIndex(inventory.target);
@@ -615,7 +648,7 @@ export function buildOaeiPropertyOracleVerificationPrompt(
       `${position + 1}. source ${propertyText(propertyOrGhost(source, assignment.source))} == target ${propertyText(propertyOrGhost(target, assignment.target))}`,
   );
   return Object.freeze({
-    system: PROPERTY_VERIFY_SYSTEM_PROMPT,
+    system: PROPERTY_VERIFY_SYSTEM_PROMPTS[profile],
     user: [
       'Candidate property equivalences:',
       ...items,

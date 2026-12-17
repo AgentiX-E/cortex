@@ -349,6 +349,18 @@ describe('the verification prompt', () => {
     ]);
     expect(prompt.user).toContain('source LocalSource == target LocalTarget');
   });
+
+  it('switches the verification question between the strict and concept profiles', () => {
+    const batch = [{ source: `${S}Author`, target: `${T}Person` }];
+    const strict = buildOaeiOracleVerificationPrompt(inventory, batch);
+    const concept = buildOaeiOracleVerificationPrompt(inventory, batch, 'concept');
+    expect(strict.system).toContain('exactly the same concept');
+    expect(concept.system).toContain('Different wording is not a reason to answer false');
+    expect(concept.system).toContain('Organisation and Organization');
+    expect(concept.system).toContain('when unsure answer false');
+    expect(concept.system).not.toContain('exactly the same concept');
+    expect(concept.user).toBe(strict.user);
+  });
 });
 
 describe('reading verification verdicts', () => {
@@ -710,5 +722,17 @@ describe('the property oracle', () => {
     expect(prompt.user).toContain('1. source email (datatype; domain Person; range string)');
     expect(prompt.user).toContain('2. source Missing (object; domain ?; range ?)');
     expect(prompt.system).toContain('Answer false when one is broader');
+    const concept = buildOaeiPropertyOracleVerificationPrompt(
+      inventory,
+      [
+        { source: `${S2}email`, target: `${T2}hasEmail` },
+        { source: 'http://ghost.example/a#Missing', target: `${T2}writtenBy` },
+      ],
+      'concept',
+    );
+    expect(concept.system).toContain('Different wording is not a reason to answer false');
+    expect(concept.system).toContain('organise and organize');
+    expect(concept.system).not.toContain('exactly the same relation');
+    expect(concept.user).toBe(prompt.user);
   });
 });
