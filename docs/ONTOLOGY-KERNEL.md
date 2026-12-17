@@ -173,7 +173,7 @@ Four properties of that surface matter:
 
 ## 3. The modules
 
-The layer is **51 implementation modules** (`packages/cortex-core/src/ontology/**`, tests excluded);
+The layer is **52 implementation modules** (`packages/cortex-core/src/ontology/**`, tests excluded);
 `capabilities.ts` is the layer's own account of itself, and it is data rather than prose so that §6
 can be generated from it. Earlier drafts of this section counted the first seventeen modules as they
 arrived in their own rounds; the table below is the current inventory and the paragraphs keep that
@@ -246,6 +246,7 @@ random source, a network or a store; the six are at 100% coverage on all four di
 | `conformance.ts`         | Reads a `sht:Validate` suite into cases and outcomes: three of them — ran, blocked, failed — with the blocked reason named                                                                                                                                                                                                                                                                      | filter a case before counting it; treat an unimplemented component as a wrong answer                                                                                                   |
 | `projection.ts`          | `OntologyDocument` → shapes, OWL, SHACL, JSON-LD, fingerprint                                                                                                                                                                                                                                                                                                                                   | read a graph back into the model                                                                                                                                                       |
 | `rl.ts`                  | OWL 2 RL forward closure over all 78 rules, coverage arithmetic with its per-table split, a witness for each of the 17 `false`-headed rules, and `materializeRlGuarded` which turns a truncated `datatypePairLimit` into a named refusal under `onTruncated: 'refuse'`                                                                                                                          | claim completeness beyond those 78 rules, or decide a datatype outside its declared map                                                                                                |
+| `refutation.ts`          | The negative-entailment lane: assert a negative fact's negation (a `sameAs` or a complement-class membership) and run the same 78-rule chase, reporting entailed with a witness, not-established for a consistent extension, or undecided on an inconsistent premise or exhausted budget; never claims false | run a negation against an inconsistent premise; treat a consistent extension as refutation; reuse a budget across premises |
 | `approval.ts`            | The review a change goes through: six states, six actions, an exhaustive table, a decision log that records refusals, quorum, and a lease compared against the event's own stamp                                                                                                                                                                                                                | read a clock; count a repeated approval as a second vote; delete the artefact a withdrawal points back to                                                                              |
 | `canonical.ts`           | One canonical JSON: code-point key order at every depth, and a refusal for every value JSON cannot represent exactly                                                                                                                                                                                                                                                                            | coerce `NaN`, a `Date` or an `undefined` into something that signs the same as a different payload                                                                                     |
 | `candidate.ts`           | The candidate zone: propose, replace, and activate only with the proposal that published it, checked against three fingerprints                                                                                                                                                                                                                                                                 | let a read path see a candidate; activate on a state other than `published`; activate bytes the review did not cover                                                                   |
@@ -275,7 +276,7 @@ random source, a network or a store; the six are at 100% coverage on all four di
 | `graph.ts`               | A graph as a projection of an append-only log: operations rather than tombstones, last-op-wins, and a signature over the graph rather than over the log, so two logs describing one graph agree                                                                                                                                                                                                 | write through a mutable graph and call it a projection; hash the log and call two identical graphs different; count a re-asserted quad as a change                                     |
 | `traverse.ts`            | Multi-hop traversal where the model licenses each hop: domain inherited by subclass, range declared, datatype properties refused, the cap explicit and truncation reported                                                                                                                                                                                                                      | follow every object property; take a literal as a hop; stop at a bound and call it completeness                                                                                        |
 | `learning/alignment.ts`  | Cross-ontology correspondence as a zone that holds candidates and no axioms: label evidence exact, folded or token-normal, a cross-over count over the three ways to leak, two logical criteria — an emptied class and a merge that rewrites one side — and `extendAlignmentZone`, which admits caller-supplied assignments for declared classes (one target per source, `caller-supplied` cue) | merge the proposal into the graph on arrival; count candidates rather than check them; accept a merge that adds a source-vocabulary entailment                                         |
-| `capabilities.ts`        | The 119-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus`                                                                                                                                                                                                                                                                 | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site                                                                              |
+| `capabilities.ts`        | The 121-row inventory: surface, tests, benchmarks, tier, acceptance, status; plus `validateCapabilities` and `capabilityCensus`                                                                                                                                                                                                                                                                 | hold a row with no test, no benchmark, an unknown benchmark, or a `shipped` status without a landing site                                                                              |
 | `named-graphs.ts`        | Fold named-graph quads onto the kernel's triple model: per-graph provenance in `codePointCompare` order, a fingerprint over the folded triples, and a named refusal when a non-default graph is present under `refuse`                                                                                                                                                                          | drop or rename a graph component silently; keep state between calls                                                                                                                    |
 | `shape-cache.ts`         | A content-addressed shapes key (`fingerprintQuads`) and a cached read whose `Map` is owned by the caller; `readShapesGraph` remains the one compiler                                                                                                                                                                                                                                            | hold a module-level cache; compile a shapes graph on a hit                                                                                                                             |
 | `partition.ts`           | Split quads by predicate into relevant/irrelevant slices with a frozen relevant-only census, ordered and lossless; a dirty-set boundary, not an equivalence                                                                                                                                                                                                                                     | claim the relevant slice replaces the full closure; drop duplicates or reorder silently                                                                                                |
@@ -341,6 +342,16 @@ Three further calibration points, each of which changes a threshold rather than 
 | OWL 2 RL profile          | **78** rules across Tables 4–9, of which **17** conclude `false`                                | coverage is `implemented/78`, never `implemented/table.length`; a reasoner that counts only triple-producing rules reports 100% while being unable to detect a contradiction                                                                                                |
 | BEIR                      | BM25 mean nDCG@10 0.429 over eighteen; **0.3963** over the six anchored here                    | a lexical arm must match the anchor before a model is added, or the model is being credited for the retriever; cortex's lexical arm reads 0.3961 anchored (6/6 inside ±0.02) and 0.4174 at production constants with the English analysis (`docs/MEASURE-LEXICAL-FLOOR.md`) |
 
+**The dense arm.** `bench/beir-dense.ts` embeds the same `buildBeirTextCorpus` title+body text with
+the product's embedding factory (recorded provenance: `openai-compatible` / `embedding-3` / 1024
+dimensions) and ranks by cosine, excluding the query's own document. On run `49972963637` it reads
+nDCG@10 **0.6385** on SciFact (300 scored queries, 5,183 documents) and **0.3450** on NFCorpus (323
+scored queries, 3,633 documents), mean **0.4917** over the two, at an estimated embedding spend of
+**¥1.717515** (`ceil(chars/4)` tokens at 0.5 CNY/M). Against the per-dataset BM25 anchors that is
++2.32 points on NFCorpus (0.3218) and −4.04 points on SciFact (0.6789), and −7.45 points below the
+`bge-small-en-v1.5` dense reference on SciFact (0.7130); it is therefore a measured boundary, not a
+SOTA claim.
+
 **All 78 rules are implemented** — 61 with a triple head and 17 with a `false` head — and the
 per-table split is part of the claim: 9 equality, 20 property, 19 class, 5 class-axiom, 5 datatype,
 20 schema-vocabulary. `ontologySupport().rules.tables` returns those six counts, so a total can be
@@ -365,6 +376,19 @@ one is a way to be silently wrong:
 - **`dt-diff` is quadratic and says so.** It concludes `differentFrom` for every pair of distinct
   same-datatype literals. The bound is explicit (`datatypePairLimit`, default 512) and a truncated run
   reports `datatypePairs.truncated` instead of quietly comparing fewer pairs than it claims.
+
+### The refutation lane, without a new rule
+
+`refuteNegativeFacts` (`packages/cortex-core/src/ontology/refutation.ts`, `O-121`) answers negative
+entailments with the same 78 rules. A negative fact is `distinct` the negation of which is
+`a owl:sameAs b`, or `not-instance-of` the negation of which is `i rdf:type C` for a class declared
+`owl:complementOf` the target. The lane first materialises the premise: an inconsistent premise marks
+every fact `undecided/inconsistent-premise` and can never return `entailed`. A consistent premise is
+copied per fact, the negation is asserted, and the same chase runs — a clash is `entailed` with a
+witness, no clash is `not-established/consistent-extension` (never `false`), and exhausting the
+default `REFUTATION_BUDGET` of 64 facts leaves the remainder `undecided/budget`. An invalid fact is
+refused before any budget is spent, the premise is never mutated, and `coverage` stays 78/78 with
+17/17 false-headed witnesses and an unchanged closure fingerprint.
 
 ### The OAEI Conference harness, dispatch-only
 
@@ -861,6 +885,16 @@ neighbourhood 0.9615, taxonomy 0.9289), Term-Typing F1 **1.0000**, Taxonomy F1 *
 the strong model is 7.69 points lower on the generation stage at about 27x the Flash ledger per
 case, consistent with the earlier 20-case reading (0.8781 vs 0.8904). The recorded best combination
 therefore keeps Flash for generation; Pro remains a verified option for the typing pass only.
+
+Retrieval-augmented prompting was ported from the champion Task B pipeline
+(`--examples-from train_task_b.json --examples-k 2`, the two training contexts nearest by cosine over
+Zhipu `embedding-3` embeddings, run `49974979395`) and tested on the same id-sorted 300-case Task B
+subset. It spent 500,049 prompt + 17,148 completion tokens (¥1.137282) plus an estimated ¥0.664163
+embedding cost and read exact graph **0.8459** (edge 0.8662, neighbourhood 0.8467, taxonomy 0.8249),
+Term-Typing F1 **0.8993** and Taxonomy F1 **0.9032**, against **0.9337**, **1.0000** and **0.9501**
+for the baseline on the same 300 cases: 8.78 graph points lower, 54 cases worse, 14 better and 232
+tied, 1,043 predicted triples against 1,182, and 22 empty parses against 0. The option stays off by
+default (`few_shot: off`) and is recorded as rejected for adoption.
 
 #### From the gate back into the product learning layer
 
