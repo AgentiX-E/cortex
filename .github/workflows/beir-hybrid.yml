@@ -205,8 +205,6 @@ jobs:
           RERANK_BACKEND: ${{ github.event.inputs.rerank_backend }}
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/rerank_deps"
-          python3 -m pip install --quiet --disable-pip-version-check --target "$RUNNER_TEMP/rerank_deps" fastembed==0.5.1
           cat > "$RUNNER_TEMP/rerank_server.py" <<'PY'
           import json
           import os
@@ -257,7 +255,7 @@ jobs:
 
           ThreadingHTTPServer(('127.0.0.1', 8788), Handler).serve_forever()
           PY
-          PYTHONPATH="$RUNNER_TEMP/rerank_deps" nohup python3 "$RUNNER_TEMP/rerank_server.py" > "$RUNNER_TEMP/rerank_server.log" 2>&1 &
+          nohup python3 "$RUNNER_TEMP/rerank_server.py" > "$RUNNER_TEMP/rerank_server.log" 2>&1 &
           for attempt in $(seq 1 300); do
             if curl -fsS --max-time 60 -X POST http://127.0.0.1:8788/v1/rerank \
               -H 'Content-Type: application/json' \
