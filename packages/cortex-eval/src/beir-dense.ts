@@ -98,6 +98,19 @@ export type BeirDenseOptions = {
   readonly batchIntervalMs?: number;
   /** Ceiling in CNY for this dataset's estimated embedding cost; checked before any provider call. */
   readonly budgetCny?: number;
+  /**
+   * Rate used to price this dataset's tokens and evaluate `budgetCny`.
+   *
+   * Defaults to the published `embedding-3` rate. A self-hosted backend has no provider bill, so
+   * its arm passes a zero rate rather than inheriting a remote price that would overstate the cost
+   * and stop on a ceiling it never spends. The rate is carried into the report so a zero-cost
+   * reading names the rate that produced the zero instead of leaving it to be assumed.
+   */
+  readonly pricing?: {
+    readonly model: string;
+    readonly cnyPerMillionTokens: number;
+    readonly source: string;
+  };
 };
 
 /**
@@ -137,6 +150,14 @@ export async function scoreBeirDense(
       detail: `budgetCny: expected a non-negative finite number, found ${String(budgetCny)}. ${BEIR_REFUSAL_MEANING['invalid-options']}`,
     };
   }
+  const pricing = options.pricing ?? EMBEDDING3_PRICING;
+  if (!Number.isFinite(pricing.cnyPerMillionTokens) || pricing.cnyPerMillionTokens < 0) {
+    return {
+      ok: false,
+      reason: 'invalid-options',
+      detail: `pricing.cnyPerMillionTokens: expected a non-negative finite number, found ${String(pricing.cnyPerMillionTokens)}. ${BEIR_REFUSAL_MEANING['invalid-options']}`,
+    };
+  }
   const parsed = buildBeirTextCorpus(sources);
   if (!parsed.ok) return parsed;
   const { documents, queries, judgements } = parsed.value;
@@ -151,7 +172,7 @@ export async function scoreBeirDense(
   const sentTexts = [...documentTexts, ...queryTexts];
   let tokensEstimate = 0;
   for (const text of sentTexts) tokensEstimate += Math.ceil(text.length / 4);
-  const estimatedCostCny = (tokensEstimate / 1_000_000) * EMBEDDING3_PRICING.cnyPerMillionTokens;
+  const estimatedCostCny = (tokensEstimate / 1_000_000) * pricing.cnyPerMillionTokens;
   if (budgetCny !== undefined && estimatedCostCny > budgetCny + 1e-12) {
     return {
       ok: false,
@@ -242,7 +263,7 @@ export async function scoreBeirDense(
         requests: after.liveRequests - before.liveRequests,
         tokensEstimate,
         estimatedCostCny,
-        cnyPerMillionTokens: EMBEDDING3_PRICING.cnyPerMillionTokens,
+        cnyPerMillionTokens: pricing.cnyPerMillionTokens,
       }),
     }),
   };

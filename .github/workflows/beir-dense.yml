@@ -16,7 +16,17 @@
 # reading. The arithmetic and the parsing run on every commit in
 # `packages/cortex-eval/src/__tests__/beir-dense.test.ts` over a fixture; this workflow only
 # re-derives the reading on the real corpus with the org-level embedding credential.
-name: BEIR dense arm (embedding-3)
+#
+# ## The self-hosted backend
+#
+# `embedding_backend: local-bge-small` swaps the remote `embedding-3` call for the dense
+# reference model `BAAI/bge-small-en-v1.5` (384 dimensions) served on the runner over the same
+# OpenAI-compatible protocol, so the arm, the corpus parsing and the nDCG arithmetic are identical
+# and only the embedding weights change. That is the comparison the SciFact board asks for: the
+# board is led by a dense `bge-small-en-v1.5` system at 0.7130. The local server produces no bill,
+# so this backend passes `--price-per-million 0` and the report carries that rate; the model
+# truncates each input at its own 512-token ceiling, which is reported beside the character cap.
+name: BEIR dense arm
 
 on:
   # Dispatch only, deliberately and permanently.
@@ -42,13 +52,21 @@ on:
         required: false
         default: '12000'
         type: string
+      embedding_backend:
+        description: 'Embedding backend: zhipu (embedding-3 via the org secret) or local-bge-small (self-hosted BAAI/bge-small-en-v1.5, zero cost)'
+        required: false
+        default: 'zhipu'
+        type: choice
+        options:
+          - zhipu
+          - local-bge-small
 
 permissions:
   contents: read
 
 jobs:
   beir-dense:
-    name: beir dense (embedding-3)
+    name: beir dense (${{ github.event.inputs.embedding_backend || 'zhipu' }})
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -87,10 +105,82 @@ jobs:
           done
           du -sh "$RUNNER_TEMP"/beir/*
 
+      # The self-hosted dense reference. CPU-only, deterministic (normalized embeddings) and free;
+      # it serves the same `/embeddings` protocol as the remote adapter so nothing in the arm
+      # changes except the weights. The 16 MB model is cached on the runner within the run only.
+      - name: Start the local bge-small embedding server
+        if: ${{ github.event.inputs.embedding_backend == 'local-bge-small' }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --disable-pip-version-check sentence-transformers
+          cat > "$RUNNER_TEMP/embedding_server.py" <<'PY'
+          import json
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+          from sentence_transformers import SentenceTransformer
+
+          MODEL = 'BAAI/bge-small-en-v1.5'
+          model = SentenceTransformer(MODEL, device='cpu')
+          model.max_seq_length = 512
+
+
+          class Handler(BaseHTTPRequestHandler):
+              def log_message(self, *args):
+                  pass
+
+              def do_POST(self):
+                  if self.path.rstrip('/') != '/v1/embeddings':
+                      self.send_response(404)
+                      self.end_headers()
+                      return
+                  length = int(self.headers.get('Content-Length', '0'))
+                  payload = json.loads(self.rfile.read(length) or b'{}')
+                  texts = payload.get('input', [])
+                  if isinstance(texts, str):
+                      texts = [texts]
+                  vectors = model.encode(texts, normalize_embeddings=True, batch_size=32)
+                  data = [
+                      {'object': 'embedding', 'index': index, 'embedding': [float(x) for x in vector]}
+                      for index, vector in enumerate(vectors)
+                  ]
+                  body = json.dumps(
+                      {
+                          'object': 'list',
+                          'data': data,
+                          'model': MODEL,
+                          'usage': {'prompt_tokens': 0, 'total_tokens': 0},
+                      }
+                  ).encode()
+                  self.send_response(200)
+                  self.send_header('Content-Type', 'application/json')
+                  self.send_header('Content-Length', str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+
+
+          ThreadingHTTPServer(('127.0.0.1', 8787), Handler).serve_forever()
+          PY
+          nohup python3 "$RUNNER_TEMP/embedding_server.py" > "$RUNNER_TEMP/embedding_server.log" 2>&1 &
+          for attempt in $(seq 1 180); do
+            if curl -fsS --max-time 60 -X POST http://127.0.0.1:8787/v1/embeddings \
+              -H 'Content-Type: application/json' \
+              -d '{"model":"BAAI/bge-small-en-v1.5","input":["warmup"]}' -o /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/embedding_server.log" >&2
+          exit 1
+
       - name: Score the dense arm
         working-directory: packages/cortex-eval
         env:
-          ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+          EMBEDDING_BACKEND: ${{ github.event.inputs.embedding_backend }}
+          ZHIPU_API_KEY: ${{ github.event.inputs.embedding_backend == 'zhipu' && secrets.ZHIPU_API_KEY || '' }}
+          EMBEDDING_API_KEY: ${{ github.event.inputs.embedding_backend == 'local-bge-small' && 'local-bge-small' || '' }}
+          EMBEDDING_BASE_URL: ${{ github.event.inputs.embedding_backend == 'local-bge-small' && 'http://127.0.0.1:8787/v1' || '' }}
+          EMBEDDING_MODEL: ${{ github.event.inputs.embedding_backend == 'local-bge-small' && 'BAAI/bge-small-en-v1.5' || '' }}
+          EMBEDDING_DIMENSIONS: ${{ github.event.inputs.embedding_backend == 'local-bge-small' && '384' || '1024' }}
           EMBEDDING_BATCH_INTERVAL_MS: '100'
           DATASETS: ${{ github.event.inputs.datasets }}
           BUDGET: ${{ github.event.inputs.budget_cny }}
@@ -98,12 +188,17 @@ jobs:
           MAX_CHARS: ${{ github.event.inputs.max_chars }}
         run: |
           set -euo pipefail
+          extra=()
+          if [ "$EMBEDDING_BACKEND" = "local-bge-small" ]; then
+            extra=(--price-per-million 0 --interval-ms 0)
+          fi
           node --import tsx bench/beir-dense.ts \
             --data "$RUNNER_TEMP/beir" \
             --only "$DATASETS" \
             --depth "$DEPTH" \
             --max-chars "$MAX_CHARS" \
             --budget-cny "$BUDGET" \
+            "${extra[@]}" \
             --out "$RUNNER_TEMP/beir/dense-report.json"
 
       - name: Upload the reading

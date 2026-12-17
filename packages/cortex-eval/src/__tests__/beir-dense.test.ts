@@ -479,4 +479,39 @@ describe('refusals', () => {
       expect(result.detail).toContain('0-dimension');
     }
   });
+
+  it('prices a self-hosted backend at the injected zero rate instead of the remote rate', async () => {
+    const unique = 'freepricing';
+    const local = sources(unique, {
+      corpus: [{ id: 'd1', text: `doc-${unique}` }],
+      queries: [{ id: 'q1', text: `q-${unique}` }],
+      qrels: [['q1', 'd1', 1]],
+    });
+    const model = fakeModel({ table: {}, dimension: 2 });
+    const pricing = {
+      model: 'BAAI/bge-small-en-v1.5',
+      cnyPerMillionTokens: 0,
+      source: 'self-hosted',
+    };
+    // A zero ceiling passes only because the injected rate prices the tokens at zero.
+    const result = await scoreBeirDense(local, model, { budgetCny: 0, pricing });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.value.embedding.estimatedCostCny).toBe(0);
+      expect(result.value.embedding.cnyPerMillionTokens).toBe(0);
+      expect(result.value.embedding.tokensEstimate).toBeGreaterThan(0);
+    }
+  });
+
+  it('refuses a negative or non-finite pricing rate as invalid options before any call', async () => {
+    const model = fakeModel({ table: {}, dimension: 2 });
+    for (const cnyPerMillionTokens of [-0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const result = await scoreBeirDense(data, model, {
+        pricing: { model: 'm', cnyPerMillionTokens, source: 'test' },
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toBe('invalid-options');
+    }
+    expect(model.seen).toEqual([]);
+  });
 });

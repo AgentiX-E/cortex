@@ -4,6 +4,7 @@
  *     node --import tsx bench/beir-dense.ts --data /tmp/beir [--only scifact,nfcorpus]
  *                                           [--out report.json] [--budget-cny 2]
  *                                           [--depth 10] [--max-chars 12000]
+ *                                           [--price-per-million 0.5]
  *
  * ## Why this is a separate arm from the lexical floor
  *
@@ -39,6 +40,7 @@ type Args = {
   readonly maxChars: number;
   readonly budgetCny: number;
   readonly intervalMs: number;
+  readonly pricePerMillion: number;
 };
 
 function parseArgs(argv: readonly string[]): Args {
@@ -49,6 +51,9 @@ function parseArgs(argv: readonly string[]): Args {
   let maxChars = DENSE_MAX_CHARS;
   let budgetCny = 2;
   let intervalMs = Number(process.env['EMBEDDING_BATCH_INTERVAL_MS'] ?? 100);
+  let pricePerMillion = Number(
+    process.env['EMBEDDING_CNY_PER_MILLION'] ?? EMBEDDING3_PRICING.cnyPerMillionTokens,
+  );
   for (let at = 0; at < argv.length; at += 1) {
     const flag = argv[at];
     const value = argv[at + 1];
@@ -76,6 +81,9 @@ function parseArgs(argv: readonly string[]): Args {
     } else if (flag === '--interval-ms' && value !== undefined) {
       intervalMs = Number(value);
       at += 1;
+    } else if (flag === '--price-per-million' && value !== undefined) {
+      pricePerMillion = Number(value);
+      at += 1;
     }
   }
   if (data === '')
@@ -83,7 +91,10 @@ function parseArgs(argv: readonly string[]): Args {
   if (!Number.isFinite(intervalMs) || intervalMs < 0) {
     throw new Error(`--interval-ms: ${String(intervalMs)} is not a duration`);
   }
-  return { data, out, only, depth, maxChars, budgetCny, intervalMs };
+  if (!Number.isFinite(pricePerMillion) || pricePerMillion < 0) {
+    throw new Error(`--price-per-million: ${String(pricePerMillion)} is not a non-negative rate`);
+  }
+  return { data, out, only, depth, maxChars, budgetCny, intervalMs, pricePerMillion };
 }
 
 const FILES = ['corpus.jsonl', 'queries.jsonl', join('qrels', 'test.tsv')] as const;
@@ -105,6 +116,14 @@ async function main(): Promise<void> {
     process.exit(3);
   }
   setEmbeddingBatchIntervalMs(args.intervalMs);
+  const pricing = {
+    model: provenance.model ?? EMBEDDING3_PRICING.model,
+    cnyPerMillionTokens: args.pricePerMillion,
+    source:
+      args.pricePerMillion === EMBEDDING3_PRICING.cnyPerMillionTokens
+        ? EMBEDDING3_PRICING.source
+        : `--price-per-million ${args.pricePerMillion} (self-hosted)`,
+  };
   const wanted =
     args.only.length === 0
       ? PYSERINI_BM25_ANCHORS.slice(0, 2).map((one) => one.dataset)
@@ -151,6 +170,7 @@ async function main(): Promise<void> {
       maxChars: args.maxChars,
       batchIntervalMs: args.intervalMs,
       budgetCny: args.budgetCny - spentEstimate,
+      pricing,
     });
     if (!scored.ok) {
       failures.push({ dataset, reason: scored.reason, detail: scored.detail });
@@ -179,7 +199,7 @@ async function main(): Promise<void> {
     depth: args.depth,
     maxChars: args.maxChars,
     budgetCny: args.budgetCny,
-    pricing: EMBEDDING3_PRICING,
+    pricing,
     provenance,
     rows,
     mean,
@@ -189,7 +209,7 @@ async function main(): Promise<void> {
   };
   const lines = [
     `# BEIR dense arm — depth ${args.depth}, model ${provenance.model ?? 'unknown'} @ ${provenance.dimensions} dims, maxChars ${args.maxChars}`,
-    `# pricing: ${EMBEDDING3_PRICING.model} ${EMBEDDING3_PRICING.cnyPerMillionTokens} CNY/M tokens (${EMBEDDING3_PRICING.source})`,
+    `# pricing: ${pricing.model} ${pricing.cnyPerMillionTokens} CNY/M tokens (${pricing.source})`,
     '',
     '| dataset | nDCG@10 | scored | docs | truncated | empty | missed | tokens est | cost est CNY |',
     '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
