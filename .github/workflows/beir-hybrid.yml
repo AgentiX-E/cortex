@@ -20,9 +20,11 @@
 #
 # `embedding_backend: local-bge-small` serves `BAAI/bge-small-en-v1.5` (384 dimensions) locally over
 # the OpenAI-compatible protocol so the arm, the fusion and the scoring are identical to the remote
-# backend and only the embedding weights change. The local server produces no bill, so this backend
-# passes `--price-per-million 0` and the report carries that rate. `bge-small-en-v1.5` read 0.7200 on
-# SciFact in the dense arm against the published 0.7130, so the dense channel here uses it by default.
+# backend and only the embedding weights change. The local server runs the INT8 ONNX export through
+# `fastembed` on CPU, which is several times faster than the PyTorch float pass the dense arm used and
+# is recorded in the provenance as such rather than presented as the float model; the vectors are
+# normalized in the server so the cosine is the same arithmetic. The local server produces no bill,
+# so this backend passes `--price-per-million 0` and the report carries that rate.
 name: BEIR hybrid arm
 
 on:
@@ -121,16 +123,23 @@ jobs:
         if: ${{ github.event.inputs.embedding_backend == 'local-bge-small' }}
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet --disable-pip-version-check sentence-transformers
+          python3 -m pip install --quiet --disable-pip-version-check fastembed
           cat > "$RUNNER_TEMP/embedding_server.py" <<'PY'
           import json
           from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-          from sentence_transformers import SentenceTransformer
+          import numpy as np
+          from fastembed import TextEmbedding
 
-          MODEL = 'BAAI/bge-small-en-v1.5'
-          model = SentenceTransformer(MODEL, device='cpu')
-          model.max_seq_length = 512
+          MODEL = 'BAAI/bge-small-en-v1.5 (INT8 ONNX via fastembed)'
+          model = TextEmbedding(model_name='BAAI/bge-small-en-v1.5')
+
+
+          def encode(texts):
+              vectors = np.asarray(list(model.embed(texts, batch_size=64)), dtype=np.float32)
+              norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+              norms[norms == 0] = 1.0
+              return vectors / norms
 
 
           class Handler(BaseHTTPRequestHandler):
@@ -147,7 +156,7 @@ jobs:
                   texts = payload.get('input', [])
                   if isinstance(texts, str):
                       texts = [texts]
-                  vectors = model.encode(texts, normalize_embeddings=True, batch_size=64)
+                  vectors = encode(texts)
                   data = [
                       {'object': 'embedding', 'index': index, 'embedding': [float(x) for x in vector]}
                       for index, vector in enumerate(vectors)
@@ -173,7 +182,7 @@ jobs:
           for attempt in $(seq 1 180); do
             if curl -fsS --max-time 60 -X POST http://127.0.0.1:8787/v1/embeddings \
               -H 'Content-Type: application/json' \
-              -d '{"model":"BAAI/bge-small-en-v1.5","input":["warmup"]}' -o /dev/null; then
+              -d '{"model":"BAAI/bge-small-en-v1.5 (INT8 ONNX via fastembed)","input":["warmup"]}' -o /dev/null; then
               exit 0
             fi
             sleep 2
@@ -188,7 +197,7 @@ jobs:
           ZHIPU_API_KEY: ${{ github.event.inputs.embedding_backend == 'zhipu' && secrets.ZHIPU_API_KEY || '' }}
           EMBEDDING_API_KEY: ${{ github.event.inputs.embedding_backend == 'local-bge-small' && 'local-bge-small' || '' }}
           EMBEDDING_BASE_URL: ${{ github.event.inputs.embedding_backend == 'local-bge-small' && 'http://127.0.0.1:8787/v1' || '' }}
-          EMBEDDING_MODEL: ${{ github.event.inputs.embedding_backend == 'local-bge-small' && 'BAAI/bge-small-en-v1.5' || '' }}
+          EMBEDDING_MODEL: ${{ github.event.inputs.embedding_backend == 'local-bge-small' && 'BAAI/bge-small-en-v1.5 (INT8 ONNX via fastembed)' || '' }}
           EMBEDDING_DIMENSIONS: ${{ github.event.inputs.embedding_backend == 'local-bge-small' && '384' || '1024' }}
           EMBEDDING_BATCH_INTERVAL_MS: '100'
           DATASETS: ${{ github.event.inputs.datasets }}
