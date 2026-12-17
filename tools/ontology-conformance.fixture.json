@@ -1,0 +1,103 @@
+{
+  "document": {
+    "id": "urn:example:orders",
+    "classes": [
+      { "id": "urn:example:Order", "label": "Order" },
+      { "id": "urn:example:Customer", "label": "Customer" }
+    ],
+    "properties": [
+      {
+        "id": "urn:example:orderNumber",
+        "kind": "datatype",
+        "domain": "urn:example:Order",
+        "range": "http://www.w3.org/2001/XMLSchema#string",
+        "required": true
+      },
+      {
+        "id": "urn:example:total",
+        "kind": "datatype",
+        "domain": "urn:example:Order",
+        "range": "http://www.w3.org/2001/XMLSchema#decimal"
+      },
+      {
+        "id": "urn:example:placedBy",
+        "kind": "object",
+        "domain": "urn:example:Order",
+        "range": "urn:example:Customer"
+      }
+    ]
+  },
+  "functions": [
+    {
+      "name": "orders_placed_by",
+      "accepts": ["rows"],
+      "returns": "rows",
+      "params": [],
+      "steps": [
+        {
+          "op": "filter_relation_connected",
+          "ref": "in",
+          "args": { "relation": "placedBy", "anchor": "Customer/c-1" }
+        },
+        {
+          "op": "lookup_entities",
+          "ref": "prev",
+          "args": { "field": "id" }
+        },
+        {
+          "op": "project_properties",
+          "ref": "prev",
+          "args": { "fields": ["id", "orderNumber"] }
+        }
+      ]
+    }
+  ],
+  "records": [
+    {
+      "type": "Customer",
+      "pk": "c-1",
+      "fields": { "name": "Ada" },
+      "links": []
+    },
+    {
+      "type": "Order",
+      "pk": "o-1",
+      "fields": { "orderNumber": "A-1", "total": 10.5 },
+      "links": [{ "relation": "placedBy", "target": "Customer/c-1" }]
+    },
+    {
+      "type": "Order",
+      "pk": "o-2",
+      "fields": { "orderNumber": "A-2", "total": 4 },
+      "links": [{ "relation": "placedBy", "target": "Customer/c-2" }]
+    },
+    {
+      "type": "Customer",
+      "pk": "c-2",
+      "fields": { "name": "Grace" },
+      "links": []
+    }
+  ],
+  "sampleRecords": [
+    {
+      "type": "Customer",
+      "pk": "c-1",
+      "fields": { "name": "Ada" },
+      "links": []
+    },
+    {
+      "type": "Order",
+      "pk": "o-1",
+      "fields": { "orderNumber": "A-1", "total": 10.5 },
+      "links": [{ "relation": "placedBy", "target": "Customer/c-1" }]
+    }
+  ],
+  "policy": { "decision": "closed" },
+  "evaluator": { "id": "urn:example:evaluator", "digest": "urn:example:evaluator:digest" },
+  "toolchain": { "node": ">=22.0.0", "runtime": "pure" },
+  "questions": ["urn:example:question:placed-by"],
+  "object": { "label": "example" },
+  "input": [{ "id": "Order/o-1" }],
+  "slots": {},
+  "ticks": 1
+}
