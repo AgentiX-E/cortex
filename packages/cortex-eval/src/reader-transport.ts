@@ -222,6 +222,22 @@ function readDeadline(env: LlmEnv): number | undefined {
   return declared;
 }
 
+/** How far above the declared reader deadline the fetch's own connection bounds sit. */
+const FETCH_CONNECTION_SLACK_MS = 30_000;
+
+/**
+ * The connection bound for a reader fetch, given the per-attempt deadline it must not undercut.
+ *
+ * Node's fetch is undici, whose `headersTimeout` and `bodyTimeout` default to 300 s; run
+ * `50319607146` lost a question to that default while the declared deadline was 600 s, every
+ * attempt ending at ~300.7 s as `fetch failed` rather than timing out. The bound therefore has to
+ * be *above* the deadline so the adapter's `AbortSignal` is the one that fires; the slack is what
+ * orders the two timers instead of letting them race.
+ */
+export function readerConnectionTimeoutMs(timeoutMs: number | undefined): number {
+  return (timeoutMs ?? DEFAULT_RETRY_TIMEOUT_MS) + FETCH_CONNECTION_SLACK_MS;
+}
+
 /**
  * Per-attempt request deadline for the given thinking mode. Thinking mode
  * reasons before answering, so a single call over a large retrieved context can

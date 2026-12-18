@@ -5,6 +5,7 @@ import {
   describeJudgeTransport,
   describeReaderTransport,
   readReaderPacing,
+  readerConnectionTimeoutMs,
   resolveJudgeTransport,
   resolveReaderTransport,
   resolveRetryBudgetMs,
@@ -191,9 +192,7 @@ describe('the factory hands the transport to the adapter', () => {
     // deadline: Node's fetch caps headers/body at 300 s unless the dispatcher says otherwise. The
     // option exists on the adapter and only this line hands it a fetch that carries the deadline.
     expect(source).toContain("from './reader-fetch.js'");
-    expect(source).toMatch(
-      /createDeadlineFetch\(transport\.timeoutMs \?\? DEFAULT_RETRY_TIMEOUT_MS\)/,
-    );
+    expect(source).toContain('createDeadlineFetch(readerConnectionTimeoutMs(transport.timeoutMs))');
     expect(source).toContain('fetchFn,');
   });
 });
@@ -207,6 +206,22 @@ describe('the factory hands the transport to the adapter', () => {
  * `60 s` deadline. A judge prompt is one question and one word, so both numbers were wrong for
  * the workload even after the run's data was made survivable (§13.236).
  */
+describe('readerConnectionTimeoutMs keeps the transport bound above the deadline', () => {
+  it('places the fetch connection bound above a declared 600 s deadline', () => {
+    const bound = readerConnectionTimeoutMs(600_000);
+    expect(bound).toBe(630_000);
+    expect(bound).toBeGreaterThan(600_000);
+  });
+
+  it('places it above the adapter default when no deadline was declared', () => {
+    expect(readerConnectionTimeoutMs(undefined)).toBe(DEFAULT_RETRY_TIMEOUT_MS + 30_000);
+  });
+
+  it('keeps the margin for the thinking default as well', () => {
+    expect(readerConnectionTimeoutMs(resolveTimeoutMs({ type: 'enabled' }))).toBe(330_000);
+  });
+});
+
 describe('resolveJudgeTransport sizes the instrument separately from the subject', () => {
   it('gives the judge many attempts by keeping the ceiling far above the deadline', () => {
     const judge = resolveJudgeTransport({
