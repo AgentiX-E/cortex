@@ -53,6 +53,21 @@
  * shard set, the model and dimensions, the query coverage, and each hit's index-to-id binding, so
  * a missing or foreign artifact is refused rather than merged into a different corpus' reading.
  *
+ * ## Query-sharded rerank
+ *
+ * A dataset whose document channel finishes but whose cross-encoder stage does not — runs
+ * `50347453054` (`arguana`, `jina-reranker-v2`) and `50347856328` (`arguana`,
+ * `bge-reranker-v2-m3-int8`) were cancelled at the 350-minute ceiling — is cut the other way:
+ * `queryShard` assigns each query by its position in `queries.jsonl` to one job, every job scores
+ * the whole corpus on its own queries (lexical, dense, fusion and rerank) and exports its per-query
+ * ledger, and `mergeBeirHybridQueryShards` re-adds the ledgers in dataset order. The merged
+ * reading is the unsharded one field for field — including the single-channel arms, because the
+ * ledger carries the lexical and dense nDCG of every query rather than only the fused score — and
+ * only the embedding counts differ, each shard having embedded the full corpus once. The merge
+ * refuses a piece whose options, pricing, fusion designs or reranker disagree with the first, whose
+ * own means disagree with its per-query rows, whose queries are not the dataset's scored set, or
+ * whose union is short of that set, so a missing or tampered shard cannot pass as a partial mean.
+ *
  * ## Cost
  *
  * Pricing, preflight and the refusal to spend above `budgetCny` are the dense arm's: the token
@@ -107,6 +122,18 @@ export const HYBRID_CANDIDATES = 100;
 export type BeirHybridQueryScore = {
   readonly query: string;
   readonly ndcg10: number;
+  /**
+   * The lexical-only nDCG for this query.
+   *
+   * The two single-channel scores are kept per query because a query-sharded reading is merged by
+   * re-adding every channel in dataset order; without them the merged `arms.lexical` and
+   * `arms.dense` would be a re-weighted average of rounded shard means rather than the unsharded
+   * sum. They are not published in the report's baseline rows: `perQuery` is an internal ledger
+   * and the report keeps the five fields it has always carried.
+   */
+  readonly lexical: number;
+  /** The dense-only nDCG for this query, for the reason `lexical` gives. */
+  readonly dense: number;
   readonly hits: number;
   readonly gold: number;
   readonly retrieved: number;
@@ -216,6 +243,37 @@ export type BeirHybridOptions = {
     readonly model: string;
     readonly pool?: number;
   };
+  /**
+   * Score only one part of the query population.
+   *
+   * The split is by position in `queries.jsonl`: a query belongs to shard `i` when its zero-based
+   * position is congruent to `i` modulo `shards`. The corpus, the lexical index and the dense
+   * vectors are still the whole dataset's, so each query's score is the score it receives
+   * unsharded; only the query set each process scores is smaller. That is the split for a stage
+   * whose cost scales with the query count -- a CPU cross-encoder over ~1.4 K long `ArguAna`
+   * queries -- where cutting the document channel buys nothing because the reranker runs after
+   * the fusion. `mergeBeirHybridQueryShards` recombines the shards into the unsharded reading.
+   */
+  readonly queryShard?: { readonly shard: number; readonly shards: number };
+};
+
+/**
+ * Which part of a dataset's query population one job scores.
+ *
+ * Module-local: the exported option spells the two fields inline so the declaration emit needs no
+ * second exported name, and the census would otherwise carry a new export with no caller outside
+ * this file.
+ */
+type BeirQueryShard = {
+  readonly shard: number;
+  readonly shards: number;
+};
+
+/** One query shard's reading: the shard's own score over its share of the queries. */
+export type BeirHybridQueryShard = {
+  readonly shard: number;
+  readonly shards: number;
+  readonly score: BeirHybridScore;
 };
 
 /** One dense candidate a shard exports for one query, addressed by its place in the full corpus. */
@@ -283,6 +341,7 @@ type ResolvedHybrid = {
   readonly fusionDesigns: readonly BeirFusionDesign[] | undefined;
   readonly rerank:
     { readonly score: RerankScoreFn; readonly model: string; readonly pool: number } | undefined;
+  readonly queryShard: BeirQueryShard | undefined;
 };
 
 type ResolvedShard = {
@@ -384,6 +443,8 @@ function resolveHybridOptions(options: BeirHybridOptions): BeirParse<ResolvedHyb
       );
     }
   }
+  const queryShard = resolveQueryShard(options.queryShard);
+  if (!queryShard.ok) return queryShard;
   return {
     ok: true,
     value: {
@@ -401,8 +462,25 @@ function resolveHybridOptions(options: BeirHybridOptions): BeirParse<ResolvedHyb
         rerank === undefined
           ? undefined
           : { score: rerank.score, model: rerank.model, pool: rerankPool },
+      queryShard: queryShard.value,
     },
   };
+}
+
+function resolveQueryShard(
+  queryShard: BeirQueryShard | undefined,
+): BeirParse<BeirQueryShard | undefined> {
+  if (queryShard === undefined) return { ok: true, value: undefined };
+  const { shard, shards } = queryShard;
+  if (!Number.isSafeInteger(shards) || shards < 1) {
+    return invalid(`queryShard.shards: expected a positive integer, found ${String(shards)}.`);
+  }
+  if (!Number.isSafeInteger(shard) || shard < 0 || shard >= shards) {
+    return invalid(
+      `queryShard.shard: expected an integer in [0, ${shards - 1}], found ${String(shard)}.`,
+    );
+  }
+  return { ok: true, value: { shard, shards } };
 }
 
 function resolveShardOptions(options: BeirHybridShardOptions): BeirParse<ResolvedShard> {
@@ -771,6 +849,8 @@ async function scoreHybridWithDense(
       Object.freeze({
         query: query.id,
         ndcg10: hybridNdcg,
+        lexical: lexicalNdcg,
+        dense: denseNdcg,
         hits: found,
         gold,
         retrieved: fused.length,
@@ -836,6 +916,33 @@ async function scoreHybridWithDense(
 }
 
 /**
+ * The corpus a query shard owns: the same documents and judgements, the shard's share of queries.
+ *
+ * The partition is by position in the dataset's query list, so every shard of one dispatch agrees
+ * on what shard `i` means without needing the scored subset first. A shard that owns no position
+ * at all is refused rather than published as a zero reading: an empty artifact is
+ * indistinguishable from a job that died before its first query, the same rule `shard.ts` applies
+ * to a document shard that owns no corpus. A shard that owns only unjudged queries is not refused
+ * -- it owns real queries and legitimately scores zero of them.
+ */
+function scopeCorpusQueries(
+  corpus: BeirTextCorpus,
+  queryShard: BeirQueryShard | undefined,
+): BeirParse<BeirTextCorpus> {
+  if (queryShard === undefined) return { ok: true, value: corpus };
+  const { shard, shards } = queryShard;
+  const owned = corpus.queries.filter((_, position) => position % shards === shard);
+  if (owned.length === 0) {
+    return invalid(
+      `queryShard ${shard} of ${shards} owns none of ${corpus.queries.length} queries, so this ` +
+        'job would score nothing. A smaller shard count is the repair: an artifact with no ' +
+        'queries is indistinguishable from a job that died before its first query.',
+    );
+  }
+  return { ok: true, value: { ...corpus, queries: owned } };
+}
+
+/**
  * Score one dataset with the lexical and dense channels fused by the product's RRF.
  *
  * Refusals match the dense arm: the same corpus parsing, the same invalid-option shape, the same
@@ -853,14 +960,16 @@ export async function scoreBeirHybrid(
   if (!resolved.ok) return resolved;
   const corpus = buildBeirTextCorpus(sources);
   if (!corpus.ok) return corpus;
-  const declared = declaredOrRefused(sources, corpus.value);
+  const scoped = scopeCorpusQueries(corpus.value, resolved.value.queryShard);
+  if (!scoped.ok) return scoped;
+  const declared = declaredOrRefused(sources, scoped.value);
   if (!declared.ok) return declared;
   const index = indexDocuments(declared.value, resolved.value.analyzer);
   const { texts: documentTexts, truncated } = truncateDocuments(
-    corpus.value.documents,
+    scoped.value.documents,
     resolved.value.maxChars,
   );
-  const queryTexts = corpus.value.queries.map((query) =>
+  const queryTexts = scoped.value.queries.map((query) =>
     query.text.slice(0, resolved.value.maxChars),
   );
   const sentTexts = [...documentTexts, ...queryTexts];
@@ -880,7 +989,7 @@ export async function scoreBeirHybrid(
   if (width !== null) return embeddingRefusal(width, declaredDimension);
   const documentVectors = vectors.slice(0, documentTexts.length).map((vector) => normalize(vector));
   const queryVectors = vectors.slice(documentTexts.length).map((vector) => normalize(vector));
-  const { documents } = corpus.value;
+  const { documents } = scoped.value;
   const denseOf = (query: BeirQuery, queryIndex: number): readonly string[] => {
     const queryVector = queryVectors[queryIndex]!;
     const scoredDocuments: {
@@ -915,7 +1024,7 @@ export async function scoreBeirHybrid(
     },
   };
   return scoreHybridWithDense(
-    corpus.value,
+    scoped.value,
     index,
     resolved.value,
     evidence,
@@ -1071,4 +1180,551 @@ export async function scoreBeirHybridFromShards(
     truncated,
     denseOf,
   );
+}
+
+function finiteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function positiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+}
+
+function nonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+function positiveFinite(value: unknown): value is number {
+  return finiteNumber(value) && value > 0;
+}
+
+/**
+ * The scalar fields every shard's score must carry, with the predicate each one must satisfy.
+ *
+ * A table rather than a chain of `if`s: the refusals name the field, and a new field is one line.
+ */
+const QUERY_SHARD_SCORE_FIELDS: Readonly<Record<string, (value: unknown) => value is number>> = {
+  depth: positiveInteger,
+  k1: finiteNumber,
+  b: finiteNumber,
+  candidates: positiveInteger,
+  rrfK: positiveFinite,
+  dimensions: positiveInteger,
+  documents: positiveInteger,
+  truncatedDocuments: nonNegativeInteger,
+  scored: nonNegativeInteger,
+  empty: nonNegativeInteger,
+  missed: nonNegativeInteger,
+  ndcg10: finiteNumber,
+};
+
+function carriesNumbers(
+  record: unknown,
+  names: readonly string[],
+  accepts: (value: unknown) => value is number,
+): record is Record<string, unknown> {
+  if (!isRecord(record)) return false;
+  for (const name of names) if (!accepts(record[name])) return false;
+  return true;
+}
+
+/** What is wrong with one piece's score shape, or `null` when it has the shape of a score. */
+function queryShardShapeProblem(score: Record<string, unknown>): string | null {
+  if (typeof score['dataset'] !== 'string') return 'dataset must be a string';
+  if (score['analyzer'] !== 'english' && score['analyzer'] !== 'none') {
+    return 'analyzer must be english or none';
+  }
+  const model = score['model'];
+  if (model !== null && typeof model !== 'string') return 'model must be a string or null';
+  for (const [field, accepts] of Object.entries(QUERY_SHARD_SCORE_FIELDS)) {
+    if (!accepts(score[field])) return `${field} is malformed`;
+  }
+  if (!carriesNumbers(score['arms'], ['lexical', 'dense', 'hybrid'], finiteNumber)) {
+    return 'arms must carry finite lexical, dense and hybrid scores';
+  }
+  const embedding = score['embedding'];
+  if (
+    !carriesNumbers(embedding, ['texts', 'requests', 'tokensEstimate'], nonNegativeInteger) ||
+    !carriesNumbers(embedding, ['estimatedCostCny', 'cnyPerMillionTokens'], finiteNumber)
+  ) {
+    return 'embedding must carry non-negative counts and finite amounts';
+  }
+  return null;
+}
+
+type QueryShardPiece = {
+  readonly shard: number;
+  readonly shards: number;
+  readonly score: BeirHybridScore;
+};
+
+/** One piece after its header and shape are checked, or the refusal that names the field. */
+function readQueryShard(
+  value: unknown,
+  count: number,
+  dataset: string,
+): BeirParse<QueryShardPiece> {
+  if (!isRecord(value)) return invalid('query shards: expected every piece to be an object.');
+  const index = value['shard'];
+  if (typeof index !== 'number' || !Number.isSafeInteger(index) || index < 0 || index >= count) {
+    return invalid(
+      `query shard: expected an integer in [0, ${count - 1}], found ${String(index)}.`,
+    );
+  }
+  if (value['shards'] !== count) {
+    return invalid(
+      `query shard ${index}: expected shards=${count}, found ${String(value['shards'])}.`,
+    );
+  }
+  const score = value['score'];
+  if (!isRecord(score)) return invalid(`query shard ${index}: score must be an object.`);
+  const problem = queryShardShapeProblem(score);
+  if (problem !== null) return invalid(`query shard ${index}: ${problem}.`);
+  if (score['dataset'] !== dataset) {
+    return invalid(
+      `query shard ${index}: dataset ${String(score['dataset'])} does not match ${dataset}.`,
+    );
+  }
+  return {
+    ok: true,
+    value: { shard: index, shards: count, score: score as unknown as BeirHybridScore },
+  };
+}
+
+type QueryShardEntry = {
+  readonly row: BeirHybridQueryScore;
+  readonly designs: readonly BeirFusionQueryScore[];
+  readonly rerank: BeirRerankQueryScore | undefined;
+};
+
+/**
+ * One piece's per-query ledger with every parallel list aligned to it.
+ *
+ * The fusion and rerank lists are indexed by position, not by query id: a score built by this
+ * module pushes all three lists in one loop, so a piece whose design list names a different query
+ * at the same position was not produced by that loop and cannot be merged by position.
+ */
+function queryShardRows(
+  score: BeirHybridScore,
+  index: number,
+): BeirParse<readonly QueryShardEntry[]> {
+  const rawRows: unknown = score.perQuery;
+  if (!Array.isArray(rawRows)) return invalid(`query shard ${index}: perQuery must be a list.`);
+  if (rawRows.length !== score.scored) {
+    return invalid(
+      `query shard ${index}: scored=${score.scored} but perQuery holds ${rawRows.length}.`,
+    );
+  }
+  const rows: BeirHybridQueryScore[] = [];
+  for (const value of rawRows) {
+    if (!isRecord(value)) {
+      return invalid(`query shard ${index}: a per-query entry is not an object.`);
+    }
+    const query = value['query'];
+    if (typeof query !== 'string') {
+      return invalid(`query shard ${index}: a per-query entry has no query id.`);
+    }
+    const ndcg10 = value['ndcg10'];
+    const lexical = value['lexical'];
+    const dense = value['dense'];
+    if (!finiteNumber(ndcg10) || !finiteNumber(lexical) || !finiteNumber(dense)) {
+      return invalid(`query shard ${index}: query ${query} carries a non-finite score.`);
+    }
+    const hits = value['hits'];
+    const gold = value['gold'];
+    const retrieved = value['retrieved'];
+    if (!nonNegativeInteger(hits) || !nonNegativeInteger(gold) || !nonNegativeInteger(retrieved)) {
+      return invalid(`query shard ${index}: query ${query} carries a non-integer count.`);
+    }
+    rows.push({ query, ndcg10, lexical, dense, hits, gold, retrieved });
+  }
+
+  let designs: readonly BeirFusionQueryScore[][] | undefined;
+  if (score.fusion !== undefined) {
+    const fusionRaw: unknown = score.fusion;
+    const designList = isRecord(fusionRaw) ? fusionRaw['designs'] : undefined;
+    if (!Array.isArray(designList) || designList.length === 0) {
+      return invalid(`query shard ${index}: fusion.designs must be a non-empty list.`);
+    }
+    const perDesign: BeirFusionQueryScore[][] = [];
+    for (const designRaw of designList) {
+      if (!isRecord(designRaw)) {
+        return invalid(`query shard ${index}: a fusion design is not an object.`);
+      }
+      const name = designRaw['name'];
+      if (typeof name !== 'string' || name === '') {
+        return invalid(`query shard ${index}: a fusion design has no name.`);
+      }
+      const weights = designRaw['weights'];
+      if (
+        !Array.isArray(weights) ||
+        weights.length !== 2 ||
+        !finiteNumber(weights[0]) ||
+        !finiteNumber(weights[1])
+      ) {
+        return invalid(
+          `query shard ${index}: fusion design ${name} must carry two finite weights.`,
+        );
+      }
+      const list = designRaw['perQuery'];
+      if (!Array.isArray(list) || list.length !== rows.length) {
+        return invalid(
+          `query shard ${index}: fusion design ${name} carries ${
+            Array.isArray(list) ? list.length : 'no list of'
+          } per-query scores for ${rows.length} queries.`,
+        );
+      }
+      const aligned: BeirFusionQueryScore[] = [];
+      for (const [position, rowValue] of list.entries()) {
+        if (!isRecord(rowValue)) {
+          return invalid(
+            `query shard ${index}: fusion design ${name} has a non-object per-query entry.`,
+          );
+        }
+        const query = rowValue['query'];
+        const ndcg10 = rowValue['ndcg10'];
+        if (query !== rows[position]!.query) {
+          return invalid(
+            `query shard ${index}: fusion design ${name} places query ${String(query)} where the query list holds ${rows[position]!.query}.`,
+          );
+        }
+        if (!finiteNumber(ndcg10)) {
+          return invalid(
+            `query shard ${index}: fusion design ${name} carries a non-finite score for query ${String(query)}.`,
+          );
+        }
+        aligned.push({ query, ndcg10 });
+      }
+      perDesign.push(aligned);
+    }
+    designs = perDesign;
+  }
+
+  let rerank: BeirRerankQueryScore[] | undefined;
+  if (score.rerank !== undefined) {
+    const rerankRaw: unknown = score.rerank;
+    if (!isRecord(rerankRaw)) return invalid(`query shard ${index}: rerank must be an object.`);
+    const model = rerankRaw['model'];
+    if (typeof model !== 'string' || model === '') {
+      return invalid(`query shard ${index}: rerank.model must be a non-empty string.`);
+    }
+    const pool = rerankRaw['pool'];
+    const pairs = rerankRaw['pairs'];
+    const moved = rerankRaw['moved'];
+    const ndcg10 = rerankRaw['ndcg10'];
+    if (
+      !positiveInteger(pool) ||
+      !nonNegativeInteger(pairs) ||
+      !nonNegativeInteger(moved) ||
+      !finiteNumber(ndcg10)
+    ) {
+      return invalid(
+        `query shard ${index}: rerank must carry a positive pool, non-negative counts and a finite score.`,
+      );
+    }
+    const list = rerankRaw['perQuery'];
+    if (!Array.isArray(list) || list.length !== rows.length) {
+      return invalid(
+        `query shard ${index}: rerank.perQuery does not hold one score per query (${rows.length}).`,
+      );
+    }
+    const aligned: BeirRerankQueryScore[] = [];
+    for (const [position, rowValue] of list.entries()) {
+      if (!isRecord(rowValue)) {
+        return invalid(`query shard ${index}: rerank.perQuery has a non-object entry.`);
+      }
+      const query = rowValue['query'];
+      const score10 = rowValue['ndcg10'];
+      if (query !== rows[position]!.query) {
+        return invalid(
+          `query shard ${index}: rerank.perQuery places query ${String(query)} where the query list holds ${rows[position]!.query}.`,
+        );
+      }
+      if (!finiteNumber(score10)) {
+        return invalid(
+          `query shard ${index}: rerank.perQuery carries a non-finite score for query ${String(query)}.`,
+        );
+      }
+      aligned.push({ query, ndcg10: score10 });
+    }
+    rerank = aligned;
+  }
+
+  return {
+    ok: true,
+    value: rows.map((row, position) => ({
+      row,
+      designs: designs === undefined ? [] : designs.map((list) => list[position]!),
+      rerank: rerank === undefined ? undefined : rerank[position]!,
+    })),
+  };
+}
+
+/** The choices that must agree across shards for their rows to belong to one reading. */
+function queryShardSignature(score: BeirHybridScore): string {
+  return JSON.stringify({
+    depth: score.depth,
+    analyzer: score.analyzer,
+    k1: score.k1,
+    b: score.b,
+    candidates: score.candidates,
+    rrfK: score.rrfK,
+    model: score.model,
+    dimensions: score.dimensions,
+    documents: score.documents,
+    truncatedDocuments: score.truncatedDocuments,
+    pricing: score.embedding.cnyPerMillionTokens,
+    fusion:
+      score.fusion === undefined
+        ? null
+        : score.fusion.designs.map((design) => ({
+            name: design.name,
+            weights: design.weights,
+          })),
+    rerank:
+      score.rerank === undefined ? null : { model: score.rerank.model, pool: score.rerank.pool },
+  });
+}
+
+/** What one piece's aggregate claims say against its own per-query rows, or `null` when equal. */
+function pieceAggregateProblem(
+  score: BeirHybridScore,
+  entries: readonly QueryShardEntry[],
+  index: number,
+): string | null {
+  let hybrid = 0;
+  let lexical = 0;
+  let dense = 0;
+  let empty = 0;
+  let missed = 0;
+  const designTotals = (score.fusion?.designs ?? []).map(() => 0);
+  let rerankTotal = 0;
+  for (const entry of entries) {
+    hybrid += entry.row.ndcg10;
+    lexical += entry.row.lexical;
+    dense += entry.row.dense;
+    if (entry.row.retrieved === 0) empty += 1;
+    if (entry.row.hits === 0) missed += 1;
+    for (const [designIndex, design] of entry.designs.entries()) {
+      designTotals[designIndex] = designTotals[designIndex]! + design.ndcg10;
+    }
+    if (entry.rerank !== undefined) rerankTotal += entry.rerank.ndcg10;
+  }
+  if (empty !== score.empty || missed !== score.missed) {
+    return (
+      `query shard ${index}: empty=${score.empty} and missed=${score.missed} disagree with its ` +
+      `own queries (${empty}, ${missed}).`
+    );
+  }
+  const mean = (total: number): number => (entries.length === 0 ? 0 : total / entries.length);
+  const claims: readonly [string, number, number][] = [
+    ['ndcg10', score.ndcg10, mean(hybrid)],
+    ['arms.lexical', score.arms.lexical, mean(lexical)],
+    ['arms.dense', score.arms.dense, mean(dense)],
+    ['arms.hybrid', score.arms.hybrid, mean(hybrid)],
+  ];
+  for (const [label, claimed, expected] of claims) {
+    if (Math.abs(claimed - expected) > 1e-9) {
+      return `query shard ${index}: ${label}=${claimed} disagrees with its own queries.`;
+    }
+  }
+  if (score.fusion !== undefined) {
+    for (const [designIndex, design] of score.fusion.designs.entries()) {
+      if (Math.abs(design.ndcg10 - mean(designTotals[designIndex]!)) > 1e-9) {
+        return `query shard ${index}: fusion design ${design.name} disagrees with its own queries.`;
+      }
+    }
+  }
+  if (score.rerank !== undefined && Math.abs(score.rerank.ndcg10 - mean(rerankTotal)) > 1e-9) {
+    return `query shard ${index}: rerank.ndcg10 disagrees with its own queries.`;
+  }
+  return null;
+}
+
+/**
+ * Merge query shards of one dataset into the unsharded reading.
+ *
+ * Every aggregate is re-added from the per-query ledgers in the dataset's query order, so the
+ * merged means are the unsharded sums rather than averages of shard means, and the order the
+ * pieces arrive in cannot change a number. Only the embedding counts are not recomputable: each
+ * shard embedded the whole corpus, and the merged counts are their sums. A piece that disagrees
+ * with the first about anything that shapes a score, whose own aggregates disagree with its rows,
+ * whose queries are outside the dataset's scored set, or whose union is short of that set is
+ * refused rather than merged.
+ */
+export function mergeBeirHybridQueryShards(
+  sources: BeirSources,
+  pieces: readonly BeirHybridQueryShard[],
+): BeirParse<BeirHybridScore> {
+  const raw: unknown = pieces;
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return invalid('pieces: expected a non-empty list of query-shard readings.');
+  }
+  const corpus = buildBeirTextCorpus(sources);
+  if (!corpus.ok) return corpus;
+  const scoredIds: string[] = [];
+  const goldById = new Map<string, number>();
+  for (const query of corpus.value.queries) {
+    const judged = corpus.value.judgements.get(query.id);
+    if (judged === undefined) continue;
+    let gold = 0;
+    for (const grade of judged.values()) if (grade > 0) gold += 1;
+    if (gold === 0) continue;
+    scoredIds.push(query.id);
+    goldById.set(query.id, gold);
+  }
+  const scoredSet = new Set(scoredIds);
+  const count = raw.length;
+  const seen = new Set<number>();
+  const collected = new Map<string, QueryShardEntry>();
+  let base: BeirHybridScore | undefined;
+  let signature = '';
+  let rerankPairs = 0;
+  let rerankMoved = 0;
+  let texts = 0;
+  let requests = 0;
+  let tokensEstimate = 0;
+  let estimatedCostCny = 0;
+  for (const value of raw) {
+    const read = readQueryShard(value, count, corpus.value.name);
+    if (!read.ok) return read;
+    const { shard: index, score } = read.value;
+    if (seen.has(index)) return invalid(`query shards: shard ${index} appears twice.`);
+    seen.add(index);
+    const rows = queryShardRows(score, index);
+    if (!rows.ok) return rows;
+    const pieceSignature = queryShardSignature(score);
+    if (base === undefined) {
+      base = score;
+      signature = pieceSignature;
+    } else if (pieceSignature !== signature) {
+      return invalid(
+        `query shard ${index}: depth, analyzer, BM25 constants, candidates, rrfK, model, ` +
+          'pricing, fusion designs or reranker disagree with the first shard.',
+      );
+    }
+    for (const entry of rows.value) {
+      const id = entry.row.query;
+      if (!scoredSet.has(id)) {
+        return invalid(
+          `query shard ${index}: query ${id} is not a scored query of ${corpus.value.name}.`,
+        );
+      }
+      if (collected.has(id)) {
+        return invalid(`query shards: query ${id} appears in two shards.`);
+      }
+      if (entry.row.gold !== goldById.get(id)) {
+        return invalid(
+          `query shard ${index}: query ${id} reports gold ${entry.row.gold} where the judgements hold ${goldById.get(id)}.`,
+        );
+      }
+      collected.set(id, entry);
+    }
+    const problem = pieceAggregateProblem(score, rows.value, index);
+    if (problem !== null) return invalid(problem);
+    rerankPairs += score.rerank?.pairs ?? 0;
+    rerankMoved += score.rerank?.moved ?? 0;
+    texts += score.embedding.texts;
+    requests += score.embedding.requests;
+    tokensEstimate += score.embedding.tokensEstimate;
+    estimatedCostCny += score.embedding.estimatedCostCny;
+  }
+  if (collected.size !== scoredIds.length) {
+    return invalid(
+      `query shards: the pieces cover ${collected.size} of ${scoredIds.length} scored queries, ` +
+        'so the merge would be a mean over a partial population.',
+    );
+  }
+  const head = base!;
+  const scored = scoredIds.length;
+  let hybridTotal = 0;
+  let lexicalTotal = 0;
+  let denseTotal = 0;
+  let empty = 0;
+  let missed = 0;
+  const designTotals: number[] = (head.fusion?.designs ?? []).map(() => 0);
+  const designPerQuery: BeirFusionQueryScore[][] = (head.fusion?.designs ?? []).map(() => []);
+  let rerankTotal = 0;
+  const rerankPerQuery: BeirRerankQueryScore[] = [];
+  const perQuery: BeirHybridQueryScore[] = [];
+  for (const id of scoredIds) {
+    const entry = collected.get(id)!;
+    const row = entry.row;
+    perQuery.push(Object.freeze(row));
+    hybridTotal += row.ndcg10;
+    lexicalTotal += row.lexical;
+    denseTotal += row.dense;
+    if (row.retrieved === 0) empty += 1;
+    if (row.hits === 0) missed += 1;
+    for (const [designIndex, design] of entry.designs.entries()) {
+      designTotals[designIndex] = designTotals[designIndex]! + design.ndcg10;
+      designPerQuery[designIndex]!.push(Object.freeze(design));
+    }
+    if (entry.rerank !== undefined) {
+      rerankTotal += entry.rerank.ndcg10;
+      rerankPerQuery.push(Object.freeze(entry.rerank));
+    }
+  }
+  const mean = (total: number): number => (scored === 0 ? 0 : total / scored);
+  const fusion =
+    head.fusion === undefined
+      ? undefined
+      : Object.freeze({
+          designs: Object.freeze(
+            head.fusion.designs.map((design, designIndex) =>
+              Object.freeze({
+                name: design.name,
+                weights: design.weights,
+                ndcg10: mean(designTotals[designIndex]!),
+                perQuery: Object.freeze(designPerQuery[designIndex]!),
+              }),
+            ),
+          ),
+        });
+  const rerankScore =
+    head.rerank === undefined
+      ? undefined
+      : Object.freeze({
+          model: head.rerank.model,
+          pool: head.rerank.pool,
+          ndcg10: mean(rerankTotal),
+          pairs: rerankPairs,
+          moved: rerankMoved,
+          perQuery: Object.freeze(rerankPerQuery),
+        });
+  return {
+    ok: true,
+    value: Object.freeze({
+      dataset: head.dataset,
+      depth: head.depth,
+      analyzer: head.analyzer,
+      k1: head.k1,
+      b: head.b,
+      candidates: head.candidates,
+      rrfK: head.rrfK,
+      model: head.model,
+      dimensions: head.dimensions,
+      documents: head.documents,
+      truncatedDocuments: head.truncatedDocuments,
+      scored,
+      empty,
+      missed,
+      ndcg10: mean(hybridTotal),
+      arms: Object.freeze({
+        lexical: mean(lexicalTotal),
+        dense: mean(denseTotal),
+        hybrid: mean(hybridTotal),
+      }),
+      perQuery: Object.freeze(perQuery),
+      ...(fusion === undefined ? {} : { fusion }),
+      ...(rerankScore === undefined ? {} : { rerank: rerankScore }),
+      embedding: Object.freeze({
+        texts,
+        requests,
+        tokensEstimate,
+        estimatedCostCny,
+        cnyPerMillionTokens: head.embedding.cnyPerMillionTokens,
+      }),
+    }),
+  };
 }

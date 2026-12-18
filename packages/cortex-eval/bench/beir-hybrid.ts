@@ -7,6 +7,8 @@
  *                                           [--depth 10] [--max-chars 12000] [--candidates 100]
  *                                           [--analyzer english] [--k1 1.2] [--b 0.75] [--rrf-k 60]
  *                                           [--price-per-million 0.5] [--rerank] [--rerank-pool 100]
+ *                                           [--shard i --shards N | --from-shards dir]
+ *                                           [--query-shard i --query-shards N | --from-query-shards dir]
  *
  * ## Why this arm exists
  *
@@ -23,6 +25,18 @@
  * `RERANK_API_KEY` / `RERANK_MODEL` (the workflow serves a local fastembed cross-encoder over the
  * same `/rerank` protocol, so the eval calls the same adapter a deployment would). The report adds
  * a `rerank` block with paired per-query scores against the hybrid order.
+ *
+ * ## Two sharding modes
+ *
+ * `--shard/--shards` and `--from-shards` split the dense document channel: a shard emits its top
+ * candidates per query and the merge scores the lexical channel, fusion and every metric over the
+ * full corpus (`--rerank` belongs to the merge).
+ *
+ * `--query-shard/--query-shards` and `--from-query-shards` split the query population instead: a
+ * shard scores the full corpus on its queries including the cross-encoder stage and writes
+ * `{provenance, queryShard: {shard, shards, score}}`; the merge re-adds the per-query ledgers in
+ * dataset order without an embedding credential or a reranker, because every score it needs is
+ * already in the pieces. The two modes cannot be combined.
  *
  * ## Cost
  *
@@ -47,10 +61,12 @@ import { DENSE_MAX_CHARS, EMBEDDING3_PRICING } from '../src/beir-dense.js';
 import { BEIR_FUSION_DESIGNS } from '../src/beir-fusion.js';
 import {
   HYBRID_CANDIDATES,
+  mergeBeirHybridQueryShards,
   scoreBeirHybrid,
   scoreBeirHybridFromShards,
   scoreBeirHybridShard,
   type BeirFusionDesignScore,
+  type BeirHybridQueryShard,
   type BeirHybridScore,
   type BeirHybridShard,
 } from '../src/beir-hybrid.js';
@@ -75,6 +91,9 @@ type Args = {
   readonly shard: number | null;
   readonly shards: number | null;
   readonly fromShards: string | null;
+  readonly queryShard: number | null;
+  readonly queryShards: number | null;
+  readonly fromQueryShards: string | null;
 };
 
 function parseAnalyzer(value: string): AnalyzerName {
@@ -103,6 +122,9 @@ function parseArgs(argv: readonly string[]): Args {
   let shard: number | null = null;
   let shards: number | null = null;
   let fromShards: string | null = null;
+  let queryShard: number | null = null;
+  let queryShards: number | null = null;
+  let fromQueryShards: string | null = null;
   for (let at = 0; at < argv.length; at += 1) {
     const flag = argv[at];
     const value = argv[at + 1];
@@ -162,16 +184,38 @@ function parseArgs(argv: readonly string[]): Args {
     } else if (flag === '--from-shards' && value !== undefined) {
       fromShards = value;
       at += 1;
+    } else if (flag === '--query-shard' && value !== undefined) {
+      queryShard = Number(value);
+      at += 1;
+    } else if (flag === '--query-shards' && value !== undefined) {
+      queryShards = Number(value);
+      at += 1;
+    } else if (flag === '--from-query-shards' && value !== undefined) {
+      fromQueryShards = value;
+      at += 1;
     }
   }
   if (data === '')
     throw new Error('--data <dir> is required: the directory holding <dataset>/ subdirs');
   if ((shard === null) !== (shards === null))
     throw new Error('--shard and --shards must be given together');
+  if ((queryShard === null) !== (queryShards === null))
+    throw new Error('--query-shard and --query-shards must be given together');
   if (fromShards !== null && shard !== null)
     throw new Error('--from-shards cannot be combined with --shard/--shards');
+  if (fromQueryShards !== null && queryShard !== null)
+    throw new Error('--from-query-shards cannot be combined with --query-shard/--query-shards');
+  if (fromShards !== null && fromQueryShards !== null)
+    throw new Error('--from-shards and --from-query-shards cannot be combined');
+  if ((shard !== null || fromShards !== null) && (queryShard !== null || fromQueryShards !== null))
+    throw new Error(
+      'dense document sharding (--shard/--shards, --from-shards) cannot be combined with query ' +
+        'sharding (--query-shard/--query-shards, --from-query-shards)',
+    );
   if (fromShards !== null && fromShards.trim() === '')
     throw new Error('--from-shards: expected a directory path');
+  if (fromQueryShards !== null && fromQueryShards.trim() === '')
+    throw new Error('--from-query-shards: expected a directory path');
   if (!Number.isFinite(intervalMs) || intervalMs < 0) {
     throw new Error(`--interval-ms: ${String(intervalMs)} is not a duration`);
   }
@@ -197,6 +241,9 @@ function parseArgs(argv: readonly string[]): Args {
     shard,
     shards,
     fromShards,
+    queryShard,
+    queryShards,
+    fromQueryShards,
   };
 }
 
@@ -242,7 +289,15 @@ type Row = {
 function rowFromScore(value: BeirHybridScore): Row {
   let rowRerank: Row['rerank'];
   if (value.rerank !== undefined) {
-    const baseline = value.perQuery;
+    // The ledger carries the lexical and dense per-query scores for a query-shard merge; the
+    // report's baseline rows keep the five fields every archived report has carried.
+    const baseline = value.perQuery.map((row) => ({
+      query: row.query,
+      ndcg10: row.ndcg10,
+      hits: row.hits,
+      gold: row.gold,
+      retrieved: row.retrieved,
+    }));
     const reranked = value.rerank.perQuery;
     let delta = 0;
     let wins = 0;
@@ -375,12 +430,11 @@ function renderReport(context: {
     readonly detail: string;
   }[];
   readonly spentEstimate: number;
-  readonly reranker: OpenAICompatibleReranker | null;
-  readonly rerankModel: string;
+  readonly rerank: { readonly model: string } | null;
   readonly shardCount: number | null;
+  readonly queryShardCount: number | null;
 }): void {
-  const { args, provenance, rows, skipped, failures, spentEstimate, reranker, rerankModel } =
-    context;
+  const { args, provenance, rows, skipped, failures, spentEstimate, rerank } = context;
   const mean = {
     hybrid: meanNdcg10(rows.map((row) => row.ndcg10)),
     lexical: meanNdcg10(rows.map((row) => row.arms.lexical)),
@@ -448,10 +502,10 @@ function renderReport(context: {
     rerankPairsQueries += count;
   }
   const rerankSummary =
-    reranker === null
+    rerank === null
       ? null
       : {
-          model: rerankModel,
+          model: rerank.model,
           // The requested pool, not the candidate depth: run `50319139852` failed before any row
           // existed and its report claimed `pool: 100` (the candidate depth) while the dispatch
           // had asked for 30, because the fallback only had `args.candidates` to stand on.
@@ -488,6 +542,7 @@ function renderReport(context: {
     budgetCny: args.budgetCny,
     pricing: pricingFor(args, provenance),
     ...(context.shardCount === null ? {} : { shards: context.shardCount }),
+    ...(context.queryShardCount === null ? {} : { queryShards: context.queryShardCount }),
     provenance,
     rows,
     mean,
@@ -500,7 +555,7 @@ function renderReport(context: {
   const pricing = pricingFor(args, provenance);
   const lines = [
     `# BEIR hybrid arm — depth ${args.depth}, model ${provenance.model ?? 'unknown'} @ ${provenance.dimensions} dims, maxChars ${args.maxChars}`,
-    `# lexical: BM25 analyzer=${args.analyzer} k1=${args.k1} b=${args.b}; fusion: RRF k=${args.rrfK}, candidates=${args.candidates}${rerankSummary === null ? '' : `; rerank: ${rerankSummary.model} over ${rerankSummary.pool}`}${context.shardCount === null ? '' : `; dense sharding: ${context.shardCount} shard(s)`}`,
+    `# lexical: BM25 analyzer=${args.analyzer} k1=${args.k1} b=${args.b}; fusion: RRF k=${args.rrfK}, candidates=${args.candidates}${rerankSummary === null ? '' : `; rerank: ${rerankSummary.model} over ${rerankSummary.pool}`}${context.shardCount === null ? '' : `; dense sharding: ${context.shardCount} shard(s)`}${context.queryShardCount === null ? '' : `; query sharding: ${context.queryShardCount} shard(s)`}`,
     `# pricing: ${pricing.model} ${pricing.cnyPerMillionTokens} CNY/M tokens (${pricing.source})`,
     '',
     '| dataset | lexical | dense | hybrid | scored | docs | truncated | empty | missed | tokens est | cost est CNY |',
@@ -718,16 +773,178 @@ async function runMerge(args: Args): Promise<void> {
     skipped: [],
     failures,
     spentEstimate: result.ok ? result.value.embedding.estimatedCostCny : 0,
-    reranker,
-    rerankModel,
+    rerank: reranker === null ? null : { model: rerankModel },
     shardCount: pieces.length,
+    queryShardCount: null,
+  });
+}
+
+async function runQueryShard(args: Args): Promise<void> {
+  const wanted = args.only;
+  if (wanted.length !== 1) {
+    console.error(
+      'beir-hybrid: --query-shard/--query-shards expects exactly one dataset in --only',
+    );
+    process.exit(2);
+  }
+  if (args.out === null) {
+    console.error('beir-hybrid: --query-shard requires --out <file>');
+    process.exit(2);
+  }
+  const dataset = wanted[0]!;
+  const sources = readDataset(args.data, dataset);
+  if (sources === null) process.exit(2);
+  const { embedding, provenance } = createEmbeddingWithProvenanceFromEnv(process.env);
+  if (provenance.provider !== 'openai-compatible') {
+    console.error(
+      'beir-hybrid: no embedding credential in the environment (ZHIPU_API_KEY); refusing to score the offline hash vectors as a dense channel',
+    );
+    process.exit(2);
+  }
+  const { reranker, rerankModel } = buildReranker(args);
+  const preflight = await preflightEmbedding(embedding);
+  if (!preflight.ok) {
+    console.error(
+      `beir-hybrid: embedding preflight failed (vectors=${preflight.vectors}, dimension=${preflight.dimension}): ${preflight.message}`,
+    );
+    process.exit(3);
+  }
+  setEmbeddingBatchIntervalMs(args.intervalMs);
+  const pricing = pricingFor(args, provenance);
+  const scored = await scoreBeirHybrid(sources, embedding, {
+    depth: args.depth,
+    maxChars: args.maxChars,
+    candidates: args.candidates,
+    batchIntervalMs: args.intervalMs,
+    budgetCny: args.budgetCny,
+    pricing,
+    analyzer: args.analyzer,
+    k1: args.k1,
+    b: args.b,
+    rrfK: args.rrfK,
+    fusionDesigns: BEIR_FUSION_DESIGNS,
+    queryShard: { shard: args.queryShard!, shards: args.queryShards! },
+    ...(reranker === null
+      ? {}
+      : {
+          rerank: {
+            score: reranker.score,
+            model: rerankModel,
+            ...(args.rerankPool === null ? {} : { pool: args.rerankPool }),
+          },
+        }),
+  });
+  if (!scored.ok) {
+    console.error(`beir-hybrid query shard refused: ${scored.reason}: ${scored.detail}`);
+    process.exit(1);
+  }
+  const piece: BeirHybridQueryShard = {
+    shard: args.queryShard!,
+    shards: args.queryShards!,
+    score: scored.value,
+  };
+  writeFileSync(args.out, `${JSON.stringify({ provenance, queryShard: piece }, null, 2)}\n`);
+  console.error(
+    `query shard ${piece.shard}/${piece.shards} of ${dataset}: ${scored.value.scored} scored queries over ${scored.value.documents} docs, ${scored.value.embedding.requests} request(s), est ${scored.value.embedding.estimatedCostCny.toFixed(4)} CNY`,
+  );
+}
+
+async function runQueryShardMerge(args: Args): Promise<void> {
+  const wanted = args.only;
+  if (wanted.length !== 1) {
+    console.error('beir-hybrid: --from-query-shards expects exactly one dataset in --only');
+    process.exit(2);
+  }
+  const dataset = wanted[0]!;
+  const sources = readDataset(args.data, dataset);
+  if (sources === null) process.exit(2);
+  if (args.fromQueryShards === null) process.exit(2);
+  const names = readdirSync(args.fromQueryShards)
+    .filter((name) => name.endsWith('.json'))
+    .sort();
+  if (names.length === 0) {
+    console.error(`beir-hybrid: no query shard json under ${args.fromQueryShards}`);
+    process.exit(2);
+  }
+  const pieces: BeirHybridQueryShard[] = [];
+  let provenance: EmbeddingProvenance | undefined;
+  for (const name of names) {
+    const file = join(args.fromQueryShards, name);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(file, 'utf8'));
+    } catch (error) {
+      console.error(`beir-hybrid: ${name} is not valid JSON: ${String(error)}`);
+      process.exit(2);
+    }
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      console.error(`beir-hybrid: ${name} is not a query shard record`);
+      process.exit(2);
+    }
+    const record = raw as Record<string, unknown>;
+    const recordProvenance = record['provenance'];
+    const recordQueryShard = record['queryShard'];
+    if (
+      typeof recordProvenance !== 'object' ||
+      recordProvenance === null ||
+      Array.isArray(recordProvenance) ||
+      typeof recordQueryShard !== 'object' ||
+      recordQueryShard === null ||
+      Array.isArray(recordQueryShard)
+    ) {
+      console.error(`beir-hybrid: ${name} does not carry both provenance and queryShard records`);
+      process.exit(2);
+    }
+    const shardProvenance = recordProvenance as EmbeddingProvenance;
+    if (provenance === undefined) provenance = shardProvenance;
+    else if (JSON.stringify(provenance) !== JSON.stringify(shardProvenance)) {
+      console.error(`beir-hybrid: ${name} provenance disagrees with the first shard`);
+      process.exit(2);
+    }
+    pieces.push(recordQueryShard as BeirHybridQueryShard);
+  }
+  if (provenance === undefined) {
+    console.error('beir-hybrid: no query shard provenance was read');
+    process.exit(2);
+  }
+  const merged = mergeBeirHybridQueryShards(sources, pieces);
+  const rows: Row[] = [];
+  const failures: { readonly dataset: string; readonly reason: string; readonly detail: string }[] =
+    [];
+  if (!merged.ok) {
+    failures.push({ dataset, reason: merged.reason, detail: merged.detail });
+  } else {
+    rows.push(rowFromScore(merged.value));
+    console.error(
+      `merged ${dataset} from ${pieces.length} query shard(s): hybrid ${merged.value.ndcg10.toFixed(4)} (lexical ${merged.value.arms.lexical.toFixed(4)}, dense ${merged.value.arms.dense.toFixed(4)}${merged.value.rerank === undefined ? '' : `, reranked ${merged.value.rerank.ndcg10.toFixed(4)}`}; ${merged.value.scored} queries, ${merged.value.documents} docs, est ${merged.value.embedding.estimatedCostCny.toFixed(4)} CNY)`,
+    );
+  }
+  renderReport({
+    args,
+    provenance,
+    rows,
+    skipped: [],
+    failures,
+    spentEstimate: merged.ok ? merged.value.embedding.estimatedCostCny : 0,
+    rerank:
+      merged.ok && merged.value.rerank !== undefined ? { model: merged.value.rerank.model } : null,
+    shardCount: null,
+    queryShardCount: pieces.length,
   });
 }
 
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
+  if (args.fromQueryShards !== null) {
+    await runQueryShardMerge(args);
+    return;
+  }
   if (args.fromShards !== null) {
     await runMerge(args);
+    return;
+  }
+  if (args.queryShard !== null) {
+    await runQueryShard(args);
     return;
   }
   if (args.shard !== null) {
@@ -824,9 +1041,9 @@ async function main(): Promise<void> {
     skipped,
     failures,
     spentEstimate,
-    reranker,
-    rerankModel,
+    rerank: reranker === null ? null : { model: rerankModel },
     shardCount: null,
+    queryShardCount: null,
   });
 }
 

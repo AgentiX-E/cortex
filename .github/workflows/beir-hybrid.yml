@@ -94,10 +94,18 @@ on:
           - local-jina-reranker-turbo
 
       shard_count:
-        description: 'Documents shards for the dense channel: 1 (one job, the default) or 2-12 parallel jobs of one dataset. Above 1 the dataset must be a single name in `datasets`, the dense shards run as a matrix and one merge job recomputes the lexical channel, fusion and metrics over the full corpus. The merged reading equals the unsharded reading because each shard contributes its top candidates by global (score, index) order.'
+        description: 'Shards of one dataset, split the way shard_unit names: 1 (one job, the default) or 2-12 parallel jobs of one dataset. Above 1 the dataset must be a single name in `datasets` and the shards run as a matrix with one merge job. With shard_unit=documents each shard contributes its top candidates by global (score, index) order and the merge recomputes the lexical channel, fusion, rerank and metrics; with shard_unit=queries each shard scores the full corpus on its queries including the cross-encoder stage and the merge re-adds the per-query ledgers. Either merged reading equals the unsharded reading.'
         required: false
         default: '1'
         type: string
+      shard_unit:
+        description: 'What shard_count splits: documents (the default) splits the dense document channel across jobs and one merge job recomputes the lexical channel, fusion, rerank and metrics; queries splits the query population across jobs that each score the full corpus on their own queries including the cross-encoder stage, and one merge job re-adds their per-query ledgers. Choose queries when the cross-encoder over the query set is what exceeds the job ceiling: runs 50347453054 (arguana, jina-reranker-v2) and 50347856328 (arguana, bge-reranker-v2-m3-int8) were cancelled at 350 minutes. Ignored when shard_count is 1.'
+        required: false
+        default: 'documents'
+        type: choice
+        options:
+          - documents
+          - queries
 permissions:
   contents: read
 
@@ -147,170 +155,15 @@ jobs:
 
       - name: Start the local embedding server
         if: ${{ startsWith(github.event.inputs.embedding_backend || 'local-bge-small', 'local-') }}
-        env:
-          EMBEDDING_BACKEND: ${{ github.event.inputs.embedding_backend || 'local-bge-small' }}
-        run: |
-          set -euo pipefail
-          python3 -m pip install --quiet --disable-pip-version-check fastembed
-          cat > "$RUNNER_TEMP/embedding_server.py" <<'PY'
-          import json
-          import os
-          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-          import numpy as np
-          from fastembed import TextEmbedding
-
-          MODEL_NAME = (
-              'BAAI/bge-base-en-v1.5'
-              if os.environ.get('EMBEDDING_BACKEND') == 'local-bge-base'
-              else 'BAAI/bge-small-en-v1.5'
-          )
-          MODEL = f'{MODEL_NAME} (INT8 ONNX via fastembed)'
-          model = TextEmbedding(model_name=MODEL_NAME)
-
-
-          def encode(texts):
-              vectors = np.asarray(list(model.embed(texts, batch_size=64)), dtype=np.float32)
-              norms = np.linalg.norm(vectors, axis=1, keepdims=True)
-              norms[norms == 0] = 1.0
-              return vectors / norms
-
-
-          class Handler(BaseHTTPRequestHandler):
-              def log_message(self, *args):
-                  pass
-
-              def do_POST(self):
-                  if self.path.rstrip('/') != '/v1/embeddings':
-                      self.send_response(404)
-                      self.end_headers()
-                      return
-                  length = int(self.headers.get('Content-Length', '0'))
-                  payload = json.loads(self.rfile.read(length) or b'{}')
-                  texts = payload.get('input', [])
-                  if isinstance(texts, str):
-                      texts = [texts]
-                  vectors = encode(texts)
-                  data = [
-                      {'object': 'embedding', 'index': index, 'embedding': [float(x) for x in vector]}
-                      for index, vector in enumerate(vectors)
-                  ]
-                  body = json.dumps(
-                      {
-                          'object': 'list',
-                          'data': data,
-                          'model': MODEL,
-                          'usage': {'prompt_tokens': 0, 'total_tokens': 0},
-                      }
-                  ).encode()
-                  self.send_response(200)
-                  self.send_header('Content-Type', 'application/json')
-                  self.send_header('Content-Length', str(len(body)))
-                  self.end_headers()
-                  self.wfile.write(body)
-
-
-          ThreadingHTTPServer(('127.0.0.1', 8787), Handler).serve_forever()
-          PY
-          nohup python3 "$RUNNER_TEMP/embedding_server.py" > "$RUNNER_TEMP/embedding_server.log" 2>&1 &
-          for attempt in $(seq 1 180); do
-            if curl -fsS --max-time 60 -X POST http://127.0.0.1:8787/v1/embeddings \
-              -H 'Content-Type: application/json' \
-              -d '{"model":"BAAI/bge-small-en-v1.5 (INT8 ONNX via fastembed)","input":["warmup"]}' -o /dev/null; then
-              exit 0
-            fi
-            sleep 2
-          done
-          cat "$RUNNER_TEMP/embedding_server.log" >&2
-          exit 1
-
-      - name: Name the local cross-encoder model
-        if: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' }}
-        env:
-          RERANK_BACKEND: ${{ github.event.inputs.rerank_backend }}
-        run: |
-          set -euo pipefail
-          case "$RERANK_BACKEND" in
-            local-ms-marco-minilm) name='Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)' ;;
-            local-minilm-l12) name='Xenova/ms-marco-MiniLM-L-12-v2 (ONNX via fastembed)' ;;
-            local-bge-reranker-base) name='BAAI/bge-reranker-base (ONNX via fastembed)' ;;
-            local-bge-reranker-v2-m3-int8) name='BAAI/bge-reranker-v2-m3-int8 (ONNX INT8 via fastembed)' ;;
-            local-jina-reranker-v2) name='jinaai/jina-reranker-v2-base-multilingual (ONNX via fastembed)' ;;
-            local-jina-reranker-turbo) name='jinaai/jina-reranker-v1-turbo-en (ONNX via fastembed)' ;;
-            *) echo "::error::unknown rerank_backend '$RERANK_BACKEND'"; exit 1 ;;
-          esac
-          echo "RERANK_MODEL=$name" >> "$GITHUB_ENV"
+        uses: ./.github/actions/start-local-embedding
+        with:
+          backend: ${{ github.event.inputs.embedding_backend || 'local-bge-small' }}
 
       - name: Start the local cross-encoder rerank server
         if: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' }}
-        env:
-          RERANK_BACKEND: ${{ github.event.inputs.rerank_backend }}
-        run: |
-          set -euo pipefail
-          cat > "$RUNNER_TEMP/rerank_server.py" <<'PY'
-          import json
-          import os
-          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-          from fastembed.rerank.cross_encoder import TextCrossEncoder
-
-          MODELS = {
-              'local-ms-marco-minilm': ('Xenova/ms-marco-MiniLM-L-6-v2', 'Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)'),
-              'local-minilm-l12': ('Xenova/ms-marco-MiniLM-L-12-v2', 'Xenova/ms-marco-MiniLM-L-12-v2 (ONNX via fastembed)'),
-              'local-bge-reranker-base': ('BAAI/bge-reranker-base', 'BAAI/bge-reranker-base (ONNX via fastembed)'),
-              'local-bge-reranker-v2-m3-int8': ('BAAI/bge-reranker-v2-m3-int8', 'BAAI/bge-reranker-v2-m3-int8 (ONNX INT8 via fastembed)'),
-              'local-jina-reranker-v2': ('jinaai/jina-reranker-v2-base-multilingual', 'jinaai/jina-reranker-v2-base-multilingual (ONNX via fastembed)'),
-              'local-jina-reranker-turbo': ('jinaai/jina-reranker-v1-turbo-en', 'jinaai/jina-reranker-v1-turbo-en (ONNX via fastembed)'),
-          }
-          BACKEND = os.environ.get('RERANK_BACKEND', 'local-ms-marco-minilm')
-          if BACKEND not in MODELS:
-              raise SystemExit(f'unknown rerank backend: {BACKEND}')
-          MODEL_NAME, MODEL = MODELS[BACKEND]
-          model = TextCrossEncoder(model_name=MODEL_NAME)
-
-
-          class Handler(BaseHTTPRequestHandler):
-              def log_message(self, *args):
-                  pass
-
-              def do_POST(self):
-                  if self.path.rstrip('/') not in ('/v1/rerank', '/rerank'):
-                      self.send_response(404)
-                      self.end_headers()
-                      return
-                  length = int(self.headers.get('Content-Length', '0'))
-                  payload = json.loads(self.rfile.read(length) or b'{}')
-                  query = payload.get('query', '')
-                  documents = payload.get('documents', [])
-                  scores = [float(score) for score in model.rerank(query, documents, batch_size=32)]
-                  results = sorted(
-                      [
-                          {'index': index, 'relevance_score': score}
-                          for index, score in enumerate(scores)
-                      ],
-                      key=lambda entry: (-entry['relevance_score'], entry['index']),
-                  )
-                  body = json.dumps({'results': results, 'model': MODEL}).encode()
-                  self.send_response(200)
-                  self.send_header('Content-Type', 'application/json')
-                  self.send_header('Content-Length', str(len(body)))
-                  self.end_headers()
-                  self.wfile.write(body)
-
-
-          ThreadingHTTPServer(('127.0.0.1', 8788), Handler).serve_forever()
-          PY
-          nohup python3 "$RUNNER_TEMP/rerank_server.py" > "$RUNNER_TEMP/rerank_server.log" 2>&1 &
-          for attempt in $(seq 1 300); do
-            if curl -fsS --max-time 60 -X POST http://127.0.0.1:8788/v1/rerank \
-              -H 'Content-Type: application/json' \
-              -d '{"model":"warmup","query":"warmup","documents":["warmup"]}' -o /dev/null; then
-              exit 0
-            fi
-            sleep 2
-          done
-          cat "$RUNNER_TEMP/rerank_server.log" >&2
-          exit 1
+        uses: ./.github/actions/start-local-rerank
+        with:
+          backend: ${{ github.event.inputs.rerank_backend }}
 
       - name: Score the hybrid arm
         working-directory: packages/cortex-eval
@@ -395,7 +248,7 @@ jobs:
   beir-hybrid-shard:
     name: beir hybrid shard ${{ matrix.shard }} (${{ github.event.inputs.embedding_backend || 'local-bge-small' }})
     needs: plan
-    if: ${{ (github.event.inputs.shard_count || '1') != '1' }}
+    if: ${{ (github.event.inputs.shard_count || '1') != '1' && (github.event.inputs.shard_unit || 'documents') == 'documents' }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
@@ -439,82 +292,9 @@ jobs:
 
       - name: Start the local embedding server
         if: ${{ startsWith(github.event.inputs.embedding_backend || 'local-bge-small', 'local-') }}
-        env:
-          EMBEDDING_BACKEND: ${{ github.event.inputs.embedding_backend || 'local-bge-small' }}
-        run: |
-          set -euo pipefail
-          python3 -m pip install --quiet --disable-pip-version-check fastembed
-          cat > "$RUNNER_TEMP/embedding_server.py" <<'PY'
-          import json
-          import os
-          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-          import numpy as np
-          from fastembed import TextEmbedding
-
-          MODEL_NAME = (
-              'BAAI/bge-base-en-v1.5'
-              if os.environ.get('EMBEDDING_BACKEND') == 'local-bge-base'
-              else 'BAAI/bge-small-en-v1.5'
-          )
-          MODEL = f'{MODEL_NAME} (INT8 ONNX via fastembed)'
-          model = TextEmbedding(model_name=MODEL_NAME)
-
-
-          def encode(texts):
-              vectors = np.asarray(list(model.embed(texts, batch_size=64)), dtype=np.float32)
-              norms = np.linalg.norm(vectors, axis=1, keepdims=True)
-              norms[norms == 0] = 1.0
-              return vectors / norms
-
-
-          class Handler(BaseHTTPRequestHandler):
-              def log_message(self, *args):
-                  pass
-
-              def do_POST(self):
-                  if self.path.rstrip('/') != '/v1/embeddings':
-                      self.send_response(404)
-                      self.end_headers()
-                      return
-                  length = int(self.headers.get('Content-Length', '0'))
-                  payload = json.loads(self.rfile.read(length) or b'{}')
-                  texts = payload.get('input', [])
-                  if isinstance(texts, str):
-                      texts = [texts]
-                  vectors = encode(texts)
-                  data = [
-                      {'object': 'embedding', 'index': index, 'embedding': [float(x) for x in vector]}
-                      for index, vector in enumerate(vectors)
-                  ]
-                  body = json.dumps(
-                      {
-                          'object': 'list',
-                          'data': data,
-                          'model': MODEL,
-                          'usage': {'prompt_tokens': 0, 'total_tokens': 0},
-                      }
-                  ).encode()
-                  self.send_response(200)
-                  self.send_header('Content-Type', 'application/json')
-                  self.send_header('Content-Length', str(len(body)))
-                  self.end_headers()
-                  self.wfile.write(body)
-
-
-          ThreadingHTTPServer(('127.0.0.1', 8787), Handler).serve_forever()
-          PY
-          nohup python3 "$RUNNER_TEMP/embedding_server.py" > "$RUNNER_TEMP/embedding_server.log" 2>&1 &
-          for attempt in $(seq 1 180); do
-            if curl -fsS --max-time 60 -X POST http://127.0.0.1:8787/v1/embeddings \
-              -H 'Content-Type: application/json' \
-              -d '{"model":"BAAI/bge-small-en-v1.5 (INT8 ONNX via fastembed)","input":["warmup"]}' -o /dev/null; then
-              exit 0
-            fi
-            sleep 2
-          done
-          cat "$RUNNER_TEMP/embedding_server.log" >&2
-          exit 1
+        uses: ./.github/actions/start-local-embedding
+        with:
+          backend: ${{ github.event.inputs.embedding_backend || 'local-bge-small' }}
 
       - name: Score the dense shard
         working-directory: packages/cortex-eval
@@ -557,10 +337,123 @@ jobs:
           path: ${{ runner.temp }}/beir/shard-${{ matrix.shard }}.json
           if-no-files-found: warn
 
+  beir-hybrid-query-shard:
+    name: beir hybrid query shard ${{ matrix.shard }} (${{ github.event.inputs.embedding_backend || 'local-bge-small' }})
+    needs: plan
+    if: ${{ (github.event.inputs.shard_count || '1') != '1' && (github.event.inputs.shard_unit || 'documents') == 'queries' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Fetch the BEIR dataset
+        env:
+          DATASET: ${{ github.event.inputs.datasets }}
+        run: |
+          set -euo pipefail
+          dataset="$(printf '%s' "$DATASET" | tr -d '[:space:]')"
+          mkdir -p "$RUNNER_TEMP/beir"
+          echo "::group::fetch $dataset"
+          curl -fSL --retry 3 --retry-delay 5 --connect-timeout 30 \
+            -o "$RUNNER_TEMP/beir/$dataset.zip" \
+            "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/$dataset.zip"
+          unzip -q -o "$RUNNER_TEMP/beir/$dataset.zip" -d "$RUNNER_TEMP/beir"
+          rm -f "$RUNNER_TEMP/beir/$dataset.zip"
+          echo "::endgroup::"
+          du -sh "$RUNNER_TEMP"/beir/*
+
+      - name: Start the local embedding server
+        if: ${{ startsWith(github.event.inputs.embedding_backend || 'local-bge-small', 'local-') }}
+        uses: ./.github/actions/start-local-embedding
+        with:
+          backend: ${{ github.event.inputs.embedding_backend || 'local-bge-small' }}
+
+      - name: Start the local cross-encoder rerank server
+        if: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' }}
+        uses: ./.github/actions/start-local-rerank
+        with:
+          backend: ${{ github.event.inputs.rerank_backend }}
+
+      - name: Score the query shard
+        working-directory: packages/cortex-eval
+        env:
+          EMBEDDING_BACKEND: ${{ github.event.inputs.embedding_backend }}
+          ZHIPU_API_KEY: ${{ github.event.inputs.embedding_backend == 'zhipu' && secrets.ZHIPU_API_KEY || '' }}
+          EMBEDDING_API_KEY: ${{ startsWith(github.event.inputs.embedding_backend || 'local-bge-small', 'local-') && 'local-embedding' || '' }}
+          EMBEDDING_BASE_URL: ${{ startsWith(github.event.inputs.embedding_backend || 'local-bge-small', 'local-') && 'http://127.0.0.1:8787/v1' || '' }}
+          EMBEDDING_MODEL: ${{ github.event.inputs.embedding_backend != 'zhipu' && (github.event.inputs.embedding_backend == 'local-bge-base' && 'BAAI/bge-base-en-v1.5 (INT8 ONNX via fastembed)' || 'BAAI/bge-small-en-v1.5 (INT8 ONNX via fastembed)') || '' }}
+          EMBEDDING_DIMENSIONS: ${{ github.event.inputs.embedding_backend == 'zhipu' && '1024' || github.event.inputs.embedding_backend == 'local-bge-base' && '768' || '384' }}
+          EMBEDDING_BATCH_INTERVAL_MS: '100'
+          DATASETS: ${{ github.event.inputs.datasets }}
+          SHARD_COUNT: ${{ github.event.inputs.shard_count }}
+          BUDGET: ${{ github.event.inputs.budget_cny }}
+          DEPTH: ${{ github.event.inputs.depth }}
+          MAX_CHARS: ${{ github.event.inputs.max_chars }}
+          CANDIDATES: ${{ github.event.inputs.candidates }}
+          ANALYZER: ${{ github.event.inputs.analyzer }}
+          RERANK_BACKEND: ${{ github.event.inputs.rerank_backend || 'none' }}
+          RERANK_POOL: ${{ github.event.inputs.rerank_pool || '100' }}
+          RERANK_BASE_URL: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && 'http://127.0.0.1:8788/v1' || '' }}
+          RERANK_API_KEY: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && 'local-rerank' || '' }}
+          RERANK_TIMEOUT_MS: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && '180000' || '' }}
+          RERANK_RETRY_BUDGET_MS: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && '600000' || '' }}
+        run: |
+          set -euo pipefail
+          extra=()
+          case "$EMBEDDING_BACKEND" in
+            local-*) extra=(--price-per-million 0 --interval-ms 0) ;;
+          esac
+          if [ "$RERANK_BACKEND" != "none" ]; then
+            extra+=(--rerank --rerank-pool "$RERANK_POOL")
+          fi
+          dataset="$(printf '%s' "$DATASETS" | tr -d '[:space:]')"
+          node --import tsx bench/beir-hybrid.ts \
+            --data "$RUNNER_TEMP/beir" \
+            --only "$dataset" \
+            --query-shard ${{ matrix.shard }} \
+            --query-shards "$SHARD_COUNT" \
+            --depth "$DEPTH" \
+            --max-chars "$MAX_CHARS" \
+            --candidates "$CANDIDATES" \
+            --analyzer "$ANALYZER" \
+            --budget-cny "$BUDGET" \
+            "${extra[@]}" \
+            --out "$RUNNER_TEMP/beir/query-shard-${{ matrix.shard }}.json"
+
+      - name: Upload the query shard
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beir-query-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/beir/query-shard-${{ matrix.shard }}.json
+          if-no-files-found: warn
+
   beir-hybrid-merge:
     name: beir hybrid merge (${{ github.event.inputs.embedding_backend || 'local-bge-small' }})
-    needs: [plan, beir-hybrid-shard]
-    if: ${{ needs.beir-hybrid-shard.result == 'success' }}
+    needs: [plan, beir-hybrid-shard, beir-hybrid-query-shard]
+    # One shard job runs and the other is skipped, so `always()` is what carries the success of
+    # either one into this job; a failed shard leaves both clauses false and the merge skipped.
+    if: ${{ !cancelled() && (needs.beir-hybrid-shard.result == 'success' || needs.beir-hybrid-query-shard.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -598,102 +491,30 @@ jobs:
           echo "::endgroup::"
           du -sh "$RUNNER_TEMP"/beir/*
 
-      - name: Name the local cross-encoder model
-        if: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' }}
-        env:
-          RERANK_BACKEND: ${{ github.event.inputs.rerank_backend }}
-        run: |
-          set -euo pipefail
-          case "$RERANK_BACKEND" in
-            local-ms-marco-minilm) name='Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)' ;;
-            local-minilm-l12) name='Xenova/ms-marco-MiniLM-L-12-v2 (ONNX via fastembed)' ;;
-            local-bge-reranker-base) name='BAAI/bge-reranker-base (ONNX via fastembed)' ;;
-            local-bge-reranker-v2-m3-int8) name='BAAI/bge-reranker-v2-m3-int8 (ONNX INT8 via fastembed)' ;;
-            local-jina-reranker-v2) name='jinaai/jina-reranker-v2-base-multilingual (ONNX via fastembed)' ;;
-            local-jina-reranker-turbo) name='jinaai/jina-reranker-v1-turbo-en (ONNX via fastembed)' ;;
-            *) echo "::error::unknown rerank_backend '$RERANK_BACKEND'"; exit 1 ;;
-          esac
-          echo "RERANK_MODEL=$name" >> "$GITHUB_ENV"
-
       - name: Start the local cross-encoder rerank server
-        if: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' }}
-        env:
-          RERANK_BACKEND: ${{ github.event.inputs.rerank_backend }}
-        run: |
-          set -euo pipefail
-          cat > "$RUNNER_TEMP/rerank_server.py" <<'PY'
-          import json
-          import os
-          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
-          from fastembed.rerank.cross_encoder import TextCrossEncoder
-
-          MODELS = {
-              'local-ms-marco-minilm': ('Xenova/ms-marco-MiniLM-L-6-v2', 'Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)'),
-              'local-minilm-l12': ('Xenova/ms-marco-MiniLM-L-12-v2', 'Xenova/ms-marco-MiniLM-L-12-v2 (ONNX via fastembed)'),
-              'local-bge-reranker-base': ('BAAI/bge-reranker-base', 'BAAI/bge-reranker-base (ONNX via fastembed)'),
-              'local-bge-reranker-v2-m3-int8': ('BAAI/bge-reranker-v2-m3-int8', 'BAAI/bge-reranker-v2-m3-int8 (ONNX INT8 via fastembed)'),
-              'local-jina-reranker-v2': ('jinaai/jina-reranker-v2-base-multilingual', 'jinaai/jina-reranker-v2-base-multilingual (ONNX via fastembed)'),
-              'local-jina-reranker-turbo': ('jinaai/jina-reranker-v1-turbo-en', 'jinaai/jina-reranker-v1-turbo-en (ONNX via fastembed)'),
-          }
-          BACKEND = os.environ.get('RERANK_BACKEND', 'local-ms-marco-minilm')
-          if BACKEND not in MODELS:
-              raise SystemExit(f'unknown rerank backend: {BACKEND}')
-          MODEL_NAME, MODEL = MODELS[BACKEND]
-          model = TextCrossEncoder(model_name=MODEL_NAME)
-
-
-          class Handler(BaseHTTPRequestHandler):
-              def log_message(self, *args):
-                  pass
-
-              def do_POST(self):
-                  if self.path.rstrip('/') not in ('/v1/rerank', '/rerank'):
-                      self.send_response(404)
-                      self.end_headers()
-                      return
-                  length = int(self.headers.get('Content-Length', '0'))
-                  payload = json.loads(self.rfile.read(length) or b'{}')
-                  query = payload.get('query', '')
-                  documents = payload.get('documents', [])
-                  scores = [float(score) for score in model.rerank(query, documents, batch_size=32)]
-                  results = sorted(
-                      [
-                          {'index': index, 'relevance_score': score}
-                          for index, score in enumerate(scores)
-                      ],
-                      key=lambda entry: (-entry['relevance_score'], entry['index']),
-                  )
-                  body = json.dumps({'results': results, 'model': MODEL}).encode()
-                  self.send_response(200)
-                  self.send_header('Content-Type', 'application/json')
-                  self.send_header('Content-Length', str(len(body)))
-                  self.end_headers()
-                  self.wfile.write(body)
-
-
-          ThreadingHTTPServer(('127.0.0.1', 8788), Handler).serve_forever()
-          PY
-          nohup python3 "$RUNNER_TEMP/rerank_server.py" > "$RUNNER_TEMP/rerank_server.log" 2>&1 &
-          for attempt in $(seq 1 300); do
-            if curl -fsS --max-time 60 -X POST http://127.0.0.1:8788/v1/rerank \
-              -H 'Content-Type: application/json' \
-              -d '{"model":"warmup","query":"warmup","documents":["warmup"]}' -o /dev/null; then
-              exit 0
-            fi
-            sleep 2
-          done
-          cat "$RUNNER_TEMP/rerank_server.log" >&2
-          exit 1
+        if: ${{ (github.event.inputs.shard_unit || 'documents') == 'documents' && (github.event.inputs.rerank_backend || 'none') != 'none' }}
+        uses: ./.github/actions/start-local-rerank
+        with:
+          backend: ${{ github.event.inputs.rerank_backend }}
 
       - name: Download the shards
+        if: ${{ (github.event.inputs.shard_unit || 'documents') == 'documents' }}
         uses: actions/download-artifact@v4
         with:
           pattern: beir-shard-*
           path: ${{ runner.temp }}/beir/shards
           merge-multiple: true
 
+      - name: Download the query shards
+        if: ${{ (github.event.inputs.shard_unit || 'documents') == 'queries' }}
+        uses: actions/download-artifact@v4
+        with:
+          pattern: beir-query-shard-*
+          path: ${{ runner.temp }}/beir/query-shards
+          merge-multiple: true
+
       - name: Merge and score the hybrid arm
+        if: ${{ (github.event.inputs.shard_unit || 'documents') == 'documents' }}
         working-directory: packages/cortex-eval
         env:
           EMBEDDING_BACKEND: ${{ github.event.inputs.embedding_backend || 'local-bge-small' }}
@@ -723,6 +544,36 @@ jobs:
             --data "$RUNNER_TEMP/beir" \
             --only "$dataset" \
             --from-shards "$RUNNER_TEMP/beir/shards" \
+            --depth "$DEPTH" \
+            --max-chars "$MAX_CHARS" \
+            --candidates "$CANDIDATES" \
+            --analyzer "$ANALYZER" \
+            --budget-cny "$BUDGET" \
+            "${extra[@]}" \
+            --out "$RUNNER_TEMP/beir/hybrid-report.json"
+
+      - name: Merge the query shards
+        if: ${{ (github.event.inputs.shard_unit || 'documents') == 'queries' }}
+        working-directory: packages/cortex-eval
+        env:
+          EMBEDDING_BACKEND: ${{ github.event.inputs.embedding_backend || 'local-bge-small' }}
+          DATASETS: ${{ github.event.inputs.datasets }}
+          BUDGET: ${{ github.event.inputs.budget_cny }}
+          DEPTH: ${{ github.event.inputs.depth }}
+          MAX_CHARS: ${{ github.event.inputs.max_chars }}
+          CANDIDATES: ${{ github.event.inputs.candidates }}
+          ANALYZER: ${{ github.event.inputs.analyzer }}
+        run: |
+          set -euo pipefail
+          extra=()
+          case "$EMBEDDING_BACKEND" in
+            local-*) extra=(--price-per-million 0 --interval-ms 0) ;;
+          esac
+          dataset="$(printf '%s' "$DATASETS" | tr -d '[:space:]')"
+          node --import tsx bench/beir-hybrid.ts \
+            --data "$RUNNER_TEMP/beir" \
+            --only "$dataset" \
+            --from-query-shards "$RUNNER_TEMP/beir/query-shards" \
             --depth "$DEPTH" \
             --max-chars "$MAX_CHARS" \
             --candidates "$CANDIDATES" \

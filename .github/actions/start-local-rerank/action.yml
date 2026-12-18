@@ -1,0 +1,107 @@
+# The self-hosted cross-encoder server every job that reranks `BEIR` pools serves.
+#
+# It names the model into `GITHUB_ENV` (`RERANK_MODEL`) because the bench reads the model id from
+# the environment, and starts the server on 127.0.0.1:8788 over the `/rerank` protocol the product
+# `OpenAICompatibleReranker` speaks.
+#
+# The server installs `fastembed` itself rather than relying on the embedding action having run: a
+# remote embedding backend with a local reranker skips that action, and the reranker would then
+# fail at import. The install is idempotent when the action did run.
+name: Start the local cross-encoder rerank server
+description: Name the chosen local cross-encoder and serve it on 127.0.0.1:8788 over the rerank protocol.
+
+inputs:
+  backend:
+    description: 'One of the local-* rerank backends the workflow offers'
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Name the local cross-encoder model
+      shell: bash
+      env:
+        RERANK_BACKEND: ${{ inputs.backend }}
+      run: |
+          set -euo pipefail
+          case "$RERANK_BACKEND" in
+            local-ms-marco-minilm) name='Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)' ;;
+            local-minilm-l12) name='Xenova/ms-marco-MiniLM-L-12-v2 (ONNX via fastembed)' ;;
+            local-bge-reranker-base) name='BAAI/bge-reranker-base (ONNX via fastembed)' ;;
+            local-bge-reranker-v2-m3-int8) name='BAAI/bge-reranker-v2-m3-int8 (ONNX INT8 via fastembed)' ;;
+            local-jina-reranker-v2) name='jinaai/jina-reranker-v2-base-multilingual (ONNX via fastembed)' ;;
+            local-jina-reranker-turbo) name='jinaai/jina-reranker-v1-turbo-en (ONNX via fastembed)' ;;
+            *) echo "::error::unknown rerank_backend '$RERANK_BACKEND'"; exit 1 ;;
+          esac
+          echo "RERANK_MODEL=$name" >> "$GITHUB_ENV"
+    - name: Serve the local cross-encoder model
+      shell: bash
+      env:
+        RERANK_BACKEND: ${{ inputs.backend }}
+      run: |
+          set -euo pipefail
+          python3 -m pip install --quiet --disable-pip-version-check fastembed
+          cat > "$RUNNER_TEMP/rerank_server.py" <<'PY'
+          import json
+          import os
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+          from fastembed.rerank.cross_encoder import TextCrossEncoder
+
+          MODELS = {
+              'local-ms-marco-minilm': ('Xenova/ms-marco-MiniLM-L-6-v2', 'Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)'),
+              'local-minilm-l12': ('Xenova/ms-marco-MiniLM-L-12-v2', 'Xenova/ms-marco-MiniLM-L-12-v2 (ONNX via fastembed)'),
+              'local-bge-reranker-base': ('BAAI/bge-reranker-base', 'BAAI/bge-reranker-base (ONNX via fastembed)'),
+              'local-bge-reranker-v2-m3-int8': ('BAAI/bge-reranker-v2-m3-int8', 'BAAI/bge-reranker-v2-m3-int8 (ONNX INT8 via fastembed)'),
+              'local-jina-reranker-v2': ('jinaai/jina-reranker-v2-base-multilingual', 'jinaai/jina-reranker-v2-base-multilingual (ONNX via fastembed)'),
+              'local-jina-reranker-turbo': ('jinaai/jina-reranker-v1-turbo-en', 'jinaai/jina-reranker-v1-turbo-en (ONNX via fastembed)'),
+          }
+          BACKEND = os.environ.get('RERANK_BACKEND', 'local-ms-marco-minilm')
+          if BACKEND not in MODELS:
+              raise SystemExit(f'unknown rerank backend: {BACKEND}')
+          MODEL_NAME, MODEL = MODELS[BACKEND]
+          model = TextCrossEncoder(model_name=MODEL_NAME)
+
+
+          class Handler(BaseHTTPRequestHandler):
+              def log_message(self, *args):
+                  pass
+
+              def do_POST(self):
+                  if self.path.rstrip('/') not in ('/v1/rerank', '/rerank'):
+                      self.send_response(404)
+                      self.end_headers()
+                      return
+                  length = int(self.headers.get('Content-Length', '0'))
+                  payload = json.loads(self.rfile.read(length) or b'{}')
+                  query = payload.get('query', '')
+                  documents = payload.get('documents', [])
+                  scores = [float(score) for score in model.rerank(query, documents, batch_size=32)]
+                  results = sorted(
+                      [
+                          {'index': index, 'relevance_score': score}
+                          for index, score in enumerate(scores)
+                      ],
+                      key=lambda entry: (-entry['relevance_score'], entry['index']),
+                  )
+                  body = json.dumps({'results': results, 'model': MODEL}).encode()
+                  self.send_response(200)
+                  self.send_header('Content-Type', 'application/json')
+                  self.send_header('Content-Length', str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+
+
+          ThreadingHTTPServer(('127.0.0.1', 8788), Handler).serve_forever()
+          PY
+          nohup python3 "$RUNNER_TEMP/rerank_server.py" > "$RUNNER_TEMP/rerank_server.log" 2>&1 &
+          for attempt in $(seq 1 300); do
+            if curl -fsS --max-time 60 -X POST http://127.0.0.1:8788/v1/rerank \
+              -H 'Content-Type: application/json' \
+              -d '{"model":"warmup","query":"warmup","documents":["warmup"]}' -o /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/rerank_server.log" >&2
+          exit 1

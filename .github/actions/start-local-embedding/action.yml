@@ -1,0 +1,102 @@
+# The self-hosted embedding server every local-embedding `BEIR hybrid arm` job serves.
+#
+# One action rather than a copy per job: the single-job pass, the dense shard, the query shard and
+# any later job must serve the same model on the same port through the same protocol, or the
+# provenance they report would name one model while the vectors came from another.
+#
+# `backend` is checked against the two names the workflow offers. The server ignores the model
+# field of a request, so a typo falling through to the `else` branch would quietly serve
+# bge-small under whatever name the dispatch asked for.
+name: Start the local embedding server
+description: Serve BAAI/bge-small-en-v1.5 or bge-base-en-v1.5 (INT8 ONNX via fastembed) on 127.0.0.1:8787 over the OpenAI-compatible embeddings protocol.
+
+inputs:
+  backend:
+    description: 'local-bge-small or local-bge-base'
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Serve the local embedding model
+      shell: bash
+      env:
+        EMBEDDING_BACKEND: ${{ inputs.backend }}
+      run: |
+          set -euo pipefail
+          case "$EMBEDDING_BACKEND" in
+          local-bge-small|local-bge-base) ;;
+          *) echo "::error::unknown local embedding backend '$EMBEDDING_BACKEND'"; exit 1 ;;
+          esac
+          python3 -m pip install --quiet --disable-pip-version-check fastembed
+          cat > "$RUNNER_TEMP/embedding_server.py" <<'PY'
+          import json
+          import os
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+          import numpy as np
+          from fastembed import TextEmbedding
+
+          MODEL_NAME = (
+              'BAAI/bge-base-en-v1.5'
+              if os.environ.get('EMBEDDING_BACKEND') == 'local-bge-base'
+              else 'BAAI/bge-small-en-v1.5'
+          )
+          MODEL = f'{MODEL_NAME} (INT8 ONNX via fastembed)'
+          model = TextEmbedding(model_name=MODEL_NAME)
+
+
+          def encode(texts):
+              vectors = np.asarray(list(model.embed(texts, batch_size=64)), dtype=np.float32)
+              norms = np.linalg.norm(vectors, axis=1, keepdims=True)
+              norms[norms == 0] = 1.0
+              return vectors / norms
+
+
+          class Handler(BaseHTTPRequestHandler):
+              def log_message(self, *args):
+                  pass
+
+              def do_POST(self):
+                  if self.path.rstrip('/') != '/v1/embeddings':
+                      self.send_response(404)
+                      self.end_headers()
+                      return
+                  length = int(self.headers.get('Content-Length', '0'))
+                  payload = json.loads(self.rfile.read(length) or b'{}')
+                  texts = payload.get('input', [])
+                  if isinstance(texts, str):
+                      texts = [texts]
+                  vectors = encode(texts)
+                  data = [
+                      {'object': 'embedding', 'index': index, 'embedding': [float(x) for x in vector]}
+                      for index, vector in enumerate(vectors)
+                  ]
+                  body = json.dumps(
+                      {
+                          'object': 'list',
+                          'data': data,
+                          'model': MODEL,
+                          'usage': {'prompt_tokens': 0, 'total_tokens': 0},
+                      }
+                  ).encode()
+                  self.send_response(200)
+                  self.send_header('Content-Type', 'application/json')
+                  self.send_header('Content-Length', str(len(body)))
+                  self.end_headers()
+                  self.wfile.write(body)
+
+
+          ThreadingHTTPServer(('127.0.0.1', 8787), Handler).serve_forever()
+          PY
+          nohup python3 "$RUNNER_TEMP/embedding_server.py" > "$RUNNER_TEMP/embedding_server.log" 2>&1 &
+          for attempt in $(seq 1 180); do
+            if curl -fsS --max-time 60 -X POST http://127.0.0.1:8787/v1/embeddings \
+              -H 'Content-Type: application/json' \
+              -d '{"model":"BAAI/bge-small-en-v1.5 (INT8 ONNX via fastembed)","input":["warmup"]}' -o /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/embedding_server.log" >&2
+          exit 1

@@ -15,9 +15,12 @@ import { scoreBeirDense } from '../beir-dense.js';
 import { BEIR_FUSION_DESIGNS } from '../beir-fusion.js';
 import {
   HYBRID_CANDIDATES,
+  mergeBeirHybridQueryShards,
   scoreBeirHybrid,
   scoreBeirHybridFromShards,
   scoreBeirHybridShard,
+  type BeirHybridOptions,
+  type BeirHybridQueryShard,
   type BeirHybridShard,
 } from '../beir-hybrid.js';
 
@@ -142,6 +145,8 @@ describe('hybrid ranking', () => {
     expect(result.value.perQuery[0]).toEqual({
       query: `q1-${tag}`,
       ndcg10: expect.closeTo(result.value.ndcg10, 12),
+      lexical: expect.closeTo(3 / ideal, 12),
+      dense: expect.closeTo((1 + 3 / Math.log2(4)) / ideal, 12),
       hits: 2,
       gold: 2,
       retrieved: 3,
@@ -1492,5 +1497,1364 @@ describe('sharded hybrid merge', () => {
     expect(result.value.rerank?.model).toBe('merged-rerank');
     expect(result.value.rerank?.pool).toBe(2);
     expect(result.value.rerank?.perQuery).toHaveLength(2);
+  });
+});
+
+function queryShardedFixture(tag: string): BeirSources {
+  return sources(tag, {
+    corpus: [
+      { id: 'd1', text: `alpha${tag} alpha${tag}` },
+      { id: 'd2', text: `alpha${tag} beta${tag}` },
+      { id: 'd3', text: `alpha${tag} gamma${tag}` },
+      { id: 'd4', text: `beta${tag} beta${tag}` },
+      { id: 'd5', text: `gamma${tag} delta${tag}` },
+    ],
+    queries: [
+      { id: 'q1', text: `alpha${tag}` },
+      { id: 'q2', text: `beta${tag}` },
+      { id: 'q3', text: `gamma${tag}` },
+      { id: 'q4', text: `delta${tag}` },
+      { id: 'q5', text: `beta${tag} alpha${tag}` },
+      // Unjudged: it owns a position in the partition and no line in any shard's scored set.
+      { id: 'q6', text: `zeta${tag}` },
+    ],
+    qrels: [
+      ['q1', 'd1', 3],
+      ['q1', 'd2', 1],
+      ['q1', 'd3', 2],
+      ['q2', 'd4', 2],
+      ['q2', 'd5', 1],
+      ['q2', 'd2', 1],
+      ['q3', 'd5', 2],
+      ['q3', 'd3', 1],
+      ['q4', 'd5', 2],
+      ['q5', 'd2', 2],
+      ['q5', 'd4', 1],
+    ],
+  });
+}
+
+function queryShardedModel(tag: string): EmbeddingModel & { readonly seen: string[] } {
+  return fakeModel({
+    table: {
+      [`alpha${tag} alpha${tag}`]: [1, 0, 0, 0],
+      [`alpha${tag} beta${tag}`]: [0.5, 0.5, 0, 0],
+      [`alpha${tag} gamma${tag}`]: [0.5, 0.5, 0, 0],
+      [`beta${tag} beta${tag}`]: [0, 1, 0, 0],
+      [`gamma${tag} delta${tag}`]: [0, 0, 0.5, 0.5],
+      [`alpha${tag}`]: [1, 0, 0, 0],
+      [`beta${tag}`]: [0, 1, 0, 0],
+      [`gamma${tag}`]: [0, 0, 1, 0],
+      [`delta${tag}`]: [0, 0, 0, 1],
+      [`beta${tag} alpha${tag}`]: [0.5, 0.5, 0, 0],
+      [`zeta${tag}`]: [0, 0, 1, 0],
+    },
+    dimension: 4,
+    id: { provider: 'fake', model: 'fake-hybrid', endpoint: null, dimensions: 4 },
+  });
+}
+
+async function queryShardOf(
+  data: BeirSources,
+  model: EmbeddingModel,
+  shard: number,
+  shards: number,
+  options: BeirHybridOptions = {},
+): Promise<BeirHybridQueryShard> {
+  const result = await scoreBeirHybrid(data, model, {
+    batchIntervalMs: 0,
+    ...options,
+    queryShard: { shard, shards },
+  });
+  if (!result.ok) throw new Error(`query shard refused (${result.reason}): ${result.detail}`);
+  return { shard, shards, score: result.value };
+}
+
+describe('query-sharded hybrid', () => {
+  it('scores identically to the unsharded arm for every query shard count', async () => {
+    for (const [tag, shards] of [
+      ['qshardtwo', 2],
+      ['qshardthree', 3],
+      ['qshardsix', 6],
+    ] as const) {
+      const data = queryShardedFixture(tag);
+      const model = queryShardedModel(tag);
+      const options: BeirHybridOptions = {
+        depth: 2,
+        candidates: 3,
+        analyzer: 'english',
+        fusionDesigns: BEIR_FUSION_DESIGNS,
+        rerank: {
+          model: 'fake-query-rerank',
+          pool: 2,
+          score: async (pairs) => pairs.map((pair) => pair.candidateId.length),
+        },
+      };
+      const full = await scoreBeirHybrid(data, model, { ...options, batchIntervalMs: 0 });
+      expect(full.ok, tag).toBe(true);
+      if (!full.ok) return;
+      const pieces: BeirHybridQueryShard[] = [];
+      for (let index = 0; index < shards; index += 1) {
+        pieces.push(await queryShardOf(data, model, index, shards, options));
+      }
+      expect(
+        pieces.reduce((total, piece) => total + piece.score.scored, 0),
+        tag,
+      ).toBe(full.value.scored);
+      expect(
+        pieces.every((piece) => piece.score.documents === full.value.documents),
+        tag,
+      ).toBe(true);
+      const merged = mergeBeirHybridQueryShards(data, pieces);
+      expect(merged.ok, tag).toBe(true);
+      if (!merged.ok) return;
+      expect({ ...merged.value, embedding: null }, tag).toEqual({
+        ...full.value,
+        embedding: null,
+      });
+      expect(merged.value.embedding.texts, tag).toBe(
+        pieces.reduce((total, piece) => total + piece.score.embedding.texts, 0),
+      );
+      expect(merged.value.embedding.requests, tag).toBe(
+        pieces.reduce((total, piece) => total + piece.score.embedding.requests, 0),
+      );
+      expect(merged.value.embedding.tokensEstimate, tag).toBe(
+        pieces.reduce((total, piece) => total + piece.score.embedding.tokensEstimate, 0),
+      );
+      const cost = pieces.reduce(
+        (total, piece) => total + piece.score.embedding.estimatedCostCny,
+        0,
+      );
+      expect(merged.value.embedding.estimatedCostCny, tag).toBeCloseTo(cost, 12);
+      // The merge orders the rows by the dataset, so neither the input order nor the JSON hop of
+      // an artifact can change a reading.
+      const reversed = mergeBeirHybridQueryShards(data, [...pieces].reverse());
+      expect(reversed.ok, tag).toBe(true);
+      if (reversed.ok) {
+        expect({ ...reversed.value, embedding: null }, tag).toEqual({
+          ...merged.value,
+          embedding: null,
+        });
+      }
+      const roundTripped = mergeBeirHybridQueryShards(
+        data,
+        JSON.parse(JSON.stringify(pieces)) as readonly BeirHybridQueryShard[],
+      );
+      expect(roundTripped.ok, tag).toBe(true);
+      if (roundTripped.ok) {
+        expect({ ...roundTripped.value, embedding: null }, tag).toEqual({
+          ...merged.value,
+          embedding: null,
+        });
+      }
+    }
+  });
+
+  it('counts the whole corpus and only its own queries in the budget preflight', async () => {
+    const tag = 'qshardbudget';
+    const data = queryShardedFixture(tag);
+    const seen = queryShardedModel(tag);
+    const texts = [
+      `alpha${tag} alpha${tag}`,
+      `alpha${tag} beta${tag}`,
+      `alpha${tag} gamma${tag}`,
+      `beta${tag} beta${tag}`,
+      `gamma${tag} delta${tag}`,
+      `alpha${tag}`,
+      `gamma${tag}`,
+      `beta${tag} alpha${tag}`,
+    ];
+    const expected = texts.reduce((total, text) => total + Math.ceil(text.length / 4), 0);
+    const refused = await scoreBeirHybrid(data, seen, {
+      batchIntervalMs: 0,
+      queryShard: { shard: 0, shards: 2 },
+      budgetCny: 0,
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) {
+      expect(refused.reason).toBe('budget-exceeded');
+      expect(refused.detail).toContain(`estimated ${expected} embedding tokens`);
+    }
+    expect(seen.seen).toEqual([]);
+  });
+
+  it('scores a shard whose queries are all unjudged as zero and merges it cleanly', async () => {
+    const tag = 'qshardunjudged';
+    const data = sources(tag, {
+      corpus: [{ id: 'd1', text: `alpha-${tag}` }],
+      queries: [
+        { id: 'q1', text: `alpha-${tag}` },
+        { id: 'q2', text: `beta-${tag}` },
+      ],
+      qrels: [['q1', 'd1', 1]],
+    });
+    const model = fakeModel({
+      table: {
+        [`alpha-${tag}`]: [1, 0],
+        [`beta-${tag}`]: [0, 1],
+      },
+      dimension: 2,
+    });
+    const options: BeirHybridOptions = { batchIntervalMs: 0 };
+    const first = await queryShardOf(data, model, 0, 2, options);
+    const second = await queryShardOf(data, model, 1, 2, options);
+    expect(first.score.scored).toBe(1);
+    expect(second.score.scored).toBe(0);
+    expect(second.score.perQuery).toEqual([]);
+    expect(second.score.arms).toEqual({ lexical: 0, dense: 0, hybrid: 0 });
+    const merged = mergeBeirHybridQueryShards(data, [second, first]);
+    const full = await scoreBeirHybrid(data, model, options);
+    expect(merged.ok).toBe(true);
+    expect(full.ok).toBe(true);
+    if (!merged.ok || !full.ok) return;
+    expect({ ...merged.value, embedding: null }).toEqual({ ...full.value, embedding: null });
+  });
+
+  it('refuses invalid query shard options before any provider call', async () => {
+    const tag = 'qshardbad';
+    const data = queryShardedFixture(tag);
+    const seen = queryShardedModel(tag);
+    const cases: readonly [string, unknown][] = [
+      ['shards-zero', { shard: 0, shards: 0 }],
+      ['shards-fraction', { shard: 0, shards: 1.5 }],
+      ['shards-string', { shard: 0, shards: '2' }],
+      ['shard-negative', { shard: -1, shards: 2 }],
+      ['shard-at-total', { shard: 2, shards: 2 }],
+      ['shard-fraction', { shard: 0.5, shards: 2 }],
+      ['shard-string', { shard: '0', shards: 2 }],
+    ];
+    for (const [name, queryShard] of cases) {
+      const result = await scoreBeirHybrid(data, seen, {
+        batchIntervalMs: 0,
+        queryShard: queryShard as { shard: number; shards: number },
+      });
+      expect(result.ok, name).toBe(false);
+      if (!result.ok) {
+        expect(result.reason, name).toBe('invalid-options');
+        expect(result.detail, name).toContain('queryShard');
+      }
+    }
+    expect(seen.seen).toEqual([]);
+  });
+
+  it('refuses a shard that owns none of the queries', async () => {
+    const tag = 'qshardnone';
+    const data = queryShardedFixture(tag);
+    const result = await scoreBeirHybrid(data, queryShardedModel(tag), {
+      batchIntervalMs: 0,
+      queryShard: { shard: 6, shards: 7 },
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.reason).toBe('invalid-options');
+      expect(result.detail).toContain(`queryShard 6 of 7 owns none of 6 queries`);
+    }
+  });
+
+  it('propagates corpus and embedding refusals from a query shard', async () => {
+    const tag = 'qshardrefuse';
+    const data = queryShardedFixture(tag);
+    const broken = await scoreBeirHybrid(
+      { name: 'broken', corpus: 'not json', queries: '', qrels: '' },
+      queryShardedModel(tag),
+      { queryShard: { shard: 0, shards: 2 } },
+    );
+    expect(broken.ok).toBe(false);
+    if (!broken.ok) expect(broken.reason).toBe('malformed-line');
+    const wrong = fakeModel({ table: {}, dimension: 3 });
+    const declaredTwo: EmbeddingModel = { dimension: () => 2, embed: wrong.embed };
+    const refused = await scoreBeirHybrid(data, declaredTwo, {
+      batchIntervalMs: 0,
+      queryShard: { shard: 0, shards: 2 },
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.reason).toBe('embedding-refused');
+  });
+});
+
+describe('query-sharded hybrid merge', () => {
+  const mergeTag = 'qmergebad';
+  const mergeOptions = (): BeirHybridOptions => ({
+    batchIntervalMs: 0,
+    depth: 2,
+    candidates: 3,
+    analyzer: 'english',
+    fusionDesigns: BEIR_FUSION_DESIGNS,
+    rerank: {
+      model: 'fake-query-rerank',
+      pool: 2,
+      score: async (pairs) => pairs.map((pair) => pair.candidateId.length),
+    },
+  });
+
+  it('refuses malformed, incomplete or inconsistent query shard sets', async () => {
+    const data = queryShardedFixture(mergeTag);
+    const model = queryShardedModel(mergeTag);
+    const options = mergeOptions();
+    const valid = [
+      await queryShardOf(data, model, 0, 2, options),
+      await queryShardOf(data, model, 1, 2, options),
+    ];
+    const clone = (base: readonly BeirHybridQueryShard[]): Record<string, unknown>[] =>
+      JSON.parse(JSON.stringify(base)) as Record<string, unknown>[];
+    const scoreOf = (piece: Record<string, unknown>): Record<string, unknown> =>
+      piece['score'] as Record<string, unknown>;
+    const rowsOf = (piece: Record<string, unknown>): Record<string, unknown>[] =>
+      scoreOf(piece)['perQuery'] as Record<string, unknown>[];
+    const alignQuery = (piece: Record<string, unknown>, position: number, query: string): void => {
+      const score = scoreOf(piece);
+      rowsOf(piece)[position]!['query'] = query;
+      const fusion = score['fusion'] as { designs: { perQuery: Record<string, unknown>[] }[] };
+      for (const design of fusion.designs) design.perQuery[position]!['query'] = query;
+      const rerank = score['rerank'] as { perQuery: Record<string, unknown>[] };
+      rerank.perQuery[position]!['query'] = query;
+    };
+    const cases: {
+      readonly name: string;
+      readonly mutate: (base: readonly BeirHybridQueryShard[]) => unknown;
+      readonly detail: string;
+    }[] = [
+      { name: 'not-a-list', mutate: () => 'nope', detail: 'non-empty' },
+      { name: 'empty', mutate: () => [], detail: 'non-empty' },
+      {
+        name: 'entry-string',
+        mutate: (base) => ['x', base[1]],
+        detail: 'every piece to be an object',
+      },
+      {
+        name: 'entry-null',
+        mutate: (base) => [null, base[1]],
+        detail: 'every piece to be an object',
+      },
+      {
+        name: 'shard-string',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['shard'] = '0';
+          return copy;
+        },
+        detail: 'expected an integer in [0, 1]',
+      },
+      {
+        name: 'shard-range',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['shard'] = 2;
+          return copy;
+        },
+        detail: 'expected an integer in [0, 1]',
+      },
+      {
+        name: 'shard-negative',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['shard'] = -1;
+          return copy;
+        },
+        detail: 'expected an integer in [0, 1]',
+      },
+      {
+        name: 'shard-fraction',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['shard'] = 0.5;
+          return copy;
+        },
+        detail: 'expected an integer in [0, 1]',
+      },
+      {
+        name: 'shard-duplicate',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[1]!['shard'] = 0;
+          return copy;
+        },
+        detail: 'appears twice',
+      },
+      {
+        name: 'shards-total',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['shards'] = 3;
+          return copy;
+        },
+        detail: 'expected shards=2',
+      },
+      {
+        name: 'score-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['score'] = null;
+          return copy;
+        },
+        detail: 'score must be an object',
+      },
+      {
+        name: 'dataset-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['dataset'] = 'other';
+          return copy;
+        },
+        detail: 'does not match',
+      },
+      {
+        name: 'dataset-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['dataset'] = 5;
+          return copy;
+        },
+        detail: 'dataset must be a string',
+      },
+      {
+        name: 'analyzer',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['analyzer'] = 'porter';
+          return copy;
+        },
+        detail: 'analyzer must be english or none',
+      },
+      {
+        name: 'model-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['model'] = 5;
+          return copy;
+        },
+        detail: 'model must be a string or null',
+      },
+      {
+        name: 'depth-zero',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['depth'] = 0;
+          return copy;
+        },
+        detail: 'depth is malformed',
+      },
+      {
+        name: 'depth-string',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['depth'] = '2';
+          return copy;
+        },
+        detail: 'depth is malformed',
+      },
+      {
+        name: 'k1-null',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['k1'] = null;
+          return copy;
+        },
+        detail: 'k1 is malformed',
+      },
+      {
+        name: 'k1-infinite',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['k1'] = Number.POSITIVE_INFINITY;
+          return copy;
+        },
+        detail: 'k1 is malformed',
+      },
+      {
+        name: 'b-nan',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['b'] = Number.NaN;
+          return copy;
+        },
+        detail: 'b is malformed',
+      },
+      {
+        name: 'candidates-fraction',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['candidates'] = 1.5;
+          return copy;
+        },
+        detail: 'candidates is malformed',
+      },
+      {
+        name: 'rrfK-zero',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['rrfK'] = 0;
+          return copy;
+        },
+        detail: 'rrfK is malformed',
+      },
+      {
+        name: 'dimensions-zero',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['dimensions'] = 0;
+          return copy;
+        },
+        detail: 'dimensions is malformed',
+      },
+      {
+        name: 'documents-zero',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['documents'] = 0;
+          return copy;
+        },
+        detail: 'documents is malformed',
+      },
+      {
+        name: 'truncated-negative',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['truncatedDocuments'] = -1;
+          return copy;
+        },
+        detail: 'truncatedDocuments is malformed',
+      },
+      {
+        name: 'scored-negative',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['scored'] = -1;
+          return copy;
+        },
+        detail: 'scored is malformed',
+      },
+      {
+        name: 'empty-negative',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['empty'] = -1;
+          return copy;
+        },
+        detail: 'empty is malformed',
+      },
+      {
+        name: 'missed-negative',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['missed'] = -1;
+          return copy;
+        },
+        detail: 'missed is malformed',
+      },
+      {
+        name: 'ndcg10-string',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['ndcg10'] = 'x';
+          return copy;
+        },
+        detail: 'ndcg10 is malformed',
+      },
+      {
+        name: 'arms-null',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['arms'] = null;
+          return copy;
+        },
+        detail: 'arms must carry finite lexical, dense and hybrid scores',
+      },
+      {
+        name: 'arms-lexical-string',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['arms'] as Record<string, unknown>)['lexical'] = 'x';
+          return copy;
+        },
+        detail: 'arms must carry finite lexical, dense and hybrid scores',
+      },
+      {
+        name: 'arms-dense-null',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['arms'] as Record<string, unknown>)['dense'] = null;
+          return copy;
+        },
+        detail: 'arms must carry finite lexical, dense and hybrid scores',
+      },
+      {
+        name: 'arms-hybrid-missing',
+        mutate: (base) => {
+          const copy = clone(base);
+          delete (scoreOf(copy[0]!)['arms'] as Record<string, unknown>)['hybrid'];
+          return copy;
+        },
+        detail: 'arms must carry finite lexical, dense and hybrid scores',
+      },
+      {
+        name: 'embedding-null',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['embedding'] = null;
+          return copy;
+        },
+        detail: 'embedding must carry non-negative counts and finite amounts',
+      },
+      {
+        name: 'embedding-texts-negative',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['embedding'] as Record<string, unknown>)['texts'] = -1;
+          return copy;
+        },
+        detail: 'embedding must carry non-negative counts and finite amounts',
+      },
+      {
+        name: 'embedding-requests-fraction',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['embedding'] as Record<string, unknown>)['requests'] = 0.5;
+          return copy;
+        },
+        detail: 'embedding must carry non-negative counts and finite amounts',
+      },
+      {
+        name: 'embedding-tokens-string',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['embedding'] as Record<string, unknown>)['tokensEstimate'] = '0';
+          return copy;
+        },
+        detail: 'embedding must carry non-negative counts and finite amounts',
+      },
+      {
+        name: 'embedding-cost-nan',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['embedding'] as Record<string, unknown>)['estimatedCostCny'] =
+            Number.NaN;
+          return copy;
+        },
+        detail: 'embedding must carry non-negative counts and finite amounts',
+      },
+      {
+        name: 'embedding-rate-null',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['embedding'] as Record<string, unknown>)['cnyPerMillionTokens'] = null;
+          return copy;
+        },
+        detail: 'embedding must carry non-negative counts and finite amounts',
+      },
+      {
+        name: 'perquery-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['perQuery'] = {};
+          return copy;
+        },
+        detail: 'perQuery must be a list',
+      },
+      {
+        name: 'perquery-length',
+        mutate: (base) => {
+          const copy = clone(base);
+          rowsOf(copy[0]!).pop();
+          return copy;
+        },
+        detail: 'perQuery holds 2',
+      },
+      {
+        name: 'row-string',
+        mutate: (base) => {
+          const copy = clone(base);
+          (rowsOf(copy[0]!) as unknown[])[0] = 'x';
+          return copy;
+        },
+        detail: 'a per-query entry is not an object',
+      },
+      {
+        name: 'row-no-query',
+        mutate: (base) => {
+          const copy = clone(base);
+          delete rowsOf(copy[0]!)[0]!['query'];
+          return copy;
+        },
+        detail: 'has no query id',
+      },
+      {
+        name: 'row-hybrid-missing',
+        mutate: (base) => {
+          const copy = clone(base);
+          delete rowsOf(copy[0]!)[0]!['ndcg10'];
+          return copy;
+        },
+        detail: 'carries a non-finite score',
+      },
+      {
+        name: 'row-lexical-missing',
+        mutate: (base) => {
+          const copy = clone(base);
+          delete rowsOf(copy[0]!)[0]!['lexical'];
+          return copy;
+        },
+        detail: 'carries a non-finite score',
+      },
+      {
+        name: 'row-dense-nan',
+        mutate: (base) => {
+          const copy = clone(base);
+          rowsOf(copy[0]!)[0]!['dense'] = Number.NaN;
+          return copy;
+        },
+        detail: 'carries a non-finite score',
+      },
+      {
+        name: 'row-hits-fraction',
+        mutate: (base) => {
+          const copy = clone(base);
+          rowsOf(copy[0]!)[0]!['hits'] = 0.5;
+          return copy;
+        },
+        detail: 'carries a non-integer count',
+      },
+      {
+        name: 'row-gold-string',
+        mutate: (base) => {
+          const copy = clone(base);
+          rowsOf(copy[0]!)[0]!['gold'] = '2';
+          return copy;
+        },
+        detail: 'carries a non-integer count',
+      },
+      {
+        name: 'row-retrieved-negative',
+        mutate: (base) => {
+          const copy = clone(base);
+          rowsOf(copy[0]!)[0]!['retrieved'] = -1;
+          return copy;
+        },
+        detail: 'carries a non-integer count',
+      },
+      {
+        name: 'fusion-null',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['fusion'] = null;
+          return copy;
+        },
+        detail: 'fusion.designs must be a non-empty list',
+      },
+      {
+        name: 'fusion-designs-empty',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['fusion'] as Record<string, unknown>)['designs'] = [];
+          return copy;
+        },
+        detail: 'fusion.designs must be a non-empty list',
+      },
+      {
+        name: 'fusion-designs-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['fusion'] as Record<string, unknown>)['designs'] = 'x';
+          return copy;
+        },
+        detail: 'fusion.designs must be a non-empty list',
+      },
+      {
+        name: 'design-string',
+        mutate: (base) => {
+          const copy = clone(base);
+          const fusion = scoreOf(copy[0]!)['fusion'] as Record<string, unknown>;
+          (fusion['designs'] as unknown[])[0] = 'x';
+          return copy;
+        },
+        detail: 'a fusion design is not an object',
+      },
+      {
+        name: 'design-name-empty',
+        mutate: (base) => {
+          const copy = clone(base);
+          const fusion = scoreOf(copy[0]!)['fusion'] as Record<string, unknown>;
+          (fusion['designs'] as Record<string, unknown>[])[0]!['name'] = '';
+          return copy;
+        },
+        detail: 'a fusion design has no name',
+      },
+      {
+        name: 'design-weights-short',
+        mutate: (base) => {
+          const copy = clone(base);
+          const fusion = scoreOf(copy[0]!)['fusion'] as Record<string, unknown>;
+          (fusion['designs'] as Record<string, unknown>[])[0]!['weights'] = [1];
+          return copy;
+        },
+        detail: 'two finite weights',
+      },
+      {
+        name: 'design-weights-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          const fusion = scoreOf(copy[0]!)['fusion'] as Record<string, unknown>;
+          (fusion['designs'] as Record<string, unknown>[])[0]!['weights'] = [1, 'a'];
+          return copy;
+        },
+        detail: 'two finite weights',
+      },
+      {
+        name: 'design-perquery-length',
+        mutate: (base) => {
+          const copy = clone(base);
+          const fusion = scoreOf(copy[0]!)['fusion'] as Record<string, unknown>;
+          const design = (fusion['designs'] as Record<string, unknown>[])[0]!;
+          (design['perQuery'] as unknown[]).pop();
+          return copy;
+        },
+        detail: 'per-query scores',
+      },
+      {
+        name: 'design-perquery-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          const fusion = scoreOf(copy[0]!)['fusion'] as Record<string, unknown>;
+          const design = (fusion['designs'] as Record<string, unknown>[])[0]!;
+          design['perQuery'] = 'x';
+          return copy;
+        },
+        detail: 'per-query scores',
+      },
+      {
+        name: 'design-row-string',
+        mutate: (base) => {
+          const copy = clone(base);
+          const fusion = scoreOf(copy[0]!)['fusion'] as Record<string, unknown>;
+          const design = (fusion['designs'] as Record<string, unknown>[])[0]!;
+          (design['perQuery'] as unknown[])[0] = 'x';
+          return copy;
+        },
+        detail: 'non-object per-query entry',
+      },
+      {
+        name: 'design-order',
+        mutate: (base) => {
+          const copy = clone(base);
+          const fusion = scoreOf(copy[0]!)['fusion'] as Record<string, unknown>;
+          const design = (fusion['designs'] as Record<string, unknown>[])[0]!;
+          (design['perQuery'] as Record<string, unknown>[])[0]!['query'] = 'q9';
+          return copy;
+        },
+        detail: 'where the query list holds',
+      },
+      {
+        name: 'design-score-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          const fusion = scoreOf(copy[0]!)['fusion'] as Record<string, unknown>;
+          const design = (fusion['designs'] as Record<string, unknown>[])[0]!;
+          (design['perQuery'] as Record<string, unknown>[])[0]!['ndcg10'] = 'x';
+          return copy;
+        },
+        detail: 'non-finite score for query',
+      },
+      {
+        name: 'rerank-null',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['rerank'] = null;
+          return copy;
+        },
+        detail: 'rerank must be an object',
+      },
+      {
+        name: 'rerank-model-empty',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['rerank'] as Record<string, unknown>)['model'] = '';
+          return copy;
+        },
+        detail: 'rerank.model must be a non-empty string',
+      },
+      {
+        name: 'rerank-pool-zero',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['rerank'] as Record<string, unknown>)['pool'] = 0;
+          return copy;
+        },
+        detail: 'rerank must carry a positive pool',
+      },
+      {
+        name: 'rerank-pairs-fraction',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['rerank'] as Record<string, unknown>)['pairs'] = 1.5;
+          return copy;
+        },
+        detail: 'rerank must carry a positive pool',
+      },
+      {
+        name: 'rerank-moved-negative',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['rerank'] as Record<string, unknown>)['moved'] = -1;
+          return copy;
+        },
+        detail: 'rerank must carry a positive pool',
+      },
+      {
+        name: 'rerank-ndcg10-null',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['rerank'] as Record<string, unknown>)['ndcg10'] = null;
+          return copy;
+        },
+        detail: 'rerank must carry a positive pool',
+      },
+      {
+        name: 'rerank-perquery-length',
+        mutate: (base) => {
+          const copy = clone(base);
+          const rerank = scoreOf(copy[0]!)['rerank'] as Record<string, unknown>;
+          (rerank['perQuery'] as unknown[]).pop();
+          return copy;
+        },
+        detail: 'rerank.perQuery does not hold one score per query',
+      },
+      {
+        name: 'rerank-perquery-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          const rerank = scoreOf(copy[0]!)['rerank'] as Record<string, unknown>;
+          rerank['perQuery'] = 'x';
+          return copy;
+        },
+        detail: 'rerank.perQuery does not hold one score per query',
+      },
+      {
+        name: 'rerank-row-string',
+        mutate: (base) => {
+          const copy = clone(base);
+          const rerank = scoreOf(copy[0]!)['rerank'] as Record<string, unknown>;
+          (rerank['perQuery'] as unknown[])[0] = 'x';
+          return copy;
+        },
+        detail: 'rerank.perQuery has a non-object entry',
+      },
+      {
+        name: 'rerank-order',
+        mutate: (base) => {
+          const copy = clone(base);
+          const rerank = scoreOf(copy[0]!)['rerank'] as Record<string, unknown>;
+          (rerank['perQuery'] as Record<string, unknown>[])[0]!['query'] = 'q9';
+          return copy;
+        },
+        detail: 'where the query list holds',
+      },
+      {
+        name: 'rerank-score-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          const rerank = scoreOf(copy[0]!)['rerank'] as Record<string, unknown>;
+          (rerank['perQuery'] as Record<string, unknown>[])[0]!['ndcg10'] = 'x';
+          return copy;
+        },
+        detail: 'non-finite score for query',
+      },
+      {
+        name: 'depth-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[1]!)['depth'] = 3;
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'analyzer-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[1]!)['analyzer'] = 'none';
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'k1-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[1]!)['k1'] = 1.25;
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'b-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[1]!)['b'] = 0.7;
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'candidates-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[1]!)['candidates'] = 4;
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'rrfK-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[1]!)['rrfK'] = 70;
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'model-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[1]!)['model'] = 'other-model';
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'dimensions-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[1]!)['dimensions'] = 5;
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'documents-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[1]!)['documents'] = 6;
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'truncated-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[1]!)['truncatedDocuments'] = 1;
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'pricing-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[1]!)['embedding'] as Record<string, unknown>)['cnyPerMillionTokens'] = 99;
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'fusion-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          const fusion = scoreOf(copy[1]!)['fusion'] as Record<string, unknown>;
+          const design = (fusion['designs'] as Record<string, unknown>[])[1]!;
+          design['weights'] = [9, 0];
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'fusion-presence',
+        mutate: (base) => {
+          const copy = clone(base);
+          delete scoreOf(copy[1]!)['fusion'];
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'rerank-model-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[1]!)['rerank'] as Record<string, unknown>)['model'] = 'other';
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'rerank-pool-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[1]!)['rerank'] as Record<string, unknown>)['pool'] = 3;
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'rerank-presence',
+        mutate: (base) => {
+          const copy = clone(base);
+          delete scoreOf(copy[1]!)['rerank'];
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'foreign-query',
+        mutate: (base) => {
+          const copy = clone(base);
+          alignQuery(copy[0]!, 0, 'ghost');
+          return copy;
+        },
+        detail: 'is not a scored query of',
+      },
+      {
+        name: 'duplicate-query',
+        mutate: (base) => {
+          const copy = clone(base);
+          alignQuery(copy[1]!, 0, `q1-${mergeTag}`);
+          return copy;
+        },
+        detail: 'appears in two shards',
+      },
+      {
+        name: 'gold-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          rowsOf(copy[0]!)[0]!['gold'] = 999;
+          return copy;
+        },
+        detail: 'where the judgements hold',
+      },
+      {
+        name: 'partial-coverage',
+        mutate: (base) => {
+          const copy = clone(base);
+          const only = copy[0]!;
+          only['shards'] = 1;
+          return [only];
+        },
+        detail: 'cover 3 of 5 scored queries',
+      },
+      {
+        name: 'empty-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['empty'] = 1;
+          return copy;
+        },
+        detail: 'disagree with its own queries',
+      },
+      {
+        name: 'missed-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['missed'] = 2;
+          return copy;
+        },
+        detail: 'disagree with its own queries',
+      },
+      {
+        name: 'ndcg10-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          scoreOf(copy[0]!)['ndcg10'] = (scoreOf(copy[0]!)['ndcg10'] as number) + 0.2;
+          return copy;
+        },
+        detail: 'ndcg10=',
+      },
+      {
+        name: 'lexical-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['arms'] as Record<string, unknown>)['lexical'] =
+            ((scoreOf(copy[0]!)['arms'] as Record<string, unknown>)['lexical'] as number) + 0.2;
+          return copy;
+        },
+        detail: 'arms.lexical',
+      },
+      {
+        name: 'dense-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['arms'] as Record<string, unknown>)['dense'] =
+            ((scoreOf(copy[0]!)['arms'] as Record<string, unknown>)['dense'] as number) + 0.2;
+          return copy;
+        },
+        detail: 'arms.dense',
+      },
+      {
+        name: 'hybrid-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['arms'] as Record<string, unknown>)['hybrid'] =
+            ((scoreOf(copy[0]!)['arms'] as Record<string, unknown>)['hybrid'] as number) + 0.2;
+          return copy;
+        },
+        detail: 'arms.hybrid',
+      },
+      {
+        name: 'design-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          const fusion = scoreOf(copy[0]!)['fusion'] as Record<string, unknown>;
+          const design = (fusion['designs'] as Record<string, unknown>[])[0]!;
+          design['ndcg10'] = (design['ndcg10'] as number) + 0.2;
+          return copy;
+        },
+        detail: 'disagrees with its own queries',
+      },
+      {
+        name: 'rerank-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          (scoreOf(copy[0]!)['rerank'] as Record<string, unknown>)['ndcg10'] = 5;
+          return copy;
+        },
+        detail: 'rerank.ndcg10 disagrees with its own queries',
+      },
+    ];
+    for (const entry of cases) {
+      const mutated = entry.mutate(valid);
+      const result = mergeBeirHybridQueryShards(data, mutated as readonly BeirHybridQueryShard[]);
+      expect(result.ok, entry.name).toBe(false);
+      if (!result.ok) {
+        expect(result.reason, entry.name).toBe('invalid-options');
+        expect(result.detail, entry.name).toContain(entry.detail);
+      }
+    }
+  });
+
+  it('propagates a corpus refusal before reading the pieces', async () => {
+    const data = queryShardedFixture('qmergebad');
+    const model = queryShardedModel('qmergebad');
+    const options = mergeOptions();
+    const pieces = [
+      await queryShardOf(data, model, 0, 2, options),
+      await queryShardOf(data, model, 1, 2, options),
+    ];
+    const malformed = mergeBeirHybridQueryShards(
+      { name: 'broken', corpus: 'not json', queries: '', qrels: '' },
+      pieces,
+    );
+    expect(malformed.ok).toBe(false);
+    if (!malformed.ok) expect(malformed.reason).toBe('malformed-line');
+  });
+
+  it('merges a dataset whose judgements are all zero', async () => {
+    const tag = 'qmergezero';
+    const data = sources(tag, {
+      corpus: [{ id: 'd1', text: `alpha-${tag}` }],
+      queries: [
+        { id: 'q1', text: `alpha-${tag}` },
+        { id: 'q2', text: `beta-${tag}` },
+      ],
+      qrels: [['q1', 'd1', 0]],
+    });
+    const model = fakeModel({
+      table: {
+        [`alpha-${tag}`]: [1, 0],
+        [`beta-${tag}`]: [0, 1],
+      },
+      dimension: 2,
+    });
+    const options: BeirHybridOptions = {
+      batchIntervalMs: 0,
+      fusionDesigns: BEIR_FUSION_DESIGNS,
+      rerank: { model: 'flat-rerank', score: async (pairs) => pairs.map(() => 1) },
+    };
+    const pieces = [
+      await queryShardOf(data, model, 0, 2, options),
+      await queryShardOf(data, model, 1, 2, options),
+    ];
+    expect(pieces.every((piece) => piece.score.scored === 0)).toBe(true);
+    const merged = mergeBeirHybridQueryShards(data, pieces);
+    expect(merged.ok).toBe(true);
+    if (!merged.ok) return;
+    expect(merged.value.scored).toBe(0);
+    expect(merged.value.ndcg10).toBe(0);
+    expect(merged.value.arms).toEqual({ lexical: 0, dense: 0, hybrid: 0 });
+    expect(merged.value.fusion?.designs.every((design) => design.ndcg10 === 0)).toBe(true);
+    expect(merged.value.rerank?.ndcg10).toBe(0);
+    expect(merged.value.rerank?.perQuery).toEqual([]);
+  });
+
+  it('recomputes empty and missed from the merged rows', async () => {
+    const tag = 'qmergemiss';
+    const data = sources(tag, {
+      corpus: [
+        { id: 'd1', text: `alpha-${tag}` },
+        { id: 'd2', text: `beta-${tag}` },
+      ],
+      queries: [
+        { id: 'q1', text: `alpha-${tag}` },
+        { id: 'q2', text: `beta-${tag}` },
+      ],
+      qrels: [
+        ['q1', 'd2', 1],
+        ['q2', 'd2', 1],
+      ],
+    });
+    const model = fakeModel({
+      table: {
+        [`alpha-${tag}`]: [1, 0],
+        [`beta-${tag}`]: [0, 1],
+      },
+      dimension: 2,
+    });
+    const options: BeirHybridOptions = { batchIntervalMs: 0, depth: 1, candidates: 1 };
+    const pieces = [
+      await queryShardOf(data, model, 0, 2, options),
+      await queryShardOf(data, model, 1, 2, options),
+    ];
+    const merged = mergeBeirHybridQueryShards(data, pieces);
+    const full = await scoreBeirHybrid(data, model, options);
+    expect(merged.ok).toBe(true);
+    expect(full.ok).toBe(true);
+    if (!merged.ok || !full.ok) return;
+    expect(full.value.missed).toBe(1);
+    expect(merged.value.missed).toBe(1);
+    expect(merged.value.empty).toBe(0);
+    expect({ ...merged.value, embedding: null }).toEqual({ ...full.value, embedding: null });
+  });
+
+  it('counts an empty fused list in every shard', async () => {
+    const tag = 'qmergeempty';
+    const data = sources(tag, {
+      corpus: [{ id: 'q1', text: `self${tag}` }],
+      queries: [
+        { id: 'q1', text: `self${tag}` },
+        { id: 'q2', text: `unjudged${tag}` },
+      ],
+      qrels: [['q1', 'q1', 1]],
+    });
+    const model = fakeModel({
+      table: {
+        [`self${tag}`]: [1, 0],
+        [`unjudged${tag}`]: [0, 1],
+      },
+      dimension: 2,
+    });
+    const options: BeirHybridOptions = { batchIntervalMs: 0 };
+    const pieces = [
+      await queryShardOf(data, model, 0, 2, options),
+      await queryShardOf(data, model, 1, 2, options),
+    ];
+    expect(pieces[0]!.score.empty).toBe(1);
+    expect(pieces[1]!.score.scored).toBe(0);
+    const merged = mergeBeirHybridQueryShards(data, pieces);
+    const full = await scoreBeirHybrid(data, model, options);
+    expect(merged.ok).toBe(true);
+    expect(full.ok).toBe(true);
+    if (!merged.ok || !full.ok) return;
+    expect(full.value.empty).toBe(1);
+    expect(merged.value.empty).toBe(1);
+    expect(merged.value.missed).toBe(1);
+    expect({ ...merged.value, embedding: null }).toEqual({ ...full.value, embedding: null });
   });
 });
