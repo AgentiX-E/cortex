@@ -430,7 +430,13 @@ function renderReport(context: {
       ? null
       : {
           model: rerankModel,
-          pool: rows.find((row) => row.rerank !== undefined)?.rerank?.pool ?? args.candidates,
+          // The requested pool, not the candidate depth: run `50319139852` failed before any row
+          // existed and its report claimed `pool: 100` (the candidate depth) while the dispatch
+          // had asked for 30, because the fallback only had `args.candidates` to stand on.
+          pool:
+            rows.find((row) => row.rerank !== undefined)?.rerank?.pool ??
+            args.rerankPool ??
+            args.candidates,
           baseline: 'hybrid',
           mean: mean.reranked?.mean ?? 0,
           deltaVsBaseline: rerankPairsQueries === 0 ? 0 : rerankDeltaSum / rerankPairsQueries,

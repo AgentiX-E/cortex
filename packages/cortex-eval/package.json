@@ -38,7 +38,8 @@
   },
   "dependencies": {
     "@agentix-e/cortex-ai": "workspace:*",
-    "@agentix-e/cortex-core": "workspace:*"
+    "@agentix-e/cortex-core": "workspace:*",
+    "undici": "6.21.1"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

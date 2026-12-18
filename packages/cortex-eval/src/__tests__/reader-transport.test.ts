@@ -164,7 +164,10 @@ describe('the factory hands the transport to the adapter', () => {
   const source = readFileSync(join(import.meta.dirname, '..', 'llm-factory.ts'), 'utf8');
 
   it('builds the reader from the composed transport rather than from two hand-set fields', () => {
-    expect(source).toContain('...resolveReaderTransport(');
+    // Bound to a name once so the fetch sized from the deadline below reads the same composed
+    // object the adapter receives; the spread is still the only way transport reaches the client.
+    expect(source).toContain('const transport = resolveReaderTransport(thinking, pacing);');
+    expect(source).toContain('...transport,');
   });
 
   it('reads the environment once per entry point, and there are four of them now', () => {
@@ -181,6 +184,17 @@ describe('the factory hands the transport to the adapter', () => {
 
   it('gives the judge its own pair rather than the reader spread', () => {
     expect(source).toContain('...resolveJudgeTransport(');
+  });
+
+  it('sizes the fetch connection bounds from the same deadline the adapter is given', () => {
+    // Run `50319607146` failed on `fetch failed` at ~300.7 s per attempt under a declared 600 s
+    // deadline: Node's fetch caps headers/body at 300 s unless the dispatcher says otherwise. The
+    // option exists on the adapter and only this line hands it a fetch that carries the deadline.
+    expect(source).toContain("from './reader-fetch.js'");
+    expect(source).toMatch(
+      /createDeadlineFetch\(transport\.timeoutMs \?\? DEFAULT_RETRY_TIMEOUT_MS\)/,
+    );
+    expect(source).toContain('fetchFn,');
   });
 });
 

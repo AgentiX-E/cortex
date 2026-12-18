@@ -15,7 +15,12 @@
  * appears, not in advance of one.
 */
 import type { LLM } from '@agentix-e/cortex-core';
-import { OpenAICompatibleLLM, type ThinkingMode } from '@agentix-e/cortex-ai';
+import {
+  DEFAULT_RETRY_TIMEOUT_MS,
+  OpenAICompatibleLLM,
+  type ThinkingMode,
+} from '@agentix-e/cortex-ai';
+import { createDeadlineFetch } from './reader-fetch.js';
 
 import {
   resolveReaderProvider,
@@ -313,6 +318,15 @@ function buildReader(
   pacing: ReaderPacing,
 ): LLM {
   const thinking: ThinkingMode = { type: mode };
+  // Composed rather than assembled here: the deadline, the budget and the interval have a
+  // relationship (`resolveReaderTransport` states and tests it), and three spreads at the call
+  // site would put that relationship one refactor away from being nobody's job. Read once because
+  // the fetch below is sized from the same deadline the adapter is given.
+  const transport = resolveReaderTransport(thinking, pacing);
+  // The fetch's connection bounds sit above the declared deadline (`reader-fetch.ts` records the
+  // run): Node's undici defaults them to 300 s, so a declared 600 s deadline never bound an attempt
+  // and the over-deadline request died as `fetch failed` instead of timing out and retrying.
+  const fetchFn = createDeadlineFetch(transport.timeoutMs ?? DEFAULT_RETRY_TIMEOUT_MS);
   // Latched at construction, under the temperature wrapper rather than over it: the latch counts requests,
   // and its own re-probe of a `429` is one of them, so a wrapper above it that re-asked would make the count
   // a property of the wrapper's policy. The closure is process-wide (`llm-latch.ts` states why a reader and
@@ -323,10 +337,8 @@ function buildReader(
       apiKey,
       model: identity.model,
       thinking,
-      // Composed rather than assembled here: the deadline, the budget and the interval have a
-      // relationship (`resolveReaderTransport` states and tests it), and three spreads at the call
-      // site would put that relationship one refactor away from being nobody's job.
-      ...resolveReaderTransport(thinking, pacing),
+      ...transport,
+      fetchFn,
     }),
   );
   // Wrapped only when the environment asks for a temperature. The absent path stays absent on
