@@ -186,10 +186,17 @@ export function reverseDependencyProblems(root) {
     { dir: join(root, 'packages', 'cortex-core', 'src'), allow: [] },
     {
       dir: join(root, 'packages', 'cortex-memory', 'src'),
-      // Two files, both deliberate: the surface itself, and the package entry that re-exports it so
-      // a consumer can reach it at all. Every other file in the package is a non-ontology path, and
-      // an import there is the failure this check exists for.
-      allow: ['packages/cortex-memory/src/ontology.ts', 'packages/cortex-memory/src/index.ts'],
+      // Three files, all deliberate: the surface itself, the package entry that re-exports it so
+      // a consumer can reach it at all, and the answer-path envelope whose citation verification
+      // calls the one verifier (`verifyCitation`) instead of keeping a second implementation. The
+      // envelope imports only the pure citation primitives (no store, no session state), and the
+      // decoupling the check protects -- product paths not depending on the ontology layer's gate
+      // or journal -- is unchanged: no other file in the package imports the layer.
+      allow: [
+        'packages/cortex-memory/src/ontology.ts',
+        'packages/cortex-memory/src/index.ts',
+        'packages/cortex-memory/src/envelope.ts',
+      ],
     },
     { dir: join(root, 'packages', 'cortex-ai', 'src'), allow: [] },
   ];

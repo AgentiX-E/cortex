@@ -564,3 +564,66 @@ export {
   type ToolRefusal,
   type ToolSchema,
 } from './ontology.js';
+
+/**
+ * The capability-to-answer-target table, re-exported from `cortex-core` so a consumer reads it from the
+ * product package while the evaluation harness consumes the same definition without a cycle.
+ */
+export {
+  ANSWER_DISPATCH,
+  FLAT_ANSWER_ROUTE,
+  answerRouteFor,
+  type AnswerDispatchRow,
+  type AnswerRoute,
+  type AnswerRouteInput,
+} from '@agentix-e/cortex-core';
+
+/**
+ * The evidence-bound question-answering surface: scope and policy inputs, the read-only retrieval
+ * contract, the answer envelope, and citation verification over the declared evidence corpus.
+ *
+ * `ERASURE_TOKEN` is re-exported here because the documented `full` profile's `forget()` requires the
+ * acknowledgement literal, and a consumer that imported the profile from this package should not have to
+ * hardcode a string or reach into an internal subpath for it.
+ */
+export { ERASURE_TOKEN } from '@agentix-e/cortex-core';
+export {
+  applyScope,
+  validScope,
+  ScopeError,
+  type PolicyPort,
+  type QaScope,
+  type RowVisibility,
+  type ScopeCandidate,
+  type ScopeDecision,
+  type ScopeRefusal,
+  type ScopeResult,
+  type ScopeRow,
+  type VisibilityOf,
+} from './scope.js';
+export {
+  ANSWER_REFUSAL_MEANING,
+  ANSWER_REFUSAL_REASONS,
+  CITATION_INSTRUCTION,
+  digestOfText,
+  emptyCitationVerification,
+  envelopeRoute,
+  extractInlineCitations,
+  promptDigestOf,
+  verifyAnswerCitations,
+  type AnswerEnvelope,
+  type AnswerEnvelopeOptions,
+  type AnswerRefusalReason,
+  type AnswerStatus,
+  type CitationVerification,
+  type CitationVerdict,
+  type EnvelopeCitationCensus,
+  type EnvelopeCitationRefusal,
+  type EnvelopeEvidence,
+  type EnvelopeUsage,
+  type ExtractedAnswer,
+  type InlineCitation,
+  type RetrievalCensus,
+  type RetrievalOptions,
+  type RetrievalReading,
+} from './envelope.js';

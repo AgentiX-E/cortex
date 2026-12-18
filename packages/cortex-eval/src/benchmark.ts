@@ -12,6 +12,7 @@ import type {
   SessionAwareMemorySystem,
 } from './types.js';
 import { ProviderContentRefusal, type RetryExhaustion } from '@agentix-e/cortex-ai';
+import { answerRouteFor } from '@agentix-e/cortex-core';
 import { scoreEvaluation, type AnswerScorer, type ScoredEvaluation } from './metrics.js';
 import { searchCensusRecordOf, type SearchCensusRecord } from './search-census-record.js';
 
@@ -1039,66 +1040,91 @@ export async function runBenchmark(
       // a refusal or a stall recorded as a decline would hand the abstention column a free pass on
       // exactly the questions that fail hardest.
       try {
-        if (
-          isSessionAware(workerSystem) &&
-          q.capability === 'MR' &&
-          q.sessions &&
-          q.sessions.length > 0
-        ) {
-          // Multi-session questions aggregate evidence across sessions.
-          record(await workerSystem.answerSessions(q.question, q.sessions), index);
-        } else if (
-          isSessionAware(workerSystem) &&
-          q.capability === 'TR' &&
-          workerSystem.answerTemporal
-        ) {
-          // Temporal questions need the question date as the reference point for
-          // "how long ago" reasoning, plus a dedicated date-reading prompt.
-          record(
-            await workerSystem.answerTemporal(q.question, q.context, q.questionDate, q.sessions),
-            index,
-          );
-        } else if (
-          isSessionAware(workerSystem) &&
-          q.capability === 'ABS' &&
-          workerSystem.answerAbstention
-        ) {
-          // Abstention questions are answered with a conservative prompt so the model
-          // recognizes the absence of an answer instead of being pushed to choose a
-          // candidate. Routed before the assistant check because an ABS question may
-          // carry a single-session-assistant type.
-          record(await workerSystem.answerAbstention(q.question, q.context, q.sessions), index);
-        } else if (
-          isSessionAware(workerSystem) &&
-          q.questionType === 'single-session-assistant' &&
-          workerSystem.answerAssistant
-        ) {
-          // The evidence for single-session-assistant questions lives in an assistant
-          // turn, so route to a path that includes assistant turns.
-          record(await workerSystem.answerAssistant(q.question, q.context, q.sessions), index);
-        } else if (
-          isSessionAware(workerSystem) &&
-          q.questionType === 'single-session-preference' &&
-          workerSystem.answerPreference
-        ) {
-          // Preference/recommendation questions ask for a suggestion that reflects the
-          // user's stated preferences, not a single extracted fact. The extractive answer
-          // path would abstain on them, so route to a generative path instead.
-          record(await workerSystem.answerPreference(q.question, q.context, q.sessions), index);
-        } else if (
-          isSessionAware(workerSystem) &&
-          q.questionType === 'knowledge-update' &&
-          workerSystem.answerKnowledgeUpdate
-        ) {
-          // Knowledge-update questions ask which value a time qualifier selects
-          // (previous vs currently), which the generic extractive prompt does not
-          // make explicit. Route to the time-qualifier-aware prompt instead.
-          record(
-            await workerSystem.answerKnowledgeUpdate(q.question, q.context, q.sessions),
-            index,
-          );
-        } else {
-          record(await workerSystem.answer(q.question, q.context, q.sessions), index);
+        // The route is resolved from the one table both consumers share
+        // (`answerRouteFor` in `cortex-core`). The table owns precedence -- MR/TR/ABS outrank a
+        // question type, ABS beats `single-session-assistant` -- so a change to that order reaches
+        // the harness and the shipped product together, and `capability-route-parity.test.ts`
+        // asserts every capability x question-type combination against the same function.
+        //
+        // A route whose dedicated member is absent (or a multi-session route without session
+        // boundaries) degrades to the flat `answer` path. The degradation is per-member: declaring
+        // `answerSessions` does not make a system temporal, and an MR question without sessions has
+        // nothing a session-aware path could read.
+        const route = answerRouteFor({
+          capability: q.capability,
+          questionType: q.questionType,
+        });
+        switch (route) {
+          case 'multi-session':
+            if (isSessionAware(workerSystem) && q.sessions && q.sessions.length > 0) {
+              // Multi-session questions aggregate evidence across sessions.
+              record(await workerSystem.answerSessions(q.question, q.sessions), index);
+            } else {
+              record(await workerSystem.answer(q.question, q.context, q.sessions), index);
+            }
+            break;
+          case 'temporal':
+            if (isSessionAware(workerSystem) && workerSystem.answerTemporal) {
+              // Temporal questions need the question date as the reference point for
+              // "how long ago" reasoning, plus a dedicated date-reading prompt.
+              record(
+                await workerSystem.answerTemporal(
+                  q.question,
+                  q.context,
+                  q.questionDate,
+                  q.sessions,
+                ),
+                index,
+              );
+            } else {
+              record(await workerSystem.answer(q.question, q.context, q.sessions), index);
+            }
+            break;
+          case 'abstention':
+            if (isSessionAware(workerSystem) && workerSystem.answerAbstention) {
+              // Abstention questions are answered with a conservative prompt so the model
+              // recognizes the absence of an answer instead of being pushed to choose a
+              // candidate.
+              record(await workerSystem.answerAbstention(q.question, q.context, q.sessions), index);
+            } else {
+              record(await workerSystem.answer(q.question, q.context, q.sessions), index);
+            }
+            break;
+          case 'assistant':
+            if (isSessionAware(workerSystem) && workerSystem.answerAssistant) {
+              // The evidence for single-session-assistant questions lives in an assistant
+              // turn, so route to a path that includes assistant turns.
+              record(await workerSystem.answerAssistant(q.question, q.context, q.sessions), index);
+            } else {
+              record(await workerSystem.answer(q.question, q.context, q.sessions), index);
+            }
+            break;
+          case 'preference':
+            if (isSessionAware(workerSystem) && workerSystem.answerPreference) {
+              // Preference/recommendation questions ask for a suggestion that reflects the
+              // user's stated preferences, not a single extracted fact. The extractive answer
+              // path would abstain on them, so route to a generative path instead.
+              record(await workerSystem.answerPreference(q.question, q.context, q.sessions), index);
+            } else {
+              record(await workerSystem.answer(q.question, q.context, q.sessions), index);
+            }
+            break;
+          case 'knowledge-update':
+            if (isSessionAware(workerSystem) && workerSystem.answerKnowledgeUpdate) {
+              // Knowledge-update questions ask which value a time qualifier selects
+              // (previous vs currently), which the generic extractive prompt does not
+              // make explicit. Route to the time-qualifier-aware prompt instead.
+              record(
+                await workerSystem.answerKnowledgeUpdate(q.question, q.context, q.sessions),
+                index,
+              );
+            } else {
+              record(await workerSystem.answer(q.question, q.context, q.sessions), index);
+            }
+            break;
+          case 'flat':
+            record(await workerSystem.answer(q.question, q.context, q.sessions), index);
+            break;
         }
       } catch (err) {
         // Two classes are decided here and the shapes are deliberately disjoint: a `if`/`else` rather

@@ -629,6 +629,17 @@ export type AssembleOptions = {
    * repository has shipped that shape twice (`readerByRoute`, and the three options above this one).
    */
   readonly readerSearch?: ReaderSearchOptions | undefined;
+  /**
+   * Whether the answer path asks the model to carry inline citations (`[#N]`), and whether an answer whose
+   * citations do not resolve is reported or declined. Forwarded rather than defaulted: `undefined` is the
+   * historical prompt byte-for-byte, and a composition root that turns citation instructions on is a second arm.
+   */
+  readonly citations?: boolean | undefined;
+  /**
+   * Which routes the machine abstention gate reaches. Forwarded rather than defaulted: `undefined` is the
+   * historical reach (the `abstention` route only), and a caller who names a route changes the gate's contract.
+   */
+  readonly retrievalGateRoutes?: readonly TurnCapRoute[] | undefined;
 };
 
 /** What a profile wires up, as the objects themselves rather than as a bag of booleans. */
@@ -910,6 +921,12 @@ export function assembleMemory(options: AssembleOptions): Installation {
     ...(options.readerSearch === undefined
       ? {}
       : { readerSearch: readerSearchOptions(options.readerSearch) }),
+    // Forwarded, not defaulted: the citation instruction changes the prompt, and the gate reach changes the
+    // machine decline contract; both are named by a caller rather than chosen by this composition root.
+    ...(options.citations === undefined ? {} : { citations: options.citations }),
+    ...(options.retrievalGateRoutes === undefined
+      ? {}
+      : { retrievalGateRoutes: options.retrievalGateRoutes }),
   });
 
   return { profile, memory, corpus, disclosure };

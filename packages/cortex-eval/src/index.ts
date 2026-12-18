@@ -839,3 +839,47 @@ export {
   type HormaReading,
   type SfamsReading,
 } from './mechanism-ablation.js';
+
+// The explicit multi-step arm, exported for the same reason the reader-search arm is: the evaluation
+// arm names the flag, and a flag whose wrapper and evaluator cannot be reached from the harness cannot
+// produce a reading. `0` is the parity control and `1` the one-step intervention on the multi-session
+// route only; the registered configuration is the absence of the flag.
+export {
+  MULTI_STEP_BAR,
+  withMultiStep,
+  summarizeMultiStepTraces,
+  assertMultiStepInstrumented,
+  evaluateMultiStepArm,
+  type MultiStepDepth,
+  type MultiStepBar,
+  type MultiStepQuestionTrace,
+  type MultiStepSessionAwareSystem,
+  type MultiStepSystemOptions,
+  type MultiStepTraceSummary,
+  type MultiStepPairedReading,
+  type MultiStepEvaluationInput,
+  type MultiStepEvaluation,
+} from './multi-step-arm.js';
+
+// The citation-quality evaluation surface: deterministic support scoring over the same `verifyCitation`
+// the answer path uses, plus the dual-judge audit bar a judge-scored reading has to pass before it can
+// be quoted. Exported because the evaluation side and the product side share one verifier; a second
+// scorer in a tool script would be a second definition of "supported".
+export {
+  splitAnswerSentences,
+  lexicalSupport,
+  scoreCitationQuality,
+  judgeAgreement,
+  JUDGE_AUDIT_BAR,
+  dualJudgeAudit,
+  type ScorableCitation,
+  type ScorableEvidence,
+  type CitationQualityEnvelope,
+  type CitationQualityOptions,
+  type SentenceAssessment,
+  type CitationCheck,
+  type CitationQualityScore,
+  type JudgeAgreement,
+  type JudgeAuditBar,
+  type JudgeAudit,
+} from './citation-quality.js';

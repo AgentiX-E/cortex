@@ -210,6 +210,13 @@ UNPROJECTED: dict[str, tuple[str, str]] = {
         "that can contradict it -- `readerSearch: true` with `attempted: 0` is a switch that reached nothing, "
         "which is the pair `assertReaderSearchReached` refuses to publish",
     ),
+    "multiStep": (
+        "identity",
+        "dispatch-time repository variable (`CORTEX_MEMORY_MULTI_STEP`) on the same rule; `0` is the "
+        "byte-identical parity control and `1` is the one-step intervention on `multi-session` only, and "
+        "the artifact records the depth while `assertMultiStepInstrumented` refuses a run that neither "
+        "queried nor added a turn",
+    ),
     "factTimeline": (
         "identity",
         "dispatch input of `semantic-carry.yml` (`fact_timeline`) rather than of the arm's own workflow; the "

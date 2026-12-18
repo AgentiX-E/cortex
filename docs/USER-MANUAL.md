@@ -652,6 +652,8 @@ Three fields are required and each is required for a reason:
 | `learning`              | `MemoryLearningLoop`                                                                                                 | absent (off)        | The post-hoc feedback -> credit -> calibration loop, injected and read back through `CortexMemory.learning()`. Absent keeps every answer byte-identical and makes no extra model call. §6.1.3.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `calibratedRetrieval`   | `boolean`                                                                                                            | absent (off)        | Use the learning loop's fitted calibrator for the machine abstention gate. Only takes effect with a `learning` loop that already has a labelled verdict; otherwise the raw-utility gate runs. In calibrated mode `gate.retrievalThreshold` is a minimum calibrated probability in the open interval `(0, 1)` (endpoints and non-finite values are refused at construction). Absent keeps every answer byte-identical. §6.1.3.                                                                                                                                                                                                                                                                                                                                     |
 | `extraction`            | `ExtractionPipeline`                                                                                                 | absent              | The instrument's rendering seam, not a deployment option: it prints atoms instead of turns and was measured at 80.00% against a 95.00% control on `IE`. Kept because a dispatch has to build it, absent from every profile and from `assembleMemory`; §6.1.3 has the numbers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `citations`             | `boolean`                                                                                                            | absent (off)        | Asks the reader to carry inline `[#N]` citations and verifies them against the declared evidence corpus; absent is the historical prompt byte for byte |
+| `retrievalGateRoutes`   | `readonly TurnCapRoute[]`                                                                                            | absent (`['abstention']`) | Which routes the machine abstention gate reaches. Empty means every decline is the model's decision |
 
 <!-- /contract-table -->
 
@@ -1192,6 +1194,9 @@ reachable as a default any more; state it per route if you want to reproduce an 
 | `conflicts`             | `boolean`                                                                            | absent (off)                                                  | Insert the related-statements block: the earliest and the latest statement of one detail that the question also matches, printed in evidence order between the evidence and the question, each with its date. It reaches `flat`, `knowledge-update`, `temporal` and `assistant`; `abstention` is excluded because its gold is a decline, and `multi-session` because a block that flattened the sessions back into one order would undo the boundaries that builder exists for. The registered arm is **off** and the mechanism has a reach reading rather than an accuracy reading — four of the seven `KU` questions that fail in all four repetitions of run `42355323615` carry the replacing statement inside the delivered window (`MEASURE-CONFLICT-SURFACING.md` §2) — so naming it buys those characters and no measured point yet. The evidence, the question and the instruction block are byte-identical with it on: only the block is inserted.                       |
 | `readerSearch`          | `ReaderSearchOptions`                                                                | absent (off)                                                  | The second look on the multi-session route, forwarded rather than defaulted: after the first pass ranks, the reader reads a digest of what it is about to read, writes one query, and the product's own index answers it. The union is ordered by the same signal the room is spent with, so the stage spends ordering and no characters. Five counters ride the artifact and `installation.memory.readerSearchCensus()` reads them. Absent reproduces every archived prompt byte for byte. §6.14.1.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
+
+| `citations`             | `boolean`                                                                                                           | absent (off)                                                  | Asks the reader to carry inline `[#N]` citations and verifies them against the declared evidence corpus |
+| `retrievalGateRoutes`   | `readonly TurnCapRoute[]`                                                                                           | absent (`['abstention']`)                                     | Which routes the machine abstention gate reaches; forwarded rather than defaulted |
 <!-- /contract-table -->
 
 ```ts
@@ -1832,6 +1837,9 @@ void memory.auditCensus(); // { attempted, changed }, or null when no audit ran
 void memory.lastIndexCensus(); // the last question's index: turns, embedTexts, memoHits, rerank*
 void memory.indexCost(); // the run so far, summed: indexes, turns, embedTexts, memoHits, reuse
 void memory.rankingCensusOf('How many cities did I live in?'); // the pool it ranked, best first
+void memory.lastDeclineReason(); // 'no-evidence' | 'below-threshold' | 'no-answer' | 'policy-denied' | 'out-of-scope' | 'provider-error' | null
+void memory.retrieve('Where did I move?', {}); // ranked evidence or a typed scope refusal, with census
+void memory.answerEnvelope('Where did I move?', {}); // status, citations, route, prompt digest, usage, asOf
 ```
 
 `abstentionReasons` is the one to read first when a run looks wrong. Four outcomes that used to be one
@@ -2644,6 +2652,84 @@ Three properties worth knowing:
 - **It is registered nowhere as a score.** The 500-question reading of 91.25% was taken on prompts without it;
   the only question in the 121-question arm whose bytes move is the one whose window was filled entirely from
   arrival order, and that question answered nothing. `AUDIT-ARRIVAL-EVIDENCE.md` has the counts.
+
+### 6.17 The evidence-bound question-answering surface
+
+`answerEnvelope` and `retrieve` are the first-class QA path: the retrieval contract, the scope and
+policy gate, the dispatch route, the citation verification and the usage census are all stated in the
+returned record rather than inferred from a `string | null`.
+
+```ts
+import {
+  ERASURE_TOKEN,
+  applyScope,
+  type PolicyPort,
+  type QaScope,
+} from '@agentix-e/cortex-memory';
+import type { CortexMemory } from '@agentix-e/cortex-memory';
+
+declare const memory: CortexMemory;
+declare const scope: QaScope;
+
+// The host's predicate runs per candidate row before ranking. There is no built-in policy engine.
+const policy: PolicyPort = {
+  read: (_row, _scope) => 'allow',
+};
+
+const envelope = await memory.answerEnvelope('Where did I move?', {
+  scope,
+  policy,
+  capability: 'MR',
+  citationPolicy: 'report',
+});
+console.log(envelope.status, envelope.reason, envelope.citations.length);
+console.log(envelope.retrieval.candidates, envelope.retrieval.admitted, envelope.retrieval.delivered);
+console.log(envelope.route, envelope.promptDigest, envelope.asOf);
+
+// The read-only retrieval contract, with the same scope, policy, ranking and census.
+const reading = await memory.retrieve('Where did I move?', { scope, policy, k: 8 });
+if (reading.ok) {
+  console.log(reading.route, reading.items.length, reading.census.delivered);
+} else {
+  console.log(reading.refusal, reading.detail); // policy-denied or out-of-scope
+}
+
+const decision = applyScope(
+  [{ id: 's/000001', sessionId: 's', ordinal: 1, text: 'I moved to Berlin.', at: 0 }],
+  scope,
+  { policy },
+);
+console.log(decision.ok);
+
+// The acknowledgement literal the full profile's forget() requires is re-exported from this package.
+console.log(ERASURE_TOKEN);
+```
+
+A status is one of `answered`, `abstained` or `declined`; `answer` is present only when answered, and
+`citations` is always an array so "no citation" is distinguishable from "citations were not enabled"
+(`envelope.citations.length === 0` with `citations: false` in the options). When `citations: true` is
+configured, a quote that does not resolve against the evidence stays in the envelope with its refusal
+(`unknown-span`, `quote-absent`, `ambiguous-quote`, `offset-mismatch`, `empty-quote`, `not-a-citation`,
+or `corpus-moved` on a fingerprint mismatch) rather than being silently dropped.
+
+`citations` and `retrievalGateRoutes` are forwarded by `assembleMemory` as well, and stay off by default:
+absence reproduces the historical prompt and the historical `abstention`-only gate byte for byte.
+
+```ts
+import { assembleMemory } from '@agentix-e/cortex-memory';
+import { SqliteStorage } from '@agentix-e/cortex-storage/sqlite';
+import type { LLM } from '@agentix-e/cortex-core';
+
+declare const llm: LLM;
+const wired = assembleMemory({
+  llm,
+  now: Date.UTC(2026, 0, 1),
+  storage: new SqliteStorage({ filename: './private.db' }),
+  citations: true,
+  retrievalGateRoutes: ['abstention', 'multi-session'],
+});
+void wired;
+```
 
 ## 11. Choosing routes deliberately
 

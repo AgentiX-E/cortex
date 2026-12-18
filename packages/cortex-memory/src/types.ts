@@ -1082,6 +1082,28 @@ export type CortexMemoryOptions = {
    * working gate (§10.10).
    */
   calibratedRetrieval?: boolean;
+
+  /**
+   * Whether answering prompts ask the reader for inline citations and parse them into the envelope.
+   *
+   * Off by default, and off is byte-identical to every archived prompt: the citation block is appended
+   * after the rendered prompt and `parseAnswer` keeps its semantics. On, `#consult` appends
+   * `CITATION_INSTRUCTION` and `CortexMemory.answerEnvelope()` turns the markers into verified citations.
+   * The string-returning methods stay source-compatible; a caller that wants the envelope asks for it.
+   */
+  citations?: boolean;
+
+  /**
+   * The routes whose answers apply the machine abstention gate (`gate.retrievalThreshold`) before consulting the reader.
+   *
+   * The shipped value is `['abstention']`: that is the route every archived reading applied the gate to,
+   * and changing the default would move prompts and answers that no configuration named. The option
+   * makes the contract explicit per route and lets a deployment apply the gate to every route, to one,
+   * or to none (an empty list means every route is model-decided). The calibration story is the same
+   * `gate.retrievalThreshold` on every route that names it, and `abstentionReasons().threshold` counts
+   * each route's gate declines.
+   */
+  retrievalGateRoutes?: readonly TurnCapRoute[];
 };
 
 /**

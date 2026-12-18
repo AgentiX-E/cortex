@@ -879,6 +879,13 @@ export type MemoryArmConfig = {
    */
   readonly readerSearch?: boolean | undefined;
   /**
+   * Multi-step reader decisions on the `multi-session` route: `0` parity control, `1` one step.
+   *
+   * Absent means the registered arm. Optional on the type because every archived artifact predates
+   * the field; written conditionally by `toMemoryArmConfig` so an unset dispatch stays byte-identical.
+   */
+  readonly multiStep?: 0 | 1 | undefined;
+  /**
    * Whether the product printed the statements that state one detail twice (§13.352).
    *
    * Always present, `false` included, for the reason {@link MemoryArmConfig.reviewPass} is: an

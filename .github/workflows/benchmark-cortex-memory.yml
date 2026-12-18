@@ -711,6 +711,12 @@ jobs:
           # `readerSearch` as the queue's first row and `grep` returned nothing, so the row was priced,
           # barred and controlled for four rounds without a way to dispatch it.
           CORTEX_MEMORY_READER_SEARCH: ${{ vars.CORTEX_MEMORY_READER_SEARCH || '0' }}
+          # The explicit multi-step arm. A repository variable on the same rule as
+          # `CORTEX_MEMORY_READER_SEARCH`: this workflow is one below GitHub's 25-input ceiling, so the
+          # flag rides `vars.` and the dispatcher writes it on every dispatch. The blank fallback keeps
+          # the key absent from `memoryArmConfig`, which is the registered configuration: `0` is the
+          # byte-identical parity control and `1` is the one-step intervention on `multi-session` only.
+          CORTEX_MEMORY_MULTI_STEP: ${{ vars.CORTEX_MEMORY_MULTI_STEP || '' }}
           # Section 18's inline superseded rendering. A repository variable for the same reason
           # `CORTEX_MEMORY_CONFLICTS` is one -- this workflow sits one below GitHub's ceiling of 25
           # dispatch inputs -- with the same protection: the dispatcher writes it on every dispatch,

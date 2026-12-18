@@ -54,7 +54,7 @@
  */
 
 import type { EmbeddingCacheStore, EmbedFn, LLM, Storage } from '@agentix-e/cortex-core';
-import { MemoryEmbeddingCacheStore } from '@agentix-e/cortex-core';
+import { MemoryEmbeddingCacheStore, answerRouteFor } from '@agentix-e/cortex-core';
 
 import { assembleMemory, type Installation } from './assemble.js';
 import type { CorpusTurn } from './corpus.js';
@@ -267,49 +267,46 @@ export class CortexProductProvider {
    * because the abstention contract is not the multi-session one. Two thirds of the row was a different system
    * wearing the registered arm's name.
    *
-   * ## Why the table is here and not imported
+   * ## Why the table is imported and not restated
    *
-   * `benchmark.ts` lives in `cortex-eval`, which depends on this package and not the other way round, so the
-   * dispatch cannot be shared by import. It is therefore restated — in the same order, because the order is
-   * load-bearing: an `ABS` question can carry `single-session-assistant`, and the abstention branch has to win.
-   * `product-provider-route.test.ts` asserts the rows through `lastRoute()`, so a divergence from the
-   * benchmark's table is a red test rather than a quiet difference in a published row. The preference row is
-   * the one that cannot be asserted that way — it spends the flat route's window and room — so it is asserted
-   * on `lastPromptText()` instead, which is the stronger statement of the two.
+   * It used to be restated here because `benchmark.ts` lives in `cortex-eval` and the dependency runs from
+   * the harness to the product, never back. Two copies of a load-bearing ordering is one edit away from a
+   * published row describing a different arm, so the table now lives in `cortex-core` -- the package both
+   * sides already depend on -- as {@link answerRouteFor}, and this adapter and the harness both dispatch
+   * through it. `product-provider-route.test.ts` still asserts the rows through `lastRoute()`, which is
+   * now a check of the shared table's reach rather than of a restatement.
    */
   async answer(question: string, options: ProviderSearchOptions = { limit: 10 }): Promise<string> {
     const memory = this.#installation.memory;
     const sessions = await this.#installation.corpus.sessions();
     const context = sessions.flat();
-    const capability = options.capability;
-    const questionType = options.questionType;
-
-    if (capability === 'MR')
-      return (await memory.answerSessions(question, sessions)) ?? ABSTAIN_TOKEN;
-    if (capability === 'TR') {
-      return (
-        (await memory.answerTemporal(question, context, options.askedAt, sessions)) ?? ABSTAIN_TOKEN
-      );
+    const route = answerRouteFor({
+      capability: options.capability,
+      questionType: options.questionType,
+    });
+    // One branch per row of the shared table. `preference` shares the flat route's window and room and is
+    // still its own dispatch target because its contract is what distinguishes the call.
+    switch (route) {
+      case 'multi-session':
+        return (await memory.answerSessions(question, sessions)) ?? ABSTAIN_TOKEN;
+      case 'temporal':
+        return (
+          (await memory.answerTemporal(question, context, options.askedAt, sessions)) ??
+          ABSTAIN_TOKEN
+        );
+      case 'abstention':
+        return (await memory.answerAbstention(question, context, sessions)) ?? ABSTAIN_TOKEN;
+      case 'assistant':
+        return (await memory.answerAssistant(question, context, sessions)) ?? ABSTAIN_TOKEN;
+      case 'knowledge-update':
+        return (await memory.answerKnowledgeUpdate(question, context, sessions)) ?? ABSTAIN_TOKEN;
+      case 'preference':
+        return (await memory.answerPreference(question, context, sessions)) ?? ABSTAIN_TOKEN;
+      case 'flat':
+        // The flat path, which is everything else: a plain `IE` question, and any question whose capability
+        // and type the caller did not state.
+        return (await memory.answer(question, context, sessions)) ?? ABSTAIN_TOKEN;
     }
-    if (capability === 'ABS')
-      return (await memory.answerAbstention(question, context, sessions)) ?? ABSTAIN_TOKEN;
-    if (questionType === 'single-session-assistant') {
-      return (await memory.answerAssistant(question, context, sessions)) ?? ABSTAIN_TOKEN;
-    }
-    if (questionType === 'knowledge-update') {
-      return (await memory.answerKnowledgeUpdate(question, context, sessions)) ?? ABSTAIN_TOKEN;
-    }
-    // The preference contract, and the last branch because it is the narrowest: a preference question
-    // is `IE`, so every branch above is a condition on a different axis and this one is read only when
-    // none of them matched. `docs/PREREGISTRATION-PREFERENCE-ROUTE.md` §1 is why the branch exists at
-    // all: 29 questions, 9 wrong, 7 of them replying that the evidence does not answer the question,
-    // which is what the flat route's `extractive` close licenses.
-    if (questionType === 'single-session-preference') {
-      return (await memory.answerPreference(question, context, sessions)) ?? ABSTAIN_TOKEN;
-    }
-    // The flat path, which is everything else: a plain `IE` question, and any question whose capability
-    // and type the caller did not state.
-    return (await memory.answer(question, context, sessions)) ?? ABSTAIN_TOKEN;
   }
 
   /**

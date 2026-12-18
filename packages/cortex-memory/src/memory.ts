@@ -23,6 +23,7 @@
  */
 import type {
   Answer,
+  AnswerRoute,
   EmbeddingCacheStore,
   LLM,
   MemoryType,
@@ -36,6 +37,25 @@ import {
   decideRetrievalCalibrated,
   leastRetained,
 } from '@agentix-e/cortex-core';
+import { applyScope, type ScopeCandidate } from './scope.js';
+import {
+  ANSWER_REFUSAL_MEANING,
+  CITATION_INSTRUCTION,
+  emptyCitationVerification,
+  envelopeRoute,
+  extractInlineCitations,
+  promptDigestOf,
+  verifyAnswerCitations,
+  type AnswerEnvelope,
+  type AnswerEnvelopeOptions,
+  type AnswerRefusalReason,
+  type EnvelopeEvidence,
+  type EnvelopeUsage,
+  type RetrievalCensus,
+  type RetrievalOptions,
+  type RetrievalReading,
+} from './envelope.js';
+import { lexicalRelevance } from './relevance.js';
 import { conflictBlock, insertRelatedStatements } from './conflict.js';
 import { supersededTurns, type SupersededMarks } from './superseded.js';
 import type { AppendReport, Corpus, CorpusTurn } from './corpus.js';
@@ -123,6 +143,7 @@ import { authoriseSpecSubstitution } from './aggregation/authorization.js';
 import type { SpecAuthorization } from './aggregation/authorization.js';
 import { parseAnswer, voteAnswers, type Vote } from './parse.js';
 import type { CortexMemoryOptions, RoleCensus, TurnCapRoute } from './types.js';
+import { TURN_CAP_ROUTES } from './types.js';
 import type { MemoryLearningLoop } from './learning-loop.js';
 
 /**
@@ -211,6 +232,44 @@ function admittedEvidenceOf(admitted: readonly AdmittedTurn[]): { turns: number;
   let chars = 0;
   for (const turn of admitted) chars += turn.content.length;
   return { turns: admitted.length, chars: chars + Math.max(0, admitted.length - 1) };
+}
+
+/** Group retrieved evidence rows into session blocks, first appearance order preserved. */
+function sessionsOf(items: readonly EnvelopeEvidence[]): string[][] {
+  const grouped = new Map<string, string[]>();
+  for (const item of items) {
+    const existing = grouped.get(item.sessionId);
+    if (existing === undefined) grouped.set(item.sessionId, [item.text]);
+    else existing.push(item.text);
+  }
+  return [...grouped.values()];
+}
+
+/** The envelope for a refusal decided before any reader answer exists. */
+function declinedEnvelope(
+  route: AnswerRoute,
+  reason: AnswerRefusalReason,
+  detail: string,
+  retrieval: RetrievalCensus,
+  citationsEnabled: boolean,
+  asOf: number,
+  evidence: readonly EnvelopeEvidence[] = [],
+  promptDigest: string | null = null,
+): AnswerEnvelope {
+  return {
+    status: 'declined',
+    reason,
+    detail,
+    citations: [],
+    citationsEnabled,
+    citationVerdicts: [],
+    citationCensus: emptyCitationVerification().census,
+    evidence,
+    route,
+    promptDigest,
+    retrieval,
+    asOf,
+  };
 }
 
 /**
@@ -774,6 +833,15 @@ export class CortexMemory implements SessionAwareMemorySystem {
   #lastRoute: TurnCapRoute | null = null;
 
   /**
+   * Why the most recent question ended without a reader answer, or `null` when it was answered.
+   *
+   * Written at the exits that decide it (`#declinedEmpty`, the retrieval gate, `#recordOutcome`) and cleared
+   * when a new question enters a route. It is the typed reason the answer envelope reports for a `declined` or
+   * `abstained` status; the string-returning methods keep returning `null` and never read it.
+   */
+  #lastDeclineReason: AnswerRefusalReason | null = null;
+
+  /**
    * Every semantic update this instance has authorised, in absorption order.
    *
    * ## What is stored, and what it costs
@@ -1054,6 +1122,18 @@ export class CortexMemory implements SessionAwareMemorySystem {
             'always-closed) and a non-finite value closes the gate silently. ' +
             'Omit calibratedRetrieval to keep the raw-utility gate.',
         );
+      }
+    }
+    // A route name the class does not know is refused here rather than silently never matching: a typo in
+    // the gate-reach list would otherwise leave the gate unapplied while the artifact reported the list.
+    if (options.retrievalGateRoutes !== undefined) {
+      for (const route of options.retrievalGateRoutes) {
+        if (!(TURN_CAP_ROUTES as readonly string[]).includes(route)) {
+          throw new Error(
+            `retrievalGateRoutes names ${JSON.stringify(route)}, which is not one of the six routes ` +
+              `(${TURN_CAP_ROUTES.join(', ')}): a route the list cannot match is a gate the run believes it applied.`,
+          );
+        }
       }
     }
     // Resolved here rather than read through `#options` at each question, and *validated* rather than
@@ -1397,6 +1477,276 @@ export class CortexMemory implements SessionAwareMemorySystem {
    */
   lastRoute(): TurnCapRoute | null {
     return this.#lastRoute;
+  }
+
+  /**
+   * Why the most recent question ended without a reader answer, or `null` when it was answered.
+   *
+   * The typed decline the envelope reports: `no-evidence`, `below-threshold` or `no-answer`. Scope and
+   * policy refusals are decided by the envelope before any route is entered and are reported there.
+   */
+  lastDeclineReason(): AnswerRefusalReason | null {
+    return this.#lastDeclineReason;
+  }
+
+  /**
+   * Read-only retrieval over the stored corpus, under a scope and host policy.
+   *
+   * Returns ranked evidence with span ids (the corpus turn identity), session/ordinal provenance and the
+   * deterministic lexical score, or a typed scope refusal. Nothing here calls a reader and nothing mutates
+   * a per-question slot, so a UI, an auditor or an independent citation evaluator may call it alone. The
+   * integrated answer path calls this same method, so both observe one ranking for one input.
+   */
+  async retrieve(question: string, options: RetrievalOptions = {}): Promise<RetrievalReading> {
+    if (options.k !== undefined && (!Number.isInteger(options.k) || options.k <= 0)) {
+      throw new Error(
+        `retrieve options.k must be a positive integer, got ${String(options.k)}: a depth that selects ` +
+          'nothing would report a working retrieval that found no evidence.',
+      );
+    }
+    const route = envelopeRoute({
+      capability: options.capability,
+      questionType: options.questionType,
+    });
+    const stored = await this.#requireCorpus('retrieve').turns();
+    const candidates: ScopeCandidate[] = stored.map((turn) => ({
+      id: turn.id,
+      sessionId: turn.sessionId,
+      ordinal: turn.ordinal,
+      text: turn.text,
+      at: turn.at,
+    }));
+    const scoped = applyScope(candidates, options.scope, {
+      ...(options.policy === undefined ? {} : { policy: options.policy }),
+      ...(options.visibilityOf === undefined ? {} : { visibilityOf: options.visibilityOf }),
+    });
+    if (!scoped.ok) {
+      return {
+        ok: false,
+        refusal: scoped.refusal,
+        detail: scoped.detail,
+        route,
+        items: [],
+        census: { candidates: candidates.length, admitted: 0, delivered: 0 },
+      };
+    }
+    const ranked = scoped.admitted
+      .map((row) => ({ row, score: lexicalRelevance(question, row.text) }))
+      .sort((left, right) => right.score - left.score);
+    const limited = options.k === undefined ? ranked : ranked.slice(0, options.k);
+    const items: EnvelopeEvidence[] = limited.map(({ row, score }) => ({
+      id: row.id,
+      sessionId: row.sessionId,
+      ordinal: row.ordinal,
+      text: row.text,
+      score,
+      asOf: row.at,
+    }));
+    return {
+      ok: true,
+      route,
+      items,
+      census: {
+        candidates: candidates.length,
+        admitted: scoped.admitted.length,
+        delivered: items.length,
+      },
+    };
+  }
+
+  /**
+   * Answer with a structured, evidence-bound, scope-checked envelope.
+   *
+   * One call: retrieval under the caller's scope and policy, one answer through the dispatched route,
+   * citation verification against the evidence corpus, and a census naming exactly what was read and
+   * delivered. A scope refusal, an empty admissible set, a closed abstention gate and a reader failure all
+   * return a typed envelope with zero or one reader call as appropriate, never a thrown string error.
+   */
+  async answerEnvelope(
+    question: string,
+    options: AnswerEnvelopeOptions = {},
+  ): Promise<AnswerEnvelope> {
+    const route = envelopeRoute({
+      capability: options.capability,
+      questionType: options.questionType,
+    });
+    const asOf = options.asOf ?? this.#now;
+    const citationsEnabled = this.#options.citations === true;
+    const reading = await this.retrieve(question, {
+      ...(options.scope === undefined ? {} : { scope: options.scope }),
+      ...(options.policy === undefined ? {} : { policy: options.policy }),
+      ...(options.visibilityOf === undefined ? {} : { visibilityOf: options.visibilityOf }),
+      ...(options.k === undefined ? {} : { k: options.k }),
+      ...(options.capability === undefined ? {} : { capability: options.capability }),
+      ...(options.questionType === undefined ? {} : { questionType: options.questionType }),
+    });
+    if (!reading.ok) {
+      return declinedEnvelope(
+        route,
+        reading.refusal,
+        reading.detail,
+        reading.census,
+        citationsEnabled,
+        asOf,
+      );
+    }
+    const items = reading.items;
+    if (items.length === 0) {
+      return declinedEnvelope(
+        route,
+        'no-evidence',
+        'the corpus holds no admissible evidence for this question',
+        reading.census,
+        citationsEnabled,
+        asOf,
+      );
+    }
+    const sessions = sessionsOf(items);
+    const context = items.map((item) => item.text);
+    let answer: Answer;
+    try {
+      answer = await this.#answerByRoute(route, question, context, sessions, options.questionDate);
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      return declinedEnvelope(
+        route,
+        'provider-error',
+        detail,
+        reading.census,
+        citationsEnabled,
+        asOf,
+        items,
+      );
+    }
+    const promptDigest = promptDigestOf(this.lastPromptText());
+    const usage = this.#usageFor(route, options);
+    if (answer === null) {
+      const reason = this.#lastDeclineReason;
+      if (reason === 'no-evidence' || reason === 'below-threshold') {
+        return {
+          ...declinedEnvelope(
+            route,
+            reason,
+            ANSWER_REFUSAL_MEANING[reason],
+            reading.census,
+            citationsEnabled,
+            asOf,
+            items,
+            promptDigest,
+          ),
+          ...(usage === undefined ? {} : { usage }),
+        };
+      }
+      return {
+        status: 'abstained',
+        reason: 'no-answer',
+        citations: [],
+        citationsEnabled,
+        citationVerdicts: [],
+        citationCensus: emptyCitationVerification().census,
+        evidence: items,
+        route,
+        promptDigest,
+        retrieval: reading.census,
+        ...(usage === undefined ? {} : { usage }),
+        asOf,
+      };
+    }
+    if (!citationsEnabled) {
+      return {
+        status: 'answered',
+        answer,
+        citations: [],
+        citationsEnabled: false,
+        citationVerdicts: [],
+        citationCensus: emptyCitationVerification().census,
+        evidence: items,
+        route,
+        promptDigest,
+        retrieval: reading.census,
+        ...(usage === undefined ? {} : { usage }),
+        asOf,
+      };
+    }
+    const raw = this.#lastRawOutput as string;
+    const verification = verifyAnswerCitations(
+      extractInlineCitations(raw).citations,
+      items,
+      options.expectedCorpusFingerprint === undefined
+        ? {}
+        : { expectedCorpusFingerprint: options.expectedCorpusFingerprint },
+    );
+    const answerText = extractInlineCitations(answer).text;
+    const census = verification.census;
+    if ((options.citationPolicy ?? 'report') === 'decline' && !census.ok) {
+      return {
+        status: 'declined',
+        reason: 'no-answer',
+        detail: `citation verification failed: ${census.detail}`,
+        citations: verification.citations,
+        citationsEnabled: true,
+        citationVerdicts: verification.verdicts,
+        citationCensus: census,
+        corpusFingerprint: verification.corpusFingerprint,
+        evidence: items,
+        route,
+        promptDigest,
+        retrieval: reading.census,
+        ...(usage === undefined ? {} : { usage }),
+        asOf,
+      };
+    }
+    return {
+      status: 'answered',
+      answer: answerText,
+      citations: verification.citations,
+      citationsEnabled: true,
+      citationVerdicts: verification.verdicts,
+      citationCensus: census,
+      corpusFingerprint: verification.corpusFingerprint,
+      evidence: items,
+      route,
+      promptDigest,
+      retrieval: reading.census,
+      ...(usage === undefined ? {} : { usage }),
+      asOf,
+    };
+  }
+
+  /** Dispatch one answering call by the shared capability table. */
+  #answerByRoute(
+    route: AnswerRoute,
+    question: string,
+    context: string[],
+    sessions: string[][],
+    questionDate: string | undefined,
+  ): Promise<Answer> {
+    switch (route) {
+      case 'multi-session':
+        return this.answerSessions(question, sessions);
+      case 'temporal':
+        return this.answerTemporal(question, context, questionDate, sessions);
+      case 'abstention':
+        return this.answerAbstention(question, context, sessions);
+      case 'assistant':
+        return this.answerAssistant(question, context, sessions);
+      case 'knowledge-update':
+        return this.answerKnowledgeUpdate(question, context, sessions);
+      case 'preference':
+        return this.answerPreference(question, context, sessions);
+      case 'flat':
+        return this.answer(question, context, sessions);
+    }
+  }
+
+  /** The reader's reported usage for this envelope, when either the caller or the reader provides one. */
+  #usageFor(route: AnswerRoute, options: AnswerEnvelopeOptions): EnvelopeUsage | undefined {
+    if (options.usage !== undefined) return options.usage();
+    const memoryRoute: TurnCapRoute = route === 'preference' ? 'flat' : route;
+    const reader = this.#readerFor(memoryRoute) as LLM & {
+      lastUsage?: () => EnvelopeUsage | undefined;
+    };
+    return reader.lastUsage === undefined ? undefined : reader.lastUsage();
   }
 
   /**
@@ -2440,8 +2790,9 @@ export class CortexMemory implements SessionAwareMemorySystem {
     // every other route: this is the one method `#retrievalAdmitted` is called
     // from. A reader who sees `threshold` move on a route without a gate is
     // looking at a bug, which is what the widened census's test pins.
-    if (!this.#retrievalAdmitted(turns)) {
+    if (this.#gateReaches('abstention') && !this.#retrievalAdmitted(turns)) {
       this.#reasons.threshold += 1;
+      this.#lastDeclineReason = 'below-threshold';
       // The second exit that leaves the reader unreached, and the reason the reset is a named method:
       // this one was added after the four slots it has to clear, and it did not clear them.
       this.#resetPerQuestion();
@@ -2557,6 +2908,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
    */
   #declinedEmpty(): null {
     this.#reasons.empty += 1;
+    this.#lastDeclineReason = 'no-evidence';
     this.#resetPerQuestion();
     return null;
   }
@@ -2643,6 +2995,20 @@ export class CortexMemory implements SessionAwareMemorySystem {
    */
   #enterRoute(route: TurnCapRoute): void {
     this.#lastRoute = route;
+    // A new question starts with no decline verdict; each exit that declines writes its own reason.
+    this.#lastDeclineReason = null;
+  }
+
+  /**
+   * Whether the machine abstention gate reaches `route`.
+   *
+   * Absent names `['abstention']`, which is the gate's historical reach and the configuration every
+   * archived reading was taken under. A caller may widen it to every route or narrow it to none; an empty
+   * list declares every route model-decided.
+   */
+  #gateReaches(route: TurnCapRoute): boolean {
+    const routes = this.#options.retrievalGateRoutes ?? ['abstention'];
+    return routes.includes(route);
   }
 
   /**
@@ -2742,6 +3108,16 @@ export class CortexMemory implements SessionAwareMemorySystem {
   ): Promise<Answer> {
     const kept = this.#turnsForRoute(turns, route);
     if (kept.length === 0) return this.#declinedEmpty();
+    // The machine abstention gate on the routes that opt into it. `abstention` checked it before this
+    // method was entered; every other route checks it here, over the turns the route will actually deliver,
+    // and returns before the width, relevance and prompt work so a closed gate spends no index build and no
+    // model call. One accounting site per route: the `threshold` census counts each decline once.
+    if (route !== 'abstention' && this.#gateReaches(route) && !this.#retrievalAdmitted(kept)) {
+      this.#reasons.threshold += 1;
+      this.#lastDeclineReason = 'below-threshold';
+      this.#resetPerQuestion();
+      return null;
+    }
     // §14.126. After the route filter and before the prompt, because both halves of that ordering are
     // load-bearing: a width computed over turns this route will not see would fund evidence the prompt
     // cannot carry, and a width computed after the prompt would be a description rather than an input.
@@ -3167,20 +3543,22 @@ export class CortexMemory implements SessionAwareMemorySystem {
      */
     relevance?: (question: string, turn: string) => number,
   ): Promise<Answer> {
+    const sessionTurns = sessions.flatMap((session) => session.turns);
+    if (this.#gateReaches('multi-session') && !this.#retrievalAdmitted(sessionTurns)) {
+      this.#reasons.threshold += 1;
+      this.#lastDeclineReason = 'below-threshold';
+      this.#resetPerQuestion();
+      return null;
+    }
     // §14.126. The width is decided over the turns this route will render, flattened, so the plan ranks
     // the same set `buildSessionPrompt` will spend the room on. Ranking the sessions instead would make
     // the unit of the cut a session while the unit of the budget is a character, and `MR` -- the route
     // this reaches -- is the one whose failure mode is a room too small for the events it needs.
     const options = this.#promptOptions(
       'multi-session',
-      this.#widthFor(
-        question,
-        sessions.flatMap((session) => session.turns),
-        'multi-session',
-      )?.plan?.evidenceChars,
+      this.#widthFor(question, sessionTurns, 'multi-session')?.plan?.evidenceChars,
       relevance,
     );
-    const sessionTurns = sessions.flatMap((session) => session.turns);
     const superseded = this.#supersededMarks(question, sessionTurns, 'multi-session');
     const assembled = buildSessionPrompt(
       question,
@@ -3532,7 +3910,9 @@ export class CortexMemory implements SessionAwareMemorySystem {
    * twice -- and it would overstate exactly the route that was already correct.
    */
   async #consult(prompt: string, route: TurnCapRoute): Promise<Answer> {
-    const raw = await this.#readerFor(route).complete(prompt);
+    const asked =
+      this.#options.citations === true ? `${prompt}\n\n${CITATION_INSTRUCTION}` : prompt;
+    const raw = await this.#readerFor(route).complete(asked);
     // Retained before the parse, not after: `parseAnswer` returns the summary
     // and the text it summarised is gone by then. See `#lastRawOutput`.
     this.#lastRawOutput = raw;
@@ -3565,6 +3945,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
    */
   #recordOutcome(answer: Answer): Answer {
     this.#reasons[answer === null ? 'llm' : 'answered'] += 1;
+    this.#lastDeclineReason = answer === null ? 'no-answer' : null;
     return answer;
   }
 

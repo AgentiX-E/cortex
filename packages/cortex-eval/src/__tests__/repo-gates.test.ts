@@ -388,6 +388,9 @@ describe('an arm variable is nameable from a dispatch or its gap is written down
     CORTEX_MEMORY_READER_SEARCH:
       'settings; the second look rides `vars.` with a `0` fallback -- the row `PREREGISTRATION-MULTI-STEP.md` ' +
       '§3.1 priced for four rounds before the switch existed',
+    CORTEX_MEMORY_MULTI_STEP:
+      'settings; the multi-step parity/intervention flag rides `vars.` with a blank fallback so the key ' +
+      'stays absent from the registered arm (0 is the parity control, 1 the one-step intervention)',
     CORTEX_MEMORY_SUPERSEDED:
       'settings; the superseded rendering rides `vars.` with an `off` fallback',
     CORTEX_MEMORY_INDEX_EMBEDDING:

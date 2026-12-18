@@ -108,6 +108,7 @@ import { resolveAnchorParameters } from './anchor-recall.js';
 import { classifyTrFailure } from './tr-failure-class.js';
 import type { EmbeddingProvenance } from './embedding-factory.js';
 import type { RunRevision } from './revision.js';
+import type { MultiStepDepth } from './multi-step-arm.js';
 import type {
   AblationResult,
   BenchmarkDataset,
@@ -337,6 +338,15 @@ export type CortexMemoryArmOptions = {
    * `grep -r readerSearch` returned nothing. This field is what makes the row a run.
    */
   readerSearch?: boolean | undefined;
+  /**
+   * Multi-step reader decisions on the `multi-session` route, or absent for the registered arm.
+   *
+   * `0` is the parity control and `1` is the one-step intervention; absence is the configuration every
+   * archived artifact was produced under. The mechanism, the parity wrapper and the paired verdict live
+   * in `multi-step-arm.ts`; this field is what carries the explicit flag through env -> options -> the
+   * artifact so a dispatch cannot run the treatment without saying so.
+   */
+  multiStep?: MultiStepDepth | undefined;
   /**
    * What the product does to a turn a later turn replaces (§18).
    *
@@ -1570,6 +1580,13 @@ export function cortextMemoryArmOptions(env: CortexMemoryArmEnv): CortexMemoryAr
     // which is the state of every archived artifact, and a value it cannot read is refused where the run was
     // configured.
     readerSearch: readToggle(env, READER_SEARCH_VARIABLE),
+    // The explicit multi-step flag. Absent is the registered arm; `0` and `1` are the parity control
+    // and the one-step intervention. Spread conditionally so the default option object is unchanged
+    // for every caller that never set the variable.
+    ...(() => {
+      const multiStep = readMultiStep(env[MULTI_STEP_VARIABLE]);
+      return multiStep === undefined ? {} : { multiStep };
+    })(),
     semanticCarry: readToggle(env, SEMANTIC_CARRY_VARIABLE),
     factTimeline: readToggle(env, FACT_TIMELINE_VARIABLE),
     selfConsistency: readSelfConsistency(env[SELF_CONSISTENCY_VARIABLE]),
@@ -2319,6 +2336,27 @@ const QUERY_EXPANSION_VARIABLE = 'CORTEX_MEMORY_QUERY_EXPANSION';
  * measured against.
  */
 const READER_SEARCH_VARIABLE = 'CORTEX_MEMORY_READER_SEARCH';
+
+/**
+ * The explicit multi-step switch.
+ *
+ * Strict rather than `readToggle`: `0` and `1` are two distinct modes (parity control and one-step
+ * intervention), so an unrecognised value must be refused where the run is configured rather than
+ * silently running the registered arm. A missing or blank variable means the registered arm.
+ */
+const MULTI_STEP_VARIABLE = 'CORTEX_MEMORY_MULTI_STEP';
+
+function readMultiStep(raw: string | undefined): MultiStepDepth | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const trimmed = raw.trim();
+  if (trimmed === '0') return 0;
+  if (trimmed === '1') return 1;
+  throw new Error(
+    `${MULTI_STEP_VARIABLE} must be '0' (parity control), '1' (one-step intervention) or unset, ` +
+      `got ${JSON.stringify(raw)}. An unrecognised value is refused rather than defaulted so a ` +
+      'dispatch cannot publish the registered arm under the treatment name.',
+  );
+}
 
 /** The variable this arm reads for §18's inline superseded rendering. */
 const SUPERSEDED_VARIABLE = 'CORTEX_MEMORY_SUPERSEDED';
@@ -3673,6 +3711,8 @@ export function toMemoryArmConfig(
     // to, so an artifact that spelled nothing would leave "ran the control" and "predates the field" as the
     // same bytes -- and this is the switch the queued first row is measured under.
     readerSearch: options.readerSearch === true,
+    // Absent until the explicit flag names a depth, so every archived option object keeps its bytes.
+    ...(options.multiStep === undefined ? {} : { multiStep: options.multiStep }),
     // §13.352. Always present for the reason `queryExpansion` is: `false` is a state a run can be
     // dispatched to, so an artifact that spelled nothing would leave "ran the control" and "predates
     // the field" as the same bytes.

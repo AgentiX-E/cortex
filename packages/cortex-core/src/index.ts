@@ -475,3 +475,14 @@ export {
 // Lives here rather than in the harness because the shipping class implements it and the product may
 // not depend on the instrument that measures it -- see `protocol/memory-system.ts`.
 export type { Answer, MemorySystem, SessionAwareMemorySystem } from './protocol/memory-system.js';
+
+// The capability-to-answer-target table, shared by the product adapter and the evaluation harness so the
+// load-bearing precedence (`ABS` before `single-session-assistant`, preference last) is written once.
+export {
+  ANSWER_DISPATCH,
+  FLAT_ANSWER_ROUTE,
+  answerRouteFor,
+  type AnswerDispatchRow,
+  type AnswerRoute,
+  type AnswerRouteInput,
+} from './protocol/capability-route.js';
