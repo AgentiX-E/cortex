@@ -13,7 +13,13 @@ import type { EmbeddingModel, EmbeddingIdentity } from '@agentix-e/cortex-core';
 import { buildBeirDataset, calibrateBeirDataset, type BeirSources } from '../beir.js';
 import { scoreBeirDense } from '../beir-dense.js';
 import { BEIR_FUSION_DESIGNS } from '../beir-fusion.js';
-import { HYBRID_CANDIDATES, scoreBeirHybrid } from '../beir-hybrid.js';
+import {
+  HYBRID_CANDIDATES,
+  scoreBeirHybrid,
+  scoreBeirHybridFromShards,
+  scoreBeirHybridShard,
+  type BeirHybridShard,
+} from '../beir-hybrid.js';
 
 type FakeOptions = {
   readonly table: Readonly<Record<string, readonly number[]>>;
@@ -772,5 +778,719 @@ describe('hybrid rerank stage', () => {
     if (!result.ok) return;
     expect(result.value.rerank?.ndcg10).toBe(0);
     expect(result.value.rerank?.perQuery).toEqual([]);
+  });
+});
+
+function shardedFixture(tag: string): BeirSources {
+  return sources(tag, {
+    corpus: [
+      { id: 'd1', text: `alpha${tag} alpha${tag}` },
+      { id: 'd2', text: `alpha${tag} beta${tag}` },
+      { id: 'd3', text: `alpha${tag} gamma${tag}` },
+      { id: 'd4', text: `beta${tag}` },
+      { id: 'd5', text: `gamma${tag} delta${tag}` },
+    ],
+    queries: [
+      { id: 'q1', text: `alpha${tag}` },
+      { id: 'q2', text: `beta${tag}` },
+    ],
+    qrels: [
+      ['q1', 'd1', 3],
+      ['q1', 'd2', 1],
+      ['q1', 'd3', 2],
+      ['q2', 'd4', 2],
+      ['q2', 'd5', 1],
+    ],
+  });
+}
+
+function shardedModel(tag: string): EmbeddingModel {
+  return fakeModel({
+    table: {
+      [`alpha${tag} alpha${tag}`]: [1, 0, 0, 0],
+      [`alpha${tag} beta${tag}`]: [0.5, 0.5, 0, 0],
+      [`alpha${tag} gamma${tag}`]: [0.5, 0.5, 0, 0],
+      [`beta${tag}`]: [0, 1, 0, 0],
+      [`gamma${tag} delta${tag}`]: [0, 0, 0.5, 0.5],
+      [`alpha${tag}`]: [1, 0, 0, 0],
+      [`beta${tag}`]: [0, 1, 0, 0],
+    },
+    dimension: 4,
+    id: { provider: 'fake', model: 'fake-hybrid', endpoint: null, dimensions: 4 },
+  });
+}
+
+async function shardOf(
+  data: BeirSources,
+  model: EmbeddingModel,
+  shard: number,
+  shards: number,
+  candidates = HYBRID_CANDIDATES,
+): Promise<BeirHybridShard> {
+  const result = await scoreBeirHybridShard(data, model, {
+    shard,
+    shards,
+    candidates,
+    batchIntervalMs: 0,
+  });
+  if (!result.ok) throw new Error(`shard refused (${result.reason}): ${result.detail}`);
+  return result.value;
+}
+
+describe('sharded dense channel', () => {
+  it('scores identically to the unsharded arm for every shard count', async () => {
+    for (const [tag, shards] of [
+      ['shardone', 1],
+      ['shardtwo', 2],
+      ['shardthree', 3],
+      ['shardfive', 5],
+    ] as const) {
+      const data = shardedFixture(tag);
+      const model = shardedModel(tag);
+      const options = {
+        depth: 2,
+        candidates: 3,
+        fusionDesigns: BEIR_FUSION_DESIGNS,
+        analyzer: 'english' as const,
+      };
+      const pieces: BeirHybridShard[] = [];
+      for (let index = 0; index < shards; index += 1) {
+        pieces.push(await shardOf(data, model, index, shards, 3));
+      }
+      expect(pieces.reduce((total, piece) => total + piece.slice, 0)).toBe(5);
+      const merged = await scoreBeirHybridFromShards(data, pieces, options);
+      const full = await scoreBeirHybrid(data, model, options);
+      expect(merged.ok).toBe(true);
+      expect(full.ok).toBe(true);
+      if (!merged.ok || !full.ok) return;
+      expect({ ...merged.value, embedding: null }).toEqual({
+        ...full.value,
+        embedding: null,
+      });
+      expect(merged.value.embedding.requests).toBe(
+        pieces.reduce((total, piece) => total + piece.embedding.requests, 0),
+      );
+      expect(merged.value.embedding.texts).toBe(
+        pieces.reduce((total, piece) => total + piece.embedding.texts, 0),
+      );
+    }
+  });
+
+  it('truncates candidates inside each shard without losing the global order', async () => {
+    const tag = 'shardtrunc';
+    const data = shardedFixture(tag);
+    const model = shardedModel(tag);
+    const pieces = [await shardOf(data, model, 0, 2, 1), await shardOf(data, model, 1, 2, 1)];
+    for (const piece of pieces) {
+      for (const entry of piece.queries) expect(entry.hits.length).toBeLessThanOrEqual(1);
+    }
+    const merged = await scoreBeirHybridFromShards(data, pieces, { depth: 1, candidates: 1 });
+    const full = await scoreBeirHybrid(data, model, { depth: 1, candidates: 1 });
+    expect(merged.ok).toBe(true);
+    expect(full.ok).toBe(true);
+    if (!merged.ok || !full.ok) return;
+    expect(merged.value.arms.dense).toBeCloseTo(full.value.arms.dense, 12);
+    expect(merged.value.ndcg10).toBeCloseTo(full.value.ndcg10, 12);
+  });
+
+  it('emits sorted candidates with global indices and its own embedding counts', async () => {
+    const tag = 'shardshape';
+    const data = shardedFixture(tag);
+    const model = shardedModel(tag);
+    const result = await scoreBeirHybridShard(data, model, { shard: 0, shards: 2, candidates: 1 });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.dataset).toBe(`fixture-${tag}`);
+    expect(result.value.documents).toBe(5);
+    expect(result.value.slice).toBe(2);
+    expect(result.value.shard).toBe(0);
+    expect(result.value.shards).toBe(2);
+    expect(result.value.model).toBe('fake-hybrid');
+    expect(result.value.dimensions).toBe(4);
+    expect(result.value.queries.map((entry) => entry.query)).toEqual([`q1-${tag}`, `q2-${tag}`]);
+    expect(result.value.queries[0]!.hits).toHaveLength(1);
+    expect(result.value.queries[0]!.hits[0]!.index).toBe(0);
+    expect(result.value.queries[0]!.hits[0]!.id).toBe(`d1-${tag}`);
+    // The slice holds two documents and both queries: four live texts in one request.
+    expect(result.value.embedding.texts).toBe(4);
+    expect(result.value.embedding.requests).toBe(1);
+  });
+
+  it('excludes the query own document and lets an empty hit list merge cleanly', async () => {
+    const tag = 'shardself';
+    const data = sources(tag, {
+      corpus: [
+        { id: 'q1', text: `alpha-${tag}` },
+        { id: 'd1', text: `alpha-${tag} beta-${tag}` },
+      ],
+      queries: [{ id: 'q1', text: `alpha-${tag}` }],
+      qrels: [
+        ['q1', 'q1', 1],
+        ['q1', 'd1', 1],
+      ],
+    });
+    const model = fakeModel({
+      table: {
+        [`alpha-${tag}`]: [1, 0],
+        [`alpha-${tag} beta-${tag}`]: [0.6, 0.8],
+      },
+      dimension: 2,
+    });
+    const first = await shardOf(data, model, 0, 2);
+    const second = await shardOf(data, model, 1, 2);
+    expect(first.queries[0]!.hits).toEqual([]);
+    expect(second.queries[0]!.hits).toHaveLength(1);
+    expect(second.queries[0]!.hits[0]!.index).toBe(1);
+    const merged = await scoreBeirHybridFromShards(data, [first, second]);
+    expect(merged.ok).toBe(true);
+    if (merged.ok) {
+      // The query's own document is both a gold judgement and excluded from both channels, so the
+      // ideal gain is `1 + 1/log2(3)` while only `d1` can be retrieved.
+      expect(merged.value.ndcg10).toBeCloseTo(1 / (1 + 1 / Math.log2(3)), 12);
+    }
+  });
+
+  it('emits empty candidate lists for an empty slice and merges it without error', async () => {
+    const tag = 'shardempty';
+    const data = sources(tag, {
+      corpus: [{ id: 'd1', text: `alpha-${tag}` }],
+      queries: [{ id: 'q1', text: `alpha-${tag}` }],
+      qrels: [['q1', 'd1', 1]],
+    });
+    const model = fakeModel({ table: { [`alpha-${tag}`]: [1, 0] }, dimension: 2 });
+    const empty = await scoreBeirHybridShard(data, model, { shard: 0, shards: 2 });
+    expect(empty.ok).toBe(true);
+    if (!empty.ok) return;
+    expect(empty.value.slice).toBe(0);
+    expect(empty.value.queries[0]!.hits).toEqual([]);
+    const first = await shardOf(data, model, 1, 2);
+    const merged = await scoreBeirHybridFromShards(data, [empty.value, first]);
+    expect(merged.ok).toBe(true);
+    if (merged.ok) expect(merged.value.ndcg10).toBeCloseTo(1, 12);
+  });
+
+  it('falls back to an empty dense list when every shard has no candidate for a query', async () => {
+    const tag = 'shardnohits';
+    const data = sources(tag, {
+      corpus: [{ id: 'q1', text: `alpha-${tag}` }],
+      queries: [{ id: 'q1', text: `alpha-${tag}` }],
+      qrels: [['q1', 'q1', 1]],
+    });
+    const model = fakeModel({ table: { [`alpha-${tag}`]: [1, 0] }, dimension: 2 });
+    const first = await shardOf(data, model, 0, 2);
+    const second = await shardOf(data, model, 1, 2);
+    expect(first.queries[0]!.hits).toEqual([]);
+    expect(second.queries[0]!.hits).toEqual([]);
+    const merged = await scoreBeirHybridFromShards(data, [first, second]);
+    expect(merged.ok).toBe(true);
+    if (merged.ok) {
+      expect(merged.value.empty).toBe(1);
+      expect(merged.value.missed).toBe(1);
+    }
+  });
+
+  it('reports a null model when the embedding carries no identity', async () => {
+    const tag = 'shardnoid';
+    const data = sources(tag, {
+      corpus: [{ id: 'd1', text: `alpha-${tag}` }],
+      queries: [{ id: 'q1', text: `alpha-${tag}` }],
+      qrels: [['q1', 'd1', 1]],
+    });
+    const model = fakeModel({ table: { [`alpha-${tag}`]: [1, 0] }, dimension: 2 });
+    const first = await shardOf(data, model, 0, 2);
+    const second = await shardOf(data, model, 1, 2);
+    expect(first.model).toBeNull();
+    const merged = await scoreBeirHybridFromShards(data, [first, second]);
+    expect(merged.ok).toBe(true);
+    if (merged.ok) expect(merged.value.model).toBeNull();
+  });
+
+  it('refuses invalid shard options', async () => {
+    const data: BeirSources = {
+      name: 'tiny',
+      corpus: '{"_id":"d1","title":"","text":"x"}',
+      queries: '{"_id":"q1","text":"x"}',
+      qrels: 'query-id\tcorpus-id\tscore\nq1\td1\t1',
+    };
+    const model = (): EmbeddingModel => fakeModel({ table: {}, dimension: 2 });
+    for (const shards of [0, -1, 1.5, Number.NaN]) {
+      const result = await scoreBeirHybridShard(data, model(), { shard: 0, shards });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toBe('invalid-options');
+    }
+    for (const shard of [-1, 2, 0.5, Number.NaN]) {
+      const result = await scoreBeirHybridShard(data, model(), { shard, shards: 2 });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toBe('invalid-options');
+    }
+    for (const maxChars of [0, -5, 2.5]) {
+      const result = await scoreBeirHybridShard(data, model(), { shard: 0, shards: 1, maxChars });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toBe('invalid-options');
+    }
+    for (const candidates of [0, -1, 2.5]) {
+      const result = await scoreBeirHybridShard(data, model(), { shard: 0, shards: 1, candidates });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toBe('invalid-options');
+    }
+    for (const budgetCny of [-0.1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const result = await scoreBeirHybridShard(data, model(), { shard: 0, shards: 1, budgetCny });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toBe('invalid-options');
+    }
+    for (const cnyPerMillionTokens of [-0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const result = await scoreBeirHybridShard(data, model(), {
+        shard: 0,
+        shards: 1,
+        pricing: { model: 'm', cnyPerMillionTokens, source: 'test' },
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.reason).toBe('invalid-options');
+    }
+  });
+
+  it('refuses an over-budget shard before any provider call', async () => {
+    const tag = 'shardbudget';
+    const seen = fakeModel({ table: { [`alpha${tag}`]: [1, 0] }, dimension: 2 });
+    const data = sources(tag, {
+      corpus: [{ id: 'd1', text: `alpha${tag}` }],
+      queries: [{ id: 'q1', text: `alpha${tag}` }],
+      qrels: [['q1', 'd1', 1]],
+    });
+    const refused = await scoreBeirHybridShard(data, seen, { shard: 0, shards: 1, budgetCny: 0 });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.reason).toBe('budget-exceeded');
+    expect(seen.seen).toEqual([]);
+  });
+
+  it('propagates corpus and embedding refusals from a shard', async () => {
+    const model = (): EmbeddingModel => fakeModel({ table: {}, dimension: 2 });
+    const malformed = await scoreBeirHybridShard(
+      { name: 'broken', corpus: 'not json', queries: '', qrels: '' },
+      model(),
+      { shard: 0, shards: 1 },
+    );
+    expect(malformed.ok).toBe(false);
+    if (!malformed.ok) {
+      expect(malformed.reason).toBe('malformed-line');
+      expect(malformed.detail).toContain('corpus.jsonl');
+    }
+    const noid = await scoreBeirHybridShard(
+      {
+        name: 'badid',
+        corpus: '{"_id":"","title":"","text":"x"}\n{"_id":"d2","title":"","text":"y"}',
+        queries: '{"_id":"q1","text":"x"}',
+        qrels: 'query-id\tcorpus-id\tscore\nq1\td2\t1',
+      },
+      model(),
+      { shard: 0, shards: 1 },
+    );
+    expect(noid.ok).toBe(false);
+    if (!noid.ok) expect(noid.reason).toBe('document-refused');
+    const tag = 'shardwidth';
+    const data = sources(tag, {
+      corpus: [{ id: 'd1', text: `doc${tag}` }],
+      queries: [{ id: 'q1', text: `query${tag}` }],
+      qrels: [['q1', 'd1', 1]],
+    });
+    const wrong = fakeModel({ table: {}, dimension: 3 });
+    const declaredTwo: EmbeddingModel = { dimension: () => 2, embed: wrong.embed };
+    const width = await scoreBeirHybridShard(data, declaredTwo, { shard: 0, shards: 1 });
+    expect(width.ok).toBe(false);
+    if (!width.ok) {
+      expect(width.reason).toBe('embedding-refused');
+      expect(width.detail).toContain('3-dimension');
+    }
+  });
+});
+
+describe('sharded hybrid merge', () => {
+  it('refuses malformed, incomplete or inconsistent shard sets', async () => {
+    const tag = 'mergebad';
+    const data = shardedFixture(tag);
+    const model = shardedModel(tag);
+    const valid = [await shardOf(data, model, 0, 2), await shardOf(data, model, 1, 2)];
+    const clone = (base: readonly BeirHybridShard[]): Record<string, unknown>[] =>
+      JSON.parse(JSON.stringify(base)) as Record<string, unknown>[];
+    const queryOf = (shard: Record<string, unknown>): Record<string, unknown> =>
+      (shard['queries'] as Record<string, unknown>[])[0]!;
+    const hitOf = (shard: Record<string, unknown>): Record<string, unknown> =>
+      (queryOf(shard)['hits'] as Record<string, unknown>[])[0]!;
+    const cases: {
+      readonly name: string;
+      readonly mutate: (base: readonly BeirHybridShard[]) => unknown;
+      readonly detail: string;
+    }[] = [
+      { name: 'not-a-list', mutate: () => 'nope', detail: 'non-empty' },
+      { name: 'empty', mutate: () => [], detail: 'non-empty' },
+      {
+        name: 'entry-string',
+        mutate: (base) => ['x', base[1]],
+        detail: 'every shard to be an object',
+      },
+      {
+        name: 'entry-array',
+        mutate: (base) => [[1], base[1]],
+        detail: 'every shard to be an object',
+      },
+      {
+        name: 'entry-null',
+        mutate: (base) => [null, base[1]],
+        detail: 'every shard to be an object',
+      },
+      {
+        name: 'shard-string',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['shard'] = '0';
+          return copy;
+        },
+        detail: 'expected an integer in [0, 1]',
+      },
+      {
+        name: 'shard-range',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['shard'] = 2;
+          return copy;
+        },
+        detail: 'expected an integer in [0, 1]',
+      },
+      {
+        name: 'shard-negative',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['shard'] = -1;
+          return copy;
+        },
+        detail: 'expected an integer in [0, 1]',
+      },
+      {
+        name: 'shard-duplicate',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[1]!['shard'] = 0;
+          return copy;
+        },
+        detail: 'appears twice',
+      },
+      {
+        name: 'shard-total',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['shards'] = 3;
+          return copy;
+        },
+        detail: 'expected shards=2',
+      },
+      {
+        name: 'dataset',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['dataset'] = 'other';
+          return copy;
+        },
+        detail: 'does not match',
+      },
+      {
+        name: 'model-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['model'] = 5;
+          return copy;
+        },
+        detail: 'model must be a string or null',
+      },
+      {
+        name: 'dimensions-range',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['dimensions'] = 0;
+          return copy;
+        },
+        detail: 'dimensions expected a positive integer',
+      },
+      {
+        name: 'dimensions-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['dimensions'] = '4';
+          return copy;
+        },
+        detail: 'dimensions expected a positive integer',
+      },
+      {
+        name: 'dimensions-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[1]!['dimensions'] = (copy[0]!['dimensions'] as number) + 1;
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'model-disagree',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[1]!['model'] = 'other-model';
+          return copy;
+        },
+        detail: 'disagree with the first shard',
+      },
+      {
+        name: 'embedding-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['embedding'] = null;
+          return copy;
+        },
+        detail: 'embedding stats must be an object',
+      },
+      {
+        name: 'embedding-texts-negative',
+        mutate: (base) => {
+          const copy = clone(base);
+          (copy[0]!['embedding'] as Record<string, unknown>)['texts'] = -1;
+          return copy;
+        },
+        detail: 'non-negative integers',
+      },
+      {
+        name: 'embedding-requests-fraction',
+        mutate: (base) => {
+          const copy = clone(base);
+          (copy[0]!['embedding'] as Record<string, unknown>)['requests'] = 0.5;
+          return copy;
+        },
+        detail: 'non-negative integers',
+      },
+      {
+        name: 'embedding-texts-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          (copy[0]!['embedding'] as Record<string, unknown>)['texts'] = '4';
+          return copy;
+        },
+        detail: 'non-negative integers',
+      },
+      {
+        name: 'queries-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          copy[0]!['queries'] = 'x';
+          return copy;
+        },
+        detail: 'queries expected a list',
+      },
+      {
+        name: 'query-entry-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          (copy[0]!['queries'] as unknown[])[0] = 3;
+          return copy;
+        },
+        detail: 'a query entry is not an object',
+      },
+      {
+        name: 'query-unknown',
+        mutate: (base) => {
+          const copy = clone(base);
+          queryOf(copy[0]!)['query'] = 'missing';
+          return copy;
+        },
+        detail: 'is not a query of',
+      },
+      {
+        name: 'query-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          queryOf(copy[0]!)['query'] = 7;
+          return copy;
+        },
+        detail: 'is not a query of',
+      },
+      {
+        name: 'query-duplicate',
+        mutate: (base) => {
+          const copy = clone(base);
+          const queries = copy[0]!['queries'] as Record<string, unknown>[];
+          queries.push(queryOf(copy[0]!));
+          return copy;
+        },
+        detail: 'appears twice',
+      },
+      {
+        name: 'hits-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          queryOf(copy[0]!)['hits'] = 'x';
+          return copy;
+        },
+        detail: 'hits expected a list',
+      },
+      {
+        name: 'hit-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          (queryOf(copy[0]!)['hits'] as unknown[])[0] = 'x';
+          return copy;
+        },
+        detail: 'a hit is not an object',
+      },
+      {
+        name: 'hit-index-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          hitOf(copy[0]!)['index'] = '0';
+          return copy;
+        },
+        detail: 'outside the 5-document corpus',
+      },
+      {
+        name: 'hit-index-negative',
+        mutate: (base) => {
+          const copy = clone(base);
+          hitOf(copy[0]!)['index'] = -1;
+          return copy;
+        },
+        detail: 'outside the 5-document corpus',
+      },
+      {
+        name: 'hit-index-range',
+        mutate: (base) => {
+          const copy = clone(base);
+          hitOf(copy[0]!)['index'] = 5;
+          return copy;
+        },
+        detail: 'outside the 5-document corpus',
+      },
+      {
+        name: 'hit-index-fraction',
+        mutate: (base) => {
+          const copy = clone(base);
+          hitOf(copy[0]!)['index'] = 1.5;
+          return copy;
+        },
+        detail: 'outside the 5-document corpus',
+      },
+      {
+        name: 'hit-id-mismatch',
+        mutate: (base) => {
+          const copy = clone(base);
+          hitOf(copy[0]!)['id'] = 'wrong';
+          return copy;
+        },
+        detail: 'does not name document',
+      },
+      {
+        name: 'hit-id-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          hitOf(copy[0]!)['id'] = 5;
+          return copy;
+        },
+        detail: 'does not name document',
+      },
+      {
+        name: 'hit-score-type',
+        mutate: (base) => {
+          const copy = clone(base);
+          hitOf(copy[0]!)['score'] = 'x';
+          return copy;
+        },
+        detail: 'non-finite score',
+      },
+      {
+        name: 'hit-score-infinite',
+        mutate: (base) => {
+          const copy = clone(base);
+          hitOf(copy[0]!)['score'] = Number.POSITIVE_INFINITY;
+          return copy;
+        },
+        detail: 'non-finite score',
+      },
+      {
+        name: 'hit-score-nan',
+        mutate: (base) => {
+          const copy = clone(base);
+          hitOf(copy[0]!)['score'] = Number.NaN;
+          return copy;
+        },
+        detail: 'non-finite score',
+      },
+      {
+        name: 'query-coverage',
+        mutate: (base) => {
+          const copy = clone(base);
+          (copy[0]!['queries'] as unknown[]).pop();
+          return copy;
+        },
+        detail: 'expected 2 query entries, found 1',
+      },
+    ];
+    for (const entry of cases) {
+      const mutated = entry.mutate(valid);
+      const result = await scoreBeirHybridFromShards(data, mutated as readonly BeirHybridShard[]);
+      expect(result.ok, entry.name).toBe(false);
+      if (!result.ok) {
+        expect(result.reason, entry.name).toBe('invalid-options');
+        expect(result.detail, entry.name).toContain(entry.detail);
+      }
+    }
+  });
+
+  it('refuses a merged reading over budget and propagates corpus refusals', async () => {
+    const tag = 'mergebudget';
+    const data = shardedFixture(tag);
+    const model = shardedModel(tag);
+    const pieces = [await shardOf(data, model, 0, 2), await shardOf(data, model, 1, 2)];
+    const invalidShard = await scoreBeirHybridFromShards(data, pieces, { budgetCny: -1 });
+    expect(invalidShard.ok).toBe(false);
+    if (!invalidShard.ok) expect(invalidShard.reason).toBe('invalid-options');
+    const refused = await scoreBeirHybridFromShards(data, pieces, {
+      budgetCny: 0,
+      pricing: { model: 'm', cnyPerMillionTokens: 1, source: 'test' },
+    });
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.reason).toBe('budget-exceeded');
+    const malformed = await scoreBeirHybridFromShards(
+      { name: 'broken', corpus: 'not json', queries: '', qrels: '' },
+      [],
+    );
+    expect(malformed.ok).toBe(false);
+    if (!malformed.ok) expect(malformed.reason).toBe('malformed-line');
+    const noid = await scoreBeirHybridFromShards(
+      {
+        name: 'badid',
+        corpus: '{"_id":"","title":"","text":"x"}\n{"_id":"d2","title":"","text":"y"}',
+        queries: '{"_id":"q1","text":"x"}',
+        qrels: 'query-id\tcorpus-id\tscore\nq1\td2\t1',
+      },
+      [],
+    );
+    expect(noid.ok).toBe(false);
+    if (!noid.ok) expect(noid.reason).toBe('document-refused');
+  });
+
+  it('carries the rerank stage through the merge', async () => {
+    const tag = 'mergererank';
+    const data = shardedFixture(tag);
+    const model = shardedModel(tag);
+    const pieces = [await shardOf(data, model, 0, 2, 3), await shardOf(data, model, 1, 2, 3)];
+    const result = await scoreBeirHybridFromShards(data, pieces, {
+      depth: 2,
+      candidates: 3,
+      fusionDesigns: BEIR_FUSION_DESIGNS,
+      rerank: {
+        model: 'merged-rerank',
+        pool: 2,
+        score: async (pairs) => pairs.map((_, index) => index),
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.rerank?.model).toBe('merged-rerank');
+    expect(result.value.rerank?.pool).toBe(2);
+    expect(result.value.rerank?.perQuery).toHaveLength(2);
   });
 });

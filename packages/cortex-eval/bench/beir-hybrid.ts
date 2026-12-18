@@ -30,14 +30,17 @@
  * are the dense arm's; lexical scoring and fusion are arithmetic and free. Without a credential the
  * factory's offline hash embedding is refused rather than published as a dense reading.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { DEFAULT_RRF_K, type AnalyzerName } from '@agentix-e/cortex-core';
 import { BM25_DEFAULTS } from '@agentix-e/cortex-core/ontology';
 import { OpenAICompatibleReranker } from '@agentix-e/cortex-ai';
 
-import { createEmbeddingWithProvenanceFromEnv } from '../src/embedding-factory.js';
+import {
+  createEmbeddingWithProvenanceFromEnv,
+  type EmbeddingProvenance,
+} from '../src/embedding-factory.js';
 import { preflightEmbedding } from '../src/embedding-preflight.js';
 import { BEIR_DEPTH, PYSERINI_BM25_ANCHORS, meanNdcg10, type BeirSources } from '../src/beir.js';
 import { DENSE_MAX_CHARS, EMBEDDING3_PRICING } from '../src/beir-dense.js';
@@ -45,7 +48,11 @@ import { BEIR_FUSION_DESIGNS } from '../src/beir-fusion.js';
 import {
   HYBRID_CANDIDATES,
   scoreBeirHybrid,
+  scoreBeirHybridFromShards,
+  scoreBeirHybridShard,
   type BeirFusionDesignScore,
+  type BeirHybridScore,
+  type BeirHybridShard,
 } from '../src/beir-hybrid.js';
 import { setEmbeddingBatchIntervalMs } from '../src/retrieval.js';
 
@@ -65,6 +72,9 @@ type Args = {
   readonly rrfK: number;
   readonly rerank: boolean;
   readonly rerankPool: number | null;
+  readonly shard: number | null;
+  readonly shards: number | null;
+  readonly fromShards: string | null;
 };
 
 function parseAnalyzer(value: string): AnalyzerName {
@@ -90,6 +100,9 @@ function parseArgs(argv: readonly string[]): Args {
   let rrfK = DEFAULT_RRF_K;
   let rerank = false;
   let rerankPool: number | null = null;
+  let shard: number | null = null;
+  let shards: number | null = null;
+  let fromShards: string | null = null;
   for (let at = 0; at < argv.length; at += 1) {
     const flag = argv[at];
     const value = argv[at + 1];
@@ -140,10 +153,25 @@ function parseArgs(argv: readonly string[]): Args {
     } else if (flag === '--rrf-k' && value !== undefined) {
       rrfK = Number(value);
       at += 1;
+    } else if (flag === '--shard' && value !== undefined) {
+      shard = Number(value);
+      at += 1;
+    } else if (flag === '--shards' && value !== undefined) {
+      shards = Number(value);
+      at += 1;
+    } else if (flag === '--from-shards' && value !== undefined) {
+      fromShards = value;
+      at += 1;
     }
   }
   if (data === '')
     throw new Error('--data <dir> is required: the directory holding <dataset>/ subdirs');
+  if ((shard === null) !== (shards === null))
+    throw new Error('--shard and --shards must be given together');
+  if (fromShards !== null && shard !== null)
+    throw new Error('--from-shards cannot be combined with --shard/--shards');
+  if (fromShards !== null && fromShards.trim() === '')
+    throw new Error('--from-shards: expected a directory path');
   if (!Number.isFinite(intervalMs) || intervalMs < 0) {
     throw new Error(`--interval-ms: ${String(intervalMs)} is not a duration`);
   }
@@ -166,46 +194,106 @@ function parseArgs(argv: readonly string[]): Args {
     rrfK,
     rerank,
     rerankPool,
+    shard,
+    shards,
+    fromShards,
   };
 }
 
 const FILES = ['corpus.jsonl', 'queries.jsonl', join('qrels', 'test.tsv')] as const;
 
-async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2));
-  const { embedding, provenance } = createEmbeddingWithProvenanceFromEnv(process.env);
-  if (provenance.provider !== 'openai-compatible') {
-    console.error(
-      'beir-hybrid: no embedding credential in the environment (ZHIPU_API_KEY); refusing to score the offline hash vectors as a dense channel',
-    );
-    process.exit(2);
-  }
-  const rerankModel = (process.env['RERANK_MODEL'] ?? '').trim();
-  const rerankBaseUrl = (process.env['RERANK_BASE_URL'] ?? '').trim();
-  const rerankApiKey = (process.env['RERANK_API_KEY'] ?? '').trim();
-  let reranker: OpenAICompatibleReranker | null = null;
-  if (args.rerank) {
-    if (rerankModel === '' || rerankBaseUrl === '' || rerankApiKey === '') {
-      console.error(
-        'beir-hybrid: --rerank requires RERANK_MODEL, RERANK_BASE_URL and RERANK_API_KEY; refusing to publish the hybrid order as a reranked reading',
-      );
-      process.exit(2);
+type Row = {
+  readonly dataset: string;
+  readonly ndcg10: number;
+  readonly arms: { readonly lexical: number; readonly dense: number; readonly hybrid: number };
+  readonly scored: number;
+  readonly documents: number;
+  readonly truncatedDocuments: number;
+  readonly empty: number;
+  readonly missed: number;
+  readonly embedding: {
+    readonly texts: number;
+    readonly requests: number;
+    readonly tokensEstimate: number;
+    readonly estimatedCostCny: number;
+  };
+  readonly fusion: readonly BeirFusionDesignScore[];
+  readonly rerank?: {
+    readonly model: string;
+    readonly pool: number;
+    readonly ndcg10: number;
+    readonly pairs: number;
+    readonly moved: number;
+    readonly deltaVsHybrid: number;
+    readonly wins: number;
+    readonly ties: number;
+    readonly losses: number;
+    readonly perQuery: readonly { readonly query: string; readonly ndcg10: number }[];
+    readonly baseline: readonly {
+      readonly query: string;
+      readonly ndcg10: number;
+      readonly hits: number;
+      readonly gold: number;
+      readonly retrieved: number;
+    }[];
+  };
+};
+
+function rowFromScore(value: BeirHybridScore): Row {
+  let rowRerank: Row['rerank'];
+  if (value.rerank !== undefined) {
+    const baseline = value.perQuery;
+    const reranked = value.rerank.perQuery;
+    let delta = 0;
+    let wins = 0;
+    let ties = 0;
+    let losses = 0;
+    for (let index = 0; index < reranked.length; index += 1) {
+      const left = reranked[index]!.ndcg10;
+      const right = baseline[index]!.ndcg10;
+      delta += left - right;
+      if (left > right + 1e-12) wins += 1;
+      else if (left < right - 1e-12) losses += 1;
+      else ties += 1;
     }
-    reranker = new OpenAICompatibleReranker({
-      baseUrl: rerankBaseUrl,
-      apiKey: rerankApiKey,
-      model: rerankModel,
-    });
+    rowRerank = {
+      model: value.rerank.model,
+      pool: value.rerank.pool,
+      ndcg10: value.rerank.ndcg10,
+      pairs: value.rerank.pairs,
+      moved: value.rerank.moved,
+      deltaVsHybrid: reranked.length === 0 ? 0 : delta / reranked.length,
+      wins,
+      ties,
+      losses,
+      perQuery: reranked,
+      baseline,
+    };
   }
-  const preflight = await preflightEmbedding(embedding);
-  if (!preflight.ok) {
-    console.error(
-      `beir-hybrid: embedding preflight failed (vectors=${preflight.vectors}, dimension=${preflight.dimension}): ${preflight.message}`,
-    );
-    process.exit(3);
-  }
-  setEmbeddingBatchIntervalMs(args.intervalMs);
-  const pricing = {
+  return {
+    dataset: value.dataset,
+    ndcg10: value.ndcg10,
+    arms: value.arms,
+    scored: value.scored,
+    documents: value.documents,
+    truncatedDocuments: value.truncatedDocuments,
+    empty: value.empty,
+    missed: value.missed,
+    embedding: value.embedding,
+    fusion: value.fusion?.designs ?? [],
+    ...(rowRerank === undefined ? {} : { rerank: rowRerank }),
+  };
+}
+
+function pricingFor(
+  args: Args,
+  provenance: EmbeddingProvenance,
+): {
+  readonly model: string;
+  readonly cnyPerMillionTokens: number;
+  readonly source: string;
+} {
+  return {
     model: provenance.model ?? EMBEDDING3_PRICING.model,
     cnyPerMillionTokens: args.pricePerMillion,
     source:
@@ -213,149 +301,64 @@ async function main(): Promise<void> {
         ? EMBEDDING3_PRICING.source
         : `--price-per-million ${args.pricePerMillion} (self-hosted)`,
   };
-  const wanted =
-    args.only.length === 0 ? PYSERINI_BM25_ANCHORS.map((one) => one.dataset) : args.only;
-  const rows: {
-    readonly dataset: string;
-    readonly ndcg10: number;
-    readonly arms: { readonly lexical: number; readonly dense: number; readonly hybrid: number };
-    readonly scored: number;
-    readonly documents: number;
-    readonly truncatedDocuments: number;
-    readonly empty: number;
-    readonly missed: number;
-    readonly embedding: {
-      readonly texts: number;
-      readonly requests: number;
-      readonly tokensEstimate: number;
-      readonly estimatedCostCny: number;
-    };
-    readonly fusion: readonly BeirFusionDesignScore[];
-    readonly rerank?: {
-      readonly model: string;
-      readonly pool: number;
-      readonly ndcg10: number;
-      readonly pairs: number;
-      readonly moved: number;
-      readonly deltaVsHybrid: number;
-      readonly wins: number;
-      readonly ties: number;
-      readonly losses: number;
-      readonly perQuery: readonly { readonly query: string; readonly ndcg10: number }[];
-      readonly baseline: readonly {
-        readonly query: string;
-        readonly ndcg10: number;
-        readonly hits: number;
-        readonly gold: number;
-        readonly retrieved: number;
-      }[];
-    };
-  }[] = [];
-  const skipped: { readonly dataset: string; readonly reason: string }[] = [];
-  const failures: { readonly dataset: string; readonly reason: string; readonly detail: string }[] =
-    [];
-  let spentEstimate = 0;
+}
 
-  for (const dataset of wanted) {
-    if (args.pricePerMillion > 0 && spentEstimate >= args.budgetCny) {
-      skipped.push({ dataset, reason: 'budget exhausted before this dataset' });
-      continue;
-    }
-    const dir = join(args.data, dataset);
-    const missing = FILES.filter((file) => !existsSync(join(dir, file)));
-    if (missing.length > 0) {
-      skipped.push({ dataset, reason: `missing ${missing.join(', ')} under ${dir}` });
-      continue;
-    }
-    const sources: BeirSources = {
-      name: dataset,
-      corpus: readFileSync(join(dir, 'corpus.jsonl'), 'utf8'),
-      queries: readFileSync(join(dir, 'queries.jsonl'), 'utf8'),
-      qrels: readFileSync(join(dir, join('qrels', 'test.tsv')), 'utf8'),
-    };
-    const scored = await scoreBeirHybrid(sources, embedding, {
-      depth: args.depth,
-      maxChars: args.maxChars,
-      candidates: args.candidates,
-      batchIntervalMs: args.intervalMs,
-      budgetCny: args.budgetCny - spentEstimate,
-      pricing,
-      analyzer: args.analyzer,
-      k1: args.k1,
-      b: args.b,
-      rrfK: args.rrfK,
-      fusionDesigns: BEIR_FUSION_DESIGNS,
-      ...(reranker === null
-        ? {}
-        : {
-            rerank: {
-              score: reranker.score,
-              model: rerankModel,
-              ...(args.rerankPool === null ? {} : { pool: args.rerankPool }),
-            },
-          }),
-    });
-    if (!scored.ok) {
-      failures.push({ dataset, reason: scored.reason, detail: scored.detail });
-      if (scored.reason === 'budget-exceeded') break;
-      continue;
-    }
-    const value = scored.value;
-    spentEstimate += value.embedding.estimatedCostCny;
-    let rowRerank: (typeof rows)[number]['rerank'];
-    if (value.rerank !== undefined) {
-      const baseline = value.perQuery;
-      const reranked = value.rerank.perQuery;
-      let delta = 0;
-      let wins = 0;
-      let ties = 0;
-      let losses = 0;
-      for (let index = 0; index < reranked.length; index += 1) {
-        const left = reranked[index]!.ndcg10;
-        const right = baseline[index]!.ndcg10;
-        delta += left - right;
-        if (left > right + 1e-12) wins += 1;
-        else if (left < right - 1e-12) losses += 1;
-        else ties += 1;
-      }
-      rowRerank = {
-        model: value.rerank.model,
-        pool: value.rerank.pool,
-        ndcg10: value.rerank.ndcg10,
-        pairs: value.rerank.pairs,
-        moved: value.rerank.moved,
-        deltaVsHybrid: reranked.length === 0 ? 0 : delta / reranked.length,
-        wins,
-        ties,
-        losses,
-        perQuery: reranked,
-        baseline,
-      };
-    }
-    rows.push({
-      dataset,
-      ndcg10: value.ndcg10,
-      arms: value.arms,
-      scored: value.scored,
-      documents: value.documents,
-      truncatedDocuments: value.truncatedDocuments,
-      empty: value.empty,
-      missed: value.missed,
-      embedding: value.embedding,
-      fusion: value.fusion?.designs ?? [],
-      ...(rowRerank === undefined ? {} : { rerank: rowRerank }),
-    });
+function buildReranker(args: Args): {
+  readonly reranker: OpenAICompatibleReranker | null;
+  readonly rerankModel: string;
+} {
+  const rerankModel = (process.env['RERANK_MODEL'] ?? '').trim();
+  const rerankBaseUrl = (process.env['RERANK_BASE_URL'] ?? '').trim();
+  const rerankApiKey = (process.env['RERANK_API_KEY'] ?? '').trim();
+  if (!args.rerank) return { reranker: null, rerankModel };
+  if (rerankModel === '' || rerankBaseUrl === '' || rerankApiKey === '') {
     console.error(
-      `scored ${dataset}: hybrid ${value.ndcg10.toFixed(4)} (lexical ${value.arms.lexical.toFixed(4)}, dense ${value.arms.dense.toFixed(4)}${value.rerank === undefined ? '' : `, reranked ${value.rerank.ndcg10.toFixed(4)}`}; ${value.scored} queries, ${value.documents} docs, est ${value.embedding.estimatedCostCny.toFixed(4)} CNY)`,
+      'beir-hybrid: --rerank requires RERANK_MODEL, RERANK_BASE_URL and RERANK_API_KEY; refusing to publish the hybrid order as a reranked reading',
     );
-    if (value.fusion !== undefined) {
-      const variants = value.fusion.designs
-        .map((design) => `${design.name} ${design.ndcg10.toFixed(4)}`)
-        .join(', ');
-      console.error(`  fusion designs: ${variants}`);
-    }
+    process.exit(2);
   }
+  return {
+    reranker: new OpenAICompatibleReranker({
+      baseUrl: rerankBaseUrl,
+      apiKey: rerankApiKey,
+      model: rerankModel,
+    }),
+    rerankModel,
+  };
+}
 
+function readDataset(data: string, dataset: string): BeirSources | null {
+  const dir = join(data, dataset);
+  const missing = FILES.filter((file) => !existsSync(join(dir, file)));
+  if (missing.length > 0) {
+    console.error(`beir-hybrid: ${dataset}: missing ${missing.join(', ')} under ${dir}`);
+    return null;
+  }
+  return {
+    name: dataset,
+    corpus: readFileSync(join(dir, 'corpus.jsonl'), 'utf8'),
+    queries: readFileSync(join(dir, 'queries.jsonl'), 'utf8'),
+    qrels: readFileSync(join(dir, join('qrels', 'test.tsv')), 'utf8'),
+  };
+}
+
+function renderReport(context: {
+  readonly args: Args;
+  readonly provenance: EmbeddingProvenance;
+  readonly rows: readonly Row[];
+  readonly skipped: readonly { readonly dataset: string; readonly reason: string }[];
+  readonly failures: readonly {
+    readonly dataset: string;
+    readonly reason: string;
+    readonly detail: string;
+  }[];
+  readonly spentEstimate: number;
+  readonly reranker: OpenAICompatibleReranker | null;
+  readonly rerankModel: string;
+  readonly shardCount: number | null;
+}): void {
+  const { args, provenance, rows, skipped, failures, spentEstimate, reranker, rerankModel } =
+    context;
   const mean = {
     hybrid: meanNdcg10(rows.map((row) => row.ndcg10)),
     lexical: meanNdcg10(rows.map((row) => row.arms.lexical)),
@@ -455,7 +458,8 @@ async function main(): Promise<void> {
     b: args.b,
     rrfK: args.rrfK,
     budgetCny: args.budgetCny,
-    pricing,
+    pricing: pricingFor(args, provenance),
+    ...(context.shardCount === null ? {} : { shards: context.shardCount }),
     provenance,
     rows,
     mean,
@@ -465,9 +469,10 @@ async function main(): Promise<void> {
     skipped,
     failures,
   };
+  const pricing = pricingFor(args, provenance);
   const lines = [
     `# BEIR hybrid arm — depth ${args.depth}, model ${provenance.model ?? 'unknown'} @ ${provenance.dimensions} dims, maxChars ${args.maxChars}`,
-    `# lexical: BM25 analyzer=${args.analyzer} k1=${args.k1} b=${args.b}; fusion: RRF k=${args.rrfK}, candidates=${args.candidates}${rerankSummary === null ? '' : `; rerank: ${rerankSummary.model} over ${rerankSummary.pool}`}`,
+    `# lexical: BM25 analyzer=${args.analyzer} k1=${args.k1} b=${args.b}; fusion: RRF k=${args.rrfK}, candidates=${args.candidates}${rerankSummary === null ? '' : `; rerank: ${rerankSummary.model} over ${rerankSummary.pool}`}${context.shardCount === null ? '' : `; dense sharding: ${context.shardCount} shard(s)`}`,
     `# pricing: ${pricing.model} ${pricing.cnyPerMillionTokens} CNY/M tokens (${pricing.source})`,
     '',
     '| dataset | lexical | dense | hybrid | scored | docs | truncated | empty | missed | tokens est | cost est CNY |',
@@ -523,6 +528,278 @@ async function main(): Promise<void> {
   console.log(lines.join('\n'));
   if (args.out !== null) writeFileSync(args.out, `${JSON.stringify(report, null, 2)}\n`);
   if (failures.length > 0) process.exit(1);
+}
+
+async function runShard(args: Args): Promise<void> {
+  if (args.rerank) {
+    console.error(
+      'beir-hybrid: --rerank is applied by the merge, not by a shard; drop --rerank from the shard jobs',
+    );
+    process.exit(2);
+  }
+  const wanted = args.only;
+  if (wanted.length !== 1) {
+    console.error('beir-hybrid: --shard/--shards expects exactly one dataset in --only');
+    process.exit(2);
+  }
+  const dataset = wanted[0]!;
+  const sources = readDataset(args.data, dataset);
+  if (sources === null) process.exit(2);
+  const { embedding, provenance } = createEmbeddingWithProvenanceFromEnv(process.env);
+  if (provenance.provider !== 'openai-compatible') {
+    console.error(
+      'beir-hybrid: no embedding credential in the environment (ZHIPU_API_KEY); refusing to score the offline hash vectors as a dense channel',
+    );
+    process.exit(2);
+  }
+  const preflight = await preflightEmbedding(embedding);
+  if (!preflight.ok) {
+    console.error(
+      `beir-hybrid: embedding preflight failed (vectors=${preflight.vectors}, dimension=${preflight.dimension}): ${preflight.message}`,
+    );
+    process.exit(3);
+  }
+  setEmbeddingBatchIntervalMs(args.intervalMs);
+  const pricing = pricingFor(args, provenance);
+  const result = await scoreBeirHybridShard(sources, embedding, {
+    shard: args.shard!,
+    shards: args.shards!,
+    maxChars: args.maxChars,
+    candidates: args.candidates,
+    batchIntervalMs: args.intervalMs,
+    budgetCny: args.budgetCny,
+    pricing,
+  });
+  if (!result.ok) {
+    console.error(`beir-hybrid shard refused: ${result.reason}: ${result.detail}`);
+    process.exit(1);
+  }
+  if (args.out === null) {
+    console.error('beir-hybrid: --shard requires --out <file>');
+    process.exit(2);
+  }
+  writeFileSync(args.out, `${JSON.stringify({ provenance, shard: result.value }, null, 2)}\n`);
+  console.error(
+    `shard ${result.value.shard}/${result.value.shards} of ${dataset}: ${result.value.slice}/${result.value.documents} docs, ${result.value.queries.length} queries, ${result.value.embedding.texts} texts / ${result.value.embedding.requests} request(s)`,
+  );
+}
+
+async function runMerge(args: Args): Promise<void> {
+  const wanted = args.only;
+  if (wanted.length !== 1) {
+    console.error('beir-hybrid: --from-shards expects exactly one dataset in --only');
+    process.exit(2);
+  }
+  const dataset = wanted[0]!;
+  const sources = readDataset(args.data, dataset);
+  if (sources === null) process.exit(2);
+  if (args.fromShards === null) process.exit(2);
+  const names = readdirSync(args.fromShards)
+    .filter((name) => name.endsWith('.json'))
+    .sort();
+  if (names.length === 0) {
+    console.error(`beir-hybrid: no shard json under ${args.fromShards}`);
+    process.exit(2);
+  }
+  const pieces: BeirHybridShard[] = [];
+  let provenance: EmbeddingProvenance | undefined;
+  for (const name of names) {
+    const file = join(args.fromShards, name);
+    let raw: unknown;
+    try {
+      raw = JSON.parse(readFileSync(file, 'utf8'));
+    } catch (error) {
+      console.error(`beir-hybrid: ${name} is not valid JSON: ${String(error)}`);
+      process.exit(2);
+    }
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      console.error(`beir-hybrid: ${name} is not a shard record`);
+      process.exit(2);
+    }
+    const record = raw as Record<string, unknown>;
+    const recordProvenance = record['provenance'];
+    const recordShard = record['shard'];
+    if (
+      typeof recordProvenance !== 'object' ||
+      recordProvenance === null ||
+      Array.isArray(recordProvenance) ||
+      typeof recordShard !== 'object' ||
+      recordShard === null ||
+      Array.isArray(recordShard)
+    ) {
+      console.error(`beir-hybrid: ${name} does not carry both provenance and shard records`);
+      process.exit(2);
+    }
+    const shardProvenance = recordProvenance as EmbeddingProvenance;
+    if (provenance === undefined) provenance = shardProvenance;
+    else if (JSON.stringify(provenance) !== JSON.stringify(shardProvenance)) {
+      console.error(`beir-hybrid: ${name} provenance disagrees with the first shard`);
+      process.exit(2);
+    }
+    pieces.push(recordShard as BeirHybridShard);
+  }
+  if (provenance === undefined) {
+    console.error('beir-hybrid: no shard provenance was read');
+    process.exit(2);
+  }
+  const pricing = pricingFor(args, provenance);
+  const { reranker, rerankModel } = buildReranker(args);
+  const result = await scoreBeirHybridFromShards(sources, pieces, {
+    depth: args.depth,
+    maxChars: args.maxChars,
+    candidates: args.candidates,
+    batchIntervalMs: args.intervalMs,
+    budgetCny: args.budgetCny,
+    pricing,
+    analyzer: args.analyzer,
+    k1: args.k1,
+    b: args.b,
+    rrfK: args.rrfK,
+    fusionDesigns: BEIR_FUSION_DESIGNS,
+    ...(reranker === null
+      ? {}
+      : {
+          rerank: {
+            score: reranker.score,
+            model: rerankModel,
+            ...(args.rerankPool === null ? {} : { pool: args.rerankPool }),
+          },
+        }),
+  });
+  const rows: Row[] = [];
+  const failures: { readonly dataset: string; readonly reason: string; readonly detail: string }[] =
+    [];
+  if (!result.ok) {
+    failures.push({ dataset, reason: result.reason, detail: result.detail });
+  } else {
+    rows.push(rowFromScore(result.value));
+    console.error(
+      `scored ${dataset} from ${pieces.length} shard(s): hybrid ${result.value.ndcg10.toFixed(4)} (lexical ${result.value.arms.lexical.toFixed(4)}, dense ${result.value.arms.dense.toFixed(4)}${result.value.rerank === undefined ? '' : `, reranked ${result.value.rerank.ndcg10.toFixed(4)}`}; ${result.value.scored} queries, ${result.value.documents} docs, est ${result.value.embedding.estimatedCostCny.toFixed(4)} CNY)`,
+    );
+    if (result.value.fusion !== undefined) {
+      const variants = result.value.fusion.designs
+        .map((design) => `${design.name} ${design.ndcg10.toFixed(4)}`)
+        .join(', ');
+      console.error(`  fusion designs: ${variants}`);
+    }
+  }
+  renderReport({
+    args,
+    provenance,
+    rows,
+    skipped: [],
+    failures,
+    spentEstimate: result.ok ? result.value.embedding.estimatedCostCny : 0,
+    reranker,
+    rerankModel,
+    shardCount: pieces.length,
+  });
+}
+
+async function main(): Promise<void> {
+  const args = parseArgs(process.argv.slice(2));
+  if (args.fromShards !== null) {
+    await runMerge(args);
+    return;
+  }
+  if (args.shard !== null) {
+    await runShard(args);
+    return;
+  }
+  const { embedding, provenance } = createEmbeddingWithProvenanceFromEnv(process.env);
+  if (provenance.provider !== 'openai-compatible') {
+    console.error(
+      'beir-hybrid: no embedding credential in the environment (ZHIPU_API_KEY); refusing to score the offline hash vectors as a dense channel',
+    );
+    process.exit(2);
+  }
+  const { reranker, rerankModel } = buildReranker(args);
+  const preflight = await preflightEmbedding(embedding);
+  if (!preflight.ok) {
+    console.error(
+      `beir-hybrid: embedding preflight failed (vectors=${preflight.vectors}, dimension=${preflight.dimension}): ${preflight.message}`,
+    );
+    process.exit(3);
+  }
+  setEmbeddingBatchIntervalMs(args.intervalMs);
+  const pricing = pricingFor(args, provenance);
+  const wanted =
+    args.only.length === 0 ? PYSERINI_BM25_ANCHORS.map((one) => one.dataset) : args.only;
+  const rows: Row[] = [];
+  const skipped: { readonly dataset: string; readonly reason: string }[] = [];
+  const failures: { readonly dataset: string; readonly reason: string; readonly detail: string }[] =
+    [];
+  let spentEstimate = 0;
+
+  for (const dataset of wanted) {
+    if (args.pricePerMillion > 0 && spentEstimate >= args.budgetCny) {
+      skipped.push({ dataset, reason: 'budget exhausted before this dataset' });
+      continue;
+    }
+    const dir = join(args.data, dataset);
+    const missing = FILES.filter((file) => !existsSync(join(dir, file)));
+    if (missing.length > 0) {
+      skipped.push({ dataset, reason: `missing ${missing.join(', ')} under ${dir}` });
+      continue;
+    }
+    const sources: BeirSources = {
+      name: dataset,
+      corpus: readFileSync(join(dir, 'corpus.jsonl'), 'utf8'),
+      queries: readFileSync(join(dir, 'queries.jsonl'), 'utf8'),
+      qrels: readFileSync(join(dir, join('qrels', 'test.tsv')), 'utf8'),
+    };
+    const scored = await scoreBeirHybrid(sources, embedding, {
+      depth: args.depth,
+      maxChars: args.maxChars,
+      candidates: args.candidates,
+      batchIntervalMs: args.intervalMs,
+      budgetCny: args.budgetCny - spentEstimate,
+      pricing,
+      analyzer: args.analyzer,
+      k1: args.k1,
+      b: args.b,
+      rrfK: args.rrfK,
+      fusionDesigns: BEIR_FUSION_DESIGNS,
+      ...(reranker === null
+        ? {}
+        : {
+            rerank: {
+              score: reranker.score,
+              model: rerankModel,
+              ...(args.rerankPool === null ? {} : { pool: args.rerankPool }),
+            },
+          }),
+    });
+    if (!scored.ok) {
+      failures.push({ dataset, reason: scored.reason, detail: scored.detail });
+      if (scored.reason === 'budget-exceeded') break;
+      continue;
+    }
+    const value = scored.value;
+    spentEstimate += value.embedding.estimatedCostCny;
+    rows.push(rowFromScore(value));
+    console.error(
+      `scored ${dataset}: hybrid ${value.ndcg10.toFixed(4)} (lexical ${value.arms.lexical.toFixed(4)}, dense ${value.arms.dense.toFixed(4)}${value.rerank === undefined ? '' : `, reranked ${value.rerank.ndcg10.toFixed(4)}`}; ${value.scored} queries, ${value.documents} docs, est ${value.embedding.estimatedCostCny.toFixed(4)} CNY)`,
+    );
+    if (value.fusion !== undefined) {
+      const variants = value.fusion.designs
+        .map((design) => `${design.name} ${design.ndcg10.toFixed(4)}`)
+        .join(', ');
+      console.error(`  fusion designs: ${variants}`);
+    }
+  }
+
+  renderReport({
+    args,
+    provenance,
+    rows,
+    skipped,
+    failures,
+    spentEstimate,
+    reranker,
+    rerankModel,
+    shardCount: null,
+  });
 }
 
 await main();
