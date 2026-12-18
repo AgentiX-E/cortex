@@ -167,5 +167,35 @@ class TestBeirQueryShardWiring(unittest.TestCase):
                 self.assertNotIn("rerank_server.py", run, job)
 
 
+class TestBeirDatasetFetchResilience(unittest.TestCase):
+    """A dataset fetch outlives a runner whose route to the mirror stalls.
+
+    Run `50412448671` shard 1 and run `50412459086` shard 3 failed in `Fetch the query shard`
+    with `curl: (28) Connection timed out after 30002 milliseconds` after three attempts, each
+    noticing only a connection timeout, so the retry budget was spent on one stall per attempt
+    and the other five shards of the same dispatch scored normally. Retrying every error five
+    times at ten-second spacing spends the same wall clock on a stalled route but does not
+    give up on the first three stalls.
+    """
+
+    WORKFLOWS = ("beir-bm25.yml", "beir-dense.yml", "beir-hybrid.yml")
+
+    def test_every_beir_fetch_retries_every_error(self) -> None:
+        for name in self.WORKFLOWS:
+            workflow = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text("utf-8"))
+            fetches = [
+                step["run"]
+                for job in workflow["jobs"].values()
+                for step in job.get("steps", [])
+                if "public.ukp.informatik.tu-darmstadt.de" in step.get("run", "")
+            ]
+            self.assertTrue(fetches, name)
+            for run in fetches:
+                self.assertIn("--retry-all-errors", run, name)
+                self.assertRegex(run, r"--retry [5-9]|--retry 1\d", name)
+                self.assertRegex(run, r"--retry-delay (1\d|[2-9]\d)", name)
+                self.assertIn("--connect-timeout 30", run, name)
+
+
 if __name__ == "__main__":
     unittest.main()
