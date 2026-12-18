@@ -80,14 +80,18 @@ on:
         default: '100'
         type: string
       rerank_backend:
-        description: 'Optional self-hosted cross-encoder over the fused pool: none (default), local-ms-marco-minilm (Xenova/ms-marco-MiniLM-L-6-v2) or local-bge-reranker-base (BAAI/bge-reranker-base)'
+        description: 'Optional self-hosted cross-encoder over the fused pool: none (default), local-ms-marco-minilm, local-minilm-l12, local-bge-reranker-base, local-bge-reranker-v2-m3-int8, local-jina-reranker-v2 or local-jina-reranker-turbo'
         required: false
         default: 'none'
         type: choice
         options:
           - none
           - local-ms-marco-minilm
+          - local-minilm-l12
           - local-bge-reranker-base
+          - local-bge-reranker-v2-m3-int8
+          - local-jina-reranker-v2
+          - local-jina-reranker-turbo
 
       shard_count:
         description: 'Documents shards for the dense channel: 1 (one job, the default) or 2-12 parallel jobs of one dataset. Above 1 the dataset must be a single name in `datasets`, the dense shards run as a matrix and one merge job recomputes the lexical channel, fusion and metrics over the full corpus. The merged reading equals the unsharded reading because each shard contributes its top candidates by global (score, index) order.'
@@ -220,6 +224,23 @@ jobs:
           cat "$RUNNER_TEMP/embedding_server.log" >&2
           exit 1
 
+      - name: Name the local cross-encoder model
+        if: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' }}
+        env:
+          RERANK_BACKEND: ${{ github.event.inputs.rerank_backend }}
+        run: |
+          set -euo pipefail
+          case "$RERANK_BACKEND" in
+            local-ms-marco-minilm) name='Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)' ;;
+            local-minilm-l12) name='Xenova/ms-marco-MiniLM-L-12-v2 (ONNX via fastembed)' ;;
+            local-bge-reranker-base) name='BAAI/bge-reranker-base (ONNX via fastembed)' ;;
+            local-bge-reranker-v2-m3-int8) name='BAAI/bge-reranker-v2-m3-int8 (ONNX INT8 via fastembed)' ;;
+            local-jina-reranker-v2) name='jinaai/jina-reranker-v2-base-multilingual (ONNX via fastembed)' ;;
+            local-jina-reranker-turbo) name='jinaai/jina-reranker-v1-turbo-en (ONNX via fastembed)' ;;
+            *) echo "::error::unknown rerank_backend '$RERANK_BACKEND'"; exit 1 ;;
+          esac
+          echo "RERANK_MODEL=$name" >> "$GITHUB_ENV"
+
       - name: Start the local cross-encoder rerank server
         if: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' }}
         env:
@@ -233,16 +254,19 @@ jobs:
 
           from fastembed.rerank.cross_encoder import TextCrossEncoder
 
-          MODEL = (
-              'Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)'
-              if os.environ.get('RERANK_BACKEND') == 'local-ms-marco-minilm'
-              else 'BAAI/bge-reranker-base (ONNX via fastembed)'
-          )
-          model = TextCrossEncoder(
-              model_name='Xenova/ms-marco-MiniLM-L-6-v2'
-              if os.environ.get('RERANK_BACKEND') == 'local-ms-marco-minilm'
-              else 'BAAI/bge-reranker-base'
-          )
+          MODELS = {
+              'local-ms-marco-minilm': ('Xenova/ms-marco-MiniLM-L-6-v2', 'Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)'),
+              'local-minilm-l12': ('Xenova/ms-marco-MiniLM-L-12-v2', 'Xenova/ms-marco-MiniLM-L-12-v2 (ONNX via fastembed)'),
+              'local-bge-reranker-base': ('BAAI/bge-reranker-base', 'BAAI/bge-reranker-base (ONNX via fastembed)'),
+              'local-bge-reranker-v2-m3-int8': ('BAAI/bge-reranker-v2-m3-int8', 'BAAI/bge-reranker-v2-m3-int8 (ONNX INT8 via fastembed)'),
+              'local-jina-reranker-v2': ('jinaai/jina-reranker-v2-base-multilingual', 'jinaai/jina-reranker-v2-base-multilingual (ONNX via fastembed)'),
+              'local-jina-reranker-turbo': ('jinaai/jina-reranker-v1-turbo-en', 'jinaai/jina-reranker-v1-turbo-en (ONNX via fastembed)'),
+          }
+          BACKEND = os.environ.get('RERANK_BACKEND', 'local-ms-marco-minilm')
+          if BACKEND not in MODELS:
+              raise SystemExit(f'unknown rerank backend: {BACKEND}')
+          MODEL_NAME, MODEL = MODELS[BACKEND]
+          model = TextCrossEncoder(model_name=MODEL_NAME)
 
 
           class Handler(BaseHTTPRequestHandler):
@@ -306,7 +330,6 @@ jobs:
           ANALYZER: ${{ github.event.inputs.analyzer }}
           RERANK_BACKEND: ${{ github.event.inputs.rerank_backend || 'none' }}
           RERANK_POOL: ${{ github.event.inputs.rerank_pool || '100' }}
-          RERANK_MODEL: ${{ github.event.inputs.rerank_backend == 'local-ms-marco-minilm' && 'Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)' || github.event.inputs.rerank_backend == 'local-bge-reranker-base' && 'BAAI/bge-reranker-base (ONNX via fastembed)' || '' }}
           RERANK_BASE_URL: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && 'http://127.0.0.1:8788/v1' || '' }}
           RERANK_API_KEY: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && 'local-rerank' || '' }}
         run: |
@@ -573,6 +596,23 @@ jobs:
           echo "::endgroup::"
           du -sh "$RUNNER_TEMP"/beir/*
 
+      - name: Name the local cross-encoder model
+        if: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' }}
+        env:
+          RERANK_BACKEND: ${{ github.event.inputs.rerank_backend }}
+        run: |
+          set -euo pipefail
+          case "$RERANK_BACKEND" in
+            local-ms-marco-minilm) name='Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)' ;;
+            local-minilm-l12) name='Xenova/ms-marco-MiniLM-L-12-v2 (ONNX via fastembed)' ;;
+            local-bge-reranker-base) name='BAAI/bge-reranker-base (ONNX via fastembed)' ;;
+            local-bge-reranker-v2-m3-int8) name='BAAI/bge-reranker-v2-m3-int8 (ONNX INT8 via fastembed)' ;;
+            local-jina-reranker-v2) name='jinaai/jina-reranker-v2-base-multilingual (ONNX via fastembed)' ;;
+            local-jina-reranker-turbo) name='jinaai/jina-reranker-v1-turbo-en (ONNX via fastembed)' ;;
+            *) echo "::error::unknown rerank_backend '$RERANK_BACKEND'"; exit 1 ;;
+          esac
+          echo "RERANK_MODEL=$name" >> "$GITHUB_ENV"
+
       - name: Start the local cross-encoder rerank server
         if: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' }}
         env:
@@ -586,16 +626,19 @@ jobs:
 
           from fastembed.rerank.cross_encoder import TextCrossEncoder
 
-          MODEL = (
-              'Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)'
-              if os.environ.get('RERANK_BACKEND') == 'local-ms-marco-minilm'
-              else 'BAAI/bge-reranker-base (ONNX via fastembed)'
-          )
-          model = TextCrossEncoder(
-              model_name='Xenova/ms-marco-MiniLM-L-6-v2'
-              if os.environ.get('RERANK_BACKEND') == 'local-ms-marco-minilm'
-              else 'BAAI/bge-reranker-base'
-          )
+          MODELS = {
+              'local-ms-marco-minilm': ('Xenova/ms-marco-MiniLM-L-6-v2', 'Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)'),
+              'local-minilm-l12': ('Xenova/ms-marco-MiniLM-L-12-v2', 'Xenova/ms-marco-MiniLM-L-12-v2 (ONNX via fastembed)'),
+              'local-bge-reranker-base': ('BAAI/bge-reranker-base', 'BAAI/bge-reranker-base (ONNX via fastembed)'),
+              'local-bge-reranker-v2-m3-int8': ('BAAI/bge-reranker-v2-m3-int8', 'BAAI/bge-reranker-v2-m3-int8 (ONNX INT8 via fastembed)'),
+              'local-jina-reranker-v2': ('jinaai/jina-reranker-v2-base-multilingual', 'jinaai/jina-reranker-v2-base-multilingual (ONNX via fastembed)'),
+              'local-jina-reranker-turbo': ('jinaai/jina-reranker-v1-turbo-en', 'jinaai/jina-reranker-v1-turbo-en (ONNX via fastembed)'),
+          }
+          BACKEND = os.environ.get('RERANK_BACKEND', 'local-ms-marco-minilm')
+          if BACKEND not in MODELS:
+              raise SystemExit(f'unknown rerank backend: {BACKEND}')
+          MODEL_NAME, MODEL = MODELS[BACKEND]
+          model = TextCrossEncoder(model_name=MODEL_NAME)
 
 
           class Handler(BaseHTTPRequestHandler):
@@ -660,7 +703,6 @@ jobs:
           ANALYZER: ${{ github.event.inputs.analyzer }}
           RERANK_BACKEND: ${{ github.event.inputs.rerank_backend || 'none' }}
           RERANK_POOL: ${{ github.event.inputs.rerank_pool || '100' }}
-          RERANK_MODEL: ${{ github.event.inputs.rerank_backend == 'local-ms-marco-minilm' && 'Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)' || github.event.inputs.rerank_backend == 'local-bge-reranker-base' && 'BAAI/bge-reranker-base (ONNX via fastembed)' || '' }}
           RERANK_BASE_URL: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && 'http://127.0.0.1:8788/v1' || '' }}
           RERANK_API_KEY: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && 'local-rerank' || '' }}
         run: |
