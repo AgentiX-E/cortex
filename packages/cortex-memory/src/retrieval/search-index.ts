@@ -196,6 +196,22 @@ export type SearchIndexOptions = {
   /** How many hits a search returns. */
   readonly k?: number;
   /**
+   * How many candidates each channel ranks before the fusion takes its head of width `k`.
+   *
+   * Defaults to the width of the search, which is the configuration every archived reading was taken
+   * under: a channel list of `k` entries, fused, and the head `k` returned (and reranked, when a reranker
+   * is configured). A value above `k` decouples the two -- the BEIR cross-encoder arm fuses the top 100 of
+   * each channel and hands the first 30 of that fusion to the cross-encoder
+   * (`--candidates 100 --rerank-pool 30`), which no `k` alone can express because raising `k` to 100 would
+   * also rerank 100 pairs per question at three times the cost. The equivalent product configuration is
+   * `{ candidates: 100, rerank }` searched at `k = 30`, and the top `depth` hits of the order.
+   *
+   * A value narrower than the width a search would resolve is refused at construction (and a per-call
+   * `k` wider than `candidates` is refused at the call): a fusion pool cannot be filled from channels
+   * shorter than it, and silently clamping would rank fewer candidates than the configuration claims.
+   */
+  readonly candidates?: number;
+  /**
    * How many texts one embedding request may carry. Defaults to 64.
    *
    * The cap is the deployment's, not the algorithm's: Zhipu refuses more than 64 inputs per request
@@ -538,6 +554,16 @@ export type SearchCensus = {
    * ranking exists to answer -- and the artifact, before this field, read identically at 64 and at 256.
    */
   readonly k: number;
+  /**
+   * How many candidates each channel ranked before the fusion took its head of width `k`.
+   *
+   * A per-search value for `k`'s reason, and the field that separates two runs whose `k` agrees but whose
+   * channel depth does not: a rerank on the first 30 of a 100-candidate fusion and a rerank of a 30-wide
+   * search both report `k = 30` and `rerankPairs = 30`, and rank different turns. Before the first search
+   * it is the depth a search *would* resolve: `SearchIndexOptions.candidates`, else the configured `k`,
+   * else {@link DEFAULT_K}.
+   */
+  readonly candidates: number;
   readonly channels: readonly ('lexical' | 'vector' | 'rerank')[];
   /**
    * Relative voting weights the two channels were fused with.
@@ -742,6 +768,36 @@ function normalizeChannelWeights(
   return Object.freeze({ lexical, vector });
 }
 
+/**
+ * Refuse a channel depth the index cannot fill, naming both numbers so the repair is one of them.
+ *
+ * Exported for `assertLexicalWeighting`'s reason: `CortexMemory` builds its index per question, so a
+ * refusal that lived only in `SearchIndex`'s constructor would surface after the first `remember()` -- on a
+ * store that may already hold the user's data -- while the contradiction is in the `assembleMemory` call the
+ * caller can read. `candidates < k` claims a fused pool wider than the channels that fill it; the message
+ * checks the shape first so a `0`, a fraction or a `NaN` is not compared against the width at all.
+ */
+export function assertSearchCandidates(
+  candidates: number | undefined,
+  k: number | undefined,
+): void {
+  if (candidates === undefined) return;
+  if (!Number.isInteger(candidates) || candidates < 1) {
+    throw new Error(
+      `SearchIndexOptions.candidates must be a positive integer, got ${String(candidates)}. Each ` +
+        'channel ranks this many candidates before the fusion takes its head of width k.',
+    );
+  }
+  const width = k ?? DEFAULT_K;
+  if (candidates < width) {
+    throw new Error(
+      `SearchIndexOptions.candidates=${candidates} is narrower than the search width (${width}): a ` +
+        'fused pool cannot be filled from channel lists shorter than it. Raise candidates, or lower k ' +
+        'to the depth you want ranked.',
+    );
+  }
+}
+
 export function assertLexicalWeighting(weighting: string | undefined): void {
   if (weighting === undefined || weighting === 'flat' || weighting === 'idf') return;
   throw new Error(
@@ -849,6 +905,8 @@ export class SearchIndex implements VectorEraser {
    * path the prompt takes -- so the census records the resolved value rather than the configured one.
    */
   #lastK: number | null = null;
+  /** How many candidates each channel ranked for the most recent search. See {@link SearchCensus.candidates}. */
+  #lastCandidates: number | null = null;
   /** How many hits the most recent search returned. See {@link SearchCensus.pool}. */
   #lastPool: number | null = null;
 
@@ -865,6 +923,12 @@ export class SearchIndex implements VectorEraser {
       );
     }
     this.#batch = batch;
+    // A channel depth below the width the index would search at is a contradiction: the fusion's head of
+    // width `k` is taken from lists of `candidates` entries, so `candidates < k` claims a pool wider than
+    // the channels that fill it. Refused at construction for `batch`'s reason -- a caller reading the
+    // option learns immediately, and the message names both numbers so the repair is one of them. A
+    // per-call `k` above the configured depth is refused at the call (`#candidatesFor`).
+    assertSearchCandidates(options.candidates, options.k);
     // Refused at construction rather than batched at retrieval, for the reason `relevance-index.ts` gives for
     // the same bound: batching splits one normalised call into two, and a batch-local winner can outrank the
     // true winner while every number still looks plausible. The check is here because the product builds its
@@ -1030,20 +1094,43 @@ export class SearchIndex implements VectorEraser {
    * the lexical signal and the prompt sorts on the number it is given.
    */
   async search(question: string, k = this.#options.k ?? DEFAULT_K): Promise<readonly SearchHit[]> {
+    const candidates = this.#candidatesFor(k);
     this.#lastK = k;
+    this.#lastCandidates = candidates;
     const queries = await this.#queriesFor(question);
     this.#lastQueries = queries.length;
     // One query is the single-query path, byte for byte -- see `SearchIndexOptions.queryPlan` for why a
     // one-element fusion would be a different run and not a cheaper one.
     const hits =
       queries.length === 1
-        ? await this.#searchOne(queries[0]!, k)
-        : await this.#searchMany(question, queries, k);
+        ? await this.#searchOne(queries[0]!, k, candidates)
+        : await this.#searchMany(question, queries, k, candidates);
     // Recorded here rather than inside either branch, for the reason the query count is: the two branches
     // must agree on what one search produced, and a count taken in one of them would read stale on the
     // other. After the await, because a branch that throws is a search that produced no pool at all.
     this.#lastPool = hits.length;
     return hits;
+  }
+
+  /**
+   * Resolve the channel depth for a search of width `k`.
+   *
+   * Absent `candidates` is `k` itself -- the legacy behaviour, so an index that never names the option ranks
+   * and reranks exactly what it ranked before. A configured depth below `k` was refused at construction;
+   * this refuses the other half, a per-call `k` above a configured depth. Throwing rather than clamping is
+   * the point: a silently shorter pool would make `census().k` claim a width the search never asked for.
+   */
+  #candidatesFor(k: number): number {
+    const configured = this.#options.candidates;
+    if (configured === undefined) return k;
+    if (k > configured) {
+      throw new RangeError(
+        `search k=${k} is wider than SearchIndexOptions.candidates=${configured}: the fusion only considers ` +
+          `${configured} candidate(s) per channel, so the pool cannot be filled to ${k}. Raise candidates, ` +
+          'or ask for a narrower search.',
+      );
+    }
+    return configured;
   }
 
   /**
@@ -1053,19 +1140,20 @@ export class SearchIndex implements VectorEraser {
    * query is the same run" is a statement about *this* code being the same code, not about two branches
    * happening to agree.
    */
-  async #searchOne(query: string, k: number): Promise<readonly SearchHit[]> {
-    const lexical = this.#lexical ? this.#lexicalOrder(query).slice(0, k) : [];
+  async #searchOne(query: string, k: number, candidates: number): Promise<readonly SearchHit[]> {
+    const lexical = this.#lexical ? this.#lexicalOrder(query).slice(0, candidates) : [];
     let vectors: number[] = [];
     if (this.#vector) {
       const embedded = await this.#embedQueries([query]);
-      if (embedded !== undefined) vectors = this.#orderByVector(embedded[0]!, k);
+      if (embedded !== undefined) vectors = this.#orderByVector(embedded[0]!, candidates);
     }
 
     // One channel and no reranker is not a fusion. The lexical order *is* the answer then, and its scores
     // are already the channel's -- re-basing them on rank would make a run with an index and a run with
-    // `relevanceFor = lexicalRelevance` report different numbers for the same order.
+    // `relevanceFor = lexicalRelevance` report different numbers for the same order. Sliced to `k`
+    // because the channel ranked `candidates` of them, which is wider when the option says so.
     if (vectors.length === 0 && this.#options.rerank === undefined) {
-      return lexical.map((turn) => ({
+      return lexical.slice(0, k).map((turn) => ({
         turn,
         score: lexicalRelevance(query, this.#turns[turn]!, this.#termWeight, this.#analysis),
       }));
@@ -1102,6 +1190,7 @@ export class SearchIndex implements VectorEraser {
     question: string,
     queries: readonly string[],
     k: number,
+    candidates: number,
   ): Promise<readonly SearchHit[]> {
     const lists: number[][] = [];
     const weights: number[] = [];
@@ -1109,7 +1198,7 @@ export class SearchIndex implements VectorEraser {
       lists.push(
         this.#fuse(
           queries.map((query) => this.#lexicalOrder(query)),
-          k,
+          candidates,
         ),
       );
       weights.push(this.#channelWeights.lexical);
@@ -1121,8 +1210,8 @@ export class SearchIndex implements VectorEraser {
       if (embedded !== undefined) {
         lists.push(
           this.#fuse(
-            embedded.map((vector) => this.#orderByVector(vector, k)),
-            k,
+            embedded.map((vector) => this.#orderByVector(vector, candidates)),
+            candidates,
           ),
         );
         weights.push(this.#channelWeights.vector);
@@ -1264,6 +1353,7 @@ export class SearchIndex implements VectorEraser {
       queries: this.#lastQueries,
       pool: this.#lastPool,
       k: this.#lastK ?? this.#options.k ?? DEFAULT_K,
+      candidates: this.#lastCandidates ?? this.#options.candidates ?? this.#options.k ?? DEFAULT_K,
       channels,
       channelWeights: this.#channelWeights,
     };

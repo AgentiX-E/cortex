@@ -79,6 +79,7 @@ type Census = {
   readonly queries: number;
   readonly pool: number | null;
   readonly k: number;
+  readonly candidates?: number;
   readonly channels: readonly string[];
 };
 
@@ -171,6 +172,32 @@ describe('the search census, as the artifact records it', () => {
     expect(row.searchCensus?.rerankCalls).toBe(1);
     expect(row.searchCensus?.embedDegraded).toBe(2);
     expect(row.searchCensus?.channels).toEqual(['lexical']);
+  });
+
+  it('carries the channel depth beside k, so two depths cannot read as one ranking', async () => {
+    // The rerank reading fuses 100 candidates per channel and reranks the first 30: a census that carried
+    // `k: 30` alone would be indistinguishable from a 30-wide search that ranks different turns.
+    const rows = await records(
+      system('cortex-memory', census({ pool: 30, k: 30, candidates: 100 })),
+    );
+    for (const row of rows) {
+      expect(row.searchCensus?.k).toBe(30);
+      expect(row.searchCensus?.candidates).toBe(100);
+    }
+  });
+
+  it('leaves candidates absent on a payload that predates the field', async () => {
+    // The default fixture omits it, as every artifact written before the option existed does. Writing a
+    // fabricated equal-to-k value would claim the run named a depth it never reported.
+    const rows = await records(system('cortex-memory', census({ k: 64 })));
+    for (const row of rows) expect('candidates' in (row.searchCensus ?? {})).toBe(false);
+  });
+
+  it('refuses a candidates value that is not a non-negative integer', async () => {
+    for (const candidates of [-1, 64.5, Number.NaN]) {
+      const rows = await records(system('cortex-memory', census({ candidates })));
+      for (const row of rows) expect('searchCensus' in row).toBe(false);
+    }
   });
 
   it('omits the field when the system has no accessor, rather than writing zeros', async () => {

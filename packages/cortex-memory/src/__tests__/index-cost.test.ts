@@ -197,6 +197,9 @@ function census(overrides: Partial<SearchCensus> = {}): SearchCensus {
     // Present because `SearchCensus` is a shape, absent from `IndexCost` because a width is not a bill: the
     // fold adds calls, texts and hits, and the width is a property of one retrieval rather than a total.
     k: 64,
+    // The channel depth a search resolves when `candidates` is absent: the same per-retrieval reading as
+    // `k`, and the same exclusion from the fold.
+    candidates: 64,
     // The same arrangement as `k`: how many hits one search produced is a per-retrieval reading, and a total
     // over searches would describe a corpus.
     pool: 4,
@@ -296,6 +299,7 @@ describe('foldIndexCost', () => {
       queries: 1,
       pool: 0,
       k: 1,
+      candidates: 1,
       channels: [],
       channelWeights: { lexical: 1, vector: 1 },
     });

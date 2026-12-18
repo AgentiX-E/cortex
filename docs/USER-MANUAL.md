@@ -1691,6 +1691,20 @@ candidates, so the measured hybrid equals an unsharded run by construction. The 
 through `embed`, so switching width is a configuration change; the index must be built at the new
 dimension.
 
+Each channel ranks `index.candidates` candidates before the fusion takes its head of width `k`. Left
+absent, the depth is the width of the search — the configuration every reading above was taken under.
+Naming it decouples the two: the BEIR cross-encoder reading fused the top 100 of each channel, sent the
+first 30 of that fusion to the cross-encoder and scored the top 10, which the equivalent product call
+expresses as `new SearchIndex({ candidates: 100, rerank })` searched with `k = 30` and the first ten hits
+taken. Raising `k` to 100 instead would rerank 100 pairs per question, and lowering `candidates` to 30
+would fuse a different head: RRF gives a turn ranked second by both channels two votes (2/62) against a
+single-channel favourite's one (1/61), so a turn outside a 30-wide channel list cannot be found at all.
+A `candidates` narrower than the width the index would search at is refused at construction —
+`assembleMemory` resolves a bare `k` to the registered width (256), so `index: { candidates: 10 }` alone
+is refused — and a per-call `k` above `candidates` is refused at the call rather than clamped.
+`lastIndexCensus().candidates` reports the depth beside `k`, so two artifacts whose `k` agrees (both 30)
+and whose depths do not (30 against 100) are not read as one ranking.
+
 Reranking is a second opinion, not a free gain. When `index` carries a `rerank` scorer
 (`RerankScoreFn`), the fused head is reordered by the cross-encoder's own scores and the evaluation arm
 reports both orders on the same queries. Across the six BEIR collections over the bge-small hybrid,

@@ -17,6 +17,9 @@
  *     arrival order -- and the two have opposite repairs.
  *   - `k` is the width the search was allowed to fill, so two artifacts whose pools both read 64 are
  *     distinguishable when one was offered 64 and the other 256.
+ *   - `candidates` is the channel depth the fusion read before taking its head of width `k`. Absent on
+ *     artifacts that predate the option; for the rerank reading (`candidates: 100`, `k: 30`) `k` alone
+ *     would make it read like a 30-wide search, which ranks different turns.
  *   - `turns` and `terms` are the corpus the index held: a zero pool over three turns is an index that
  *     scored almost nothing, and the same pool over four hundred is an index that found nothing to score.
  *   - `queries` separates a plan that expanded from one that fell back, which rank the same turns.
@@ -50,6 +53,8 @@ export type SearchCensusRecord = {
   readonly pool: number;
   /** The width that search was allowed to fill. */
   readonly k: number;
+  /** The channel depth the fusion read, when the payload reports it. */
+  readonly candidates?: number;
   readonly rerankCalls: number;
   readonly rerankDegraded: number;
   readonly embedDegraded: number;
@@ -84,6 +89,13 @@ export function searchCensusRecordOf(payload: unknown): SearchCensusRecord | nul
     const value = record[key];
     if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return null;
   }
+  const candidates = record['candidates'];
+  if (
+    candidates !== undefined &&
+    (typeof candidates !== 'number' || !Number.isInteger(candidates) || candidates < 0)
+  ) {
+    return null;
+  }
   const channels = record['channels'];
   if (!Array.isArray(channels) || channels.length === 0) return null;
   for (const channel of channels) {
@@ -95,6 +107,7 @@ export function searchCensusRecordOf(payload: unknown): SearchCensusRecord | nul
     queries: record['queries'] as number,
     pool: record['pool'] as number,
     k: record['k'] as number,
+    ...(candidates === undefined ? {} : { candidates: candidates as number }),
     rerankCalls: record['rerankCalls'] as number,
     rerankDegraded: record['rerankDegraded'] as number,
     embedDegraded: record['embedDegraded'] as number,

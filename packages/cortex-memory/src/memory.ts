@@ -109,6 +109,7 @@ import {
   SearchIndex,
   assertLexicalAnalysis,
   assertLexicalWeighting,
+  assertSearchCandidates,
   foldIndexCost,
   type IndexCost,
   type SearchCensus,
@@ -1172,6 +1173,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     // caller can read. Same function, so the two moments cannot give different messages.
     if (index !== undefined) assertLexicalWeighting(index.lexicalWeighting);
     if (index !== undefined) assertLexicalAnalysis(index.lexicalAnalysis);
+    if (index !== undefined) assertSearchCandidates(index.candidates, index.k);
     if (index?.embed === undefined || index.reuse === false) {
       // A lexical index needs no store, and `reuse: false` is a claim about the embedder rather than an
       // omission -- the run says its model is not deterministic and the census has to agree with it.
