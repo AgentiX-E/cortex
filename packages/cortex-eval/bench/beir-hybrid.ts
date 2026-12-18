@@ -303,6 +303,19 @@ function pricingFor(
   };
 }
 
+function rerankLimitMs(name: string): number | undefined {
+  const raw = (process.env[name] ?? '').trim();
+  if (raw === '') return undefined;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value <= 0) {
+    console.error(
+      `beir-hybrid: ${name} must be a positive integer number of milliseconds, got ${raw}`,
+    );
+    process.exit(2);
+  }
+  return value;
+}
+
 function buildReranker(args: Args): {
   readonly reranker: OpenAICompatibleReranker | null;
   readonly rerankModel: string;
@@ -317,11 +330,20 @@ function buildReranker(args: Args): {
     );
     process.exit(2);
   }
+  // A self-hosted CPU cross-encoder scores a full candidate pool in tens of seconds, so the
+  // remote-API defaults (60 s per attempt inside a 120 s budget) can refuse a legitimate
+  // reading: run `50319139852` failed arguana on the bge-reranker-v2-m3-int8 backend that way.
+  // Both bounds are therefore overridable, and the workflow raises them together for local
+  // backends.
+  const timeoutMs = rerankLimitMs('RERANK_TIMEOUT_MS');
+  const retryBudgetMs = rerankLimitMs('RERANK_RETRY_BUDGET_MS');
   return {
     reranker: new OpenAICompatibleReranker({
       baseUrl: rerankBaseUrl,
       apiKey: rerankApiKey,
       model: rerankModel,
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      ...(retryBudgetMs === undefined ? {} : { retryBudgetMs }),
     }),
     rerankModel,
   };

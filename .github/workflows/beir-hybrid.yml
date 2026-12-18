@@ -332,6 +332,8 @@ jobs:
           RERANK_POOL: ${{ github.event.inputs.rerank_pool || '100' }}
           RERANK_BASE_URL: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && 'http://127.0.0.1:8788/v1' || '' }}
           RERANK_API_KEY: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && 'local-rerank' || '' }}
+          RERANK_TIMEOUT_MS: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && '180000' || '' }}
+          RERANK_RETRY_BUDGET_MS: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && '600000' || '' }}
         run: |
           set -euo pipefail
           extra=()
@@ -705,6 +707,8 @@ jobs:
           RERANK_POOL: ${{ github.event.inputs.rerank_pool || '100' }}
           RERANK_BASE_URL: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && 'http://127.0.0.1:8788/v1' || '' }}
           RERANK_API_KEY: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && 'local-rerank' || '' }}
+          RERANK_TIMEOUT_MS: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && '180000' || '' }}
+          RERANK_RETRY_BUDGET_MS: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && '600000' || '' }}
         run: |
           set -euo pipefail
           extra=()

@@ -413,6 +413,29 @@ describe('OpenAICompatibleReranker retry', () => {
     expect(calls).toBe(1);
   });
 
+  it('honours a caller-supplied retryBudgetMs, so a slow self-hosted cross-encoder can outlast the default', async () => {
+    // The server asks for a two-second wait. With the declared 50 ms budget that wait is beyond
+    // what remains, so the retry is declined at once and the first response is the one raised.
+    // The default budget would afford the wait and retry, so `calls === 1` is what shows the
+    // option reached the ladder rather than being dropped at the adapter boundary.
+    let calls = 0;
+    const reranker = new OpenAICompatibleReranker({
+      baseUrl: 'https://example.invalid/v1',
+      apiKey: 'k',
+      model: 'm',
+      maxRetries: 2,
+      retryBaseDelayMs: 1,
+      retryBudgetMs: 50,
+      fetchFn: async () => {
+        calls += 1;
+        return new Response('unavailable', { status: 503, headers: { 'Retry-After': '2' } });
+      },
+    });
+
+    await expect(reranker.score(retryPairs)).rejects.toThrow(/503/);
+    expect(calls).toBe(1);
+  });
+
   it('gives up after the retry budget and surfaces the last status', async () => {
     let calls = 0;
     const reranker = new OpenAICompatibleReranker({

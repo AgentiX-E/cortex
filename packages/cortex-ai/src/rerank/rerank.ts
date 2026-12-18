@@ -37,6 +37,15 @@ export type OpenAICompatibleRerankerOptions = {
   retryBaseDelayMs?: number;
   /** Per-attempt deadline in milliseconds; default `DEFAULT_RETRY_TIMEOUT_MS`. */
   timeoutMs?: number;
+  /**
+   * Total retry budget in milliseconds from the first attempt; default
+   * `DEFAULT_RETRY_BUDGET_MS`. Must stay above `timeoutMs`, because a budget
+   * shorter than one attempt would refuse every retry before the first request
+   * had even finished. Self-hosted CPU cross-encoders score a full candidate
+   * pool in tens of seconds (run `50319139852` failed arguana on the 60 s
+   * default), so a deployment serving one needs to raise both together.
+   */
+  retryBudgetMs?: number;
 };
 
 /**
@@ -158,6 +167,7 @@ export class OpenAICompatibleReranker {
           maxRetries: this.options.maxRetries,
           baseDelayMs: this.options.retryBaseDelayMs,
           timeoutMs: this.options.timeoutMs,
+          retryBudgetMs: this.options.retryBudgetMs,
         },
       );
       if (!response.ok) {
