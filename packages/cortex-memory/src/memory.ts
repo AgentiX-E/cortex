@@ -295,11 +295,19 @@ export class CortexMemory implements SessionAwareMemorySystem {
   /**
    * Why each abstention happened, accumulated across every route that can decline.
    *
-   * ## The four keys
+   * ## The five keys
    *
-   * The four keys name four mutually exclusive outcomes of a declined question.
-   * `empty` and `threshold` are machine-derived and consume no request; `llm` and
-   * `answered` are the model's two outcomes.
+   * The five keys name five mutually exclusive outcomes of a question this arm was asked.
+   * `empty` and `threshold` are machine-derived and consume no request; `llm` and `answered`
+   * are the model's two outcomes; `failed` is a reader call that raised (a provider content
+   * refusal, a transport exhaustion) before either outcome existed. Run `50347059442` is why
+   * `failed` exists: question `46a3abf7` was refused by Zhipu's content filter on all four
+   * passes, the harness recorded its substituted blank `''` as that question's answer, and a
+   * census that stopped at the four return-site buckets summed to 480 against 484
+   * question-answers -- so the artifact's own `census-unit` audit refused a legitimate run.
+   * Counting the throw where it is caught keeps the identity "one outcome per question-answer"
+   * true without the harness having to guess what the arm would have said, and without folding
+   * a provider refusal into `llm` (which means the model declined).
    *
    * `threshold` is reachable **only** on the abstention route, because
    * `#retrievalAdmitted` is called from `answerAbstention` and nowhere else. On
@@ -363,11 +371,18 @@ export class CortexMemory implements SessionAwareMemorySystem {
    * dataset- or write-gate-level problem and not a retrieval- or model-level
    * result.
    */
-  readonly #reasons: { empty: number; threshold: number; llm: number; answered: number } = {
+  readonly #reasons: {
+    empty: number;
+    threshold: number;
+    llm: number;
+    answered: number;
+    failed: number;
+  } = {
     empty: 0,
     threshold: 0,
     llm: 0,
     answered: 0,
+    failed: 0,
   };
 
   /**
@@ -2092,7 +2107,13 @@ export class CortexMemory implements SessionAwareMemorySystem {
    * numbers a later reader sees. The benchmark arm serialises this straight into
    * its artifact, so the returned object is the artifact's payload.
    */
-  abstentionReasons(): { empty: number; threshold: number; llm: number; answered: number } {
+  abstentionReasons(): {
+    empty: number;
+    threshold: number;
+    llm: number;
+    answered: number;
+    failed: number;
+  } {
     return { ...this.#reasons };
   }
 
@@ -2668,8 +2689,9 @@ export class CortexMemory implements SessionAwareMemorySystem {
     const digest = digestOf(rows, options);
     // The reader's own route, so a run that names a stronger model for `multi-session` gets the stronger
     // model here too: a stage that quietly used `#llm` would be a second reader under one configuration line.
-    const reply = await this.#readerFor('multi-session').complete(
+    const reply = await this.#completeReader(
       buildSecondLookPrompt(question, digest, options),
+      'multi-session',
       { maxTokens: options.maxTokens, temperature: 0 },
     );
     const verdict: SecondLookVerdict = parseSecondLookQuery(reply, question, options);
@@ -2994,6 +3016,14 @@ export class CortexMemory implements SessionAwareMemorySystem {
    * path and closed before the reader" is a different finding from "no question ran".
    */
   #enterRoute(route: TurnCapRoute): void {
+    // Every question starts from a clean slate, because the happy path is not the only exit: a
+    // reader call that raises (run `50347059442`'s provider content refusal on `46a3abf7`) unwinds
+    // before any slot is written, and without this line `lastRawOutput()` and `lastPromptText()`
+    // still held the previous question's text. The harness recorded that text under the refused
+    // question's name and `repeat-identity` read the stale prompt as `promptVariants: 2`. Clearing
+    // on entry rather than only at the declines' exits is what makes the staleness impossible for
+    // a path that leaves by throwing: an exit can be forgotten, an entry cannot be skipped.
+    this.#resetPerQuestion();
     this.#lastRoute = route;
     // A new question starts with no decline verdict; each exit that declines writes its own reason.
     this.#lastDeclineReason = null;
@@ -3912,11 +3942,50 @@ export class CortexMemory implements SessionAwareMemorySystem {
   async #consult(prompt: string, route: TurnCapRoute): Promise<Answer> {
     const asked =
       this.#options.citations === true ? `${prompt}\n\n${CITATION_INSTRUCTION}` : prompt;
-    const raw = await this.#readerFor(route).complete(asked);
+    const raw = await this.#completeReader(asked, route);
     // Retained before the parse, not after: `parseAnswer` returns the summary
     // and the text it summarised is gone by then. See `#lastRawOutput`.
     this.#lastRawOutput = raw;
     return parseAnswer(raw);
+  }
+
+  /**
+   * One reader call, with a throw booked as the question's `failed` outcome before it propagates.
+   *
+   * ## Why the catch is here and not at the callers
+   *
+   * Every LLM consultation the memory issues -- the answer call, the retries, the audit passes,
+   * the second look -- goes through this method, and the outcome census needs to see the one
+   * that ended in an exception. The harness substitutes a blank `''` for a question whose reader
+   * raised (`benchmark.ts`'s provider-refusal and transport-loss catches) and keeps it in the
+   * accuracy denominator; without a row in the census that question-answer has no outcome at
+   * all, which is the `census-unit` failure run `50347059442` recorded (480 against 484).
+   *
+   * ## Why this cannot double-count a question
+   *
+   * `#recordOutcome` is reached only on a route's return, after every consultation it made has
+   * finished. A throw abandons the route where it stands, so the first exception is the only
+   * outcome this question books: a self-consistency sample or a bare-decline retry that raised
+   * after an earlier sample returned leaves `llm`/`answered` at zero and `failed` at one.
+   */
+  async #completeReader(
+    prompt: string,
+    route: TurnCapRoute,
+    opts?: { maxTokens?: number; temperature?: number },
+  ): Promise<string> {
+    try {
+      return await this.#readerFor(route).complete(prompt, opts);
+    } catch (error) {
+      this.#reasons.failed += 1;
+      // The throw is the question's only outcome, so every slot the route may already have
+      // written -- the flat route records evidence and the prompt before it consults -- is
+      // cleared here. The contract is the one `#resetPerQuestion` states: a question with no
+      // answer carries no prompt, no delivery and no model outcome, so the roster cannot
+      // publish this question's name over another call's text and `promptVariants` cannot
+      // count a second prompt the reader never answered.
+      this.#resetPerQuestion();
+      throw error;
+    }
   }
 
   /**

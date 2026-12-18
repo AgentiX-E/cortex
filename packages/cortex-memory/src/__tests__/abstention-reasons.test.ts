@@ -109,6 +109,7 @@ describe('the abstention path reports which mechanism declined', () => {
       threshold: 0,
       llm: 0,
       answered: 0,
+      failed: 0,
     });
   });
 
@@ -138,6 +139,7 @@ describe('the abstention path reports which mechanism declined', () => {
       threshold: 1,
       llm: 0,
       answered: 0,
+      failed: 0,
     });
   });
 
@@ -164,6 +166,7 @@ describe('the abstention path reports which mechanism declined', () => {
       threshold: 0,
       llm: 1,
       answered: 0,
+      failed: 0,
     });
   });
 
@@ -190,6 +193,7 @@ describe('the abstention path reports which mechanism declined', () => {
       threshold: 0,
       llm: 0,
       answered: 1,
+      failed: 0,
     });
   });
 
@@ -217,6 +221,7 @@ describe('the abstention path reports which mechanism declined', () => {
       threshold: 0,
       llm: 0,
       answered: 3,
+      failed: 0,
     });
   });
 
@@ -315,6 +320,7 @@ describe('the census covers every route that can decline, not only the abstentio
       threshold: 0,
       llm: 1,
       answered: 0,
+      failed: 0,
     });
   });
 
@@ -345,6 +351,7 @@ describe('the census covers every route that can decline, not only the abstentio
       threshold: 0,
       llm: 1,
       answered: 0,
+      failed: 0,
     });
   });
 
@@ -396,6 +403,7 @@ describe('the census covers every route that can decline, not only the abstentio
       threshold: 0,
       llm: 1,
       answered: 0,
+      failed: 0,
     });
   });
 
@@ -448,6 +456,7 @@ describe('the census covers every route that can decline, not only the abstentio
       threshold: 0,
       llm: 0,
       answered: 1,
+      failed: 0,
     });
   });
 
@@ -475,6 +484,7 @@ describe('the census covers every route that can decline, not only the abstentio
       threshold: 0,
       llm: 0,
       answered: 0,
+      failed: 0,
     });
     // And the model was never consulted, which is what makes `empty` a machine
     // outcome rather than a naming choice. Without this the test would pass on a

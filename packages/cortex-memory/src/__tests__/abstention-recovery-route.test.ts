@@ -179,7 +179,13 @@ describe('abstention recovery', () => {
     const memory = system(llm, { reviewPass: 'recover' });
     await memory.answerSessions(QUESTION, sessions());
 
-    expect(memory.abstentionReasons()).toEqual({ empty: 0, threshold: 0, llm: 0, answered: 1 });
+    expect(memory.abstentionReasons()).toEqual({
+      empty: 0,
+      threshold: 0,
+      llm: 0,
+      answered: 1,
+      failed: 0,
+    });
   });
 });
 

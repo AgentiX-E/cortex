@@ -204,7 +204,7 @@ function systemWithCensus(payload: unknown, impl?: () => unknown): MemorySystem 
 
 describe('the arm records the feature side abstention census', () => {
   it('carries the census through when the system exposes one', async () => {
-    const census = { empty: 1, threshold: 2, llm: 3, answered: 494 };
+    const census = { empty: 1, threshold: 2, llm: 3, answered: 494, failed: 5 };
     const result = await run(systemWithCensus(census));
 
     expect(result.abstentionReasons).toEqual(census);
@@ -235,7 +235,7 @@ describe('the arm records the feature side abstention census', () => {
     // the report before rendering rather than returned beside it. A disagreement
     // would be worse than an omission: the document and the field are both
     // evidence, and a reader cannot tell which one is wrong.
-    const census = { empty: 7, threshold: 11, llm: 200, answered: 282 };
+    const census = { empty: 7, threshold: 11, llm: 200, answered: 282, failed: 0 };
     const result = await run(systemWithCensus(census));
 
     expect(result.report.abstentionReasons).toEqual(census);
@@ -258,6 +258,7 @@ describe('the arm records the feature side abstention census', () => {
       threshold: 0,
       llm: 1,
       answered: 0,
+      failed: 0,
     });
   });
 
@@ -282,6 +283,9 @@ describe('the arm records the feature side abstention census', () => {
       { empty: 0, threshold: 0, llm: 0, answered: 1.5 }, // non-integer
       { empty: 0, threshold: 0, llm: 0, answered: Number.NaN }, // NaN
       { empty: 0, threshold: 0, llm: 0, answered: Number.POSITIVE_INFINITY }, // not finite
+      { empty: 0, threshold: 0, llm: 0, answered: 0, failed: '4' }, // failed wrong type
+      { empty: 0, threshold: 0, llm: 0, answered: 0, failed: -1 }, // failed negative
+      { empty: 0, threshold: 0, llm: 0, answered: 0, failed: 1.5 }, // failed non-integer
       null,
       'not an object',
       42,
@@ -338,6 +342,7 @@ describe('the arm records the feature side abstention census', () => {
       threshold: 0,
       llm: 1,
       answered: 0,
+      failed: 0,
     });
   });
 });

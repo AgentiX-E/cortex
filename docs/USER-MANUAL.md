@@ -1834,7 +1834,7 @@ void memory.lastRawOutput(); // the model's text before parsing; null if no call
 void memory.lastPromptText(); // the assembled prompt, byte for byte
 void memory.lastAdmittedEvidence(); // { turns, chars } that reached it
 void memory.lastPromptEvidenceChars();
-void memory.abstentionReasons(); // { empty, threshold, llm, answered } -- four distinct outcomes
+void memory.abstentionReasons(); // { empty, threshold, llm, answered, failed } -- five distinct outcomes
 void memory.voteCounts(); // { unanimous, majority, split }
 void memory.recoveryCensus(); // { attempted, answered }
 void memory.auditCensus(); // { attempted, changed }, or null when no audit ran
@@ -1846,10 +1846,13 @@ void memory.retrieve('Where did I move?', {}); // ranked evidence or a typed sco
 void memory.answerEnvelope('Where did I move?', {}); // status, citations, route, prompt digest, usage, asOf
 ```
 
-`abstentionReasons` is the one to read first when a run looks wrong. Four outcomes that used to be one
-number: nothing was admitted (`empty`), the gate closed (`threshold`), the model declined (`llm`), or
-the model declined and a retry answered (`answered`). Two of those are machine decisions and cost no
-request; two are the model's.
+`abstentionReasons` is the one to read first when a run looks wrong. Five outcomes that used to be one
+number: nothing was admitted (`empty`), the gate closed (`threshold`), the model declined (`llm`), the
+model answered (`answered`), or the reader call raised (`failed`). The first two are machine decisions
+and cost no request, the middle two are the model's outcomes, and `failed` is the call that never
+returned a reply — a provider content refusal or transport error. A thrown call leaves no prompt or
+raw output in the per-question slots and counts once in `failed`, so the five keys always sum to the
+number of questions the memory was asked, even when a provider refuses one.
 
 `lastRawOutput()` exists because `null` from `parseAnswer` covers three different model behaviours —
 the bare token, a labelled token, and an explanation followed by the token. The parsed answer cannot

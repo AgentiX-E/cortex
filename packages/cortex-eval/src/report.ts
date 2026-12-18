@@ -1751,16 +1751,23 @@ export type RetryFireCounts = {
 /**
  * Why each abstention happened, as counted by the system under test.
  *
- * The four keys are mutually exclusive and cover every question the abstention
+ * The five keys are mutually exclusive and cover every question the abstention
  * path is asked exactly once, so their sum is the denominator of every share
  * rendered below. Declared here rather than imported from `bench-memory-arm.ts`
  * for the same reason as `RetryFireCounts`: the arm imports from this module, and
  * closing the cycle would make the type unavailable during initialisation.
  *
- * `empty` and `threshold` are **machine-derived** and consume no request;
- * `llm` and `answered` are the model's two outcomes. The split matters because
- * only `threshold` is a statement about the gate -- reading `llm` as though the
- * gate produced it is the error §10.10 had to retract.
+ * `empty` and `threshold` are **machine-derived** and consume no request,
+ * `llm` and `answered` are the model's two outcomes, and `failed` is the reader
+ * call that raised -- the one outcome that leaves the question with no model
+ * reply at all. The split matters because only `threshold` is a statement about
+ * the gate -- reading `llm` as though the gate produced it is the error §10.10
+ * had to retract -- and `failed` was added after run `50347059442` published a
+ * census of 480 against 484 question-answers: the four refused questions threw
+ * out of `CortexMemory.#consult` before `#recordOutcome` ran, so the census had
+ * no bucket for them. The key is required on new artifacts; an artifact written
+ * before the key existed has no `failed`, and `abstentionReasonLines` prints
+ * that absence rather than a zero.
  */
 /**
  * The recovery pass's own tally.
@@ -1918,6 +1925,14 @@ export type AbstentionReasons = {
   llm: number;
   /** The model was consulted and answered. */
   answered: number;
+  /**
+   * The reader call raised before returning a reply.
+   *
+   * The harness records such an answer as the blank `''` and keeps it in the
+   * denominator; this bucket is what keeps the arm's census denominator equal to
+   * that one. Absent at runtime only in artifacts written before the key existed.
+   */
+  failed?: number;
 };
 
 /**
@@ -3156,7 +3171,11 @@ function abstentionReasonLines(
   config?: MemoryArmConfig | undefined,
   runs?: number | undefined,
 ): string[] {
-  const total = reasons.empty + reasons.threshold + reasons.llm + reasons.answered;
+  // A persisted artifact written before `failed` existed has no such key; the
+  // total then stays the historical four-key sum and the row prints `n/a`
+  // rather than a measured zero for something that was never recorded.
+  const failed = reasons.failed;
+  const total = reasons.empty + reasons.threshold + reasons.llm + reasons.answered + (failed ?? 0);
   const share = (n: number): string =>
     total === 0 ? '0.00%' : `${((n / total) * 100).toFixed(2)}%`;
 
@@ -3206,6 +3225,9 @@ function abstentionReasonLines(
     `| \`threshold\` | ${reasons.threshold} | ${share(reasons.threshold)} | machine (retrieval gate closed; abstention route only) |`,
     `| \`llm\` | ${reasons.llm} | ${share(reasons.llm)} | model (declined) |`,
     `| \`answered\` | ${reasons.answered} | ${share(reasons.answered)} | model (answered) |`,
+    failed === undefined
+      ? '| `failed` | n/a | n/a | not recorded (artifact predates the `failed` key) |'
+      : `| \`failed\` | ${failed} | ${share(failed)} | model call raised (counted as unanswered, kept in the denominator) |`,
     '',
     // The counting unit is stated because getting it wrong is not hypothetical.
     // `CortexMemory` tallies CALLS on an instance the arm reuses across every
@@ -3232,13 +3254,19 @@ function abstentionReasonLines(
         'questions each, because the arm reuses one feature instance across repetitions',
       `- Per-run counts, comparable against the capability table above: \`empty\` ${reasons.empty / runs}, ` +
         `\`threshold\` ${reasons.threshold / runs}, \`llm\` ${reasons.llm / runs}, ` +
-        `\`answered\` ${reasons.answered / runs}`,
+        `\`answered\` ${reasons.answered / runs}` +
+        (failed === undefined ? '' : `, \`failed\` ${failed / runs}`),
     );
   }
 
   lines.push(
     `- Machine-derived share (\`empty\` + \`threshold\`): **${share(machineDerived)}**`,
     `- Model-side share (\`llm\`): **${share(reasons.llm)}**`,
+    ...(failed === undefined
+      ? []
+      : [
+          `- Raised reader calls (\`failed\`): **${share(failed)}** (no model reply; counted as unanswered)`,
+        ]),
   );
 
   const armed = config !== undefined && config.retrievalThreshold > 0;

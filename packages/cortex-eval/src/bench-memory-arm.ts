@@ -5914,6 +5914,7 @@ function abstentionReasonsAcross(systems: readonly MemorySystem[]): {
       threshold: total.threshold as number,
       llm: total.llm as number,
       answered: total.answered as number,
+      failed: total.failed as number,
     },
   };
 }
@@ -7227,12 +7228,25 @@ function abstentionReasonsOf(system: MemorySystem): { abstentionReasons?: Absten
     const value = record[key];
     if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) return {};
   }
+  // `failed` is validated when reported and defaulted to `0` when absent, which is how a
+  // `MemorySystem` written against the four-key census stays gradable. Defaulting cannot hide a
+  // throw: the harness still records the question as answered/unanswered in its own roster, so a
+  // throw on such a host leaves `sum(abstentionReasons) < questionCount x runs` and the
+  // `census-unit` audit still fails. The product reports all five keys.
+  const failed = record.failed;
+  if (
+    failed !== undefined &&
+    (typeof failed !== 'number' || !Number.isInteger(failed) || failed < 0)
+  ) {
+    return {};
+  }
   return {
     abstentionReasons: {
       empty: record.empty as number,
       threshold: record.threshold as number,
       llm: record.llm as number,
       answered: record.answered as number,
+      failed: (failed ?? 0) as number,
     },
   };
 }

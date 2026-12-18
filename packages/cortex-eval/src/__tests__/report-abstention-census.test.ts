@@ -461,3 +461,53 @@ describe('the census must state the scope it measures, which is now the run', ()
     expect(scopeLines[0]!.startsWith('> Scope: **every route that can decline**')).toBe(true);
   });
 });
+
+describe('the census accounts for a reader call that raised', () => {
+  /**
+   * Run `50347059442` published `{ empty: 0, threshold: 0, llm: 3, answered: 477 }` on a roster of
+   * 484 question-answers. The four refused questions were provider content refusals thrown out of
+   * `CortexMemory.#consult` before any `#recordOutcome` ran, so the census was eight short of its
+   * own denominator and the `census-unit` audit failed the dispatch. The product now books those
+   * questions as `failed`, and the fifth row is what makes the total agree with the roster.
+   */
+
+  it('renders the failed row and includes it in the total and shares', () => {
+    const report = persistedCensusReport({
+      empty: 0,
+      threshold: 0,
+      llm: 3,
+      answered: 477,
+      failed: 4,
+    });
+    const md = formatAblationReport(report);
+
+    expect(md).toMatch(/\|\s*`?failed`?\s*\|\s*4\s*\|/);
+    expect(md).toContain('Total: **484** questions that reached a decision');
+    // 4 of 484 is 0.83%, and the share is over the five-key total rather than the four-key one.
+    expect(md).toMatch(/\|\s*`?failed`?\s*\|\s*4\s*\|\s*0\.83%\s*\|/);
+    expect(md).toContain('`failed` 1');
+  });
+
+  it('says an older artifact never recorded failed instead of printing a measured zero', () => {
+    const report = JSON.parse(
+      JSON.stringify(persistedCensusReport({ empty: 0, threshold: 0, llm: 3, answered: 477 })),
+    ) as AblationReport;
+    const md = formatAblationReport(report);
+
+    expect(md).toMatch(/\|\s*`?failed`?\s*\|\s*n\/a\s*\|/);
+    expect(md).toContain('not recorded (artifact predates the `failed` key)');
+    expect(md).toContain('Total: **480** questions that reached a decision');
+  });
+
+  it('keeps the four-key artifact free of a fabricated per-run failed count', () => {
+    const report = persistedCensusReport(
+      { empty: 0, threshold: 0, llm: 120, answered: 0 },
+      0.25,
+      4,
+    );
+    const md = formatAblationReport(report);
+
+    expect(md).toContain('`answered` 0');
+    expect(md).not.toContain('`failed` 0');
+  });
+});

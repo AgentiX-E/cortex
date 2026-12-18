@@ -68,8 +68,20 @@ class CountingSystem implements MemorySystem {
     return 'one';
   }
 
-  abstentionReasons(): { empty: number; threshold: number; llm: number; answered: number } {
-    return { empty: 0, threshold: 0, llm: this.#declined, answered: this.#answered };
+  abstentionReasons(): {
+    empty: number;
+    threshold: number;
+    llm: number;
+    answered: number;
+    failed: number;
+  } {
+    return {
+      empty: 0,
+      threshold: 0,
+      llm: this.#declined,
+      answered: this.#answered,
+      failed: 0,
+    };
   }
 }
 
@@ -123,7 +135,13 @@ describe('the pool does not shrink the census denominator', () => {
 
     const result = await armRun(9, 2, pool);
 
-    expect(result.abstentionReasons).toEqual({ empty: 0, threshold: 0, llm: 0, answered: 18 });
+    expect(result.abstentionReasons).toEqual({
+      empty: 0,
+      threshold: 0,
+      llm: 0,
+      answered: 18,
+      failed: 0,
+    });
   });
 
   it('sums the abstention census on the serial path without any pool', async () => {
@@ -142,7 +160,13 @@ describe('the pool does not shrink the census denominator', () => {
       },
     );
 
-    expect(result.abstentionReasons).toEqual({ empty: 0, threshold: 0, llm: 0, answered: 10 });
+    expect(result.abstentionReasons).toEqual({
+      empty: 0,
+      threshold: 0,
+      llm: 0,
+      answered: 10,
+      failed: 0,
+    });
   });
 
   it('omits the census rather than summing the instances that happened to have one', async () => {
