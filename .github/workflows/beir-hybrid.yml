@@ -74,6 +74,11 @@ on:
           - local-bge-small
           - local-bge-base
           - zhipu
+      rerank_pool:
+        description: 'Documents from the fused list sent to the cross-encoder when rerank_backend is not none (must be between depth and candidates)'
+        required: false
+        default: '100'
+        type: string
       rerank_backend:
         description: 'Optional self-hosted cross-encoder over the fused pool: none (default), local-ms-marco-minilm (Xenova/ms-marco-MiniLM-L-6-v2) or local-bge-reranker-base (BAAI/bge-reranker-base)'
         required: false
@@ -294,6 +299,7 @@ jobs:
           CANDIDATES: ${{ github.event.inputs.candidates }}
           ANALYZER: ${{ github.event.inputs.analyzer }}
           RERANK_BACKEND: ${{ github.event.inputs.rerank_backend || 'none' }}
+          RERANK_POOL: ${{ github.event.inputs.rerank_pool || '100' }}
           RERANK_MODEL: ${{ github.event.inputs.rerank_backend == 'local-ms-marco-minilm' && 'Xenova/ms-marco-MiniLM-L-6-v2 (ONNX via fastembed)' || github.event.inputs.rerank_backend == 'local-bge-reranker-base' && 'BAAI/bge-reranker-base (ONNX via fastembed)' || '' }}
           RERANK_BASE_URL: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && 'http://127.0.0.1:8788/v1' || '' }}
           RERANK_API_KEY: ${{ (github.event.inputs.rerank_backend || 'none') != 'none' && 'local-rerank' || '' }}
@@ -304,7 +310,7 @@ jobs:
             local-*) extra=(--price-per-million 0 --interval-ms 0) ;;
           esac
           if [ "$RERANK_BACKEND" != "none" ]; then
-            extra+=(--rerank)
+            extra+=(--rerank --rerank-pool "$RERANK_POOL")
           fi
           node --import tsx bench/beir-hybrid.ts \
             --data "$RUNNER_TEMP/beir" \

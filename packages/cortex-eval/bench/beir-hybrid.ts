@@ -6,7 +6,7 @@
  *                                           [--out report.json] [--budget-cny 1]
  *                                           [--depth 10] [--max-chars 12000] [--candidates 100]
  *                                           [--analyzer english] [--k1 1.2] [--b 0.75] [--rrf-k 60]
- *                                           [--price-per-million 0.5] [--rerank]
+ *                                           [--price-per-million 0.5] [--rerank] [--rerank-pool 100]
  *
  * ## Why this arm exists
  *
@@ -64,6 +64,7 @@ type Args = {
   readonly b: number;
   readonly rrfK: number;
   readonly rerank: boolean;
+  readonly rerankPool: number | null;
 };
 
 function parseAnalyzer(value: string): AnalyzerName {
@@ -88,11 +89,15 @@ function parseArgs(argv: readonly string[]): Args {
   let b = BM25_DEFAULTS.b;
   let rrfK = DEFAULT_RRF_K;
   let rerank = false;
+  let rerankPool: number | null = null;
   for (let at = 0; at < argv.length; at += 1) {
     const flag = argv[at];
     const value = argv[at + 1];
     if (flag === '--rerank') {
       rerank = true;
+    } else if (flag === '--rerank-pool' && value !== undefined) {
+      rerankPool = Number(value);
+      at += 1;
     } else if (flag === '--data' && value !== undefined) {
       data = value;
       at += 1;
@@ -160,6 +165,7 @@ function parseArgs(argv: readonly string[]): Args {
     b,
     rrfK,
     rerank,
+    rerankPool,
   };
 }
 
@@ -279,7 +285,15 @@ async function main(): Promise<void> {
       b: args.b,
       rrfK: args.rrfK,
       fusionDesigns: BEIR_FUSION_DESIGNS,
-      ...(reranker === null ? {} : { rerank: { score: reranker.score, model: rerankModel } }),
+      ...(reranker === null
+        ? {}
+        : {
+            rerank: {
+              score: reranker.score,
+              model: rerankModel,
+              ...(args.rerankPool === null ? {} : { pool: args.rerankPool }),
+            },
+          }),
     });
     if (!scored.ok) {
       failures.push({ dataset, reason: scored.reason, detail: scored.detail });
@@ -413,7 +427,7 @@ async function main(): Promise<void> {
       ? null
       : {
           model: rerankModel,
-          pool: args.candidates,
+          pool: rows.find((row) => row.rerank !== undefined)?.rerank?.pool ?? args.candidates,
           baseline: 'hybrid',
           mean: mean.reranked?.mean ?? 0,
           deltaVsBaseline: rerankPairsQueries === 0 ? 0 : rerankDeltaSum / rerankPairsQueries,
