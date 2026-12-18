@@ -1679,13 +1679,16 @@ channel use `channels`, not a weight of zero. `lastIndexCensus()` reports the re
 `channels`, so two runs with different votes cannot be compared by accident.
 
 Embedding capacity moved the hybrid more than any fusion constant on the measured collections. Across the
-five BEIR collections whose 768-dimension readings completed (SciFact, NFCorpus, ArguAna, FiQA, SciDocs),
-`BAAI/bge-base-en-v1.5` lifted the equal-vote hybrid macro nDCG@10 from 0.4496 to 0.4602 (+0.0121 pooled
-paired delta, 95% CI [+0.0077, +0.0163], 3,677 queries, 886 wins / 2,118 ties / 673 losses); with
-`channelWeights: { lexical: 1, vector: 3 }` it reached 0.4768 against 0.4596 for the same weights on
-bge-small, and 1:3 beat 1:1 on every one of the five collections (pooled +0.0229, CI [+0.0186, +0.0272]).
-The embedder is injected through `embed`, so switching width is a configuration change; the index must be
-built at the new dimension.
+six BEIR collections, `BAAI/bge-base-en-v1.5` lifted the equal-vote hybrid macro nDCG@10 from 0.4496 to
+0.4602 on the five collections measured first (pooled paired delta +0.0121, 95% CI [+0.0077, +0.0163],
+3,677 queries, 886 wins / 2,118 ties / 673 losses) and from 0.5027 to 0.5118 on all six; with
+`channelWeights: { lexical: 1, vector: 3 }` it reached 0.4768 against 0.4596 for the same weights on the
+first five and 0.5242 against 0.5071 on all six, and 1:3 beat 1:1 on every one of the six collections
+(pooled over the first five: +0.0229, CI [+0.0186, +0.0272]). The TREC-COVID reading (171,332 documents)
+was taken by sharding the evaluation's dense channel across jobs; the merge re-scores the same top
+candidates, so the measured hybrid equals an unsharded run by construction. The embedder is injected
+through `embed`, so switching width is a configuration change; the index must be built at the new
+dimension.
 
 Reranking is a second opinion, not a free gain. When `index` carries a `rerank` scorer
 (`RerankScoreFn`), the fused head is reordered by the cross-encoder's own scores and the evaluation arm
