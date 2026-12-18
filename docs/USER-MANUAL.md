@@ -1669,9 +1669,30 @@ lexical-to-vector vote is the best macro nDCG@10 measured (0.5072 against 0.5027
 paired-bootstrap +0.0076 over 3,727 query pairs with a positive 95% interval), improving ArguAna, FiQA,
 SciDocs and TREC-COVID while giving back 0.80 points on NFCorpus and 0.18 on SciFact; equal weights
 remain the default and `channelWeights: { lexical: 1, vector: 1.5 }` is a measured starting point when
-both channels are on. A zero, negative or non-finite weight is refused
-at construction — to silence a channel use `channels`, not a weight of zero. `lastIndexCensus()` reports
-the resolved pair beside `channels`, so two runs with different votes cannot be compared by accident.
+both channels are on. A zero, negative or non-finite weight is refused at construction — to silence a
+channel use `channels`, not a weight of zero. `lastIndexCensus()` reports the resolved pair beside
+`channels`, so two runs with different votes cannot be compared by accident.
+
+Embedding capacity moved the hybrid more than any fusion constant on the measured collections. Across the
+five BEIR collections whose 768-dimension readings completed (SciFact, NFCorpus, ArguAna, FiQA, SciDocs),
+`BAAI/bge-base-en-v1.5` lifted the equal-vote hybrid macro nDCG@10 from 0.4496 to 0.4602 (+0.0121 pooled
+paired delta, 95% CI [+0.0077, +0.0163], 3,677 queries, 886 wins / 2,118 ties / 673 losses); with
+`channelWeights: { lexical: 1, vector: 3 }` it reached 0.4768 against 0.4596 for the same weights on
+bge-small, and 1:3 beat 1:1 on every one of the five collections (pooled +0.0229, CI [+0.0186, +0.0272]).
+The embedder is injected through `embed`, so switching width is a configuration change; the index must be
+built at the new dimension.
+
+Reranking is a second opinion, not a free gain. When `index` carries a `rerank` scorer
+(`RerankScoreFn`), the fused head is reordered by the cross-encoder's own scores and the evaluation arm
+reports both orders on the same queries. Across the six BEIR collections over the bge-small hybrid,
+`Xenova/ms-marco-MiniLM-L-6-v2` scored 0.4678 macro nDCG@10 against 0.5027 for the fused order (pooled
+paired delta -0.0630, 95% bootstrap CI [-0.0710, -0.0547], 3,727 queries; fused top-30 reordered, top-100
+on TREC-COVID): only FiQA improved by 1.21 points, while ArguAna fell 14.76, SciFact 3.96, SciDocs 2.15,
+TREC-COVID 0.93 and NFCorpus 0.33. `BAAI/bge-reranker-base` fell on both collections it was tried on:
+SciFact 0.7382 to 0.7238 and NFCorpus 0.3634 to 0.3338. A cross-encoder replaces the order of the pool
+with its own and therefore caps the head at its own quality; enable it only after it beats the fused
+order on a held-out collection, and read `rerankDegraded` beside `rerankChanged` in the census to see
+whether it ran and actually moved anything.
 
 ### 6.10 What a query term is worth
 
