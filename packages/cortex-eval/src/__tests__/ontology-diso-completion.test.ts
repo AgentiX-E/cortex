@@ -312,10 +312,12 @@ describe('buildDisoCompletionPrompt', () => {
     expect(prompt.system).toContain('Choose every candidate');
     expect(prompt.system).toContain('"choices"');
     expect(prompt.user).toContain('Pair: s-t');
-    expect(prompt.user).toContain('1. source: Alpha Beta [onto#A] (subclass of Parent)');
+    expect(prompt.user).toContain(
+      '1. source: Alpha Beta [onto#A] (subclass of Parent) [ambiguous-label]',
+    );
     expect(prompt.user).toContain('   a) Alpha Beta [onto#X] (subclass of Root, Other)');
     expect(prompt.user).toContain('   b) Alpha [onto#Y]');
-    expect(prompt.user).toContain('2. source: Gamma [onto#B]');
+    expect(prompt.user).toContain('2. source: Gamma [onto#B] [token-overlap]');
     expect(prompt.user).toContain('   a) Gamma [onto#Z]');
     expect(prompt.user).toContain('Return the JSON object now.');
   });

@@ -337,10 +337,13 @@ export function chunkDisoCompletionItems(
 
 const COMPLETION_SYSTEM_PROMPT = [
   'You match classes between two ontologies.',
-  'For each numbered source class you are given a closed list of candidate target classes labelled a, b, ...',
+  'For each numbered source class you are given a closed list of candidate target classes labelled a, b, ... and a rule tag naming how the list was built.',
   'Each class is shown as: label [namespace hint] (subclass of parents).',
   'Choose every candidate that denotes the same concept as the source class.',
-  'Choose one candidate normally, choose several when the source class has several same-named counterparts in the target ontology or several listed candidates are equivalent to it, and choose none only when no listed candidate denotes the same concept.',
+  'An ambiguous-label list holds candidates with the same name as the source: choose a candidate only when its namespace hint or parent context supports the equivalence, and choose several only when several same-named counterparts are genuinely equivalent; a shared name alone is not enough.',
+  'A token-overlap or token-bag list holds lexical neighbours: choose at most one candidate, the one whose words carry the source concept (for example GetOccupancyCommand matches Occupancy Command).',
+  'Prefer candidates whose namespace hint matches the source namespace hint or whose parents match the source parents.',
+  'Choose none only when no listed candidate denotes the same concept.',
   'Different source classes may choose the same candidate, and one source class may choose several candidates. Never choose a candidate that is not listed.',
   'Reply with a JSON object only: {"matches":[{"item":1,"choices":["a"]},{"item":2,"choices":[]}]} covering every item.',
 ].join(' ');
@@ -376,7 +379,9 @@ export function buildDisoCompletionPrompt(
 ): DisoCompletionPrompt {
   const lines: string[] = [];
   items.forEach((item, position) => {
-    lines.push(`${position + 1}. source: ${describeClass(item.label, item.parents, item.source)}`);
+    lines.push(
+      `${position + 1}. source: ${describeClass(item.label, item.parents, item.source)} [${item.rule}]`,
+    );
     item.candidates.forEach((candidate, index) => {
       lines.push(
         `   ${String.fromCharCode(97 + index)}) ${describeClass(candidate.label, candidate.parents, candidate.id)}`,
