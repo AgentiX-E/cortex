@@ -83,6 +83,12 @@ cases['identity-void'] = call(artifact(correct_by_run=['1100'], digests={**diges
 cases['identity-void-json'] = call(artifact(correct_by_run=['1100'], digests={**digests, 'q1': 'b'}),
                                    artifact(correct_by_run=['1100'], digests=digests),
                                    '--require-identity', '--json')
+# `46a3abf7`'s shape: one side carries no digest at all. Opaque is a capture gap, not a move.
+cases['identity-opaque'] = call(artifact(correct_by_run=['1100'], digests={**digests, 'q1': None}),
+                                artifact(correct_by_run=['1100'], digests=digests), '--require-identity')
+cases['identity-opaque-json'] = call(
+    artifact(correct_by_run=['1100'], digests={**digests, 'q1': None}),
+    artifact(correct_by_run=['1100'], digests=digests), '--require-identity', '--json')
 
 # The branches the test module reaches through the CLI and the driver had not yet: a judge block with
 # no model (which is `None`, not a default), a discordant pair (the McNemar arithmetic rather than its

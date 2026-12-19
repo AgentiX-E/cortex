@@ -226,6 +226,52 @@ def test_evidence_that_exceeds_its_own_prompt_is_unreadable():
         ceiling.means(report([record]))
 
 
+def failed_question(question_id='q9'):
+    """The record a provider content filter leaves: no prompt, no turns, no character counts."""
+    return {
+        'questionId': question_id,
+        'route': 'multi-session',
+        'turns': [],
+        'answer': '',
+        'rawOutput': None,
+    }
+
+
+def test_a_question_with_no_prompt_is_excluded_from_the_means_and_named():
+    # `50402292463`'s question 13 had all four rounds refused by the provider's content filter, so
+    # its record carries no prompt and no character counts. It is not a prompt of zero characters:
+    # counting it as one drags both character means down and charges the fixed block to nothing.
+    payload = report(
+        [question([TURN], prompt_chars=450), question([TURN], prompt_chars=450), failed_question()],
+        runs=4,
+        tokens=3200,
+    )
+    measured = ceiling.means(payload)
+    assert measured['promptChars'] == 500.0
+    assert measured['evidenceChars'] == 450.0
+    assert measured['tokensPerQuestion'] == 400.0
+    assert measured['unprompted'] == 1.0
+    assert measured['unpromptedIds'] == ['q9']
+
+
+def test_a_roster_where_no_question_delivered_a_prompt_is_unreadable():
+    with pytest.raises(ceiling.Unreadable, match='no question'):
+        ceiling.means(report([failed_question()]))
+
+
+def test_a_record_with_only_one_character_count_missing_is_still_unreadable():
+    record = question([TURN])
+    record['promptChars'] = None
+    with pytest.raises(ceiling.Unreadable, match='promptChars'):
+        ceiling.means(report([record]))
+
+
+def test_the_table_names_the_unprompted_questions():
+    text = ceiling.render(ceiling.anatomy(report([question([TURN]), failed_question()])))
+    assert 'unprompted' in text
+    assert 'q9' in text
+
+
 def test_the_density_is_measured_over_the_turn_characters_they_cost():
     # One turn whose header is 31 of 79 characters, so the share is 31/79 and not 31/79-of-prompt.
     payload = report([question([TURN])])

@@ -16,8 +16,12 @@ describe a matrix rather than a question.
   `arm-reading-ledger.py`'s `paired()` convention; a file built on the first repetition would report
   repetition noise as a treatment effect.
 - **The prompt identity.** How many of the paired questions carry the same `promptDigest`. A reader swap
-  must move **no byte**, so this number is the single-variable claim itself: `identical = n, differ = 0`
-  or the treatment is not what its registration says.
+  must move **no byte**, so this number is the single-variable claim itself: `identical = n, moved = 0`
+  or the treatment is not what its registration says. A question where at least one side records no
+  digest is **opaque**, not moved -- the same split `repeat-identity.mjs` makes: a moved prompt is a
+  defect in the arm, an opaque one is a gap in the capture (`50402292463`'s `46a3abf7`, refused by the
+  provider's content filter on all four rounds). Only `moved` voids a pair; opaque questions are named
+  and left out of the denominator the identity claim is read on.
 - **The declines.** `abstentionReasons.llm` per run on both arms. A reader that buys accuracy by
   declining less is not a stronger reader — `v4-pro`'s non-thinking arm answered seven unanswerable
   questions instead of declining and lost all seven.
@@ -181,7 +185,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         '--require-identity',
         action='store_true',
-        help='treat an incomplete prompt identity as a void result rather than a note, and exit 3',
+        help='treat a moved prompt (a differing digest on both sides) as a void result and exit 3; '
+        'opaque questions (no digest on at least one side) are named and do not void the pair',
     )
     parser.add_argument(
         '--require-pinned-judge',
@@ -264,11 +269,23 @@ def main(argv: list[str]) -> int:
         by_capability.setdefault(capability, []).append(qid)
     by_capability = {name: cells(control, treatment, ids) for name, ids in sorted(by_capability.items())}
 
-    identical = sum(
-        1 for qid in shared
-        if treatment_records[qid].get('promptDigest') == control_records[qid].get('promptDigest')
-        and treatment_records[qid].get('promptDigest') is not None
-    )
+    identical = 0
+    moved: list[str] = []
+    opaque: list[str] = []
+    for qid in shared:
+        treatment_digest = treatment_records[qid].get('promptDigest')
+        control_digest = control_records[qid].get('promptDigest')
+        if (
+            not isinstance(treatment_digest, str)
+            or treatment_digest == ''
+            or not isinstance(control_digest, str)
+            or control_digest == ''
+        ):
+            opaque.append(qid)
+        elif treatment_digest == control_digest:
+            identical += 1
+        else:
+            moved.append(qid)
     declines = {
         'treatment': ((treatment_report.get('abstentionReasons') or {}).get('llm')),
         'control': ((control_report.get('abstentionReasons') or {}).get('llm')),
@@ -308,13 +325,18 @@ def main(argv: list[str]) -> int:
             'capability': args.capability,
             'overall': overall,
             'byCapability': by_capability,
-            'promptIdentity': {'identical': identical, 'shared': len(shared), 'differ': len(shared) - identical},
+            'promptIdentity': {
+                'identical': identical,
+                'shared': len(shared),
+                'moved': len(moved),
+                'opaque': len(opaque),
+            },
             'declines': declines,
             'judge': judge_json,
             'repetitions': runs,
             'subset': {'droppedFromControl': dropped, 'treatment': len(treatment_records)},
         }, indent=2))
-        void = (args.require_identity and identical != len(shared)) or judge_void is not None
+        void = (args.require_identity and len(moved) != 0) or judge_void is not None
         return 3 if void else 0
 
     print(f'paired on {len(shared)} question(s)'
@@ -342,8 +364,12 @@ def main(argv: list[str]) -> int:
     )
     print('')
     print(f'prompt identity: {identical} of {len(shared)} byte-identical, '
-          f'{len(shared) - identical} differing'
-          + (' — a reader swap that moved a prompt is not a reader swap' if identical != len(shared) else ''))
+          f'{len(moved)} moved, {len(opaque)} opaque'
+          + (' — a reader swap that moved a prompt is not a reader swap' if moved else ''))
+    if opaque:
+        print(f'opaque prompts: {len(opaque)} question(s) carry no prompt digest on at least one side '
+              f'({", ".join(opaque)}) — a capture gap, not a moved prompt; '
+              f'{len(shared) - len(opaque)} question(s) are comparable')
     print(f'declines (`abstentionReasons.llm`, all runs): control {declines["control"]}, '
           f'treatment {declines["treatment"]}')
     if both_named:
@@ -355,11 +381,11 @@ def main(argv: list[str]) -> int:
     else:
         print('judge: not recorded in either artifact — this comparison claims nothing about which '
               'model graded it')
-    if args.require_identity and identical != len(shared):
+    if args.require_identity and moved:
         print('')
-        print(f'**void**: {len(shared) - identical} of {len(shared)} prompts moved, so this artifact is '
-              'not the single-variable experiment its registration names -- read the cells as a '
-              'direction and not as the criterion')
+        print(f'**void**: {len(moved)} of {len(shared)} prompts moved ({", ".join(moved)}), so this '
+              'artifact is not the single-variable experiment its registration names -- read the '
+              'cells as a direction and not as the criterion')
         return 3
     if judge_void is not None:
         print('')

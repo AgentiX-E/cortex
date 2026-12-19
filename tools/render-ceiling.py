@@ -19,6 +19,7 @@ rather than an estimate:
 | the density is a ratio of two per-question means | the totals are over different multiplicities (one pass of characters, `runs` passes of tokens); dividing them gives 1.04, which prices the target at 5,770 characters, one fifth of the prompt |
 | the prompt is the whole assembled prompt | `promptChars` is the **evidence** after the cut and `deliveredPromptChars` is the whole prompt; a ceiling computed against the evidence understates the fixed block by 1,008 characters per question on this artifact |
 | a header share is stated with the window it was measured on | the artifact stores the **offered** window and the prompt carries a prefix of it, so a share of the offered turns is labelled as one and never printed as a share of the prompt |
+| a question with no prompt is excluded and named | a content-filter refusal (`50402292463`'s `46a3abf7`) leaves no prompt and no character counts; counting it as a zero-character prompt drags both means down, and crashing on it hides a valid run |
 
 The verdict is deliberately allowed to be **no**. A headline that a re-rendering can reach a target
 is how a family gets re-dispatched twice; the measurement that it cannot is the one that closes it.
@@ -132,6 +133,20 @@ def run_of(report: dict[str, Any]) -> str:
     raise Unreadable('no `revision.runId`: the reading would have no dispatch to stand on')
 
 
+def _unprompted(question: dict[str, Any], index: int) -> str | None:
+    """The id of a record that never delivered a prompt, or `None` for a prompted record.
+
+    A refused question (`50402292463`'s `46a3abf7`, all four rounds rejected by the provider's
+    content filter) carries neither character count and no turns. A record that carries one count
+    without the other is malformed rather than unprompted, so it falls through to `_mean` and is
+    refused by name instead of being quietly excluded.
+    """
+    if question.get('deliveredPromptChars') is not None or question.get('promptChars') is not None:
+        return None
+    name = question.get('questionId')
+    return name if isinstance(name, str) and name != '' else f'#{index}'
+
+
 def _mean(questions: list[dict[str, Any]], key: str) -> float:
     values: list[int] = []
     for index, question in enumerate(questions):
@@ -155,18 +170,34 @@ def means(report: dict[str, Any]) -> dict[str, float]:
     if not isinstance(runs, int) or isinstance(runs, bool) or runs <= 0:
         raise Unreadable(f'`runs` is {runs!r}, so the token total has no per-pass denominator')
 
-    prompt = _mean(questions, 'deliveredPromptChars')
-    evidence = _mean(questions, 'promptChars')
+    prompted: list[dict[str, Any]] = []
+    unprompted: list[str] = []
+    for index, question in enumerate(questions):
+        name = _unprompted(question, index)
+        if name is None:
+            prompted.append(question)
+        else:
+            unprompted.append(name)
+    if not prompted:
+        raise Unreadable(
+            'no question in the roster delivered a prompt, so there is no character mean to take'
+        )
+
+    prompt = _mean(prompted, 'deliveredPromptChars')
+    evidence = _mean(prompted, 'promptChars')
     fixed = prompt - evidence
     if fixed < 0:
         raise Unreadable(
             f'the evidence ({evidence:,.0f} chars) exceeds the prompt it was cut from '
             f'({prompt:,.0f} chars): `promptChars` and `deliveredPromptChars` do not describe one prompt'
         )
-    per_question = tokens / (len(questions) * runs)
+    per_question = tokens / (len(prompted) * runs)
     return {
         'promptTokens': float(tokens),
         'questions': float(len(questions)),
+        'promptedQuestions': float(len(prompted)),
+        'unprompted': float(len(unprompted)),
+        'unpromptedIds': unprompted,
         'runs': float(runs),
         'promptChars': prompt,
         'evidenceChars': evidence,
@@ -227,6 +258,13 @@ def render(result: dict[str, Any]) -> str:
     """The reading as a table, with the bound and the population each share was measured on."""
     lines = [
         f'run {result["run"]}   {result["questions"]:,.0f} questions x {result["runs"]:,.0f} runs',
+    ]
+    if result.get('unprompted', 0.0) > 0:
+        lines.append(
+            f'  unprompted                   {result["unprompted"]:>10,.0f}'
+            f'    excluded from the means (no prompt delivered): {", ".join(result["unpromptedIds"])}'
+        )
+    lines += [
         f'  prompt tokens per question    {result["tokensPerQuestion"]:>10,.1f}'
         f'    target {result["targetTokens"]:,.0f}',
         f'  prompt chars per question     {result["promptChars"]:>10,.0f}',

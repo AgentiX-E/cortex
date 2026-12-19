@@ -104,12 +104,19 @@ def test_a_different_repetition_count_is_refused(tmp_path: Path) -> None:
     assert "repetitions" in (r.stdout + r.stderr)
 
 
-def test_a_missing_digest_is_not_an_identical_one(tmp_path: Path) -> None:
+def test_a_missing_digest_is_opaque_and_not_a_move(tmp_path: Path) -> None:
+    # Neither side recorded a digest, so nobody can say whether the prompt moved: a capture gap,
+    # not evidence of a move.
     control = artifact(correct_by_run=["1100"])
     treatment = artifact(correct_by_run=["1100"])
     r = run(tmp_path, treatment, control, "--json")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert json.loads(r.stdout)["promptIdentity"] == {"identical": 0, "shared": 4, "differ": 4}
+    assert json.loads(r.stdout)["promptIdentity"] == {
+        "identical": 0,
+        "shared": 4,
+        "moved": 0,
+        "opaque": 4,
+    }
 
 
 def test_equal_digests_are_counted_and_a_differing_one_is_named(tmp_path: Path) -> None:
@@ -119,7 +126,7 @@ def test_equal_digests_are_counted_and_a_differing_one_is_named(tmp_path: Path) 
     r = run(tmp_path, treatment, control, "--json")
     assert r.returncode == 0, r.stdout + r.stderr
     body = json.loads(r.stdout)
-    assert body["promptIdentity"] == {"identical": 3, "shared": 4, "differ": 1}
+    assert body["promptIdentity"] == {"identical": 3, "shared": 4, "moved": 1, "opaque": 0}
 
 
 def test_a_capability_filter_narrows_the_denominator(tmp_path: Path) -> None:
@@ -215,7 +222,43 @@ def test_require_identity_makes_a_moved_prompt_a_void_result(tmp_path: Path) -> 
     # Without the flag the same artifact reads as a direction, which is what a second-best reading is.
     noted = run(tmp_path, moved, control)
     assert noted.returncode == 0
-    assert "1 differing" in noted.stdout
+    assert "1 moved" in noted.stdout
+
+
+def test_a_prompt_missing_on_one_side_is_opaque_and_does_not_void_the_pair(tmp_path: Path) -> None:
+    # `50402292463`'s `46a3abf7`: the treatment's four rounds were refused by the provider's content
+    # filter, so it produced no prompt and no digest while the control did. That is the opaque
+    # case `repeat-identity --require-one` already names -- a gap in the capture, not a moved
+    # prompt -- so the gate must not turn it into a void pair.
+    digests = {f"q{index}": f"a{index}" for index in range(4)}
+    control = artifact(correct_by_run=["1100"], digests=digests)
+    treatment = artifact(correct_by_run=["1000"], digests={**digests, "q3": None})
+    r = run(tmp_path, treatment, control, "--require-identity")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "**void**" not in r.stdout
+    assert "1 opaque" in r.stdout
+    assert "q3" in r.stdout
+    data = run(tmp_path, treatment, control, "--require-identity", "--json")
+    assert json.loads(data.stdout)["promptIdentity"] == {
+        "identical": 3,
+        "shared": 4,
+        "moved": 0,
+        "opaque": 1,
+    }
+
+
+def test_a_missing_digest_key_is_opaque_too(tmp_path: Path) -> None:
+    digests = {f"q{index}": f"a{index}" for index in range(4)}
+    control = artifact(correct_by_run=["1100"], digests=digests)
+    treatment = artifact(correct_by_run=["1100"], digests=digests)
+    del treatment["questions"][3]["promptDigest"]
+    r = run(tmp_path, treatment, control, "--json")
+    assert json.loads(r.stdout)["promptIdentity"] == {
+        "identical": 3,
+        "shared": 4,
+        "moved": 0,
+        "opaque": 1,
+    }
 
 
 def judge(model: str, source: str = "reader", provider: str = "deepseek") -> dict:
