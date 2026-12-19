@@ -685,10 +685,15 @@ earlier plan stated. The target was arithmetically unreachable until the convert
 individuals; this is the design gap that the 2026-12-19 audit closed.
 
 The lexical baseline with the individual zone, annotation aliases and qualifier-stripped
-individual keys (2026-12-19, local run, `R+` headline) reads micro P **0.9971**, R **0.7131**, F1
-**0.8315** (tp 348, judgeable 349, |R| 488, |A| 392), macro F1 0.7560; `R` secondary micro F1
-0.7410; after the many-to-many key rule (+2 tp, `LUX` to `lux` and `Country_LU_LUXEMBOURG`). Per pair (`R+` F1): jc3iedm-mio **0.9102**, jc3iedm-facility 0.7887, thinkhome-brick
-0.7664, brick-smartenv 0.7586, city-brick 0.7097, jc3iedm-brick 0.5981. The class/property-only
+individual keys (2026-12-19, local run, `R+` headline) reads micro P **0.9972**, R **0.7172**, F1
+**0.8343** (tp 350, judgeable 351, |R| 488, |A| 394), macro F1 0.7568; `R` secondary micro F1
+0.7436 after the many-to-many key rule (+2 tp, `LUX` to `lux` and `Country_LU_LUXEMBOURG`). The
+trailing-parenthetical qualifier is now stripped from **every short alias as well as the label**
+(`unqualified` in `individualKeys`): this moved the lexical arm from 0.8315 (tp 348) to 0.8343, the
+two new edges being `HRV` → `Country_HR_CROATIA` and `SVK` → `Country_SK_SLOVAKIA` (both true
+positives, zero false positives), while two aliases that strip to the same base (`Slovakia`) stay
+ambiguous by the same rule. Per pair (`R+` F1): jc3iedm-mio **0.9190**, jc3iedm-facility 0.7887,
+thinkhome-brick 0.7664, brick-smartenv 0.7586, city-brick 0.7097, jc3iedm-brick 0.5981. The class/property-only
 ablation (`--skip-individuals`) reads micro F1 0.3345 (tp 98); the individual zone without aliases
 read 0.4384 (tp 137). The short `rdfs:comment` alias rule and the qualifier-stripped key (a trailing
 parenthetical such as `Hour (unit of temporal duration)` is a disambiguator; stripping it adds an
@@ -699,8 +704,9 @@ thinkhome-brick `Day (unit of temporal duration)` meets `Day`. The qualifier key
 over the previous 0.8141 read. Every emitted RDF passes `validate_global.py`, and
 `score_global.py` returns the same TP/judgeable/|A|/|R| counts for all six pairs (both
 references). The published 2026 Task 1 table reads MOSAIC-cli 0.569, Matcha 0.550, LogMapKG 0.856,
-LogMap 0.858 and LogMapLLM 0.870: the lexical arm clears the first two. The remaining 140 missed
-`R+` cells are **89 class-class, 42 individual-individual, 5 individual-class and 4 other**.
+LogMap 0.858 and LogMapLLM 0.870: the lexical arm clears the first two. The remaining 138 missed
+`R+` cells (140 before alias-qualifier stripping) are **89 class-class, 40 individual-individual,
+5 individual-class, 3 property-property and 1 individual-property**.
 
 **The opt-in completion arm.** A full closed-vocabulary prompt is impossible (2,303 brick and 2,921
 JC3IEDM classes), so the model is only asked to choose within a deterministic candidate list.
@@ -779,16 +785,52 @@ every one raises `R+` micro F1 from 0.8287 to **0.9157** (P 0.9976, R 0.8463, tp
 
 Re-scoring the recorded `50479465726` completions against the many-to-many individual zone reads
 `R+` micro P **0.9800** / R **0.8053** / F1 **0.8841** (tp 393, judgeable 401, |A| 465), macro
-0.8434, `R` 0.8128 — the default completion arm's current reading. The rule-tagged Flash arm
-(**0.8841**, ¥0.029604) clears every published Task 1 competitor — LogMapLLM 0.870, LogMap 0.858,
-LogMapKG 0.856, MOSAIC-cli 0.569, Matcha 0.550 — at 0.0141 above the strongest published system.
-Its 95 remaining missed `R+` cells are 44 class-class, 42 individual-individual, 5
-individual-class and 4 other: the individual-individual group is dominated
-by JC3IEDM upper-case codes against MIO tie and case variants that the individual lexical key
-cannot recall, and the residual class-class group is synonyms and translated labels. A
-deterministic offline `hintpref` filter (keep only candidates whose namespace hint equals the
+0.8434, `R` 0.8128 — the class-completion arm's reading before the individual-zone arm below. The
+rule-tagged Flash arm (**0.8841**, ¥0.029604) clears every published Task 1 competitor — LogMapLLM
+0.870, LogMap 0.858, LogMapKG 0.856, MOSAIC-cli 0.569, Matcha 0.550 — at 0.0141 above the strongest
+published system. With that class-only arm the 95 remaining missed `R+` cells are 44 class-class,
+42 individual-individual, 5 individual-class and 4 other: the individual-individual group is
+dominated by JC3IEDM upper-case codes against MIO tie and case variants that the individual
+lexical key cannot recall, and the residual class-class group is synonyms and translated labels.
+A deterministic offline `hintpref` filter (keep only candidates whose namespace hint equals the
 source's) moved the reasoning line 0.8778 → 0.8797 and `onelex` moved Flash 0.8816 → 0.8826, too
 small to justify a rule, and both are recorded as candidates only.
+
+**The individual-zone completion arm.** The shared-key ambiguity that blocks the lexical zone is
+resolved by a closed list. `packages/cortex-eval/src/ontology-diso-completion.ts` exports
+`proposeIndividuals(sourceIndividuals, targetIndividuals)` (the same function
+`tools/diso-global.mjs` calls for its lexical individual zone) and
+`buildDisoIndividualCompletionItems(sourceIndividuals, targetIndividuals, matched, { maxCandidates = 10 })`:
+for each unmatched source individual that shares an ambiguous key (count > 1 on either side) with an
+unmatched target individual, the candidates are every unmatched target sharing any of its keys,
+deduplicated by IRI, sorted, capped, and described by the source and target label, an `[iriHint]`
+and the converter's `(type: ...; alias: ...)` text. The individual system prompt states that a
+shared name is not enough, asks the model to distinguish by type or alias, permits abstention and
+forbids candidates outside the list; the same `chunkDisoCompletionItems` and many-to-many
+`parseDisoCompletion` are reused. `tools/diso-complete.mjs` runs the class pass then the
+individual pass in one dispatch (265 items = 124 class + 141 individual, 28 batches = 13 + 15) and
+`--items-only` prints both lists. The individual lists are short — median 1 (122 single-candidate,
+16 two-candidate, 3 of three to five; 166 candidates) — and the closed list covers **29 of the 40**
+remaining individual-individual cells.
+
+Run `50510873300` (`deepseek-chat`, `complete=on`, `budget_cny=25`, `batch_size=12`): 28 calls,
+20,569 prompt + 2,478 completion tokens, **¥0.060962**, 109 selections, every failure and budget
+counter zero. It reads `R+` micro P **0.9692** / R **0.8381** / **F1 0.8989** (tp 409, judgeable
+422, |A| 503), macro P 0.9629 / R 0.7820 / F1 **0.8546**, `R` micro P 0.9820 / R 0.7159 / F1
+0.8281 — +0.0148 F1 over the class-completion arm and **+0.0289 above LogMapLLM 0.870**, still the
+best public Task 1 reading. Per pair (`R+` F1): brick-smartenv 0.8750 (P 1.0), city-brick 0.7879,
+jc3iedm-brick 0.6957 (P 1.0), jc3iedm-facility 0.9535, jc3iedm-mio 0.9518 (P 0.9802),
+thinkhome-brick 0.8640. The pre-registered bar (F1 ≥ 0.90 and precision not below 0.9800) is
+**not met**: F1 is 0.0011 short and precision fell 1.08pp. The 109 choices are 73 class choices
+(45 TP / 28 FP, the same count as the class-only arm with one `Person→Person` false positive
+swapped) plus **36 individual choices (14 TP / 22 FP)**; 19 of the 22 individual false positives
+come from single-candidate lists (`NO-16..NO-26` → `No`, `AGO`/`KWT`/`RWA` → `Country_*`, `N-1`
+→ `N`, `W-1` → `W`, `MO` → `unitMonth`), where the model tends to take the only offered
+candidate, while true positives include `E` → `E`, `METRE*` → `metre`, `MINUTE*` → `minute`,
+`SECOND*` → `second`, `NE` → `NE`, `W` → `W`, `LIQUID` → `Liquid`, `Water` and `Hail`. The arm
+therefore stays opt-in. Its 79 remaining missed `R+` cells are **44 class-class, 26
+individual-individual, 5 individual-class, 1 individual-property and 3 property-property** (26
+individual-individual after the alias-qualifier change removed 2 and the completion arm 14).
 
 ### The LLMs4OL ontology-learning harness, dispatch-only
 
@@ -1579,6 +1621,7 @@ documents the input shape, the report fields and the versioning rule.
 | P7   | **done**: OAEI DISO-OAEI 2026 Task 1 harness — partiality-corrected scorer (`cortex-eval/src/ontology-diso.ts`: `scoreDisoPair`, `aggregateDiso`, `scoreDisoDataset`, dual `R+`/`R` references, micro+macro), converter (`tools/diso-prepare.py`, equivalence-only parsing), CLI emitting OAEI Alignment RDF (`tools/diso-global.mjs`) and dispatch-only workflow (`ontology-diso.yml`) | `ontology-diso.ts` 100/100/100/100 coverage; six pairs scored on both references; lexical baseline micro P 1.0000 / R 0.2008 / F1 0.3345 on `R+` (micro F1 0.3036 on `R`), every emitted RDF passes the official `validate_global.py` and the official `score_global.py` returns the same counts per pair; data downloaded at run time only; no new guaranteed export, export census baseline rebuilt to 1000 recorded orphans |
 | P8   | **done**: DISO Task 1 individual extraction and lexical instance zone — `diso-prepare.py` reads `owl:NamedIndividual` and `owl:oneOf` members (11,058 individuals across the seven ontologies), `diso-global.mjs` adds the one-to-one label/local-name zone and a `--skip-individuals` ablation flag | converter and CLI pinned by `test_diso_prepare.py` (8 tests) and `test_diso_global_cli.py` (11 tests); `R+` micro F1 0.3345 → **0.4384** (+39 TP, +53 predictions, precision 1.0000); official `validate_global.py` 6/6 and `score_global.py` counts identical on both references; the class/property-only F1 ceiling is 0.5605 (190 of 488 cells are not class/property), so the earlier 0.65 target required individuals |
 | P10  | **done (stage 4 closed, new SOTA)**: DISO Task 1 class-correspondence completion arm — deterministic closed candidate lists (`ambiguous-label` / `token-overlap` / `token-bag`, top-10, British/American spelling folding), **many-to-many** multi-choice parser, per-line namespace hint + rule tag and per-rule system prompt (`cortex-eval/src/ontology-diso-completion.ts`, 23 tests, 100/100/100/100), qualifier-stripped individual keys in `tools/diso-global.mjs`, budgeted model-line-aware CLI (`tools/diso-complete.mjs`), many-to-many merge in `tools/diso-global.mjs --completions`, dispatch inputs in `ontology-diso.yml` | lexical baseline **0.8287** (tp 346); closed set 124 items / 13 batches (61 / 52 / 11), oracle **0.9157** (tp 413, P 0.9976, R 0.8463, |A| 457); rule-tagged run `50479465726` (`deepseek-chat`, 13 calls, 9,990+1,203 tokens, **¥0.029604**) reads `R+` micro P **0.9799** / R **0.8012** / F1 **0.8816** (tp 391, judgeable 399, |A| 463), macro 0.8427, and re-scored with the many-to-many individual zone **0.8841** (tp 393, judgeable 401, |A| 465) — **above LogMapLLM 0.870 (+0.0141)**, LogMap 0.858, LogMapKG 0.856, MOSAIC-cli 0.569, Matcha 0.550; untagged many-to-many run `50478369066` 0.8835 (P 0.9526, ¥0.026762), reasoning line `50479471727` 0.8675 (¥2.914290); example-heavy variant (`4f96c675`) rejected on Flash (0.8601) and kept as a reasoning-only experiment (0.8778, ¥4.073130), reverted in `abca22c9`; remaining 95 (44 C-C / 42 I-I / 5 I-C / 4 other) |
+| P11  | **done (new SOTA reading; pre-registered threshold not met, arm stays opt-in)**: DISO Task 1 individual-zone completion arm — `proposeIndividuals` and `buildDisoIndividualCompletionItems` in `cortex-eval/src/ontology-diso-completion.ts` (shared-key closed candidate lists with type/alias context, individual system prompt, reused chunker/parser), alias-qualifier stripping in `individualKeys`, dual-pass `tools/diso-complete.mjs` | lexical arm 0.8315 → **0.8343** (tp 348 → 350, `HRV`/`SVK` aliases, zero FP); 265 items / 28 batches (124 class + 141 individual; individual lists median 1, closed list covers 29 of 40 I-I cells); run `50510873300` (`deepseek-chat`, 28 calls, 20,569 + 2,478 tokens, **¥0.060962**, 109 selections) reads `R+` micro P **0.9692** / R **0.8381** / F1 **0.8989** (tp 409, judgeable 422, |A| 503), macro F1 0.8546, `R` 0.8281 — +0.0148 vs class-completion arm, +0.0289 above LogMapLLM 0.870; pre-registered F1 ≥ 0.90 and P ≥ 0.9800 **not met** (F1 −0.0011, P −1.08pp; individual pass 14 TP / 22 FP, 19 FP on single-candidate lists), arm remains opt-in; remaining 79 (44 C-C / 26 I-I / 5 I-C / 1 I-P / 3 P-P) |
 | P9   | **done**: DISO Task 1 annotation-alias instances and mutual-unique matching — `diso-prepare.py` emits short single-line `rdfs:comment` aliases (≤80 chars, excluding the label), `diso-global.mjs` matches on label-or-local keys plus aliases under mutual uniqueness | `R+` micro F1 0.3345 (class/property only) → 0.4384 (individuals without aliases) → **0.8141** (with aliases, tp 335/488, P 1.0000); macro F1 0.6947; `R` micro F1 0.7246; 6/6 official `validate_global.py` and `score_global.py` counts identical; 0 model calls, 0 CNY; remaining misses 89 C-C / 55 I-I / 3 P-P / 6 mixed |
 
 What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over
