@@ -62,6 +62,7 @@ import {
   residueOf,
   type ErasureVerification,
 } from './erasure-verification.js';
+import { knowledgeGraphOf, type KnowledgeGraph } from '../knowledge-graph.js';
 
 export type DisclosureSessionOptions = {
   /**
@@ -398,6 +399,23 @@ export class DisclosureSession {
   async canRead(id: string, reader: GovernanceReader): Promise<boolean> {
     const record = (await this.governance()).find((candidate) => candidate.id === id);
     return record !== undefined && mayRead(record, reader);
+  }
+
+  /**
+   * The typed reading of the records this boundary holds: one unit per stored statement, and the
+   * links the sentences' own connectives license.
+   *
+   * Reads the two stores directly, like `governance()`: an erased id is not a record and is absent,
+   * a row that sits in both stores after a partial promotion is one statement, and a stale row is
+   * still a record. The admission instant each row carries becomes its frame's `at`, so a statement
+   * the sentence never dated opens a `time-anchor` rather than being dated silently. Zero model
+   * calls: the split, the type and the polarity are tables over the sentence's words, and the spans
+   * are recomputed from the two strings.
+   */
+  async knowledge(): Promise<KnowledgeGraph> {
+    const privates = await this.federation.query<unknown>(`private/${this.table}`, {});
+    const shared = await this.federation.query<unknown>(`shared/${this.table}`, {});
+    return knowledgeGraphOf([...privates, ...shared]);
   }
 
   /**

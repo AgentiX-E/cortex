@@ -65,10 +65,13 @@ const SEMANTIC_KERNEL = [
 ] as const;
 
 /**
- * The symbols that are wired today, and the file that owns each wiring.
+ * The symbols that are wired today, and the files that own each wiring.
  *
- * `cortex-memory/src/semantic-facts.ts` is the fact source, and since exit criterion E2 it is the *only* file
- * that speaks to the kernel. It turns the span-and-date authorisation `supersede.ts` already computed into a
+ * Two files speak to the kernel now. `cortex-memory/src/semantic-facts.ts` is the fact source (exit
+ * criterion E2), and `cortex-memory/src/knowledge-graph.ts` is the graph producer (§236.275), which reads any
+ * stored sentence into a strict unit with zero model calls. Symbols both files import list both owners.
+ *
+ * `semantic-facts.ts` as the fact source: It turns the span-and-date authorisation `supersede.ts` already computed into a
  * `KnowledgeUnit` with a `supersedes` edge, and then does the three things that make the unit say something a
  * reader can act on:
  *
@@ -91,14 +94,16 @@ const SEMANTIC_KERNEL = [
  * ordered pair, and feeding it the pair anyway — the only defensible inputs it could be given — returns the
  * value the revision just refuted. A call site would be decoration that changes an answer for the worse.
  */
-const WIRED: Readonly<Record<string, string>> = {
-  KnowledgeFrame: 'semantic-facts.ts',
-  KnowledgeFact: 'semantic-facts.ts',
-  buildKnowledgeUnit: 'semantic-facts.ts',
-  deriveAssumptions: 'semantic-facts.ts',
-  deriveSupersedes: 'semantic-facts.ts',
-  reviseLedger: 'semantic-facts.ts',
-  assemble: 'semantic-facts.ts',
+const WIRED: Readonly<Record<string, readonly string[]>> = {
+  KnowledgeFrame: ['semantic-facts.ts', 'knowledge-graph.ts'],
+  KnowledgeFact: ['semantic-facts.ts', 'knowledge-graph.ts'],
+  FactType: ['knowledge-graph.ts'],
+  EdgeType: ['knowledge-graph.ts'],
+  buildKnowledgeUnit: ['semantic-facts.ts', 'knowledge-graph.ts'],
+  deriveAssumptions: ['semantic-facts.ts', 'knowledge-graph.ts'],
+  deriveSupersedes: ['semantic-facts.ts'],
+  reviseLedger: ['semantic-facts.ts'],
+  assemble: ['semantic-facts.ts'],
 };
 
 /**
@@ -160,7 +165,7 @@ describe('the product reaches the semantic kernel exactly where the table says',
       for (const imported of coreImports(file)) {
         for (const name of imported.names) {
           if (!(SEMANTIC_KERNEL as readonly string[]).includes(name)) continue;
-          if (WIRED[name] !== path.basename(file)) {
+          if (!(WIRED[name] ?? []).includes(path.basename(file))) {
             hits.push(`${path.relative(REPO, file)} imports ${name}`);
           }
         }
@@ -176,12 +181,13 @@ describe('the product reaches the semantic kernel exactly where the table says',
   it('calls every wired value, so an import with no call site cannot pass as wiring', () => {
     const silent: string[] = [];
     for (const name of WIRED_VALUES) {
-      const owner = WIRED[name]!;
-      const text = readFileSync(path.join(PRODUCT, owner), 'utf8');
-      // Import statements themselves match `name (` only if written `name({`, which no import is, so a
-      // call-shaped occurrence is evidence of a call rather than of the import that brought the name in.
-      if (!new RegExp(`\\b${name}\\s*\\(`).test(text))
-        silent.push(`${owner} imports ${name} and never calls it`);
+      for (const owner of WIRED[name] ?? []) {
+        const text = readFileSync(path.join(PRODUCT, owner), 'utf8');
+        // Import statements themselves match `name (` only if written `name({`, which no import is, so a
+        // call-shaped occurrence is evidence of a call rather than of the import that brought the name in.
+        if (!new RegExp(`\\b${name}\\s*\\(`).test(text))
+          silent.push(`${owner} imports ${name} and never calls it`);
+      }
     }
     expect(silent, 'A wired symbol with no call site is the decoration §4.3 refuses').toEqual([]);
   });

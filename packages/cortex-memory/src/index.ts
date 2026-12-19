@@ -173,6 +173,9 @@ export {
   residueOf,
   type ErasureVerification,
 } from './disclosure/erasure-verification.js';
+// The knowledge graph channel: the typed facts and licensed links one stored sentence reads as, built
+// with zero model calls -- the producer half of a graph channel, measured by nothing yet.
+export { knowledgeGraphOf, type KnowledgeGraph } from './knowledge-graph.js';
 
 // retrieval
 // The product's own index: postings over `contentTerms`, an optional vector channel through an injected

@@ -383,6 +383,15 @@
       "site": "packages/cortex-memory/src/disclosure/erasure-verification.ts",
       "d3": "declared: reads the erasure record the queue wrote, the fact rows and surface rows the session's stores hold, and the entries the attached erasers report holding -- the wording only from the caller",
       "reason": "CLOSES ONE OF THE FOUR NAMED PRODUCT GAPS (verifiable erasure: row 10 and the census measured a fixture, not a deployment's own stores). DisclosureSession.verifyErasure(id, { text }) asks the erasure record for its state (not-recorded / incomplete / erased), counts fact rows still stored under the id in both stores, and with wording counts occurrences of it across every row of erasureSurfaces(table) and every attached eraser's held() -- clean only when the record is closed, facts 0, and copies 0 when wording was offered. Reachability is not a measurement: no benchmark arm prices erasure verification yet."
+    },
+    {
+      "id": 43,
+      "capability": "the knowledge graph channel: typed facts and licensed links read off the stored sentences",
+      "expect": "product",
+      "symbol": "knowledgeGraphOf",
+      "site": "packages/cortex-memory/src/knowledge-graph.ts",
+      "d3": "declared: reads the sentence and the admission instant the boundary's own records carry; the split, the type, the polarity and the direction are tables over the sentence's words, and every span is recomputed from the two strings rather than reported",
+      "reason": "CLOSES THE LAST OF THE FOUR NAMED PRODUCT GAPS (graph channel: the knowledge layer had no producer for arbitrary stored statements -- only authorised supersede pairs in semantic-facts.ts -- and HippoRAG 2-style graph channels need typed facts and licensed edges before they can walk one). knowledgeUnitOf reads one sentence into a strict KnowledgeUnit with zero model calls (connective split via relationMarkers, orientation per token, spans via locate/extractedSpan, temporality via inferTemporality, assumptions via deriveAssumptions); knowledgeGraphOf reads a boundary's rows and DisclosureSession.knowledge() exposes the graph. The retrieval channel stays unregistered until a paired AR/CR delta prices it (technical design 22.95.4); no accuracy is claimed."
     }
   ],
   "boundary": [
@@ -403,8 +412,6 @@
       "symbols": [
         "AssembleCensus",
         "AssemblePolicy",
-        "inferTemporality",
-        "modalityOf",
         "reconcilePlans",
         "Resolution"
       ]
@@ -453,7 +460,6 @@
         "buildCensusReport",
         "censusPackage",
         "expandTyped",
-        "extractedSpan",
         "fillBudget",
         "isBarrelFile",
         "kindsIn",

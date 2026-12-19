@@ -22,7 +22,7 @@ as a literal against the product source: a gate removed from the code and a gate
 never there are the same defect. `D3` is **declared, not derived** — see the note below the
 table.
 
-## The ledger (42 rows)
+## The ledger (43 rows)
 
 | # | capability | claim | state | D1 | D2 | D3 (declared) | D4 | product callers | site |
 | ---: | --- | --- | --- | :---: | :---: | --- | :---: | --- | --- |
@@ -61,30 +61,31 @@ table.
 | 33 | node persistence (PostgreSQL) | product | **product** | ✓ | ✓ | declared: queries the pool the caller owns, and the schema it needs is the one ensurePgSchema creates from its own DDL | ✓ | — | `packages/cortex-storage/src/storage/pg.ts` |
 | 34 | the second look: one query written after the first pass has ranked | product | **product (gated)** | ✓ | ✓ | declared: writes its query from a digest of the turns the first pass already ranked, and searches the same index the first pass ranked with | ✓ | `packages/cortex-memory/src/memory.ts` | `packages/cortex-memory/src/reader-search.ts` |
 | 35 | a decline that contradicts its own list | product | **product (gated)** | ✓ | ✓ | declared: reads the reply the reader already produced and re-asks with the list it wrote, which is state the memory holds rather than an argument the caller supplies | ✓ | `packages/cortex-memory/src/memory.ts` | `packages/cortex-memory/src/abstention-recovery.ts` |
-| 36 | the assumption ledger: what a record asserts and has not confirmed | product | **product** | ✓ | ✓ | declared: derives open assumptions from the record it is handed and the slot keys it already holds, so a second call sees the first one's slots rather than a fresh derivation | ✓ | `packages/cortex-memory/src/semantic-facts.ts` | `packages/cortex-core/src/knowledge/assumption.ts` |
+| 36 | the assumption ledger: what a record asserts and has not confirmed | product | **product** | ✓ | ✓ | declared: derives open assumptions from the record it is handed and the slot keys it already holds, so a second call sees the first one's slots rather than a fresh derivation | ✓ | 2, e.g. `packages/cortex-memory/src/knowledge-graph.ts` | `packages/cortex-core/src/knowledge/assumption.ts` |
 | 37 | the extraction proposer: atoms from a frame rather than sentences | product | **product** | ✓ | ✓ | declared: states the frame, the caps and the redaction vocabulary the model must answer in, so what comes back is extracted against the caller's own schema rather than summarised freely | ✓ | 2, e.g. `packages/cortex-memory/bench/run-ablation.ts` | `packages/cortex-core/src/triage/proposer.ts` |
 | 38 | the extraction path: atoms printed instead of the turns they came from | product-blocked | **blocked** | ✓ | ✓ | declared: asks the proposer once per distinct sentence (memoised by wording and prompt version), projects each statement to the offsets it cites in its turn, and hands the renderer the atoms -- so a question pays for what it prints rather than for the corpus | ✗ | unreachable: 1 via `packages/cortex-memory/bench/run-ablation.ts` | `packages/cortex-memory/src/extraction.ts` |
 | 39 | ontology gate over a reviewed document | product-blocked | **blocked** | ✓ | ✓ | declared: compiles the contract a review published (or a document a caller authors), not state the module reads for itself | ✗ | — | `packages/cortex-memory/src/ontology.ts` |
 | 40 | bitemporal edge validity: when a relation held and when the store recorded it | product | **product (gated)** | ✓ | ✓ | declared: reads the world-time and system-time intervals deriveSupersedes stamped onto the unit's edges from the facts and the record instants the product already holds, and renders only the edges whose subject fact the exit served | ✓ | `packages/cortex-memory/src/memory.ts` | `packages/cortex-memory/src/edge-validity.ts` |
 | 41 | record governance: who owns a stored fact, which version it is, and who may read it | product | **product** | ✓ | ✓ | declared: reads the owner and revision the write path stamped onto the stored facts, the boundary each row already declares, and the reader asking -- never the wording | ✓ | `packages/cortex-memory/src/disclosure/session.ts` | `packages/cortex-memory/src/disclosure/governance.ts` |
 | 42 | verifiable erasure closure: the receipt asked, then the stores and erasers asked again | product | **product** | ✓ | ✓ | declared: reads the erasure record the queue wrote, the fact rows and surface rows the session's stores hold, and the entries the attached erasers report holding -- the wording only from the caller | ✓ | `packages/cortex-memory/src/disclosure/session.ts` | `packages/cortex-memory/src/disclosure/erasure-verification.ts` |
+| 43 | the knowledge graph channel: typed facts and licensed links read off the stored sentences | product | **product** | ✓ | ✓ | declared: reads the sentence and the admission instant the boundary's own records carry; the split, the type, the polarity and the direction are tables over the sentence's words, and every span is recomputed from the two strings rather than reported | ✓ | `packages/cortex-memory/src/disclosure/session.ts` | `packages/cortex-memory/src/knowledge-graph.ts` |
 
 ## Summary
 
 | | rows |
 | --- | ---: |
-| product | 31 |
+| product | 32 |
 | blocked | 2 |
 | instrument | 9 |
 | gap | 0 |
 | of the product rows, behind a configuration switch | 10 |
-| **total** | **42** |
+| **total** | **43** |
 
-Product completeness by this measure: **31/42** capabilities are reachable by a customer. The rest are 2 blocked, 9 owned by the instrument and 0 absent.
+Product completeness by this measure: **32/43** capabilities are reachable by a customer. The rest are 2 blocked, 9 owned by the instrument and 0 absent.
 
 ### What that fraction does not cover
 
-The denominator above is this ledger's own rows, so it cannot move when a mechanism is added and nobody declares it. Counted the other way — modules the entry reaches by a reference to a symbol they declare, leaving out the two composition roots and every test file — **164** product modules are reached and **132** of them are named by no row. Most are helpers rather than mechanisms, and the number is reported rather than gated for that reason; it is here so that "31 of 42" is not read as "the product is 74% described".
+The denominator above is this ledger's own rows, so it cannot move when a mechanism is added and nobody declares it. Counted the other way — modules the entry reaches by a reference to a symbol they declare, leaving out the two composition roots and every test file — **165** product modules are reached and **132** of them are named by no row. Most are helpers rather than mechanisms, and the number is reported rather than gated for that reason; it is here so that "32 of 43" is not read as "the product is 74% described".
 
 Modules reached and named by no row:
 
@@ -107,7 +108,7 @@ So the column records the claim and says what it was based on. Where the claim i
 work — the rows the audit grouped as "the instrument ranks, the product does not" — the
 evidence is the `state` column, which is derived.
 
-## The boundary (67 product exports)
+## The boundary (64 product exports)
 
 Product exports whose only callers are the instrument. This is the audit's §3.3 argument as a
 set of names rather than a paragraph, and `pnpm ledger:check` fails on a new member: a
@@ -120,11 +121,11 @@ The natural-language-memory and embedding-memory hypotheses: a brute-force vecto
 
 `BruteForceVectorIndex`, `EmbeddingSpace`, `fuseRerank`, `norm`, `reciprocalRankFusion`
 
-### ablation-machinery-in-a-product-package (6)
+### ablation-machinery-in-a-product-package (4)
 
 Assumption-ablation plumbing -- policy types, modality inference, plan reconciliation -- declared in cortex-core and called only by cortex-eval/src/assumption-ablation.ts. It exists so a mechanism can be turned off and measured, which is the instrument's job.
 
-`AssembleCensus`, `AssemblePolicy`, `Resolution`, `inferTemporality`, `modalityOf`, `reconcilePlans`
+`AssembleCensus`, `AssemblePolicy`, `Resolution`, `reconcilePlans`
 
 ### storage-adapter-reached-only-by-a-tool (1)
 
@@ -138,11 +139,11 @@ Provider construction (OpenAI embedding, rerankers, retry budgets, thinking mode
 
 `AdaptivePacerReading`, `DEFAULT_RETRY_BUDGET_MS`, `DEFAULT_RETRY_TIMEOUT_MS`, `LLMReranker`, `OpenAICompatibleLLM`, `OpenAICompatibleReranker`, `OpenAIEmbedding`, `ProfileError`, `ProviderContentRefusal`, `ThinkingMode`, `UsageSnapshot`, `UsageTally`, `createLocalLLM`, `createUsageTally`, `describeProfile`, `llmUsage`, `makeRerankPipelineFactory`, `observeUsage`, `readApiKey`, `resetRetryStats`, `resolveLlmProfile`, `sharedAdaptiveGate`, `sleep`, `usageDelta`
 
-### census-and-probe-tooling (13)
+### census-and-probe-tooling (12)
 
 The caller census's own public surface and the knowledge probe's helpers: measurement instruments written in a product package because that is where their types were easiest to reach. They are the reason this gate exists, so they are recorded as the first debt rather than the last. This group grows whenever a tool imports another helper from `cortex-core` -- the capability ledger's own three imports (`isBarrelFile`, `stripComments`, `stripStringContent`) landed here on their first run, which is the gate correctly reporting on itself.
 
-`buildCensusReport`, `censusPackage`, `expandTyped`, `extractedSpan`, `fillBudget`, `isBarrelFile`, `kindsIn`, `listOrphans`, `listReferencedLocally`, `listUnreferenced`, `renderBlock`, `stripComments`, `stripStringContent`
+`buildCensusReport`, `censusPackage`, `expandTyped`, `fillBudget`, `isBarrelFile`, `kindsIn`, `listOrphans`, `listReferencedLocally`, `listUnreferenced`, `renderBlock`, `stripComments`, `stripStringContent`
 
 ### reply-and-decline-census-helpers (4)
 

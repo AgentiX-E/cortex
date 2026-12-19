@@ -1036,6 +1036,24 @@ console.log(await owned.canRead('g1', { principal: 'ana@example.com', task: 'pri
 console.log(await owned.canRead('g1', { principal: 'bo@example.com', task: 'shared' })); // false
 ```
 
+A sixth property is the **typed reading** of the records the boundary holds: **`knowledge()`**. One
+stored sentence becomes a `KnowledgeUnit` — the sentence is its own frame and is never rewritten; a
+connective from the marker table (`because`, `so that`, `before`, `while`, `if`, `but`, …) splits it
+into two clause facts and licenses one edge, with the direction chosen per token (`because`
+introduces the cause, `so` the effect); a sentence with no usable connective is one fact over the
+whole sentence; type, polarity and temporality are lexical tables and spans are recomputed from the
+two strings. It spends **zero** model calls, and a sentence the strict unit gate refuses is simply
+absent from the graph.
+
+```ts
+import type { DisclosureSession } from '@agentix-e/cortex-memory';
+
+declare const reading: DisclosureSession;
+const graph = await reading.knowledge();
+console.log(graph.units.length, graph.edges.map((edge) => edge.type));
+// 1 [ 'causes' ] — for a sentence like "I was tired because I was late."
+```
+
 What it does **not** have, stated here rather than discovered later: no `close()` (call
 `Storage.close()` yourself), no transaction across `release()`'s two writes, and no reader — it will
 not answer a question from what it stored. The gaps and their criteria are in

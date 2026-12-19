@@ -58,7 +58,7 @@ positive control in the test, because an assertion that passes on an empty impor
 
 | # | Capability | Evidence | Caller | State |
 | ---: | --- | --- | --- | --- |
-| 1 | Original sentence / fact split, span reconstructed by `locate()` | `knowledge/frame.ts:65`, `:156` | `assumption-ablation.ts:176` | **E** |
+| 1 | Original sentence / fact split, span reconstructed by `locate()` | `knowledge/frame.ts:65`, `:156` | `knowledge-graph.ts` (product, §236.275) and `assumption-ablation.ts:176` | **P** |
 | 2 | 9 fact types (closed set) | `knowledge/taxonomy.ts:36` | via frames only | **I** |
 | 3 | Polarity, modality, futurity, plan state | `knowledge/temporality.ts` | `assemble`, which reads `isPlan` / `planFactor` on every candidate (§11) | **P** |
 | 4 | 11 edge types + admissibility table | `knowledge/taxonomy.ts:101`, `:161` | `deriveSupersedes`, from `semantic-facts.ts` (§10) | **P** |
@@ -66,7 +66,7 @@ positive control in the test, because an assertion that passes on an empty impor
 | 6 | Slot identity `slotKey(subject, predicate)` | `knowledge/assumption.ts:159` | `deriveAssumptions` and `assemble`, both reached through `semantic-facts.ts` (§11) | **P** |
 | 7 | Bitemporal `Fact` (`validFrom/Until`, `systemFrom/Until`) | `domain/fact.ts:7`, `:28` | **none: zero constructors** | **T** |
 | 8 | Assumption ledger, 6 kinds, recomputable counts | `assumption.ts:45`, `:124` | `semantic-facts.ts` (§11) and `assumption-ablation.ts:192` | **P** |
-| 9 | Unit assembly gate (refuse a split that loses a relation) | `knowledge/unit.ts:127` | `tools/knowledge-probe.mjs:118` | **I** |
+| 9 | Unit assembly gate (refuse a split that loses a relation) | `knowledge/unit.ts:127` | `knowledge-graph.ts` (product, §236.275) and `tools/knowledge-probe.mjs:118` | **P** |
 | 10 | Revision: supersede, stale cascade, plan lifecycle | `knowledge/revision.ts:128`, cascade at `:264` | `semantic-facts.ts` (§11) and `assumption-ablation.ts:536` | **P** |
 | 11 | Answer-side exit: the four questions, `asOf` hard filter | `context/assemble.ts:198` | `semantic-facts.ts` (§11) and `assumption-ablation.ts:680` | **P** |
 | 12 | Contradiction: log-odds fusion over a slot | `contradiction/resolve.ts:21` | **none — Declined**, `DECISION-SEMANTIC-LAYER-ROUTE.md` §6.1 | **I** |
@@ -80,7 +80,7 @@ positive control in the test, because an assertion that passes on an empty impor
 
 **At `b0fe73f` P is 5 of 19, and three of the five are the semantic ones that survived** (§14, §18, §19:
 disclosure, supersession, aggregation). §10 moves one more — the edge layer — and §11 moves five: the fact
-source's ledger, its revision and the answer-side exit. **P is now 11 of 19.** What has *not* moved is as
+source's ledger, its revision and the answer-side exit. **P is now 13 of 19**, after §236.275 moved rows 1 and 9: `knowledge-graph.ts` recomputes every span through `locate` and validates every unit through `buildKnowledgeUnit` in strict mode, and `DisclosureSession.knowledge()` (reached from `assemble.ts`) is the product caller. Row 2 stays `I` for a sharper reason than before: the lexical table produces six of the nine types (`decision`, `preference`, `constraint`, `goal`, `event`, `state`), while `attribute`, `evaluation` and `relation` remain proposer-only — one member of a set being reachable is still not the set. What has *not* moved is as
 deliberate as what has: rows 2, 5 and 7 stay `I`/`T` because one member of a closed set being written is not
 the closed set being reachable, no alias registry exists, and the two-axis `Fact` still has zero constructors;
 rows 12 and 13 are recorded declines rather than pending ones — and row 13's decline is a statement about its *inputs* (one clock, one instant) rather than about its cost. The audit's summary — "a mechanism the shipping path never calls is
