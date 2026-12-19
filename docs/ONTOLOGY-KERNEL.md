@@ -648,6 +648,36 @@ move along the same relaxation axis (strict F1 0.7406 → concept **0.7756** →
 reverted profiles are absent from the tree (commits `d8445e15` and `bbc5a9ec`, reverted by
 `f1acf17f` and `3d08b877`).
 
+### The OAEI DISO-OAEI 2026 Task 1 harness, dispatch-only
+
+The DISO track (Defence, Intelligence and Security Ontologies) is a second OAEI task with a
+different scoring rule: its silver reference is **partial**, so precision is the
+partiality-corrected `|A ∩ R| / |judgeable|` where `judgeable` keeps only predictions that touch an
+entity the reference covers, and there are two references per pair — the repaired `R+`
+(headline) and the unrepaired `R` (secondary). The arithmetic is transcribed in
+`packages/cortex-eval/src/ontology-diso.ts` (100/100/100/100 coverage): `scoreDisoPair` matches
+the organisers' `scripts/score_global.py` count for count, `aggregateDiso` pools counts for micro
+and averages per-pair values for macro, and `scoreDisoDataset` reports both references per pair.
+`tools/diso-prepare.py` converts the six pairs and seven ontologies with the Conference
+converter's `extract_ontology` (one `rdflib` boundary, equivalence-only reference parsing with the
+`=` default) and `tools/diso-global.mjs` proposes the lexical class and property zones, scores
+them, and emits one OAEI Alignment RDF per pair. `.github/workflows/ontology-diso.yml` is
+`workflow_dispatch` only: it fetches the public data into `$RUNNER_TEMP`, validates every emitted
+RDF with the official `validate_global.py`, and runs the official `score_global.py` on every pair
+as a cross-check. No model, no embedding, no credential: **¥0** per run.
+
+The lexical baseline (2026-12-19, local run over the six pairs, `R+` headline) reads micro
+P **1.0000**, R **0.2008**, F1 **0.3345** (tp 98, judgeable 98, |R| 488, |A| 112), macro F1
+0.4835; `R` secondary micro F1 0.3036. Per pair (`R+` F1): thinkhome-brick 0.6392,
+jc3iedm-facility 0.7887, city-brick 0.5926, brick-smartenv 0.5600, jc3iedm-brick 0.2143,
+jc3iedm-mio 0.1064. Every emitted RDF passes `validate_global.py`, and
+`score_global.py` returns the same TP/judgeable/|A|/|R| counts for all six pairs (both
+references). This is a baseline, not a submission: the published 2026 Task 1 table starts at
+MOSAIC-cli 0.569 and LogMapLLM 0.870, and the lexical arm's gap is recall (0.2008 at precision
+1.0), because the references include individuals and differently worded correspondences that a
+label proposer cannot see. The next arm is a model-backed completion pass in the same shape as
+the Conference oracle, and it must record its bill beside its score.
+
 ### The LLMs4OL ontology-learning harness, dispatch-only
 
 Term typing and taxonomy discovery are scored by the LLMs4OL 2026 challenge (Task A Flagship, Task
@@ -1434,6 +1464,7 @@ documents the input shape, the report fields and the versioning rule.
 | P4   | **in progress**: LLMs4OL harness — tested scorer, prompt/parser/budget arithmetic (`cortex-eval/src/ontology-llms4ol.ts`), CLI (`tools/llms4ol-bench.mjs`) and dispatch-only workflows (`ontology-llms4ol.yml`, `ontology-competitor.yml`) with a DeepSeek arm, closed-vocabulary Reuse filter, the vocabulary completion pass (`--complete-unplaced`), the term typing pass (`--type-terms`, `pass_mode`, Task A and Task B) with a bounded coverage follow-up, the closed relation/endpoint/typing-role constraint (`constrainPredictedOntology`) and the 2026 champion pipeline run at the same model | exact graph similarity and the three task rows (Term-Typing / Taxonomy / Non-Taxonomic-RE) scored separately; Task B typing pass run `49794649077` (¥0.011072) reaches exact 0.9266 / fuzzy 0.9291 / semantic 0.9322 / Term-Typing F1 0.9936 / taxonomy F1 0.9562; Task A typing pass run `49794637254` (¥0.067712) reaches exact 0.6659 / fuzzy 0.7539 / semantic 0.7514 / Term-Typing F1 0.8265 / taxonomy F1 0.7168; under the same constraint Pro reads Task B 0.9267 / 0.9979 and Task A 0.6661 / 0.8305 (offline rescore of runs `49774468959` and `49778473602`, ¥0.3645 / ¥0.270027); same-model champion pipeline over 100 Task B cases reads 0.9127 graph vs cortex's 0.9202; product gate edge F1 0.7944 (B) / 0.6495 micro (A), `fabricated: 0` |
 | P5   | **done**: OAEI Conference harness — converter (`tools/oaei-prepare.py`), tested scorer (`cortex-eval/src/ontology-oaei.ts`), CLI (`tools/oaei-conference.mjs`) and dispatch-only workflow (`ontology-oaei.yml`)                                                                                                                                                                                                                                                                                                                                                                                          | 21/21 pairs scored on the distributed `ra1` reference with the reference and variant printed beside every number; consistency violations 0, non-conservative merges reported; official `rar2-M3` reference not distributed                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | P6   | **done**: LUBM-shaped and WatDiv-shaped scale instrument — deterministic generators, conjunctive query evaluator, least-squares R² and partition answer-equivalence (`cortex-eval/src/ontology-scale.ts`), CLI (`tools/ontology-scale.mjs`) and dispatch-only workflow (`ontology-scale.yml`)                                                                                                                                                                                                                                                                                                            | four sizes per family; index/query R² ≥ 0.95; full = relevant slice = reassembly answers; deterministic row/digest baseline locked; labeled as synthetic shaped data                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| P7   | **done**: OAEI DISO-OAEI 2026 Task 1 harness — partiality-corrected scorer (`cortex-eval/src/ontology-diso.ts`: `scoreDisoPair`, `aggregateDiso`, `scoreDisoDataset`, dual `R+`/`R` references, micro+macro), converter (`tools/diso-prepare.py`, equivalence-only parsing), CLI emitting OAEI Alignment RDF (`tools/diso-global.mjs`) and dispatch-only workflow (`ontology-diso.yml`) | `ontology-diso.ts` 100/100/100/100 coverage; six pairs scored on both references; lexical baseline micro P 1.0000 / R 0.2008 / F1 0.3345 on `R+` (micro F1 0.3036 on `R`), every emitted RDF passes the official `validate_global.py` and the official `score_global.py` returns the same counts per pair; data downloaded at run time only; no new guaranteed export, export census baseline rebuilt to 1000 recorded orphans |
 
 What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over
 the ontology, or a model call inside a judgement. Each would make the layer need something the

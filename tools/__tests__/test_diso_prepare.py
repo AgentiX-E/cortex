@@ -1,0 +1,197 @@
+"""The DISO-OAEI Task 1 preparation script: reference parsing, dataset assembly, CLI.
+
+The converters are exercised on miniature ontologies built in a temporary directory, so the
+tests need no public archive; the six-pair table, the equivalence filter and the refusal to
+silently skip a missing reference are pinned here.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+SCRIPT = REPO / "tools" / "diso-prepare.py"
+
+
+def _load():
+    spec = importlib.util.spec_from_file_location("tool_diso_prepare", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.modules.pop(spec.name, None)
+    return module
+
+
+TINY_OWL = """<?xml version="1.0"?>
+<rdf:RDF
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+    xmlns:owl="http://www.w3.org/2002/07/owl#"
+    xml:base="http://{name}.example#">
+  <owl:Class rdf:ID="Thing"/>
+  <owl:Class rdf:ID="Other"/>
+</rdf:RDF>
+"""
+
+
+def _write_ontologies(directory: Path, names: tuple[str, ...]) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        (directory / f"{name}.owl").write_text(TINY_OWL.format(name=name), encoding="utf-8")
+
+
+def _reference(name: str, cells: str) -> str:
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<rdf:RDF xmlns="http://knowledgeweb.semanticweb.org/heterogeneity/alignment" '
+        'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">\n'
+        "<Alignment><map>\n"
+        f"{cells}"
+        "</map></Alignment></rdf:RDF>\n"
+    )
+
+
+CELL = (
+    "<Cell><entity1 rdf:resource=\"http://{name}#Thing\"/>"
+    "<entity2 rdf:resource=\"http://{other}#Thing\"/>{relation}</Cell>\n"
+)
+
+
+def test_the_pair_table_names_six_pairs_and_seven_ontologies() -> None:
+    module = _load()
+    assert len(module.PAIRS) == 6
+    ids = [pair[0] for pair in module.PAIRS]
+    assert ids == [
+        "thinkhome-brick",
+        "brick-smartenv",
+        "city-brick",
+        "jc3iedm-mio",
+        "jc3iedm-brick",
+        "jc3iedm-facility",
+    ]
+    assert module.ONTOLOGY_NAMES == (
+        "brick",
+        "city",
+        "facility",
+        "jc3iedm",
+        "mio",
+        "smartenv",
+        "thinkhome",
+    )
+
+
+def test_parse_reference_keeps_equivalence_only_dedupes_and_sorts(tmp_path: Path) -> None:
+    module = _load()
+    path = tmp_path / "x.silver.rdf"
+    path.write_text(
+        _reference(
+            "x",
+            CELL.format(name="a", other="b", relation="<relation>=</relation>")
+            + CELL.format(name="a", other="b", relation="")
+            + CELL.format(name="a", other="c", relation="<relation>&lt;</relation>")
+            + '<Cell><entity1 rdf:resource="http://a#Z"/>'
+            '<entity2 rdf:resource="http://b#Z"/><relation>==</relation></Cell>\n'
+            + '<Cell><entity1 rdf:resource="http://a#Y"/>'
+            '<entity2 rdf:resource="http://b#Y"/><relation>equivalence</relation></Cell>\n',
+        ),
+        encoding="utf-8",
+    )
+    assert module.parse_equivalence_reference(path) == [
+        {"source": "http://a#Thing", "target": "http://b#Thing"},
+        {"source": "http://a#Y", "target": "http://b#Y"},
+        {"source": "http://a#Z", "target": "http://b#Z"},
+    ]
+
+
+def test_parse_reference_refuses_an_unpaired_cell(tmp_path: Path) -> None:
+    module = _load()
+    path = tmp_path / "broken.rdf"
+    path.write_text(
+        _reference("x", '<Cell><entity1 rdf:resource="http://a#A"/></Cell>\n'),
+        encoding="utf-8",
+    )
+    with pytest.raises(SystemExit, match="lacks entity1 or entity2"):
+        module.parse_equivalence_reference(path)
+
+
+def _scaffold(tmp_path: Path):
+    ontologies = tmp_path / "ontologies"
+    rplus = tmp_path / "rplus"
+    rapprox = tmp_path / "rapprox"
+    _write_ontologies(ontologies, _load().ONTOLOGY_NAMES)
+    rplus.mkdir()
+    rapprox.mkdir()
+    module = _load()
+    for pid, source, target in module.PAIRS:
+        (rplus / f"{pid}.silver.rdf").write_text(
+            _reference(pid, CELL.format(name=source, other=target, relation="")),
+            encoding="utf-8",
+        )
+        (rapprox / f"{pid}.silver.unrepaired.rdf").write_text(
+            _reference(
+                pid,
+                CELL.format(name=source, other=target, relation="")
+                + '<Cell><entity1 rdf:resource="http://'
+                + source
+                + '#Other"/><entity2 rdf:resource="http://'
+                + target
+                + '#Other"/></Cell>\n',
+            ),
+            encoding="utf-8",
+        )
+    return ontologies, rplus, rapprox
+
+
+def test_build_carries_both_references_for_every_pair(tmp_path: Path) -> None:
+    ontologies, rplus, rapprox = _scaffold(tmp_path)
+    module = _load()
+    payload = module.build(ontologies, rplus, rapprox)
+    assert sorted(payload["ontologies"]) == list(module.ONTOLOGY_NAMES)
+    assert [case["id"] for case in payload["cases"]] == sorted(pair[0] for pair in module.PAIRS)
+    thinkhome = next(case for case in payload["cases"] if case["id"] == "thinkhome-brick")
+    assert thinkhome["source"] == "thinkhome"
+    assert thinkhome["target"] == "brick"
+    assert thinkhome["rplus"] == [
+        {"source": "http://thinkhome#Thing", "target": "http://brick#Thing"}
+    ]
+    assert len(thinkhome["rapprox"]) == 2
+
+
+def test_build_refuses_a_missing_reference_file(tmp_path: Path) -> None:
+    ontologies, rplus, rapprox = _scaffold(tmp_path)
+    (rapprox / "city-brick.silver.unrepaired.rdf").unlink()
+    module = _load()
+    with pytest.raises(SystemExit, match="missing reference file"):
+        module.build(ontologies, rplus, rapprox)
+
+
+def test_main_writes_the_canonical_fixture_and_reports_counts(tmp_path: Path) -> None:
+    ontologies, rplus, rapprox = _scaffold(tmp_path)
+    module = _load()
+    out = tmp_path / "cases.json"
+    module.main(
+        [
+            "--ontologies",
+            str(ontologies),
+            "--rplus",
+            str(rplus),
+            "--rapprox",
+            str(rapprox),
+            "--out",
+            str(out),
+        ]
+    )
+    payload = json.loads(out.read_text(encoding="utf-8"))
+    assert len(payload["cases"]) == 6
+    assert sum(len(case["rplus"]) for case in payload["cases"]) == 6
+    assert sum(len(case["rapprox"]) for case in payload["cases"]) == 12
+    text = out.read_text(encoding="utf-8")
+    assert text == json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
