@@ -146,6 +146,8 @@ import { parseAnswer, voteAnswers, type Vote } from './parse.js';
 import type { CortexMemoryOptions, RoleCensus, TurnCapRoute } from './types.js';
 import { TURN_CAP_ROUTES } from './types.js';
 import type { MemoryLearningLoop } from './learning-loop.js';
+import type { CoEvoLoop } from './coevolution/loop.js';
+import type { NightlyInduction } from './induction/engine.js';
 
 /**
  * How many semantic updates one instance holds before it evicts the oldest.
@@ -1274,6 +1276,23 @@ export class CortexMemory implements SessionAwareMemorySystem {
    */
   learning(): MemoryLearningLoop | undefined {
     return this.#options.learning;
+  }
+
+  /**
+   * The optional co-evolution loop, or `undefined` when the host did not inject
+   * one. Returned from the option for the same reason as `learning()`: the host
+   * owns the receipts and settles them out of band, and no answer path reads it.
+   */
+  coevolution(): CoEvoLoop | undefined {
+    return this.#options.coevolution;
+  }
+
+  /**
+   * The optional nightly induction engine, or `undefined` when the host did not
+   * inject one. Its graph is never consulted by the prompt builder.
+   */
+  induction(): NightlyInduction | undefined {
+    return this.#options.induction;
   }
 
   /**

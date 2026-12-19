@@ -486,3 +486,15 @@ export {
   type AnswerRoute,
   type AnswerRouteInput,
 } from './protocol/capability-route.js';
+
+// Opt-in fixed-slot recurrent archive (RecMem-style compression building block).
+// Nothing on the default read path constructs one; see `archive/slots.ts`.
+export {
+  RecurrentArchive,
+  kullbackLeibler,
+  softmaxDistribution,
+  streamConsistency,
+  type RecurrentArchiveOptions,
+  type StreamConsistencyOptions,
+  type StreamConsistencyReading,
+} from './archive/index.js';

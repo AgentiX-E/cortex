@@ -62,6 +62,17 @@ const EXPLAINED = {
     'it changes #retrievalAdmitted only when the injected loop has a fitted calibrator from post-hoc ' +
     'verdicts. assemble.ts builds a stateless profile, and forwarding this flag without the loop that ' +
     'supplies the calibrator would either be inert or fabricate a boundary the host never labelled',
+  coevolution:
+    'the co-evolution loop is a stateful opt-in object a host injects directly into CortexMemory ' +
+    '(CortexMemoryOptions.coevolution, read back through CortexMemory.coevolution()). assemble.ts builds a ' +
+    'stateless, reproducible profile and no answer path reads the loop; forwarding it would make one ' +
+    "assembled config depend on another host's exposure receipts and settled query ids",
+  induction:
+    'the nightly induction engine owns a mutable independent graph and census and is injected directly ' +
+    '(CortexMemoryOptions.induction, read back through CortexMemory.induction()). It is out-of-band ' +
+    'System 2 work whose clock is a required per-run argument; assemble.ts builds a stateless profile ' +
+    'with no clock and no prompt path reads the graph, so forwarding it would either be inert or make ' +
+    'an assembled config depend on prior nightly runs',
   extraction:
     'the extraction pipeline is a stateful object with its own memo and census, and the composition root no ' +
     'longer offers the mechanism at all: PREREGISTRATION-EXTRACTION.md §6 read it at 80.00% against a 95.00% ' +

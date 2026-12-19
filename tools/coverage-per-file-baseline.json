@@ -89,6 +89,18 @@
     "cortex-ai/src/agent/tool-types.ts": {
       "kind": "nothing-to-execute",
       "reason": "Declaration-only: the domain tool runtime's shapes (`ToolDecision`, `ToolStep`, `ToolTrace`, `ToolRunOptions`) and the structural surface views the runtime accepts. Every export is a `type`, so the instrumenter records no statement; the values those shapes describe are exercised in `domain-tools.ts` and `tool-decision.ts`."
+    },
+    "cortex-core/src/archive/index.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "The archive barrel, and it is `export ... from` only. A re-export produces no counter under the v8 provider, so the file reports 0/0 while every module it names (`slots.ts`, `consistency.ts`) is measured on its own entry at 100% on all four dimensions."
+    },
+    "cortex-memory/src/coevolution/index.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "The co-evolution barrel, and it is `export ... from` only. A re-export produces no counter under the v8 provider, so the file reports 0/0 while every module it names (`schedule.ts`, `router.ts`, `credit.ts`, `loop.ts`) is measured on its own entry at 100% on all four dimensions."
+    },
+    "cortex-memory/src/induction/index.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "The induction barrel, and it is `export ... from` only. A re-export produces no counter under the v8 provider, so the file reports 0/0 while every module it names (`graph.ts`, `clusters.ts`, `engine.ts`) is measured on its own entry at 100% on all four dimensions."
     }
   },
   "files": {

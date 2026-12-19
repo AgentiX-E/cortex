@@ -627,3 +627,52 @@ export {
   type RetrievalOptions,
   type RetrievalReading,
 } from './envelope.js';
+
+// Opt-in co-evolution loop (CoEvo-Mem-style alternating router/memory updates).
+// Absent from every default path; host constructs and injects it via
+// `CortexMemoryOptions.coevolution` and reads `CortexMemory.coevolution()`.
+export {
+  AlternatingSchedule,
+  CoEvoLoop,
+  GatedResidualRouter,
+  propagateRelationCredit,
+  type AlternatingScheduleCensus,
+  type AlternatingScheduleOptions,
+  type CoEvoCensus,
+  type CoEvoLoopOptions,
+  type CoevolutionPhase,
+  type CreditGraphEdge,
+  type GatedResidualRouterOptions,
+  type ObserveQueryInput,
+  type QueryReceipt,
+  type RelationCreditOptions,
+  type RelationKind,
+  type RouterCensus,
+  type RouterUpdate,
+  type SettleInput,
+  type SettlementReadout,
+} from './coevolution/index.js';
+
+// Opt-in nightly induction (DCPM System 2 schema/intention/core-schema engine).
+export {
+  InductionGraph,
+  NightlyInduction,
+  clusterPoints,
+  clusterTwoStage,
+  dualSpaceCollisions,
+  type ClusterOptions,
+  type ClusterResult,
+  type CollisionCandidate,
+  type CollisionCluster,
+  type CollisionOptions,
+  type CollisionResult,
+  type InductionCensus,
+  type InductionEdge,
+  type InductionFact,
+  type InductionNode,
+  type InductionNodeKind,
+  type InductionRunInput,
+  type NightlyInductionOptions,
+  type PointCluster,
+  type VectorPoint,
+} from './induction/index.js';

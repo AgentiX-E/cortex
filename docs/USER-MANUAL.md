@@ -650,6 +650,8 @@ Three fields are required and each is required for a reason:
 | `semanticCarry`         | `boolean`                                                                                                            | absent (off)        | Whether a prompt may carry a value change the store has already authorised. When a `knowledge-update` answer is replaced by a later dated span, the pair becomes a typed fact with a `supersedes` edge, and a later question whose window still carries the record the change was read from is told which value is current. Off by default: absent reproduces every archived prompt byte for byte. §6.5.                                                                                                                                                                                                                                                                                                                                                          |
 | `factTimeline`          | `boolean`                                                                                                            | absent (off)        | Appends the interval each served fact held — `timeline: 30 dozen [2023/03/12 -> now]` — built from the two record instants the authorisation already returned. No model call. Renders only for facts the exit served, and only when `semanticCarry` is on. Off by default: absent reproduces every archived prompt byte for byte. §6.1.2.                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `learning`              | `MemoryLearningLoop`                                                                                                 | absent (off)        | The post-hoc feedback -> credit -> calibration loop, injected and read back through `CortexMemory.learning()`. Absent keeps every answer byte-identical and makes no extra model call. §6.1.3.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `coevolution`           | `CoEvoLoop`                                                                                                          | absent (off)        | The opt-in closed-loop co-evolution arm (CoEvo-Mem-style alternating router/memory updates), injected and read back through `CortexMemory.coevolution()`. The host owns exposure receipts and settles them out of band; the answer path never consults it, so absent or present every answer is byte-identical. §6.1.4.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `induction`             | `NightlyInduction`                                                                                                   | absent (off)        | The opt-in nightly System 2 induction engine (DCPM-style schema/intention/core-schema writer). Writes only to its own independent graph with an injected clock and is read back through `CortexMemory.induction()`; it never touches the typed retrieval edges or the prompt. §6.1.4.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `calibratedRetrieval`   | `boolean`                                                                                                            | absent (off)        | Use the learning loop's fitted calibrator for the machine abstention gate. Only takes effect with a `learning` loop that already has a labelled verdict; otherwise the raw-utility gate runs. In calibrated mode `gate.retrievalThreshold` is a minimum calibrated probability in the open interval `(0, 1)` (endpoints and non-finite values are refused at construction). Absent keeps every answer byte-identical. §6.1.3.                                                                                                                                                                                                                                                                                                                                     |
 | `extraction`            | `ExtractionPipeline`                                                                                                 | absent              | The instrument's rendering seam, not a deployment option: it prints atoms instead of turns and was measured at 80.00% against a 95.00% control on `IE`. Kept because a dispatch has to build it, absent from every profile and from `assembleMemory`; §6.1.3 has the numbers.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `citations`             | `boolean`                                                                                                            | absent (off)        | Asks the reader to carry inline `[#N]` citations and verifies them against the declared evidence corpus; absent is the historical prompt byte for byte |
@@ -705,6 +707,47 @@ The reach is bounded by the window, not by a configuration: an update reaches a 
 window still carries the record the change was read from. A workload whose every question brings a fresh corpus
 — a benchmark, for instance — therefore never sees a line, which is the property that makes this switch safe to
 run beside a measurement.
+
+### 6.1.4 The two opt-in research components
+
+Both components are ordinary injected objects, absent from every default path and read back with a
+getter. Nothing on the answer path consults either one, so injecting them cannot change a prompt or
+an answer byte; they exist for a host that wants to run its own learning or induction loop beside
+the memory.
+
+```ts
+import { CortexMemory } from '@agentix-e/cortex-memory';
+import { AlternatingSchedule, CoEvoLoop, NightlyInduction } from '@agentix-e/cortex-memory';
+import { createMemory, type LLM } from '@agentix-e/cortex-core';
+
+declare const llm: LLM;
+declare const store: Map<string, ReturnType<typeof createMemory>>;
+
+const coevolution = new CoEvoLoop({
+  store,
+  schedule: new AlternatingSchedule({ phaseLength: 40 }),
+});
+const induction = new NightlyInduction({ minSamples: 3 });
+const memory = new CortexMemory({
+  llm,
+  now: Date.UTC(2026, 0, 1),
+  gate: { threshold: 0, retrievalThreshold: 0, sessionBudget: 64 },
+  // Individual training arms are synthetic-proxy validated; a host owns their scheduling and
+  // supplies the clock. Absent, this object graph costs nothing on any read path.
+  coevolution,
+  induction,
+});
+console.log(memory.coevolution()?.census().queries, memory.induction()?.census().runs);
+```
+
+The co-evolution loop composes the real core credit chain (`eligibilityTrace`, `assignCredit`,
+`applyCredit`), the gated residual router, a deterministic alternating schedule and relation-specific
+credit propagation. The nightly induction engine runs deterministic two-stage clustering, writes
+schemas, intentions and cross-domain core schemas into an independent graph, and never adds a
+second retriever: `expandTyped` still refuses `supersedes` edges and still traverses `causes` edges.
+The fixed-slot recurrent archive and stream-consistency check live in the core package as pure
+building blocks (`RecurrentArchive`, `softmaxDistribution`, `kullbackLeibler`,
+`streamConsistency`).
 
 ### 6.1.3 The extraction path, which was measured and withdrawn
 

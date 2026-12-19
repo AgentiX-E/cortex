@@ -18,6 +18,8 @@ import type { WidthPlanOptions } from './width.js';
 import type { TurnWindow } from './excerpt.js';
 import type { ResolutionMode } from './resolution.js';
 import type { MemoryLearningLoop } from './learning-loop.js';
+import type { CoEvoLoop } from './coevolution/loop.js';
+import type { NightlyInduction } from './induction/engine.js';
 
 /** The knobs the admission gates expose. */
 export type GateOptions = {
@@ -1065,6 +1067,23 @@ export type CortexMemoryOptions = {
    * published answer byte-identical. Reach it through `CortexMemory.learning()`.
    */
   learning?: MemoryLearningLoop;
+
+  /**
+   * Optional co-evolution loop (CoEvo-Mem-style alternating router/memory
+   * updates). Absent by default and never consulted on the answer path: a host
+   * that constructs one owns its exposure receipts and settles them out of band,
+   * so every published answer stays byte-identical. Reach it through
+   * `CortexMemory.coevolution()`.
+   */
+  coevolution?: CoEvoLoop;
+
+  /**
+   * Optional nightly induction engine (DCPM System 2). Writes only to its own
+   * `InductionGraph`, never to the typed retrieval edges or the prompt path, and
+   * requires an injected clock on every run. Absent by default; reach it through
+   * `CortexMemory.induction()`.
+   */
+  induction?: NightlyInduction;
 
   /**
    * Use the learning loop's fitted calibrator for the retrieval (abstention) gate.

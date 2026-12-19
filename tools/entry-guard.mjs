@@ -112,7 +112,15 @@ const PLAN = {
       // not catch the next four kilobytes of growth. What it still catches is what it was built for --
       // a native driver or an ONNX runtime is two orders of magnitude over this, and a `node:` builtin
       // reached from here fails the portable walk before size is consulted at all.
-      budget: 1352 * 1024,
+      // The **opt-in research components** (`cortex-core/src/archive`, `cortex-memory/src/coevolution`
+      // and `cortex-memory/src/induction`) are the next addition: the CoEvo-Mem / DCPM / RecMem
+      // evaluation, landed as host-injected opt-in classes with their own unit tests rather than as
+      // default-path behaviour. They measured **1,435,233 B (1,401 KiB)** in 55 files, 152,420 B over the
+      // prior reading (1,282,813 B). The same rule is applied to the new reading: 1,402 x 1.08 = 1,514
+      // KiB, recorded as 1,513 so the budget stays under its own arithmetic. The tripwire remains two
+      // orders of magnitude above an ONNX runtime or native driver, and the portable walk still refuses
+      // a `node:` builtin before size is consulted.
+      budget: 1513 * 1024,
     },
   ],
   // The ontology subpath is the third projection of a downstream consumer (NovaDB), which loads it
