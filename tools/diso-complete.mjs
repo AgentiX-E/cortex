@@ -29,9 +29,6 @@ import process from 'node:process';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = dirname(HERE);
 
-/** Per-call completion ceiling: a batch answer is a short JSON object of letters and item numbers. */
-const MAX_COMPLETION_TOKENS = 512;
-
 function usage() {
   console.error(
     'usage: node tools/diso-complete.mjs --input <cases.json> [--out completions.json] [--budget-cny 5] [--model deepseek-chat] [--batch-size 12] [--items-out items.json] [--items-only]',
@@ -178,17 +175,29 @@ async function main() {
     join(REPO, 'packages', 'cortex-ai', 'dist', 'index.js'),
     'cortex-ai provider adapters',
   );
+  // The model line decides both the completion ceiling and the transport allowance: a reasoning
+  // line spends tokens on its chain of thought before the JSON answer and needs the longer
+  // deadline, while `deepseek-chat` keeps the short ceiling and the default transport. The rates
+  // follow the same line, so the budget guard prices the model that is actually called.
+  const rates = llms.llms4olDeepSeekRates(options.model);
+  const maxCompletionTokens = llms.llms4olMaxCompletionTokens('B', options.model);
+  const transport = llms.llms4olTransportOptions(options.model, 'default', 'default');
   const baseUrl = process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1';
-  const llm = new ai.OpenAICompatibleLLM({ baseUrl, apiKey, model: options.model });
+  const llm = new ai.OpenAICompatibleLLM({
+    baseUrl,
+    apiKey,
+    model: options.model,
+    ...transport,
+  });
   const tally = ai.createUsageTally();
   let restore = () => {};
   restore = ai.observeUsage((usage, truncated, call) => tally.record(usage, truncated, call));
 
-  const rates = llms.llms4olDeepSeekRates(options.model);
   const meta = {
     arm: 'deepseek-completion',
     model: options.model,
     budgetCny: options.budgetCny,
+    maxCompletionTokens,
     batchSize: options.batchSize,
     items: totalItems,
     batches: totalBatches,
@@ -225,7 +234,7 @@ async function main() {
             spentCny,
             options.budgetCny,
             promptEstimate,
-            MAX_COMPLETION_TOKENS,
+            maxCompletionTokens,
             rates,
           )
         ) {
@@ -238,7 +247,7 @@ async function main() {
         try {
           reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
             temperature: 0,
-            maxTokens: MAX_COMPLETION_TOKENS,
+            maxTokens: maxCompletionTokens,
           });
         } catch (error) {
           meta.failedCalls += 1;

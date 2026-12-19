@@ -353,3 +353,16 @@ def test_complete_stops_before_the_first_call_when_the_budget_cannot_cover_it(tm
     assert payload["meta"]["budgetStopped"] == 1
     assert payload["meta"]["complete"] is False
     assert payload["completions"]["s-t"] == []
+
+
+def test_complete_adapts_the_ceiling_and_rates_to_a_reasoning_model(tmp_path: Path) -> None:
+    reply = json.dumps({"matches": [{"item": 1, "choice": "b"}, {"item": 2, "choice": None}]})
+    result, recorded, payload = run_stub(tmp_path, reply, "--model", "deepseek-reasoner")
+    assert result.returncode == 0, result.stderr
+    meta = payload["meta"]
+    assert meta["model"] == "deepseek-reasoner"
+    assert meta["maxCompletionTokens"] == 12288
+    assert recorded[0]["max_tokens"] == 12288
+    # A reasoning line is priced at the Pro ceiling (9 / 27 CNY per million tokens): 120 prompt and
+    # 30 completion tokens are 0.00108 + 0.00081 = 0.00189 CNY, not the Flash 0.00048.
+    assert abs(meta["spentCny"] - 0.00189) < 1e-9
