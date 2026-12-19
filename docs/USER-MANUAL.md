@@ -1712,18 +1712,25 @@ reports both orders on the same queries. Across the six BEIR collections over th
 paired delta -0.0630, 95% bootstrap CI [-0.0710, -0.0547], 3,727 queries; fused top-30 reordered, top-100
 on TREC-COVID): only FiQA improved by 1.21 points, while ArguAna fell 14.76, SciFact 3.96, SciDocs 2.15,
 TREC-COVID 0.93 and NFCorpus 0.33. `BAAI/bge-reranker-base` fell on both collections it was tried on:
-SciFact 0.7382 to 0.7238 and NFCorpus 0.3634 to 0.3338. On the five collections that finished under the channel depth
-described above (`candidates: 100`, rerank pool 30, top-10 scored; 2,321 queries)
-`BAAI/bge-reranker-v2-m3-int8` reached 0.5047 against 0.4856 for the fused order (pooled paired +0.0141,
-95% CI [+0.0069, +0.0213], 646 wins / 1,075 ties / 600 losses) while giving back 0.69 points on
-NFCorpus and 1.29 on SciDocs, and `jinaai/jina-reranker-v2-base-multilingual` beat the fused order on all
-five (SciFact 0.7382 to 0.7759, NFCorpus 0.3634 to 0.3772, FiQA 0.3628 to 0.4443, SciDocs 0.1951 to
-0.1964, TREC-COVID 0.7682 to 0.8113): macro 0.4856 to 0.5210, pooled paired +0.0310, 95% CI [+0.0242,
-+0.0377], 713 wins / 1,101 ties / 507 losses. The ArguAna run did not finish inside the 350-minute job
-ceiling, so both readings are over five collections and the sixth is open. A cross-encoder replaces the
-order of the pool with its own and therefore caps the head at its own quality; enable it only after it
-beats the fused order on a held-out collection, and read `rerankDegraded` beside `rerankChanged` in the
-census to see whether it ran and actually moved anything.
+SciFact 0.7382 to 0.7238 and NFCorpus 0.3634 to 0.3338. On all six collections under the channel depth
+described above (`candidates: 100`, rerank pool 30, top-10 scored; 3,727 queries; the ArguAna run was
+taken by sharding the queries across six jobs and re-adding their ledgers, which equals the unsharded
+reading) `BAAI/bge-reranker-v2-m3-int8` reached 0.5084 macro nDCG@10 against 0.5027 for the fused order
+(pooled paired -0.0144, 95% CI [-0.0235, -0.0053], 1,083 wins / 1,452 ties / 1,192 losses): it gained on
+SciFact (0.7382 to 0.7478), FiQA (0.3628 to 0.4291) and TREC-COVID (0.7682 to 0.8079), and gave back on
+NFCorpus (0.3634 to 0.3565), SciDocs (0.1951 to 0.1822) and ArguAna (0.5882 to 0.5266, a 6.15-point loss
+over 1,406 queries). `jinaai/jina-reranker-v2-base-multilingual` reached 0.5216 against 0.5027 (pooled
+paired -0.0046, 95% CI [-0.0121, +0.0028], 1,055 wins / 1,603 ties / 1,069 losses): it beat the fused
+order on SciFact (0.7382 to 0.7759), NFCorpus (0.3634 to 0.3772), FiQA (0.3628 to 0.4443), SciDocs
+(0.1951 to 0.1964) and TREC-COVID (0.7682 to 0.8113), and gave back on ArguAna (0.5881 to 0.5247, 6.35
+points). On ArguAna the fused order itself (0.5881) trails the dense channel (0.5972) while a
+dense-weighted fusion (`channelWeights: { lexical: 1, vector: 3 }`) reaches 0.6134, above both
+cross-encoders there. A cross-encoder replaces the order of the pool with its own and therefore caps the
+head at its own quality: the macro gain over six collections is real (jina +1.90 points, bge +0.57) while
+the pooled per-query delta is not positive on either and is significantly negative for bge, because one
+large collection can reverse the vote. Enable it only after it beats the fused order on a held-out
+collection, and read `rerankDegraded` beside `rerankChanged` in the census to see whether it ran and
+actually moved anything.
 
 ### 6.10 What a query term is worth
 
