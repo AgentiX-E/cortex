@@ -131,10 +131,13 @@ function individualKeys(entry) {
  *
  * An individual's keys are its label (or local name when unlabelled) and the short single-line
  * `rdfs:comment` aliases the converter keeps. A key shared by two entities on either side is
- * ambiguous and never matched; after collecting candidate edges from keys unique on both sides,
- * only edges whose source has exactly one candidate and whose target has exactly one candidate
- * survive. On the DISO pairs this lets a JC3IEDM code individual (`ABW`, comment "Aruba") meet a
- * MIO `Country_..._ARUBA` individual without any model call, while refusing shared labels.
+ * ambiguous and never matched; an edge is proposed for every key held by exactly one source and
+ * exactly one target. The reference aligns same-named entities many-to-many, so one entity may
+ * hold several edges through different keys (a JC3IEDM code `LUX` meets both the unit `lux` and
+ * `Country_LU_LUXEMBOURG` through its label and its "Luxembourg" alias); uniqueness is enforced per
+ * key, not by a one-edge degree limit. On the DISO pairs this lets a JC3IEDM code individual
+ * (`ABW`, comment "Aruba") meet a MIO `Country_..._ARUBA` individual without any model call, while
+ * refusing shared labels.
  */
 function proposeIndividuals(sourceIndividuals, targetIndividuals) {
   const source = Array.isArray(sourceIndividuals) ? sourceIndividuals : [];
@@ -159,18 +162,11 @@ function proposeIndividuals(sourceIndividuals, targetIndividuals) {
     if (right === undefined || right.count !== 1) continue;
     edges.push({ source: left.id, target: right.id });
   }
-  const sourceDegree = new Map();
-  const targetDegree = new Map();
-  for (const edge of edges) {
-    sourceDegree.set(edge.source, (sourceDegree.get(edge.source) ?? 0) + 1);
-    targetDegree.set(edge.target, (targetDegree.get(edge.target) ?? 0) + 1);
-  }
   const seen = new Set();
   const pairs = [];
   for (const edge of edges) {
     const id = `${edge.source}\u0000${edge.target}`;
     if (seen.has(id)) continue;
-    if (sourceDegree.get(edge.source) !== 1 || targetDegree.get(edge.target) !== 1) continue;
     seen.add(id);
     pairs.push(edge);
   }

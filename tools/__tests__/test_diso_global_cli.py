@@ -272,3 +272,47 @@ def test_individual_qualifier_stripping_matches_base_names_and_stays_ambiguous(t
     assert result.returncode == 0, result.stderr
     # Both base-name matches survive; the two stripped "Unit" sources collide and stay unmatched.
     assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=2/2/2)" in result.stdout
+
+
+def test_one_individual_matches_several_targets_through_different_keys(tmp_path: Path) -> None:
+    """A many-to-many reference lets one entity hold an edge per unique key."""
+    source = {
+        "document": {"id": "http://s.example/onto", "classes": [], "properties": []},
+        "classes": [],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [{"id": f"{SOURCE}LUX", "label": "LUX", "aliases": ["Luxembourg"]}],
+    }
+    target = {
+        "document": {"id": "http://t.example/onto", "classes": [], "properties": []},
+        "classes": [],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [
+            {"id": f"{TARGET}lux", "label": "lux"},
+            {"id": f"{TARGET}luxembourg", "label": "LUXEMBOURG"},
+        ],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}LUX", "target": f"{TARGET}lux"},
+                    {"source": f"{SOURCE}LUX", "target": f"{TARGET}luxembourg"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}LUX", "target": f"{TARGET}lux"},
+                    {"source": f"{SOURCE}LUX", "target": f"{TARGET}luxembourg"},
+                ],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    result = run_cli("--input", str(input_path))
+    assert result.returncode == 0, result.stderr
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=2/2/2)" in result.stdout
