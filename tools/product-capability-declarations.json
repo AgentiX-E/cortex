@@ -374,6 +374,15 @@
       "site": "packages/cortex-memory/src/disclosure/governance.ts",
       "d3": "declared: reads the owner and revision the write path stamped onto the stored facts, the boundary each row already declares, and the reader asking -- never the wording",
       "reason": "CLOSES ONE OF THE FOUR NAMED PRODUCT GAPS (governance surface: version + ownership + permission; TencentDB Agent Memory / MemOS 2.0 Memory Hub). TriageWriter stamps owner (TriageWriterOptions.owner, forwarded from DisclosureSessionOptions.owner) and a version counter (1 at admit, +1 on revise/setStale/promote/release; absent rows read as 1) onto AdmittedFact; DisclosureSession.governance() exposes governanceOf over both stores and DisclosureSession.canRead() answers mayRead -- private rows readable only by the owner on a private task, shared rows by any shared task and by their owner, unowned private rows denied (fail closed). Reachability is not a measurement: no benchmark arm prices governance yet."
+    },
+    {
+      "id": 42,
+      "capability": "verifiable erasure closure: the receipt asked, then the stores and erasers asked again",
+      "expect": "product",
+      "symbol": "erasureVerificationOf",
+      "site": "packages/cortex-memory/src/disclosure/erasure-verification.ts",
+      "d3": "declared: reads the erasure record the queue wrote, the fact rows and surface rows the session's stores hold, and the entries the attached erasers report holding -- the wording only from the caller",
+      "reason": "CLOSES ONE OF THE FOUR NAMED PRODUCT GAPS (verifiable erasure: row 10 and the census measured a fixture, not a deployment's own stores). DisclosureSession.verifyErasure(id, { text }) asks the erasure record for its state (not-recorded / incomplete / erased), counts fact rows still stored under the id in both stores, and with wording counts occurrences of it across every row of erasureSurfaces(table) and every attached eraser's held() -- clean only when the record is closed, facts 0, and copies 0 when wording was offered. Reachability is not a measurement: no benchmark arm prices erasure verification yet."
     }
   ],
   "boundary": [

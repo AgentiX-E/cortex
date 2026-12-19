@@ -38,6 +38,7 @@ import {
   ReadSideAssembler,
   TriageError,
   TriageWriter,
+  erasureSurfaces,
   type Admission,
   type KnowledgeCard,
   type OutputScan,
@@ -56,6 +57,11 @@ import {
   type GovernanceReader,
   type RecordGovernance,
 } from './governance.js';
+import {
+  erasureVerificationOf,
+  residueOf,
+  type ErasureVerification,
+} from './erasure-verification.js';
 
 export type DisclosureSessionOptions = {
   /**
@@ -156,6 +162,8 @@ export class DisclosureSession {
   private readonly proposer: TriageProposer | undefined;
   private readonly table: string;
   private readonly now: () => number;
+  /** Every eraser the session was handed, asked together when an erasure is verified. */
+  private readonly erasers: readonly (VectorEraser | TextEraser)[];
 
   constructor(options: DisclosureSessionOptions) {
     const federation = new FederatedStorage({ private: options.private, shared: options.shared });
@@ -176,6 +184,11 @@ export class DisclosureSession {
     this.proposer = options.proposer;
     this.table = options.table ?? 'facts';
     this.now = options.now ?? (() => Date.now());
+    const erasers: (VectorEraser | TextEraser)[] = [];
+    for (const eraser of [options.vectors, options.turns, options.atoms]) {
+      if (eraser !== undefined) erasers.push(eraser);
+    }
+    this.erasers = erasers;
   }
 
   /**
@@ -385,6 +398,49 @@ export class DisclosureSession {
   async canRead(id: string, reader: GovernanceReader): Promise<boolean> {
     const record = (await this.governance()).find((candidate) => candidate.id === id);
     return record !== undefined && mayRead(record, reader);
+  }
+
+  /**
+   * Whether an erasure held: the receipt asked, and the stores and erasers asked again.
+   *
+   * `forget()`'s record is the claim the erasure made while it ran; this is the independent reading
+   * a person or an auditor takes afterwards. The record answers `state`; the fact rows still stored
+   * under the id in either store are counted now; and when `text` is offered, every row of the
+   * declared surfaces (`erasureSurfaces`) and every attached eraser (`vectors`, `turns`, `atoms`)
+   * is asked how many copies of that wording it still holds. `clean` is true only when all three
+   * agree -- so a correctly closed record beside a cache the boundary was never handed reports a
+   * copy, not a clean store.
+   *
+   * A surface the session was not given is not checked, and the wording is the caller's to supply
+   * because the record deliberately carries none (nor a digest of it). Offer the wording as it was
+   * stored: rows match any substring of it, while an eraser is addressed by the exact text it keyed
+   * on and a fragment can miss the entry a whole sentence finds. Without `text` the verdict is
+   * structural and leaves `copies` out.
+   */
+  async verifyErasure(id: string, options: { text?: string } = {}): Promise<ErasureVerification> {
+    const record = await this.queue.erasure(id);
+    let facts = 0;
+    for (const scope of ['private', 'shared'] as const) {
+      if ((await this.federation.get<unknown>(`${scope}/${this.table}`, id)) !== undefined) {
+        facts += 1;
+      }
+    }
+    let copies: number | undefined;
+    if (options.text !== undefined) {
+      let found = 0;
+      for (const surface of erasureSurfaces(this.table)) {
+        const rows = await this.federation.query<unknown>(`${surface.scope}/${surface.name}`, {});
+        found += residueOf(rows, options.text);
+      }
+      for (const eraser of this.erasers) found += await eraser.held([options.text]);
+      copies = found;
+    }
+    return erasureVerificationOf({
+      id,
+      record,
+      facts,
+      ...(copies === undefined ? {} : { copies }),
+    });
   }
 
   private async require(id: string): Promise<KnowledgeCard> {

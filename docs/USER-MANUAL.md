@@ -1120,6 +1120,35 @@ files:
 | The cache no longer answers for it | `record.removed.vectors` counts the entries removed, and the vectors of a sentence nobody erased are still there                                                                                                                         |
 | The transcript no longer holds it  | `record.removed.turns` counts the turns removed, and a sentence nobody erased is still there — `tools/erasure-census.mjs` reads the corpus as its eighth surface                                                                         |
 
+The record is the erasure's own claim; `verifyErasure()` is the independent reading taken
+afterwards, from the stores as they are now. It asks the record for its state, counts the fact rows
+still stored under the id in both stores, and -- when you hand back the wording -- counts every
+occurrence of it across every row of the four declared surfaces and across every eraser attached to
+the session (`vectors`, `turns`, `atoms`). `clean` is true only when the record is closed, no fact
+row is left and the copy count is zero whenever wording was offered. The record deliberately carries
+no wording and no digest of one, so supplying the wording is the auditor's half of the check; rows
+match any substring of it, while an eraser is addressed by the exact text it keyed on, so offer the
+wording as it was stored.
+
+```ts
+import type { DisclosureSession } from '@agentix-e/cortex-memory';
+
+declare const session: DisclosureSession;
+
+const verdict = await session.verifyErasure('f1', {
+  text: 'Falcon is the code name for the Helix Bio acquisition.',
+});
+console.log(verdict); // { id: 'f1', state: 'erased', facts: 0, copies: 0, clean: true }
+// Without wording the check is structural and leaves `copies` out rather than reporting a zero:
+const structural = await session.verifyErasure('f1');
+console.log(structural); // { id: 'f1', state: 'erased', facts: 0, clean: true }
+```
+
+Three states answer the record's side: `not-recorded` (no erasure receipt for the id), `incomplete`
+(a record opened and never closed -- the visible state a crash leaves, never reported as an erasure)
+and `erased` (closed). A closed record beside a cache the boundary was never handed therefore reads
+`clean: false` with a copy in `copies`, rather than a clean store.
+
 What the tombstone **cannot** say, and this is deliberate: what the card was about. Beyond the rule id
 that claimed it (`rule`, and `null` for a sentence no rule recognised), every candidate field — the
 topic, a summary, even the length of the sentence — is a reconstruction channel, which is exactly what

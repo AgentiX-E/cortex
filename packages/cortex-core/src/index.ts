@@ -252,7 +252,9 @@ export { RELEASE_TOKEN, type ReleaseRecord } from './triage/release.js';
 export {
   ERASURE_REASONS,
   ERASURE_TOKEN,
+  erasureSurfaces,
   isErased,
+  stringsIn,
   type ErasureReason,
   type ErasureRecord,
   // The contract for a copy of a wording that lives outside the enumerated rows. Exported because the

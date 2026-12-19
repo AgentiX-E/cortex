@@ -166,6 +166,13 @@ export {
   type GovernanceReader,
   type RecordGovernance,
 } from './disclosure/governance.js';
+// Verifiable erasure closure: the receipt asked, then the stores and erasers asked again -- whether an
+// erasure actually held, independently of the counts recorded while it ran.
+export {
+  erasureVerificationOf,
+  residueOf,
+  type ErasureVerification,
+} from './disclosure/erasure-verification.js';
 
 // retrieval
 // The product's own index: postings over `contentTerms`, an optional vector channel through an injected
