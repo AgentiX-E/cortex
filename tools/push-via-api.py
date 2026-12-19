@@ -18,6 +18,7 @@ matters, so content is what is compared.
 Usage: python3 tools/push-via-api.py
 """
 import base64
+import gzip
 import json
 import subprocess
 import sys
@@ -164,14 +165,37 @@ def git(*args: str) -> str:
 
 
 def remote_blobs(tree_sha: str) -> dict[str, str]:
-    """Every blob under a remote tree, as path -> SHA."""
-    result = req("GET", f"/repos/{repo()}/git/trees/{tree_sha}?recursive=1")
+    """Every blob under a remote tree, as path -> SHA.
+
+    Asked for compressed: the recursive listing of this repository is about 600 KB uncompressed
+    and the sandbox proxy intermittently truncates a response of that size (`IncompleteRead`),
+    while the gzip body is about 125 KB and arrives intact. Each attempt is retried on a transport
+    error, and a truncated listing is still fatal rather than silently treated as complete.
+    """
+    request = urllib.request.Request(
+        f"https://api.github.com/repos/{repo()}/git/trees/{tree_sha}?recursive=1"
+    )
+    request.add_header("Authorization", f"Bearer {token()}")
+    request.add_header("Accept", "application/vnd.github+json")
+    request.add_header("Accept-Encoding", "gzip")
+    for attempt in range(6):
+        try:
+            with urllib.request.urlopen(request, timeout=90) as response:
+                body = response.read()
+                if response.headers.get("Content-Encoding") == "gzip":
+                    body = gzip.decompress(body)
+                result = json.loads(body)
+                break
+        except Exception as error:  # noqa: BLE001 - transport layer, retried uniformly
+            if attempt < 5:
+                time.sleep(2 * (attempt + 1))
+                continue
+            sys.exit(f"remote tree listing failed: {error}")
     if result.get("truncated"):
         sys.exit("remote tree listing truncated; cannot verify completeness")
     return {
         item["path"]: item["sha"] for item in result.get("tree", []) if item["type"] == "blob"
     }
-
 
 def local_blobs(tree_sha: str) -> dict[str, str]:
     """Every blob in a local tree, as path -> SHA. The local half of a comparison."""
