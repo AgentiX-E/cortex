@@ -6,10 +6,12 @@
  *
  * `tools/diso-global.mjs` emits the deterministic lexical alignment (0 model calls, 0 CNY). The
  * completion arm is the next stage of that harness: for every source class the lexical zone left
- * unmatched and for which a closed candidate list exists (an ambiguous shared label, or a target
- * whose token set reaches the Jaccard threshold), it asks the model to choose one candidate or
- * null. The candidate list itself is built by `ontology-diso-completion.ts`; the parser maps the
- * answer's letters back to declared candidate IDs and refuses anything else by kind.
+ * unmatched and for which a closed candidate list exists (an ambiguous shared label, a target
+ * whose token set reaches the Jaccard threshold, or the same stemmed token bag), it asks the model
+ * to choose the candidates that denote the same concept (possibly several when the reference
+ * aligns same-named entities many-to-many) or none. The candidate list itself is built by
+ * `ontology-diso-completion.ts`; the parser maps the answer's letters back to declared candidate
+ * IDs and refuses anything else by kind.
  *
  * The arm never edits the lexical prediction: `diso-global.mjs --completions` merges these
  * selections only where neither endpoint is already matched, so a lexical proposal cannot be
@@ -288,19 +290,34 @@ async function main() {
   const completions = {};
   for (const entry of cases) {
     const matched = matchedByCase.get(entry.id);
-    const usedSources = new Set(matched.sources);
-    const usedTargets = new Set(matched.targets);
+    const baseSources = new Set(matched.sources);
+    const baseTargets = new Set(matched.targets);
+    const seenPairs = new Set();
     const chosen = [];
     const ordered = [...selectionsByCase.get(entry.id)].sort((left, right) =>
-      left.source < right.source ? -1 : left.source > right.source ? 1 : 0,
+      left.source < right.source
+        ? -1
+        : left.source > right.source
+          ? 1
+          : left.target < right.target
+            ? -1
+            : left.target > right.target
+              ? 1
+              : 0,
     );
     for (const selection of ordered) {
-      if (usedSources.has(selection.source) || usedTargets.has(selection.target)) {
+      const key = `${selection.source}\u0000${selection.target}`;
+      // A class may have several same-named counterparts on the other side and several source
+      // classes may share one target, so only the lexical zone and an exact repeat are refused.
+      if (
+        baseSources.has(selection.source) ||
+        baseTargets.has(selection.target) ||
+        seenPairs.has(key)
+      ) {
         meta.conflictsDropped += 1;
         continue;
       }
-      usedSources.add(selection.source);
-      usedTargets.add(selection.target);
+      seenPairs.add(key);
       chosen.push({ source: selection.source, target: selection.target });
     }
     completions[entry.id] = chosen;

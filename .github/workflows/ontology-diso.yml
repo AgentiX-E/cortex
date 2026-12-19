@@ -26,12 +26,15 @@
 #
 # With `complete=on` the workflow first runs `tools/diso-complete.mjs`: for every unmatched class
 # it builds a closed candidate list deterministically (`ambiguous-label` pairs sharing a folded
-# label, plus `token-overlap` pairs with camelCase/symbol token Jaccard >= 0.6, top-10), asks
-# DeepSeek to pick one candidate or null per item in fixed batches, charges every call against
-# `budget_cny` at the declared worst-case rates before it is made, and records the bill beside the
-# selections. `diso-global.mjs --completions` then merges the selections with the deterministic
-# lexical pairs (dropping any pair that collides with an existing source or target) before the
-# same official validator and scorer run. An off arm stays byte-identical to the lexical baseline.
+# label, `token-overlap` pairs with token Jaccard >= 0.6, and `token-bag` pairs with the same
+# stemmed token set, top-10), asks DeepSeek to choose the candidates that denote the same concept
+# (possibly several: the DISO references align same-named entities many-to-many) in fixed batches,
+# charges every call against `budget_cny` at the declared worst-case rates before it is made, and
+# records the bill beside the selections. Each class line carries a compact namespace hint so the
+# model can recognise a shared vocabulary. `diso-global.mjs --completions` then merges the
+# selections with the deterministic lexical pairs (dropping a pair that collides with the lexical
+# zone; completion pairs may share endpoints with each other) before the same official validator
+# and scorer run. An off arm stays byte-identical to the lexical baseline.
 #
 # ## Why it is dispatch-only
 #

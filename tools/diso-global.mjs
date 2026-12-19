@@ -291,8 +291,9 @@ async function main() {
       if (!Array.isArray(extra)) {
         throw new Error(`${options.completions}: completions for ${entry.id} is not a list`);
       }
-      const usedSources = new Set(basePairs.map((pair) => pair.source));
-      const usedTargets = new Set(basePairs.map((pair) => pair.target));
+      const baseSources = new Set(basePairs.map((pair) => pair.source));
+      const baseTargets = new Set(basePairs.map((pair) => pair.target));
+      const seenPairs = new Set(basePairs.map((pair) => `${pair.source}\u0000${pair.target}`));
       const accepted = [];
       for (const pair of extra) {
         if (
@@ -305,12 +306,14 @@ async function main() {
             `${options.completions}: completion for ${entry.id} needs string source and target`,
           );
         }
-        if (usedSources.has(pair.source) || usedTargets.has(pair.target)) {
+        // The DISO references align same-named entities many-to-many, so completions may share an
+        // endpoint with each other; only a lexical proposal or an exact repeat is refused.
+        const key = `${pair.source}\u0000${pair.target}`;
+        if (baseSources.has(pair.source) || baseTargets.has(pair.target) || seenPairs.has(key)) {
           completionDropped += 1;
           continue;
         }
-        usedSources.add(pair.source);
-        usedTargets.add(pair.target);
+        seenPairs.add(key);
         accepted.push({ source: pair.source, target: pair.target });
         completionAdded += 1;
       }

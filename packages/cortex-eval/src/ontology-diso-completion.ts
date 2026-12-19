@@ -136,6 +136,16 @@ function foldLabel(text: string): string | null {
   return folded === '' ? null : folded;
 }
 
+/**
+ * Fold the two productive British spellings to their American form so that an abbreviation or
+ * variant such as `ORGANISATION` meets `Organization` without any ontology-specific table.
+ */
+function foldSpelling(token: string): string {
+  if (token.length > 6 && token.endsWith('isation')) return `${token.slice(0, -7)}ization`;
+  if (token.length > 4 && token.endsWith('ise')) return `${token.slice(0, -3)}ize`;
+  return token;
+}
+
 function tokenSet(text: string): ReadonlySet<string> {
   const spaced = text
     .replace(/([a-z0-9])([A-Z])/gu, '$1 $2')
@@ -145,7 +155,7 @@ function tokenSet(text: string): ReadonlySet<string> {
     spaced
       .split(' ')
       .filter((word) => word !== '')
-      .map((word) => word.toLowerCase()),
+      .map((word) => foldSpelling(word.toLowerCase())),
   );
 }
 
@@ -328,13 +338,35 @@ export function chunkDisoCompletionItems(
 const COMPLETION_SYSTEM_PROMPT = [
   'You match classes between two ontologies.',
   'For each numbered source class you are given a closed list of candidate target classes labelled a, b, ...',
-  'Choose the one candidate that denotes the same concept as the source class, or null when none does or you are not sure.',
-  'Choose at most one candidate per source class and use each candidate for at most one source class. Never choose a candidate that is not listed.',
-  'Reply with a JSON object only: {"matches":[{"item":1,"choice":"a"},{"item":2,"choice":null}]} covering every item.',
+  'Each class is shown as: label [namespace hint] (subclass of parents).',
+  'Choose every candidate that denotes the same concept as the source class.',
+  'Choose one candidate normally, choose several when the source class has several same-named counterparts in the target ontology or several listed candidates are equivalent to it, and choose none only when no listed candidate denotes the same concept.',
+  'Different source classes may choose the same candidate, and one source class may choose several candidates. Never choose a candidate that is not listed.',
+  'Reply with a JSON object only: {"matches":[{"item":1,"choices":["a"]},{"item":2,"choices":[]}]} covering every item.',
 ].join(' ');
 
-function describeClass(label: string, parents: readonly string[]): string {
-  return parents.length === 0 ? label : `${label} (subclass of ${parents.join(', ')})`;
+/**
+ * A short namespace hint for a class IRI: the last meaningful namespace segment and the local
+ * name, e.g. `foaf/Person`, `BrickTag#Active`, `unit/SEC`, `JC3IEDM#ACTION`. It lets the model
+ * recognise that two same-labelled classes come from the same vocabulary (schema.org to
+ * schema.org, foaf to foaf) without paying for a full IRI in every prompt line.
+ */
+function iriHint(id: string): string {
+  const hash = id.lastIndexOf('#');
+  const local = hash >= 0 ? id.slice(hash + 1) : id.slice(id.lastIndexOf('/') + 1);
+  const head = hash >= 0 ? id.slice(0, hash) : id.slice(0, id.length - local.length);
+  const segments = head
+    .split('/')
+    .filter((segment) => segment !== '' && !/^https?:$/u.test(segment));
+  let name = segments.pop() ?? '';
+  if (/^\d+(\.\d+)*$/u.test(name)) name = segments.pop() ?? name;
+  name = name.replace(/\.(owl|rdf|rdfs|ttl|xml)$/u, '');
+  return name === '' ? local : `${name}${hash >= 0 ? '#' : '/'}${local}`;
+}
+
+function describeClass(label: string, parents: readonly string[], id: string): string {
+  const named = `${label} [${iriHint(id)}]`;
+  return parents.length === 0 ? named : `${named} (subclass of ${parents.join(', ')})`;
 }
 
 /** Build the prompt for one batch of items of a pair. */
@@ -344,10 +376,10 @@ export function buildDisoCompletionPrompt(
 ): DisoCompletionPrompt {
   const lines: string[] = [];
   items.forEach((item, position) => {
-    lines.push(`${position + 1}. source: ${describeClass(item.label, item.parents)}`);
+    lines.push(`${position + 1}. source: ${describeClass(item.label, item.parents, item.source)}`);
     item.candidates.forEach((candidate, index) => {
       lines.push(
-        `   ${String.fromCharCode(97 + index)}) ${describeClass(candidate.label, candidate.parents)}`,
+        `   ${String.fromCharCode(97 + index)}) ${describeClass(candidate.label, candidate.parents, candidate.id)}`,
       );
     });
   });
@@ -401,13 +433,17 @@ function emptyDropped(): DisoCompletionDropped {
 /**
  * Read one completion answer back into declared candidate IDs.
  *
- * The answer is a JSON object whose `matches` array carries one entry per item number; `choice` is
- * a candidate letter or null. The parser accepts the object whole or between its first `{` and
+ * The answer is a JSON object whose `matches` array carries entries with an item number and
+ * either `choices` (an array of candidate letters, possibly empty) or the single-letter `choice`
+ * form. A class may match several listed candidates (several same-named counterparts in the
+ * target) and several source classes may match the same candidate (several same-named source
+ * classes), so the parser does not impose one-to-one uniqueness; it only maps letters back to the
+ * candidates declared for that item. It accepts the object whole or between its first `{` and
  * last `}`, refuses an answer without a `matches` array by name, and counts every rejected entry
- * by kind rather than guessing: `malformed` (not an object), `outOfRange` (item not an integer in
- * 1..items.length), `badChoice` (choice not a listed candidate letter), `duplicateItem` (the same
- * item answered twice) and `duplicateTarget` (a candidate already selected for an earlier item).
- * A null, empty-string or missing choice is an abstention, not a rejection.
+ * by kind: `malformed` (not an object), `outOfRange` (item not an integer in 1..items.length),
+ * `badChoice` (a choice that is not a listed candidate letter), `duplicateItem` (the same item
+ * answered twice) and `duplicateTarget` (the same candidate repeated inside one item). A null,
+ * empty-string, empty-list or missing choice is an abstention, not a rejection.
  */
 export function parseDisoCompletion(
   content: string,
@@ -420,7 +456,7 @@ export function parseDisoCompletion(
     return Object.freeze({ ok: false as const, code: 'missing-matches' as const });
   }
   const seenItems = new Set<number>();
-  const selectedTargets = new Set<string>();
+  const selectedPairs = new Set<string>();
   const selections: DisoCompletionSelection[] = [];
   const dropped = {
     malformed: 0,
@@ -445,31 +481,38 @@ export function parseDisoCompletion(
       dropped.outOfRange += 1;
       continue;
     }
-    const choice = record.choice;
-    if (choice === null || choice === undefined || choice === '') continue;
-    if (typeof choice !== 'string') {
-      dropped.badChoice += 1;
-      continue;
-    }
-    const letter = choice.trim().toLowerCase();
-    const index = letter.length === 1 ? letter.charCodeAt(0) - 97 : -1;
-    const item = items[itemNumber - 1] as DisoCompletionItem;
-    if (index < 0 || index >= item.candidates.length) {
-      dropped.badChoice += 1;
-      continue;
-    }
+    const raw = record.choices !== undefined ? record.choices : record.choice;
+    if (raw === null || raw === undefined || raw === '') continue;
+    const rawChoices = Array.isArray(raw) ? raw : [raw];
+    if (rawChoices.length === 0) continue;
     if (seenItems.has(itemNumber)) {
       dropped.duplicateItem += 1;
       continue;
     }
-    const candidate = item.candidates[index] as DisoCompletionCandidate;
-    if (selectedTargets.has(candidate.id)) {
-      dropped.duplicateTarget += 1;
-      continue;
+    const item = items[itemNumber - 1] as DisoCompletionItem;
+    let accepted = false;
+    for (const rawChoice of rawChoices) {
+      if (typeof rawChoice !== 'string') {
+        dropped.badChoice += 1;
+        continue;
+      }
+      const letter = rawChoice.trim().toLowerCase();
+      const index = letter.length === 1 ? letter.charCodeAt(0) - 97 : -1;
+      if (index < 0 || index >= item.candidates.length) {
+        dropped.badChoice += 1;
+        continue;
+      }
+      const candidate = item.candidates[index] as DisoCompletionCandidate;
+      const pairKey = `${String(itemNumber)}\u0000${candidate.id}`;
+      if (selectedPairs.has(pairKey)) {
+        dropped.duplicateTarget += 1;
+        continue;
+      }
+      selectedPairs.add(pairKey);
+      accepted = true;
+      selections.push(Object.freeze({ source: item.source, target: candidate.id }));
     }
-    seenItems.add(itemNumber);
-    selectedTargets.add(candidate.id);
-    selections.push(Object.freeze({ source: item.source, target: candidate.id }));
+    if (accepted) seenItems.add(itemNumber);
   }
   selections.sort((left, right) => codePointCompare(left.source, right.source));
   return Object.freeze({

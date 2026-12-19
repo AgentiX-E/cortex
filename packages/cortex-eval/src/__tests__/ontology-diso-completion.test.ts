@@ -125,6 +125,24 @@ describe('buildDisoCompletionItems', () => {
     ]);
   });
 
+  it('matches British and American spellings of the same token', () => {
+    const source = document('s', [
+      { id: `${S}Organisation`, label: 'ORGANISATION' },
+      { id: `${S}Realise`, label: 'Realise' },
+    ]);
+    const target = document('t', [
+      { id: `${T}Organization`, label: 'Organization' },
+      { id: `${T}Realize`, label: 'Realize' },
+    ]);
+    const items = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
+    expect(items.map((item) => [item.label, item.rule])).toEqual([
+      ['ORGANISATION', 'token-overlap'],
+      ['Realise', 'token-overlap'],
+    ]);
+    expect(items[0]?.candidates.map((one) => one.id)).toEqual([`${T}Organization`]);
+    expect(items[1]?.candidates.map((one) => one.id)).toEqual([`${T}Realize`]);
+  });
+
   it('drops the same IRI from a token-bag list and leaves unrelated sources out', () => {
     const shared = `${S}Thing`;
     const source = document('s', [
@@ -288,16 +306,62 @@ describe('chunkDisoCompletionItems', () => {
 });
 
 describe('buildDisoCompletionPrompt', () => {
-  it('renders source and candidate parents and letters candidates in order', () => {
+  it('renders source and candidate hints and parents and letters candidates in order', () => {
     const prompt = buildDisoCompletionPrompt('s-t', itemFixture());
     expect(prompt.system).toContain('closed list of candidate target classes');
+    expect(prompt.system).toContain('Choose every candidate');
+    expect(prompt.system).toContain('"choices"');
     expect(prompt.user).toContain('Pair: s-t');
-    expect(prompt.user).toContain('1. source: Alpha Beta (subclass of Parent)');
-    expect(prompt.user).toContain('   a) Alpha Beta (subclass of Root, Other)');
-    expect(prompt.user).toContain('   b) Alpha');
-    expect(prompt.user).toContain('2. source: Gamma');
-    expect(prompt.user).toContain('   a) Gamma');
+    expect(prompt.user).toContain('1. source: Alpha Beta [onto#A] (subclass of Parent)');
+    expect(prompt.user).toContain('   a) Alpha Beta [onto#X] (subclass of Root, Other)');
+    expect(prompt.user).toContain('   b) Alpha [onto#Y]');
+    expect(prompt.user).toContain('2. source: Gamma [onto#B]');
+    expect(prompt.user).toContain('   a) Gamma [onto#Z]');
     expect(prompt.user).toContain('Return the JSON object now.');
+  });
+
+  it('keeps a compact namespace hint for slash, fragment and versioned IRIs', () => {
+    const items = [
+      {
+        source: 'http://xmlns.com/foaf/0.1/Person',
+        label: 'Person',
+        parents: [],
+        rule: 'token-overlap' as const,
+        candidates: [
+          { id: 'https://brickschema.org/schema/BrickTag#Active', label: 'Active', parents: [] },
+          { id: 'http://qudt.org/vocab/unit/SEC', label: 'Sekunde', parents: [] },
+          {
+            id: 'http://vistology.com/ont/2006/JC3IEDM3.0/JC3IEDM.owl#ACTION',
+            label: 'ACTIVE',
+            parents: [],
+          },
+        ],
+      },
+    ];
+    const prompt = buildDisoCompletionPrompt('s-t', items);
+    expect(prompt.user).toContain('Person [foaf/Person]');
+    expect(prompt.user).toContain('Active [BrickTag#Active]');
+    expect(prompt.user).toContain('Sekunde [unit/SEC]');
+    expect(prompt.user).toContain('ACTIVE [JC3IEDM#ACTION]');
+  });
+
+  it('falls back to the local name when a hint has only a version or no namespace', () => {
+    const items = [
+      {
+        source: 'http://0.1/Person',
+        label: 'Person',
+        parents: [],
+        rule: 'token-overlap' as const,
+        candidates: [
+          { id: 'http:///Thing', label: 'Thing', parents: [] },
+          { id: '#Root', label: 'Root', parents: [] },
+        ],
+      },
+    ];
+    const prompt = buildDisoCompletionPrompt('s-t', items);
+    expect(prompt.user).toContain('Person [0.1/Person]');
+    expect(prompt.user).toContain('Thing [Thing]');
+    expect(prompt.user).toContain('Root [Root]');
   });
 });
 
@@ -388,7 +452,7 @@ describe('parseDisoCompletion', () => {
     });
   });
 
-  it('drops a second item that selects an already selected target', () => {
+  it('accepts many-to-many selections across items and inside one choices list', () => {
     const sharedTarget = itemFixture();
     const items = [
       sharedTarget[0]!,
@@ -403,16 +467,37 @@ describe('parseDisoCompletion', () => {
     const reading = parseDisoCompletion(
       JSON.stringify({
         matches: [
-          { item: 1, choice: 'b' },
-          { item: 2, choice: 'a' },
+          { item: 1, choices: ['a', 'b', 'b'] },
+          { item: 2, choice: ['a'] },
         ],
       }),
       items,
     );
     expect(reading.ok).toBe(true);
     if (!reading.ok) return;
-    expect(reading.selections).toEqual([{ source: `${S}A`, target: `${T}Y` }]);
+    expect(reading.selections).toEqual([
+      { source: `${S}A`, target: `${T}X` },
+      { source: `${S}A`, target: `${T}Y` },
+      { source: `${S}C`, target: `${T}Y` },
+    ]);
     expect(reading.dropped.duplicateTarget).toBe(1);
+  });
+
+  it('counts a non-list choices value as a bad choice and prefers choices over choice', () => {
+    const reading = parseDisoCompletion(
+      JSON.stringify({
+        matches: [
+          { item: 1, choices: 7 },
+          { item: 2, choices: ['a'], choice: 'b' },
+          { item: 2, choices: [] },
+        ],
+      }),
+      itemFixture(),
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.selections).toEqual([{ source: `${S}B`, target: `${T}Z` }]);
+    expect(reading.dropped.badChoice).toBe(1);
   });
 
   it('sorts selections by source id', () => {

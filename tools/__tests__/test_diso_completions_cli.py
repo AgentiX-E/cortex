@@ -309,6 +309,76 @@ def test_complete_calls_the_model_and_maps_letters_to_candidate_ids(tmp_path: Pa
     ]
 
 
+def test_complete_accepts_multi_choice_and_many_to_many(tmp_path: Path) -> None:
+    reply = json.dumps(
+        {
+            "matches": [
+                {"item": 1, "choices": ["a", "b"]},
+                {"item": 2, "choices": ["a"]},
+            ]
+        }
+    )
+    result, recorded, payload = run_stub(tmp_path, reply)
+    assert result.returncode == 0, result.stderr
+    assert "[onto#Alpha]" in recorded[0]["messages"][0]["content"]
+    assert payload["meta"]["selections"] == 3
+    assert payload["meta"]["conflictsDropped"] == 0
+    assert payload["completions"]["s-t"] == [
+        {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaA"},
+        {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaB"},
+        {"source": f"{SOURCE}Depot", "target": f"{TARGET}AmmoDepot"},
+    ]
+
+
+def test_complete_deduplicates_a_repeated_choice_within_one_item(tmp_path: Path) -> None:
+    reply = json.dumps(
+        {
+            "matches": [
+                {"item": 1, "choices": ["b", "b", "a"]},
+                {"item": 2, "choices": ["a"]},
+            ]
+        }
+    )
+    result, _, payload = run_stub(tmp_path, reply)
+    assert result.returncode == 0, result.stderr
+    assert payload["meta"]["selections"] == 3
+    assert payload["meta"]["dropped"]["duplicateTarget"] == 1
+
+
+def test_global_accepts_many_to_many_completions_and_drops_exact_repeats(tmp_path: Path) -> None:
+    input_path = write_fixture(tmp_path)
+    completions_path = tmp_path / "completions.json"
+    completions_path.write_text(
+        json.dumps(
+            {
+                "completions": {
+                    "s-t": [
+                        {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaA"},
+                        {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaB"},
+                        {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaB"},
+                        {"source": f"{SOURCE}Depot", "target": f"{TARGET}AmmoDepot"},
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    out_path = tmp_path / "report.json"
+    result = run_cli(
+        GLOBAL_CLI,
+        "--input",
+        str(input_path),
+        "--out",
+        str(out_path),
+        "--completions",
+        str(completions_path),
+    )
+    assert result.returncode == 0, result.stderr
+    assert "added=3 dropped=1" in result.stdout
+    payload = json.loads(out_path.read_text(encoding="utf-8"))
+    assert payload["meta"]["completions"] == {"added": 3, "dropped": 1}
+
+
 def test_complete_counts_unparsed_not_an_object_and_missing_matches(tmp_path: Path) -> None:
     for reply, field in [
         ("not json at all", "unparsed"),
