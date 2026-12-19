@@ -50,6 +50,12 @@ import {
   type TaskScope,
   type TriageProposer,
 } from '@agentix-e/cortex-core';
+import {
+  governanceOf,
+  mayRead,
+  type GovernanceReader,
+  type RecordGovernance,
+} from './governance.js';
 
 export type DisclosureSessionOptions = {
   /**
@@ -72,6 +78,15 @@ export type DisclosureSessionOptions = {
    * filter away from the thing it claims not to be.
    */
   readonly shared: Storage;
+  /**
+   * The principal this boundary writes for: stamped as the owner of every fact it admits.
+   *
+   * Stated once when the session is opened, because one boundary writes for one person and an owner
+   * chosen per sentence is a field a caller can forget. Absent means governance cannot attribute
+   * the rows (`owner: undefined`) and fails closed on private reads; a blank value is refused by
+   * `TriageWriter` rather than recorded as an empty name.
+   */
+  readonly owner?: string;
   /** Required only by `propose()`; a session without one still admits, asks and publishes. */
   readonly proposer?: TriageProposer;
   /** Logical table for facts and cards; defaults to `facts` and `cards`. */
@@ -145,7 +160,10 @@ export class DisclosureSession {
   constructor(options: DisclosureSessionOptions) {
     const federation = new FederatedStorage({ private: options.private, shared: options.shared });
     this.federation = federation;
-    this.writer = new TriageWriter(federation);
+    this.writer = new TriageWriter(
+      federation,
+      options.owner === undefined ? {} : { owner: options.owner },
+    );
     this.queue = new CardQueue(federation, this.writer, {
       now: options.now ?? (() => Date.now()),
       ...(options.decayMs === undefined ? {} : { decayMs: options.decayMs }),
@@ -342,6 +360,31 @@ export class DisclosureSession {
   /** The export a person reads. */
   async export(): Promise<string> {
     return this.queue.toMarkdown();
+  }
+
+  /**
+   * Who owns each stored fact, which version it is, and where it lives.
+   *
+   * Reads the two stores directly rather than `evidence()`: governance is about records, not about
+   * evidence, so a stale row must still appear here and say that it is stale, and a record that
+   * sits in both stores after a partial promotion is one entry at its higher version.
+   */
+  async governance(): Promise<readonly RecordGovernance[]> {
+    const privates = await this.federation.query<unknown>(`private/${this.table}`, {});
+    const shared = await this.federation.query<unknown>(`shared/${this.table}`, {});
+    return governanceOf([...privates, ...shared]);
+  }
+
+  /**
+   * Whether a reader may see the record under `id`; `false` when no such record is stored.
+   *
+   * The permission question a person asks about a disclosure -- may this colleague's task read it --
+   * answered from the record's owner and scope. An erased id is not a record, so it is `false` for
+   * the same reason an unknown id is.
+   */
+  async canRead(id: string, reader: GovernanceReader): Promise<boolean> {
+    const record = (await this.governance()).find((candidate) => candidate.id === id);
+    return record !== undefined && mayRead(record, reader);
   }
 
   private async require(id: string): Promise<KnowledgeCard> {

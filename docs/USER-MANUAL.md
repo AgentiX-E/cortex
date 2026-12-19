@@ -1011,6 +1011,31 @@ Three properties the object exists to hold, in the order they matter:
 A fourth property is an operation rather than a shape: **`forget()` erases the sentence and the id**,
 and §6.5 is about what it has to reach before it may say so.
 
+A fifth property is a reading of the record rather than an operation on the sentence:
+**`governance()` and `canRead()`**. Open the session with `owner` and every fact it admits carries
+that principal and a **version** -- `1` at admission, one higher for each stored change (`revise`,
+the promotion a confirmation performs, `refresh`, `expire`, `release`), while a refused edit or a
+retried promotion writes nothing and keeps the version it read. Permission follows from the record's
+owner and scope: a private row is readable only by its owner on a private task, a shared row by any
+shared task and by its owner, and a private row with no recorded owner is denied -- fail closed,
+because nobody can prove a grant the store cannot attribute.
+
+```ts
+import { DisclosureSession } from '@agentix-e/cortex-memory';
+import { SqliteStorage } from '@agentix-e/cortex-storage/sqlite';
+
+const owned = new DisclosureSession({
+  private: new SqliteStorage({ filename: './private.db' }),
+  shared: new SqliteStorage({ filename: './shared.db' }),
+  owner: 'ana@example.com',
+});
+await owned.say('My landlord is Ana Ruiz; she prefers email.', { id: 'g1' });
+console.log(await owned.governance());
+// [{ id: 'g1', owner: 'ana@example.com', version: 1, scope: 'private', state: 'live' }]
+console.log(await owned.canRead('g1', { principal: 'ana@example.com', task: 'private' })); // true
+console.log(await owned.canRead('g1', { principal: 'bo@example.com', task: 'shared' })); // false
+```
+
 What it does **not** have, stated here rather than discovered later: no `close()` (call
 `Storage.close()` yourself), no transaction across `release()`'s two writes, and no reader — it will
 not answer a question from what it stored. The gaps and their criteria are in

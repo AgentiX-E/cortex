@@ -22,7 +22,7 @@ as a literal against the product source: a gate removed from the code and a gate
 never there are the same defect. `D3` is **declared, not derived** — see the note below the
 table.
 
-## The ledger (40 rows)
+## The ledger (41 rows)
 
 | # | capability | claim | state | D1 | D2 | D3 (declared) | D4 | product callers | site |
 | ---: | --- | --- | --- | :---: | :---: | --- | :---: | --- | --- |
@@ -66,23 +66,24 @@ table.
 | 38 | the extraction path: atoms printed instead of the turns they came from | product-blocked | **blocked** | ✓ | ✓ | declared: asks the proposer once per distinct sentence (memoised by wording and prompt version), projects each statement to the offsets it cites in its turn, and hands the renderer the atoms -- so a question pays for what it prints rather than for the corpus | ✗ | unreachable: 1 via `packages/cortex-memory/bench/run-ablation.ts` | `packages/cortex-memory/src/extraction.ts` |
 | 39 | ontology gate over a reviewed document | product-blocked | **blocked** | ✓ | ✓ | declared: compiles the contract a review published (or a document a caller authors), not state the module reads for itself | ✗ | — | `packages/cortex-memory/src/ontology.ts` |
 | 40 | bitemporal edge validity: when a relation held and when the store recorded it | product | **product (gated)** | ✓ | ✓ | declared: reads the world-time and system-time intervals deriveSupersedes stamped onto the unit's edges from the facts and the record instants the product already holds, and renders only the edges whose subject fact the exit served | ✓ | `packages/cortex-memory/src/memory.ts` | `packages/cortex-memory/src/edge-validity.ts` |
+| 41 | record governance: who owns a stored fact, which version it is, and who may read it | product | **product** | ✓ | ✓ | declared: reads the owner and revision the write path stamped onto the stored facts, the boundary each row already declares, and the reader asking -- never the wording | ✓ | `packages/cortex-memory/src/disclosure/session.ts` | `packages/cortex-memory/src/disclosure/governance.ts` |
 
 ## Summary
 
 | | rows |
 | --- | ---: |
-| product | 29 |
+| product | 30 |
 | blocked | 2 |
 | instrument | 9 |
 | gap | 0 |
 | of the product rows, behind a configuration switch | 10 |
-| **total** | **40** |
+| **total** | **41** |
 
-Product completeness by this measure: **29/40** capabilities are reachable by a customer. The rest are 2 blocked, 9 owned by the instrument and 0 absent.
+Product completeness by this measure: **30/41** capabilities are reachable by a customer. The rest are 2 blocked, 9 owned by the instrument and 0 absent.
 
 ### What that fraction does not cover
 
-The denominator above is this ledger's own rows, so it cannot move when a mechanism is added and nobody declares it. Counted the other way — modules the entry reaches by a reference to a symbol they declare, leaving out the two composition roots and every test file — **162** product modules are reached and **132** of them are named by no row. Most are helpers rather than mechanisms, and the number is reported rather than gated for that reason; it is here so that "29 of 40" is not read as "the product is 73% described".
+The denominator above is this ledger's own rows, so it cannot move when a mechanism is added and nobody declares it. Counted the other way — modules the entry reaches by a reference to a symbol they declare, leaving out the two composition roots and every test file — **163** product modules are reached and **132** of them are named by no row. Most are helpers rather than mechanisms, and the number is reported rather than gated for that reason; it is here so that "30 of 41" is not read as "the product is 73% described".
 
 Modules reached and named by no row:
 

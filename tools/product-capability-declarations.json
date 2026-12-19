@@ -365,6 +365,15 @@
       "gate": "this.#options.edgeTimeline === true",
       "d3": "declared: reads the world-time and system-time intervals deriveSupersedes stamped onto the unit's edges from the facts and the record instants the product already holds, and renders only the edges whose subject fact the exit served",
       "reason": "CLOSES ONE OF THE FOUR NAMED PRODUCT GAPS (bitemporal edges; Zep/Graphiti valid-from/valid-to). KnowledgeEdge now carries validFrom/validUntil (world time, half-open) and recordedFrom/recordedUntil (system time), validated by checkEdge and queried through edgeHoldsAt; deriveSupersedes stamps the world interval from the chain's own instants (an edge ends at the instant a later edge replaces its source) and the system-time lower bound from the caller's recordedAt, which semantic-facts.ts fills with the instant the substitution was learned at. The product exposes it as an opt-in render channel (edgeTimeline, off by default, inert without semanticCarry) beside the value timeline of row 19; reachability only until a registered run prices it."
+    },
+    {
+      "id": 41,
+      "capability": "record governance: who owns a stored fact, which version it is, and who may read it",
+      "expect": "product",
+      "symbol": "governanceOf",
+      "site": "packages/cortex-memory/src/disclosure/governance.ts",
+      "d3": "declared: reads the owner and revision the write path stamped onto the stored facts, the boundary each row already declares, and the reader asking -- never the wording",
+      "reason": "CLOSES ONE OF THE FOUR NAMED PRODUCT GAPS (governance surface: version + ownership + permission; TencentDB Agent Memory / MemOS 2.0 Memory Hub). TriageWriter stamps owner (TriageWriterOptions.owner, forwarded from DisclosureSessionOptions.owner) and a version counter (1 at admit, +1 on revise/setStale/promote/release; absent rows read as 1) onto AdmittedFact; DisclosureSession.governance() exposes governanceOf over both stores and DisclosureSession.canRead() answers mayRead -- private rows readable only by the owner on a private task, shared rows by any shared task and by their owner, unowned private rows denied (fail closed). Reachability is not a measurement: no benchmark arm prices governance yet."
     }
   ],
   "boundary": [

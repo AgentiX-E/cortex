@@ -158,6 +158,14 @@ export {
   type DisclosureSessionOptions,
   type SayResult,
 } from './disclosure/session.js';
+// Governance over the stored facts: who owns a record, which version it is, and who may read it --
+// derived from the owner and version the write path stamps and the boundary the row already declares.
+export {
+  governanceOf,
+  mayRead,
+  type GovernanceReader,
+  type RecordGovernance,
+} from './disclosure/governance.js';
 
 // retrieval
 // The product's own index: postings over `contentTerms`, an optional vector channel through an injected

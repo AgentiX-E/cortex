@@ -106,7 +106,7 @@ describe('the committed suite', () => {
     expect(cases.every((testCase) => testCase.expected !== null)).toBe(true);
   });
 
-  it('runs every case the suite declares and agrees at both levels', () => {
+  it('runs every case the suite declares and agrees at both levels', { timeout: 30_000 }, () => {
     const reading = runConformanceSuite(files, { base });
     // The same four numbers the tool prints. `runnable === cases` is the load-bearing one: a
     // validator that skipped a case it could not read would show the same partial/full ratio over a

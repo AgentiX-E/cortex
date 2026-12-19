@@ -24,6 +24,7 @@ import { describe, expect, it } from 'vitest';
 import { MemoryStorage } from '../../__tests__/support/memory-storage.js';
 import { FederatedStorage } from '../../federation/federated-storage.js';
 import { ReadSideAssembler } from '../../federation/read-side.js';
+import { RELEASE_TOKEN } from '../release.js';
 import type { TriageDecision } from '../rules.js';
 import { TriageError, TriageWriter, type AdmittedFact } from '../writer.js';
 
@@ -388,4 +389,121 @@ describe('promote', () => {
       expect(await local.get('facts', 'stuck')).toBeDefined();
     },
   );
+});
+
+describe('governance fields: who owns a row and which version it is', () => {
+  it('stamps the owner the writer was opened for, and leaves it absent when none was stated', async () => {
+    const local = new MemoryStorage();
+    const shared = new MemoryStorage();
+    const federation = new FederatedStorage({ private: local, shared });
+    const owned = new TriageWriter(federation, { owner: 'alice' });
+    const anonymous = new TriageWriter(federation);
+
+    const mine = await owned.admit('My daughter has an appointment with the dentist on Friday.', {
+      id: 'owned',
+    });
+    const theirs = await anonymous.admit(
+      'My daughter has an appointment with the dentist on Friday.',
+      {
+        id: 'anon',
+      },
+    );
+
+    expect(mine.owner).toBe('alice');
+    expect((await local.get<AdmittedFact>('facts', 'owned'))?.owner).toBe('alice');
+    expect(theirs.owner).toBeUndefined();
+    expect((await local.get<AdmittedFact>('facts', 'anon'))?.owner).toBeUndefined();
+  });
+
+  it('refuses a blank owner as a caller defect rather than stamping an empty name on rows', () => {
+    const federation = new FederatedStorage({
+      private: new MemoryStorage(),
+      shared: new MemoryStorage(),
+    });
+    expect(() => new TriageWriter(federation, { owner: '   ' })).toThrow(TypeError);
+  });
+
+  it('counts versions from admission and bumps once per stored change', async () => {
+    const local = new MemoryStorage();
+    const shared = new MemoryStorage();
+    const writer = new TriageWriter(new FederatedStorage({ private: local, shared }), {
+      owner: 'alice',
+    });
+
+    const admitted = await writer.admit(
+      'My daughter has an appointment with the dentist on Friday.',
+      {
+        id: 'v',
+      },
+    );
+    expect(admitted.version).toBe(1);
+
+    // A refused edit is not a stored change: the existing row keeps its old text and its version.
+    const refused = await writer.revise('v', 'My daughter has an appointment on Monday.');
+    expect(refused.stored).toBe(false);
+    expect(refused.version).toBe(1);
+
+    const revised = await writer.revise('v', 'We decided the roadmap moves to Q3 at the review.');
+    expect(revised.stored).toBe(true);
+    expect(revised.version).toBe(2);
+    expect(revised.owner).toBe('alice');
+
+    const stale = await writer.setStale('v', true);
+    expect(stale.version).toBe(3);
+    const back = await writer.setStale('v', false);
+    expect(back.version).toBe(4);
+
+    const promoted = await writer.promote('v');
+    expect(promoted.version).toBe(5);
+    expect(promoted.owner).toBe('alice');
+    expect((await shared.get<AdmittedFact>('facts', 'v'))?.version).toBe(5);
+
+    // Promoting a row that is already shared is a retry of the same move, not a second one.
+    const retried = await writer.promote('v');
+    expect(retried.version).toBe(5);
+  });
+
+  it('reads a row from before the version field as version one, and ignores an unreadable counter', async () => {
+    const local = new MemoryStorage();
+    const shared = new MemoryStorage();
+    const writer = new TriageWriter(new FederatedStorage({ private: local, shared }));
+    const admitted = await writer.admit(
+      'My daughter has an appointment with the dentist on Friday.',
+      { id: 'legacy' },
+    );
+    // A row written by a build that predates the counter: same fields, no `version` at all.
+    const legacy = {
+      id: admitted.id,
+      text: admitted.text,
+      visibility: admitted.visibility,
+      triage: admitted.triage,
+      admittedAt: admitted.admittedAt,
+    };
+    await local.put('facts', 'legacy', legacy);
+    expect((await writer.setStale('legacy', true)).version).toBe(2);
+
+    await local.put('facts', 'legacy', { ...legacy, version: 1.5 });
+    expect((await writer.setStale('legacy', false)).version).toBe(2);
+
+    await local.put('facts', 'legacy', { ...legacy, version: 0 });
+    expect((await writer.setStale('legacy', true)).version).toBe(2);
+  });
+
+  it('bumps the version when a release carries a private row across the boundary', async () => {
+    const local = new MemoryStorage();
+    const shared = new MemoryStorage();
+    const writer = new TriageWriter(new FederatedStorage({ private: local, shared }), {
+      owner: 'alice',
+    });
+
+    const admitted = await writer.admit('My mortgage payment went up by 200 dollars this month.', {
+      id: 'rel',
+    });
+    expect(admitted.version).toBe(1);
+
+    const released = await writer.release('rel', { acknowledge: RELEASE_TOKEN });
+    expect(released.fact.version).toBe(2);
+    expect(released.fact.owner).toBe('alice');
+    expect((await shared.get<AdmittedFact>('facts', 'rel'))?.version).toBe(2);
+  });
 });

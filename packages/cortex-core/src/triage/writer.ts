@@ -97,6 +97,23 @@ export type AdmittedFact = {
   readonly stale?: boolean;
   /** When the row was marked stale. Kept next to the flag so the two cannot disagree. */
   readonly staleAt?: number;
+  /**
+   * The principal whose memory this row is, stamped at admission and never rewritten.
+   *
+   * Absent only on rows admitted by a writer that was never told whose memory it writes: governance
+   * reads that absence as "cannot attribute" and fails closed on private rows, because an owner
+   * invented after the fact would be an authorisation nobody granted.
+   */
+  readonly owner?: string;
+  /**
+   * The stored row's revision: `1` at admission, one higher for each stored change.
+   *
+   * `revise`, `setStale` and the boundary crossing (`promote` / `release`) each write a new version
+   * of the row; a refused edit or a retried promotion writes nothing and keeps the version it read.
+   * Absent on rows written before the field existed, which a reader treats as version `1` -- the
+   * row that was admitted and never revised since is indistinguishable from one admitted today.
+   */
+  readonly version?: number;
 };
 
 /**
@@ -121,6 +138,15 @@ export type TriageWriterOptions = {
    * throwing classifier -- without editing the product's rules to be wrong.
    */
   classify?: (text: string) => TriageDecision;
+  /**
+   * The principal this writer records as the owner of every row it admits.
+   *
+   * Stated when the writer is opened rather than passed per call: one boundary writes for one
+   * person, and an owner chosen per sentence would be a field the caller could forget. A blank
+   * value is refused as a caller defect, because an empty owner reads back as "no owner recorded"
+   * and the two must not be conflated.
+   */
+  owner?: string;
 };
 
 /**
@@ -139,6 +165,8 @@ const KNOWN_SCOPES: readonly TriageScope[] = ['private', 'shared', 'defer'];
 export class TriageWriter {
   private readonly federation: FederatedStorage;
   private readonly classifier: (text: string) => TriageDecision;
+  /** The principal stamped onto every row this writer admits; `undefined` when none was stated. */
+  private readonly owner: string | undefined;
   /**
    * The erasure table, held only to answer "is this id burned".
    *
@@ -149,8 +177,16 @@ export class TriageWriter {
   private readonly erasures: ErasureLog;
 
   constructor(federation: FederatedStorage, options: TriageWriterOptions = {}) {
+    if (options.owner !== undefined && options.owner.trim() === '') {
+      throw new TypeError(
+        `TriageWriter owner must be a non-blank principal, got ${JSON.stringify(options.owner)}: ` +
+          'leave the option out when the boundary has no owner, because a blank name would read ' +
+          'back as an owner that was recorded',
+      );
+    }
     this.federation = federation;
     this.classifier = options.classify ?? ((text) => classifyWith(text));
+    this.owner = options.owner;
     this.erasures = new ErasureLog(federation);
   }
 
@@ -200,6 +236,8 @@ export class TriageWriter {
       visibility,
       triage,
       admittedAt: options.now ?? Date.now(),
+      version: 1,
+      ...(this.owner === undefined ? {} : { owner: this.owner }),
     };
 
     // The policy sentence on `credential` reads "never stored, not even as a card", and until this
@@ -249,7 +287,13 @@ export class TriageWriter {
       return { ...existing, text, triage: record, stored: false, withheld: withheldFor(record) };
     }
 
-    const revised: AdmittedFact = { ...existing, text, triage: record, visibility: 'private' };
+    const revised: AdmittedFact = {
+      ...existing,
+      text,
+      triage: record,
+      visibility: 'private',
+      version: nextVersion(existing),
+    };
     await this.federation.put(`private/${table}`, id, revised);
     return { ...revised, stored: true };
   }
@@ -282,6 +326,7 @@ export class TriageWriter {
       ...found,
       stale,
       staleAt: options.now ?? Date.now(),
+      version: nextVersion(found),
     };
     await this.federation.put(`${found.visibility}/${table}`, id, updated);
     return updated;
@@ -432,7 +477,12 @@ export class TriageWriter {
       );
     }
 
-    const promoted: AdmittedFact = { ...existing, visibility: 'shared', ...mark };
+    const promoted: AdmittedFact = {
+      ...existing,
+      visibility: 'shared',
+      ...mark,
+      version: nextVersion(existing),
+    };
 
     // Shared copy first. See the module comment: this ordering makes a partial failure visible
     // rather than destructive.
@@ -496,6 +546,21 @@ export class TriageWriter {
  */
 function withheldFor(record: TriageRecord): { rule: string; policy: string } {
   return { rule: record.rule ?? 'unknown', policy: record.policy ?? '' };
+}
+
+/**
+ * The version a stored change produces: one past the row's current revision.
+ *
+ * A row that predates the field (or carries anything other than a positive integer) reads as
+ * version `1`, the admission, so its first stored change is version `2` -- the same number the
+ * counter would have produced had it always been written.
+ */
+function nextVersion(row: { version?: number }): number {
+  const current =
+    typeof row.version === 'number' && Number.isInteger(row.version) && row.version >= 1
+      ? row.version
+      : 1;
+  return current + 1;
 }
 
 /** One sentence, because an `Error` does not survive serialisation and a stack does not fit. */
