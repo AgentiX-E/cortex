@@ -135,6 +135,7 @@ import {
   type SemanticUpdate,
 } from './semantic-facts.js';
 import { renderTimeline, timelineOf } from './timeline.js';
+import { renderEdgeValidity, edgeValidityOf } from './edge-validity.js';
 import { buildLedger } from './aggregation/ledger.js';
 import { parseEventSpec } from './aggregation/spec.js';
 import { executeSpec } from './aggregation/execute.js';
@@ -3467,6 +3468,12 @@ export class CortexMemory implements SessionAwareMemorySystem {
       // up is `semanticCarry`, because an interval describes a fact the prompt does not carry.
       if (this.#options.factTimeline === true) {
         lines.push(...renderTimeline(timelineOf(stored.update), stored.block.servedIds));
+      }
+      // The relation's own interval, after the facts it relates: world time from the facts' instants and
+      // the recording time from the instant the update was learned. Same served list, same inert-without-
+      // `semanticCarry` property, and off by default so archived prompt bytes are unchanged.
+      if (this.#options.edgeTimeline === true) {
+        lines.push(...renderEdgeValidity(edgeValidityOf(stored.update), stored.block.servedIds));
       }
     }
     // Counted per **prompt**, and on the *anchor* rather than on the lines. Two updates over one corpus are one

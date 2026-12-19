@@ -1033,6 +1033,28 @@ export type CortexMemoryOptions = {
   factTimeline?: boolean;
 
   /**
+   * Whether a prompt may carry the **interval** each knowledge edge held, beside the facts it relates.
+   * Absent is off.
+   *
+   * ## What it adds beside `factTimeline`
+   *
+   * `factTimeline` dates values; this dates the **relation** between two records. For each `supersedes`
+   * edge whose subject fact the exit served it appends one line — `edge: supersedes [2023/03/12 -> now]
+   * (recorded 2023/03/12)` — carrying the edge's world-time interval (when the relation holds) and its
+   * system-time lower bound (when this store recorded it). Both axes are stamped by `deriveSupersedes`
+   * from instants the product already holds: the newer fact's `at` for the world axis and the record's
+   * instant the substitution was learned at for the recording axis. Zero model calls.
+   *
+   * ## Why it is a third switch
+   *
+   * `semanticCarry` and `factTimeline` have readings of their own, and folding a third prompt change into
+   * either would make every movement attributable to neither. Absent leaves every archived prompt byte for
+   * byte, and `edgeTimeline` without `semanticCarry` renders nothing: an edge describes facts the prompt
+   * does not carry. Reachability only; no accuracy claim until a registered run prices it.
+   */
+  edgeTimeline?: boolean;
+
+  /**
    * The transcript this instance holds, if any.
    *
    * ## Why the product had no answer to "where is the memory" until this field

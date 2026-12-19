@@ -355,6 +355,16 @@
       "site": "packages/cortex-memory/src/ontology.ts",
       "d3": "declared: compiles the contract a review published (or a document a caller authors), not state the module reads for itself",
       "reason": "OPT-IN BY DESIGN, AND THAT IS WHY IT IS BLOCKED. `ontology.ts` states the contract: nothing else in `cortex-memory` imports it, so a build that never constructs a gate behaves exactly as before, and `tools/ontology-independence.mjs` asserts that import graph rather than trusting the sentence. The consequence is a row with no product caller by construction -- the caller is the customer -- and this ledger derives `blocked` from the caller census, so the row is declared blocked rather than the import being faked to satisfy a gate. What is not claimed: the ontology layer contributes to the accuracy reading today, because no question in any arm goes through it. Its measured results are conformance results (SHACL 1.0 Core 98/98, OWL 2 RL 78/78), not benchmark accuracy."
+    },
+    {
+      "id": 40,
+      "capability": "bitemporal edge validity: when a relation held and when the store recorded it",
+      "expect": "product",
+      "symbol": "edgeValidityOf",
+      "site": "packages/cortex-memory/src/edge-validity.ts",
+      "gate": "this.#options.edgeTimeline === true",
+      "d3": "declared: reads the world-time and system-time intervals deriveSupersedes stamped onto the unit's edges from the facts and the record instants the product already holds, and renders only the edges whose subject fact the exit served",
+      "reason": "CLOSES ONE OF THE FOUR NAMED PRODUCT GAPS (bitemporal edges; Zep/Graphiti valid-from/valid-to). KnowledgeEdge now carries validFrom/validUntil (world time, half-open) and recordedFrom/recordedUntil (system time), validated by checkEdge and queried through edgeHoldsAt; deriveSupersedes stamps the world interval from the chain's own instants (an edge ends at the instant a later edge replaces its source) and the system-time lower bound from the caller's recordedAt, which semantic-facts.ts fills with the instant the substitution was learned at. The product exposes it as an opt-in render channel (edgeTimeline, off by default, inert without semanticCarry) beside the value timeline of row 19; reachability only until a registered run prices it."
     }
   ],
   "boundary": [
@@ -424,7 +434,6 @@
       "symbols": [
         "buildCensusReport",
         "censusPackage",
-        "edgeId",
         "expandTyped",
         "extractedSpan",
         "fillBudget",

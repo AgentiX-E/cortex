@@ -348,6 +348,14 @@ export { annotateSessionBoundaries } from './turn-clock.js';
  * end — and the disagreement would be invisible in both.
  */
 export { renderTimeline, timelineOf } from './timeline.js';
+/**
+ * The interval a knowledge edge held on both axes, and the lines a prompt may carry for it.
+ *
+ * Exported for the reason the timeline pair is: a caller that renders its own prompt should print the same
+ * edge lines the shipped renderer does, and two implementations of "when did this relation hold" would
+ * disagree on exactly the edges whose interval closes at a later fact.
+ */
+export { edgeValidityOf, renderEdgeValidity } from './edge-validity.js';
 export {
   asksForCount,
   buildRecoveryPrompt,

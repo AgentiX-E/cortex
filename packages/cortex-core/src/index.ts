@@ -362,6 +362,7 @@ export {
 export {
   checkEdge,
   deriveSupersedes,
+  edgeHoldsAt,
   edgeId,
   extractedSpan,
   type EdgeOrigin,

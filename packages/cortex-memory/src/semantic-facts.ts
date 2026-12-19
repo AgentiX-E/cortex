@@ -254,7 +254,10 @@ export function semanticUpdateFrom(input: SemanticUpdateInput): SemanticUpdate |
     factOf({ id: afterId, frame, text: input.verdict.value, subject, at: later.at }),
   ];
 
-  const edges = deriveSupersedes(facts);
+  // `recordedAt` fills the edge's system-time axis: this store held the relation from the instant the newer
+  // record was written (`later.at`, the same instant `learnedAt` carries), while `deriveSupersedes` fills the
+  // world-time axis from the facts' own instants. One call, both axes, no second clock.
+  const edges = deriveSupersedes(facts, { recordedAt: later.at });
   // `agrees` already refused a quote equal to the answer, so an empty edge set here means the two texts are
   // equal after folding. Reporting it as no update is the same call the adjudicator makes.
   if (edges.length === 0) return null;

@@ -22,6 +22,27 @@
  * carry this, or `because`?"). Storing only the span makes the second question require re-parsing the
  * sentence, which is exactly the work that changes when the table changes.
  *
+ * ## Two time axes on an edge, and what each one answers
+ *
+ * `Fact` has carried a world-time interval and a system-time interval since the domain layer was written;
+ * a knowledge *edge* carried neither, which is the gap the competitor table named against Zep/Graphiti's
+ * `valid_from`/`valid_to`. An edge now carries the same two axes, half-open and optional:
+ *
+ * - `validFrom` / `validUntil` — when the relation holds **in the world**, in epoch ms;
+ * - `recordedFrom` / `recordedUntil` — when this store **held** the edge as recorded, in epoch ms.
+ *
+ * An absent lower bound is unbounded below; an absent upper bound or `Infinity` is unbounded above, so
+ * every edge built before this field existed reads as "always held, always recorded" without a migration.
+ * `edgeHoldsAt` is the one reading of the pair — a boundary query over the two intervals (`[from, until)`
+ * on each axis) rather than a second predicate each caller re-implements. `checkEdge` refuses an interval
+ * that is empty or whose lower bound is not finite, because a relation that holds over no instant is a
+ * contradiction rather than a relation, and it refuses it for derived and extracted edges alike.
+ *
+ * `deriveSupersedes` derives the world-time interval rather than guessing it: an edge `newer -> older`
+ * starts at `newer.at`, and it ends at the instant a later edge in the same chain supersedes `newer`.
+ * The system-time lower bound is whatever instant the caller states it recorded the derivation at
+ * (`recordedAt`); absent means unbounded, which is the honest value when the caller does not know it.
+ *
  * ## `supersedes`, and why it is derived from slots rather than from prose
  *
  * The known knowledge-update failure on record (`SOTA-BASELINE.md` §5) is a reader holding both
@@ -64,6 +85,14 @@ export type KnowledgeEdge = {
   readonly marker?: string;
   /** Where the evidence is: covers the marker and both endpoints' spans. Absent on a derived link. */
   readonly evidenceSpan?: Span;
+  /** World-time lower bound (epoch ms, inclusive) at which the relation holds. Absent = unbounded below. */
+  readonly validFrom?: number;
+  /** World-time upper bound (epoch ms, exclusive); `Infinity` or absent = unbounded above. */
+  readonly validUntil?: number;
+  /** System-time lower bound (epoch ms, inclusive) at which this store held the relation. Absent = unbounded. */
+  readonly recordedFrom?: number;
+  /** System-time upper bound (epoch ms, exclusive); `Infinity` or absent = unbounded above. */
+  readonly recordedUntil?: number;
 };
 
 /** Why a link was refused. */
@@ -77,11 +106,61 @@ export type EdgeProblem =
   | { readonly problem: 'missing-span'; readonly detail: string }
   | { readonly problem: 'span-outside-frame'; readonly detail: string }
   | { readonly problem: 'span-not-covering-marker'; readonly detail: string }
-  | { readonly problem: 'derived-type-extracted'; readonly detail: string };
+  | { readonly problem: 'derived-type-extracted'; readonly detail: string }
+  | { readonly problem: 'invalid-valid-interval'; readonly detail: string }
+  | { readonly problem: 'invalid-recorded-interval'; readonly detail: string };
 
 /** The canonical id of a link, so the same link twice is one row. */
 export function edgeId(type: EdgeType, from: string, to: string): string {
   return `${type}:${from}>${to}`;
+}
+
+/**
+ * Whether a half-open interval `[from, until)` is non-empty and bounded below by a finite instant.
+ *
+ * `Infinity` as the upper bound is legal and is what an open relation carries; a `NaN` anywhere makes the
+ * comparison false, so it is refused without a separate branch for it.
+ */
+function wellFormedInterval(from: number | undefined, until: number | undefined): boolean {
+  if (from !== undefined && !Number.isFinite(from)) return false;
+  const lower = from ?? Number.NEGATIVE_INFINITY;
+  const upper = until ?? Number.POSITIVE_INFINITY;
+  return lower < upper;
+}
+
+/**
+ * Membership of one half-open interval, with an absent bound meaning the open side.
+ *
+ * An open upper bound admits every instant including the `Infinity` sentinel that means "currently", the
+ * same reading `isFactCurrentAt` in the domain layer gives a fact whose `validUntil` is `Infinity`.
+ */
+function withinInterval(
+  from: number | undefined,
+  until: number | undefined,
+  time: number,
+): boolean {
+  const lower = from ?? Number.NEGATIVE_INFINITY;
+  const upper = until ?? Number.POSITIVE_INFINITY;
+  return lower <= time && (upper === Number.POSITIVE_INFINITY || time < upper);
+}
+
+/**
+ * Whether an edge held at a world time and was recorded at a system time.
+ *
+ * Both intervals are half-open, matching `Fact`'s reading in the domain layer: the relation starts at
+ * `validFrom` (inclusive) and stops at `validUntil` (exclusive), and the same for `recordedFrom` /
+ * `recordedUntil`. `systemTime` defaults to `Infinity`, which asks the world-time question against the
+ * latest state the store recorded rather than against a past recording.
+ */
+export function edgeHoldsAt(
+  edge: KnowledgeEdge,
+  worldTime: number,
+  systemTime: number = Number.POSITIVE_INFINITY,
+): boolean {
+  return (
+    withinInterval(edge.validFrom, edge.validUntil, worldTime) &&
+    withinInterval(edge.recordedFrom, edge.recordedUntil, systemTime)
+  );
 }
 
 /**
@@ -116,6 +195,25 @@ export function checkEdge(
         detail: `edge ${JSON.stringify(edge.id)} names ${JSON.stringify(endpoint)}, which is not a fact of this frame`,
       };
     }
+  }
+
+  if (!wellFormedInterval(edge.validFrom, edge.validUntil)) {
+    return {
+      problem: 'invalid-valid-interval',
+      detail:
+        `edge ${JSON.stringify(edge.id)} has world-time interval ` +
+        `[${String(edge.validFrom ?? '-inf')}, ${String(edge.validUntil ?? '+inf')}), which is empty ` +
+        'or not bounded below by a finite instant',
+    };
+  }
+  if (!wellFormedInterval(edge.recordedFrom, edge.recordedUntil)) {
+    return {
+      problem: 'invalid-recorded-interval',
+      detail:
+        `edge ${JSON.stringify(edge.id)} has system-time interval ` +
+        `[${String(edge.recordedFrom ?? '-inf')}, ${String(edge.recordedUntil ?? '+inf')}), which is empty ` +
+        'or not bounded below by a finite instant',
+    };
   }
 
   if (edge.origin === 'derived') {
@@ -216,7 +314,10 @@ export function extractedSpan(from: Span, to: Span, marker: Span): Span {
  *   is transitive for the purpose it serves: the last member of the chain is current, and every earlier
  *   one is labelled with the one that replaced it.
  */
-export function deriveSupersedes(facts: readonly KnowledgeFact[]): KnowledgeEdge[] {
+export function deriveSupersedes(
+  facts: readonly KnowledgeFact[],
+  options: { readonly recordedAt?: number } = {},
+): KnowledgeEdge[] {
   const groups = new Map<string, KnowledgeFact[]>();
   for (const fact of facts) {
     if (fact.subject === undefined || fact.predicate === undefined || fact.at === undefined)
@@ -238,6 +339,9 @@ export function deriveSupersedes(facts: readonly KnowledgeFact[]): KnowledgeEdge
       if (delta !== 0) return delta;
       return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
     });
+    // The chain first, because the world-time upper bound of one edge is the lower bound of the edge that
+    // replaces its source -- a fact that is only known after the whole group has been read.
+    const chain: Array<{ readonly edge: KnowledgeEdge; readonly at: number }> = [];
     for (let index = 1; index < ordered.length; index += 1) {
       const older = ordered[index - 1]!;
       const newer = ordered[index]!;
@@ -250,12 +354,29 @@ export function deriveSupersedes(facts: readonly KnowledgeFact[]): KnowledgeEdge
       // express, and inventing one from the id would let a tie-break decide which of two contradictory
       // facts is current. That case is a refuted `uniqueness` (`revision.ts`), not a replacement.
       if (older.at === newer.at) continue;
+      chain.push({
+        edge: {
+          id: edgeId('supersedes', newer.id, older.id),
+          from: newer.id,
+          to: older.id,
+          type: 'supersedes',
+          origin: 'derived',
+        },
+        // Narrowed by the group filter: every member of a group has a time.
+        at: newer.at!,
+      });
+    }
+    // The instant each fact stopped being the current statement in this slot: the `at` of the edge whose
+    // target it is. A fact nobody supersedes in this group has no entry and its edge stays open.
+    const replacedAt = new Map<string, number>();
+    for (const member of chain) replacedAt.set(member.edge.to, member.at);
+    for (const member of chain) {
+      const until = replacedAt.get(member.edge.from);
       edges.push({
-        id: edgeId('supersedes', newer.id, older.id),
-        from: newer.id,
-        to: older.id,
-        type: 'supersedes',
-        origin: 'derived',
+        ...member.edge,
+        validFrom: member.at,
+        ...(until === undefined ? {} : { validUntil: until }),
+        ...(options.recordedAt === undefined ? {} : { recordedFrom: options.recordedAt }),
       });
     }
   }

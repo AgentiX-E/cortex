@@ -11,7 +11,14 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { checkEdge, deriveSupersedes, edgeId, extractedSpan, type KnowledgeEdge } from '../edge.js';
+import {
+  checkEdge,
+  deriveSupersedes,
+  edgeHoldsAt,
+  edgeId,
+  extractedSpan,
+  type KnowledgeEdge,
+} from '../edge.js';
 import {
   checkFact,
   covers,
@@ -319,6 +326,98 @@ describe('checkEdge: licence, marker and span', () => {
     };
     expect(checkEdge(derived, { frame: FRAME, facts: FACTS })).toBeNull();
   });
+
+  it('accepts well-formed world-time and system-time intervals, open or closed', () => {
+    expect(
+      checkEdge(edgeOf({ validFrom: 10, validUntil: 20, recordedFrom: 15, recordedUntil: 30 }), {
+        frame: FRAME,
+        facts: FACTS,
+      }),
+    ).toBeNull();
+    // An unbounded upper end is `Infinity` or the field's absence; both are legal.
+    expect(
+      checkEdge(edgeOf({ validFrom: 10, validUntil: Number.POSITIVE_INFINITY }), {
+        frame: FRAME,
+        facts: FACTS,
+      }),
+    ).toBeNull();
+    expect(checkEdge(edgeOf({ recordedFrom: 0 }), { frame: FRAME, facts: FACTS })).toBeNull();
+  });
+
+  it('refuses a world-time interval that is empty or unbounded below', () => {
+    expect(
+      checkEdge(edgeOf({ validFrom: 20, validUntil: 20 }), { frame: FRAME, facts: FACTS })?.problem,
+    ).toBe('invalid-valid-interval');
+    expect(
+      checkEdge(edgeOf({ validFrom: 30, validUntil: 20 }), { frame: FRAME, facts: FACTS })?.problem,
+    ).toBe('invalid-valid-interval');
+    expect(
+      checkEdge(edgeOf({ validFrom: Number.NaN }), { frame: FRAME, facts: FACTS })?.problem,
+    ).toBe('invalid-valid-interval');
+    expect(
+      checkEdge(edgeOf({ validFrom: Number.POSITIVE_INFINITY }), { frame: FRAME, facts: FACTS })
+        ?.problem,
+    ).toBe('invalid-valid-interval');
+    expect(
+      checkEdge(edgeOf({ validFrom: 10, validUntil: Number.NaN }), { frame: FRAME, facts: FACTS })
+        ?.problem,
+    ).toBe('invalid-valid-interval');
+    // Both ends absent from the refusal message: an absent lower bound reads `-inf` rather than `undefined`.
+    expect(
+      checkEdge(edgeOf({ validUntil: Number.NEGATIVE_INFINITY }), { frame: FRAME, facts: FACTS })
+        ?.problem,
+    ).toBe('invalid-valid-interval');
+  });
+
+  it('refuses a system-time interval that is empty or unbounded below', () => {
+    expect(
+      checkEdge(edgeOf({ recordedFrom: 40, recordedUntil: 40 }), { frame: FRAME, facts: FACTS })
+        ?.problem,
+    ).toBe('invalid-recorded-interval');
+    expect(
+      checkEdge(edgeOf({ recordedFrom: Number.NaN }), { frame: FRAME, facts: FACTS })?.problem,
+    ).toBe('invalid-recorded-interval');
+    expect(
+      checkEdge(edgeOf({ recordedUntil: Number.NaN }), { frame: FRAME, facts: FACTS })?.problem,
+    ).toBe('invalid-recorded-interval');
+  });
+});
+
+describe('edgeHoldsAt: half-open on both axes, with an absent bound meaning open', () => {
+  const derived: KnowledgeEdge = {
+    id: edgeId('supersedes', 'a2', 'a1'),
+    from: 'a2',
+    to: 'a1',
+    type: 'supersedes',
+    origin: 'derived',
+  };
+
+  it('treats an edge with no bounds as held at every time', () => {
+    expect(edgeHoldsAt(derived, 0)).toBe(true);
+    expect(edgeHoldsAt(derived, 1_000_000, 5)).toBe(true);
+  });
+
+  it('includes the lower bound and excludes the upper one', () => {
+    const edge = edgeOf({ validFrom: 10, validUntil: 20 });
+    expect(edgeHoldsAt(edge, 9)).toBe(false);
+    expect(edgeHoldsAt(edge, 10)).toBe(true);
+    expect(edgeHoldsAt(edge, 19)).toBe(true);
+    expect(edgeHoldsAt(edge, 20)).toBe(false);
+  });
+
+  it('keeps the two axes independent: a recorded window can exclude a world time that holds', () => {
+    const edge = edgeOf({ validFrom: 10, validUntil: 100, recordedFrom: 50, recordedUntil: 60 });
+    expect(edgeHoldsAt(edge, 20, 55)).toBe(true);
+    expect(edgeHoldsAt(edge, 20, 49)).toBe(false);
+    expect(edgeHoldsAt(edge, 20, 60)).toBe(false);
+    // The default system time is open-ended, which matches the unbounded recording of the derived edge.
+    expect(edgeHoldsAt(edge, 20)).toBe(false);
+    expect(edgeHoldsAt(edge, 150, 55)).toBe(false);
+  });
+
+  it('answers false for a NaN instant instead of throwing', () => {
+    expect(edgeHoldsAt(derived, Number.NaN)).toBe(false);
+  });
 });
 
 describe('extractedSpan: the envelope that shows what the marker connects', () => {
@@ -348,7 +447,7 @@ describe('deriveSupersedes: computed from slots, and silent when the slots are a
     at: 200,
   });
 
-  it('links the later fact to the earlier one, in that direction', () => {
+  it('links the later fact to the earlier one, in that direction, valid from the newer instant', () => {
     const edges = deriveSupersedes([newer, older]);
     expect(edges).toEqual([
       {
@@ -357,8 +456,31 @@ describe('deriveSupersedes: computed from slots, and silent when the slots are a
         to: 'k1',
         type: 'supersedes',
         origin: 'derived',
+        validFrom: 200,
       },
     ]);
+  });
+
+  it('closes an edge at the instant the later fact is itself replaced, and leaves the newest open', () => {
+    const middle = factOf({
+      id: 'k3',
+      text: 'My best 5K time is 26:30.',
+      subject: 'user',
+      predicate: '5k time',
+      at: 150,
+    });
+    const edges = deriveSupersedes([newer, older, middle]);
+    expect(edges.map((edge) => [edge.id, edge.validFrom, edge.validUntil])).toEqual([
+      ['supersedes:k3>k1', 150, 200],
+      ['supersedes:k2>k3', 200, undefined],
+    ]);
+  });
+
+  it('records the system time the caller states, and leaves it open when the caller does not', () => {
+    const stamped = deriveSupersedes([older, newer], { recordedAt: 900 });
+    expect(stamped[0]!.recordedFrom).toBe(900);
+    expect(stamped[0]!.recordedUntil).toBeUndefined();
+    expect(deriveSupersedes([older, newer])[0]!.recordedFrom).toBeUndefined();
   });
 
   it('folds case and padding in the slot key', () => {
@@ -409,6 +531,19 @@ describe('deriveSupersedes: computed from slots, and silent when the slots are a
     const forward = deriveSupersedes([older, middle, newer]).map((edge) => edge.id);
     const backward = deriveSupersedes([newer, middle, older]).map((edge) => edge.id);
     expect(forward).toEqual(backward);
+  });
+
+  it('orders two entries with the same id and instant without inventing an edge', () => {
+    // Reachable only from a hand-built list, and it pins the comparator's equality arm: sort may compare an
+    // element with itself, and a comparator that returned 1 there would be inconsistent rather than stable.
+    const twice = factOf({
+      id: 'k5',
+      text: 'My best 5K time is 27:12.',
+      subject: 'user',
+      predicate: '5k time',
+      at: 100,
+    });
+    expect(deriveSupersedes([twice, { ...twice, text: 'My best 5K time is 25:50.' }])).toEqual([]);
   });
 
   it('builds nothing for two values claiming the same instant', () => {

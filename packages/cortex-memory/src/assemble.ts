@@ -616,6 +616,12 @@ export type AssembleOptions = {
    */
   readonly factTimeline?: boolean | undefined;
   /**
+   * Whether the prompt also prints the interval each served knowledge edge held. Forwarded, not defaulted:
+   * absent is the historical prompt, and an edge line without a carried fact renders nothing — the same
+   * pair contract `factTimeline` has with `semanticCarry`, one switch further out.
+   */
+  readonly edgeTimeline?: boolean | undefined;
+  /**
    * The second look on the multi-session route: one query written after the first pass has ranked.
    *
    * Forwarded rather than defaulted, for the reason every field above is: `undefined` is the historical
@@ -916,6 +922,7 @@ export function assembleMemory(options: AssembleOptions): Installation {
     // `assemble-options.test.ts` asserts rather than assumes.
     ...(options.semanticCarry === undefined ? {} : { semanticCarry: options.semanticCarry }),
     ...(options.factTimeline === undefined ? {} : { factTimeline: options.factTimeline }),
+    ...(options.edgeTimeline === undefined ? {} : { edgeTimeline: options.edgeTimeline }),
     // Forwarded, not defaulted, for the reason recorded on the field: a composition root that turns the
     // second look on would be a second arm, and the registered configuration is the absence of this key.
     ...(options.readerSearch === undefined
