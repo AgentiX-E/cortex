@@ -90,7 +90,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/beir"
           for dataset in $(printf '%s' "$DATASETS" | tr ',' ' '); do
             echo "::group::fetch $dataset"
-            curl -fSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 \
+            curl -4 -fSL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 \
               -o "$RUNNER_TEMP/beir/$dataset.zip" \
               "https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/$dataset.zip"
             unzip -q -o "$RUNNER_TEMP/beir/$dataset.zip" -d "$RUNNER_TEMP/beir"

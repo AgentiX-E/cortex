@@ -191,6 +191,7 @@ class TestBeirDatasetFetchResilience(unittest.TestCase):
             ]
             self.assertTrue(fetches, name)
             for run in fetches:
+                self.assertIn("curl -4 ", run, name)
                 self.assertIn("--retry-all-errors", run, name)
                 self.assertRegex(run, r"--retry [5-9]|--retry 1\d", name)
                 self.assertRegex(run, r"--retry-delay (1\d|[2-9]\d)", name)
