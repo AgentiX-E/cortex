@@ -221,3 +221,54 @@ def test_a_fixture_without_individuals_runs_as_the_class_only_arm(tmp_path: Path
     assert result.returncode == 0, result.stderr
     assert "rplus: micro P=1.0000 R=0.2500 F1=0.4000" in result.stdout
     assert "tp=1/1/4" in result.stdout
+
+
+def test_individual_qualifier_stripping_matches_base_names_and_stays_ambiguous(tmp_path: Path) -> None:
+    """A trailing parenthetical is a disambiguator; stripping it must not break uniqueness."""
+    source = {
+        "document": {"id": "http://s.example/onto", "classes": [], "properties": []},
+        "classes": [],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [
+            {"id": f"{SOURCE}hour", "label": "Hour"},
+            {"id": f"{SOURCE}box", "label": "Box (size)"},
+            {"id": f"{SOURCE}unit1", "label": "Unit (one)"},
+            {"id": f"{SOURCE}unit2", "label": "Unit (two)"},
+        ],
+    }
+    target = {
+        "document": {"id": "http://t.example/onto", "classes": [], "properties": []},
+        "classes": [],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [
+            {"id": f"{TARGET}hour", "label": "Hour (unit of temporal duration)"},
+            {"id": f"{TARGET}box", "label": "box"},
+            {"id": f"{TARGET}unit", "label": "Unit"},
+        ],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}hour", "target": f"{TARGET}hour"},
+                    {"source": f"{SOURCE}box", "target": f"{TARGET}box"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}hour", "target": f"{TARGET}hour"},
+                    {"source": f"{SOURCE}box", "target": f"{TARGET}box"},
+                ],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    result = run_cli("--input", str(input_path))
+    assert result.returncode == 0, result.stderr
+    # Both base-name matches survive; the two stripped "Unit" sources collide and stay unmatched.
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=2/2/2)" in result.stdout

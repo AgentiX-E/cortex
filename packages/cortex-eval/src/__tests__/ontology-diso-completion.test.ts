@@ -98,6 +98,49 @@ describe('buildDisoCompletionItems', () => {
     expect(items[0]?.candidates.map((one) => one.id)).toEqual([`${T}A`, `${T}B`, `${T}C`]);
   });
 
+  it('matches token-bag after inflection and order changes, and ignores punctuation-only targets', () => {
+    const source = document('s', [
+      { id: `${S}CoolCommand`, label: 'CoolCommand' },
+      { id: `${S}Rail`, label: 'Rail facilities' },
+      { id: `${S}Depot`, label: 'Depot, chemicals' },
+      { id: `${S}Business`, label: 'Business' },
+    ]);
+    const target = document('t', [
+      { id: `${T}Z`, label: 'Cooling Command' },
+      { id: `${T}Z2`, label: 'cooling commands' },
+      { id: `${T}Facility`, label: 'Rail facility' },
+      { id: `${T}Chemical`, label: 'Chemical Depot' },
+      { id: `${T}Businesses`, label: 'Businesses' },
+      { id: `${T}Punct`, label: '---' },
+      { id: `${T}Other`, label: 'Other' },
+    ]);
+    const items = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
+    expect(
+      items.map((item) => [item.source, item.rule, item.candidates.map((one) => one.id)]),
+    ).toEqual([
+      [`${S}Business`, 'token-bag', [`${T}Businesses`]],
+      [`${S}CoolCommand`, 'token-bag', [`${T}Z`, `${T}Z2`]],
+      [`${S}Depot`, 'token-bag', [`${T}Chemical`]],
+      [`${S}Rail`, 'token-bag', [`${T}Facility`]],
+    ]);
+  });
+
+  it('drops the same IRI from a token-bag list and leaves unrelated sources out', () => {
+    const shared = `${S}Thing`;
+    const source = document('s', [
+      { id: shared, label: 'Rail facilities' },
+      { id: `${S}Unrelated`, label: 'Completely Different' },
+    ]);
+    const target = document('t', [
+      { id: shared, label: 'Rail Facility' },
+      { id: `${T}Second`, label: 'rail facility' },
+    ]);
+    const items = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
+    expect(items.map((item) => [item.source, item.candidates.map((one) => one.id)])).toEqual([
+      [`${S}Thing`, [`${T}Second`]],
+    ]);
+  });
+
   it('uses the local name for an unlabelled class and drops blank labels', () => {
     const source = document('s', [{ id: `${S}Unlabelled` }, { id: `${S}Blank`, label: '   ' }]);
     const target = document('t', [{ id: `${T}unlabelled` }, { id: `${T}Blank`, label: '' }]);

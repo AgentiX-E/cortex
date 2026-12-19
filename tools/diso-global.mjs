@@ -89,6 +89,19 @@ function localName(iri) {
   return iri.slice(Math.max(iri.lastIndexOf('#'), iri.lastIndexOf('/')) + 1);
 }
 
+/**
+ * A trailing parenthetical qualifier on a label is a disambiguator, not part of the name:
+ * `Hour (unit of temporal duration)` and `Hour` denote the same individual. Stripping it adds an
+ * alternate key; uniqueness on both sides still decides whether the key may be used, so a
+ * qualifier that collapses two entities of the same side simply stays ambiguous.
+ */
+const TRAILING_QUALIFIER = /\s*\([^()]*\)\s*$/u;
+
+function unqualified(label) {
+  const stripped = label.replace(TRAILING_QUALIFIER, '').trim();
+  return stripped === '' ? null : stripped;
+}
+
 function individualKeys(entry) {
   if (
     entry === null ||
@@ -107,6 +120,8 @@ function individualKeys(entry) {
     if (key !== '') keys.add(key);
   };
   add(primary);
+  const base = unqualified(primary);
+  if (base !== null) add(base);
   if (Array.isArray(entry.aliases)) for (const alias of entry.aliases) add(alias);
   return [...keys];
 }

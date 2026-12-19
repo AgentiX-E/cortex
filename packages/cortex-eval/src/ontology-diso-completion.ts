@@ -33,8 +33,8 @@ export const DISO_COMPLETION_MAX_CANDIDATES = 10;
 /** Default Jaccard threshold for the token-overlap rule. */
 export const DISO_COMPLETION_JACCARD = 0.6;
 
-/** Why a source class was listed: an ambiguous shared label or a token-overlap neighbourhood. */
-export type DisoCompletionRule = 'ambiguous-label' | 'token-overlap';
+/** Why a source class was listed: a shared ambiguous label, a token-overlap neighbourhood or the same token bag. */
+export type DisoCompletionRule = 'ambiguous-label' | 'token-overlap' | 'token-bag';
 
 /** One candidate target class. */
 export type DisoCompletionCandidate = {
@@ -149,6 +149,25 @@ function tokenSet(text: string): ReadonlySet<string> {
   );
 }
 
+/**
+ * Normalise a token to its stem for the token-bag rule.
+ *
+ * Only inflectional endings are removed (plural -s/-es/-ies, -ing), so `CoolCommand` and
+ * `Cooling Command`, `Depot, chemicals` and `Chemical Depot`, or `Rail facilities` and
+ * `Rail Facility` reach the same bag. It is a generic English mechanic, not a per-ontology table.
+ */
+function stemToken(token: string): string {
+  if (token.length > 4 && token.endsWith('ies')) return `${token.slice(0, -3)}y`;
+  if (token.length > 4 && token.endsWith('ing')) return token.slice(0, -3);
+  if (token.length > 3 && token.endsWith('es')) return token.slice(0, -2);
+  if (token.length > 3 && token.endsWith('s') && !token.endsWith('ss')) return token.slice(0, -1);
+  return token;
+}
+
+function tokenBag(tokens: ReadonlySet<string>): string {
+  return [...new Set([...tokens].map(stemToken))].sort(codePointCompare).join(' ');
+}
+
 function parentsOf(entry: { readonly subClassOf?: readonly string[] }): readonly string[] {
   return Object.freeze(
     [...new Set((entry.subClassOf ?? []).map(localName))].sort(codePointCompare),
@@ -166,6 +185,9 @@ function parentsOf(entry: { readonly subClassOf?: readonly string[] }): readonly
  *    is not unique on both sides, which is exactly the case the lexical proposer abstains on.
  * 2. `token-overlap` — no ambiguous label match, and at least one target class reaches the Jaccard
  *    threshold on token sets (camel-case and separator boundaries split, case folded).
+ * 3. `token-bag` — no pair above, and one or more target classes carry the same stemmed token set
+ *    (inflectional suffixes removed), which catches the same name written in another order,
+ *    plural or `-ing` form.
  *
  * Items and candidate lists are sorted by code point, so the output depends on the documents alone.
  */
@@ -200,6 +222,7 @@ export function buildDisoCompletionItems(
   const targetById = new Map(targets.map((record) => [record.id, record]));
   const byFold = new Map<string, TargetRecord[]>();
   const byToken = new Map<string, TargetRecord[]>();
+  const byBag = new Map<string, TargetRecord[]>();
   for (const record of targets) {
     if (record.folded !== null) {
       const list = byFold.get(record.folded);
@@ -209,6 +232,12 @@ export function buildDisoCompletionItems(
     for (const token of record.tokens) {
       const list = byToken.get(token);
       if (list === undefined) byToken.set(token, [record]);
+      else list.push(record);
+    }
+    const bag = tokenBag(record.tokens);
+    if (bag !== '') {
+      const list = byBag.get(bag);
+      if (list === undefined) byBag.set(bag, [record]);
       else list.push(record);
     }
   }
@@ -246,13 +275,21 @@ export function buildDisoCompletionItems(
         const jaccard = intersection / union;
         if (jaccard >= jaccardThreshold) scored.push({ record, jaccard });
       }
-      if (scored.length === 0) continue;
-      scored.sort(
-        (left, right) =>
-          right.jaccard - left.jaccard || codePointCompare(left.record.id, right.record.id),
-      );
-      rule = 'token-overlap';
-      chosen = scored.map((one) => one.record);
+      if (scored.length === 0) {
+        const sameBag = (byBag.get(tokenBag(tokens)) ?? []).filter(
+          (record) => record.id !== entry.id,
+        );
+        if (sameBag.length === 0) continue;
+        rule = 'token-bag';
+        chosen = [...sameBag].sort((left, right) => codePointCompare(left.id, right.id));
+      } else {
+        scored.sort(
+          (left, right) =>
+            right.jaccard - left.jaccard || codePointCompare(left.record.id, right.record.id),
+        );
+        rule = 'token-overlap';
+        chosen = scored.map((one) => one.record);
+      }
     }
     items.push(
       Object.freeze({
