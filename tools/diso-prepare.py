@@ -83,12 +83,77 @@ def parse_equivalence_reference(path: Path) -> list[dict[str, str]]:
     return [{"source": source, "target": target} for source, target in sorted(pairs)]
 
 
+def extract_individuals(ontologies_dir: Path, name: str) -> list[dict[str, Any]]:
+    """Read the named individuals and `owl:oneOf` members of one ontology, sorted by IRI.
+
+    The DISO references align individuals as well as classes and properties: on the repairs-free
+    `R+` reference 292 of 488 cells have both endpoints outside the class/property alphabets, and
+    a class-only reader can never recall them. An individual here is any `URIRef` that is either
+    typed `owl:NamedIndividual` or is a member of an `owl:oneOf` enumerating class, minus every
+    entity that is itself a class, property or ontology. Labels are kept sorted, the first one is
+    the display label, and `rdf:type` values drop the two structural types (`owl:NamedIndividual`
+    and `owl:Thing`) so the entry names what the individual belongs to, not that it is one.
+    """
+    converter = _conference_converter()
+    module = converter.rdflib()
+    graph = module.Graph()
+    graph.parse(converter.find_ontology_file(ontologies_dir, name))
+
+    structural = (
+        module.OWL.Class,
+        module.OWL.ObjectProperty,
+        module.OWL.DatatypeProperty,
+        module.OWL.AnnotationProperty,
+        module.OWL.Ontology,
+    )
+    excluded: set[Any] = set()
+    for kind in structural:
+        for subject in graph.subjects(module.RDF.type, kind):
+            if isinstance(subject, module.URIRef):
+                excluded.add(subject)
+
+    candidates: set[Any] = set()
+    for subject in graph.subjects(module.RDF.type, module.OWL.NamedIndividual):
+        if isinstance(subject, module.URIRef):
+            candidates.add(subject)
+    for head in graph.objects(None, module.OWL.oneOf):
+        node = head
+        while isinstance(node, module.BNode):
+            first = next(graph.objects(node, module.RDF.first), None)
+            if isinstance(first, module.URIRef):
+                candidates.add(first)
+            node = next(graph.objects(node, module.RDF.rest), None)
+
+    ignored_types = {module.OWL.NamedIndividual, module.OWL.Thing}
+    individuals: list[dict[str, Any]] = []
+    for subject in sorted(candidates - excluded, key=str):
+        entry: dict[str, Any] = {"id": str(subject)}
+        labels = sorted(
+            converter.literal_text(label)
+            for label in graph.objects(subject, module.RDFS.label)
+            if isinstance(label, module.Literal)
+        )
+        if labels:
+            entry["label"] = labels[0]
+        types = sorted(
+            str(kind)
+            for kind in graph.objects(subject, module.RDF.type)
+            if isinstance(kind, module.URIRef) and kind not in ignored_types
+        )
+        if types:
+            entry["types"] = types
+        individuals.append(entry)
+    return individuals
+
+
 def build(ontologies_dir: Path, rplus_dir: Path, rapprox_dir: Path) -> dict[str, Any]:
     """Convert seven ontologies and six pairs with both references into the fixture payload."""
     converter = _conference_converter()
     ontologies = {
         name: converter.extract_ontology(ontologies_dir, name) for name in ONTOLOGY_NAMES
     }
+    for name, ontology in ontologies.items():
+        ontology["individuals"] = extract_individuals(ontologies_dir, name)
     cases: list[dict[str, Any]] = []
     for pair_id, source, target in sorted(PAIRS):
         rplus_path = rplus_dir / f"{pair_id}.silver.rdf"
@@ -138,7 +203,9 @@ def main(argv: list[str] | None = None) -> None:
     print(
         f"diso fixture: {len(payload['ontologies'])} ontologies, {len(payload['cases'])} cases, "
         f"{sum(len(case['rplus']) for case in payload['cases'])} rplus pairs, "
-        f"{sum(len(case['rapprox']) for case in payload['cases'])} rapprox pairs"
+        f"{sum(len(case['rapprox']) for case in payload['cases'])} rapprox pairs, "
+        f"{sum(len(ontology['individuals']) for ontology in payload['ontologies'].values())} "
+        "individuals"
     )
 
 

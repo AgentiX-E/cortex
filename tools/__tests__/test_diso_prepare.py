@@ -195,3 +195,62 @@ def test_main_writes_the_canonical_fixture_and_reports_counts(tmp_path: Path) ->
     assert sum(len(case["rapprox"]) for case in payload["cases"]) == 12
     text = out.read_text(encoding="utf-8")
     assert text == json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+
+
+INDIVIDUAL_OWL = """<?xml version="1.0"?>
+<rdf:RDF
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+    xmlns:owl="http://www.w3.org/2002/07/owl#"
+    xml:base="http://{name}.example#">
+  <owl:Class rdf:ID="Thing"/>
+  <owl:Class rdf:about="http://{name}.example#Code">
+    <owl:oneOf rdf:parseType="Collection">
+      <rdf:Description rdf:about="http://{name}.example#Zulu"/>
+      <rdf:Description rdf:about="http://{name}.example#Alpha"/>
+    </owl:oneOf>
+  </owl:Class>
+  <owl:NamedIndividual rdf:about="http://{name}.example#alpha">
+    <rdf:type rdf:resource="http://{name}.example#Thing"/>
+    <rdfs:label>Alpha</rdfs:label>
+  </owl:NamedIndividual>
+</rdf:RDF>
+"""
+
+
+def test_extract_individuals_reads_named_and_enumerated_entities(tmp_path: Path) -> None:
+    module = _load()
+    directory = tmp_path / "ontologies"
+    directory.mkdir()
+    (directory / "x.owl").write_text(INDIVIDUAL_OWL.format(name="x"), encoding="utf-8")
+    individuals = module.extract_individuals(directory, "x")
+    # Enumerated members (owl:oneOf) and named individuals both count; classes never do.
+    assert [entry["id"] for entry in individuals] == [
+        "http://x.example#Alpha",
+        "http://x.example#Zulu",
+        "http://x.example#alpha",
+    ]
+    named = next(entry for entry in individuals if entry["id"] == "http://x.example#alpha")
+    assert named == {
+        "id": "http://x.example#alpha",
+        "label": "Alpha",
+        "types": ["http://x.example#Thing"],
+    }
+    # An enumerated member carries no label and no type beyond owl:NamedIndividual, so only its
+    # identifier is recorded; the entry is minimal rather than filled with empty fields.
+    enumerated = next(entry for entry in individuals if entry["id"] == "http://x.example#Zulu")
+    assert enumerated == {"id": "http://x.example#Zulu"}
+
+
+def test_build_carries_individuals_for_every_ontology(tmp_path: Path) -> None:
+    module = _load()
+    ontologies, rplus, rapprox = _scaffold(tmp_path)
+    (ontologies / "brick.owl").write_text(INDIVIDUAL_OWL.format(name="brick"), encoding="utf-8")
+    payload = module.build(ontologies, rplus, rapprox)
+    for ontology in payload["ontologies"].values():
+        assert isinstance(ontology["individuals"], list)
+    assert [entry["id"] for entry in payload["ontologies"]["brick"]["individuals"]] == [
+        "http://brick.example#Alpha",
+        "http://brick.example#Zulu",
+        "http://brick.example#alpha",
+    ]

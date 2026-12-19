@@ -26,12 +26,12 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/diso-global.mjs --input <cases.json> [--out report.json] [--emit-rdf <dir>]',
+    'usage: node tools/diso-global.mjs --input <cases.json> [--out report.json] [--emit-rdf <dir>] [--skip-individuals]',
   );
 }
 
 function parseArgs(argv) {
-  const options = { input: null, out: null, emitRdf: null };
+  const options = { input: null, out: null, emitRdf: null, skipIndividuals: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--input' || arg === '--out' || arg === '--emit-rdf') {
@@ -40,6 +40,8 @@ function parseArgs(argv) {
       index += 1;
       const key = arg === '--emit-rdf' ? 'emitRdf' : arg.slice(2);
       options[key] = value;
+    } else if (arg === '--skip-individuals') {
+      options.skipIndividuals = true;
     } else if (arg === '--help' || arg === '-h') {
       usage();
       process.exit(0);
@@ -69,6 +71,63 @@ function escapeAttribute(value) {
     .replaceAll('"', '&quot;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;');
+}
+
+function normalizeName(text) {
+  return text.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function localName(iri) {
+  return iri.slice(Math.max(iri.lastIndexOf('#'), iri.lastIndexOf('/')) + 1);
+}
+
+function individualKey(entry) {
+  if (
+    entry === null ||
+    typeof entry !== 'object' ||
+    typeof entry.id !== 'string' ||
+    entry.id === ''
+  ) {
+    return null;
+  }
+  const raw =
+    typeof entry.label === 'string' && entry.label !== '' ? entry.label : localName(entry.id);
+  const key = normalizeName(raw);
+  return key === '' ? null : key;
+}
+
+/**
+ * Pair individuals whose display key (label, or local name when the label is absent) is unique on
+ * both sides. One-to-one uniqueness is what keeps the zone honest: on the DISO pairs a shared
+ * label such as "shared" is ambiguous and is refused rather than guessed, and the returned zone
+ * only contains pairs that survive that rule.
+ */
+function proposeIndividuals(sourceIndividuals, targetIndividuals) {
+  const source = Array.isArray(sourceIndividuals) ? sourceIndividuals : [];
+  const target = Array.isArray(targetIndividuals) ? targetIndividuals : [];
+  const sourceByKey = new Map();
+  const targetByKey = new Map();
+  const bump = (map, key, id) => {
+    const current = map.get(key);
+    if (current === undefined) map.set(key, { count: 1, id });
+    else current.count += 1;
+  };
+  for (const entry of source) {
+    const key = individualKey(entry);
+    if (key !== null) bump(sourceByKey, key, entry.id);
+  }
+  for (const entry of target) {
+    const key = individualKey(entry);
+    if (key !== null) bump(targetByKey, key, entry.id);
+  }
+  const pairs = [];
+  for (const [key, left] of sourceByKey) {
+    if (left.count !== 1) continue;
+    const right = targetByKey.get(key);
+    if (right === undefined || right.count !== 1) continue;
+    pairs.push({ source: left.id, target: right.id });
+  }
+  return pairs;
 }
 
 function canonicalPairs(pairs) {
@@ -151,6 +210,9 @@ async function main() {
     if (!propertyProposal.ok) {
       throw new Error(`pair ${entry.id}: property proposal refused (${propertyProposal.reason})`);
     }
+    const individualProposal = options.skipIndividuals
+      ? []
+      : proposeIndividuals(source.individuals, target.individuals);
     const pairs = canonicalPairs([
       ...classProposal.zone.candidates.map(({ source: left, target: right }) => ({
         source: left,
@@ -160,6 +222,7 @@ async function main() {
         source: left,
         target: right,
       })),
+      ...individualProposal,
     ]);
     predictions[entry.id] = pairs;
     if (options.emitRdf !== null) {
@@ -187,9 +250,12 @@ async function main() {
     );
   }
   if (options.out !== null) {
+    const meta = options.skipIndividuals
+      ? { arm: 'lexical', individuals: false }
+      : { arm: 'lexical' };
     writeFileSync(
       options.out,
-      `${JSON.stringify({ tool: 'tools/diso-global.mjs', meta: { arm: 'lexical' }, report }, null, 2)}\n`,
+      `${JSON.stringify({ tool: 'tools/diso-global.mjs', meta, report }, null, 2)}\n`,
       'utf8',
     );
     console.log(`wrote ${options.out}`);

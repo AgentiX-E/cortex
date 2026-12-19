@@ -3,7 +3,8 @@
 # ## What this job produces
 #
 # For each of the six DISO-OAEI Task 1 pairs the kernel proposes class correspondences with
-# `proposeAlignments` and property correspondences with `proposePropertyAlignments`, and the
+# `proposeAlignments`, property correspondences with `proposePropertyAlignments`, and one-to-one
+# individual correspondences from the individual inventory extracted by `diso-prepare.py`, and the
 # harness scores them with the official partiality-corrected micro/macro P/R/F1 against both
 # references: the repaired silver standard R+ (headline) and the unrepaired silver standard R
 # (secondary). One OAEI Alignment RDF per pair is emitted, validated with the official
@@ -13,10 +14,11 @@
 # ## What this arm is and is not
 #
 # There is no model call: the lexical proposer is deterministic (0 LLM calls, 0 CNY) and is the
-# baseline, not a submission. Its 2026-12-19 reading is micro P=1.0000 R=0.2008 F1=0.3345 against
-# R+; the published leaderboard starts at MOSAIC-cli 0.569 and LogMapLLM 0.870, so the gap is
-# recall, not precision. A model-backed completion arm is the next step and must record its bill
-# beside its score.
+# baseline, not a submission. Its 2026-12-19 reading is micro P=1.0000 R=0.2807 F1=0.4384 against
+# R+ (0.3345 without the individual zone); the published leaderboard starts at MOSAIC-cli 0.569
+# and LogMapLLM 0.870, so the gap is recall, not precision. 292 of the 488 R+ cells join
+# individuals, and a class/property-only reader cannot exceed micro F1 0.5605. A model-backed
+# completion arm is the next step and must record its bill beside its score.
 #
 # ## Why it is dispatch-only
 #

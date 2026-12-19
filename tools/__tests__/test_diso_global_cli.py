@@ -29,7 +29,7 @@ def run_cli(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def fixture() -> dict:
+def fixture(with_individuals: bool = True) -> dict:
     source = {
         "document": {
             "id": "http://s.example/onto",
@@ -39,6 +39,11 @@ def fixture() -> dict:
         "classes": [f"{SOURCE}Person"],
         "properties": [],
         "disjointness": [],
+        "individuals": [
+            {"id": f"{SOURCE}x1", "label": "Alpha"},
+            {"id": f"{SOURCE}shared", "label": "Shared"},
+            {"id": f"{SOURCE}localonly"},
+        ],
     }
     target = {
         "document": {
@@ -49,7 +54,16 @@ def fixture() -> dict:
         "classes": [f"{TARGET}Person"],
         "properties": [],
         "disjointness": [],
+        "individuals": [
+            {"id": f"{TARGET}y1", "label": "alpha"},
+            {"id": f"{TARGET}d1", "label": "shared"},
+            {"id": f"{TARGET}d2", "label": "SHARED"},
+            {"id": f"{TARGET}localonly"},
+        ],
     }
+    if not with_individuals:
+        source.pop("individuals")
+        target.pop("individuals")
     return {
         "ontologies": {"s": source, "t": target},
         "cases": [
@@ -57,19 +71,25 @@ def fixture() -> dict:
                 "id": "s-t",
                 "source": "s",
                 "target": "t",
-                "rplus": [{"source": f"{SOURCE}Person", "target": f"{TARGET}Person"}],
+                "rplus": [
+                    {"source": f"{SOURCE}Person", "target": f"{TARGET}Person"},
+                    {"source": f"{SOURCE}x1", "target": f"{TARGET}y1"},
+                    {"source": f"{SOURCE}localonly", "target": f"{TARGET}localonly"},
+                ],
                 "rapprox": [
                     {"source": f"{SOURCE}Person", "target": f"{TARGET}Person"},
                     {"source": f"{SOURCE}Other", "target": f"{TARGET}Other"},
+                    {"source": f"{SOURCE}x1", "target": f"{TARGET}y1"},
+                    {"source": f"{SOURCE}localonly", "target": f"{TARGET}localonly"},
                 ],
             }
         ],
     }
 
 
-def write_fixture(tmp_path: Path) -> Path:
+def write_fixture(tmp_path: Path, with_individuals: bool = True) -> Path:
     path = tmp_path / "cases.json"
-    path.write_text(json.dumps(fixture()), encoding="utf-8")
+    path.write_text(json.dumps(fixture(with_individuals)), encoding="utf-8")
     return path
 
 
@@ -78,6 +98,7 @@ def test_help_lists_the_emission_flag() -> None:
     assert result.returncode == 0
     assert "--emit-rdf" in result.stderr
     assert "--input" in result.stderr
+    assert "--skip-individuals" in result.stderr
 
 
 def test_input_is_required() -> None:
@@ -103,12 +124,13 @@ def test_the_run_reports_micro_and_macro_for_both_references(tmp_path: Path) -> 
     result = run_cli("--input", str(input_path))
     assert result.returncode == 0, result.stderr
     assert "diso task 1: cases=1 arm=lexical" in result.stdout
-    # One lexical pair: perfect against R+ (1 of 1), recall 1 of 2 against R with P=1.
-    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=1/1/1)" in result.stdout
-    assert "rapprox(P=1.0000 R=0.5000 F1=0.6667 tp=1/1/2)" in result.stdout
+    # One class pair plus two individual pairs (Alpha and the label-less localonly): perfect
+    # against R+, recall 3 of 4 against R with P=1. The ambiguous "shared" key never matches.
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=3/3/3)" in result.stdout
+    assert "rapprox(P=1.0000 R=0.7500 F1=0.8571 tp=3/3/4)" in result.stdout
     assert "rplus: micro P=1.0000 R=1.0000 F1=1.0000" in result.stdout
-    assert "rapprox: micro P=1.0000 R=0.5000 F1=0.6667" in result.stdout
-    assert "macro P=1.0000 R=0.5000 F1=0.6667" in result.stdout
+    assert "rapprox: micro P=1.0000 R=0.7500 F1=0.8571" in result.stdout
+    assert "macro P=1.0000 R=0.7500 F1=0.8571" in result.stdout
 
 
 def test_out_writes_the_report_and_emit_rdf_writes_one_alignment_per_pair(
@@ -135,7 +157,7 @@ def test_out_writes_the_report_and_emit_rdf_writes_one_alignment_per_pair(
     assert rdf.is_file()
     root = ET.parse(rdf).getroot()
     cells = [element for element in root.iter() if element.tag.split("}")[-1] == "Cell"]
-    assert len(cells) == 1
+    assert len(cells) == 3
     assert "wrote 1 alignment RDF(s)" in result.stdout
 
 
@@ -163,3 +185,31 @@ def test_a_fixture_without_ontologies_is_refused(tmp_path: Path) -> None:
     result = run_cli("--input", str(input_path))
     assert result.returncode == 1
     assert "has no ontologies" in result.stderr
+
+
+def test_skip_individuals_records_the_ablation_and_restores_the_class_only_counts(
+    tmp_path: Path,
+) -> None:
+    input_path = write_fixture(tmp_path)
+    out_path = tmp_path / "report.json"
+    result = run_cli(
+        "--input",
+        str(input_path),
+        "--skip-individuals",
+        "--out",
+        str(out_path),
+    )
+    assert result.returncode == 0, result.stderr
+    # With the individual zone skipped only the class pair is predicted, against the full reference.
+    assert "s-t: rplus(P=1.0000 R=0.3333 F1=0.5000 tp=1/1/3)" in result.stdout
+    assert "rapprox(P=1.0000 R=0.2500 F1=0.4000 tp=1/1/4)" in result.stdout
+    payload = json.loads(out_path.read_text(encoding="utf-8"))
+    assert payload["meta"] == {"arm": "lexical", "individuals": False}
+
+
+def test_a_fixture_without_individuals_runs_as_the_class_only_arm(tmp_path: Path) -> None:
+    input_path = write_fixture(tmp_path, with_individuals=False)
+    result = run_cli("--input", str(input_path))
+    assert result.returncode == 0, result.stderr
+    assert "rplus: micro P=1.0000 R=0.3333 F1=0.5000" in result.stdout
+    assert "tp=1/1/3" in result.stdout
