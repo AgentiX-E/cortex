@@ -43,6 +43,9 @@ def fixture(with_individuals: bool = True) -> dict:
             {"id": f"{SOURCE}x1", "label": "Alpha"},
             {"id": f"{SOURCE}shared", "label": "Shared"},
             {"id": f"{SOURCE}localonly"},
+            {"id": f"{SOURCE}cc", "label": "ABW", "aliases": ["Aruba"]},
+            {"id": f"{SOURCE}collide", "label": "Gamma"},
+            {"id": f"{SOURCE}aliascollide", "label": "Delta", "aliases": ["Gamma"]},
         ],
     }
     target = {
@@ -59,6 +62,8 @@ def fixture(with_individuals: bool = True) -> dict:
             {"id": f"{TARGET}d1", "label": "shared"},
             {"id": f"{TARGET}d2", "label": "SHARED"},
             {"id": f"{TARGET}localonly"},
+            {"id": f"{TARGET}country", "label": "ARUBA"},
+            {"id": f"{TARGET}gamma", "label": "Gamma"},
         ],
     }
     if not with_individuals:
@@ -75,12 +80,14 @@ def fixture(with_individuals: bool = True) -> dict:
                     {"source": f"{SOURCE}Person", "target": f"{TARGET}Person"},
                     {"source": f"{SOURCE}x1", "target": f"{TARGET}y1"},
                     {"source": f"{SOURCE}localonly", "target": f"{TARGET}localonly"},
+                    {"source": f"{SOURCE}cc", "target": f"{TARGET}country"},
                 ],
                 "rapprox": [
                     {"source": f"{SOURCE}Person", "target": f"{TARGET}Person"},
                     {"source": f"{SOURCE}Other", "target": f"{TARGET}Other"},
                     {"source": f"{SOURCE}x1", "target": f"{TARGET}y1"},
                     {"source": f"{SOURCE}localonly", "target": f"{TARGET}localonly"},
+                    {"source": f"{SOURCE}cc", "target": f"{TARGET}country"},
                 ],
             }
         ],
@@ -124,13 +131,14 @@ def test_the_run_reports_micro_and_macro_for_both_references(tmp_path: Path) -> 
     result = run_cli("--input", str(input_path))
     assert result.returncode == 0, result.stderr
     assert "diso task 1: cases=1 arm=lexical" in result.stdout
-    # One class pair plus two individual pairs (Alpha and the label-less localonly): perfect
-    # against R+, recall 3 of 4 against R with P=1. The ambiguous "shared" key never matches.
-    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=3/3/3)" in result.stdout
-    assert "rapprox(P=1.0000 R=0.7500 F1=0.8571 tp=3/3/4)" in result.stdout
+    # One class pair plus three individual pairs (Alpha, the label-less localonly, and ABW via its
+    # "Aruba" alias): perfect against R+, recall 4 of 5 against R with P=1. The ambiguous "shared"
+    # label and the "Gamma" label/alias collision never match.
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=4/4/4)" in result.stdout
+    assert "rapprox(P=1.0000 R=0.8000 F1=0.8889 tp=4/4/5)" in result.stdout
     assert "rplus: micro P=1.0000 R=1.0000 F1=1.0000" in result.stdout
-    assert "rapprox: micro P=1.0000 R=0.7500 F1=0.8571" in result.stdout
-    assert "macro P=1.0000 R=0.7500 F1=0.8571" in result.stdout
+    assert "rapprox: micro P=1.0000 R=0.8000 F1=0.8889" in result.stdout
+    assert "macro P=1.0000 R=0.8000 F1=0.8889" in result.stdout
 
 
 def test_out_writes_the_report_and_emit_rdf_writes_one_alignment_per_pair(
@@ -157,7 +165,7 @@ def test_out_writes_the_report_and_emit_rdf_writes_one_alignment_per_pair(
     assert rdf.is_file()
     root = ET.parse(rdf).getroot()
     cells = [element for element in root.iter() if element.tag.split("}")[-1] == "Cell"]
-    assert len(cells) == 3
+    assert len(cells) == 4
     assert "wrote 1 alignment RDF(s)" in result.stdout
 
 
@@ -201,8 +209,8 @@ def test_skip_individuals_records_the_ablation_and_restores_the_class_only_count
     )
     assert result.returncode == 0, result.stderr
     # With the individual zone skipped only the class pair is predicted, against the full reference.
-    assert "s-t: rplus(P=1.0000 R=0.3333 F1=0.5000 tp=1/1/3)" in result.stdout
-    assert "rapprox(P=1.0000 R=0.2500 F1=0.4000 tp=1/1/4)" in result.stdout
+    assert "s-t: rplus(P=1.0000 R=0.2500 F1=0.4000 tp=1/1/4)" in result.stdout
+    assert "rapprox(P=1.0000 R=0.2000 F1=0.3333 tp=1/1/5)" in result.stdout
     payload = json.loads(out_path.read_text(encoding="utf-8"))
     assert payload["meta"] == {"arm": "lexical", "individuals": False}
 
@@ -211,5 +219,5 @@ def test_a_fixture_without_individuals_runs_as_the_class_only_arm(tmp_path: Path
     input_path = write_fixture(tmp_path, with_individuals=False)
     result = run_cli("--input", str(input_path))
     assert result.returncode == 0, result.stderr
-    assert "rplus: micro P=1.0000 R=0.3333 F1=0.5000" in result.stdout
-    assert "tp=1/1/3" in result.stdout
+    assert "rplus: micro P=1.0000 R=0.2500 F1=0.4000" in result.stdout
+    assert "tp=1/1/4" in result.stdout

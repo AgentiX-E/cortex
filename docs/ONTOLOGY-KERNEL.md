@@ -662,10 +662,14 @@ and averages per-pair values for macro, and `scoreDisoDataset` reports both refe
 converter's `extract_ontology` (one `rdflib` boundary, equivalence-only reference parsing with the
 `=` default), and also extracts the **individuals** of each ontology: every `URIRef` typed
 `owl:NamedIndividual` or listed in an `owl:oneOf` enumerating class, minus every class, property
-and ontology. `tools/diso-global.mjs` proposes the lexical class and property zones plus a
-one-to-one individual zone (`label`, else local name, case-folded and stripped to alphanumerics;
-a key that is not unique on both sides is refused), scores all zones together, and emits one OAEI
-Alignment RDF per pair. `--skip-individuals` isolates the class/property-only arm for ablation.
+and ontology. Each individual carries its label, its types, and as `aliases` every single-line
+`rdfs:comment` of at most 80 characters that differs from the label (longer or multi-line comments
+are prose and dropped). `tools/diso-global.mjs` proposes the lexical class and property zones plus
+a mutual-unique individual zone whose keys are the label (or local name when unlabelled) and those
+aliases, case-folded and stripped to alphanumerics: a key shared by two entities on either side is
+ambiguous and refused, and after collecting candidate edges from keys unique on both sides only
+edges with source degree one and target degree one survive. `--skip-individuals` isolates the
+class/property-only arm for ablation.
 `.github/workflows/ontology-diso.yml` is `workflow_dispatch` only: it fetches the public data into
 `$RUNNER_TEMP`, validates every emitted RDF with the official `validate_global.py`, and runs the
 official `score_global.py` on every pair as a cross-check. No model, no embedding, no credential:
@@ -678,20 +682,22 @@ is 190/488 = 0.3893 and its micro F1 ceiling is 380/678 = **0.5605** — below t
 earlier plan stated. The target was arithmetically unreachable until the converter read
 individuals; this is the design gap that the 2026-12-19 audit closed.
 
-The lexical baseline with the individual zone (2026-12-19, local run, `R+` headline) reads micro
-P **1.0000**, R **0.2807**, F1 **0.4384** (tp 137, judgeable 137, |R| 488, |A| 165), macro F1
-0.5715; `R` secondary micro F1 0.3910. Per pair (`R+` F1): thinkhome-brick 0.7184,
-jc3iedm-facility 0.7887, jc3iedm-brick 0.5981, city-brick 0.5926, brick-smartenv 0.5600,
-jc3iedm-mio 0.1712. The class/property-only ablation is the earlier reading (micro F1 0.3345, tp
-98), so the individual zone contributes **+39 TP on 53 extra predictions (+0.1039 F1)** and costs
-nothing. Every emitted RDF passes `validate_global.py`, and `score_global.py` returns the same
-TP/judgeable/|A|/|R| counts for all six pairs (both references). The gap remains recall
-(0.2807 at precision 1.0) against the published 2026 Task 1 table (MOSAIC-cli 0.569 through
-LogMapLLM 0.870): the remaining cells are individuals matched semantically (for example JC3IEDM
-ISO-3 country codes against MIO `Country_<ISO2>_<NAME>` individuals with labels) and differently
-worded class correspondences. The next arm is a model-backed completion pass over pre-filtered
-candidate sets (closed vocabulary too large for a full prompt: 2,303 brick and 2,921 JC3IEDM
-classes), and it must record its bill beside its score.
+The lexical baseline with the individual zone and annotation aliases (2026-12-19, local run, `R+`
+headline) reads micro P **1.0000**, R **0.6865**, F1 **0.8141** (tp 335, judgeable 335, |R| 488,
+|A| 376), macro F1 0.6947; `R` secondary micro F1 0.7246. Per pair (`R+` F1): jc3iedm-mio
+**0.9102**, jc3iedm-facility 0.7887, thinkhome-brick 0.7184, jc3iedm-brick 0.5981, city-brick
+0.5926, brick-smartenv 0.5600. The class/property-only ablation (`--skip-individuals`) reads
+micro F1 0.3345 (tp 98); the individual zone without aliases read 0.4384 (tp 137). The short
+`rdfs:comment` alias rule, with no model call, therefore lifts the individual zone to **+237 TP
+over the class/property-only arm (+0.4796 micro F1)**: in `jc3iedm-mio` a code individual such as
+`ABW` (comment "Aruba") meets the MIO `Country_..._ARUBA` individual. Every emitted RDF passes
+`validate_global.py`, and `score_global.py` returns the same TP/judgeable/|A|/|R| counts for all
+six pairs (both references). The published 2026 Task 1 table reads MOSAIC-cli 0.569, Matcha 0.550,
+LogMapKG 0.856, LogMap 0.858 and LogMapLLM 0.870: the lexical arm now clears the first two and sits
+between them and the LogMap family. The remaining 153 missed `R+` cells are **89 class-class, 55
+individual-individual, 3 property-property and 6 mixed**; the next arm is a model-backed completion
+pass over pre-filtered candidate sets (closed vocabulary too large for a full prompt: 2,303 brick
+and 2,921 JC3IEDM classes), and it must record its bill beside its score.
 
 ### The LLMs4OL ontology-learning harness, dispatch-only
 
@@ -1481,6 +1487,7 @@ documents the input shape, the report fields and the versioning rule.
 | P6   | **done**: LUBM-shaped and WatDiv-shaped scale instrument — deterministic generators, conjunctive query evaluator, least-squares R² and partition answer-equivalence (`cortex-eval/src/ontology-scale.ts`), CLI (`tools/ontology-scale.mjs`) and dispatch-only workflow (`ontology-scale.yml`)                                                                                                                                                                                                                                                                                                            | four sizes per family; index/query R² ≥ 0.95; full = relevant slice = reassembly answers; deterministic row/digest baseline locked; labeled as synthetic shaped data                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | P7   | **done**: OAEI DISO-OAEI 2026 Task 1 harness — partiality-corrected scorer (`cortex-eval/src/ontology-diso.ts`: `scoreDisoPair`, `aggregateDiso`, `scoreDisoDataset`, dual `R+`/`R` references, micro+macro), converter (`tools/diso-prepare.py`, equivalence-only parsing), CLI emitting OAEI Alignment RDF (`tools/diso-global.mjs`) and dispatch-only workflow (`ontology-diso.yml`) | `ontology-diso.ts` 100/100/100/100 coverage; six pairs scored on both references; lexical baseline micro P 1.0000 / R 0.2008 / F1 0.3345 on `R+` (micro F1 0.3036 on `R`), every emitted RDF passes the official `validate_global.py` and the official `score_global.py` returns the same counts per pair; data downloaded at run time only; no new guaranteed export, export census baseline rebuilt to 1000 recorded orphans |
 | P8   | **done**: DISO Task 1 individual extraction and lexical instance zone — `diso-prepare.py` reads `owl:NamedIndividual` and `owl:oneOf` members (11,058 individuals across the seven ontologies), `diso-global.mjs` adds the one-to-one label/local-name zone and a `--skip-individuals` ablation flag | converter and CLI pinned by `test_diso_prepare.py` (8 tests) and `test_diso_global_cli.py` (11 tests); `R+` micro F1 0.3345 → **0.4384** (+39 TP, +53 predictions, precision 1.0000); official `validate_global.py` 6/6 and `score_global.py` counts identical on both references; the class/property-only F1 ceiling is 0.5605 (190 of 488 cells are not class/property), so the earlier 0.65 target required individuals |
+| P9   | **done**: DISO Task 1 annotation-alias instances and mutual-unique matching — `diso-prepare.py` emits short single-line `rdfs:comment` aliases (≤80 chars, excluding the label), `diso-global.mjs` matches on label-or-local keys plus aliases under mutual uniqueness | `R+` micro F1 0.3345 (class/property only) → 0.4384 (individuals without aliases) → **0.8141** (with aliases, tp 335/488, P 1.0000); macro F1 0.6947; `R` micro F1 0.7246; 6/6 official `validate_global.py` and `score_global.py` counts identical; 0 model calls, 0 CNY; remaining misses 89 C-C / 55 I-I / 3 P-P / 6 mixed |
 
 What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over
 the ontology, or a model call inside a judgement. Each would make the layer need something the

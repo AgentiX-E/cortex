@@ -44,6 +44,10 @@ ONTOLOGY_NAMES = tuple(sorted({name for _, source, target in PAIRS for name in (
 # The relation values the official scorer treats as equivalence.
 EQUIVALENCE = {"=", "==", "≡", "equivalence"}
 
+# A single-line `rdfs:comment` no longer than this is read as an alternate name for an individual.
+# Longer or multi-line comments are prose descriptions, not names, and are left out of the fixture.
+SHORT_ALIAS_MAX = 80
+
 _CELL = re.compile(r"<Cell\b[^>]*>(.*?)</Cell>", re.DOTALL)
 _ENTITY1 = re.compile(r"""<entity1[^>]*\bresource=["']([^"']+)["']""")
 _ENTITY2 = re.compile(r"""<entity2[^>]*\bresource=["']([^"']+)["']""")
@@ -142,6 +146,18 @@ def extract_individuals(ontologies_dir: Path, name: str) -> list[dict[str, Any]]
         )
         if types:
             entry["types"] = types
+        aliases = sorted(
+            {
+                text
+                for comment in graph.objects(subject, module.RDFS.comment)
+                if isinstance(comment, module.Literal)
+                for text in (str(comment).strip(),)
+                if text != "" and "\n" not in text and len(text) <= SHORT_ALIAS_MAX
+            }
+            - set(labels)
+        )
+        if aliases:
+            entry["aliases"] = aliases
         individuals.append(entry)
     return individuals
 

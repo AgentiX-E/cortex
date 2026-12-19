@@ -214,6 +214,13 @@ INDIVIDUAL_OWL = """<?xml version="1.0"?>
     <rdf:type rdf:resource="http://{name}.example#Thing"/>
     <rdfs:label>Alpha</rdfs:label>
   </owl:NamedIndividual>
+  <owl:NamedIndividual rdf:about="http://{name}.example#abw">
+    <rdfs:label>ABW</rdfs:label>
+    <rdfs:comment>Aruba</rdfs:comment>
+  </owl:NamedIndividual>
+  <owl:NamedIndividual rdf:about="http://{name}.example#long">
+    <rdfs:comment>This long multi word sentence is not an alias because it exceeds the eighty character cap.</rdfs:comment>
+  </owl:NamedIndividual>
 </rdf:RDF>
 """
 
@@ -228,7 +235,9 @@ def test_extract_individuals_reads_named_and_enumerated_entities(tmp_path: Path)
     assert [entry["id"] for entry in individuals] == [
         "http://x.example#Alpha",
         "http://x.example#Zulu",
+        "http://x.example#abw",
         "http://x.example#alpha",
+        "http://x.example#long",
     ]
     named = next(entry for entry in individuals if entry["id"] == "http://x.example#alpha")
     assert named == {
@@ -240,6 +249,11 @@ def test_extract_individuals_reads_named_and_enumerated_entities(tmp_path: Path)
     # identifier is recorded; the entry is minimal rather than filled with empty fields.
     enumerated = next(entry for entry in individuals if entry["id"] == "http://x.example#Zulu")
     assert enumerated == {"id": "http://x.example#Zulu"}
+    # A short single-line comment is an alternate name; a sentence-length comment is not.
+    aliased = next(entry for entry in individuals if entry["id"] == "http://x.example#abw")
+    assert aliased == {"id": "http://x.example#abw", "label": "ABW", "aliases": ["Aruba"]}
+    long_comment = next(entry for entry in individuals if entry["id"] == "http://x.example#long")
+    assert long_comment == {"id": "http://x.example#long"}
 
 
 def test_build_carries_individuals_for_every_ontology(tmp_path: Path) -> None:
@@ -252,5 +266,7 @@ def test_build_carries_individuals_for_every_ontology(tmp_path: Path) -> None:
     assert [entry["id"] for entry in payload["ontologies"]["brick"]["individuals"]] == [
         "http://brick.example#Alpha",
         "http://brick.example#Zulu",
+        "http://brick.example#abw",
         "http://brick.example#alpha",
+        "http://brick.example#long",
     ]
