@@ -1,0 +1,388 @@
+import { describe, expect, it } from 'vitest';
+
+import type { OntologyDocument } from '@agentix-e/cortex-core/ontology';
+
+import {
+  buildDisoCompletionItems,
+  buildDisoCompletionPrompt,
+  chunkDisoCompletionItems,
+  emptyDisoCompletionDropped,
+  parseDisoCompletion,
+} from '../ontology-diso-completion.js';
+
+const S = 'http://s.example/onto#';
+const T = 'http://t.example/onto#';
+
+function document(
+  id: string,
+  classes: readonly {
+    readonly id: string;
+    readonly label?: string;
+    readonly subClassOf?: readonly string[];
+  }[],
+): OntologyDocument {
+  return { id, classes, properties: [] };
+}
+
+describe('buildDisoCompletionItems', () => {
+  it('lists an ambiguous shared label with every unmatched target sharing it', () => {
+    const source = document('s', [
+      { id: `${S}Person`, label: 'Person', subClassOf: [`${S}Agent`] },
+    ]);
+    const target = document('t', [
+      { id: `${T}RecPerson`, label: 'Person', subClassOf: [`${T}Agent`] },
+      { id: `${T}SchemaPerson`, label: ' person ' },
+    ]);
+    const items = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toEqual({
+      source: `${S}Person`,
+      label: 'Person',
+      parents: ['Agent'],
+      rule: 'ambiguous-label',
+      candidates: [
+        { id: `${T}RecPerson`, label: 'Person', parents: ['Agent'] },
+        { id: `${T}SchemaPerson`, label: ' person ', parents: [] },
+      ],
+    });
+  });
+
+  it('lists both sources of an ambiguous source label against the one target', () => {
+    const source = document('s', [
+      { id: `${S}A`, label: 'Space' },
+      { id: `${S}B`, label: 'Space' },
+    ]);
+    const target = document('t', [{ id: `${T}C`, label: 'space' }]);
+    const items = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
+    expect(items.map((item) => [item.source, item.rule])).toEqual([
+      [`${S}A`, 'ambiguous-label'],
+      [`${S}B`, 'ambiguous-label'],
+    ]);
+    expect(items[0]?.candidates).toEqual([{ id: `${T}C`, label: 'space', parents: [] }]);
+  });
+
+  it('skips matched sources and excludes matched targets from candidates', () => {
+    const source = document('s', [
+      { id: `${S}Person`, label: 'Person' },
+      { id: `${S}Depot`, label: 'Depot ammunition' },
+    ]);
+    const target = document('t', [
+      { id: `${T}PersonA`, label: 'Person' },
+      { id: `${T}PersonB`, label: 'Person' },
+      { id: `${T}AmmunitionDepot`, label: 'Ammunition Depot' },
+    ]);
+    const items = buildDisoCompletionItems(source, target, {
+      sources: [`${S}Depot`],
+      targets: [`${T}PersonA`],
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0]?.source).toBe(`${S}Person`);
+    expect(items[0]?.candidates.map((one) => one.id)).toEqual([`${T}PersonB`]);
+  });
+
+  it('matches token-overlap after order and separator changes and sorts by score then id', () => {
+    const source = document('s', [{ id: `${S}Depot`, label: 'Depot, ammunition' }]);
+    const target = document('t', [
+      { id: `${T}B`, label: 'Ammunition Depot' },
+      { id: `${T}A`, label: 'Ammunition Depot' },
+      { id: `${T}C`, label: 'Depot' },
+    ]);
+    const items = buildDisoCompletionItems(
+      source,
+      target,
+      { sources: [], targets: [] },
+      { jaccardThreshold: 0.5 },
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]?.rule).toBe('token-overlap');
+    expect(items[0]?.candidates.map((one) => one.id)).toEqual([`${T}A`, `${T}B`, `${T}C`]);
+  });
+
+  it('uses the local name for an unlabelled class and drops blank labels', () => {
+    const source = document('s', [{ id: `${S}Unlabelled` }, { id: `${S}Blank`, label: '   ' }]);
+    const target = document('t', [{ id: `${T}unlabelled` }, { id: `${T}Blank`, label: '' }]);
+    const items = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
+    expect(items).toHaveLength(1);
+    expect(items[0]?.source).toBe(`${S}Unlabelled`);
+    expect(items[0]?.label).toBe('Unlabelled');
+    expect(items[0]?.rule).toBe('token-overlap');
+    expect(items[0]?.candidates).toEqual([
+      { id: `${T}unlabelled`, label: 'unlabelled', parents: [] },
+    ]);
+  });
+
+  it('skips the same IRI on both sides and honours the threshold and candidate cap', () => {
+    const shared = `${S}Self`;
+    const source = document('s', [{ id: shared, label: 'Shared Name' }]);
+    const target = document('t', [
+      { id: shared, label: 'Shared Name' },
+      { id: `${T}Near`, label: 'Shared Name Extra' },
+      { id: `${T}Other`, label: 'Other' },
+    ]);
+    const items = buildDisoCompletionItems(
+      source,
+      target,
+      { sources: [], targets: [] },
+      {
+        jaccardThreshold: 0.5,
+        maxCandidates: 1,
+      },
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]?.candidates.map((one) => one.id)).toEqual([`${T}Near`]);
+    const none = buildDisoCompletionItems(
+      source,
+      target,
+      { sources: [], targets: [] },
+      {
+        jaccardThreshold: 0.9,
+      },
+    );
+    expect(none).toHaveLength(0);
+  });
+
+  it('deduplicates and sorts parents by local name and sorts items by source id', () => {
+    const source = document('s', [
+      { id: `${S}Zed`, label: 'Zed' },
+      {
+        id: `${S}Alpha`,
+        label: 'Alpha',
+        subClassOf: [`${S}ParentB`, `${S}ParentA`, `${S}ParentA`],
+      },
+      { id: `${S}Blank`, label: '' },
+    ]);
+    const target = document('t', [{ id: `${T}Alphabet`, label: 'Alpha' }]);
+    const items = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
+    expect(items.map((item) => item.source)).toEqual([`${S}Alpha`]);
+    expect(items[0]?.parents).toEqual(['ParentA', 'ParentB']);
+    expect(items[0]?.candidates[0]?.id).toBe(`${T}Alphabet`);
+  });
+
+  it('validates the candidate options', () => {
+    const source = document('s', []);
+    const target = document('t', []);
+    expect(() =>
+      buildDisoCompletionItems(source, target, { sources: [], targets: [] }, { maxCandidates: 0 }),
+    ).toThrow(/maxCandidates must be an integer between 1 and 26/);
+    expect(() =>
+      buildDisoCompletionItems(
+        source,
+        target,
+        { sources: [], targets: [] },
+        { maxCandidates: 1.5 },
+      ),
+    ).toThrow(/maxCandidates/);
+    expect(() =>
+      buildDisoCompletionItems(source, target, { sources: [], targets: [] }, { maxCandidates: 27 }),
+    ).toThrow(/maxCandidates/);
+    expect(() =>
+      buildDisoCompletionItems(
+        source,
+        target,
+        { sources: [], targets: [] },
+        { jaccardThreshold: 0 },
+      ),
+    ).toThrow(/jaccardThreshold must be in/);
+    expect(() =>
+      buildDisoCompletionItems(
+        source,
+        target,
+        { sources: [], targets: [] },
+        {
+          jaccardThreshold: 1.5,
+        },
+      ),
+    ).toThrow(/jaccardThreshold/);
+    expect(() =>
+      buildDisoCompletionItems(
+        source,
+        target,
+        { sources: [], targets: [] },
+        {
+          jaccardThreshold: Number.NaN,
+        },
+      ),
+    ).toThrow(/jaccardThreshold/);
+  });
+});
+
+function itemFixture(): Parameters<typeof buildDisoCompletionPrompt>[1] {
+  return [
+    {
+      source: `${S}A`,
+      label: 'Alpha Beta',
+      parents: ['Parent'],
+      rule: 'ambiguous-label',
+      candidates: [
+        { id: `${T}X`, label: 'Alpha Beta', parents: ['Root', 'Other'] },
+        { id: `${T}Y`, label: 'Alpha', parents: [] },
+      ],
+    },
+    {
+      source: `${S}B`,
+      label: 'Gamma',
+      parents: [],
+      rule: 'token-overlap',
+      candidates: [{ id: `${T}Z`, label: 'Gamma', parents: [] }],
+    },
+  ];
+}
+
+describe('chunkDisoCompletionItems', () => {
+  it('splits into ordered batches and preserves an empty list', () => {
+    const items = itemFixture();
+    expect(chunkDisoCompletionItems(items, 1).map((batch) => batch.length)).toEqual([1, 1]);
+    expect(chunkDisoCompletionItems(items, 5).map((batch) => batch.length)).toEqual([2]);
+    expect(chunkDisoCompletionItems([], 3)).toEqual([]);
+  });
+
+  it('refuses a non-positive or fractional batch size', () => {
+    expect(() => chunkDisoCompletionItems(itemFixture(), 0)).toThrow(
+      /batchSize must be a positive integer/,
+    );
+    expect(() => chunkDisoCompletionItems(itemFixture(), 1.5)).toThrow(/batchSize/);
+  });
+});
+
+describe('buildDisoCompletionPrompt', () => {
+  it('renders source and candidate parents and letters candidates in order', () => {
+    const prompt = buildDisoCompletionPrompt('s-t', itemFixture());
+    expect(prompt.system).toContain('closed list of candidate target classes');
+    expect(prompt.user).toContain('Pair: s-t');
+    expect(prompt.user).toContain('1. source: Alpha Beta (subclass of Parent)');
+    expect(prompt.user).toContain('   a) Alpha Beta (subclass of Root, Other)');
+    expect(prompt.user).toContain('   b) Alpha');
+    expect(prompt.user).toContain('2. source: Gamma');
+    expect(prompt.user).toContain('   a) Gamma');
+    expect(prompt.user).toContain('Return the JSON object now.');
+  });
+});
+
+describe('parseDisoCompletion', () => {
+  it('maps accepted answers to declared candidates and abstains on null or empty choices', () => {
+    const reading = parseDisoCompletion(
+      JSON.stringify({
+        matches: [
+          { item: 1, choice: 'B' },
+          { item: 2, choice: null },
+          { item: 2, choice: '' },
+          { item: 2, choice: undefined },
+        ],
+      }),
+      itemFixture(),
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.selections).toEqual([{ source: `${S}A`, target: `${T}Y` }]);
+    expect(reading.dropped).toEqual(emptyDisoCompletionDropped());
+  });
+
+  it('parses an object wrapped in a code fence or prose', () => {
+    const content = 'Here is the answer:\n```json\n{"matches":[{"item":2,"choice":"a"}]}\n```';
+    const reading = parseDisoCompletion(content, itemFixture());
+    expect(reading.ok && reading.selections).toEqual([{ source: `${S}B`, target: `${T}Z` }]);
+  });
+
+  it('refuses empty, unparseable and non-object answers by name', () => {
+    expect(parseDisoCompletion('', itemFixture())).toEqual({ ok: false, code: 'unparsed' });
+    expect(parseDisoCompletion('no json here', itemFixture())).toEqual({
+      ok: false,
+      code: 'unparsed',
+    });
+    expect(parseDisoCompletion('{broken', itemFixture())).toEqual({ ok: false, code: 'unparsed' });
+    expect(parseDisoCompletion('prose {not json} prose', itemFixture())).toEqual({
+      ok: false,
+      code: 'unparsed',
+    });
+    expect(parseDisoCompletion('[1,2]', itemFixture())).toEqual({
+      ok: false,
+      code: 'not-an-object',
+    });
+    expect(parseDisoCompletion('{"matches":{}}', itemFixture())).toEqual({
+      ok: false,
+      code: 'missing-matches',
+    });
+    expect(parseDisoCompletion('{}', itemFixture())).toEqual({
+      ok: false,
+      code: 'missing-matches',
+    });
+  });
+
+  it('counts malformed entries, out-of-range items, bad choices and duplicates by kind', () => {
+    const reading = parseDisoCompletion(
+      JSON.stringify({
+        matches: [
+          null,
+          [1],
+          'x',
+          { item: '1', choice: 'a' },
+          { item: 1.5, choice: 'a' },
+          { item: 0, choice: 'a' },
+          { item: 9, choice: 'a' },
+          { item: 1, choice: 7 },
+          { item: 1, choice: 'zz' },
+          { item: 1, choice: 'c' },
+          { item: 1, choice: 'a' },
+          { item: 1, choice: 'b' },
+          { item: 2, choice: 'a' },
+          { item: 2, choice: 'a' },
+        ],
+      }),
+      itemFixture(),
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.selections).toEqual([
+      { source: `${S}A`, target: `${T}X` },
+      { source: `${S}B`, target: `${T}Z` },
+    ]);
+    expect(reading.dropped).toEqual({
+      malformed: 3,
+      outOfRange: 4,
+      badChoice: 3,
+      duplicateItem: 2,
+      duplicateTarget: 0,
+    });
+  });
+
+  it('drops a second item that selects an already selected target', () => {
+    const sharedTarget = itemFixture();
+    const items = [
+      sharedTarget[0]!,
+      {
+        source: `${S}C`,
+        label: 'Gamma',
+        parents: [],
+        rule: 'token-overlap' as const,
+        candidates: [{ id: `${T}Y`, label: 'Alpha', parents: [] }],
+      },
+    ];
+    const reading = parseDisoCompletion(
+      JSON.stringify({
+        matches: [
+          { item: 1, choice: 'b' },
+          { item: 2, choice: 'a' },
+        ],
+      }),
+      items,
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.selections).toEqual([{ source: `${S}A`, target: `${T}Y` }]);
+    expect(reading.dropped.duplicateTarget).toBe(1);
+  });
+
+  it('sorts selections by source id', () => {
+    const items = [...itemFixture()].reverse();
+    const reading = parseDisoCompletion(
+      JSON.stringify({
+        matches: [
+          { item: 1, choice: 'a' },
+          { item: 2, choice: 'a' },
+        ],
+      }),
+      items,
+    );
+    expect(reading.ok && reading.selections.map((one) => one.source)).toEqual([`${S}A`, `${S}B`]);
+  });
+});

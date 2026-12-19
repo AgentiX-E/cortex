@@ -7,7 +7,9 @@
  * reads the converted JSON, proposes the kernel's lexical class and property zones, and scores
  * them with the tested arithmetic in `packages/cortex-eval/dist/ontology-diso.js`. It emits one
  * OAEI Alignment RDF per pair when `--emit-rdf` is given, so the official `scripts/score_global.py`
- * can be run on the same alignment and its counts compared with the report.
+ * can be run on the same alignment and its counts compared with the report. `--completions` merges
+ * the candidate-restricted model selections that `tools/diso-complete.mjs` wrote, only where
+ * neither endpoint is already matched by the lexical zone.
  *
  * ## One arm
  *
@@ -26,15 +28,21 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/diso-global.mjs --input <cases.json> [--out report.json] [--emit-rdf <dir>] [--skip-individuals]',
+    'usage: node tools/diso-global.mjs --input <cases.json> [--out report.json] [--emit-rdf <dir>] [--skip-individuals] [--completions <file>]',
   );
 }
 
 function parseArgs(argv) {
-  const options = { input: null, out: null, emitRdf: null, skipIndividuals: false };
+  const options = {
+    input: null,
+    out: null,
+    emitRdf: null,
+    skipIndividuals: false,
+    completions: null,
+  };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
-    if (arg === '--input' || arg === '--out' || arg === '--emit-rdf') {
+    if (arg === '--input' || arg === '--out' || arg === '--emit-rdf' || arg === '--completions') {
       const value = argv[index + 1];
       if (value === undefined || value.startsWith('--')) throw new Error(`${arg} needs a value`);
       index += 1;
@@ -212,6 +220,20 @@ async function main() {
   const cases = [...dataset.cases].sort((left, right) =>
     left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
   );
+  let completions = null;
+  if (options.completions !== null) {
+    const payload = JSON.parse(readFileSync(options.completions, 'utf8'));
+    if (
+      payload.completions === null ||
+      typeof payload.completions !== 'object' ||
+      Array.isArray(payload.completions)
+    ) {
+      throw new Error(`${options.completions} has no completions map`);
+    }
+    completions = payload.completions;
+  }
+  let completionAdded = 0;
+  let completionDropped = 0;
   const predictions = {};
   if (options.emitRdf !== null) mkdirSync(options.emitRdf, { recursive: true });
   for (const entry of cases) {
@@ -237,7 +259,7 @@ async function main() {
     const individualProposal = options.skipIndividuals
       ? []
       : proposeIndividuals(source.individuals, target.individuals);
-    const pairs = canonicalPairs([
+    const basePairs = canonicalPairs([
       ...classProposal.zone.candidates.map(({ source: left, target: right }) => ({
         source: left,
         target: right,
@@ -248,6 +270,37 @@ async function main() {
       })),
       ...individualProposal,
     ]);
+    let pairs = basePairs;
+    if (completions !== null) {
+      const extra = completions[entry.id] ?? [];
+      if (!Array.isArray(extra)) {
+        throw new Error(`${options.completions}: completions for ${entry.id} is not a list`);
+      }
+      const usedSources = new Set(basePairs.map((pair) => pair.source));
+      const usedTargets = new Set(basePairs.map((pair) => pair.target));
+      const accepted = [];
+      for (const pair of extra) {
+        if (
+          pair === null ||
+          typeof pair !== 'object' ||
+          typeof pair.source !== 'string' ||
+          typeof pair.target !== 'string'
+        ) {
+          throw new Error(
+            `${options.completions}: completion for ${entry.id} needs string source and target`,
+          );
+        }
+        if (usedSources.has(pair.source) || usedTargets.has(pair.target)) {
+          completionDropped += 1;
+          continue;
+        }
+        usedSources.add(pair.source);
+        usedTargets.add(pair.target);
+        accepted.push({ source: pair.source, target: pair.target });
+        completionAdded += 1;
+      }
+      pairs = canonicalPairs([...basePairs, ...accepted]);
+    }
     predictions[entry.id] = pairs;
     if (options.emitRdf !== null) {
       writeFileSync(
@@ -259,7 +312,11 @@ async function main() {
   }
 
   const report = scorer.scoreDisoDataset(dataset, predictions);
-  console.log(`diso task 1: cases=${report.pairs.length} arm=lexical`);
+  console.log(
+    completions === null
+      ? `diso task 1: cases=${report.pairs.length} arm=lexical`
+      : `diso task 1: cases=${report.pairs.length} arm=lexical+completion added=${completionAdded} dropped=${completionDropped}`,
+  );
   for (const pair of report.pairs) {
     console.log(
       `  ${pair.id}: rplus(P=${format(pair.rplus.precision)} R=${format(pair.rplus.recall)} F1=${format(pair.rplus.f1)} tp=${pair.rplus.tp}/${pair.rplus.judgeable}/${pair.rplus.reference}) rapprox(P=${format(pair.rapprox.precision)} R=${format(pair.rapprox.recall)} F1=${format(pair.rapprox.f1)} tp=${pair.rapprox.tp}/${pair.rapprox.judgeable}/${pair.rapprox.reference}) predicted=${pair.rplus.predicted}`,
@@ -274,9 +331,13 @@ async function main() {
     );
   }
   if (options.out !== null) {
-    const meta = options.skipIndividuals
-      ? { arm: 'lexical', individuals: false }
-      : { arm: 'lexical' };
+    const meta = {
+      arm: completions === null ? 'lexical' : 'lexical+completion',
+      ...(options.skipIndividuals ? { individuals: false } : {}),
+      ...(completions === null
+        ? {}
+        : { completions: { added: completionAdded, dropped: completionDropped } }),
+    };
     writeFileSync(
       options.out,
       `${JSON.stringify({ tool: 'tools/diso-global.mjs', meta, report }, null, 2)}\n`,

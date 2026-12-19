@@ -1,4 +1,5 @@
-# The OAEI DISO-OAEI 2026 Task 1 global-alignment arm, lexical baseline.
+# The OAEI DISO-OAEI 2026 Task 1 global-alignment arm: lexical baseline plus an opt-in,
+# budgeted model completion arm.
 #
 # ## What this job produces
 #
@@ -19,8 +20,18 @@
 # R+ (0.3345 class/property only, 0.4384 without annotation aliases); the published leaderboard
 # starts at MOSAIC-cli 0.569 and ends at LogMapLLM 0.870, so the gap is recall, not precision.
 # 292 of the 488 R+ cells join individuals, and a class/property-only reader cannot exceed micro
-# F1 0.5605. A model-backed completion arm is the next step and must record its bill beside its
-# score.
+# F1 0.5605.
+#
+# ## The optional completion arm
+#
+# With `complete=on` the workflow first runs `tools/diso-complete.mjs`: for every unmatched class
+# it builds a closed candidate list deterministically (`ambiguous-label` pairs sharing a folded
+# label, plus `token-overlap` pairs with camelCase/symbol token Jaccard >= 0.6, top-10), asks
+# DeepSeek to pick one candidate or null per item in fixed batches, charges every call against
+# `budget_cny` at the declared worst-case rates before it is made, and records the bill beside the
+# selections. `diso-global.mjs --completions` then merges the selections with the deterministic
+# lexical pairs (dropping any pair that collides with an existing source or target) before the
+# same official validator and scorer run. An off arm stays byte-identical to the lexical baseline.
 #
 # ## Why it is dispatch-only
 #
@@ -32,6 +43,30 @@ name: OAEI DISO-OAEI 2026 Task 1 alignment arm (lexical baseline)
 on:
   # Dispatch only, deliberately and permanently.
   workflow_dispatch:
+    inputs:
+      complete:
+        description: 'Run the model-backed class completion arm: off (lexical baseline) or on (DeepSeek closed-list selection)'
+        required: false
+        default: 'off'
+        type: choice
+        options:
+          - 'off'
+          - 'on'
+      budget_cny:
+        description: 'Worst-case CNY ceiling for the completion arm (budget guard stops before crossing it)'
+        required: false
+        default: '5'
+        type: string
+      batch_size:
+        description: 'Items per completion prompt (default 12)'
+        required: false
+        default: '12'
+        type: string
+      model:
+        description: 'DeepSeek model id for the completion arm'
+        required: false
+        default: 'deepseek-chat'
+        type: string
 
 permissions:
   contents: read
@@ -90,13 +125,39 @@ jobs:
             --rapprox "$RUNNER_TEMP/diso/rapprox" \
             --out "$RUNNER_TEMP/diso-cases.json"
 
-      - name: Score the alignment and emit one RDF per pair
+      # The model arm is opt-in so the default dispatch stays a zero-credential lexical reading.
+      # The bill is printed and written into the completions file; a budget stop leaves `complete`
+      # false and the merged report records how many pairs the model added and dropped.
+      - name: Complete class correspondences with the model (budgeted)
+        if: ${{ github.event.inputs.complete == 'on' }}
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          BUDGET: ${{ github.event.inputs.budget_cny }}
+          BATCH: ${{ github.event.inputs.batch_size }}
+          MODEL: ${{ github.event.inputs.model }}
         run: |
           set -euo pipefail
+          node tools/diso-complete.mjs \
+            --input "$RUNNER_TEMP/diso-cases.json" \
+            --out "$RUNNER_TEMP/diso-completions.json" \
+            --budget-cny "$BUDGET" \
+            --batch-size "$BATCH" \
+            --model "$MODEL"
+
+      - name: Score the alignment and emit one RDF per pair
+        env:
+          COMPLETE: ${{ github.event.inputs.complete }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [ "$COMPLETE" = "on" ]; then
+            extra+=(--completions "$RUNNER_TEMP/diso-completions.json")
+          fi
           node tools/diso-global.mjs \
             --input "$RUNNER_TEMP/diso-cases.json" \
             --out "$RUNNER_TEMP/diso-report.json" \
-            --emit-rdf "$RUNNER_TEMP/diso/submission"
+            --emit-rdf "$RUNNER_TEMP/diso/submission" \
+            "${extra[@]}"
 
       - name: Cross-check against the official validator and scorer
         run: |
@@ -122,4 +183,5 @@ jobs:
           name: diso-task1
           path: |
             ${{ runner.temp }}/diso-report.json
+            ${{ runner.temp }}/diso-completions.json
           if-no-files-found: warn

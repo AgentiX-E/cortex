@@ -695,9 +695,36 @@ over the class/property-only arm (+0.4796 micro F1)**: in `jc3iedm-mio` a code i
 six pairs (both references). The published 2026 Task 1 table reads MOSAIC-cli 0.569, Matcha 0.550,
 LogMapKG 0.856, LogMap 0.858 and LogMapLLM 0.870: the lexical arm now clears the first two and sits
 between them and the LogMap family. The remaining 153 missed `R+` cells are **89 class-class, 55
-individual-individual, 3 property-property and 6 mixed**; the next arm is a model-backed completion
-pass over pre-filtered candidate sets (closed vocabulary too large for a full prompt: 2,303 brick
-and 2,921 JC3IEDM classes), and it must record its bill beside its score.
+individual-individual, 3 property-property and 6 mixed**.
+
+**The opt-in completion arm.** A full closed-vocabulary prompt is impossible (2,303 brick and 2,921
+JC3IEDM classes), so the model is only asked to choose within a deterministic candidate list.
+`packages/cortex-eval/src/ontology-diso-completion.ts` (100/100/100/100 coverage) implements the
+whole contract as pure functions: for every unmatched source class it emits `ambiguous-label` items
+(when the folded label is shared with a target class but is ambiguous on either side) and
+`token-overlap` items (camelCase/symbol token Jaccard >= 0.6, top-10 by Jaccard then ascending IRI),
+skips sources already matched by the lexical zones and candidates already targeted, chunks items
+into fixed batches, renders a restricted JSON prompt (`{"matches":[{"item":1,"choice":"a"},...]}`)
+and parses the answer back to declared targets. The parser classifies malformed replies
+(`unparsed`, `not-an-object`, `missing-matches`), counts per-reason drops (`malformed`,
+`outOfRange`, `badChoice`, `duplicateItem`, `duplicateTarget`) and refuses a selection that collides
+with a target already taken. `tools/diso-complete.mjs` runs the arm against DeepSeek through the
+shared OpenAI-compatible client, charges every call against `--budget-cny` before it is made at the
+declared worst-case rates (2 CNY/M prompt, 8 CNY/M completion) and records `spentCny`, tokens,
+`budgetStopped`, `failedCalls` and `complete` in the completions file; `--items-only` prints the
+candidate inventory with no key. `tools/diso-global.mjs --completions` merges the selections with
+the lexical pairs, drops collisions and reports `arm=lexical+completion added=X dropped=Y`.
+`.github/workflows/ontology-diso.yml` exposes the arm behind `complete=on`, `budget_cny`,
+`batch_size` and `model` inputs and keeps the default dispatch zero-credential.
+
+**Candidate ceiling, measured.** On the six official pairs the generator builds **111 items and 543
+candidates in 12 batches of 12**; 52 of the 89 missed class-class cells have their gold target
+inside the closed list (4 brick-smartenv, 4 city-brick, 15 jc3iedm-brick, 11 jc3iedm-facility, 5
+jc3iedm-mio, 13 thinkhome-brick). Selecting the gold candidate for every one of those 52 cells
+raises `R+` micro F1 from 0.8141 to **0.8782** (P 1.0000, R 0.7828, tp 382, |A| 423) and macro F1
+from 0.6947 to 0.8323, which clears LogMapKG 0.856, LogMap 0.858 and LogMapLLM 0.870. A perfect
+oracle on this candidate set is the arm's ceiling; the measured model run is recorded in the
+execution tracking report.
 
 ### The LLMs4OL ontology-learning harness, dispatch-only
 
@@ -1487,6 +1514,7 @@ documents the input shape, the report fields and the versioning rule.
 | P6   | **done**: LUBM-shaped and WatDiv-shaped scale instrument — deterministic generators, conjunctive query evaluator, least-squares R² and partition answer-equivalence (`cortex-eval/src/ontology-scale.ts`), CLI (`tools/ontology-scale.mjs`) and dispatch-only workflow (`ontology-scale.yml`)                                                                                                                                                                                                                                                                                                            | four sizes per family; index/query R² ≥ 0.95; full = relevant slice = reassembly answers; deterministic row/digest baseline locked; labeled as synthetic shaped data                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | P7   | **done**: OAEI DISO-OAEI 2026 Task 1 harness — partiality-corrected scorer (`cortex-eval/src/ontology-diso.ts`: `scoreDisoPair`, `aggregateDiso`, `scoreDisoDataset`, dual `R+`/`R` references, micro+macro), converter (`tools/diso-prepare.py`, equivalence-only parsing), CLI emitting OAEI Alignment RDF (`tools/diso-global.mjs`) and dispatch-only workflow (`ontology-diso.yml`) | `ontology-diso.ts` 100/100/100/100 coverage; six pairs scored on both references; lexical baseline micro P 1.0000 / R 0.2008 / F1 0.3345 on `R+` (micro F1 0.3036 on `R`), every emitted RDF passes the official `validate_global.py` and the official `score_global.py` returns the same counts per pair; data downloaded at run time only; no new guaranteed export, export census baseline rebuilt to 1000 recorded orphans |
 | P8   | **done**: DISO Task 1 individual extraction and lexical instance zone — `diso-prepare.py` reads `owl:NamedIndividual` and `owl:oneOf` members (11,058 individuals across the seven ontologies), `diso-global.mjs` adds the one-to-one label/local-name zone and a `--skip-individuals` ablation flag | converter and CLI pinned by `test_diso_prepare.py` (8 tests) and `test_diso_global_cli.py` (11 tests); `R+` micro F1 0.3345 → **0.4384** (+39 TP, +53 predictions, precision 1.0000); official `validate_global.py` 6/6 and `score_global.py` counts identical on both references; the class/property-only F1 ceiling is 0.5605 (190 of 488 cells are not class/property), so the earlier 0.65 target required individuals |
+| P10  | **in progress**: DISO Task 1 class-correspondence completion arm — deterministic closed candidate lists (`ambiguous-label` / `token-overlap`, top-10), restricted JSON prompt and strict parser (`cortex-eval/src/ontology-diso-completion.ts`, 17 tests, 100/100/100/100), budgeted CLI (`tools/diso-complete.mjs`), merge and collision drop in `tools/diso-global.mjs --completions`, dispatch inputs in `ontology-diso.yml` | 111 items / 543 candidates / 12 batches of 12 across the six pairs; 52 of 89 missed C-C cells have their gold target in the closed list, so perfect selection reads `R+` micro F1 0.8782 / macro 0.8323 (P 1.0000, tp 382); local merged smoke matches official `validate_global.py` and `score_global.py`; model dispatch pending, budget ceiling CNY 5 per run / 40 for the arm |
 | P9   | **done**: DISO Task 1 annotation-alias instances and mutual-unique matching — `diso-prepare.py` emits short single-line `rdfs:comment` aliases (≤80 chars, excluding the label), `diso-global.mjs` matches on label-or-local keys plus aliases under mutual uniqueness | `R+` micro F1 0.3345 (class/property only) → 0.4384 (individuals without aliases) → **0.8141** (with aliases, tp 335/488, P 1.0000); macro F1 0.6947; `R` micro F1 0.7246; 6/6 official `validate_global.py` and `score_global.py` counts identical; 0 model calls, 0 CNY; remaining misses 89 C-C / 55 I-I / 3 P-P / 6 mixed |
 
 What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over
