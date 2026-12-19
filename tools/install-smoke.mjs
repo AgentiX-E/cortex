@@ -79,6 +79,8 @@ const CODES = [
   'declaration-map-without-source',
   'map-not-self-contained',
   'workspace-protocol',
+  'license-not-shipped',
+  'readme-not-shipped',
   'manifest-unreadable',
   'install-failed',
   'import-failed',
@@ -145,6 +147,17 @@ export function inspect({ name, manifest, entries, maps = {} }) {
     if (content.length !== sources.length || content.some((text) => text === null || text === undefined)) {
       add('map-not-self-contained', `${path} -- ${content.length} of ${sources.length} sources carried inline`);
     }
+  }
+
+  // The license text and the readme travel with the package or they do not travel at all. `pnpm pack`
+  // takes the root LICENSE and the package's own README.md into the tarball; `npm pack` takes the
+  // LICENSE only when it sits beside the manifest. Both checks read the tarball, because the packer is
+  // what decides, not `package.json#files` and not the repository root.
+  if (!shipped.has('LICENSE')) {
+    add('license-not-shipped', 'LICENSE is not in the tarball -- the manifest declares MIT and ships no text');
+  }
+  if (!shipped.has('README.md')) {
+    add('readme-not-shipped', 'README.md is not in the tarball -- the registry page would be blank');
   }
 
   for (const field of DEPENDENCY_FIELDS) {
@@ -333,7 +346,7 @@ const FIXTURES = {
   clean: () => ({
     name: 'clean',
     manifest: { name: 'clean', exports: { '.': { types: './dist/index.d.ts', import: './dist/index.js' } }, dependencies: { a: '1.0.0' } },
-    entries: ['dist/index.js', 'dist/index.d.ts', 'dist/index.js.map', 'package.json'],
+    entries: ['dist/index.js', 'dist/index.d.ts', 'dist/index.js.map', 'package.json', 'LICENSE', 'README.md'],
     maps: { 'dist/index.js.map': { sources: ['../src/index.ts'], sourcesContent: ['export const a = 1;'] } },
   }),
   'tests-shipped': () => {
@@ -362,6 +375,16 @@ const FIXTURES = {
     base.maps['dist/index.d.ts.map'] = { sources: ['../src/index.ts'] };
     return base;
   },
+  'license-not-shipped': () => {
+    const base = FIXTURES.clean();
+    base.entries = base.entries.filter((entry) => entry !== 'LICENSE');
+    return base;
+  },
+  'readme-not-shipped': () => {
+    const base = FIXTURES.clean();
+    base.entries = base.entries.filter((entry) => entry !== 'README.md');
+    return base;
+  },
 };
 
 function selfTest() {
@@ -383,6 +406,8 @@ function selfTest() {
     'map-not-self-contained': 'map-not-self-contained',
     'workspace-protocol': 'workspace-protocol',
     'declaration-map-without-source': 'declaration-map-without-source',
+    'license-not-shipped': 'license-not-shipped',
+    'readme-not-shipped': 'readme-not-shipped',
   };
   for (const [fixture, code] of Object.entries(expected)) {
     const findings = inspect(FIXTURES[fixture]());

@@ -17,11 +17,21 @@
 #   3. There is no node floor. A consumer on Node 18 installs successfully into a tree whose own lockfile
 #      was resolved by a tool the runtime cannot execute; the failure appears as a syntax error in a
 #      dependency, in their code.
-#   4. Nothing is searchable, because no package carries a keyword.
+#   4. Nothing is searchable, because no package carries a keyword -- and a package without a README.md
+#      beside its manifest publishes a registry page that says it has no readme, because the root README
+#      is never in the tarball.
 #
-# Three of those four are invisible to every test in this repository, which is why the first step here is
-# `pnpm guard:publish-metadata` rather than `npm publish`: the gate reads the same fields npm reads, and it
-# fails in this job instead of in a consumer's install.
+# All four are invisible to every test in this repository, which is why the first step here is
+# `pnpm guard:publish-metadata` rather than `npm publish`: the gate reads the same fields npm reads
+# (thirteen rules per package, including keywords and a package-owned README.md), and it fails in this job
+# instead of in a consumer's install. Defect 4 was named here before it was fixed: the field was still
+# absent from all five manifests and no rule read it until 2026-12-19.
+#
+# The tarball itself is checked before the dry run: `pnpm guard:install` packs all five packages, asserts
+# no test file, no declaration map, a self-contained source map, the shipped LICENSE and README.md, installs
+# the tarballs into an empty project and asks the installed product one question. A release job that only
+# ran `pnpm publish` would ship whatever the packer found on disk, including a `dist` rewritten by a
+# type-checking step -- which is how the shipped-test defect returned once already.
 #
 # ## Why `dry_run` defaults to true
 #
@@ -106,6 +116,12 @@ jobs:
       # runs before the version check because a metadata defect is a property of the tree and a version
       # mismatch is a property of the dispatch: the first is always this commit's fault, the second may be
       # a stale input.
+      # The artifact, before the registry sees it: pack, inspect, install from the tarballs and ask the
+      # installed product one question. The metadata gate below reads manifests; this step reads what a
+      # consumer would download.
+      - name: Install smoke on the packed tarballs
+        run: pnpm guard:install
+
       - name: Publish metadata gate
         run: pnpm guard:publish-metadata
 

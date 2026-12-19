@@ -1,7 +1,17 @@
 {
   "name": "@agentix-e/cortex-core",
   "version": "0.1.0",
-  "description": "cortex-core \u2014 value-driven cognitive memory contracts and pure algorithms (zero I/O, Node + browser)",
+  "description": "cortex-core — value-driven cognitive memory contracts and pure algorithms (zero I/O, Node + browser)",
+  "keywords": [
+    "ai",
+    "agents",
+    "memory",
+    "agent-memory",
+    "llm",
+    "typescript",
+    "cognitive-architecture",
+    "validation"
+  ],
   "license": "MIT",
   "author": "Lambertyan",
   "repository": {

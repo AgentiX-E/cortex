@@ -1,8 +1,9 @@
 # The release artifact: what a stranger downloads, and the three things nobody had installed
 
-**Status:** shipped. Five `tsconfig.build.json` files, one new guard (`tools/install-smoke.mjs`,
-`guard:install`, **21 self-test assertions**), and one packaging defect removed: **821 compiled test
-files**, which were 70% of the `cortex-memory` tarball and 45% of everything this repository publishes.
+**Status:** shipped, amended 2026-12-19 (§8). Five `tsconfig.build.json` files, one new guard
+(`tools/install-smoke.mjs`, `guard:install`, **25 self-test assertions**), and one packaging defect
+removed: **821 compiled test files**, which were 70% of the `cortex-memory` tarball and 45% of
+everything this repository publishes.
 
 ## 0. One paragraph
 
@@ -173,3 +174,69 @@ variance §2 reports, arriving through a different instrument.
 | are the manual's examples true, and are its option tables complete | `pnpm manual:check` |
 | does the installed package answer a question with the registered arm | `tools/install-smoke.mjs` (this document) |
 | is the arm that ships the arm that was measured | `docs/DESIGN-ARM-ADOPTION.md`, `registered-arm.test.ts` |
+
+## 8. The defect came back through `typecheck`, and `pnpm check` could not see it (2026-12-19)
+
+After the DISO work landed, `node tools/install-smoke.mjs` on a tree that had just passed
+`pnpm check` failed on `cortex-eval` alone:
+
+```
+FAIL cortex-eval: [tests-shipped] dist/__tests__/ontology-diso.test.js -- a test directory is published
+FAIL cortex-eval: [tests-shipped] dist/__tests__/ontology-diso.test.d.ts.map -- a test directory is published
+FAIL cortex-eval: [tests-shipped] dist/__tests__/ontology-diso.test.js.map -- a test directory is published
+FAIL cortex-eval: [declaration-map-without-source] dist/ontology-diso.d.ts.map
+FAIL cortex-eval: [map-not-self-contained] dist/ontology-diso.js.map -- 0 of 1 sources carried inline
+```
+
+**Why it returned.** `cortex-eval`'s `typecheck` script was `tsc -p tsconfig.json && tsc -p
+tsconfig.bench.json` — no `--noEmit` on the first command, and `tsconfig.json` includes `src` (tests
+included), sets `outDir: dist`, and inherits `declarationMap`, `sourceMap` and `incremental` from
+`tsconfig.base.json`. So `pnpm typecheck` recompiled the *checkout* into the *published* directory with
+the *non-build* settings: tests back in `dist/__tests__`, declaration maps pointing at sources that are
+not shipped, and JavaScript maps without `inlineSources`.
+
+**Why `pnpm check` was green.** `check` ran `build` first, then `guard:install` (clean, because the
+polluter had not run yet), then `lint` and `typecheck` near the end. The gate read `dist` before the
+step that corrupted it. Nothing in `check` packed after `typecheck`, and the release workflow runs
+`build` without `typecheck`, so CI never saw the polluted tree — the next developer who ran
+`guard:install` did.
+
+**Fix.**
+
+- `cortex-eval`'s `typecheck` now runs its own `pnpm build` first (`rm -rf dist` + `tsconfig.build.json`,
+  which gives the bench project fresh declarations instead of whatever `dist` held) and then two
+  non-emitting passes: `tsc -p tsconfig.json --noEmit && tsc -p tsconfig.bench.json`. Every other
+  package's `typecheck` was already `--noEmit` throughout. After `pnpm typecheck` the `dist` the packer
+  reads is the canonical build artifact. `dataset.test.ts` pins both halves: the build comes first, and
+  the source pass carries `--noEmit`.
+- `pnpm check` runs `lint` and `typecheck` immediately after `build` and **before** every packaging
+  gate, so an emitting typecheck is refused by `guard:install` in the same check.
+- `tools/__tests__/test_typecheck_no_emit.py` reads every package's `typecheck` script, resolves each
+  `tsc -p <config>` through its `extends` chain, and fails if any command can emit; it also pins the
+  `check` ordering (`typecheck` before `guard:install` / `guard:bundle` / `guard:publish-metadata`) and
+  proves the detector fires on four synthetic emitting configs.
+
+**Tarball-level checks added at the same time.** `install-smoke.mjs` now asserts `LICENSE` and
+`README.md` are in every tarball (`license-not-shipped`, `readme-not-shipped`); `npm pack` does not
+copy the root LICENSE and no packer can include a README that does not exist. All five packages carry a
+package-owned `README.md`, its `ts` fences are compiled by `pnpm manual:check` (the default page set
+now includes the package READMEs: 7 pages, 60 examples), and `guard:publish-metadata` grew from 11 to
+13 rules (`keywords`, `readme`) because the workflow header had named "no package carries a keyword"
+as one of four refusals the gate catches while no rule read that field.
+
+**Readings after the fix** (`node tools/install-smoke.mjs` on a clean `pnpm build`):
+
+```
+quickstart: profile=reader turns=4 promptChars=2675 multi-session room=48460
+tarballs: 5 packages, 969 files, 4668 KiB
+  cortex-core      files= 345 tests=0 1194 KiB
+  cortex-storage   files=  42 tests=0 90 KiB
+  cortex-ai        files= 102 tests=0 239 KiB
+  cortex-eval      files= 333 tests=0 2086 KiB
+  cortex-memory    files= 147 tests=0 1058 KiB
+```
+
+`--self-test` now asserts **25** things (two new mutations, one per new code, each turning exactly one
+rule red). The five package READMEs account for the five-file growth over the pre-README count in the
+same tree; the 333 files of `cortex-eval` are the clean build (the polluted tree carried 337 + 6
+findings).

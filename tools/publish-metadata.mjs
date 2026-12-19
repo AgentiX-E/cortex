@@ -12,8 +12,14 @@
  * test in this tree would ever notice it was missing. That is the shape the whole publish path has: the
  * packages build, the suite is green, the manual's examples compile against the built declarations, and
  * `npm publish` still fails -- or worse, succeeds and ships a package whose `npm repo` link is dead, whose
- * install on Node 18 fails at runtime instead of at install time, and which is **unsearchable** because it
- * carries no keywords. None of those three is a defect an integration test can see.
+ * install on Node 18 fails at runtime instead of at install time, which is **unsearchable** because it
+ * carries no keywords, and whose registry page is **blank** because no README.md sits beside the
+ * manifest. None of those is a defect an integration test can see.
+ *
+ * The two content rules read the package directory rather than the repository root for the same
+ * reason: `npm pack` and `pnpm pack` take README.md (and the root LICENSE, which pnpm copies) from the
+ * directory that holds the manifest. A root README documents the repository and is never shipped; a
+ * package README is the page a consumer lands on after `npm install`.
  *
  * The one that is not cosmetic is `publishConfig.access`. `@agentix-e/*` is a scoped name, and npm's
  * default for a scoped package is `restricted`: a first publish without `access: public` either fails or
@@ -113,6 +119,33 @@ const RULES = [
     },
   },
   {
+    id: 'keywords',
+    run: (pkg) => {
+      // `npm search` and the registry's topic list read this array and nothing else. Three distinct
+      // keywords is the floor at which a package is findable by more than its own name; a duplicate or a
+      // padded string is a keyword that does not match a second query.
+      const words = pkg.keywords;
+      const list = Array.isArray(words) ? words : null;
+      const valid =
+        list !== null &&
+        list.length >= 3 &&
+        list.every((one) => typeof one === 'string' && one.length > 0 && one.length <= 50 && one.trim() === one);
+      const distinct = list === null ? 0 : new Set(list).size;
+      const ok = valid && distinct === list.length;
+      const detail =
+        list === null
+          ? 'keywords is not an array; npm search indexes this field and nothing else'
+          : list.length < 3
+            ? `${list.length} keyword(s); npm search needs at least three to be findable`
+            : !valid
+              ? 'a keyword is empty, padded or longer than 50 characters'
+              : distinct !== list.length
+                ? `${list.length - distinct} duplicate keyword(s)`
+                : `${list.length} keyword(s), all distinct`;
+      return check('keywords', ok, detail);
+    },
+  },
+  {
     id: 'license-file',
     run: (pkg, ctx) => {
       // Both halves: the field npm reads, and the file the field promises. A `license: MIT` with no LICENSE
@@ -146,6 +179,31 @@ const RULES = [
         'files-dist-only',
         hasDist && leaks.length === 0,
         hasDist ? (leaks.length === 0 ? 'dist' : `publishes ${leaks.join(', ')}`) : 'no `dist` in files',
+      );
+    },
+  },
+  {
+    id: 'readme',
+    run: (pkg, ctx) => {
+      // The registry page for a package is its own README.md, read out of the tarball. A package without
+      // one publishes a page that says it has no readme, and the repository root README does not travel:
+      // the packer reads the directory that holds the manifest. The heading and the length make the rule
+      // say *which* readme (this package's, not a placeholder) without turning into a style guide.
+      const file = path.join(ctx.pkgDir, 'README.md');
+      if (!existsSync(file)) {
+        return check('readme', false, 'no README.md beside package.json; the registry page would be blank');
+      }
+      const text = readFileSync(file, 'utf8');
+      const heading = `# ${pkg.name}`;
+      const ok = text.startsWith(heading) && text.length >= 200;
+      return check(
+        'readme',
+        ok,
+        ok
+          ? `README.md opens with "${heading}" (${text.length} chars)`
+          : text.startsWith(heading)
+            ? `README.md is ${text.length} chars; too short to say what the package is for`
+            : `README.md does not open with "${heading}"`,
       );
     },
   },
@@ -240,7 +298,9 @@ export function audit(root = REPO) {
   return loaded.map((one) => ({
     directory: one.directory,
     name: one.pkg.name,
-    rows: RULES.map((rule) => rule.run(one.pkg, { ...ctx, directory: one.directory })),
+    rows: RULES.map((rule) =>
+      rule.run(one.pkg, { ...ctx, directory: one.directory, pkgDir: path.join(directory, one.directory) }),
+    ),
   }));
 }
 
@@ -274,6 +334,7 @@ function selfTest() {
     name: `${SCOPE}${name}`,
     version: '0.1.0',
     description: 'a package',
+    keywords: ['one', 'two', 'three'],
     license: 'MIT',
     type: 'module',
     main: './dist/index.js',
@@ -292,6 +353,10 @@ function selfTest() {
     for (const [name, pkg] of Object.entries(packages)) {
       mkdirSync(path.join(root, 'packages', name), { recursive: true });
       writeFileSync(path.join(root, 'packages', name, 'package.json'), JSON.stringify(pkg));
+      writeFileSync(
+        path.join(root, 'packages', name, 'README.md'),
+        `# ${pkg.name}\n\n${'A fixture readme that says what the package is for. '.repeat(6)}\n`,
+      );
     }
     return root;
   };
@@ -305,7 +370,7 @@ function selfTest() {
     const report = audit(root);
     say(report.length === 2, 'two packages read');
     say(redsOf(report).length === 0, 'a well-formed tree has no red row');
-    say(RULES.length === 11, `the rule count is eleven, and this line has to be edited when it is not (${RULES.length})`);
+    say(RULES.length === 13, `the rule count is thirteen, and this line has to be edited when it is not (${RULES.length})`);
   }
 
   // 2. Each defect, one at a time, and ONLY its own rule.
@@ -315,6 +380,9 @@ function selfTest() {
     ['description', { description: '' }],
     ['description', { description: 'x'.repeat(201) }],
     ['license-file', { license: 'Apache-2.0' }],
+    ['keywords', { keywords: 'memory' }],
+    ['keywords', { keywords: ['memory'] }],
+    ['keywords', { keywords: ['memory', 'memory', 'agents'] }],
     ['files-dist-only', { files: ['src'] }],
     ['files-dist-only', { files: ['dist', 'bench'] }],
     ['public-access', { publishConfig: {} }],
@@ -347,7 +415,15 @@ function selfTest() {
     say(redsOf(audit(root)).includes('license-file'), 'a `license: MIT` with no LICENSE file is red');
   }
 
-  // 5. The report renders one row per rule per package, so a table cannot hide a red.
+  // 5. A readme is a file beside the manifest, not a field: deleting it must red only its own rule.
+  {
+    const root = build({ one: basePackage('one') });
+    rmSync(path.join(root, 'packages', 'one', 'README.md'));
+    const reds = redsOf(audit(root));
+    say(reds.length === 1 && reds[0] === 'readme', `a package with no README.md reds [${reds.join(', ')}] and only readme`);
+  }
+
+  // 6. The report renders one row per rule per package, so a table cannot hide a red.
   {
     const root = build({ one: basePackage('one') });
     const text = render(audit(root));
@@ -374,7 +450,7 @@ function main() {
   if (args.has('--check')) {
     const red = report.flatMap((one) => one.rows.filter((row) => !row.ok));
     // The table is printed on BOTH paths, and the green path is the one that matters for a reader: a
-    // `--check` that prints only a sentence is a check whose 55 readings nobody can audit without running
+    // `--check` that prints only a sentence is a check whose readings nobody can audit without running
     // a second command, and the second command is the one that gets skipped. `test_publish_metadata.py`
     // asserts one row per rule per package precisely because a rule missing from the table is a rule
     // nobody applied -- a property a summary line cannot carry.

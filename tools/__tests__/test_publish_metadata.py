@@ -34,7 +34,9 @@ EXPECTED_RULES = {
     "semver",
     "one-version",
     "description",
+    "keywords",
     "license-file",
+    "readme",
     "files-dist-only",
     "public-access",
     "engines-node",
@@ -65,17 +67,17 @@ def test_the_self_test_passes() -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert "PASS  publish-metadata self-test" in result.stdout
     assert "FAIL" not in result.stdout
-    # 2 tree-level assertions, 1 rule-count assertion, 13 single-defect cases, 1 version-drift case, 1
-    # missing-LICENSE case, 1 render case and the closing line. Counted rather than described, because a
-    # case that stops being built is a defect class that stops being proved and its assertion simply
-    # disappears from the output.
-    assert result.stdout.count("PASS  ") == 20, result.stdout
+    # 2 tree-level assertions, 1 rule-count assertion, 16 single-defect cases, 1 version-drift case, 1
+    # missing-LICENSE case, 1 missing-README case, 1 render case and the closing line. Counted rather
+    # than described, because a case that stops being built is a defect class that stops being proved
+    # and its assertion simply disappears from the output.
+    assert result.stdout.count("PASS  ") == 24, result.stdout
 
 
 def test_the_rule_count_is_the_documented_one() -> None:
     """A deleted rule is a green self-test with a shorter table, so the count is a reading."""
     result = _run("--self-test")
-    match = re.search(r"the rule count is eleven, and this line has to be edited when it is not \((\d+)\)", result.stdout)
+    match = re.search(r"the rule count is thirteen, and this line has to be edited when it is not \((\d+)\)", result.stdout)
     assert match is not None, result.stdout
     assert int(match.group(1)) == len(EXPECTED_RULES)
 
@@ -116,6 +118,16 @@ def test_the_published_packages_declare_what_a_consumer_needs() -> None:
         assert repository.get("url", "").endswith("AgentiX-E/cortex.git"), f"{name}: repository.url is not the source"
         assert package.get("license") == "MIT"
         assert package.get("files") == ["dist"], f"{name}: publishes something other than dist"
+        keywords = package.get("keywords")
+        assert isinstance(keywords, list) and len(set(keywords)) >= 3, (
+            f"{name}: npm search indexes keywords and nothing else, so fewer than three distinct ones "
+            "leaves the package findable by its own name only"
+        )
+        readme = path.parent / "README.md"
+        assert readme.is_file() and readme.read_text(encoding="utf-8").startswith(f"# {name}"), (
+            f"{name}: the registry page is the package's own README.md, which npm reads from the "
+            "package directory rather than the repository root"
+        )
 
 
 def test_a_tree_with_one_defect_is_refused_by_name(tmp_path: pathlib.Path) -> None:
@@ -123,12 +135,16 @@ def test_a_tree_with_one_defect_is_refused_by_name(tmp_path: pathlib.Path) -> No
     (tmp_path / "packages" / "one").mkdir(parents=True)
     (tmp_path / "package.json").write_text(json.dumps({"engines": {"node": ">=22.0.0"}}))
     (tmp_path / "LICENSE").write_text("MIT\n")
+    (tmp_path / "packages" / "one" / "README.md").write_text(
+        "# @agentix-e/one\n\n" + "A fixture readme that says what the package is for. " * 6 + "\n"
+    )
     (tmp_path / "packages" / "one" / "package.json").write_text(
         json.dumps(
             {
                 "name": "@agentix-e/one",
                 "version": "0.1.0",
                 "description": "one",
+                "keywords": ["one", "two", "three"],
                 "license": "MIT",
                 "main": "./dist/index.js",
                 "types": "./dist/index.d.ts",

@@ -1,7 +1,18 @@
 {
   "name": "@agentix-e/cortex-ai",
   "version": "0.1.0",
-  "description": "cortex-ai \u2014 provider-agnostic model adapters (remote OpenAI-compatible, local transformers.js, browser built-in) and `./agent`, the retrieval loop the reader drives",
+  "description": "cortex-ai — provider-agnostic model adapters (remote OpenAI-compatible, local transformers.js, browser built-in) and `./agent`, the retrieval loop the reader drives",
+  "keywords": [
+    "ai",
+    "agents",
+    "memory",
+    "agent-memory",
+    "llm",
+    "embeddings",
+    "reranker",
+    "openai-compatible",
+    "transformers-js"
+  ],
   "license": "MIT",
   "author": "Lambertyan",
   "repository": {

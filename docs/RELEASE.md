@@ -13,23 +13,39 @@ Five packages, one version, one irreversible action. This page is the runbook; t
 | `@agentix-e/cortex-memory` | `CortexMemory` -- the composition root, and the only package most consumers import. |
 | `@agentix-e/cortex-eval` | the evaluation harness. Published because the numbers in this repository have to be reproducible from a package, not from a checkout. |
 
-Each tarball contains `dist` and nothing else. `main`, `types` and every `exports` target resolve inside
-it, which `guard:publish-metadata` checks -- a package that installs and cannot be imported is the one
-packaging failure the workspace symlinks hide completely.
+Each tarball contains `dist` (no tests, no declaration maps, self-contained source maps) plus the two
+files a registry page needs: the root `LICENSE` the packer copies in and the package's own `README.md`.
+`main`, `types` and every `exports` target resolve inside `dist`, which `guard:publish-metadata` checks --
+a package that installs and cannot be imported is the one packaging failure the workspace symlinks hide
+completely. Both files are asserted on the **tarball**, not on the checkout, by `guard:install`.
 
-## The three commands that matter
+## The four commands that matter
 
 ```bash
-pnpm guard:publish-metadata   # 11 rules x 5 packages: the fields npm reads and no test can see
-pnpm build                    # the tarballs are dist-only, so an empty dist publishes cleanly and fails on import
+pnpm build                    # `dist` is the artifact, so an empty or stale dist publishes cleanly and fails on import
+pnpm guard:install            # packs, inspects the tarballs, installs them into an empty project and asks one question
+pnpm guard:publish-metadata   # 13 rules x 5 packages: the fields npm reads and no test can see
 pnpm -r publish --dry-run --no-git-checks --access public
 ```
 
-The first refuses a missing `publishConfig.access`, a missing `engines.node`, a `repository.directory`
-that points at another package, a `files` list that would publish `src`, an entry point outside `dist`,
-a version that disagrees across packages, and five more. Run it before anything else: the four failures
-it prevents cost a publish attempt each, and one of them -- a scoped first publish landing in a paid
-private scope -- succeeds while being wrong.
+`guard:install` refuses a tarball that ships a test file, a declaration map without a source, a map
+without inline sources, a `workspace:` protocol, a missing `LICENSE` or a missing `README.md`, and it
+fails if the installed package cannot answer the registered quickstart. `guard:publish-metadata` refuses a
+missing `publishConfig.access`, a missing `engines.node`, a `repository.directory` that points at another
+package, a `files` list that would publish `src`, an entry point outside `dist`, a version that disagrees
+across packages, a missing `keywords` array, a package with no `README.md` beside its manifest, and three
+more. Run them before anything else: the failures they prevent cost a publish attempt each, and one of
+them -- a scoped first publish landing in a paid private scope -- succeeds while being wrong.
+
+`pnpm typecheck` must leave `dist` as `pnpm build` wrote it. `cortex-eval`'s `typecheck` runs its own
+`pnpm build` first -- a clean `tsconfig.build.json` emit, so the bench project never resolves a stale
+declaration -- and then two `--noEmit` passes; every other package's `typecheck` is `--noEmit` throughout.
+`pnpm check` runs `lint` and `typecheck` before `guard:install`, so a typecheck that starts emitting
+through `tsconfig.json` again is caught inside the same check -- the defect that once put the compiled test
+suite back into the `cortex-eval` tarball.
+
+None of the five names exists on the public registry yet (each returned `404` on 2026-12-19), so the
+first real publish claims `@agentix-e/*` at version `0.1.0`. Nothing has been published so far.
 
 ## The workflow
 
@@ -37,8 +53,9 @@ private scope -- succeeds while being wrong.
 gh workflow run release.yml -f dry_run=true -f version=0.1.0
 ```
 
-`dry_run` defaults to **true**, and it runs the whole path -- install, build, the metadata gate, the
-version agreement, `pnpm -r publish --dry-run` -- without touching the registry. That is deliberate:
+`dry_run` defaults to **true**, and it runs the whole path -- install, build, the install smoke on the
+packed tarballs, the metadata gate, the version agreement, `pnpm -r publish --dry-run` -- without
+touching the registry. That is deliberate:
 npm never allows a version to be reused, so a bad `0.1.0` cannot be repaired, only superseded. The dry
 run is how the path gets exercised before it becomes permanent.
 

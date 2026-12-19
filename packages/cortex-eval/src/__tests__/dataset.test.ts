@@ -143,34 +143,34 @@ describe('typecheck coverage', () => {
    * immune because it builds before it checks; the person running the gates
    * locally was not, and theirs is the fastest feedback loop in the project.
    *
-   * The fix is to stop depending on deployment order and declare the dependency:
-   * the bench typecheck must be preceded by a build of this package. These
-   * assertions do not compile anything; they fail if that ordering is removed,
-   * which is what reopens the hole.
+   * The fix is a build first, then two non-emitting typechecks. The build is the
+   * package's own `build` script — `rm -rf dist` plus `tsconfig.build.json`, which
+   * excludes tests, turns `declarationMap` off and turns `inlineSources` on — so
+   * after `typecheck` the directory the packer reads is the canonical artifact.
+   * Before this, the source typecheck emitted through `tsconfig.json` (tests
+   * included, declaration maps on, no inline sources) and rewrote `dist` with
+   * exactly the published defects `tools/install-smoke.mjs` exists to refuse:
+   * compiled tests, dead declaration maps and source maps with no inline sources.
+   * Nothing in `pnpm check` saw it because `guard:install` ran before `typecheck`.
    */
-  it('emits declarations before it typechecks the bench entry point', () => {
-    // The bench project must not be typechecked against a declaration set that the
-    // same command declined to produce. Running the source project with `--noEmit`
-    // leaves whatever `dist` happened to be on disk, which is why an omitted
-    // `--noEmit` is the fix rather than a cosmetic difference: it is what makes the
-    // compile own its artifact. Anchoring on the ordering rather than on exact
-    // command text keeps the assertion from breaking on an unrelated script edit.
+  it('rebuilds the published artifact before it typechecks the bench entry point', () => {
     const { scripts } = readJson('package.json');
     const typecheck = scripts?.typecheck ?? '';
-    const buildIndex = typecheck.indexOf('tsc -p tsconfig.json');
+    const build = scripts?.build ?? '';
+    expect(build).toContain('tsconfig.build.json');
+    expect(typecheck.startsWith('pnpm build && ')).toBe(true);
     const benchIndex = typecheck.indexOf('tsconfig.bench.json');
-    expect(buildIndex).toBeGreaterThanOrEqual(0);
-    expect(benchIndex).toBeGreaterThan(buildIndex);
+    expect(benchIndex).toBeGreaterThan(typecheck.indexOf('pnpm build'));
   });
 
-  it('does not suppress emit in the typecheck command that bench depends on', () => {
-    // `--noEmit` here is the regression this pair of tests exists to catch: it
-    // restores the dependency on a stale artifact while looking like a harmless
-    // speed-up, and the symptom it produces — TS2339 on a signature that is correct
-    // in the sources — points at the wrong file.
+  it('typechecks the sources without emitting into the published dist', () => {
+    // `--noEmit` here is load-bearing in the opposite direction from the build:
+    // the build has already written fresh declarations for bench to resolve, and a
+    // source typecheck that emits rewrites that artifact through `tsconfig.json`,
+    // which includes `__tests__` and inherits `declarationMap` and no
+    // `inlineSources`. A later `pnpm pack` then ships tests and dead maps.
     const { scripts } = readJson('package.json');
     const typecheck = scripts?.typecheck ?? '';
-    const sourceInvocation = typecheck.slice(0, typecheck.indexOf('&&'));
-    expect(sourceInvocation).not.toContain('--noEmit');
+    expect(typecheck).toContain('tsc -p tsconfig.json --noEmit');
   });
 });

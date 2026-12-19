@@ -326,7 +326,16 @@ function main(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     if (argv[i] === '--file' && argv[i + 1] !== undefined) pages.push(resolve(argv[i + 1]));
   }
-  if (pages.length === 0) pages.push(DEFAULT_FILE, DEFAULT_README);
+  if (pages.length === 0) {
+    pages.push(DEFAULT_FILE, DEFAULT_README);
+    // The package READMEs are the pages a consumer lands on from the registry. They carry the same
+    // kind of claim as the manual -- an import that must resolve, a call that must type-check -- so
+    // they are checked by the same compiler rather than trusted because they are shorter.
+    for (const pkg of PACKAGES) {
+      const readme = join(REPO, 'packages', pkg, 'README.md');
+      if (existsSync(readme)) pages.push(readme);
+    }
+  }
 
   const known = specifierMap();
   const failures = [];
