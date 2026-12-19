@@ -338,10 +338,10 @@ export function chunkDisoCompletionItems(
 const COMPLETION_SYSTEM_PROMPT = [
   'You match classes between two ontologies.',
   'For each numbered source class you are given a closed list of candidate target classes labelled a, b, ... and a rule tag naming how the list was built.',
-  'Each class is shown as: label [namespace hint] (subclass of parents).',
+  'Each class is shown as: label [namespace hint] (subclass of parents). Compare the namespace hint and the parents of the source with each candidate before deciding.',
   'Choose every candidate that denotes the same concept as the source class.',
-  'An ambiguous-label list holds candidates with the same name as the source: choose a candidate only when its namespace hint or parent context supports the equivalence, and choose several only when several same-named counterparts are genuinely equivalent; a shared name alone is not enough.',
-  'A token-overlap or token-bag list holds lexical neighbours: choose at most one candidate, the one whose words carry the source concept (for example GetOccupancyCommand matches Occupancy Command).',
+  'An ambiguous-label list holds candidates with the same name as the source. Select a candidate when its namespace hint is the same as the source hint or when its parents or vocabulary show the same concept; if several same-named counterparts are genuinely the same concept, select all of them; do not select a candidate whose namespace hint or parents point to a different concept.',
+  'A token-overlap or token-bag list holds lexical variants of the source name: plural or singular, word order, inflection, spelling, or a prefix or suffix such as Command or System (for example OccupancySensor matches Occupancy Sensor, GetOccupancyCommand matches Occupancy Command, GasSecuritySystem matches Gas System). Select the one candidate that carries the same head noun and words; do not abstain when a listed candidate is such a lexical variant.',
   'Prefer candidates whose namespace hint matches the source namespace hint or whose parents match the source parents.',
   'Choose none only when no listed candidate denotes the same concept.',
   'Different source classes may choose the same candidate, and one source class may choose several candidates. Never choose a candidate that is not listed.',
