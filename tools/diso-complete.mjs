@@ -9,9 +9,12 @@
  * unmatched and for which a closed candidate list exists (an ambiguous shared label, a target
  * whose token set reaches the Jaccard threshold, or the same stemmed token bag), it asks the model
  * to choose the candidates that denote the same concept (possibly several when the reference
- * aligns same-named entities many-to-many) or none. The candidate list itself is built by
- * `ontology-diso-completion.ts`; the parser maps the answer's letters back to declared candidate
- * IDs and refuses anything else by kind.
+ * aligns same-named entities many-to-many) or none. The same pass also covers individuals: every
+ * source individual left unmatched whose lexical key is shared with an unmatched target individual
+ * is listed with the closed candidate list and the type/alias context the converter kept, so the
+ * model can tell same-named individuals apart (a shared name alone is not enough). The candidate
+ * lists themselves are built by `ontology-diso-completion.ts`; the parser maps the answer's
+ * letters back to declared candidate IDs and refuses anything else by kind.
  *
  * The arm never edits the lexical prediction: `diso-global.mjs --completions` merges these
  * selections only where neither endpoint is already matched, so a lexical proposal cannot be
@@ -125,7 +128,8 @@ async function main() {
   );
 
   const matchedByCase = new Map();
-  const itemsByCase = new Map();
+  const classItemsByCase = new Map();
+  const individualItemsByCase = new Map();
   let totalItems = 0;
   let totalBatches = 0;
   for (const entry of cases) {
@@ -140,25 +144,47 @@ async function main() {
     if (!classProposal.ok) {
       throw new Error(`pair ${entry.id}: class proposal refused (${classProposal.reason})`);
     }
-    const matched = {
+    const classMatched = {
       sources: classProposal.zone.candidates.map((candidate) => candidate.source),
       targets: classProposal.zone.candidates.map((candidate) => candidate.target),
     };
-    matchedByCase.set(entry.id, matched);
-    const items = completionModule.buildDisoCompletionItems(
+    const classItems = completionModule.buildDisoCompletionItems(
       source.document,
       target.document,
-      matched,
+      classMatched,
     );
-    itemsByCase.set(entry.id, items);
-    totalItems += items.length;
-    totalBatches += completionModule.chunkDisoCompletionItems(items, options.batchSize).length;
+    const sourceIndividuals = Array.isArray(source.individuals) ? source.individuals : [];
+    const targetIndividuals = Array.isArray(target.individuals) ? target.individuals : [];
+    const individualProposal = completionModule.proposeIndividuals(
+      sourceIndividuals,
+      targetIndividuals,
+    );
+    const individualMatched = {
+      sources: individualProposal.map((pair) => pair.source),
+      targets: individualProposal.map((pair) => pair.target),
+    };
+    const individualItems = completionModule.buildDisoIndividualCompletionItems(
+      sourceIndividuals,
+      targetIndividuals,
+      individualMatched,
+    );
+    matchedByCase.set(entry.id, {
+      sources: [...classMatched.sources, ...individualMatched.sources],
+      targets: [...classMatched.targets, ...individualMatched.targets],
+    });
+    classItemsByCase.set(entry.id, classItems);
+    individualItemsByCase.set(entry.id, individualItems);
+    totalItems += classItems.length + individualItems.length;
+    totalBatches +=
+      completionModule.chunkDisoCompletionItems(classItems, options.batchSize).length +
+      completionModule.chunkDisoCompletionItems(individualItems, options.batchSize).length;
   }
 
   if (options.itemsOut !== null) {
     const payload = {
       tool: 'tools/diso-complete.mjs',
-      items: Object.fromEntries([...itemsByCase.entries()]),
+      items: Object.fromEntries([...classItemsByCase.entries()]),
+      individualItems: Object.fromEntries([...individualItemsByCase.entries()]),
     };
     writeFileSync(options.itemsOut, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   }
@@ -230,57 +256,68 @@ async function main() {
   const selectionsByCase = new Map(cases.map((entry) => [entry.id, []]));
   try {
     outer: for (const entry of cases) {
-      const items = itemsByCase.get(entry.id);
-      const batches = completionModule.chunkDisoCompletionItems(items, options.batchSize);
-      for (const batch of batches) {
-        const prompt = completionModule.buildDisoCompletionPrompt(entry.id, batch);
-        const promptEstimate =
-          llms.estimateTokenUpperBound(prompt.system) +
-          llms.estimateTokenUpperBound(prompt.user) +
-          llms.estimateTokenUpperBound('\n\n');
-        if (
-          !llms.canAffordCall(
-            spentCny,
-            options.budgetCny,
-            promptEstimate,
-            maxCompletionTokens,
-            rates,
-          )
-        ) {
-          budgetStopped = true;
-          meta.budgetStopped += 1;
-          break outer;
+      const groups = [
+        {
+          items: classItemsByCase.get(entry.id),
+          buildPrompt: completionModule.buildDisoCompletionPrompt,
+        },
+        {
+          items: individualItemsByCase.get(entry.id),
+          buildPrompt: completionModule.buildDisoIndividualCompletionPrompt,
+        },
+      ];
+      for (const group of groups) {
+        const batches = completionModule.chunkDisoCompletionItems(group.items, options.batchSize);
+        for (const batch of batches) {
+          const prompt = group.buildPrompt(entry.id, batch);
+          const promptEstimate =
+            llms.estimateTokenUpperBound(prompt.system) +
+            llms.estimateTokenUpperBound(prompt.user) +
+            llms.estimateTokenUpperBound('\n\n');
+          if (
+            !llms.canAffordCall(
+              spentCny,
+              options.budgetCny,
+              promptEstimate,
+              maxCompletionTokens,
+              rates,
+            )
+          ) {
+            budgetStopped = true;
+            meta.budgetStopped += 1;
+            break outer;
+          }
+          const before = tally.snapshot();
+          let reading;
+          try {
+            reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
+              temperature: 0,
+              maxTokens: maxCompletionTokens,
+            });
+          } catch (error) {
+            meta.failedCalls += 1;
+            meta.errors.push(`${entry.id}: ${error.message}`);
+            break outer;
+          }
+          meta.calls += 1;
+          const after = tally.snapshot();
+          meta.promptTokens += after.promptTokens - before.promptTokens;
+          meta.completionTokens += after.completionTokens - before.completionTokens;
+          spentCny = llms.estimateCallCostCny(meta.promptTokens, meta.completionTokens, rates);
+          if (reading.finishReason === 'length') meta.truncated += 1;
+          if (reading.content === '') meta.emptyContent += 1;
+          const parsed = completionModule.parseDisoCompletion(reading.content, batch);
+          if (!parsed.ok) {
+            if (parsed.code === 'unparsed') meta.unparsed += 1;
+            else if (parsed.code === 'not-an-object') meta.notAnObject += 1;
+            else meta.missingMatches += 1;
+            continue;
+          }
+          for (const key of Object.keys(meta.dropped)) {
+            meta.dropped[key] += parsed.dropped[key];
+          }
+          selectionsByCase.get(entry.id).push(...parsed.selections);
         }
-        const before = tally.snapshot();
-        let reading;
-        try {
-          reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
-            temperature: 0,
-            maxTokens: maxCompletionTokens,
-          });
-        } catch (error) {
-          meta.failedCalls += 1;
-          meta.errors.push(`${entry.id}: ${error.message}`);
-          break outer;
-        }
-        meta.calls += 1;
-        const after = tally.snapshot();
-        meta.promptTokens += after.promptTokens - before.promptTokens;
-        meta.completionTokens += after.completionTokens - before.completionTokens;
-        spentCny = llms.estimateCallCostCny(meta.promptTokens, meta.completionTokens, rates);
-        if (reading.finishReason === 'length') meta.truncated += 1;
-        if (reading.content === '') meta.emptyContent += 1;
-        const parsed = completionModule.parseDisoCompletion(reading.content, batch);
-        if (!parsed.ok) {
-          if (parsed.code === 'unparsed') meta.unparsed += 1;
-          else if (parsed.code === 'not-an-object') meta.notAnObject += 1;
-          else meta.missingMatches += 1;
-          continue;
-        }
-        for (const key of Object.keys(meta.dropped)) {
-          meta.dropped[key] += parsed.dropped[key];
-        }
-        selectionsByCase.get(entry.id).push(...parsed.selections);
       }
     }
   } finally {

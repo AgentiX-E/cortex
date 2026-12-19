@@ -316,3 +316,46 @@ def test_one_individual_matches_several_targets_through_different_keys(tmp_path:
     result = run_cli("--input", str(input_path))
     assert result.returncode == 0, result.stderr
     assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=2/2/2)" in result.stdout
+
+
+def test_individual_alias_qualifier_stripping_matches_and_stays_ambiguous(tmp_path: Path) -> None:
+    """A qualifier on a short alias is a disambiguator too: `Croatia (local name: Hrvatska)`."""
+    source = {
+        "document": {"id": "http://s.example/onto", "classes": [], "properties": []},
+        "classes": [],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [
+            {"id": f"{SOURCE}hrv", "label": "HRV", "aliases": ["Croatia (local name: Hrvatska)"]},
+            {"id": f"{SOURCE}b2", "label": "B2", "aliases": ["Slovakia (Slovak Republic)"]},
+            {"id": f"{SOURCE}b3", "label": "B3", "aliases": ["Slovakia (other)"]},
+        ],
+    }
+    target = {
+        "document": {"id": "http://t.example/onto", "classes": [], "properties": []},
+        "classes": [],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [
+            {"id": f"{TARGET}croatia", "label": "CROATIA"},
+            {"id": f"{TARGET}slovakia", "label": "SLOVAKIA"},
+        ],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [{"source": f"{SOURCE}hrv", "target": f"{TARGET}croatia"}],
+                "rapprox": [{"source": f"{SOURCE}hrv", "target": f"{TARGET}croatia"}],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    result = run_cli("--input", str(input_path))
+    assert result.returncode == 0, result.stderr
+    # One match through the stripped alias; the two Slovakian aliases collide and stay unmatched.
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=1/1/1)" in result.stdout

@@ -81,98 +81,6 @@ function escapeAttribute(value) {
     .replaceAll('>', '&gt;');
 }
 
-function normalizeName(text) {
-  return text.toLowerCase().replace(/[^a-z0-9]/g, '');
-}
-
-function localName(iri) {
-  return iri.slice(Math.max(iri.lastIndexOf('#'), iri.lastIndexOf('/')) + 1);
-}
-
-/**
- * A trailing parenthetical qualifier on a label is a disambiguator, not part of the name:
- * `Hour (unit of temporal duration)` and `Hour` denote the same individual. Stripping it adds an
- * alternate key; uniqueness on both sides still decides whether the key may be used, so a
- * qualifier that collapses two entities of the same side simply stays ambiguous.
- */
-const TRAILING_QUALIFIER = /\s*\([^()]*\)\s*$/u;
-
-function unqualified(label) {
-  const stripped = label.replace(TRAILING_QUALIFIER, '').trim();
-  return stripped === '' ? null : stripped;
-}
-
-function individualKeys(entry) {
-  if (
-    entry === null ||
-    typeof entry !== 'object' ||
-    typeof entry.id !== 'string' ||
-    entry.id === ''
-  ) {
-    return [];
-  }
-  const primary =
-    typeof entry.label === 'string' && entry.label !== '' ? entry.label : localName(entry.id);
-  const keys = new Set();
-  const add = (text) => {
-    if (typeof text !== 'string') return;
-    const key = normalizeName(text);
-    if (key !== '') keys.add(key);
-  };
-  add(primary);
-  const base = unqualified(primary);
-  if (base !== null) add(base);
-  if (Array.isArray(entry.aliases)) for (const alias of entry.aliases) add(alias);
-  return [...keys];
-}
-
-/**
- * Pair individuals whose name key is unique on both sides and whose surviving edges are mutual.
- *
- * An individual's keys are its label (or local name when unlabelled) and the short single-line
- * `rdfs:comment` aliases the converter keeps. A key shared by two entities on either side is
- * ambiguous and never matched; an edge is proposed for every key held by exactly one source and
- * exactly one target. The reference aligns same-named entities many-to-many, so one entity may
- * hold several edges through different keys (a JC3IEDM code `LUX` meets both the unit `lux` and
- * `Country_LU_LUXEMBOURG` through its label and its "Luxembourg" alias); uniqueness is enforced per
- * key, not by a one-edge degree limit. On the DISO pairs this lets a JC3IEDM code individual
- * (`ABW`, comment "Aruba") meet a MIO `Country_..._ARUBA` individual without any model call, while
- * refusing shared labels.
- */
-function proposeIndividuals(sourceIndividuals, targetIndividuals) {
-  const source = Array.isArray(sourceIndividuals) ? sourceIndividuals : [];
-  const target = Array.isArray(targetIndividuals) ? targetIndividuals : [];
-  const collect = (entries) => {
-    const byKey = new Map();
-    for (const entry of entries) {
-      for (const key of individualKeys(entry)) {
-        const current = byKey.get(key);
-        if (current === undefined) byKey.set(key, { count: 1, id: entry.id });
-        else current.count += 1;
-      }
-    }
-    return byKey;
-  };
-  const sourceByKey = collect(source);
-  const targetByKey = collect(target);
-  const edges = [];
-  for (const [key, left] of sourceByKey) {
-    if (left.count !== 1) continue;
-    const right = targetByKey.get(key);
-    if (right === undefined || right.count !== 1) continue;
-    edges.push({ source: left.id, target: right.id });
-  }
-  const seen = new Set();
-  const pairs = [];
-  for (const edge of edges) {
-    const id = `${edge.source}\u0000${edge.target}`;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    pairs.push(edge);
-  }
-  return pairs;
-}
-
 function canonicalPairs(pairs) {
   const seen = new Map();
   for (const pair of pairs) seen.set(`${pair.source}\u0000${pair.target}`, pair);
@@ -215,6 +123,10 @@ async function main() {
   const scorer = await loadModule(
     join(REPO, 'packages', 'cortex-eval', 'dist', 'ontology-diso.js'),
     'cortex-eval DISO scorer',
+  );
+  const completion = await loadModule(
+    join(REPO, 'packages', 'cortex-eval', 'dist', 'ontology-diso-completion.js'),
+    'cortex-eval DISO completion module',
   );
   const core = await loadModule(
     join(REPO, 'packages', 'cortex-core', 'dist', 'ontology', 'index.js'),
@@ -269,7 +181,7 @@ async function main() {
     }
     const individualProposal = options.skipIndividuals
       ? []
-      : proposeIndividuals(source.individuals, target.individuals);
+      : completion.proposeIndividuals(source.individuals, target.individuals);
     const basePairs = canonicalPairs([
       ...classProposal.zone.candidates.map(({ source: left, target: right }) => ({
         source: left,

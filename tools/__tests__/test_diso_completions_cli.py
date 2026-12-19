@@ -437,3 +437,100 @@ def test_complete_adapts_the_ceiling_and_rates_to_a_reasoning_model(tmp_path: Pa
     # A reasoning line is priced at the Pro ceiling (9 / 27 CNY per million tokens): 120 prompt and
     # 30 completion tokens are 0.00108 + 0.00081 = 0.00189 CNY, not the Flash 0.00048.
     assert abs(meta["spentCny"] - 0.00189) < 1e-9
+
+
+def individual_fixture() -> dict:
+    data = fixture()
+    data["ontologies"]["s"]["individuals"] = [
+        {"id": f"{SOURCE}E", "label": "E", "aliases": ["East."], "types": ["http://s.example/onto#Direction"]},
+        {"id": f"{SOURCE}E2", "label": "E", "aliases": ["Rating."]},
+        {"id": f"{SOURCE}uniq", "label": "UniqueInd"},
+    ]
+    data["ontologies"]["t"]["individuals"] = [
+        {"id": f"{TARGET}E1", "label": "E", "types": ["http://t.example/onto#Direction"]},
+        {"id": f"{TARGET}E2", "label": "E"},
+        {"id": f"{TARGET}uniq", "label": "UniqueInd"},
+    ]
+    return data
+
+
+def write_individual_fixture(tmp_path: Path) -> Path:
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps(individual_fixture()), encoding="utf-8")
+    return path
+
+
+def test_complete_items_only_lists_individual_items_beside_class_items(tmp_path: Path) -> None:
+    input_path = write_individual_fixture(tmp_path)
+    items_path = tmp_path / "items.json"
+    result = run_cli(
+        COMPLETE_CLI,
+        "--input",
+        str(input_path),
+        "--items-only",
+        "--items-out",
+        str(items_path),
+    )
+    assert result.returncode == 0, result.stderr
+    # Two class items plus the two ambiguous `E` sources; the unique individual matched lexically.
+    assert "diso completion items: cases=1 items=4 batches=2 batchSize=12" in result.stdout
+    payload = json.loads(items_path.read_text(encoding="utf-8"))
+    assert [one["source"] for one in payload["items"]["s-t"]] == [f"{SOURCE}Alpha", f"{SOURCE}Depot"]
+    individuals = payload["individualItems"]["s-t"]
+    assert [one["source"] for one in individuals] == [f"{SOURCE}E", f"{SOURCE}E2"]
+    assert [one["kind"] for one in individuals] == ["individual", "individual"]
+    assert [one["rule"] for one in individuals] == ["shared-key", "shared-key"]
+    assert individuals[0]["types"] == ["Direction"]
+    assert individuals[0]["aliases"] == ["East."]
+    assert [one["id"] for one in individuals[0]["candidates"]] == [f"{TARGET}E1", f"{TARGET}E2"]
+
+
+def test_complete_runs_the_individual_pass_with_its_own_prompt(tmp_path: Path) -> None:
+    input_path = write_individual_fixture(tmp_path)
+    out_path = tmp_path / "completions.json"
+    class_reply = json.dumps({"matches": [{"item": 1, "choice": "b"}, {"item": 2, "choice": "a"}]})
+    individual_reply = json.dumps(
+        {"matches": [{"item": 1, "choices": ["a", "b"]}, {"item": 2, "choice": None}]}
+    )
+    with stub([class_reply, individual_reply]) as (base_url, recorded):
+        env = os.environ.copy()
+        env.pop("DEEPSEEK_API_KEY", None)
+        env.update({"DEEPSEEK_API_KEY": "stub-key", "DEEPSEEK_BASE_URL": base_url})
+        result = subprocess.run(
+            [
+                "node",
+                str(COMPLETE_CLI),
+                "--input",
+                str(input_path),
+                "--out",
+                str(out_path),
+                "--batch-size",
+                "12",
+            ],
+            capture_output=True,
+            text=True,
+            cwd=REPO,
+            env=env,
+            check=False,
+        )
+    assert result.returncode == 0, result.stderr
+    assert len(recorded) == 2
+    class_prompt = recorded[0]["messages"][0]["content"]
+    individual_prompt = recorded[1]["messages"][0]["content"]
+    assert "closed list of candidate target classes" in class_prompt
+    assert "closed list of candidate target individuals" in individual_prompt
+    assert "1. source: E [onto#E] (type: Direction; alias: East.) [shared-key]" in individual_prompt
+    assert "   a) E [onto#E1] (type: Direction)" in individual_prompt
+    payload = json.loads(out_path.read_text(encoding="utf-8"))
+    meta = payload["meta"]
+    assert meta["calls"] == 2
+    assert meta["items"] == 4
+    assert meta["batches"] == 2
+    assert meta["selections"] == 4
+    assert meta["complete"] is True
+    assert payload["completions"]["s-t"] == [
+        {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaB"},
+        {"source": f"{SOURCE}Depot", "target": f"{TARGET}AmmoDepot"},
+        {"source": f"{SOURCE}E", "target": f"{TARGET}E1"},
+        {"source": f"{SOURCE}E", "target": f"{TARGET}E2"},
+    ]

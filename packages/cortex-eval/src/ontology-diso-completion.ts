@@ -1,5 +1,19 @@
 /**
- * The DISO-OAEI 2026 Task 1 completion arm: candidate-restricted class matching, prompt, parser.
+ * The DISO-OAEI 2026 Task 1 completion arm: candidate-restricted class and individual matching,
+ * prompt and parser.
+ *
+ * ## The individual zone
+ *
+ * The lexical individual zone in `proposeIndividuals` matches a key (label, qualifier-stripped
+ * label, local name or qualifier-stripped alias) only when it is unique on both sides. Same-named
+ * individuals -- a country code beside an ethnic group, a direction beside a rating, a unit
+ * beside another unit of the same name -- share their key and are therefore left unmatched, and
+ * the name alone cannot say which counterpart denotes the same thing. `buildDisoIndividualCompletionItems`
+ * lists every unmatched source individual that shares such a key with at least one unmatched
+ * target individual, together with the type and short alias text the converter kept, and the
+ * individual prompt asks the model to choose only counterparts that denote the same thing.
+ * `proposeIndividuals` lives here as well so the lexical zone and the candidate lists compute their
+ * keys with one function instead of two copies that could drift.
  *
  * ## Why candidates instead of an inventory
  *
@@ -66,6 +80,53 @@ export type DisoCompletionMatched = {
 export type DisoCompletionOptions = {
   readonly maxCandidates?: number;
   readonly jaccardThreshold?: number;
+};
+
+/** One individual entry as the DISO converter writes it: an IRI with a label, aliases and types. */
+export type DisoIndividualEntry = {
+  readonly id: string;
+  readonly label?: string;
+  readonly aliases?: readonly string[];
+  readonly types?: readonly string[];
+};
+
+/** One candidate target individual offered for a source individual. */
+export type DisoIndividualCompletionCandidate = {
+  readonly id: string;
+  readonly label: string;
+  readonly types: readonly string[];
+  readonly aliases: readonly string[];
+};
+
+/**
+ * One unmatched source individual awaiting a decision, with the closed candidate list built from
+ * the lexical individual keys it shares with unmatched target individuals.
+ */
+export type DisoIndividualCompletionItem = {
+  readonly kind: 'individual';
+  readonly source: string;
+  readonly label: string;
+  readonly types: readonly string[];
+  readonly aliases: readonly string[];
+  readonly rule: 'shared-key';
+  readonly candidates: readonly DisoIndividualCompletionCandidate[];
+};
+
+/** Which source and target individuals the lexical zone already relates. */
+export type DisoIndividualMatched = {
+  readonly sources: readonly string[];
+  readonly targets: readonly string[];
+};
+
+/** Candidate-generation limits for the individual zone. */
+export type DisoIndividualCompletionOptions = {
+  readonly maxCandidates?: number;
+};
+
+/** One correspondence found by the lexical individual zone. */
+export type DisoIndividualPair = {
+  readonly source: string;
+  readonly target: string;
 };
 
 /** The two prompt halves, recorded so a reading names the exact text the model answered. */
@@ -324,15 +385,21 @@ export function buildDisoCompletionItems(
   return Object.freeze(items.sort((left, right) => codePointCompare(left.source, right.source)));
 }
 
+/** The two fields the chunker and the parser read, so class and individual items share them. */
+type DisoCompletionItemShape = {
+  readonly source: string;
+  readonly candidates: readonly { readonly id: string }[];
+};
+
 /** Split items into batches of at most `batchSize`, preserving order. */
-export function chunkDisoCompletionItems(
-  items: readonly DisoCompletionItem[],
+export function chunkDisoCompletionItems<I extends DisoCompletionItemShape>(
+  items: readonly I[],
   batchSize: number,
-): readonly (readonly DisoCompletionItem[])[] {
+): readonly (readonly I[])[] {
   if (!Number.isInteger(batchSize) || batchSize < 1) {
     throw new RangeError(`batchSize must be a positive integer, got ${JSON.stringify(batchSize)}`);
   }
-  const batches: (readonly DisoCompletionItem[])[] = [];
+  const batches: (readonly I[])[] = [];
   for (let start = 0; start < items.length; start += batchSize) {
     batches.push(Object.freeze(items.slice(start, start + batchSize)));
   }
@@ -454,9 +521,9 @@ function emptyDropped(): DisoCompletionDropped {
  * answered twice) and `duplicateTarget` (the same candidate repeated inside one item). A null,
  * empty-string, empty-list or missing choice is an abstention, not a rejection.
  */
-export function parseDisoCompletion(
+export function parseDisoCompletion<I extends DisoCompletionItemShape>(
   content: string,
-  items: readonly DisoCompletionItem[],
+  items: readonly I[],
 ): DisoCompletionParseReading {
   const answer = extractAnswer(content);
   if (!answer.ok) return Object.freeze({ ok: false as const, code: answer.code });
@@ -498,7 +565,7 @@ export function parseDisoCompletion(
       dropped.duplicateItem += 1;
       continue;
     }
-    const item = items[itemNumber - 1] as DisoCompletionItem;
+    const item = items[itemNumber - 1] as I;
     let accepted = false;
     for (const rawChoice of rawChoices) {
       if (typeof rawChoice !== 'string') {
@@ -511,7 +578,7 @@ export function parseDisoCompletion(
         dropped.badChoice += 1;
         continue;
       }
-      const candidate = item.candidates[index] as DisoCompletionCandidate;
+      const candidate = item.candidates[index] as I['candidates'][number];
       const pairKey = `${String(itemNumber)}\u0000${candidate.id}`;
       if (selectedPairs.has(pairKey)) {
         dropped.duplicateTarget += 1;
@@ -534,4 +601,261 @@ export function parseDisoCompletion(
 /** A zeroed dropped counter, exported for callers that accumulate across calls. */
 export function emptyDisoCompletionDropped(): DisoCompletionDropped {
   return emptyDropped();
+}
+
+/** Fold a name to its alphanumeric lowercase key: `Country_AO_ANGOLA` and `angola` share `angola`. */
+function normalizeName(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+/**
+ * A trailing parenthetical qualifier on a name is a disambiguator, not part of the name:
+ * `Hour (unit of temporal duration)` and `Hour` denote the same individual, and the alias
+ * `Croatia (local name: Hrvatska)` names Croatia. Stripping it adds an alternate key; uniqueness
+ * on both sides still decides whether that key may be used.
+ */
+const TRAILING_QUALIFIER = /\s*\([^()]*\)\s*$/u;
+
+function unqualified(text: string): string | null {
+  const stripped = text.replace(TRAILING_QUALIFIER, '').trim();
+  return stripped === '' ? null : stripped;
+}
+
+function individualLabel(entry: DisoIndividualEntry): string {
+  const label: unknown = (entry as { readonly label?: unknown }).label;
+  return typeof label === 'string' && label !== '' ? label : localName(entry.id);
+}
+
+/**
+ * Every lexical key of one individual: its label (or local name when unlabelled), the label
+ * without a trailing qualifier, and each short alias with and without a trailing qualifier.
+ * Non-string aliases and empty keys are skipped, so a malformed fixture cannot invent a key.
+ */
+function individualKeys(entry: DisoIndividualEntry | null | undefined): readonly string[] {
+  if (
+    entry === null ||
+    entry === undefined ||
+    typeof entry !== 'object' ||
+    typeof entry.id !== 'string' ||
+    entry.id === ''
+  ) {
+    return [];
+  }
+  const primary = individualLabel(entry);
+  const keys = new Set<string>();
+  const add = (text: unknown): void => {
+    if (typeof text !== 'string') return;
+    const key = normalizeName(text);
+    if (key !== '') keys.add(key);
+  };
+  add(primary);
+  const base = unqualified(primary);
+  if (base !== null) add(base);
+  const aliases: unknown = (entry as { readonly aliases?: unknown }).aliases;
+  if (Array.isArray(aliases)) {
+    for (const alias of aliases as readonly unknown[]) {
+      add(alias);
+      if (typeof alias === 'string') {
+        const aliasBase = unqualified(alias);
+        if (aliasBase !== null) add(aliasBase);
+      }
+    }
+  }
+  return [...keys];
+}
+
+function individualTypes(entry: DisoIndividualEntry): readonly string[] {
+  const types: unknown = (entry as { readonly types?: unknown }).types;
+  if (!Array.isArray(types)) return Object.freeze([]);
+  const names = new Set<string>();
+  for (const kind of types as readonly unknown[]) {
+    if (typeof kind === 'string' && kind !== '') names.add(localName(kind));
+  }
+  return Object.freeze([...names].sort(codePointCompare));
+}
+
+function individualAliases(entry: DisoIndividualEntry): readonly string[] {
+  const aliases: unknown = (entry as { readonly aliases?: unknown }).aliases;
+  if (!Array.isArray(aliases)) return Object.freeze([]);
+  const names = new Set<string>();
+  for (const alias of aliases as readonly unknown[]) {
+    if (typeof alias === 'string' && alias !== '') names.add(alias);
+  }
+  return Object.freeze([...names]);
+}
+
+/**
+ * Pair individuals whose lexical key is unique on both sides.
+ *
+ * An individual's keys are its label (or local name when unlabelled), the label without a
+ * trailing parenthetical qualifier, and each short alias with and without such a qualifier. A key
+ * shared by two entities on either side is ambiguous and never matched; an edge is proposed for
+ * every key held by exactly one source and exactly one target. The DISO references align
+ * same-named entities many-to-many, so one entity may hold several edges through different keys
+ * (a JC3IEDM code `LUX` meets both the unit `lux` and `Country_LU_LUXEMBOURG` through its label
+ * and its "Luxembourg" alias); uniqueness is enforced per key, not by a one-edge degree limit,
+ * and an exact repeated pair coming from two keys is emitted once.
+ */
+export function proposeIndividuals(
+  sourceIndividuals: readonly DisoIndividualEntry[],
+  targetIndividuals: readonly DisoIndividualEntry[],
+): readonly DisoIndividualPair[] {
+  const source: readonly DisoIndividualEntry[] = Array.isArray(sourceIndividuals)
+    ? sourceIndividuals
+    : [];
+  const target: readonly DisoIndividualEntry[] = Array.isArray(targetIndividuals)
+    ? targetIndividuals
+    : [];
+  const collect = (entries: readonly DisoIndividualEntry[]) => {
+    const byKey = new Map<string, { count: number; id: string }>();
+    for (const entry of entries) {
+      for (const key of individualKeys(entry)) {
+        const current = byKey.get(key);
+        if (current === undefined) byKey.set(key, { count: 1, id: entry.id });
+        else current.count += 1;
+      }
+    }
+    return byKey;
+  };
+  const sourceByKey = collect(source);
+  const targetByKey = collect(target);
+  const seen = new Set<string>();
+  const pairs: DisoIndividualPair[] = [];
+  for (const [key, left] of sourceByKey) {
+    if (left.count !== 1) continue;
+    const right = targetByKey.get(key);
+    if (right === undefined || right.count !== 1) continue;
+    const id = `${left.id}\u0000${right.id}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    pairs.push(Object.freeze({ source: left.id, target: right.id }));
+  }
+  return Object.freeze(pairs);
+}
+
+/**
+ * List every unmatched source individual whose lexical key is shared with an unmatched target
+ * individual, with the closed candidate list and the type/alias context the converter kept.
+ *
+ * A key qualifies only when it is ambiguous on at least one side (held by more than one source or
+ * more than one target individual); a key unique on both sides was already proposed by
+ * `proposeIndividuals` and produces no item. Matched sources are skipped, matched targets never
+ * enter a candidate list, and candidates are deduplicated by id, sorted by code point and capped
+ * at `maxCandidates`. Non-object entries and entries without a non-empty string id are skipped.
+ */
+export function buildDisoIndividualCompletionItems(
+  sourceIndividuals: readonly DisoIndividualEntry[],
+  targetIndividuals: readonly DisoIndividualEntry[],
+  matched: DisoIndividualMatched,
+  options: DisoIndividualCompletionOptions = {},
+): readonly DisoIndividualCompletionItem[] {
+  const maxCandidates = options.maxCandidates ?? DISO_COMPLETION_MAX_CANDIDATES;
+  if (!Number.isInteger(maxCandidates) || maxCandidates < 1 || maxCandidates > 26) {
+    throw new RangeError(
+      `maxCandidates must be an integer between 1 and 26, got ${JSON.stringify(maxCandidates)}`,
+    );
+  }
+  const matchedSources = new Set(matched.sources);
+  const matchedTargets = new Set(matched.targets);
+  const source = Array.isArray(sourceIndividuals) ? sourceIndividuals : [];
+  const target = Array.isArray(targetIndividuals) ? targetIndividuals : [];
+  const sourceByKey = new Map<string, number>();
+  for (const entry of source) {
+    for (const key of individualKeys(entry)) {
+      sourceByKey.set(key, (sourceByKey.get(key) ?? 0) + 1);
+    }
+  }
+  const targetByKey = new Map<string, DisoIndividualEntry[]>();
+  for (const entry of target) {
+    for (const key of individualKeys(entry)) {
+      const list = targetByKey.get(key);
+      if (list === undefined) targetByKey.set(key, [entry]);
+      else list.push(entry);
+    }
+  }
+  const items: DisoIndividualCompletionItem[] = [];
+  for (const entry of source) {
+    const keys = individualKeys(entry);
+    if (keys.length === 0) continue;
+    if (matchedSources.has(entry.id)) continue;
+    const chosen = new Map<string, DisoIndividualEntry>();
+    for (const key of keys) {
+      const targets = targetByKey.get(key);
+      if (targets === undefined) continue;
+      if (targets.length === 1 && sourceByKey.get(key) === 1) continue;
+      for (const candidate of targets) {
+        if (!matchedTargets.has(candidate.id)) chosen.set(candidate.id, candidate);
+      }
+    }
+    if (chosen.size === 0) continue;
+    const candidates = [...chosen.values()]
+      .sort((left, right) => codePointCompare(left.id, right.id))
+      .slice(0, maxCandidates)
+      .map((candidate) =>
+        Object.freeze({
+          id: candidate.id,
+          label: individualLabel(candidate),
+          types: individualTypes(candidate),
+          aliases: individualAliases(candidate),
+        }),
+      );
+    items.push(
+      Object.freeze({
+        kind: 'individual' as const,
+        source: entry.id,
+        label: individualLabel(entry),
+        types: individualTypes(entry),
+        aliases: individualAliases(entry),
+        rule: 'shared-key' as const,
+        candidates: Object.freeze(candidates),
+      }),
+    );
+  }
+  return Object.freeze(items.sort((left, right) => codePointCompare(left.source, right.source)));
+}
+
+const INDIVIDUAL_COMPLETION_SYSTEM_PROMPT = [
+  'You match individuals (named things such as countries, units, currencies, ranks and codes) between two ontologies.',
+  'For each numbered source individual you are given a closed list of candidate target individuals labelled a, b, ... and a rule tag naming how the list was built.',
+  'Each individual is shown as: label [namespace hint] (type: ...; alias: ...).',
+  'Choose every candidate that denotes the same real-world thing as the source individual.',
+  'A shared-key list holds candidates that share a name or a short alias with the source: a shared name alone is not enough, because several same-named individuals can exist on one side; use the alias text and the type to tell them apart.',
+  'Choose several only when several listed counterparts genuinely denote the same thing; choose none when no listed candidate does -- an abstention is expected when the shared name belongs to different things.',
+  'Never choose a candidate that is not listed.',
+  'Reply with a JSON object only: {"matches":[{"item":1,"choices":["a"]},{"item":2,"choices":[]}]} covering every item.',
+].join(' ');
+
+function describeIndividual(
+  label: string,
+  types: readonly string[],
+  aliases: readonly string[],
+  id: string,
+): string {
+  const details: string[] = [];
+  if (types.length > 0) details.push(`type: ${types.join(', ')}`);
+  if (aliases.length > 0) details.push(`alias: ${aliases.join(' | ')}`);
+  const named = `${label} [${iriHint(id)}]`;
+  return details.length === 0 ? named : `${named} (${details.join('; ')})`;
+}
+
+/** Build the prompt for one batch of individual items of a pair. */
+export function buildDisoIndividualCompletionPrompt(
+  pairId: string,
+  items: readonly DisoIndividualCompletionItem[],
+): DisoCompletionPrompt {
+  const lines: string[] = [];
+  items.forEach((item, position) => {
+    lines.push(
+      `${position + 1}. source: ${describeIndividual(item.label, item.types, item.aliases, item.source)} [${item.rule}]`,
+    );
+    item.candidates.forEach((candidate, index) => {
+      lines.push(
+        `   ${String.fromCharCode(97 + index)}) ${describeIndividual(candidate.label, candidate.types, candidate.aliases, candidate.id)}`,
+      );
+    });
+  });
+  return Object.freeze({
+    system: INDIVIDUAL_COMPLETION_SYSTEM_PROMPT,
+    user: [`Pair: ${pairId}`, 'Items:', ...lines, '', 'Return the JSON object now.'].join('\n'),
+  });
 }
