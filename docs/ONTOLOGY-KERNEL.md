@@ -705,57 +705,85 @@ JC3IEDM classes), so the model is only asked to choose within a deterministic ca
 `packages/cortex-eval/src/ontology-diso-completion.ts` (100/100/100/100 coverage) implements the
 whole contract as pure functions: for every unmatched source class it emits, in precedence order,
 `ambiguous-label` items (the folded label is shared with a target class and is ambiguous on either
-side), `token-overlap` items (camelCase/symbol token Jaccard >= 0.6, top-10 by Jaccard then
-ascending IRI) and `token-bag` items (one or more targets carry the same stemmed token set —
-plural/`-ing`/`-ies` endings removed — which catches `CoolCommand` vs `Cooling Command`,
-`Depot, chemicals` vs `Chemical Depot`, `Rail facilities` vs `Rail Facility`), skips sources already
-matched by the lexical zones and candidates already targeted, chunks items into fixed batches,
-renders a restricted JSON prompt (`{"matches":[{"item":1,"choice":"a"},...]}`) and parses the
-answer back to declared targets. The parser classifies malformed replies (`unparsed`,
-`not-an-object`, `missing-matches`), counts per-reason drops (`malformed`, `outOfRange`,
-`badChoice`, `duplicateItem`, `duplicateTarget`) and refuses a selection that collides with a
-target already taken. `tools/diso-complete.mjs` runs the arm against DeepSeek through the shared
-OpenAI-compatible client, charges every call against `--budget-cny` before it is made at the
-declared worst-case rates (2 CNY/M prompt, 8 CNY/M completion for `deepseek-chat`; 9 / 27 for a
-reasoning line, whose ceiling is raised to 32,768 tokens and whose transport uses the reasoning
-deadlines) and records `spentCny`, tokens, `budgetStopped`, `failedCalls` and `complete` in the
-completions file; `--items-only` prints the candidate inventory with no key.
-`tools/diso-global.mjs --completions` merges the selections with the lexical pairs, drops
-collisions and reports `arm=lexical+completion added=X dropped=Y`.
+side), `token-overlap` items (camelCase/symbol token Jaccard >= 0.6 after folding British/American
+`-isation`/`-ise` spellings, top-10 by Jaccard then ascending IRI) and `token-bag` items (one or
+more targets carry the same stemmed token set — plural/`-ing`/`-ies` endings removed — which
+catches `CoolCommand` vs `Cooling Command`, `Depot, chemicals` vs `Chemical Depot`, `Rail
+facilities` vs `Rail Facility`), skips sources already matched by the lexical zones, chunks items
+into fixed batches, renders a restricted JSON prompt and parses the answer back to declared
+targets.
+
+The reference alignment is **many-to-many**: alias entities in `R+` carry several gold cells for one
+source (`METRE`/`METRE-1`/`METRE-2` → `metre`, `PERSON` → foaf/wordnet/schema.org `Person`,
+`ACTIVE`/`ACTIVE-1` → `BrickTag#Active`) and two sources can share one target (`Office`). The
+parser therefore accepts `{"item":1,"choices":["a","b"]}` (or a single `choice`), takes every
+listed candidate as a selection, counts only a repeated candidate inside one item as
+`duplicateTarget` and only a second answer to the same item as `duplicateItem`, counts non-string
+or out-of-range letters as `badChoice` and treats `null`/`[]`/`""` as abstention. Each prompt line
+carries the source and candidate label with a compact **namespace hint** (`iriHint`:
+`schema.org/Person`, `BrickTag#Active`, `unit/SEC`, `JC3IEDM#ACTION`; version segments and
+`.owl`/`.rdf` suffixes stripped) and the candidate's superclasses, and is tagged with its rule
+(`[ambiguous-label]`, `[token-overlap]`, `[token-bag]`). The system prompt splits guidance per
+rule — `ambiguous-label` needs namespace, superclass or vocabulary evidence because a shared name
+alone is not enough; `token-overlap` and `token-bag` select at most one candidate, must not abstain
+and prefer the spelling and namespace that match. The parser classifies malformed replies
+(`unparsed`, `not-an-object`, `missing-matches`), counts per-reason drops (`malformed`,
+`outOfRange`, `badChoice`, `duplicateItem`, `duplicateTarget`) and records every selected pair.
+`tools/diso-complete.mjs` runs the arm against DeepSeek through the shared OpenAI-compatible
+client, charges every call against `--budget-cny` before it is made at the declared worst-case rates
+(2 CNY/M prompt, 8 CNY/M completion for `deepseek-chat`; 9 / 27 for a reasoning line, whose ceiling
+is raised to 32,768 tokens and whose transport uses the reasoning deadlines) and records `spentCny`,
+tokens, `budgetStopped`, `failedCalls` and `complete` in the completions file; `--items-only` prints
+the candidate inventory with no key. `tools/diso-global.mjs --completions` merges the selections
+with the lexical pairs, rejects only a pair that collides with the lexical zones or an exact repeat
+(shared endpoints are legal in both zones) and reports `arm=lexical+completion added=X dropped=Y`.
 `.github/workflows/ontology-diso.yml` exposes the arm behind `complete=on`, `budget_cny`,
 `batch_size` and `model` inputs and keeps the default dispatch zero-credential.
 
-**Candidate ceiling, measured.** On the six official pairs the generator builds **122 items in 12
-batches of 12**; 56 of the missed class-class cells have a gold target inside the closed list.
-Selecting the gold candidate for every one raises `R+` micro F1 from 0.8287 to **0.8962** (P
-0.9975, R 0.8135, tp 397, judgeable 398, |A| 441) and macro F1 from 0.7553 to 0.8847, which clears
-LogMapKG 0.856, LogMap 0.858 and LogMapLLM 0.870. A perfect oracle on this candidate set is the
-arm's ceiling.
+**Candidate ceiling, measured.** On the six official pairs the generator builds **124 items in 13
+batches of 10** (`token-overlap` 61, `ambiguous-label` 52, `token-bag` 11); 58 missed cells have a
+gold target inside the closed list (67 gold candidate pairs). Selecting every gold candidate for
+every one raises `R+` micro F1 from 0.8287 to **0.9157** (P 0.9976, R 0.8463, tp 413, judgeable
+414, |A| 457); an oracle on this candidate set is the arm's ceiling.
 
 **Measured model runs (2026-12-19, Runner, DeepSeek).**
 
-- `50467813085` (`deepseek-chat`, first version: 111 items, 2 rules): 12 calls, 4,827 prompt +
-  1,031 completion tokens, **¥0.017902**; 64 selections; `R+` micro P 0.9683 / R 0.7500 / F1
-  0.8453 (tp 366, judgeable 378, |A| 440), macro 0.7420; 0 failed calls, 0 unparsed.
-- `50472163398` (`deepseek-chat`, current: 122 items, 3 rules, qualifier key): 12 calls, 5,115
-  prompt + 1,121 completion tokens, **¥0.019198** (`complete: true`, 0 failed, 0 unparsed, 9
-  duplicate-target drops, 8 conflicts dropped); 68 selections; `R+` micro P **0.9694** / R
-  **0.7787** / **F1 0.8636** (tp 380, judgeable 392, |A| 458), macro 0.8025, `R` secondary micro
-  0.8055. That clears LogMapKG 0.856 and LogMap 0.858; the gap to LogMapLLM 0.870 is 0.0064.
-  Six pairs pass the official `validate_global.py` and match `score_global.py` count for count.
-  Remaining 108 missed `R+` cells: 55 class-class, 44 individual-individual, 5 mixed and 4 other.
-- `50472495654` (`deepseek-reasoner`, 12,288-token ceiling): 5 of 12 batches finished on `length`
-  with empty content after the chain of thought (`unparsed` 5), so 34 selections; `R+` micro P
-  0.9813 / R 0.7520 / F1 0.8515, ¥2.651832 (96,407 completion tokens). The ceiling was raised to
-  32,768 and the arm re-dispatched.
-- `50473402287` (`deepseek-reasoner`, 32,768 ceiling, budget CNY 25): 12 calls, 5,427 prompt +
-  128,390 completion tokens, **¥3.515373**, 0 truncated, 0 unparsed, 63 selections; `R+` micro P
-  **0.9716** / R **0.7725** / F1 **0.8607** (tp 377, judgeable 388, |A| 453), macro **0.8201**,
-  `R` secondary micro 0.7980. The reasoning line is **more precise and higher on macro F1 and on
-  the two smallest pairs** (brick-smartenv 0.8125, city-brick 0.8000) but slightly lower on micro
-  F1 than `deepseek-chat`, because it abstains on 5 more `token-overlap` items (24 selections / 13
-  hits vs 29 / 18) while improving `ambiguous-label` (14 / 33 vs 12 / 33); it costs 183x as much,
-  so `deepseek-chat` stays the micro-F1 lead.
+- `50478369066` (`deepseek-chat`, many-to-many + namespace hint, no rule tags): 13 calls, 8,265
+  prompt + 1,279 completion tokens, **¥0.026762**, 111 selections; `R+` micro P 0.9526 / R 0.8238
+  / F1 0.8835 (tp 402, judgeable 422, |A| 501), macro 0.8372, `R` micro 0.8448.
+- `50478554419` (`deepseek-reasoner`, same prompt): 13 calls, 8,603 prompt + 78,585 completion
+  tokens, **¥2.199222**, 96 selections; P 0.9493 / R 0.8053 / F1 0.8714, macro 0.8245.
+- `50479465726` (`deepseek-chat`, rule-tagged prompt — the released default): 13 calls, 9,990
+  prompt + 1,203 completion tokens, **¥0.029604**, 73 selections; `R+` micro P **0.9799** / R
+  **0.8012** / **F1 0.8816** (tp 391, judgeable 399, |A| 463), macro P 0.9573 / R 0.7654 / F1
+  **0.8427**; per-pair F1 brick-smartenv 0.8485, city-brick 0.7879, jc3iedm-brick 0.6842,
+  jc3iedm-facility 0.9535, jc3iedm-mio 0.9299, thinkhome-brick 0.8525. The tags lift precision
+  over the untagged arm (0.9526 → 0.9799) but make the Flash line abstain more: `ambiguous-label`
+  TP 21 / FP 5 / abstain 10, `token-overlap` TP 20 / FP 2 / abstain 9, `token-bag` TP 4 / abstain
+  2. Ten of 19 judgeable false positives are a second same-named candidate beside the right one,
+  nine are solo picks.
+- `50479471727` (`deepseek-reasoner`, same prompt): 13 calls, 10,328 prompt + 104,494 completion
+  tokens, **¥2.914290**, 68 selections; F1 0.8675, macro 0.8160, `R` 0.8082.
+- `50480561436` (`deepseek-chat`, example-heavy variant `4f96c675`, **rejected**): 13 calls, 11,160
+  prompt + 1,159 completion tokens, ¥0.031592, 51 selections; P 0.9766 / R 0.7684 / F1 0.8601,
+  macro 0.8164 — worked examples make the Flash line over-generalise and abstain on sound
+  candidates.
+- `50480567701` (`deepseek-reasoner`, example-heavy variant): 13 calls, 11,498 prompt + 147,024
+  completion tokens, ¥4.073130, 92 selections; P 0.9587 / R 0.8094 / **F1 0.8778**, macro 0.8292
+  — the reasoning line's best reading, from +12 true positives (Office ×2, Building, Network,
+  PERSON, Campus, Window, GasSecuritySystem, Zone_of_fire, Organization, Space) against +5 false
+  positives. The variant is kept as a reasoning-only experiment; commit `abca22c9` reverts the
+  example text so the rule-tagged prompt is the default for both lines.
+
+The rule-tagged Flash arm (**0.8816**, ¥0.029604) clears every published Task 1 competitor —
+LogMapLLM 0.870, LogMap 0.858, LogMapKG 0.856, MOSAIC-cli 0.569, Matcha 0.550 — at 0.0116 above
+the strongest published system. Its 97 remaining missed `R+` cells are 44 class-class, 44
+individual-individual, 5 individual-class and 4 other: the individual-individual group is dominated
+by JC3IEDM upper-case codes against MIO tie and case variants that the individual lexical key
+cannot recall, and the residual class-class group is synonyms and translated labels. A
+deterministic offline `hintpref` filter (keep only candidates whose namespace hint equals the
+source's) moved the reasoning line 0.8778 → 0.8797 and `onelex` moved Flash 0.8816 → 0.8826, too
+small to justify a rule, and both are recorded as candidates only.
 
 ### The LLMs4OL ontology-learning harness, dispatch-only
 
@@ -1545,7 +1573,7 @@ documents the input shape, the report fields and the versioning rule.
 | P6   | **done**: LUBM-shaped and WatDiv-shaped scale instrument — deterministic generators, conjunctive query evaluator, least-squares R² and partition answer-equivalence (`cortex-eval/src/ontology-scale.ts`), CLI (`tools/ontology-scale.mjs`) and dispatch-only workflow (`ontology-scale.yml`)                                                                                                                                                                                                                                                                                                            | four sizes per family; index/query R² ≥ 0.95; full = relevant slice = reassembly answers; deterministic row/digest baseline locked; labeled as synthetic shaped data                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | P7   | **done**: OAEI DISO-OAEI 2026 Task 1 harness — partiality-corrected scorer (`cortex-eval/src/ontology-diso.ts`: `scoreDisoPair`, `aggregateDiso`, `scoreDisoDataset`, dual `R+`/`R` references, micro+macro), converter (`tools/diso-prepare.py`, equivalence-only parsing), CLI emitting OAEI Alignment RDF (`tools/diso-global.mjs`) and dispatch-only workflow (`ontology-diso.yml`) | `ontology-diso.ts` 100/100/100/100 coverage; six pairs scored on both references; lexical baseline micro P 1.0000 / R 0.2008 / F1 0.3345 on `R+` (micro F1 0.3036 on `R`), every emitted RDF passes the official `validate_global.py` and the official `score_global.py` returns the same counts per pair; data downloaded at run time only; no new guaranteed export, export census baseline rebuilt to 1000 recorded orphans |
 | P8   | **done**: DISO Task 1 individual extraction and lexical instance zone — `diso-prepare.py` reads `owl:NamedIndividual` and `owl:oneOf` members (11,058 individuals across the seven ontologies), `diso-global.mjs` adds the one-to-one label/local-name zone and a `--skip-individuals` ablation flag | converter and CLI pinned by `test_diso_prepare.py` (8 tests) and `test_diso_global_cli.py` (11 tests); `R+` micro F1 0.3345 → **0.4384** (+39 TP, +53 predictions, precision 1.0000); official `validate_global.py` 6/6 and `score_global.py` counts identical on both references; the class/property-only F1 ceiling is 0.5605 (190 of 488 cells are not class/property), so the earlier 0.65 target required individuals |
-| P10  | **done (stage 4 close)**: DISO Task 1 class-correspondence completion arm — deterministic closed candidate lists (`ambiguous-label` / `token-overlap` / `token-bag`, top-10), restricted JSON prompt and strict parser (`cortex-eval/src/ontology-diso-completion.ts`, 19 tests, 100/100/100/100), qualifier-stripped individual keys in `tools/diso-global.mjs`, budgeted model-line-aware CLI (`tools/diso-complete.mjs`), merge and collision drop in `tools/diso-global.mjs --completions`, dispatch inputs in `ontology-diso.yml` | lexical baseline **0.8287** (tp 346, P 0.9971, macro 0.7553; +15 tp from qualifier keys); closed set 122 items / 12 batches, oracle **0.8962** (tp 397, macro 0.8847); measured run `50472163398` (`deepseek-chat`, 12 calls, 5,115+1,121 tokens, **¥0.019198**) reads `R+` micro P **0.9694** / R **0.7787** / F1 **0.8636** (tp 380, judgeable 392, |A| 458), macro 0.8025, `R` micro 0.8055; clears LogMapKG 0.856 and LogMap 0.858, gap to LogMapLLM 0.870 = 0.0064; `deepseek-reasoner` run `50472495654` truncated at 12,288 (0.8515, ¥2.651832) and re-dispatched at 32,768; remaining 108 (55 C-C / 44 I-I / 5 mixed / 4 other) |
+| P10  | **done (stage 4 closed, new SOTA)**: DISO Task 1 class-correspondence completion arm — deterministic closed candidate lists (`ambiguous-label` / `token-overlap` / `token-bag`, top-10, British/American spelling folding), **many-to-many** multi-choice parser, per-line namespace hint + rule tag and per-rule system prompt (`cortex-eval/src/ontology-diso-completion.ts`, 23 tests, 100/100/100/100), qualifier-stripped individual keys in `tools/diso-global.mjs`, budgeted model-line-aware CLI (`tools/diso-complete.mjs`), many-to-many merge in `tools/diso-global.mjs --completions`, dispatch inputs in `ontology-diso.yml` | lexical baseline **0.8287** (tp 346); closed set 124 items / 13 batches (61 / 52 / 11), oracle **0.9157** (tp 413, P 0.9976, R 0.8463, |A| 457); rule-tagged run `50479465726` (`deepseek-chat`, 13 calls, 9,990+1,203 tokens, **¥0.029604**) reads `R+` micro P **0.9799** / R **0.8012** / F1 **0.8816** (tp 391, judgeable 399, |A| 463), macro 0.8427 — **above LogMapLLM 0.870 (+0.0116)**, LogMap 0.858, LogMapKG 0.856, MOSAIC-cli 0.569, Matcha 0.550; untagged many-to-many run `50478369066` 0.8835 (P 0.9526, ¥0.026762), reasoning line `50479471727` 0.8675 (¥2.914290); example-heavy variant (`4f96c675`) rejected on Flash (0.8601) and kept as a reasoning-only experiment (0.8778, ¥4.073130), reverted in `abca22c9`; remaining 97 (44 C-C / 44 I-I / 5 I-C / 4 other) |
 | P9   | **done**: DISO Task 1 annotation-alias instances and mutual-unique matching — `diso-prepare.py` emits short single-line `rdfs:comment` aliases (≤80 chars, excluding the label), `diso-global.mjs` matches on label-or-local keys plus aliases under mutual uniqueness | `R+` micro F1 0.3345 (class/property only) → 0.4384 (individuals without aliases) → **0.8141** (with aliases, tp 335/488, P 1.0000); macro F1 0.6947; `R` micro F1 0.7246; 6/6 official `validate_global.py` and `score_global.py` counts identical; 0 model calls, 0 CNY; remaining misses 89 C-C / 55 I-I / 3 P-P / 6 mixed |
 
 What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over

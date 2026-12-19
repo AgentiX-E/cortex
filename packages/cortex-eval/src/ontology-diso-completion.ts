@@ -13,10 +13,14 @@
  *
  * So every source class that the lexical zone did not relate is given a closed candidate list by
  * deterministic rules: same folded label when that label is ambiguous on either side, otherwise
- * the top-k target classes by Jaccard similarity of camel-case/separator tokens. The model may
- * only choose one of the listed candidates or null, which bounds both the prompt and the failure
- * mode: an invented target cannot enter the alignment because the parser maps letters back to
- * declared candidate IDs and refuses anything else by kind.
+ * the top-k target classes by Jaccard similarity of camel-case/separator tokens, and finally the
+ * classes sharing the same stemmed token bag. The model chooses the listed candidates that denote
+ * the same concept — possibly several, because the DISO references align same-named entities
+ * many-to-many, and possibly none. That bounds both the prompt and the failure mode: an invented
+ * target cannot enter the alignment because the parser maps letters back to declared candidate IDs
+ * and refuses anything else by kind. Each class line carries a compact namespace hint and its
+ * item's rule tag so the model can use vocabulary and provenance evidence rather than the label
+ * alone.
  *
  * ## What is pure arithmetic here
  *
@@ -338,10 +342,10 @@ export function chunkDisoCompletionItems(
 const COMPLETION_SYSTEM_PROMPT = [
   'You match classes between two ontologies.',
   'For each numbered source class you are given a closed list of candidate target classes labelled a, b, ... and a rule tag naming how the list was built.',
-  'Each class is shown as: label [namespace hint] (subclass of parents). Compare the namespace hint and the parents of the source with each candidate before deciding.',
+  'Each class is shown as: label [namespace hint] (subclass of parents).',
   'Choose every candidate that denotes the same concept as the source class.',
-  'An ambiguous-label list holds candidates with the same name as the source. Select a candidate when its namespace hint is the same as the source hint or when its parents or vocabulary show the same concept; if several same-named counterparts are genuinely the same concept, select all of them; do not select a candidate whose namespace hint or parents point to a different concept.',
-  'A token-overlap or token-bag list holds lexical variants of the source name: plural or singular, word order, inflection, spelling, or a prefix or suffix such as Command or System (for example OccupancySensor matches Occupancy Sensor, GetOccupancyCommand matches Occupancy Command, GasSecuritySystem matches Gas System). Select the one candidate that carries the same head noun and words; do not abstain when a listed candidate is such a lexical variant.',
+  'An ambiguous-label list holds candidates with the same name as the source: choose a candidate only when its namespace hint or parent context supports the equivalence, and choose several only when several same-named counterparts are genuinely equivalent; a shared name alone is not enough.',
+  'A token-overlap or token-bag list holds lexical neighbours: choose at most one candidate, the one whose words carry the source concept (for example GetOccupancyCommand matches Occupancy Command).',
   'Prefer candidates whose namespace hint matches the source namespace hint or whose parents match the source parents.',
   'Choose none only when no listed candidate denotes the same concept.',
   'Different source classes may choose the same candidate, and one source class may choose several candidates. Never choose a candidate that is not listed.',
