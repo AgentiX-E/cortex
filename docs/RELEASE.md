@@ -44,8 +44,10 @@ declaration -- and then two `--noEmit` passes; every other package's `typecheck`
 through `tsconfig.json` again is caught inside the same check -- the defect that once put the compiled test
 suite back into the `cortex-eval` tarball.
 
-None of the five names exists on the public registry yet (each returned `404` on 2026-12-19), so the
-first real publish claims `@agentix-e/*` at version `0.1.0`. Nothing has been published so far.
+The scope exists on npm: the `@agentix-e` org publishes 49 packages (`timesfm-*`, `embed-code-*`,
+`sqlvec-db-*`, ...) with `lambertyan` as maintainer, and none of the five `cortex-*` names is taken (each
+returned `404` on 2026-12-19), so the first real publish claims them at `0.1.0`. Nothing has been
+published so far.
 
 ## The workflow
 
