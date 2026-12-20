@@ -385,39 +385,6 @@ export function buildDisoCompletionItems(
   return Object.freeze(items.sort((left, right) => codePointCompare(left.source, right.source)));
 }
 
-/**
- * Admit the one-candidate ambiguous-label items that rest on structural evidence.
- *
- * A list of one candidate leaves the model no choice, so asking it is a wasted call and a
- * chance for an unmotivated abstention. The shared label alone is not enough to admit a pair
- * (the reference aligns only one of several same-named classes, so admitting every one-candidate
- * list adds judgeable false positives), but a source class that has at least one named superclass
- * is an internal node of the source hierarchy rather than a top-level alias or stub. That
- * structural anchor plus the exact shared label is enough to admit the single candidate
- * deterministically: every other one-candidate list (top-level classes and the token-overlap and
- * token-bag rules, whose labels differ and therefore carry no identity guarantee) and every
- * multi-candidate list still go to the model. The result is sorted by source and target IRI, so
- * it depends on the items alone.
- */
-export function admitDisoCompletionItems(
-  items: readonly DisoCompletionItem[],
-): readonly DisoCompletionSelection[] {
-  const selections: DisoCompletionSelection[] = [];
-  for (const item of items) {
-    if (item.rule !== 'ambiguous-label') continue;
-    if (item.candidates.length !== 1) continue;
-    if (item.parents.length === 0) continue;
-    const candidate = item.candidates[0] as DisoCompletionCandidate;
-    selections.push(Object.freeze({ source: item.source, target: candidate.id }));
-  }
-  return Object.freeze(
-    selections.sort(
-      (left, right) =>
-        codePointCompare(left.source, right.source) || codePointCompare(left.target, right.target),
-    ),
-  );
-}
-
 /** The two fields the chunker and the parser read, so class and individual items share them. */
 type DisoCompletionItemShape = {
   readonly source: string;

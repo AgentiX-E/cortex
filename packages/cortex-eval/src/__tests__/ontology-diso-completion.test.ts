@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { OntologyDocument } from '@agentix-e/cortex-core/ontology';
 
 import {
-  admitDisoCompletionItems,
   buildDisoCompletionItems,
   buildDisoCompletionPrompt,
   chunkDisoCompletionItems,
@@ -515,72 +514,5 @@ describe('parseDisoCompletion', () => {
       items,
     );
     expect(reading.ok && reading.selections.map((one) => one.source)).toEqual([`${S}A`, `${S}B`]);
-  });
-});
-
-describe('admitDisoCompletionItems', () => {
-  it('admits a one-candidate ambiguous-label item whose source has a named superclass', () => {
-    const source = document('s', [
-      { id: `${S}Region`, label: 'Region', subClassOf: [`${S}Space`] },
-      { id: `${S}Region2`, label: 'Region' },
-    ]);
-    const target = document('t', [{ id: `${T}Region`, label: 'Region' }]);
-    const items = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
-    expect(items.map((item) => [item.source, item.rule, item.candidates.length])).toEqual([
-      [`${S}Region`, 'ambiguous-label', 1],
-      [`${S}Region2`, 'ambiguous-label', 1],
-    ]);
-    expect(admitDisoCompletionItems(items)).toEqual([
-      { source: `${S}Region`, target: `${T}Region` },
-    ]);
-  });
-
-  it('leaves top-level, multi-candidate and non-label rules to the model', () => {
-    const source = document('s', [
-      { id: `${S}Top`, label: 'Top' },
-      { id: `${S}Top2`, label: 'Top' },
-      { id: `${S}Shared`, label: 'Shared', subClassOf: [`${S}Root`] },
-      { id: `${S}Shared2`, label: 'Shared' },
-      { id: `${S}Depot`, label: 'Depot ammunition', subClassOf: [`${S}Root`] },
-      { id: `${S}Shop`, label: 'Shop', subClassOf: [`${S}Root`] },
-      { id: `${S}Shop2`, label: 'Shop' },
-    ]);
-    const target = document('t', [
-      { id: `${T}Top`, label: 'Top' },
-      { id: `${T}SharedA`, label: 'Shared' },
-      { id: `${T}SharedB`, label: 'Shared' },
-      { id: `${T}AmmoDepot`, label: 'Ammunition Depot' },
-      { id: `${T}Shop`, label: 'Shop' },
-    ]);
-    const items = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
-    expect(items.map((item) => [item.source, item.rule, item.candidates.length])).toEqual([
-      [`${S}Depot`, 'token-overlap', 1],
-      [`${S}Shared`, 'ambiguous-label', 2],
-      [`${S}Shared2`, 'ambiguous-label', 2],
-      [`${S}Shop`, 'ambiguous-label', 1],
-      [`${S}Shop2`, 'ambiguous-label', 1],
-      [`${S}Top`, 'ambiguous-label', 1],
-      [`${S}Top2`, 'ambiguous-label', 1],
-    ]);
-    expect(admitDisoCompletionItems(items)).toEqual([{ source: `${S}Shop`, target: `${T}Shop` }]);
-  });
-
-  it('admits every anchored one-candidate item, including many-to-one, sorted deterministically', () => {
-    const source = document('s', [
-      { id: `${S}Zed`, label: 'Zed', subClassOf: [`${S}Root`] },
-      { id: `${S}Zed2`, label: 'Zed' },
-      { id: `${S}Alpha`, label: 'Alpha', subClassOf: [`${S}Root`] },
-      { id: `${S}Alpha2`, label: 'Alpha' },
-    ]);
-    const target = document('t', [
-      { id: `${T}Shared`, label: 'Zed' },
-      { id: `${T}Alpha`, label: 'Alpha' },
-    ]);
-    const items = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
-    expect(admitDisoCompletionItems(items)).toEqual([
-      { source: `${S}Alpha`, target: `${T}Alpha` },
-      { source: `${S}Zed`, target: `${T}Shared` },
-    ]);
-    expect(admitDisoCompletionItems([])).toEqual([]);
   });
 });
