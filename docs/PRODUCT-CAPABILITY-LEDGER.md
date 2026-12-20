@@ -22,7 +22,7 @@ as a literal against the product source: a gate removed from the code and a gate
 never there are the same defect. `D3` is **declared, not derived** — see the note below the
 table.
 
-## The ledger (43 rows)
+## The ledger (44 rows)
 
 | # | capability | claim | state | D1 | D2 | D3 (declared) | D4 | product callers | site |
 | ---: | --- | --- | --- | :---: | :---: | --- | :---: | --- | --- |
@@ -69,6 +69,7 @@ table.
 | 41 | record governance: who owns a stored fact, which version it is, and who may read it | product | **product** | ✓ | ✓ | declared: reads the owner and revision the write path stamped onto the stored facts, the boundary each row already declares, and the reader asking -- never the wording | ✓ | `packages/cortex-memory/src/disclosure/session.ts` | `packages/cortex-memory/src/disclosure/governance.ts` |
 | 42 | verifiable erasure closure: the receipt asked, then the stores and erasers asked again | product | **product** | ✓ | ✓ | declared: reads the erasure record the queue wrote, the fact rows and surface rows the session's stores hold, and the entries the attached erasers report holding -- the wording only from the caller | ✓ | `packages/cortex-memory/src/disclosure/session.ts` | `packages/cortex-memory/src/disclosure/erasure-verification.ts` |
 | 43 | the knowledge graph channel: typed facts and licensed links read off the stored sentences | product | **product** | ✓ | ✓ | declared: reads the sentence and the admission instant the boundary's own records carry; the split, the type, the polarity and the direction are tables over the sentence's words, and every span is recomputed from the two strings rather than reported | ✓ | `packages/cortex-memory/src/disclosure/session.ts` | `packages/cortex-memory/src/knowledge-graph.ts` |
+| 44 | MemoryAgentBench FactConsolidation instrument | instrument | **instrument** | ✗ | ✗ | declared: parses a numbered fact pool and scores newest-serial consolidation against its oldest-serial control, with no model call | ✗ | — | `packages/cortex-eval/src/memory-agent-bench.ts` |
 
 ## Summary
 
@@ -76,16 +77,16 @@ table.
 | --- | ---: |
 | product | 32 |
 | blocked | 2 |
-| instrument | 9 |
+| instrument | 10 |
 | gap | 0 |
 | of the product rows, behind a configuration switch | 10 |
-| **total** | **43** |
+| **total** | **44** |
 
-Product completeness by this measure: **32/43** capabilities are reachable by a customer. The rest are 2 blocked, 9 owned by the instrument and 0 absent.
+Product completeness by this measure: **32/44** capabilities are reachable by a customer. The rest are 2 blocked, 10 owned by the instrument and 0 absent.
 
 ### What that fraction does not cover
 
-The denominator above is this ledger's own rows, so it cannot move when a mechanism is added and nobody declares it. Counted the other way — modules the entry reaches by a reference to a symbol they declare, leaving out the two composition roots and every test file — **165** product modules are reached and **132** of them are named by no row. Most are helpers rather than mechanisms, and the number is reported rather than gated for that reason; it is here so that "32 of 43" is not read as "the product is 74% described".
+The denominator above is this ledger's own rows, so it cannot move when a mechanism is added and nobody declares it. Counted the other way — modules the entry reaches by a reference to a symbol they declare, leaving out the two composition roots and every test file — **165** product modules are reached and **132** of them are named by no row. Most are helpers rather than mechanisms, and the number is reported rather than gated for that reason; it is here so that "32 of 44" is not read as "the product is 73% described".
 
 Modules reached and named by no row:
 
