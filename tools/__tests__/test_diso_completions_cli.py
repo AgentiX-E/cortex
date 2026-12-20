@@ -83,8 +83,8 @@ def fixture() -> dict:
                 "document": {
                     "id": "http://t.example/onto",
                     "classes": [
-                        {"id": f"{TARGET}AlphaA", "label": "Alpha"},
-                        {"id": f"{TARGET}AlphaB", "label": "Alpha"},
+                        {"id": f"{TARGET}AlphaA", "label": "Alpha", "subClassOf": [f"{TARGET}RootA"]},
+                        {"id": f"{TARGET}AlphaB", "label": "Alpha", "subClassOf": [f"{TARGET}RootB"]},
                         {"id": f"{TARGET}Shared", "label": "Shared"},
                         {"id": f"{TARGET}AmmoDepot", "label": "Ammunition Depot"},
                     ],
@@ -607,4 +607,101 @@ def test_complete_admits_alias_free_single_candidates_deterministically(tmp_path
         {"source": f"{SOURCE}ACTIVE", "target": f"{TARGET}Active"},
         {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaB"},
         {"source": f"{SOURCE}Depot", "target": f"{TARGET}AmmoDepot"},
+    ]
+
+
+def resolved_fixture() -> dict:
+    data = fixture()
+    source = data["ontologies"]["s"]["document"]["classes"]
+    source += [
+        {"id": f"{SOURCE}Rooted", "label": "Rooted", "subClassOf": [f"{SOURCE}Root"]},
+        {"id": f"{SOURCE}Rooted2", "label": "Rooted"},
+        {"id": f"{SOURCE}Twin", "label": "Twin"},
+        {"id": f"{SOURCE}Hinted", "label": "Hinted"},
+    ]
+    data["ontologies"]["s"]["classes"] += [
+        f"{SOURCE}Rooted",
+        f"{SOURCE}Rooted2",
+        f"{SOURCE}Twin",
+        f"{SOURCE}Hinted",
+    ]
+    target = data["ontologies"]["t"]["document"]["classes"]
+    target += [
+        {"id": f"{TARGET}Rooted", "label": "Rooted"},
+        {"id": f"{TARGET}TwinA", "label": "Twin", "subClassOf": [f"{TARGET}Root"]},
+        {"id": f"{TARGET}TwinB", "label": "Twin", "subClassOf": [f"{TARGET}Root"]},
+        {"id": "http://t.example/aaa#Hinted", "label": "Hinted", "subClassOf": ["http://t.example/aaa#ParentA"]},
+        {"id": f"{TARGET}Hinted", "label": "Hinted", "subClassOf": [f"{TARGET}ParentB"]},
+    ]
+    data["ontologies"]["t"]["classes"] += [
+        f"{TARGET}Rooted",
+        f"{TARGET}TwinA",
+        f"{TARGET}TwinB",
+        "http://t.example/aaa#Hinted",
+        f"{TARGET}Hinted",
+    ]
+    return data
+
+
+def test_complete_admits_and_resolves_class_items_deterministically(tmp_path: Path) -> None:
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps(resolved_fixture()), encoding="utf-8")
+    items_path = tmp_path / "items.json"
+    listed = run_cli(COMPLETE_CLI, "--input", str(path), "--items-only", "--items-out", str(items_path))
+    assert listed.returncode == 0, listed.stderr
+    payload = json.loads(items_path.read_text(encoding="utf-8"))
+    assert [one["source"] for one in payload["items"]["s-t"]] == [
+        f"{SOURCE}Alpha",
+        f"{SOURCE}Depot",
+        f"{SOURCE}Hinted",
+        f"{SOURCE}Rooted",
+        f"{SOURCE}Rooted2",
+        f"{SOURCE}Twin",
+    ]
+    assert payload["admitted"]["s-t"] == [
+        {"source": f"{SOURCE}Hinted", "target": f"{TARGET}Hinted"},
+        {"source": f"{SOURCE}Rooted", "target": f"{TARGET}Rooted"},
+        {"source": f"{SOURCE}Twin", "target": f"{TARGET}TwinA"},
+        {"source": f"{SOURCE}Twin", "target": f"{TARGET}TwinB"},
+    ]
+
+    out_path = tmp_path / "completions.json"
+    reply = json.dumps(
+        {
+            "matches": [
+                {"item": 1, "choice": "b"},
+                {"item": 2, "choice": "a"},
+                {"item": 3, "choice": "a"},
+                {"item": 4, "choice": "a"},
+                {"item": 5, "choices": []},
+                {"item": 6, "choice": "a"},
+            ]
+        }
+    )
+    with stub([reply]) as (base_url, recorded):
+        env = os.environ.copy()
+        env.pop("DEEPSEEK_API_KEY", None)
+        env.update({"DEEPSEEK_API_KEY": "stub-key", "DEEPSEEK_BASE_URL": base_url})
+        completed = subprocess.run(
+            ["node", str(COMPLETE_CLI), "--input", str(path), "--out", str(out_path)],
+            capture_output=True,
+            text=True,
+            cwd=REPO,
+            env=env,
+            check=False,
+        )
+    assert completed.returncode == 0, completed.stderr
+    assert len(recorded) == 1
+    assert "admitted=4" in completed.stdout
+    result_payload = json.loads(out_path.read_text(encoding="utf-8"))
+    meta = result_payload["meta"]
+    assert meta["admitted"] == 4
+    assert meta["selections"] == 6
+    assert result_payload["completions"]["s-t"] == [
+        {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaB"},
+        {"source": f"{SOURCE}Depot", "target": f"{TARGET}AmmoDepot"},
+        {"source": f"{SOURCE}Hinted", "target": f"{TARGET}Hinted"},
+        {"source": f"{SOURCE}Rooted", "target": f"{TARGET}Rooted"},
+        {"source": f"{SOURCE}Twin", "target": f"{TARGET}TwinA"},
+        {"source": f"{SOURCE}Twin", "target": f"{TARGET}TwinB"},
     ]

@@ -19,8 +19,12 @@
  * A one-candidate individual item whose labels fold to the same name and that carries no alias
  * text on either side is admitted deterministically (`admitDisoIndividualCompletionItems`): the
  * shared label plus the absence of competing alias evidence is enough for a list that gives the
- * model no choice. The class and individual prompts stay as they were, and the admission is
- * recorded beside the model selections.
+ * model no choice. On the class side, one-candidate `ambiguous-label` items whose source has a
+ * named superclass are admitted (`admitDisoCompletionItems`) and multi-candidate lists whose
+ * structure leaves one answer (identical candidates, a unique namespace hint, or a unique shared
+ * parent) are resolved (`resolveDisoCompletionItems`); the model's answer for a resolved source
+ * is ignored so the reading is deterministic. The class and individual prompts stay as they were,
+ * and every deterministic selection is recorded beside the model selections.
  *
  * The arm never edits the lexical prediction: `diso-global.mjs --completions` merges these
  * selections only where neither endpoint is already matched, so a lexical proposal cannot be
@@ -137,8 +141,10 @@ async function main() {
   const classItemsByCase = new Map();
   const individualItemsByCase = new Map();
   const admittedByCase = new Map();
+  const admittedIndividualsByCase = new Map();
   let totalItems = 0;
   let totalAdmitted = 0;
+  let totalAdmittedIndividuals = 0;
   let totalBatches = 0;
   for (const entry of cases) {
     const source = dataset.ontologies[entry.source];
@@ -176,10 +182,26 @@ async function main() {
       targetIndividuals,
       individualMatched,
     );
+    const admitted = [
+      ...completionModule.admitDisoCompletionItems(classItems),
+      ...completionModule.resolveDisoCompletionItems(classItems),
+    ].sort((left, right) =>
+      left.source < right.source
+        ? -1
+        : left.source > right.source
+          ? 1
+          : left.target < right.target
+            ? -1
+            : left.target > right.target
+              ? 1
+              : 0,
+    );
+    admittedByCase.set(entry.id, admitted);
+    totalAdmitted += admitted.length;
     const admittedIndividuals =
       completionModule.admitDisoIndividualCompletionItems(individualItems);
-    admittedByCase.set(entry.id, admittedIndividuals);
-    totalAdmitted += admittedIndividuals.length;
+    admittedIndividualsByCase.set(entry.id, admittedIndividuals);
+    totalAdmittedIndividuals += admittedIndividuals.length;
     matchedByCase.set(entry.id, {
       sources: [...classMatched.sources, ...individualMatched.sources],
       targets: [...classMatched.targets, ...individualMatched.targets],
@@ -197,7 +219,8 @@ async function main() {
       tool: 'tools/diso-complete.mjs',
       items: Object.fromEntries([...classItemsByCase.entries()]),
       individualItems: Object.fromEntries([...individualItemsByCase.entries()]),
-      admittedIndividuals: Object.fromEntries([...admittedByCase.entries()]),
+      admitted: Object.fromEntries([...admittedByCase.entries()]),
+      admittedIndividuals: Object.fromEntries([...admittedIndividualsByCase.entries()]),
     };
     writeFileSync(options.itemsOut, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   }
@@ -248,7 +271,8 @@ async function main() {
     maxCompletionTokens,
     batchSize: options.batchSize,
     items: totalItems,
-    admittedIndividuals: totalAdmitted,
+    admitted: totalAdmitted,
+    admittedIndividuals: totalAdmittedIndividuals,
     batches: totalBatches,
     calls: 0,
     promptTokens: 0,
@@ -346,7 +370,12 @@ async function main() {
     const seenPairs = new Set();
     const chosen = [];
     const admitted = admittedByCase.get(entry.id) ?? [];
-    const ordered = [...admitted, ...selectionsByCase.get(entry.id)].sort((left, right) =>
+    const admittedIndividuals = admittedIndividualsByCase.get(entry.id) ?? [];
+    const deterministicSources = new Set(admitted.map((selection) => selection.source));
+    const modelSelections = selectionsByCase
+      .get(entry.id)
+      .filter((selection) => !deterministicSources.has(selection.source));
+    const ordered = [...admitted, ...admittedIndividuals, ...modelSelections].sort((left, right) =>
       left.source < right.source
         ? -1
         : left.source > right.source
@@ -385,7 +414,7 @@ async function main() {
   };
   writeFileSync(options.out, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   console.log(
-    `diso completion: model=${meta.model} items=${meta.items} admittedIndividuals=${meta.admittedIndividuals} batches=${meta.batches} calls=${meta.calls} selections=${meta.selections} conflictsDropped=${meta.conflictsDropped} spentCny=${meta.spentCny} budgetCny=${meta.budgetCny} budgetStopped=${meta.budgetStopped} failedCalls=${meta.failedCalls} dropped=${JSON.stringify(meta.dropped)} complete=${meta.complete}`,
+    `diso completion: model=${meta.model} items=${meta.items} admitted=${meta.admitted} admittedIndividuals=${meta.admittedIndividuals} batches=${meta.batches} calls=${meta.calls} selections=${meta.selections} conflictsDropped=${meta.conflictsDropped} spentCny=${meta.spentCny} budgetCny=${meta.budgetCny} budgetStopped=${meta.budgetStopped} failedCalls=${meta.failedCalls} dropped=${JSON.stringify(meta.dropped)} complete=${meta.complete}`,
   );
   if (options.itemsOut !== null) console.log(`wrote items to ${options.itemsOut}`);
   console.log(`wrote completions to ${options.out}`);
