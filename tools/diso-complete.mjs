@@ -12,17 +12,12 @@
  * aligns same-named entities many-to-many) or none. The same pass also covers individuals: every
  * source individual left unmatched whose lexical key is shared with an unmatched target individual
  * is listed with the closed candidate list and the type/alias context the converter kept, so the
- * model can tell same-named individuals apart (a shared name alone is not enough). A third pass
- * covers the cross-kind zone: every untyped source individual whose folded name equals an
- * unmatched target class is listed with that class's parents as context, so a concept kept as an
- * untyped individual on one side can align to the class that models it on the other. The candidate
+ * model can tell same-named individuals apart (a shared name alone is not enough). The candidate
  * lists themselves are built by `ontology-diso-completion.ts`; the parser maps the answer's
  * letters back to declared candidate IDs and refuses anything else by kind.
  *
  * The arm never edits the lexical prediction: `diso-global.mjs --completions` merges these
- * selections only where neither endpoint is already matched, except that a cross-kind completion
- * may reuse its source individual when that individual already matched a target individual (the
- * two pairs have different entity kinds and do not collide). A lexical proposal is never
+ * selections only where neither endpoint is already matched, so a lexical proposal cannot be
  * overwritten. Every call is priced against a worst-case completion ceiling before it is sent and
  * the cumulative bill is estimated from the actual token counts of the usage ledger; `--budget-cny`
  * stops the arm and records `budgetStopped` when the next call does not fit.
@@ -135,7 +130,6 @@ async function main() {
   const matchedByCase = new Map();
   const classItemsByCase = new Map();
   const individualItemsByCase = new Map();
-  const individualClassItemsByCase = new Map();
   let totalItems = 0;
   let totalBatches = 0;
   for (const entry of cases) {
@@ -174,23 +168,16 @@ async function main() {
       targetIndividuals,
       individualMatched,
     );
-    const individualClassItems = completionModule.buildDisoIndividualClassCompletionItems(
-      sourceIndividuals,
-      target.document.classes,
-      classMatched.targets,
-    );
     matchedByCase.set(entry.id, {
       sources: [...classMatched.sources, ...individualMatched.sources],
       targets: [...classMatched.targets, ...individualMatched.targets],
     });
     classItemsByCase.set(entry.id, classItems);
     individualItemsByCase.set(entry.id, individualItems);
-    individualClassItemsByCase.set(entry.id, individualClassItems);
-    totalItems += classItems.length + individualItems.length + individualClassItems.length;
+    totalItems += classItems.length + individualItems.length;
     totalBatches +=
       completionModule.chunkDisoCompletionItems(classItems, options.batchSize).length +
-      completionModule.chunkDisoCompletionItems(individualItems, options.batchSize).length +
-      completionModule.chunkDisoCompletionItems(individualClassItems, options.batchSize).length;
+      completionModule.chunkDisoCompletionItems(individualItems, options.batchSize).length;
   }
 
   if (options.itemsOut !== null) {
@@ -198,7 +185,6 @@ async function main() {
       tool: 'tools/diso-complete.mjs',
       items: Object.fromEntries([...classItemsByCase.entries()]),
       individualItems: Object.fromEntries([...individualItemsByCase.entries()]),
-      individualClassItems: Object.fromEntries([...individualClassItemsByCase.entries()]),
     };
     writeFileSync(options.itemsOut, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   }
@@ -279,11 +265,6 @@ async function main() {
           items: individualItemsByCase.get(entry.id),
           buildPrompt: completionModule.buildDisoIndividualCompletionPrompt,
         },
-        {
-          items: individualClassItemsByCase.get(entry.id),
-          buildPrompt: completionModule.buildDisoIndividualClassCompletionPrompt,
-          crossKind: true,
-        },
       ];
       for (const group of groups) {
         const batches = completionModule.chunkDisoCompletionItems(group.items, options.batchSize);
@@ -335,13 +316,7 @@ async function main() {
           for (const key of Object.keys(meta.dropped)) {
             meta.dropped[key] += parsed.dropped[key];
           }
-          selectionsByCase
-            .get(entry.id)
-            .push(
-              ...parsed.selections.map((selection) =>
-                group.crossKind === true ? { ...selection, crossKind: true } : selection,
-              ),
-            );
+          selectionsByCase.get(entry.id).push(...parsed.selections);
         }
       }
     }
@@ -371,11 +346,8 @@ async function main() {
       const key = `${selection.source}\u0000${selection.target}`;
       // A class may have several same-named counterparts on the other side and several source
       // classes may share one target, so only the lexical zone and an exact repeat are refused.
-      // A cross-kind completion pairs a source individual already matched to a target individual
-      // with an unmatched target class: the shared source is allowed because the pairs differ in
-      // entity kind, while its target still yields to the lexical zone.
       if (
-        (baseSources.has(selection.source) && selection.crossKind !== true) ||
+        baseSources.has(selection.source) ||
         baseTargets.has(selection.target) ||
         seenPairs.has(key)
       ) {
