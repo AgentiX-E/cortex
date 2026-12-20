@@ -304,9 +304,8 @@ function unitAfter(tokens: readonly string[], index: number): string | null {
  *    with a wrong one on every window.
  * 2. **No numeral at all, and a value-shaped span.** `Friday` against `Thursday` has no numeral to reduce
  *    to, and substituting the span is what the mechanism did before the ceiling refused it.
- * 3. **Numerals, all of them already in the answer's leading line.** That is a restatement, and
- *    substituting it would report a conversion that never happened. A count mentioned only in a later
- *    paragraph is not carried: `852ce960` names the superseded value there in order to reject it.
+ * 3. **Numerals, all of them already in the answer.** That is a restatement, and substituting it would
+ *    report a conversion that never happened.
  * 4. **No numeral, and not value-shaped.** A clause where the contract asks for a value. Reported as
  *    `not-a-value` rather than `restates`: the reader failed the shape the prompt states, not the
  *    relation between the two answers.
@@ -347,33 +346,14 @@ function marksTransition(tokens: readonly string[]): boolean {
   });
 }
 
-/**
- * The line the answer leads with: its first non-empty line, or the empty string for an empty answer.
- *
- * The answer's leading line is what it asserts. A count that appears only in a later paragraph is part of
- * the explanation or a caveat, and treating it as carried is what refused `852ce960`'s `$400,000` span in
- * all four repetitions while the first line answered `$350,000`.
- */
-function leadingLine(text: string): string {
-  for (const line of text.split('\n')) {
-    if (line.trim().length > 0) return line;
-  }
-  return '';
-}
-
 function substitutedValue(span: string, firstAnswer: string): SubstitutedValue {
   const tokens = tokensOf(span);
   const counts = countsOf(span);
-  // What the answer asserts is its leading line. A count that appears only in a later paragraph is part of
-  // the explanation or the caveat, not a value the answer carries: `852ce960` answered `$350,000` and then
-  // named `$400,000` in a note rejecting it, so counting the whole answer made the reader's `$400,000` span
-  // a restatement and the wrong first answer stood in all four repetitions.
-  const known = new Set(countsOf(leadingLine(firstAnswer)));
-  // The whole answer still guards a span that opens by restating a count it states beside another quantity
-  // (`ba61f0b9`: "6 women out of 10 people" against an answer of `6`); only a span with more than one count
-  // can promote a side quantity, so the guard is scoped to those and a bare later value stays replaceable.
-  const carried = new Set(countsOf(firstAnswer));
-  const opensWithKnownCount = counts.length > 1 && carried.has(counts[0] as string);
+  const known = new Set(countsOf(firstAnswer));
+  // Only the span's **first** count: an answer that simply repeats an identifier (`record number 0`)
+  // overlaps on that identifier without restating the value, while a span that opens with the count the
+  // answer states is stating that value again before it names another number.
+  const opensWithKnownCount = counts.length > 0 && known.has(counts[0] as string);
   for (let index = tokens.length - 1; index >= 0; index -= 1) {
     const token = tokens[index] as string;
     const count = countOf(token);
