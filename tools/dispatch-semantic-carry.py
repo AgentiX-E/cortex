@@ -110,6 +110,10 @@ INPUTS: dict[str, str] = {
     # rather than an inference from `pairing` for the reason the arm's option is: the carry's own instrument and
     # the carry's rendering are two experiments, and the preflight refuses `1` without `pairing=carry`.
     "fact_timeline": "0",
+    # §7.2's edge-interval rendering (ledger row 40). `0` is every archived artifact's state; `1` is
+    # a value of its own rather than an inference from `pairing`, and the arm refuses it without the
+    # carry before the first call.
+    "edge_timeline": "0",
     "capability": "KU",
     "limit": "0",
     # Two repetitions is the screening scale (78 corpora x 2 windows x 2 repetitions = 312 answers

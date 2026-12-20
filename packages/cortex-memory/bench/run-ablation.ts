@@ -1411,6 +1411,11 @@ async function main(): Promise<void> {
       // ignores -- and an artifact recording it would describe a treatment that could not have been administered.
       // The preflight below makes that combination a refused dispatch rather than a silent one.
       ...(treatment.carry && armOptions.factTimeline === true ? { factTimeline: true } : {}),
+      // §7.2's edge interval. Spread conditionally inside the pair for the same reason: the product
+      // renderer returns nothing unless the carry is on, so an `edgeTimeline: true` on the control side
+      // would be an option the product silently ignores while the artifact described a treatment that
+      // could not have been administered. The preflight below refuses that combination before the call.
+      ...(treatment.carry && armOptions.edgeTimeline === true ? { edgeTimeline: true } : {}),
       // §13.94's second consultation. `none` IS the shipped behaviour and is expressed by NOT passing
       // the key, for the reason every other conditional spread here is: every archived artifact was
       // produced without a pass, and a present-but-inert key would make the option indistinguishable
@@ -1575,6 +1580,17 @@ async function main(): Promise<void> {
   // control would be a second definition of the arm's 26 options, and the two would agree until one of
   // them was edited.
   const pairing = readArmPairing(process.env['CORTEX_MEMORY_AB']);
+  if (armOptions.edgeTimeline === true && armOptions.semanticCarry !== true) {
+    // §7.2's edge-interval preflight, checked before the pairing rule for the same reason as the
+    // value timeline above: the product renderer returns nothing without the carry, so this would
+    // publish a treatment that never executed.
+    throw new Error(
+      'CORTEX_MEMORY_EDGE_TIMELINE=1 renders the interval each relation held, and the product only ' +
+        'renders it when the carry is on: set both CORTEX_MEMORY_EDGE_TIMELINE=1 and ' +
+        'CORTEX_MEMORY_SEMANTIC_CARRY=1 (with CORTEX_MEMORY_AB=carry). Without the carry there is no ' +
+        'relation to date, so the run would publish a treatment that never executed.',
+    );
+  }
   if (armOptions.factTimeline === true && armOptions.semanticCarry !== true) {
     // §7.2's preflight, checked BEFORE the pairing rule below so one dispatch names every variable it is
     // missing. The product's renderer opens with `if (this.#options.semanticCarry !== true) return []`, so this
@@ -1744,6 +1760,7 @@ async function main(): Promise<void> {
       // gives: the question an operator asks a scrollback is "did my dispatch turn it on", and the answer is the
       // same number the artifact records.
       `, factTimeline=${armOptions.factTimeline === true}` +
+      `, edgeTimeline=${armOptions.edgeTimeline === true}` +
       // §E6's other two facts, on the same line because they decide what the number above MEANS. `ab`
       // names the pair: under `carry` the baseline is the same cognitive system with this flag off, so
       // `semanticCarry=true` describes the treatment side and the control is implied rather than
@@ -1855,6 +1872,9 @@ async function main(): Promise<void> {
       // would hide a request the preflight had just refused, so the artifact would explain the failure as
       // "nobody asked" rather than as "the ask was rejected".
       factTimeline: armOptions.factTimeline === true,
+      // §7.2's edge interval, recorded as the requested value for the reason `factTimeline` is: the
+      // config says what was asked for and the census says what it reached.
+      edgeTimeline: armOptions.edgeTimeline === true,
       // §E6's pair, beside the switch it pairs with. `carry` is the run whose baseline is the same
       // cognitive system with the carry off, so an artifact carrying this flag and `semanticCarry:
       // true` says both halves of what its delta compares -- and an artifact without it is the

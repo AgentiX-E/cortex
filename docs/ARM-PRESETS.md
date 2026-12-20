@@ -233,8 +233,10 @@ feature side, and `layered` on both.
 
 **Why this workflow and not the arm's.** `benchmark-cortex-memory.yml` sits at 24 of GitHub's 25 dispatch inputs
 and the suite forbids sitting at the ceiling, so `CORTEX_MEMORY_RESOLUTION` there is a repository variable with a
-`'raw'` fallback — which is how a dispatch came to measure an arm it had not named. `semantic-carry.yml` is at 14,
-and its `pairing` input is an enumerable axis selector: adding `ask` to that enum cost no slot.
+`'raw'` fallback — which is how a dispatch came to measure an arm it had not named. `semantic-carry.yml` is at 15,
+and its `pairing` input is an enumerable axis selector: adding `ask` to that enum cost no slot. (It moved
+from 14 to 15 when `edge_timeline` was wired through the same workflow; the selector remains the axis that
+costs no slot.)
 
 | input           | value           | why                                                                                              |
 | --------------- | --------------- | ------------------------------------------------------------------------------------------------ |

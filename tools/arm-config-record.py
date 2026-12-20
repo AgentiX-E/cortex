@@ -224,6 +224,13 @@ UNPROJECTED: dict[str, tuple[str, str]] = {
         "it -- a timeline on a run whose carry reached nothing is a rendering of an empty list, and no field "
         "other than the reach says so",
     ),
+    "edgeTimeline": (
+        "identity",
+        "dispatch input of `semantic-carry.yml` (`edge_timeline`) rather than of the arm's own "
+        "workflow; the artifact records what the arm resolved, and `semanticCarry.matched` is the "
+        "reading that can contradict it -- an edge interval on a run whose carry reached nothing "
+        "renders an empty list, and no field other than the reach says so",
+    ),
     "extraction": (
         "identity",
         "derived from `CORTEX_MEMORY_AB` rather than from an input or a variable of its own: the workflow at "

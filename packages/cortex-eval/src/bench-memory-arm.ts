@@ -462,6 +462,33 @@ export type CortexMemoryArmOptions = {
    */
   factTimeline?: boolean | undefined;
   /**
+   * Whether a served fact also carries the interval each relation (`supersedes` edge) held (§7.2's
+   * fourth rendering channel, ledger row 40).
+   *
+   * ## Why the product could ship this and measure nothing
+   *
+   * `edgeTimeline` landed in `cortex-memory` with the bitemporal edge validator, the renderer, a
+   * manual section and tests — and no arm could request it, the sixth instance of the shape that
+   * cost `semanticCarry` six rounds and left `factTimeline` unmeasured for two. An option nobody
+   * measures is an option nobody knows.
+   *
+   * ## Why it is not a second switch in the product
+   *
+   * The renderer returns nothing unless `semanticCarry` is on: an edge describes facts the prompt
+   * does not carry. The two travel as a pair, and `bench/run-ablation.ts` refuses a dispatch that
+   * asks for the edge interval without the carry — the same preflight shape `factTimeline` has,
+   * and for the same reason: a run that administered nothing, recorded as a treatment, is worse
+   * than a failed dispatch.
+   *
+   * ## What it does not cost
+   *
+   * No model call. The intervals are the world-time and system-time bounds `deriveSupersedes`
+   * stamped from instants the product already held, so the treatment spends prompt characters and
+   * nothing else — which makes the pair a direct test of whether a reader uses the validity
+   * interval of a relation when it is given one.
+   */
+  edgeTimeline?: boolean | undefined;
+  /**
    * How many times the multi-session route consults the model on one prompt (§13.101).
    *
    * `none` is one consultation, which is the shipped behaviour and the state every archived run is
@@ -1510,6 +1537,9 @@ export function cortextMemoryArmOptions(env: CortexMemoryArmEnv): CortexMemoryAr
       // treatment on the record of a run that answered nothing -- and this one is easy to get wrong, because
       // the option is independent of `semanticCarry` in the product's type even though the renderer gates on it.
       factTimeline: false,
+      // Projected as `false` for the reason above: a disabled arm renders no prompt, so no edge interval
+      // was written and `false` is the only truthful statement about it.
+      edgeTimeline: false,
       // Projected too, because it is a state rather than a treatment: a disabled arm cuts
       // nothing, so the only truthful value is the one that says so.
       turnCutMarker: DEFAULT_TURN_CUT_MARKER,
@@ -1589,6 +1619,7 @@ export function cortextMemoryArmOptions(env: CortexMemoryArmEnv): CortexMemoryAr
     })(),
     semanticCarry: readToggle(env, SEMANTIC_CARRY_VARIABLE),
     factTimeline: readToggle(env, FACT_TIMELINE_VARIABLE),
+    edgeTimeline: readToggle(env, EDGE_TIMELINE_VARIABLE),
     selfConsistency: readSelfConsistency(env[SELF_CONSISTENCY_VARIABLE]),
     evidenceTurnsPerRecord: readEvidenceBound(env[EVIDENCE_BOUND_VARIABLE]),
     relevanceSignal: readRelevanceSignal(env[RELEVANCE_VARIABLE]),
@@ -2324,6 +2355,15 @@ const SEMANTIC_CARRY_VARIABLE = 'CORTEX_MEMORY_SEMANTIC_CARRY';
  * experiment.
  */
 const FACT_TIMELINE_VARIABLE = 'CORTEX_MEMORY_FACT_TIMELINE';
+/**
+ * The variable this arm reads for §7.2's edge-interval rendering (ledger row 40).
+ *
+ * Read beside `FACT_TIMELINE_VARIABLE` rather than folded into it, for the same reason: the value
+ * timeline dates a fact and the edge timeline dates the relation between two facts, so a dispatch
+ * has to be able to hold one fixed while it varies the other. Folding them would make "the fact
+ * interval does nothing" and "the relation interval does nothing" the same experiment.
+ */
+const EDGE_TIMELINE_VARIABLE = 'CORTEX_MEMORY_EDGE_TIMELINE';
 const QUERY_EXPANSION_VARIABLE = 'CORTEX_MEMORY_QUERY_EXPANSION';
 
 /**
@@ -3724,6 +3764,11 @@ export function toMemoryArmConfig(
     // builds this object by hand leaves the field `undefined`, and a projection written as
     // `options.factTimeline` would then put no value on the record while a reader took the absence for `off`.
     factTimeline: options.factTimeline === true,
+    // §7.2's edge interval. Always present for the reason `factTimeline` is, and with the same
+    // default: a caller that builds this object by hand leaves the field `undefined`, and a
+    // projection written as `options.edgeTimeline` would put no value on the record while a reader
+    // took the absence for `off`.
+    edgeTimeline: options.edgeTimeline === true,
     // §18. Always present for the reason `semanticCarry` is, and defaulted rather than required because
     // a caller that builds this object by hand -- several tests do -- leaves the field `undefined`, and
     // a projection written as `options.supersededRendering` would then put no value on the record while

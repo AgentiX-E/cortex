@@ -926,6 +926,18 @@ export type MemoryArmConfig = {
    */
   readonly factTimeline?: boolean | undefined;
   /**
+   * Whether a served fact also carried the interval each relation (`supersedes` edge) held
+   * (§7.2's fourth rendering channel, ledger row 40).
+   *
+   * Always present, `false` included, for the reason `factTimeline` is: `false` is a state a
+   * dispatch can choose, so a field that appeared only under treatment would make "ran the
+   * control" and "predates the field" the same row. Recorded separately from `factTimeline`
+   * because the pair is the experiment: a carry run with the value timeline off and one with the
+   * edge timeline on differ by exactly this entry, and the delta is the only reading that
+   * attributes anything to the relation's interval rather than to the value's.
+   */
+  readonly edgeTimeline?: boolean | undefined;
+  /**
    * What the run did to a turn a later turn replaces: `'off'`, `'mark'` or `'collapse'` (§18).
    *
    * Always present, `off` included, for the reason {@link MemoryArmConfig.conflicts} is: an artifact
