@@ -235,6 +235,93 @@ describe('buildDisoIndividualCompletionItems', () => {
   });
 });
 
+describe('single-candidate individual admission', () => {
+  it('refuses an alias-only single candidate and keeps its label-anchored sibling', () => {
+    const source = [
+      entry(`${S}AGO`, 'AGO', { aliases: ['Angola'] }),
+      entry(`${S}ANGOLA`, 'ANGOLA', { aliases: ['The ethnic group of Angolares people.'] }),
+    ];
+    const target = [entry(`${T}Country_AO_ANGOLA`, 'ANGOLA', { types: [`${T}Country`] })];
+    const items = buildDisoIndividualCompletionItems(source, target, {
+      sources: [],
+      targets: [],
+    });
+    expect(items.map((item) => item.source)).toEqual([`${S}ANGOLA`]);
+  });
+
+  it('keeps the unsuffixed local-name tie and drops a numeric-suffixed sibling', () => {
+    const source = [
+      entry(`${S}N`, 'N', { aliases: ['Darkness.'] }),
+      entry(`${S}N-1`, 'N', { aliases: ['Cardinal point.'] }),
+    ];
+    const target = [entry(`${T}N`, 'N', { types: [`${T}Direction`] })];
+    const items = buildDisoIndividualCompletionItems(source, target, {
+      sources: [],
+      targets: [],
+    });
+    expect(items.map((item) => item.source)).toEqual([`${S}N`]);
+  });
+
+  it('keeps a numeric-suffixed source when the unsuffixed local name is absent', () => {
+    const source = [entry(`${S}N-1`, 'N'), entry(`${S}N-2`, 'N')];
+    const target = [entry(`${T}N`, 'N')];
+    const items = buildDisoIndividualCompletionItems(source, target, {
+      sources: [],
+      targets: [],
+    });
+    expect(items.map((item) => item.source)).toEqual([`${S}N-1`, `${S}N-2`]);
+  });
+
+  it('compares local names case-sensitively, so unit variants survive', () => {
+    const source = [entry(`${S}METRE`, 'METRE'), entry(`${S}METRE-1`, 'METRE')];
+    const target = [entry(`${T}metre`, 'metre')];
+    const items = buildDisoIndividualCompletionItems(source, target, {
+      sources: [],
+      targets: [],
+    });
+    expect(items.map((item) => item.source)).toEqual([`${S}METRE`, `${S}METRE-1`]);
+  });
+
+  it('applies the admission only to single-candidate lists', () => {
+    const source = [
+      entry(`${S}AGO`, 'AGO', { aliases: ['Angola'] }),
+      entry(`${S}ANGOLA`, 'ANGOLA'),
+    ];
+    const target = [entry(`${T}a`, 'ANGOLA'), entry(`${T}b`, 'ANGOLA', { aliases: ['Other'] })];
+    const items = buildDisoIndividualCompletionItems(source, target, {
+      sources: [],
+      targets: [],
+    });
+    const ago = items.find((item) => item.source === `${S}AGO`);
+    expect(ago?.candidates.map((one) => one.id)).toEqual([`${T}a`, `${T}b`]);
+  });
+
+  it('keeps a qualifier-stripped label match', () => {
+    const source = [entry(`${S}Month`, 'Month'), entry(`${S}Month2`, 'Month')];
+    const target = [entry(`${T}Month`, 'Month (unit of temporal duration)')];
+    const items = buildDisoIndividualCompletionItems(source, target, {
+      sources: [],
+      targets: [],
+    });
+    expect(items.map((item) => item.source)).toEqual([`${S}Month`, `${S}Month2`]);
+  });
+
+  it('refuses a single candidate whose label base is empty after stripping', () => {
+    const source = [
+      entry(`${S}paren`, '(unit)'),
+      entry(`${S}unit`, 'unit'),
+      entry(`${S}bang`, '!!!', { aliases: ['Alias'] }),
+      entry(`${S}alias`, 'Alias'),
+    ];
+    const target = [entry(`${T}unit`, 'unit'), entry(`${T}alias`, 'Alias')];
+    const items = buildDisoIndividualCompletionItems(source, target, {
+      sources: [],
+      targets: [],
+    });
+    expect(items.map((item) => item.source)).toEqual([`${S}alias`, `${S}unit`]);
+  });
+});
+
 describe('buildDisoIndividualCompletionPrompt', () => {
   it('renders type and alias context for sources and candidates with the rule tag', () => {
     const items = buildDisoIndividualCompletionItems(

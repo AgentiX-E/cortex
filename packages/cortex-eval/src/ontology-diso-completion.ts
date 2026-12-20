@@ -734,6 +734,53 @@ export function proposeIndividuals(
 }
 
 /**
+ * The folded, qualifier-stripped label of an individual, or null when nothing is left. This is
+ * the identity anchor a one-candidate item is checked against.
+ */
+function labelBaseKey(entry: DisoIndividualEntry): string | null {
+  const base = unqualified(individualLabel(entry));
+  if (base === null) return null;
+  const key = normalizeName(base);
+  return key === '' ? null : key;
+}
+
+function isNumericSuffixOf(local: string, base: string): boolean {
+  const prefix = `${base}-`;
+  if (!local.startsWith(prefix)) return false;
+  return /^\d+$/.test(local.slice(prefix.length));
+}
+
+/**
+ * Whether a one-candidate individual item may be offered to the model.
+ *
+ * A list of one gives the model no choice, so it admits only a candidate anchored in identity
+ * rather than in a shared alias text:
+ *
+ *  - the label bases (qualifier stripped, folded to alphanumerics) must be equal; a match held
+ *    only through a short alias (`AGO` with alias "Angola" against `ANGOLA`) is refused because
+ *    the label names a different member of a same-named cluster;
+ *  - when the candidate's IRI local name also names an unsuffixed source individual, a
+ *    numeric-suffixed variant of that name (`N-1` beside `N`) is refused: the exact local name is
+ *    the identity tie, and a suffixed sibling cannot claim it through its label alone. IRI local
+ *    names compare case-sensitively, so a unit `METRE-1` against a target local name `metre`
+ *    keeps its item.
+ */
+function admitsSingleIndividualCandidate(
+  entry: DisoIndividualEntry,
+  candidate: DisoIndividualEntry,
+  sourceLocals: ReadonlySet<string>,
+): boolean {
+  const sourceLabel = labelBaseKey(entry);
+  if (sourceLabel === null || sourceLabel !== labelBaseKey(candidate)) return false;
+  const candidateLocal = localName(candidate.id);
+  const sourceLocal = localName(entry.id);
+  if (sourceLocal !== candidateLocal && sourceLocals.has(candidateLocal)) {
+    if (isNumericSuffixOf(sourceLocal, candidateLocal)) return false;
+  }
+  return true;
+}
+
+/**
  * List every unmatched source individual whose lexical key is shared with an unmatched target
  * individual, with the closed candidate list and the type/alias context the converter kept.
  *
@@ -741,7 +788,9 @@ export function proposeIndividuals(
  * more than one target individual); a key unique on both sides was already proposed by
  * `proposeIndividuals` and produces no item. Matched sources are skipped, matched targets never
  * enter a candidate list, and candidates are deduplicated by id, sorted by code point and capped
- * at `maxCandidates`. Non-object entries and entries without a non-empty string id are skipped.
+ * at `maxCandidates`. A list that holds exactly one candidate passes the stricter admission check
+ * in `admitsSingleIndividualCandidate`; a multi-candidate list is offered as is. Non-object entries
+ * and entries without a non-empty string id are skipped.
  */
 export function buildDisoIndividualCompletionItems(
   sourceIndividuals: readonly DisoIndividualEntry[],
@@ -760,7 +809,16 @@ export function buildDisoIndividualCompletionItems(
   const source = Array.isArray(sourceIndividuals) ? sourceIndividuals : [];
   const target = Array.isArray(targetIndividuals) ? targetIndividuals : [];
   const sourceByKey = new Map<string, number>();
+  const sourceLocals = new Set<string>();
   for (const entry of source) {
+    if (
+      entry !== null &&
+      typeof entry === 'object' &&
+      typeof entry.id === 'string' &&
+      entry.id !== ''
+    ) {
+      sourceLocals.add(localName(entry.id));
+    }
     for (const key of individualKeys(entry)) {
       sourceByKey.set(key, (sourceByKey.get(key) ?? 0) + 1);
     }
@@ -788,17 +846,18 @@ export function buildDisoIndividualCompletionItems(
       }
     }
     if (chosen.size === 0) continue;
-    const candidates = [...chosen.values()]
-      .sort((left, right) => codePointCompare(left.id, right.id))
-      .slice(0, maxCandidates)
-      .map((candidate) =>
-        Object.freeze({
-          id: candidate.id,
-          label: individualLabel(candidate),
-          types: individualTypes(candidate),
-          aliases: individualAliases(candidate),
-        }),
-      );
+    const pooled = [...chosen.values()].sort((left, right) => codePointCompare(left.id, right.id));
+    if (pooled.length === 1 && !admitsSingleIndividualCandidate(entry, pooled[0]!, sourceLocals)) {
+      continue;
+    }
+    const candidates = pooled.slice(0, maxCandidates).map((candidate) =>
+      Object.freeze({
+        id: candidate.id,
+        label: individualLabel(candidate),
+        types: individualTypes(candidate),
+        aliases: individualAliases(candidate),
+      }),
+    );
     items.push(
       Object.freeze({
         kind: 'individual' as const,
