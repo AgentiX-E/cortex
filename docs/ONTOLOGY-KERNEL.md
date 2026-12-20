@@ -881,6 +881,26 @@ the 0.9039 reading. The trial establishes that the five edges are deterministica
 a closed list and that appending an extra batch is a poor trade under the chat line's replay
 variance; a retry would fold the items into an existing batch with a paired, registered design.
 
+**Local-name class rule trial (reverted).** Four of the remaining class-class cells pair a source
+class with a target whose display label is a translation or synonym while its IRI local name keeps
+the English source name (`brick-smartenv` `Substance→Sostanza#Substance`; `jc3iedm-mio`
+`Diaphragm→Diafragma#Diaphragm`; `jc3iedm-mio` `ROAD`/`Road`→`Carretera#Road`). A fourth class
+rule, `local-name`, matched unmatched target classes by folded IRI local name against the folded
+source label and ran only when the first three rules (`ambiguous-label`, `token-overlap`,
+`token-bag`) produced no candidate, so the existing 254-item inventory was untouched. An offline
+pass confirmed four single-candidate items, all gold, zero false candidates, 258 items / 28
+batches and a shadow projection of 0.9087. Run `50568286104` (`deepseek-chat`, 28 calls, 20,793
+prompt + 2,396 completion tokens, **¥0.060754**, 96 selections) read `R+` micro P 0.9806 / R
+0.8299 / F1 0.8990 (tp 405, judgeable 413, |A| 490): below the pre-registered F1 0.9050 and R
+0.8381 bars. Only one of the four candidates was selected (`Substance→Sostanza`, TP), while
+replayed batches on the same tree lost five TPs (`jc3iedm-brick` four, `thinkhome-brick`
+`GasSecuritySystem`) and two non-gold selections and gained two non-gold selections, net tp −4.
+The rule, its prompt line and tests were reverted whole (commit `cf6a9c3e`), restoring the
+254-item / 27-batch inventory and the 0.9039 reading. The same commit fixed the
+`semantic-carry.yml` spend gate to pass `--rendering` from `pairing` (the omission had refused
+two scoped `fact_timeline` dispatches before billing); the high-dose retest was then dispatched
+as runs `50568861276` and `50568878649`.
+
 ### The LLMs4OL ontology-learning harness, dispatch-only
 
 Term typing and taxonomy discovery are scored by the LLMs4OL 2026 challenge (Task A Flagship, Task
@@ -1673,6 +1693,7 @@ documents the input shape, the report fields and the versioning rule.
 | P11  | **done (new SOTA reading; pre-registered threshold not met, arm stays opt-in)**: DISO Task 1 individual-zone completion arm — `proposeIndividuals` and `buildDisoIndividualCompletionItems` in `cortex-eval/src/ontology-diso-completion.ts` (shared-key closed candidate lists with type/alias context, individual system prompt, reused chunker/parser), alias-qualifier stripping in `individualKeys`, dual-pass `tools/diso-complete.mjs` | lexical arm 0.8315 → **0.8343** (tp 348 → 350, `HRV`/`SVK` aliases, zero FP); 265 items / 28 batches (124 class + 141 individual; individual lists median 1, closed list covers 29 of 40 I-I cells); run `50510873300` (`deepseek-chat`, 28 calls, 20,569 + 2,478 tokens, **¥0.060962**, 109 selections) reads `R+` micro P **0.9692** / R **0.8381** / F1 **0.8989** (tp 409, judgeable 422, |A| 503), macro F1 0.8546, `R` 0.8281 — +0.0148 vs class-completion arm, +0.0289 above LogMapLLM 0.870; pre-registered F1 ≥ 0.90 and P ≥ 0.9800 **not met** (F1 −0.0011, P −1.08pp; individual pass 14 TP / 22 FP, 19 FP on single-candidate lists), arm remains opt-in; remaining 79 (44 C-C / 26 I-I / 5 I-C / 1 I-P / 3 P-P) |
 | P12  | **done (pre-registered F1–F4 all pass; new SOTA reading 0.9039)**: DISO Task 1 single-candidate individual admission — `admitsSingleIndividualCandidate` / `labelBaseKey` / `isNumericSuffixOf` in `cortex-eval/src/ontology-diso-completion.ts` (label-base anchoring plus case-sensitive IRI local-name tie over numeric-suffixed siblings; multi-candidate lists untouched), 7 new tests (module 100/100/100/100) | items 265 → **254**, batches 28 → **27** (individual items 141 → 130; 11 dropped items all with zero gold candidates, removing the 5 judgeable singles `AGO`/`KWT`/`RWA`/`N-1`/`W-1`); run `50559747743` (`deepseek-chat`, 27 calls, 19,828 + 2,367 tokens, **¥0.058592**, 100 selections) reads `R+` micro P **0.9808** / R **0.8381** / F1 **0.9039** (tp 409, judgeable 417, |A| 494), macro F1 0.8577, `R` 0.8321 — **+0.0339 above LogMapLLM 0.870**, pre-registered F1 ≥ 0.90 / P ≥ 0.9800 / R ≥ 0.8381 / lexical 0.8343 all pass; prompt tokens −3.6%, cost −3.9% vs previous run; remaining 79 (43 C-C / 27 I-I / 5 I-C / 1 I-P / 3 P-P) |
 | P13 | **reverted (pre-registered gate failed)**: DISO Task 1 cross-kind individual-class pass — third closed list for untyped source individuals against unmatched same-named target classes with class parents as context, `crossKind` merge allowing a source individual already matched to a target individual (`buildDisoIndividualClassCompletionItems` / `buildDisoIndividualClassCompletionPrompt`, 8 items, 5/5 gold edges covered, 4 non-gold) | run `50563624333` (`deepseek-chat`, 29 calls, 20,763 + 2,431 tokens, **¥0.060974**, 95 selections) selected `COIL→Coil` (TP) and `PAU→PAU` (non-gold) only, while replayed class batches lost four TPs; reads `R+` micro P 0.9807 / R 0.8320 / F1 **0.9002** (tp 406) — F1 < 0.9040 and R < 0.8381, reverted whole in `2c76918c`; baseline stays **0.9039**, 254 items / 27 batches, cumulative **¥230.011078** |
+| P14 | **reverted (pre-registered gate failed)**: DISO Task 1 local-name class candidate rule — `local-name` matched unmatched target classes by folded IRI local name against folded source label, fallback only when `ambiguous-label` / `token-overlap` / `token-bag` found nothing (`cortex-eval/src/ontology-diso-completion.ts`, 3 new tests, module 100/100/100/100) | 4 single-candidate items all gold (`Substance→Sostanza`, `Diaphragm→Diafragma`, `ROAD`/`Road`→`Carretera`), 258 items / 28 batches, shadow 0.9087; run `50568286104` (`deepseek-chat`, 28 calls, 20,793 + 2,396 tokens, **¥0.060754**, 96 selections) reads `R+` micro P 0.9806 / R 0.8299 / F1 **0.8990** (tp 405, judgeable 413, |A| 490) — F1 < 0.9050 and R < 0.8381, only 1/4 local-name items selected (TP) while replay lost 5 TPs; reverted in `cf6a9c3e`; baseline stays **0.9039**, 254 items / 27 batches, cumulative **¥230.071832**; same commit fixed the `semantic-carry.yml` spend gate `--rendering` |
 | P9   | **done**: DISO Task 1 annotation-alias instances and mutual-unique matching — `diso-prepare.py` emits short single-line `rdfs:comment` aliases (≤80 chars, excluding the label), `diso-global.mjs` matches on label-or-local keys plus aliases under mutual uniqueness | `R+` micro F1 0.3345 (class/property only) → 0.4384 (individuals without aliases) → **0.8141** (with aliases, tp 335/488, P 1.0000); macro F1 0.6947; `R` micro F1 0.7246; 6/6 official `validate_global.py` and `score_global.py` counts identical; 0 model calls, 0 CNY; remaining misses 89 C-C / 55 I-I / 3 P-P / 6 mixed |
 
 What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over
