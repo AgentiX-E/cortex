@@ -300,12 +300,15 @@ describe('publishing', () => {
     await expect(disclosure.accept('f1', { atom: 0 })).rejects.toThrow(/no proposal/i);
   });
 
+  // Real SQLite files on disk, under v8 coverage and 173 isolated workers: measured 2.2s for the
+  // whole file alone, but a full `pnpm check` on a shared machine once starved this test past the
+  // 5s default. The timeout is about scheduler contention, not about the work the test does.
   it('does not swallow a dismissal: accepting afterwards is still refused', async () => {
     const { disclosure } = session();
     await disclosure.say(DEFERRED, { id: 'f1' });
     await disclosure.dismiss('f1');
     await expect(disclosure.accept('f1')).rejects.toThrow(TriageError);
-  });
+  }, 30_000);
 
   it('publishes nothing when the chosen atom is reclassified as private', async () => {
     // A model that proposes an atom about money is caught at propose time; this is the other half:
