@@ -233,3 +233,44 @@ def test_collect_submissions_matches_case_ids_and_rejects_unknown_files(tmp_path
     (tmp_path / 'mystery.rdf').write_text('<rdf:RDF/>', encoding='utf-8')
     with pytest.raises(SystemExit, match='unrecognised submission file mystery.rdf'):
         module.collect_submissions(tmp_path, ontologies, cases)
+
+
+def test_extract_ontology_prefers_english_labels_then_untagged_then_text_order(
+    tmp_path: Path,
+) -> None:
+    module = _load()
+    (tmp_path / 'multi.owl').write_text(
+        """<?xml version="1.0"?>
+        <rdf:RDF
+            xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+            xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+            xmlns:owl="http://www.w3.org/2002/07/owl#"
+            xml:base="http://multi.example#">
+          <owl:Class rdf:ID="Diaphragm">
+            <rdfs:label xml:lang="es">Diafragma</rdfs:label>
+            <rdfs:label xml:lang="en">Diaphragm</rdfs:label>
+          </owl:Class>
+          <owl:Class rdf:ID="Road">
+            <rdfs:label xml:lang="fr">Route</rdfs:label>
+            <rdfs:label>Road</rdfs:label>
+          </owl:Class>
+          <owl:Class rdf:ID="Colour">
+            <rdfs:label xml:lang="en-GB">Colour</rdfs:label>
+            <rdfs:label xml:lang="en">Color</rdfs:label>
+          </owl:Class>
+          <owl:Class rdf:ID="Alpha">
+            <rdfs:label xml:lang="es">Alfa</rdfs:label>
+            <rdfs:label xml:lang="de">Zebra</rdfs:label>
+          </owl:Class>
+        </rdf:RDF>
+        """,
+        encoding='utf-8',
+    )
+    extracted = module.extract_ontology(tmp_path, 'multi')
+    labels = {entry['id']: entry.get('label') for entry in extracted['document']['classes']}
+    assert labels == {
+        'http://multi.example#Alpha': 'Alfa',
+        'http://multi.example#Colour': 'Color',
+        'http://multi.example#Diaphragm': 'Diaphragm',
+        'http://multi.example#Road': 'Road',
+    }

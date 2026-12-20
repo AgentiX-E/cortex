@@ -25,6 +25,7 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +60,30 @@ def literal_text(literal: Any) -> str:
     return str(literal)
 
 
+def label_rank(literal: Any) -> tuple[int, str]:
+    """Sort key for one `rdfs:label` literal: English first, then untagged, then other languages.
+
+    The DISO ontologies carry `@es` and `@en` labels on the same class (`Diafragma` / `Diaphragm`),
+    and sorting the raw strings alphabetically made the Spanish string the display label the
+    lexical proposer reads. The track is scored in English, so an English literal leads; untagged
+    literals follow because they are language-neutral; every other language keeps text order so
+    the output stays canonical. A missing or regional tag (`en-GB`) ranks as English.
+    """
+    language = (literal.language or "").strip().lower()
+    if language == "en" or language.startswith("en-"):
+        rank = 0
+    elif language == "":
+        rank = 1
+    else:
+        rank = 2
+    return (rank, literal_text(literal))
+
+
+def preferred_labels(literals: Iterable[Any]) -> list[str]:
+    """The labels of one entity in the preferred order: English first, then untagged, then text."""
+    return [text for _, text in sorted(label_rank(label) for label in literals)]
+
+
 def extract_ontology(data_dir: Path, name: str) -> dict[str, Any]:
     module = rdflib()
     graph = module.Graph()
@@ -72,10 +97,8 @@ def extract_ontology(data_dir: Path, name: str) -> dict[str, Any]:
     )
     for class_id in class_ids:
         node = module.URIRef(class_id)
-        labels = sorted(
-            literal_text(label)
-            for label in graph.objects(node, module.RDFS.label)
-            if isinstance(label, module.Literal)
+        labels = preferred_labels(
+            label for label in graph.objects(node, module.RDFS.label) if isinstance(label, module.Literal)
         )
         parents = sorted(
             str(parent)
@@ -114,10 +137,8 @@ def extract_ontology(data_dir: Path, name: str) -> dict[str, Any]:
         )
         if domain is None or range_iri is None:
             continue
-        labels = sorted(
-            literal_text(label)
-            for label in graph.objects(node, module.RDFS.label)
-            if isinstance(label, module.Literal)
+        labels = preferred_labels(
+            label for label in graph.objects(node, module.RDFS.label) if isinstance(label, module.Literal)
         )
         entry: dict[str, Any] = {
             "id": property_id,

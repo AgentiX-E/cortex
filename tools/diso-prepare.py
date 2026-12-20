@@ -132,8 +132,8 @@ def extract_individuals(ontologies_dir: Path, name: str) -> list[dict[str, Any]]
     individuals: list[dict[str, Any]] = []
     for subject in sorted(candidates - excluded, key=str):
         entry: dict[str, Any] = {"id": str(subject)}
-        labels = sorted(
-            converter.literal_text(label)
+        labels = converter.preferred_labels(
+            label
             for label in graph.objects(subject, module.RDFS.label)
             if isinstance(label, module.Literal)
         )

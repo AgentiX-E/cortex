@@ -270,3 +270,26 @@ def test_build_carries_individuals_for_every_ontology(tmp_path: Path) -> None:
         "http://brick.example#alpha",
         "http://brick.example#long",
     ]
+
+
+def test_extract_individuals_prefers_the_english_label_over_other_languages(tmp_path: Path) -> None:
+    module = _load()
+    directory = tmp_path / "ontologies"
+    directory.mkdir()
+    (directory / "multi.owl").write_text(
+        """<?xml version="1.0"?>
+        <rdf:RDF
+            xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+            xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+            xmlns:owl="http://www.w3.org/2002/07/owl#"
+            xml:base="http://multi.example#">
+          <owl:NamedIndividual rdf:about="http://multi.example#second">
+            <rdfs:label xml:lang="es">Segundo</rdfs:label>
+            <rdfs:label xml:lang="en">Second</rdfs:label>
+          </owl:NamedIndividual>
+        </rdf:RDF>
+        """,
+        encoding="utf-8",
+    )
+    individuals = module.extract_individuals(directory, "multi")
+    assert individuals == [{"id": "http://multi.example#second", "label": "Second"}]
