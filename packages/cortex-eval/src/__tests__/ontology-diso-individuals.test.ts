@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  admitDisoIndividualCompletionItems,
   buildDisoIndividualCompletionItems,
   buildDisoIndividualCompletionPrompt,
   chunkDisoCompletionItems,
   parseDisoCompletion,
   proposeIndividuals,
+  type DisoIndividualCompletionCandidate,
+  type DisoIndividualCompletionItem,
   type DisoIndividualEntry,
 } from '../ontology-diso-completion.js';
 
@@ -319,6 +322,92 @@ describe('single-candidate individual admission', () => {
       targets: [],
     });
     expect(items.map((item) => item.source)).toEqual([`${S}alias`, `${S}unit`]);
+  });
+});
+
+describe('admitDisoIndividualCompletionItems', () => {
+  function candidate(
+    id: string,
+    label: string,
+    aliases: readonly string[] = [],
+  ): DisoIndividualCompletionCandidate {
+    return { id, label, types: [], aliases };
+  }
+
+  function item(
+    source: string,
+    label: string,
+    candidates: readonly DisoIndividualCompletionCandidate[],
+    aliases: readonly string[] = [],
+  ): DisoIndividualCompletionItem {
+    return {
+      kind: 'individual',
+      source,
+      label,
+      types: [],
+      aliases,
+      rule: 'shared-key',
+      candidates,
+    };
+  }
+
+  it('admits one-candidate items whose folded labels match and carry no alias text', () => {
+    const source = [
+      entry(`${S}ACTIVE`, 'ACTIVE'),
+      entry(`${S}ACTIVE-1`, 'ACTIVE', { aliases: ['A state.'] }),
+      entry(`${S}LOW`, 'LOW'),
+      entry(`${S}LOW-1`, 'LOW'),
+    ];
+    const target = [
+      entry(`${T}Active`, 'Active'),
+      entry(`${T}Low`, 'low', { aliases: ['Level.'] }),
+    ];
+    const items = buildDisoIndividualCompletionItems(source, target, {
+      sources: [],
+      targets: [],
+    });
+    expect(items.map((one) => one.source)).toEqual([
+      `${S}ACTIVE`,
+      `${S}ACTIVE-1`,
+      `${S}LOW`,
+      `${S}LOW-1`,
+    ]);
+    expect(admitDisoIndividualCompletionItems(items)).toEqual([
+      { source: `${S}ACTIVE`, target: `${T}Active` },
+    ]);
+  });
+
+  it('refuses multi-candidate lists, label mismatches and empty candidate lists', () => {
+    const items = [
+      item(`${S}a`, 'Alpha', [candidate(`${T}x`, 'Alpha'), candidate(`${T}y`, 'Alpha')]),
+      item(`${S}b`, 'Alpha', [candidate(`${T}z`, 'Beta')]),
+      item(`${S}c`, 'Alpha', []),
+    ];
+    expect(admitDisoIndividualCompletionItems(items)).toEqual([]);
+  });
+
+  it('sorts admitted selections by source then target and is deterministic', () => {
+    const items = [
+      item(`${S}b`, 'Same', [candidate(`${T}z`, 'Same')]),
+      item(`${S}a`, 'Same', [candidate(`${T}y`, 'Same')]),
+      item(`${S}a`, 'Same', [candidate(`${T}x`, 'Same')]),
+      item(`${S}a`, 'Same', [candidate(`${T}x`, 'Same')]),
+      item(`${S}c`, 'Same', [candidate(`${T}w`, 'Same')]),
+    ];
+    const expected = [
+      { source: `${S}a`, target: `${T}x` },
+      { source: `${S}a`, target: `${T}x` },
+      { source: `${S}a`, target: `${T}y` },
+      { source: `${S}b`, target: `${T}z` },
+      { source: `${S}c`, target: `${T}w` },
+    ];
+    const first = admitDisoIndividualCompletionItems(items);
+    expect(first).toEqual(expected);
+    expect(admitDisoIndividualCompletionItems([...items].reverse())).toEqual(expected);
+  });
+
+  it('returns an empty list when there are no items', () => {
+    expect(admitDisoIndividualCompletionItems([])).toEqual([]);
   });
 });
 

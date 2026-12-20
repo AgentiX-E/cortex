@@ -475,6 +475,7 @@ def test_complete_items_only_lists_individual_items_beside_class_items(tmp_path:
     # Two class items plus the two ambiguous `E` sources; the unique individual matched lexically.
     assert "diso completion items: cases=1 items=4 batches=2 batchSize=12" in result.stdout
     payload = json.loads(items_path.read_text(encoding="utf-8"))
+    assert payload["admittedIndividuals"]["s-t"] == []
     assert [one["source"] for one in payload["items"]["s-t"]] == [f"{SOURCE}Alpha", f"{SOURCE}Depot"]
     individuals = payload["individualItems"]["s-t"]
     assert [one["source"] for one in individuals] == [f"{SOURCE}E", f"{SOURCE}E2"]
@@ -533,4 +534,77 @@ def test_complete_runs_the_individual_pass_with_its_own_prompt(tmp_path: Path) -
         {"source": f"{SOURCE}Depot", "target": f"{TARGET}AmmoDepot"},
         {"source": f"{SOURCE}E", "target": f"{TARGET}E1"},
         {"source": f"{SOURCE}E", "target": f"{TARGET}E2"},
+    ]
+
+def admission_fixture() -> dict:
+    data = fixture()
+    data["ontologies"]["s"]["individuals"] = [
+        {"id": f"{SOURCE}ACTIVE", "label": "ACTIVE"},
+        {"id": f"{SOURCE}ACTIVE-1", "label": "ACTIVE", "aliases": ["A state."]},
+    ]
+    data["ontologies"]["t"]["individuals"] = [
+        {"id": f"{TARGET}Active", "label": "Active"},
+    ]
+    return data
+
+
+def test_complete_admits_alias_free_single_candidates_deterministically(tmp_path: Path) -> None:
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(admission_fixture()), encoding="utf-8")
+    items_path = tmp_path / "items.json"
+    result = run_cli(
+        COMPLETE_CLI,
+        "--input",
+        str(input_path),
+        "--items-only",
+        "--items-out",
+        str(items_path),
+    )
+    assert result.returncode == 0, result.stderr
+    assert "diso completion items: cases=1 items=4 batches=2 batchSize=12" in result.stdout
+    payload = json.loads(items_path.read_text(encoding="utf-8"))
+    individuals = payload["individualItems"]["s-t"]
+    assert [one["source"] for one in individuals] == [f"{SOURCE}ACTIVE", f"{SOURCE}ACTIVE-1"]
+    assert payload["admittedIndividuals"]["s-t"] == [
+        {"source": f"{SOURCE}ACTIVE", "target": f"{TARGET}Active"}
+    ]
+
+    out_path = tmp_path / "completions.json"
+    class_reply = json.dumps({"matches": [{"item": 1, "choice": "b"}, {"item": 2, "choice": "a"}]})
+    individual_reply = json.dumps(
+        {"matches": [{"item": 1, "choice": "a"}, {"item": 2, "choice": None}]}
+    )
+    with stub([class_reply, individual_reply]) as (base_url, recorded):
+        env = os.environ.copy()
+        env.pop("DEEPSEEK_API_KEY", None)
+        env.update({"DEEPSEEK_API_KEY": "stub-key", "DEEPSEEK_BASE_URL": base_url})
+        completed = subprocess.run(
+            [
+                "node",
+                str(COMPLETE_CLI),
+                "--input",
+                str(input_path),
+                "--out",
+                str(out_path),
+                "--batch-size",
+                "12",
+            ],
+            capture_output=True,
+            text=True,
+            cwd=REPO,
+            env=env,
+            check=False,
+        )
+    assert completed.returncode == 0, completed.stderr
+    assert len(recorded) == 2
+    assert "admittedIndividuals=1" in completed.stdout
+    result_payload = json.loads(out_path.read_text(encoding="utf-8"))
+    meta = result_payload["meta"]
+    assert meta["admittedIndividuals"] == 1
+    assert meta["selections"] == 3
+    assert meta["conflictsDropped"] == 1
+    assert result_payload["completions"]["s-t"] == [
+        {"source": f"{SOURCE}ACTIVE", "target": f"{TARGET}Active"},
+        {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaB"},
+        {"source": f"{SOURCE}Depot", "target": f"{TARGET}AmmoDepot"},
     ]
