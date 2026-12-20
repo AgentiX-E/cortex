@@ -385,6 +385,102 @@ export function buildDisoCompletionItems(
   return Object.freeze(items.sort((left, right) => codePointCompare(left.source, right.source)));
 }
 
+/**
+ * Admit the one-candidate ambiguous-label items that rest on structural evidence.
+ *
+ * A list of one candidate leaves the model no choice, so asking it is a wasted call and a
+ * chance for an unmotivated abstention. The shared label alone is not enough to admit a pair
+ * (the reference aligns only one of several same-named classes, so admitting every one-candidate
+ * list adds judgeable false positives), but a source class that has at least one named superclass
+ * is an internal node of the source hierarchy rather than a top-level alias or stub. That
+ * structural anchor plus the exact shared label is enough to admit the single candidate
+ * deterministically: every other one-candidate list (top-level classes and the token-overlap and
+ * token-bag rules, whose labels differ and therefore carry no identity guarantee) and every
+ * multi-candidate list still go to the model. The result is sorted by source and target IRI, so
+ * it depends on the items alone.
+ */
+export function admitDisoCompletionItems(
+  items: readonly DisoCompletionItem[],
+): readonly DisoCompletionSelection[] {
+  const selections: DisoCompletionSelection[] = [];
+  for (const item of items) {
+    if (item.rule !== 'ambiguous-label') continue;
+    if (item.candidates.length !== 1) continue;
+    if (item.parents.length === 0) continue;
+    const candidate = item.candidates[0] as DisoCompletionCandidate;
+    selections.push(Object.freeze({ source: item.source, target: candidate.id }));
+  }
+  return Object.freeze(
+    selections.sort(
+      (left, right) =>
+        codePointCompare(left.source, right.source) || codePointCompare(left.target, right.target),
+    ),
+  );
+}
+
+/**
+ * Resolve a multi-candidate list deterministically when its structure leaves one answer.
+ *
+ * The completion prompt already names the structural signals it wants the model to use; when a
+ * list leaves exactly one reading of them, asking the model only adds sampling variance:
+ *
+ *  - identical candidates: every candidate has the same folded label and the same parent list,
+ *    so the list holds indistinguishable duplicates and every one of them is selected;
+ *  - unique namespace hint: exactly one candidate carries the same namespace hint as the source
+ *    (`schema.org/Person` against `schema.org/Person`), which is the prompt's namespace rule;
+ *  - unique parent: the source has named parents and exactly one candidate shares a parent name
+ *    with it, which is the prompt's parent-context rule.
+ *
+ * The rules are tried in that order; a list none of them resolves stays with the model. The
+ * result is sorted by source then target IRI and depends on the items alone.
+ */
+export function resolveDisoCompletionItems(
+  items: readonly DisoCompletionItem[],
+): readonly DisoCompletionSelection[] {
+  const selections: DisoCompletionSelection[] = [];
+  for (const item of items) {
+    if (item.candidates.length < 2) continue;
+    const candidates = item.candidates as readonly DisoCompletionCandidate[];
+    let resolved: readonly string[] | null = null;
+    const sourceLabel = foldLabel(item.label);
+    const firstParents = [...(candidates[0] as DisoCompletionCandidate).parents]
+      .sort(codePointCompare)
+      .join('\u0001');
+    const identical =
+      sourceLabel !== null &&
+      candidates.every(
+        (candidate) =>
+          foldLabel(candidate.label) === sourceLabel &&
+          [...candidate.parents].sort(codePointCompare).join('\u0001') === firstParents,
+      );
+    if (identical) {
+      resolved = candidates.map((candidate) => candidate.id);
+    }
+    if (resolved === null) {
+      const sourceHint = iriHint(item.source);
+      const hintMatches = candidates.filter((candidate) => iriHint(candidate.id) === sourceHint);
+      if (hintMatches.length === 1) resolved = [hintMatches[0]!.id];
+    }
+    if (resolved === null && item.parents.length > 0) {
+      const parents = new Set(item.parents);
+      const parentMatches = candidates.filter((candidate) =>
+        candidate.parents.some((parent) => parents.has(parent)),
+      );
+      if (parentMatches.length === 1) resolved = [parentMatches[0]!.id];
+    }
+    if (resolved === null) continue;
+    for (const target of resolved) {
+      selections.push(Object.freeze({ source: item.source, target }));
+    }
+  }
+  return Object.freeze(
+    selections.sort(
+      (left, right) =>
+        codePointCompare(left.source, right.source) || codePointCompare(left.target, right.target),
+    ),
+  );
+}
+
 /** The two fields the chunker and the parser read, so class and individual items share them. */
 type DisoCompletionItemShape = {
   readonly source: string;

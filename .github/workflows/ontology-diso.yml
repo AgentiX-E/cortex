@@ -70,6 +70,11 @@ on:
         required: false
         default: 'deepseek-chat'
         type: string
+      repeat:
+        description: 'Samples per completion batch; a pair is kept when at least floor(repeat / 2) + 1 samples select it (1 is the single-sample arm every archived artifact used)'
+        required: false
+        default: '1'
+        type: string
 
 permissions:
   contents: read
@@ -138,6 +143,7 @@ jobs:
           BUDGET: ${{ github.event.inputs.budget_cny }}
           BATCH: ${{ github.event.inputs.batch_size }}
           MODEL: ${{ github.event.inputs.model }}
+          REPEAT: ${{ github.event.inputs.repeat }}
         run: |
           set -euo pipefail
           node tools/diso-complete.mjs \
@@ -145,6 +151,7 @@ jobs:
             --out "$RUNNER_TEMP/diso-completions.json" \
             --budget-cny "$BUDGET" \
             --batch-size "$BATCH" \
+            --repeat "$REPEAT" \
             --model "$MODEL"
 
       - name: Score the alignment and emit one RDF per pair

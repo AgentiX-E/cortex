@@ -19,14 +19,25 @@
  * A one-candidate individual item whose labels fold to the same name and that carries no alias
  * text on either side is admitted deterministically (`admitDisoIndividualCompletionItems`): the
  * shared label plus the absence of competing alias evidence is enough for a list that gives the
- * model no choice. The class and individual prompts stay as they were, and the admission is
- * recorded beside the model selections.
+ * model no choice. On the class side, one-candidate `ambiguous-label` items whose source has a
+ * named superclass are admitted (`admitDisoCompletionItems`) and multi-candidate lists whose
+ * structure leaves one answer (identical candidates, a unique namespace hint, or a unique shared
+ * parent) are resolved (`resolveDisoCompletionItems`); the model's answer for a resolved source
+ * is ignored so the reading is deterministic. The class and individual prompts stay as they were,
+ * and every deterministic selection is recorded beside the model selections.
  *
  * The arm never edits the lexical prediction: `diso-global.mjs --completions` merges these
  * selections only where neither endpoint is already matched, so a lexical proposal cannot be
  * overwritten. Every call is priced against a worst-case completion ceiling before it is sent and
  * the cumulative bill is estimated from the actual token counts of the usage ledger; `--budget-cny`
  * stops the arm and records `budgetStopped` when the next call does not fit.
+ *
+ * `--repeat N` (default 1) asks each batch N times with the same prompt and keeps a pair only when
+ * at least `floor(N / 2) + 1` samples select it. DeepSeek's greedy decoding is not reproducible
+ * across calls: run 50643182142 and its control 50640272321 sent byte-identical prompts and still
+ * flipped 8 selections, losing two true positives and adding two judgeable false positives. The
+ * majority vote is the stable reading of the same question, and with N=1 it is the single sample
+ * every archived artifact used.
  *
  * `--items-only` writes the deterministic candidate inventory and exits without requiring a
  * credential, which is how the workflow's dry run and the CLI tests inspect what would be asked.
@@ -42,7 +53,7 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/diso-complete.mjs --input <cases.json> [--out completions.json] [--budget-cny 5] [--model deepseek-chat] [--batch-size 12] [--items-out items.json] [--items-only]',
+    'usage: node tools/diso-complete.mjs --input <cases.json> [--out completions.json] [--budget-cny 5] [--model deepseek-chat] [--batch-size 12] [--repeat 1] [--items-out items.json] [--items-only]',
   );
 }
 
@@ -53,10 +64,11 @@ function parseArgs(argv) {
     budgetCny: 5,
     model: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
     batchSize: 12,
+    repeat: 1,
     itemsOut: null,
     itemsOnly: false,
   };
-  const numeric = new Set(['budget-cny', 'batch-size']);
+  const numeric = new Set(['budget-cny', 'batch-size', 'repeat']);
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--help' || arg === '-h') {
@@ -83,8 +95,9 @@ function parseArgs(argv) {
       }
       if (name === 'budget-cny') options.budgetCny = parsed;
       else {
-        if (!Number.isInteger(parsed)) throw new Error('--batch-size must be an integer');
-        options.batchSize = parsed;
+        if (!Number.isInteger(parsed)) throw new Error(`--${name} must be an integer`);
+        if (name === 'batch-size') options.batchSize = parsed;
+        else options.repeat = parsed;
       }
     } else {
       throw new Error(`unknown argument ${arg}`);
@@ -137,8 +150,10 @@ async function main() {
   const classItemsByCase = new Map();
   const individualItemsByCase = new Map();
   const admittedByCase = new Map();
+  const admittedIndividualsByCase = new Map();
   let totalItems = 0;
   let totalAdmitted = 0;
+  let totalAdmittedIndividuals = 0;
   let totalBatches = 0;
   for (const entry of cases) {
     const source = dataset.ontologies[entry.source];
@@ -176,10 +191,26 @@ async function main() {
       targetIndividuals,
       individualMatched,
     );
+    const admitted = [
+      ...completionModule.admitDisoCompletionItems(classItems),
+      ...completionModule.resolveDisoCompletionItems(classItems),
+    ].sort((left, right) =>
+      left.source < right.source
+        ? -1
+        : left.source > right.source
+          ? 1
+          : left.target < right.target
+            ? -1
+            : left.target > right.target
+              ? 1
+              : 0,
+    );
+    admittedByCase.set(entry.id, admitted);
+    totalAdmitted += admitted.length;
     const admittedIndividuals =
       completionModule.admitDisoIndividualCompletionItems(individualItems);
-    admittedByCase.set(entry.id, admittedIndividuals);
-    totalAdmitted += admittedIndividuals.length;
+    admittedIndividualsByCase.set(entry.id, admittedIndividuals);
+    totalAdmittedIndividuals += admittedIndividuals.length;
     matchedByCase.set(entry.id, {
       sources: [...classMatched.sources, ...individualMatched.sources],
       targets: [...classMatched.targets, ...individualMatched.targets],
@@ -197,7 +228,8 @@ async function main() {
       tool: 'tools/diso-complete.mjs',
       items: Object.fromEntries([...classItemsByCase.entries()]),
       individualItems: Object.fromEntries([...individualItemsByCase.entries()]),
-      admittedIndividuals: Object.fromEntries([...admittedByCase.entries()]),
+      admitted: Object.fromEntries([...admittedByCase.entries()]),
+      admittedIndividuals: Object.fromEntries([...admittedIndividualsByCase.entries()]),
     };
     writeFileSync(options.itemsOut, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   }
@@ -247,8 +279,10 @@ async function main() {
     budgetCny: options.budgetCny,
     maxCompletionTokens,
     batchSize: options.batchSize,
+    repeat: options.repeat,
     items: totalItems,
-    admittedIndividuals: totalAdmitted,
+    admitted: totalAdmitted,
+    admittedIndividuals: totalAdmittedIndividuals,
     batches: totalBatches,
     calls: 0,
     promptTokens: 0,
@@ -262,6 +296,7 @@ async function main() {
     missingMatches: 0,
     dropped: { ...completionModule.emptyDisoCompletionDropped() },
     conflictsDropped: 0,
+    minorityDropped: 0,
     selections: 0,
     errors: [],
   };
@@ -288,49 +323,64 @@ async function main() {
             llms.estimateTokenUpperBound(prompt.system) +
             llms.estimateTokenUpperBound(prompt.user) +
             llms.estimateTokenUpperBound('\n\n');
-          if (
-            !llms.canAffordCall(
-              spentCny,
-              options.budgetCny,
-              promptEstimate,
-              maxCompletionTokens,
-              rates,
-            )
-          ) {
-            budgetStopped = true;
-            meta.budgetStopped += 1;
-            break outer;
+          const votes = new Map();
+          for (let sample = 0; sample < options.repeat; sample += 1) {
+            if (
+              !llms.canAffordCall(
+                spentCny,
+                options.budgetCny,
+                promptEstimate,
+                maxCompletionTokens,
+                rates,
+              )
+            ) {
+              budgetStopped = true;
+              meta.budgetStopped += 1;
+              break outer;
+            }
+            const before = tally.snapshot();
+            let reading;
+            try {
+              reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
+                temperature: 0,
+                maxTokens: maxCompletionTokens,
+              });
+            } catch (error) {
+              meta.failedCalls += 1;
+              meta.errors.push(`${entry.id}: ${error.message}`);
+              break outer;
+            }
+            meta.calls += 1;
+            const after = tally.snapshot();
+            meta.promptTokens += after.promptTokens - before.promptTokens;
+            meta.completionTokens += after.completionTokens - before.completionTokens;
+            spentCny = llms.estimateCallCostCny(meta.promptTokens, meta.completionTokens, rates);
+            if (reading.finishReason === 'length') meta.truncated += 1;
+            if (reading.content === '') meta.emptyContent += 1;
+            const parsed = completionModule.parseDisoCompletion(reading.content, batch);
+            if (!parsed.ok) {
+              if (parsed.code === 'unparsed') meta.unparsed += 1;
+              else if (parsed.code === 'not-an-object') meta.notAnObject += 1;
+              else meta.missingMatches += 1;
+              continue;
+            }
+            for (const key of Object.keys(meta.dropped)) {
+              meta.dropped[key] += parsed.dropped[key];
+            }
+            for (const selection of parsed.selections) {
+              const voteKey = `${selection.source}\u0000${selection.target}`;
+              votes.set(voteKey, (votes.get(voteKey) ?? 0) + 1);
+            }
           }
-          const before = tally.snapshot();
-          let reading;
-          try {
-            reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
-              temperature: 0,
-              maxTokens: maxCompletionTokens,
-            });
-          } catch (error) {
-            meta.failedCalls += 1;
-            meta.errors.push(`${entry.id}: ${error.message}`);
-            break outer;
+          const threshold = Math.floor(options.repeat / 2) + 1;
+          for (const [voteKey, count] of votes) {
+            if (count < threshold) {
+              meta.minorityDropped += 1;
+              continue;
+            }
+            const [source, target] = voteKey.split('\u0000');
+            selectionsByCase.get(entry.id).push({ source, target });
           }
-          meta.calls += 1;
-          const after = tally.snapshot();
-          meta.promptTokens += after.promptTokens - before.promptTokens;
-          meta.completionTokens += after.completionTokens - before.completionTokens;
-          spentCny = llms.estimateCallCostCny(meta.promptTokens, meta.completionTokens, rates);
-          if (reading.finishReason === 'length') meta.truncated += 1;
-          if (reading.content === '') meta.emptyContent += 1;
-          const parsed = completionModule.parseDisoCompletion(reading.content, batch);
-          if (!parsed.ok) {
-            if (parsed.code === 'unparsed') meta.unparsed += 1;
-            else if (parsed.code === 'not-an-object') meta.notAnObject += 1;
-            else meta.missingMatches += 1;
-            continue;
-          }
-          for (const key of Object.keys(meta.dropped)) {
-            meta.dropped[key] += parsed.dropped[key];
-          }
-          selectionsByCase.get(entry.id).push(...parsed.selections);
         }
       }
     }
@@ -346,7 +396,12 @@ async function main() {
     const seenPairs = new Set();
     const chosen = [];
     const admitted = admittedByCase.get(entry.id) ?? [];
-    const ordered = [...admitted, ...selectionsByCase.get(entry.id)].sort((left, right) =>
+    const admittedIndividuals = admittedIndividualsByCase.get(entry.id) ?? [];
+    const deterministicSources = new Set(admitted.map((selection) => selection.source));
+    const modelSelections = selectionsByCase
+      .get(entry.id)
+      .filter((selection) => !deterministicSources.has(selection.source));
+    const ordered = [...admitted, ...admittedIndividuals, ...modelSelections].sort((left, right) =>
       left.source < right.source
         ? -1
         : left.source > right.source
@@ -385,7 +440,7 @@ async function main() {
   };
   writeFileSync(options.out, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   console.log(
-    `diso completion: model=${meta.model} items=${meta.items} admittedIndividuals=${meta.admittedIndividuals} batches=${meta.batches} calls=${meta.calls} selections=${meta.selections} conflictsDropped=${meta.conflictsDropped} spentCny=${meta.spentCny} budgetCny=${meta.budgetCny} budgetStopped=${meta.budgetStopped} failedCalls=${meta.failedCalls} dropped=${JSON.stringify(meta.dropped)} complete=${meta.complete}`,
+    `diso completion: model=${meta.model} items=${meta.items} admitted=${meta.admitted} admittedIndividuals=${meta.admittedIndividuals} batches=${meta.batches} calls=${meta.calls} selections=${meta.selections} conflictsDropped=${meta.conflictsDropped} spentCny=${meta.spentCny} budgetCny=${meta.budgetCny} budgetStopped=${meta.budgetStopped} failedCalls=${meta.failedCalls} dropped=${JSON.stringify(meta.dropped)} complete=${meta.complete}`,
   );
   if (options.itemsOut !== null) console.log(`wrote items to ${options.itemsOut}`);
   console.log(`wrote completions to ${options.out}`);
