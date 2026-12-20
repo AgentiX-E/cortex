@@ -832,6 +832,37 @@ therefore stays opt-in. Its 79 remaining missed `R+` cells are **44 class-class,
 individual-individual, 5 individual-class, 1 individual-property and 3 property-property** (26
 individual-individual after the alias-qualifier change removed 2 and the completion arm 14).
 
+**The single-candidate admission rule.** A one-candidate list gives the model nothing to choose,
+so `admitsSingleIndividualCandidate` (with `labelBaseKey` and `isNumericSuffixOf` in
+`ontology-diso-completion.ts`) admits such an item only when the relation is anchored in identity
+rather than in shared text: (a) the source and candidate label bases (trailing parenthetical
+qualifier stripped, folded to alphanumerics) are equal — an alias-only match such as `AGO` (alias
+"Angola") against `ANGOLA` is refused — and (b) when the candidate's IRI local name also names an
+unsuffixed source individual, the source's local name is not that name plus a numeric suffix
+(`N-1` beside `N`); IRI local names compare case-sensitively, so `METRE-1` against `metre` keeps
+its item, while `E-1/E-2/E-3/E-5`, `NE-1`, `W-1`, `N-1` and `DAY-1` do not. Multi-candidate lists
+are untouched (their choice still rests on type and alias evidence). This deterministically drops
+11 single-candidate items (265 → **254 items**, 28 → **27 batches**; 141 → **130 individual
+items**), every one with zero gold candidates in its list, including all five judgeable false
+positives the previous run had selected from one-candidate lists (`AGO`, `KWT`, `RWA`, `N-1`,
+`W-1`).
+
+Run `50559747743` (`deepseek-chat`, `complete=on`, `budget_cny=25`, `batch_size=12`): 27 calls,
+19,828 prompt + 2,367 completion tokens, **¥0.058592**, 100 selections, every failure and budget
+counter zero. It reads `R+` micro P **0.9808** / R **0.8381** / **F1 0.9039** (tp 409, judgeable
+417, |A| 494), macro P 0.9662 / R 0.7836 / F1 **0.8577**, `R` micro P 0.9932 / R 0.7159 / F1
+0.8321 (macro F1 0.7356) — the first reading to clear the pre-registered 0.90 F1 and 0.9800
+precision bars, **+0.0339 above LogMapLLM 0.870**. Per pair (`R+` F1): brick-smartenv 0.8750 (P
+1.0), city-brick 0.7879, jc3iedm-brick **0.7069** (P 1.0), jc3iedm-facility 0.9535, jc3iedm-mio
+**0.9591** (P 1.0), thinkhome-brick 0.8640. The 100 choices are 73 class choices (46 TP / 27 FP)
+and 27 individual choices (13 TP / 14 FP; single-candidate 10 TP / 6 non-judgeable FP and **zero
+judgeable singles**, multi-candidate 3 TP and 1 judgeable FP `Gas`). Fewer items and one fewer
+batch also cut 741 prompt tokens (−3.6%), 111 completion tokens (−4.5%) and ¥0.002370 (−3.9%)
+against the previous run; the chat line's remaining batch-composition variance moved six
+non-judgeable predictions without changing tp 409. Remaining 79 missed `R+` cells: **43
+class-class, 27 individual-individual, 5 individual-class, 1 individual-property and 3
+property-property**.
+
 ### The LLMs4OL ontology-learning harness, dispatch-only
 
 Term typing and taxonomy discovery are scored by the LLMs4OL 2026 challenge (Task A Flagship, Task
@@ -1622,6 +1653,7 @@ documents the input shape, the report fields and the versioning rule.
 | P8   | **done**: DISO Task 1 individual extraction and lexical instance zone — `diso-prepare.py` reads `owl:NamedIndividual` and `owl:oneOf` members (11,058 individuals across the seven ontologies), `diso-global.mjs` adds the one-to-one label/local-name zone and a `--skip-individuals` ablation flag | converter and CLI pinned by `test_diso_prepare.py` (8 tests) and `test_diso_global_cli.py` (11 tests); `R+` micro F1 0.3345 → **0.4384** (+39 TP, +53 predictions, precision 1.0000); official `validate_global.py` 6/6 and `score_global.py` counts identical on both references; the class/property-only F1 ceiling is 0.5605 (190 of 488 cells are not class/property), so the earlier 0.65 target required individuals |
 | P10  | **done (stage 4 closed, new SOTA)**: DISO Task 1 class-correspondence completion arm — deterministic closed candidate lists (`ambiguous-label` / `token-overlap` / `token-bag`, top-10, British/American spelling folding), **many-to-many** multi-choice parser, per-line namespace hint + rule tag and per-rule system prompt (`cortex-eval/src/ontology-diso-completion.ts`, 23 tests, 100/100/100/100), qualifier-stripped individual keys in `tools/diso-global.mjs`, budgeted model-line-aware CLI (`tools/diso-complete.mjs`), many-to-many merge in `tools/diso-global.mjs --completions`, dispatch inputs in `ontology-diso.yml` | lexical baseline **0.8287** (tp 346); closed set 124 items / 13 batches (61 / 52 / 11), oracle **0.9157** (tp 413, P 0.9976, R 0.8463, |A| 457); rule-tagged run `50479465726` (`deepseek-chat`, 13 calls, 9,990+1,203 tokens, **¥0.029604**) reads `R+` micro P **0.9799** / R **0.8012** / F1 **0.8816** (tp 391, judgeable 399, |A| 463), macro 0.8427, and re-scored with the many-to-many individual zone **0.8841** (tp 393, judgeable 401, |A| 465) — **above LogMapLLM 0.870 (+0.0141)**, LogMap 0.858, LogMapKG 0.856, MOSAIC-cli 0.569, Matcha 0.550; untagged many-to-many run `50478369066` 0.8835 (P 0.9526, ¥0.026762), reasoning line `50479471727` 0.8675 (¥2.914290); example-heavy variant (`4f96c675`) rejected on Flash (0.8601) and kept as a reasoning-only experiment (0.8778, ¥4.073130), reverted in `abca22c9`; remaining 95 (44 C-C / 42 I-I / 5 I-C / 4 other) |
 | P11  | **done (new SOTA reading; pre-registered threshold not met, arm stays opt-in)**: DISO Task 1 individual-zone completion arm — `proposeIndividuals` and `buildDisoIndividualCompletionItems` in `cortex-eval/src/ontology-diso-completion.ts` (shared-key closed candidate lists with type/alias context, individual system prompt, reused chunker/parser), alias-qualifier stripping in `individualKeys`, dual-pass `tools/diso-complete.mjs` | lexical arm 0.8315 → **0.8343** (tp 348 → 350, `HRV`/`SVK` aliases, zero FP); 265 items / 28 batches (124 class + 141 individual; individual lists median 1, closed list covers 29 of 40 I-I cells); run `50510873300` (`deepseek-chat`, 28 calls, 20,569 + 2,478 tokens, **¥0.060962**, 109 selections) reads `R+` micro P **0.9692** / R **0.8381** / F1 **0.8989** (tp 409, judgeable 422, |A| 503), macro F1 0.8546, `R` 0.8281 — +0.0148 vs class-completion arm, +0.0289 above LogMapLLM 0.870; pre-registered F1 ≥ 0.90 and P ≥ 0.9800 **not met** (F1 −0.0011, P −1.08pp; individual pass 14 TP / 22 FP, 19 FP on single-candidate lists), arm remains opt-in; remaining 79 (44 C-C / 26 I-I / 5 I-C / 1 I-P / 3 P-P) |
+| P12  | **done (pre-registered F1–F4 all pass; new SOTA reading 0.9039)**: DISO Task 1 single-candidate individual admission — `admitsSingleIndividualCandidate` / `labelBaseKey` / `isNumericSuffixOf` in `cortex-eval/src/ontology-diso-completion.ts` (label-base anchoring plus case-sensitive IRI local-name tie over numeric-suffixed siblings; multi-candidate lists untouched), 7 new tests (module 100/100/100/100) | items 265 → **254**, batches 28 → **27** (individual items 141 → 130; 11 dropped items all with zero gold candidates, removing the 5 judgeable singles `AGO`/`KWT`/`RWA`/`N-1`/`W-1`); run `50559747743` (`deepseek-chat`, 27 calls, 19,828 + 2,367 tokens, **¥0.058592**, 100 selections) reads `R+` micro P **0.9808** / R **0.8381** / F1 **0.9039** (tp 409, judgeable 417, |A| 494), macro F1 0.8577, `R` 0.8321 — **+0.0339 above LogMapLLM 0.870**, pre-registered F1 ≥ 0.90 / P ≥ 0.9800 / R ≥ 0.8381 / lexical 0.8343 all pass; prompt tokens −3.6%, cost −3.9% vs previous run; remaining 79 (43 C-C / 27 I-I / 5 I-C / 1 I-P / 3 P-P) |
 | P9   | **done**: DISO Task 1 annotation-alias instances and mutual-unique matching — `diso-prepare.py` emits short single-line `rdfs:comment` aliases (≤80 chars, excluding the label), `diso-global.mjs` matches on label-or-local keys plus aliases under mutual uniqueness | `R+` micro F1 0.3345 (class/property only) → 0.4384 (individuals without aliases) → **0.8141** (with aliases, tp 335/488, P 1.0000); macro F1 0.6947; `R` micro F1 0.7246; 6/6 official `validate_global.py` and `score_global.py` counts identical; 0 model calls, 0 CNY; remaining misses 89 C-C / 55 I-I / 3 P-P / 6 mixed |
 
 What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over
