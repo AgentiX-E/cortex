@@ -221,3 +221,105 @@ class TestTheRenderingIsPriced:
         printed = capsys.readouterr().out
         assert "rendering: raw" in printed
         assert "14.26" in printed
+
+
+class TestTheWorkflowGatePricesTheRendering:
+    """§236.279 follow-up: the workflow's own gate must name the rendering it prices.
+
+    `dispatch-semantic-carry.py` priced every dispatch it sent, but the shard step re-prices the
+    whole dispatch itself and called `spend-projection.mjs` without `--rendering`. A scoped
+    capability (`KU`, `MR`, ...) then hit the projection's refusal -- `this baseline bills layered,
+    raw and the projection names none` -- so both `fact_timeline` dispatches of 2026-12-19 were
+    refused in every shard and never started. The dispatcher's argument is not a substitute for the
+    workflow's: a run started from the Actions UI has only the workflow.
+    """
+
+    def _gate_step(self) -> str:
+        yaml_text = (REPO / ".github" / "workflows" / "semantic-carry.yml").read_text(encoding="utf-8")
+        start = yaml_text.index("- name: Check the dispatch against the spend gate")
+        end = yaml_text.find("\n      - name:", start)
+        return yaml_text[start : end if end != -1 else len(yaml_text)]
+
+    def _expr(self, text: str, key: str) -> str:
+        line = next(row for row in text.splitlines() if key in row)
+        return " ".join(line.split(":", 1)[1].split())
+
+    def test_the_gate_restates_the_resolution_expression_and_nothing_else(self):
+        yaml_text = (REPO / ".github" / "workflows" / "semantic-carry.yml").read_text(encoding="utf-8")
+        resolution = self._expr(yaml_text, "CORTEX_MEMORY_RESOLUTION:")
+        gate = self._gate_step()
+        rendering = self._expr(gate, "RENDERING:")
+        assert rendering == resolution
+
+    def test_every_projection_call_in_the_gate_passes_the_rendering(self):
+        gate = self._gate_step()
+        lines = gate.splitlines()
+        calls = [i for i, row in enumerate(lines) if "spend-projection.mjs" in row]
+        assert calls, "the gate no longer calls spend-projection.mjs"
+        for index in calls:
+            invocation = " ".join(lines[index : index + 3])
+            assert '--rendering "${RENDERING}"' in invocation, invocation
+
+    def test_a_scoped_carry_dispatch_passes_the_gate_at_the_registered_projection(self):
+        import subprocess
+
+        completed = subprocess.run(
+            [
+                "node",
+                "tools/spend-projection.mjs",
+                "--report",
+                "tools/spend-baseline.json",
+                "--limit",
+                "0",
+                "--capability",
+                "KU",
+                "--runs",
+                "2",
+                "--windows",
+                "8",
+                "--thinking",
+                "multi-session+temporal",
+                "--budget",
+                "15",
+                "--rendering",
+                "raw",
+            ],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert completed.returncode == 0, completed.stderr
+        assert "rendering: raw" in completed.stdout
+        assert "72 corpora x 8 windows = 576 questions" in completed.stdout
+        assert "8.22 CNY" in completed.stdout
+
+    def test_the_scoped_refusal_the_gate_used_to_hit_is_still_enforced(self):
+        import subprocess
+
+        completed = subprocess.run(
+            [
+                "node",
+                "tools/spend-projection.mjs",
+                "--report",
+                "tools/spend-baseline.json",
+                "--limit",
+                "0",
+                "--capability",
+                "KU",
+                "--runs",
+                "2",
+                "--windows",
+                "8",
+                "--thinking",
+                "multi-session+temporal",
+                "--budget",
+                "15",
+            ],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert completed.returncode != 0
+        assert "rendering" in (completed.stdout + completed.stderr)

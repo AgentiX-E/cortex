@@ -321,6 +321,14 @@ jobs:
           CAPABILITY: ${{ inputs.capability }}
           THINKING: ${{ inputs.thinking }}
           BUDGET: ${{ inputs.budget_cny }}
+          # The projection refuses a scoped baseline without a named rendering, because
+          # `spend-baseline.json` bills layered and raw and the two differ by 20.6% on the same
+          # questions (section 236.151). `dispatch-semantic-carry.py` already passes
+          # `--rendering` from `rendering_for(pairing)`; this step did not, so every scoped
+          # dispatch was refused in ten seconds and two fact_timeline runs never started.
+          # Restated from the CORTEX_MEMORY_RESOLUTION expression below and held to it by
+          # `test_semantic_carry_spend.py`, so the two cannot drift.
+          RENDERING: ${{ (inputs.pairing == 'resolution' || inputs.pairing == 'ask') && 'layered' || 'raw' }}
         run: |
           echo "this job answers shard ${{ matrix.shard }} of ${{ matrix.shards }}; the figure below is the whole dispatch"
           if [ "${CAPABILITY}" = "all" ] || [ -z "${CAPABILITY}" ]; then
@@ -330,11 +338,11 @@ jobs:
             fi
             node tools/spend-projection.mjs --report tools/spend-baseline.json \
               --limit "${limit}" --runs "${RUNS}" --windows "${WINDOWS}" \
-              --thinking "${THINKING}" --budget "${BUDGET}"
+              --thinking "${THINKING}" --budget "${BUDGET}" --rendering "${RENDERING}"
           else
             node tools/spend-projection.mjs --report tools/spend-baseline.json \
               --limit 0 --capability "${CAPABILITY}" --runs "${RUNS}" --windows "${WINDOWS}" \
-              --thinking "${THINKING}" --budget "${BUDGET}"
+              --thinking "${THINKING}" --budget "${BUDGET}" --rendering "${RENDERING}"
           fi
 
       - name: Build packages

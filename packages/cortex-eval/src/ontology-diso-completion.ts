@@ -52,7 +52,7 @@ export const DISO_COMPLETION_MAX_CANDIDATES = 10;
 export const DISO_COMPLETION_JACCARD = 0.6;
 
 /** Why a source class was listed: a shared ambiguous label, a token-overlap neighbourhood or the same token bag. */
-export type DisoCompletionRule = 'ambiguous-label' | 'token-overlap' | 'token-bag' | 'local-name';
+export type DisoCompletionRule = 'ambiguous-label' | 'token-overlap' | 'token-bag';
 
 /** One candidate target class. */
 export type DisoCompletionCandidate = {
@@ -263,10 +263,6 @@ function parentsOf(entry: { readonly subClassOf?: readonly string[] }): readonly
  * 3. `token-bag` — no pair above, and one or more target classes carry the same stemmed token set
  *    (inflectional suffixes removed), which catches the same name written in another order,
  *    plural or `-ing` form.
- * 4. `local-name` — no pair above, and one or more target classes have an IRI local name whose
- *    folded form equals the folded source label, which catches a target whose display label is a
- *    translation or synonym while its identifier keeps the shared English name (`Substance` to
- *    `Sostanza` at `#Substance`, `Road` to `Carretera` at `#Road`).
  *
  * Items and candidate lists are sorted by code point, so the output depends on the documents alone.
  */
@@ -302,7 +298,6 @@ export function buildDisoCompletionItems(
   const byFold = new Map<string, TargetRecord[]>();
   const byToken = new Map<string, TargetRecord[]>();
   const byBag = new Map<string, TargetRecord[]>();
-  const byLocal = new Map<string, TargetRecord[]>();
   for (const record of targets) {
     if (record.folded !== null) {
       const list = byFold.get(record.folded);
@@ -318,12 +313,6 @@ export function buildDisoCompletionItems(
     if (bag !== '') {
       const list = byBag.get(bag);
       if (list === undefined) byBag.set(bag, [record]);
-      else list.push(record);
-    }
-    const local = foldLabel(localName(record.id));
-    if (local !== null) {
-      const list = byLocal.get(local);
-      if (list === undefined) byLocal.set(local, [record]);
       else list.push(record);
     }
   }
@@ -346,6 +335,7 @@ export function buildDisoCompletionItems(
     }
     if (rule === null) {
       const tokens = tokenSet(label);
+      if (tokens.size === 0) continue;
       const shared = new Map<string, number>();
       for (const token of tokens) {
         for (const record of byToken.get(token) ?? []) {
@@ -364,10 +354,9 @@ export function buildDisoCompletionItems(
         const sameBag = (byBag.get(tokenBag(tokens)) ?? []).filter(
           (record) => record.id !== entry.id,
         );
-        if (sameBag.length > 0) {
-          rule = 'token-bag';
-          chosen = [...sameBag].sort((left, right) => codePointCompare(left.id, right.id));
-        }
+        if (sameBag.length === 0) continue;
+        rule = 'token-bag';
+        chosen = [...sameBag].sort((left, right) => codePointCompare(left.id, right.id));
       } else {
         scored.sort(
           (left, right) =>
@@ -377,19 +366,6 @@ export function buildDisoCompletionItems(
         chosen = scored.map((one) => one.record);
       }
     }
-    if (rule === null && folded !== null) {
-      const seenLocal = new Set<string>();
-      const sameLocal = (byLocal.get(folded) ?? []).filter((record) => {
-        if (record.id === entry.id || seenLocal.has(record.id)) return false;
-        seenLocal.add(record.id);
-        return true;
-      });
-      if (sameLocal.length > 0) {
-        rule = 'local-name';
-        chosen = [...sameLocal].sort((left, right) => codePointCompare(left.id, right.id));
-      }
-    }
-    if (rule === null) continue;
     items.push(
       Object.freeze({
         source: entry.id,
@@ -437,7 +413,6 @@ const COMPLETION_SYSTEM_PROMPT = [
   'Choose every candidate that denotes the same concept as the source class.',
   'An ambiguous-label list holds candidates with the same name as the source: choose a candidate only when its namespace hint or parent context supports the equivalence, and choose several only when several same-named counterparts are genuinely equivalent; a shared name alone is not enough.',
   'A token-overlap or token-bag list holds lexical neighbours: choose at most one candidate, the one whose words carry the source concept (for example GetOccupancyCommand matches Occupancy Command).',
-  'A local-name list holds candidates whose identifier local name equals the source name even when the displayed label is a translation or synonym: use the namespace hint and parents to confirm the concept.',
   'Prefer candidates whose namespace hint matches the source namespace hint or whose parents match the source parents.',
   'Choose none only when no listed candidate denotes the same concept.',
   'Different source classes may choose the same candidate, and one source class may choose several candidates. Never choose a candidate that is not listed.',

@@ -265,85 +265,6 @@ describe('buildDisoCompletionItems', () => {
       ),
     ).toThrow(/jaccardThreshold/);
   });
-
-  it('lists an unmatched target by IRI local name when its label is a translation', () => {
-    const source = document('s', [
-      { id: `${S}Substance`, label: 'Substance' },
-      { id: `${S}ROAD`, label: 'ROAD' },
-    ]);
-    const target = document('t', [
-      { id: `${T}Substance`, label: 'Sostanza', subClassOf: [`${T}Entity`] },
-      { id: `${T}Road`, label: 'Carretera' },
-    ]);
-    const items = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
-    expect(items).toEqual([
-      {
-        source: `${S}ROAD`,
-        label: 'ROAD',
-        parents: [],
-        rule: 'local-name',
-        candidates: [{ id: `${T}Road`, label: 'Carretera', parents: [] }],
-      },
-      {
-        source: `${S}Substance`,
-        label: 'Substance',
-        parents: [],
-        rule: 'local-name',
-        candidates: [{ id: `${T}Substance`, label: 'Sostanza', parents: ['Entity'] }],
-      },
-    ]);
-  });
-
-  it('keeps earlier candidate rules first and applies local-name only as a fallback', () => {
-    const source = document('s', [
-      { id: `${S}Depot`, label: 'Depot' },
-      { id: `${S}Road`, label: 'Road' },
-      { id: `${S}Blank`, label: '   ' },
-    ]);
-    const target = document('t', [
-      { id: `${T}Depot`, label: 'Depot' },
-      { id: `${T}Road`, label: 'Carretera' },
-      { id: 'http://t.example/', label: 'No local name' },
-    ]);
-    const items = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
-    expect(items.map((item) => [item.source, item.rule])).toEqual([
-      [`${S}Depot`, 'token-overlap'],
-      [`${S}Road`, 'local-name'],
-    ]);
-    expect(
-      buildDisoCompletionItems(source, target, {
-        sources: [`${S}Road`],
-        targets: [`${T}Depot`],
-      }).map((item) => [item.source, item.rule]),
-    ).toEqual([]);
-    expect(
-      buildDisoCompletionItems(source, target, {
-        sources: [],
-        targets: [`${T}Road`],
-      }).map((item) => [item.source, item.rule]),
-    ).toEqual([[`${S}Depot`, 'token-overlap']]);
-  });
-
-  it('deduplicates and caps local-name candidates by id order', () => {
-    const source = document('s', [{ id: `${S}Road`, label: 'Road' }]);
-    const target = document('t', [
-      { id: `${T}Z/Road`, label: 'Carretera' },
-      { id: `${T}A/Road`, label: 'Carretera' },
-      { id: `${T}Z/Road`, label: 'Carretera' },
-    ]);
-    const capped = buildDisoCompletionItems(
-      source,
-      target,
-      { sources: [], targets: [] },
-      {
-        maxCandidates: 1,
-      },
-    );
-    expect(capped[0]?.rule).toBe('local-name');
-    expect(capped[0]?.candidates.map((one) => one.id)).toEqual([`${T}A/Road`]);
-    const all = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
-    expect(all[0]?.candidates.map((one) => one.id)).toEqual([`${T}A/Road`, `${T}Z/Road`]);
-  });
 });
 
 function itemFixture(): Parameters<typeof buildDisoCompletionPrompt>[1] {
@@ -388,7 +309,6 @@ describe('buildDisoCompletionPrompt', () => {
   it('renders source and candidate hints and parents and letters candidates in order', () => {
     const prompt = buildDisoCompletionPrompt('s-t', itemFixture());
     expect(prompt.system).toContain('closed list of candidate target classes');
-    expect(prompt.system).toContain('local-name list holds candidates');
     expect(prompt.system).toContain('Choose every candidate');
     expect(prompt.system).toContain('"choices"');
     expect(prompt.user).toContain('Pair: s-t');
