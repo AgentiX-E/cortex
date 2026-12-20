@@ -977,19 +977,34 @@ export function buildDisoIndividualCompletionItems(
  * this rule requires positive name evidence: both the source and the candidate have no short alias
  * text, and their labels fold to the same name. An item with alias text on either side stays with
  * the model because the alias may name a different member of the same-name cluster (a JC3IEDM
- * code `LOW-1` with a usage description is not the tag `Low`). The result is sorted by source and
- * target IRI, so it depends on the items alone.
+ * code `LOW-1` with a usage description is not the tag `Low`). One refinement: when the source
+ * and candidate labels are identical after whitespace folding (same spelling and same case), the
+ * descriptive source alias no longer vetoes admission, provided the candidate is alias-free and
+ * the source local name carries no `-N` numbering (a numbered local name such as `S-2` still
+ * names one member of a cluster). The result is sorted by source and target IRI, so it depends on
+ * the items alone.
  */
+function exactName(text: string): string {
+  return text.replace(/\s+/gu, ' ').trim();
+}
+
+function isNumberedLocalName(id: string): boolean {
+  return /-\d+$/u.test(localName(id));
+}
+
 export function admitDisoIndividualCompletionItems(
   items: readonly DisoIndividualCompletionItem[],
 ): readonly DisoCompletionSelection[] {
   const selections: DisoCompletionSelection[] = [];
   for (const item of items) {
     if (item.candidates.length !== 1) continue;
-    if (item.aliases.length !== 0) continue;
     const candidate = item.candidates[0] as DisoIndividualCompletionCandidate;
     if (candidate.aliases.length !== 0) continue;
-    if (normalizeName(item.label) !== normalizeName(candidate.label)) continue;
+    const aliasFree = item.aliases.length === 0;
+    const foldedMatch = normalizeName(item.label) === normalizeName(candidate.label);
+    const exactMatch =
+      exactName(item.label) === exactName(candidate.label) && !isNumberedLocalName(item.source);
+    if (!(aliasFree ? foldedMatch : exactMatch)) continue;
     selections.push(Object.freeze({ source: item.source, target: candidate.id }));
   }
   return Object.freeze(

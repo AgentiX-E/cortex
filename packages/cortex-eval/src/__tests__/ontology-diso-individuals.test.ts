@@ -377,6 +377,32 @@ describe('admitDisoIndividualCompletionItems', () => {
     ]);
   });
 
+  it('admits an alias-bearing single candidate when the labels match exactly', () => {
+    const items = [
+      item(
+        `${S}ANGOLA`,
+        'ANGOLA',
+        [candidate(`${T}ANGOLA`, 'ANGOLA')],
+        ['The ethnic group of Angolares people.'],
+      ),
+      item(`${S}N`, 'N', [candidate(`${T}N`, 'N')], ['Darkness capability.']),
+    ];
+    expect(admitDisoIndividualCompletionItems(items)).toEqual([
+      { source: `${S}ANGOLA`, target: `${T}ANGOLA` },
+      { source: `${S}N`, target: `${T}N` },
+    ]);
+  });
+
+  it('refuses alias-bearing candidates whose spelling differs by case or whose source is numbered', () => {
+    const items = [
+      item(`${S}FOOT`, 'FOOT', [candidate(`${T}Foot`, 'Foot')], ['Foot traffic.']),
+      item(`${S}MINUTE`, 'MINUTE', [candidate(`${T}minute`, 'minute')], ['A unit.']),
+      item(`${S}S-2`, 'S', [candidate(`${T}S`, 'S')], ['Small.']),
+      item(`${S}EXACT`, 'Exact', [candidate(`${T}exact`, 'Exact', ['An alias.'])], ['A note.']),
+    ];
+    expect(admitDisoIndividualCompletionItems(items)).toEqual([]);
+  });
+
   it('refuses multi-candidate lists, label mismatches and empty candidate lists', () => {
     const items = [
       item(`${S}a`, 'Alpha', [candidate(`${T}x`, 'Alpha'), candidate(`${T}y`, 'Alpha')]),
