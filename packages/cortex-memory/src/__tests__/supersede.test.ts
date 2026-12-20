@@ -343,7 +343,11 @@ describe('the adjudication', () => {
     expect(verdict).toMatchObject({ kind: 'replace', value: 'Friday', record: 0 });
   });
 
-  it('refuses a clause that carries no numeral, because a clause is not a value', () => {
+  it('refuses a clause that carries no numeral, and names the shape rather than a restatement', () => {
+    // A clause is not a value. Naming that refusal `restates` made the census report the reader's shape
+    // failure as a restatement, which the census docblock calls a different defect entirely: a run whose
+    // refusals are all `not-a-value` has a reader that returned sentences where the contract asks for a
+    // value, while a run whose refusals are `restates` has a reader that only repeated its own answer.
     const evidence = '[2023/03/12 (Sun) 11:40] user: I moved it, it is on Friday from now on.';
     const verdict = adjudicateSupersession(
       {
@@ -357,7 +361,7 @@ describe('the adjudication', () => {
       LATEST,
     );
 
-    expect(verdict).toEqual({ kind: 'keep', reason: 'restates' });
+    expect(verdict).toEqual({ kind: 'keep', reason: 'not-a-value' });
   });
 
   it('does not read the numerals of a calendar date as values', () => {
@@ -376,7 +380,66 @@ describe('the adjudication', () => {
       LATEST,
     );
 
+    expect(verdict).toEqual({ kind: 'keep', reason: 'not-a-value' });
+  });
+
+  it("refuses a span that restates the answer's own count beside another quantity", () => {
+    // `ba61f0b9` in the edge_timeline screen: the first answer was `6` (correct, gold `6`) and the later
+    // record reads "with 6 women out of 10 people". Taking the last new numeral promoted the team total
+    // `10 people` as the number of women and replaced a correct answer with a wrong one on every window.
+    // A span that still carries a count the answer already has states the answer again unless it names
+    // the transition into the new value (the `from 1250 to 1300` shape above); a count beside it belongs
+    // to another quantity.
+    const evidence =
+      "[2023/07/20 (Thu) 16:38] user: My former manager Rachel's team is a great example of a diverse team, with 6 women out of 10 people.";
+    const verdict = adjudicateSupersession(
+      {
+        changed: true,
+        later: '6 women out of 10 people',
+        when: '2023/07/20 (Thu) 16:38',
+        shape: 'three-lines',
+      },
+      '6',
+      evidence,
+      'How many women are on the team led by my former manager Rachel?',
+    );
+
     expect(verdict).toEqual({ kind: 'keep', reason: 'restates' });
+  });
+
+  it('still replaces when a span with the old count names the transition into the new value', () => {
+    const evidence = '[2023/05/01 (Mon) 10:00] user: It went from 1250 to 1300 followers.';
+    const verdict = adjudicateSupersession(
+      {
+        changed: true,
+        later: 'It went from 1250 to 1300 followers',
+        when: '2023/05/01 (Mon) 10:00',
+        shape: 'three-lines',
+      },
+      '1250',
+      evidence,
+      LATEST,
+    );
+
+    expect(verdict).toMatchObject({ kind: 'replace', value: '1300 followers', record: 0 });
+  });
+
+  it('reads an arrow between the two counts as naming the transition', () => {
+    const evidence =
+      '[2023/05/01 (Mon) 10:00] user: My follower count is 1250 -> 1300 followers now.';
+    const verdict = adjudicateSupersession(
+      {
+        changed: true,
+        later: '1250 -> 1300 followers',
+        when: '2023/05/01 (Mon) 10:00',
+        shape: 'three-lines',
+      },
+      '1250',
+      evidence,
+      LATEST,
+    );
+
+    expect(verdict).toMatchObject({ kind: 'replace', value: '1300 followers', record: 0 });
   });
 
   it('takes a numeral that ends the span, with no unit to carry', () => {
@@ -472,6 +535,7 @@ describe('the census', () => {
       'no-quote',
       'agrees',
       'restates',
+      'not-a-value',
       'asks-earlier',
       'not-in-evidence',
       'date-not-on-line',

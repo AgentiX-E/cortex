@@ -5462,6 +5462,16 @@ const SESSION_NOTE =
  * substituted sentence would be a different answer shape graded against a value, and `reply-repair`'s
  * census already measured what a list-of-quotations answer costs.
  *
+ * ## Why the instruction states the shape the adjudicator enforces
+ *
+ * `substitutedValue` accepts a numeral-free span only when it is value-shaped (at most three tokens, no
+ * comma, semicolon, question or exclamation mark) and refuses the rest as `not-a-value`. The instruction
+ * only said *shortest span*, so a reader that copied a clause instead of a value was following the words
+ * and failing the code: `ce6d2d27` (answer `Thursday`, gold `Friday`, the later turn says "on Friday") was
+ * refused on every window of the `edge_timeline` screen. The three sentences below are the same three
+ * properties the adjudicator checks — shape, same quantity, never the old value — stated where the reader
+ * can read them.
+ *
  * ## Why the instruction no longer says which error is worse (§13.369)
  *
  * It said *"that is the common case and a wrong `yes` is worse than a wrong `no`"*, and on this population
@@ -5492,12 +5502,14 @@ export function buildSupersedePrompt(
     '',
     'Reply with exactly these three lines and nothing else:',
     'CHANGED: yes',
-    'LATER: <shortest span copied character for character from the evidence, or NONE>',
+    'LATER: <the new value alone, at most three words copied character for character from the evidence, or NONE>',
     'WHEN: <the date written on the same evidence line, or NONE>',
     '',
     'Rules, and they are strict:',
     '- `CHANGED: no` only when the evidence never restates this fact with a different value.',
-    '- `LATER` must be copied, not paraphrased. A span that is not in the evidence above cannot be used.',
+    '- `LATER` is the new value for the same quantity the earlier answer names, not a clause, a sentence, or another quantity stated beside it.',
+    '- `LATER` is copied, not paraphrased: at most three words, with no comma, semicolon, question mark or exclamation mark. A span that is not in the evidence above cannot be used.',
+    '- `LATER` never repeats a value the earlier answer already carries; if the evidence states the same value again, reply `CHANGED: no`.',
     '- `WHEN` must be the date written on the line you copied `LATER` from.',
     '- Never write an explanation, a heading, or the answer to the question.',
   ].join('\n');

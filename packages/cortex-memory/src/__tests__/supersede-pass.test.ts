@@ -339,4 +339,19 @@ describe('the prompt builder', () => {
     expect(prompt).toContain('LATER:');
     expect(prompt).toContain('WHEN:');
   });
+
+  it('states the value shape the adjudicator enforces, so the reader is not asked for a span it will refuse', async () => {
+    // `substitutedValue` accepts a numeral-free span only when it is value-shaped (at most three tokens, no
+    // comma, semicolon, question or exclamation mark) and refuses the rest as `not-a-value`. The instruction
+    // only asked for "shortest span" and never stated that shape: on the edge_timeline screen `ce6d2d27`
+    // (answer `Thursday`, gold `Friday`, the later turn says "on Friday") was refused `restates` on every
+    // window, so the model was returning a clause the adjudicator could not use while the prompt gave it no
+    // rule to know that. These phrases are the contract between the two modules.
+    const { prompt } = buildSupersedePrompt('What day is the class?', 'Thursday', []);
+
+    expect(prompt).toContain('at most three words');
+    expect(prompt).toContain('not a clause');
+    expect(prompt).toContain('same quantity');
+    expect(prompt).toContain('never repeats a value the earlier answer already carries');
+  });
 });

@@ -107,6 +107,12 @@ export type SupersessionReport = {
  * carrying no value the answer does not already have, which is a property of the **pair**. The census of
  * `42976296380` read `too-long 27` and could not tell which of those 27 carried a new value, because the
  * reason was stated about the wrong thing.
+ *
+ * `not-a-value` is the second split of the same census rule: a span with no numeral that is not
+ * value-shaped is a clause, not a restatement, and the two are different reports about the reader. A run
+ * whose refusals are all `restates` has a reader that only repeated its own answer; a run whose refusals
+ * are all `not-a-value` has a reader that returned sentences where the contract asks for a value. Before
+ * the split both read `restates` and the census could not see the second defect at all.
  */
 export type SupersessionRefusal =
   | 'unreadable'
@@ -114,6 +120,7 @@ export type SupersessionRefusal =
   | 'no-quote'
   | 'agrees'
   | 'restates'
+  | 'not-a-value'
   | 'asks-earlier'
   | 'not-in-evidence'
   | 'date-not-on-line'
@@ -285,33 +292,80 @@ function unitAfter(tokens: readonly string[], index: number): string | null {
 /**
  * What the answer becomes: the value the span carries and the first answer does not.
  *
- * Three outcomes, in the order they are decided:
+ * Four outcomes, in the order they are decided:
  *
  * 1. **A new numeral.** The last one in the span, plus the unit that follows it when the next token names
  *    one. The last rather than the first because a single span that states two counts states the second
  *    about the first — the same ordering rule the pass applies across turns, applied within one span.
+ *    A span whose **first** count is one the answer already carries is the exception: unless it names the
+ *    transition into the new value (`from 1250 to 1300`), the span opens by stating the old value again
+ *    and the new count sits beside it about another quantity. `ba61f0b9` is the measurement: `6` against
+ *    "with 6 women out of 10 people" promoted the team total `10 people` and replaced a correct answer
+ *    with a wrong one on every window.
  * 2. **No numeral at all, and a value-shaped span.** `Friday` against `Thursday` has no numeral to reduce
  *    to, and substituting the span is what the mechanism did before the ceiling refused it.
  * 3. **Numerals, all of them already in the answer.** That is a restatement, and substituting it would
  *    report a conversion that never happened.
+ * 4. **No numeral, and not value-shaped.** A clause where the contract asks for a value. Reported as
+ *    `not-a-value` rather than `restates`: the reader failed the shape the prompt states, not the
+ *    relation between the two answers.
  */
-function substitutedValue(
-  span: string,
-  firstAnswer: string,
-): { readonly kind: 'value'; readonly value: string } | { readonly kind: 'restates' } {
+type SubstitutedValue =
+  | { readonly kind: 'value'; readonly value: string }
+  | { readonly kind: 'restates' }
+  | { readonly kind: 'not-a-value' };
+
+/**
+ * Words that mark a span as naming the transition into the new value.
+ *
+ * Only consulted when the span opens with a count from the answer: `from 1250 to 1300` states which end
+ * is the new one, while `6 women out of 10 people` does not. Kept short on purpose; a word that is not in
+ * the list only sends the span to `restates`, which keeps the answer it currently has.
+ */
+const TRANSITION_WORDS = new Set([
+  'became',
+  'become',
+  'becomes',
+  'changed',
+  'increased',
+  'instead',
+  'now',
+  'raised',
+  'reached',
+  'reaches',
+  'to',
+  'updated',
+  'upgraded',
+]);
+
+/** Whether the span names the transition into the new value. */
+function marksTransition(tokens: readonly string[]): boolean {
+  return tokens.some((token) => {
+    if (token === '->' || token === '→') return true;
+    return TRANSITION_WORDS.has(token.toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, ''));
+  });
+}
+
+function substitutedValue(span: string, firstAnswer: string): SubstitutedValue {
   const tokens = tokensOf(span);
+  const counts = countsOf(span);
   const known = new Set(countsOf(firstAnswer));
+  // Only the span's **first** count: an answer that simply repeats an identifier (`record number 0`)
+  // overlaps on that identifier without restating the value, while a span that opens with the count the
+  // answer states is stating that value again before it names another number.
+  const opensWithKnownCount = counts.length > 0 && known.has(counts[0] as string);
   for (let index = tokens.length - 1; index >= 0; index -= 1) {
     const token = tokens[index] as string;
     const count = countOf(token);
     if (count === null || known.has(count)) continue;
+    if (opensWithKnownCount && !marksTransition(tokens)) return { kind: 'restates' };
     const unit = unitAfter(tokens, index);
     return { kind: 'value', value: unit === null ? token : `${token} ${unit}` };
   }
-  if (countsOf(span).length === 0 && isValueShaped(span)) {
+  if (counts.length === 0 && isValueShaped(span)) {
     return { kind: 'value', value: span.trim() };
   }
-  return { kind: 'restates' };
+  return { kind: counts.length === 0 ? 'not-a-value' : 'restates' };
 }
 
 /**
@@ -557,6 +611,7 @@ export function adjudicateSupersession(
   // what the answer becomes. A span whose numerals are all already in the answer is a restatement.
   const value = substitutedValue(report.later, firstAnswer);
   if (value.kind === 'restates') return { kind: 'keep', reason: 'restates' };
+  if (value.kind === 'not-a-value') return { kind: 'keep', reason: 'not-a-value' };
 
   // The direction the question named. A replacement always hands the answer the **later** value, which is
   // the right answer to "what is it now" and the wrong answer to "what was it before", so a question that
@@ -667,6 +722,7 @@ export function emptySupersessionCensus(): {
       'no-quote': 0,
       agrees: 0,
       restates: 0,
+      'not-a-value': 0,
       'asks-earlier': 0,
       'not-in-evidence': 0,
       'date-not-on-line': 0,
