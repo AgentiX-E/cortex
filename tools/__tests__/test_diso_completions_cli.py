@@ -534,3 +534,169 @@ def test_complete_runs_the_individual_pass_with_its_own_prompt(tmp_path: Path) -
         {"source": f"{SOURCE}E", "target": f"{TARGET}E1"},
         {"source": f"{SOURCE}E", "target": f"{TARGET}E2"},
     ]
+
+
+def cross_kind_fixture() -> dict:
+    return {
+        "ontologies": {
+            "s": {
+                "document": {
+                    "id": "http://s.example/onto",
+                    "classes": [{"id": f"{SOURCE}Solo", "label": "Solo"}],
+                    "properties": [],
+                },
+                "classes": [f"{SOURCE}Solo"],
+                "properties": [],
+                "disjointness": [],
+                "individuals": [
+                    {
+                        "id": f"{SOURCE}COIL",
+                        "label": "COIL",
+                        "aliases": ["A series of connected spirals."],
+                    }
+                ],
+            },
+            "t": {
+                "document": {
+                    "id": "http://t.example/onto",
+                    "classes": [
+                        {"id": f"{TARGET}Coil", "label": "Coil", "subClassOf": [f"{TARGET}Element"]}
+                    ],
+                    "properties": [],
+                },
+                "classes": [f"{TARGET}Coil"],
+                "properties": [],
+                "disjointness": [],
+                "individuals": [{"id": f"{TARGET}CoilIndividual", "label": "Coil"}],
+            },
+        },
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}COIL", "target": f"{TARGET}Coil"},
+                    {"source": f"{SOURCE}COIL", "target": f"{TARGET}CoilIndividual"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}COIL", "target": f"{TARGET}Coil"},
+                    {"source": f"{SOURCE}COIL", "target": f"{TARGET}CoilIndividual"},
+                ],
+            }
+        ],
+    }
+
+
+def write_cross_kind_fixture(tmp_path: Path) -> Path:
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps(cross_kind_fixture()), encoding="utf-8")
+    return path
+
+
+def test_complete_items_only_lists_individual_class_items(tmp_path: Path) -> None:
+    input_path = write_cross_kind_fixture(tmp_path)
+    items_path = tmp_path / "items.json"
+    result = run_cli(
+        COMPLETE_CLI,
+        "--input",
+        str(input_path),
+        "--items-only",
+        "--items-out",
+        str(items_path),
+    )
+    assert result.returncode == 0, result.stderr
+    assert "diso completion items: cases=1 items=1 batches=1 batchSize=12" in result.stdout
+    payload = json.loads(items_path.read_text(encoding="utf-8"))
+    assert payload["items"]["s-t"] == []
+    assert payload["individualItems"]["s-t"] == []
+    items = payload["individualClassItems"]["s-t"]
+    assert [one["kind"] for one in items] == ["individual-class"]
+    assert items[0]["source"] == f"{SOURCE}COIL"
+    assert items[0]["rule"] == "exact-label"
+    assert items[0]["aliases"] == ["A series of connected spirals."]
+    assert items[0]["candidates"] == [
+        {"id": f"{TARGET}Coil", "label": "Coil", "parents": ["Element"]}
+    ]
+
+
+def test_complete_runs_the_individual_class_pass_and_keeps_cross_kind_source(
+    tmp_path: Path,
+) -> None:
+    input_path = write_cross_kind_fixture(tmp_path)
+    out_path = tmp_path / "completions.json"
+    reply = json.dumps({"matches": [{"item": 1, "choices": ["a"]}]})
+    with stub([reply]) as (base_url, recorded):
+        env = os.environ.copy()
+        env.pop("DEEPSEEK_API_KEY", None)
+        env.update({"DEEPSEEK_API_KEY": "stub-key", "DEEPSEEK_BASE_URL": base_url})
+        result = subprocess.run(
+            [
+                "node",
+                str(COMPLETE_CLI),
+                "--input",
+                str(input_path),
+                "--out",
+                str(out_path),
+                "--batch-size",
+                "12",
+            ],
+            capture_output=True,
+            text=True,
+            cwd=REPO,
+            env=env,
+            check=False,
+        )
+    assert result.returncode == 0, result.stderr
+    assert len(recorded) == 1
+    prompt = recorded[0]["messages"][0]["content"]
+    assert "map source individuals to target classes" in prompt
+    assert "source individual: COIL [onto#COIL] (alias: A series of connected spirals.) [exact-label]" in prompt
+    assert "a) target class: Coil [onto#Coil] (subclass of Element)" in prompt
+    payload = json.loads(out_path.read_text(encoding="utf-8"))
+    meta = payload["meta"]
+    assert meta["calls"] == 1
+    assert meta["items"] == 1
+    assert meta["batches"] == 1
+    assert meta["selections"] == 1
+    assert meta["conflictsDropped"] == 0
+    assert meta["complete"] is True
+    assert payload["completions"]["s-t"] == [
+        {"source": f"{SOURCE}COIL", "target": f"{TARGET}Coil"}
+    ]
+
+
+def test_global_admits_a_cross_kind_completion_reusing_a_matched_individual_source(
+    tmp_path: Path,
+) -> None:
+    input_path = write_cross_kind_fixture(tmp_path)
+    completions_path = tmp_path / "completions.json"
+    completions_path.write_text(
+        json.dumps(
+            {
+                "tool": "tools/diso-complete.mjs",
+                "completions": {
+                    "s-t": [
+                        {"source": f"{SOURCE}COIL", "target": f"{TARGET}Coil"},
+                        {"source": f"{SOURCE}COIL", "target": f"{TARGET}CoilIndividual"},
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    out_path = tmp_path / "report.json"
+    result = run_cli(
+        GLOBAL_CLI,
+        "--input",
+        str(input_path),
+        "--out",
+        str(out_path),
+        "--completions",
+        str(completions_path),
+    )
+    assert result.returncode == 0, result.stderr
+    assert "arm=lexical+completion added=1 dropped=1" in result.stdout
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=2/2/2)" in result.stdout
+    payload = json.loads(out_path.read_text(encoding="utf-8"))
+    assert payload["meta"]["completions"] == {"added": 1, "dropped": 1}

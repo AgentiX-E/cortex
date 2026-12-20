@@ -15,6 +15,17 @@
  * `proposeIndividuals` lives here as well so the lexical zone and the candidate lists compute their
  * keys with one function instead of two copies that could drift.
  *
+ * ## The cross-kind zone
+ *
+ * The DISO references also align one source individual with a target *class* (and with an
+ * individual at the same time: many-to-many across kinds). Some ontologies leave enumerated
+ * concepts untyped while another models the same concept as a class. `buildDisoIndividualClassCompletionItems`
+ * offers every untyped source individual whose folded name equals an unmatched target class name,
+ * with the class parents as context; an individual that already carries an `rdf:type` is an
+ * instance of a class and is not offered. `tools/diso-global.mjs` and `tools/diso-complete.mjs`
+ * admit such a cross-kind pair even when its source is already matched to a target individual,
+ * because the two pairs have different entity kinds and cannot collide with a lexical proposal.
+ *
  * ## Why candidates instead of an inventory
  *
  * The lexical proposer in `alignment.ts` matches a label only when it names exactly one class on
@@ -915,6 +926,153 @@ export function buildDisoIndividualCompletionPrompt(
   });
   return Object.freeze({
     system: INDIVIDUAL_COMPLETION_SYSTEM_PROMPT,
+    user: [`Pair: ${pairId}`, 'Items:', ...lines, '', 'Return the JSON object now.'].join('\n'),
+  });
+}
+
+/** One target class offered to a source individual by exact folded name. */
+export type DisoIndividualClassCandidate = {
+  readonly id: string;
+  readonly label: string;
+  readonly parents: readonly string[];
+};
+
+/**
+ * One untyped source individual whose folded name equals the folded name of at least one
+ * unmatched target class.
+ */
+export type DisoIndividualClassItem = {
+  readonly kind: 'individual-class';
+  readonly source: string;
+  readonly label: string;
+  readonly aliases: readonly string[];
+  readonly rule: 'exact-label';
+  readonly candidates: readonly DisoIndividualClassCandidate[];
+};
+
+/** One target class entry as the DISO converter writes it. */
+export type DisoClassEntry = {
+  readonly id: string;
+  readonly label?: string;
+  readonly subClassOf?: readonly string[];
+};
+
+/** Candidate-generation limits for the individual-to-class pass. */
+export type DisoIndividualClassCompletionOptions = {
+  readonly maxCandidates?: number;
+};
+
+/**
+ * List every untyped source individual whose folded label (or folded local name when unlabelled)
+ * equals the folded label (or local name) of at least one unmatched target class.
+ *
+ * An alignment can relate one source individual to both an individual and a class of the target,
+ * and some ontologies leave enumerated concepts untyped; an individual that carries an `rdf:type`
+ * is an instance of a class and is not offered to the class zone. Target classes matched by the
+ * class zone are excluded through `matchedTargets`, while the source individual may already be
+ * matched by the individual zone. Candidates are deduplicated by id, sorted by code point and
+ * capped at `maxCandidates` (1..26). Non-object entries, entries without a non-empty string id
+ * and a target class whose id equals the source individual's id are skipped.
+ */
+export function buildDisoIndividualClassCompletionItems(
+  sourceIndividuals: readonly DisoIndividualEntry[],
+  targetClasses: readonly DisoClassEntry[],
+  matchedTargets: readonly string[],
+  options: DisoIndividualClassCompletionOptions = {},
+): readonly DisoIndividualClassItem[] {
+  const maxCandidates = options.maxCandidates ?? DISO_COMPLETION_MAX_CANDIDATES;
+  if (!Number.isInteger(maxCandidates) || maxCandidates < 1 || maxCandidates > 26) {
+    throw new RangeError(
+      `maxCandidates must be an integer between 1 and 26, got ${JSON.stringify(maxCandidates)}`,
+    );
+  }
+  const matched = new Set(matchedTargets);
+  const source: readonly DisoIndividualEntry[] = Array.isArray(sourceIndividuals)
+    ? sourceIndividuals
+    : [];
+  const targets: readonly DisoClassEntry[] = Array.isArray(targetClasses) ? targetClasses : [];
+  const byFold = new Map<string, DisoClassEntry[]>();
+  for (const entry of targets) {
+    if (entry === null || typeof entry !== 'object') continue;
+    if (typeof entry.id !== 'string' || entry.id === '' || matched.has(entry.id)) continue;
+    const folded = foldLabel(labelOf(entry));
+    if (folded === null) continue;
+    const list = byFold.get(folded);
+    if (list === undefined) byFold.set(folded, [entry]);
+    else list.push(entry);
+  }
+  const items: DisoIndividualClassItem[] = [];
+  for (const entry of source) {
+    if (
+      entry === null ||
+      typeof entry !== 'object' ||
+      typeof entry.id !== 'string' ||
+      entry.id === ''
+    ) {
+      continue;
+    }
+    if (individualTypes(entry).length > 0) continue;
+    const folded = foldLabel(individualLabel(entry));
+    if (folded === null) continue;
+    const chosen = new Map<string, DisoClassEntry>();
+    for (const candidate of byFold.get(folded) ?? []) {
+      if (candidate.id === entry.id) continue;
+      chosen.set(candidate.id, candidate);
+    }
+    if (chosen.size === 0) continue;
+    const candidates = [...chosen.values()]
+      .sort((left, right) => codePointCompare(left.id, right.id))
+      .slice(0, maxCandidates)
+      .map((candidate) =>
+        Object.freeze({
+          id: candidate.id,
+          label: labelOf(candidate),
+          parents: parentsOf(candidate),
+        }),
+      );
+    items.push(
+      Object.freeze({
+        kind: 'individual-class' as const,
+        source: entry.id,
+        label: individualLabel(entry),
+        aliases: individualAliases(entry),
+        rule: 'exact-label' as const,
+        candidates: Object.freeze(candidates),
+      }),
+    );
+  }
+  return Object.freeze(items.sort((left, right) => codePointCompare(left.source, right.source)));
+}
+
+const INDIVIDUAL_CLASS_COMPLETION_SYSTEM_PROMPT = [
+  'You map source individuals to target classes between two ontologies.',
+  'An ontology sometimes models as a class a concept that the other ontology keeps only as an untyped individual (for example a named element or an enumerated concept without rdf:type), and the same source individual may also have an individual counterpart in the target, so a class counterpart is considered in addition to any individual match.',
+  'For each numbered source individual you are given a closed list of candidate target classes labelled a, b, ... whose name equals the individual name.',
+  'The source individual is shown as: label [namespace hint] (alias: ...); each candidate target class is shown as: label [namespace hint] (subclass of parents).',
+  'Choose every candidate whose target class denotes the same concept the source individual names, using the alias text and the target class parents; a shared name alone is not enough, so choose none when the names only coincide.',
+  'Choose several when several listed target classes genuinely denote that concept; choose none when no listed candidate does.',
+  'Never choose a candidate that is not listed.',
+  'Reply with a JSON object only: {"matches":[{"item":1,"choices":["a"]},{"item":2,"choices":[]}]} covering every item.',
+].join(' ');
+
+/** Build the prompt for one batch of individual-to-class items of a pair. */
+export function buildDisoIndividualClassCompletionPrompt(
+  pairId: string,
+  items: readonly DisoIndividualClassItem[],
+): DisoCompletionPrompt {
+  const lines: string[] = [];
+  items.forEach((item, position) => {
+    lines.push(
+      `${position + 1}. source individual: ${describeIndividual(item.label, [], item.aliases, item.source)} [${item.rule}]`,
+    );
+    item.candidates.forEach((candidate, index) => {
+      lines.push(
+        `   ${String.fromCharCode(97 + index)}) target class: ${describeClass(candidate.label, candidate.parents, candidate.id)}`,
+      );
+    });
+  });
+  return Object.freeze({
+    system: INDIVIDUAL_CLASS_COMPLETION_SYSTEM_PROMPT,
     user: [`Pair: ${pairId}`, 'Items:', ...lines, '', 'Return the JSON object now.'].join('\n'),
   });
 }

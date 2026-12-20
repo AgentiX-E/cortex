@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildDisoIndividualClassCompletionItems,
+  buildDisoIndividualClassCompletionPrompt,
   buildDisoIndividualCompletionItems,
   buildDisoIndividualCompletionPrompt,
   chunkDisoCompletionItems,
   parseDisoCompletion,
   proposeIndividuals,
+  type DisoClassEntry,
   type DisoIndividualEntry,
 } from '../ontology-diso-completion.js';
 
@@ -386,5 +389,135 @@ describe('individual items share the chunker and the parser', () => {
       ]);
       expect(reading.dropped.badChoice).toBe(0);
     }
+  });
+});
+
+function targetClass(
+  id: string,
+  label?: string | undefined,
+  parents: readonly string[] = [],
+): DisoClassEntry {
+  return {
+    id,
+    ...(label === undefined ? {} : { label }),
+    ...(parents.length === 0 ? {} : { subClassOf: parents }),
+  };
+}
+
+describe('buildDisoIndividualClassCompletionItems', () => {
+  it('offers an untyped individual to a case-folded target class and skips typed individuals', () => {
+    const source = [
+      entry(`${S}COIL`, 'COIL', { aliases: ['A series of connected spirals.'] }),
+      entry(`${S}TAG`, 'Tag', { types: ['http://s.example/onto#Tag'] }),
+      entry(`${S}NONE`, 'Nothing'),
+    ];
+    const target = [
+      targetClass(`${T}Coil`, 'Coil', [`${T}HeatExchanger`]),
+      targetClass(`${T}Tag`, 'Tag'),
+    ];
+    const items = buildDisoIndividualClassCompletionItems(source, target, []);
+    expect(items).toEqual([
+      {
+        kind: 'individual-class',
+        source: `${S}COIL`,
+        label: 'COIL',
+        aliases: ['A series of connected spirals.'],
+        rule: 'exact-label',
+        candidates: [{ id: `${T}Coil`, label: 'Coil', parents: ['HeatExchanger'] }],
+      },
+    ]);
+  });
+
+  it('keeps every same-named target class sorted by id and deduplicated', () => {
+    const source = [entry(`${S}REGION`, 'REGION')];
+    const target = [
+      targetClass(`${T}RegionB`, 'Region', [`${T}Space`]),
+      targetClass(`${T}RegionA`, ' region '),
+      targetClass(`${T}RegionA`, 'Region'),
+    ];
+    const items = buildDisoIndividualClassCompletionItems(source, target, []);
+    expect(items[0]?.candidates.map((one) => one.id)).toEqual([`${T}RegionA`, `${T}RegionB`]);
+    expect(items[0]?.candidates[1]?.parents).toEqual(['Space']);
+  });
+
+  it('excludes target classes already matched by the class zone and the source id itself', () => {
+    const source = [entry(`${T}Same`, 'Same'), entry(`${S}Safe`, 'SAFE')];
+    const target = [
+      targetClass(`${T}Same`, 'Same'),
+      targetClass(`${T}Matched`, 'Safe'),
+      targetClass(`${T}Safe`, 'Safe'),
+    ];
+    const items = buildDisoIndividualClassCompletionItems(source, target, [`${T}Matched`]);
+    expect(items.map((item) => item.source)).toEqual([`${S}Safe`]);
+    expect(items[0]?.candidates.map((one) => one.id)).toEqual([`${T}Safe`]);
+  });
+
+  it('falls back to local names on both sides and skips empty folded names', () => {
+    const source = [entry(`${S}Slab`), entry(`${S}blank`, '   '), entry(`${S}bad`, '(note)')];
+    const target = [
+      targetClass(`${T}Slab`),
+      targetClass(`${T}unlabelled`),
+      targetClass('http://t.example/onto/'),
+    ];
+    const items = buildDisoIndividualClassCompletionItems(source, target, []);
+    expect(items.map((item) => item.label)).toEqual(['Slab']);
+    expect(items[0]?.candidates.map((one) => one.id)).toEqual([`${T}Slab`]);
+  });
+
+  it('skips malformed entries, tolerates non-array sides and enforces the candidate cap', () => {
+    const source = [
+      null as unknown as DisoIndividualEntry,
+      { id: 7, label: 'Coil' } as unknown as DisoIndividualEntry,
+      entry('', 'Coil'),
+      entry(`${S}Coil`, 'Coil'),
+    ];
+    const target = [
+      null as unknown as DisoClassEntry,
+      { id: 5, label: 'Coil' } as unknown as DisoClassEntry,
+      targetClass('', 'Coil'),
+      targetClass(`${T}A`, 'Coil'),
+      targetClass(`${T}B`, 'Coil'),
+      targetClass(`${T}C`, 'Coil'),
+    ];
+    expect(buildDisoIndividualClassCompletionItems(source, [], [])).toEqual([]);
+    const items = buildDisoIndividualClassCompletionItems(source, target, [], { maxCandidates: 2 });
+    expect(items[0]?.candidates.map((one) => one.id)).toEqual([`${T}A`, `${T}B`]);
+    expect(
+      buildDisoIndividualClassCompletionItems(
+        'not-an-array' as unknown as readonly DisoIndividualEntry[],
+        'not-an-array' as unknown as readonly DisoClassEntry[],
+        [],
+      ),
+    ).toEqual([]);
+    for (const bad of [0, 27, 1.5, Number.NaN]) {
+      expect(() =>
+        buildDisoIndividualClassCompletionItems([], [], [], { maxCandidates: bad }),
+      ).toThrow(RangeError);
+    }
+  });
+
+  it('orders several offered individuals by source id', () => {
+    const source = [entry(`${S}SAFE`, 'Safe'), entry(`${S}COIL`, 'Coil')];
+    const target = [targetClass(`${T}Safe`, 'Safe'), targetClass(`${T}Coil`, 'Coil')];
+    const items = buildDisoIndividualClassCompletionItems(source, target, []);
+    expect(items.map((item) => item.source)).toEqual([`${S}COIL`, `${S}SAFE`]);
+    expect(items.map((item) => item.candidates[0]?.label)).toEqual(['Coil', 'Safe']);
+  });
+
+  it('renders aliases and target class parents in its own prompt', () => {
+    const items = buildDisoIndividualClassCompletionItems(
+      [entry(`${S}SAFE`, 'SAFE', { aliases: ['Secure storage.'] })],
+      [targetClass(`${T}Safe`, 'Safe', [`${T}Furniture`])],
+      [],
+    );
+    const prompt = buildDisoIndividualClassCompletionPrompt('s-t', items);
+    expect(prompt.system).toContain('map source individuals to target classes');
+    expect(prompt.user).toContain(
+      'source individual: SAFE [onto#SAFE] (alias: Secure storage.) [exact-label]',
+    );
+    expect(prompt.user).toContain('a) target class: Safe [onto#Safe] (subclass of Furniture)');
+    expect(prompt.user).toContain('Pair: s-t');
+    const parsed = parseDisoCompletion('{"matches":[{"item":1,"choices":["a"]}]}', items);
+    expect(parsed.ok && parsed.selections).toEqual([{ source: `${S}SAFE`, target: `${T}Safe` }]);
   });
 });

@@ -9,7 +9,9 @@
  * OAEI Alignment RDF per pair when `--emit-rdf` is given, so the official `scripts/score_global.py`
  * can be run on the same alignment and its counts compared with the report. `--completions` merges
  * the candidate-restricted model selections that `tools/diso-complete.mjs` wrote, only where
- * neither endpoint is already matched by the lexical zone.
+ * neither endpoint is already matched by the lexical zone; a cross-kind selection that reuses a
+ * source individual already matched to a target individual is admitted because the two pairs differ
+ * in entity kind, while an already matched target is still refused.
  *
  * ## One arm
  *
@@ -201,6 +203,7 @@ async function main() {
       }
       const baseSources = new Set(basePairs.map((pair) => pair.source));
       const baseTargets = new Set(basePairs.map((pair) => pair.target));
+      const individualSources = new Set(individualProposal.map((pair) => pair.source));
       const seenPairs = new Set(basePairs.map((pair) => `${pair.source}\u0000${pair.target}`));
       const accepted = [];
       for (const pair of extra) {
@@ -215,9 +218,18 @@ async function main() {
           );
         }
         // The DISO references align same-named entities many-to-many, so completions may share an
-        // endpoint with each other; only a lexical proposal or an exact repeat is refused.
+        // endpoint with each other; only a lexical proposal or an exact repeat is refused. A
+        // cross-kind completion may reuse a source individual that already matched a target
+        // individual, since the two pairs have different entity kinds; a matched target is still
+        // refused.
         const key = `${pair.source}\u0000${pair.target}`;
-        if (baseSources.has(pair.source) || baseTargets.has(pair.target) || seenPairs.has(key)) {
+        const reusableSource =
+          baseSources.has(pair.source) && individualSources.has(pair.source);
+        if (
+          (baseSources.has(pair.source) && !reusableSource) ||
+          baseTargets.has(pair.target) ||
+          seenPairs.has(key)
+        ) {
           completionDropped += 1;
           continue;
         }
