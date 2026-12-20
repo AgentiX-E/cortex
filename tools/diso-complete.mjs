@@ -16,6 +16,12 @@
  * lists themselves are built by `ontology-diso-completion.ts`; the parser maps the answer's
  * letters back to declared candidate IDs and refuses anything else by kind.
  *
+ * A one-candidate `ambiguous-label` item whose source class has a named superclass is admitted
+ * deterministically (`admitDisoCompletionItems`): the shared label plus a hierarchy anchor is
+ * enough evidence for a list that gives the model no choice, so the model is not asked about it.
+ * The prompts and batches for the remaining items stay exactly as they were, and the admission is
+ * recorded beside the model selections.
+ *
  * The arm never edits the lexical prediction: `diso-global.mjs --completions` merges these
  * selections only where neither endpoint is already matched, so a lexical proposal cannot be
  * overwritten. Every call is priced against a worst-case completion ceiling before it is sent and
@@ -130,7 +136,9 @@ async function main() {
   const matchedByCase = new Map();
   const classItemsByCase = new Map();
   const individualItemsByCase = new Map();
+  const admittedByCase = new Map();
   let totalItems = 0;
+  let totalAdmitted = 0;
   let totalBatches = 0;
   for (const entry of cases) {
     const source = dataset.ontologies[entry.source];
@@ -174,6 +182,9 @@ async function main() {
     });
     classItemsByCase.set(entry.id, classItems);
     individualItemsByCase.set(entry.id, individualItems);
+    const admitted = completionModule.admitDisoCompletionItems(classItems);
+    admittedByCase.set(entry.id, admitted);
+    totalAdmitted += admitted.length;
     totalItems += classItems.length + individualItems.length;
     totalBatches +=
       completionModule.chunkDisoCompletionItems(classItems, options.batchSize).length +
@@ -185,6 +196,7 @@ async function main() {
       tool: 'tools/diso-complete.mjs',
       items: Object.fromEntries([...classItemsByCase.entries()]),
       individualItems: Object.fromEntries([...individualItemsByCase.entries()]),
+      admitted: Object.fromEntries([...admittedByCase.entries()]),
     };
     writeFileSync(options.itemsOut, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   }
@@ -235,6 +247,7 @@ async function main() {
     maxCompletionTokens,
     batchSize: options.batchSize,
     items: totalItems,
+    admitted: totalAdmitted,
     batches: totalBatches,
     calls: 0,
     promptTokens: 0,
@@ -331,7 +344,8 @@ async function main() {
     const baseTargets = new Set(matched.targets);
     const seenPairs = new Set();
     const chosen = [];
-    const ordered = [...selectionsByCase.get(entry.id)].sort((left, right) =>
+    const admitted = admittedByCase.get(entry.id) ?? [];
+    const ordered = [...admitted, ...selectionsByCase.get(entry.id)].sort((left, right) =>
       left.source < right.source
         ? -1
         : left.source > right.source
@@ -370,7 +384,7 @@ async function main() {
   };
   writeFileSync(options.out, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   console.log(
-    `diso completion: model=${meta.model} items=${meta.items} batches=${meta.batches} calls=${meta.calls} selections=${meta.selections} conflictsDropped=${meta.conflictsDropped} spentCny=${meta.spentCny} budgetCny=${meta.budgetCny} budgetStopped=${meta.budgetStopped} failedCalls=${meta.failedCalls} dropped=${JSON.stringify(meta.dropped)} complete=${meta.complete}`,
+    `diso completion: model=${meta.model} items=${meta.items} admitted=${meta.admitted} batches=${meta.batches} calls=${meta.calls} selections=${meta.selections} conflictsDropped=${meta.conflictsDropped} spentCny=${meta.spentCny} budgetCny=${meta.budgetCny} budgetStopped=${meta.budgetStopped} failedCalls=${meta.failedCalls} dropped=${JSON.stringify(meta.dropped)} complete=${meta.complete}`,
   );
   if (options.itemsOut !== null) console.log(`wrote items to ${options.itemsOut}`);
   console.log(`wrote completions to ${options.out}`);

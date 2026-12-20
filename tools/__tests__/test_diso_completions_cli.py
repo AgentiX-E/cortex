@@ -534,3 +534,81 @@ def test_complete_runs_the_individual_pass_with_its_own_prompt(tmp_path: Path) -
         {"source": f"{SOURCE}E", "target": f"{TARGET}E1"},
         {"source": f"{SOURCE}E", "target": f"{TARGET}E2"},
     ]
+
+
+def anchored_fixture() -> dict:
+    data = fixture()
+    source = data["ontologies"]["s"]["document"]["classes"]
+    source[1] = {
+        "id": f"{SOURCE}Shared",
+        "label": "Shared",
+        "subClassOf": [f"{SOURCE}Root"],
+    }
+    source.append({"id": f"{SOURCE}Shared2", "label": "Shared"})
+    data["ontologies"]["s"]["classes"].append(f"{SOURCE}Shared2")
+    target = data["ontologies"]["t"]["document"]["classes"]
+    target[:] = [one for one in target if one["id"] != f"{TARGET}AlphaA"]
+    data["ontologies"]["t"]["classes"].remove(f"{TARGET}AlphaA")
+    return data
+
+
+def test_complete_admits_anchored_single_candidates_deterministically(tmp_path: Path) -> None:
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps(anchored_fixture()), encoding="utf-8")
+    items_path = tmp_path / "items.json"
+    result = run_cli(
+        COMPLETE_CLI,
+        "--input",
+        str(path),
+        "--items-only",
+        "--items-out",
+        str(items_path),
+    )
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(items_path.read_text(encoding="utf-8"))
+    assert payload["admitted"]["s-t"] == [
+        {"source": f"{SOURCE}Shared", "target": f"{TARGET}Shared"},
+    ]
+    out_path = tmp_path / "completions.json"
+    reply = json.dumps(
+        {
+            "matches": [
+                {"item": 1, "choice": "a"},
+                {"item": 2, "choice": "a"},
+                {"item": 3, "choices": []},
+            ]
+        }
+    )
+    with stub([reply]) as (base_url, recorded):
+        env = os.environ.copy()
+        env.pop("DEEPSEEK_API_KEY", None)
+        env.update({"DEEPSEEK_API_KEY": "stub-key", "DEEPSEEK_BASE_URL": base_url})
+        result = subprocess.run(
+            [
+                "node",
+                str(COMPLETE_CLI),
+                "--input",
+                str(path),
+                "--out",
+                str(out_path),
+                "--batch-size",
+                "12",
+            ],
+            capture_output=True,
+            text=True,
+            cwd=REPO,
+            env=env,
+            check=False,
+        )
+    assert result.returncode == 0, result.stderr
+    assert len(recorded) == 1
+    assert "admitted=1" in result.stdout
+    payload = json.loads(out_path.read_text(encoding="utf-8"))
+    meta = payload["meta"]
+    assert meta["admitted"] == 1
+    assert meta["selections"] == 2
+    assert meta["conflictsDropped"] == 1
+    assert payload["completions"]["s-t"] == [
+        {"source": f"{SOURCE}Depot", "target": f"{TARGET}AmmoDepot"},
+        {"source": f"{SOURCE}Shared", "target": f"{TARGET}Shared"},
+    ]
