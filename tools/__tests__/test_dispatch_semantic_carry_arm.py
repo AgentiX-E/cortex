@@ -118,12 +118,16 @@ class TestThePassIsAFunctionOfThePairing(unittest.TestCase):
         module = _module()
         self.assertEqual(module.arm_inputs(["pairing=carry"])["review_pass"], "supersede")
 
+    def test_a_review_pair_is_administered_on_the_absorbing_pass(self) -> None:
+        module = _module()
+        self.assertEqual(module.arm_inputs(["pairing=review"])["review_pass"], "supersede")
+
     def test_every_other_pairing_is_administered_on_the_shipped_pass(self) -> None:
         # The five pairings are a closed set the arm itself refuses an unknown value for, so this
         # enumerates the union rather than naming the two that came up.
         module = _module()
         for pairing in module.PAIRINGS:
-            if pairing == "carry":
+            if pairing in ("carry", "review"):
                 continue
             with self.subTest(pairing=pairing):
                 self.assertEqual(
@@ -155,7 +159,7 @@ class TestTheRegistryOwnsWhatTheScriptWrites(unittest.TestCase):
         # function of the pairing (asserted above), and everything else this script sends is
         # population or shape, which the registry does not describe.
         module = _module()
-        inputs = module.arm_inputs([f"pairing={pairing}" for pairing in module.PAIRINGS])
+        inputs = module.arm_inputs(["pairing=reference"])
         registered = _registered()
         for word, field in REGISTRY_OWNED.items():
             with self.subTest(input=word):

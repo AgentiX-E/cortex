@@ -79,9 +79,10 @@ class TestTheReviewPassReachesTheProduct(unittest.TestCase):
         source = BENCH.read_text(encoding="utf-8")
         self.assertRegex(
             source,
-            r"reviewPass:\s*armOptions\.reviewPass as ReviewPass",
-            "run-ablation.ts does not forward `reviewPass` to `CortexMemory`, so the artifact would "
-            "record a treatment the product never received -- the shape §10.10 was written for",
+            r"reviewPass:\s*treatment\.reviewPass as ReviewPass",
+            "run-ablation.ts does not forward `reviewPass` from the side's treatment to `CortexMemory`, "
+            "so the artifact would record a treatment the product never received -- the shape §10.10 "
+            "was written for",
         )
         # A forward that is overwritten by a later key is not a forward. The spread has to be inside
         # the constructor's object literal, before the closing brace of the options.

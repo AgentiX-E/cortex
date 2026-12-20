@@ -179,6 +179,9 @@ PAIRINGS = (
     # workflow cannot administer it (its arm is the reference pair), and a name one dispatcher accepts and
     # the other refuses is a dispatch that fails after it has been billed.
     "extraction",
+    # `PREREGISTRATION-SUPERSEDE-FULL.md`'s instrument: the shipped `bare` pass against `supersede` on
+    # the registered 500, in one job so the pair does not pay the corpus drift.
+    "review",
 )
 
 
@@ -257,7 +260,7 @@ CARRY_PASS = "supersede"
 
 def review_pass_for(pairing: str) -> str:
     """The pass `pairing` is administered on, as the arm itself would resolve it."""
-    return CARRY_PASS if pairing == "carry" else REGISTERED_PASS
+    return CARRY_PASS if pairing in ("carry", "review") else REGISTERED_PASS
 
 
 # The pairings whose **both sides** render `layered`, restated from `semantic-carry.yml` because the
@@ -271,7 +274,7 @@ def review_pass_for(pairing: str) -> str:
 # `test_semantic_carry_spend.py` parses the `CORTEX_MEMORY_RESOLUTION:` expression out of the YAML and
 # asserts this tuple is exactly the set of pairings it names. A pairing added to one side and not the
 # other is a red build rather than a run priced at the wrong rendering.
-LAYERED_PAIRINGS = ("resolution", "ask")
+LAYERED_PAIRINGS = ("resolution", "ask", "review")
 
 
 def rendering_for(pairing: str) -> str:
@@ -464,8 +467,9 @@ def main(argv: list[str]) -> int:
             "13.291's adoption was never priced with: the reference instruction block against the "
             "block named in `--ask`, both rendering `layered` -- and `units` is the pair "
             "`PREREG-TURN-FILL.md` was written against: the registered `turn` evidence unit against "
-            "the one named in the dispatch. The arm refuses an unknown value too, but only after the "
-            "run has been accepted and billed."
+            "the one named in the dispatch. `review` is the full-500 supersede instrument: the shipped "
+            "`bare` pass against `reviewPass=supersede`, both rendering `layered` like the registered "
+            "arm. The arm refuses an unknown value too, but only after the run has been accepted and billed."
         )
     head = req("GET", f"/repos/{REPO}/git/ref/heads/master")["object"]["sha"]
     remote_tree = req("GET", f"/repos/{REPO}/git/commits/{head}")["tree"]["sha"]

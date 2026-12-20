@@ -89,6 +89,10 @@ const UNIT_PAIRING_CONTROL = 'turn';
  *   **inside** a turn rather than which turns are carried, which is why `DESIGN-MULTI-STEP-RETRIEVAL.md`
  *   §6.1's oracle-evidence ceiling (C − S = 1.00 point, `p = 0.44`) does not bound it: that ceiling is a
  *   statement about the **set** of turns in the prompt, and this key leaves the set alone.
+ * - `review`: the same cognitive system twice, the first answer kept on one side and the supersession pass
+ *   on the other. `PREREGISTRATION-SUPERSEDE-FULL.md` asks for the full-500 net effect of the pass, and two
+ *   dispatches would pair two runs on a corpus whose between-run drift is larger than the effect; this
+ *   value puts `reviewPass` at `bare` on the control side and the dispatch's pass on the feature side.
  * - `extraction`: the same cognitive system twice, the reader shown **atoms** instead of the turns those
  *   atoms were drawn from. `PREREGISTRATION-EXTRACTION.md` §2 registers the treatment and its §4 first row
  *   writes the control as "the registered arm dispatched at the same commit" -- a second run, on a corpus
@@ -130,7 +134,8 @@ type ArmPairing =
   | 'units'
   | 'reader'
   | 'superseded'
-  | 'extraction';
+  | 'extraction'
+  | 'review';
 
 /**
  * The pairing this environment asks for. Absent and blank mean `reference`.
@@ -155,8 +160,9 @@ export function readArmPairing(raw: string | undefined): ArmPairing {
   if (trimmed === 'reader') return 'reader';
   if (trimmed === 'superseded') return 'superseded';
   if (trimmed === 'extraction') return 'extraction';
+  if (trimmed === 'review') return 'review';
   throw new Error(
-    `${PAIRING_VARIABLE} does not name a pairing: got ${JSON.stringify(raw)}. The nine are ` +
+    `${PAIRING_VARIABLE} does not name a pairing: got ${JSON.stringify(raw)}. The ten are ` +
       '`reference` (the reference pipeline against the cognitive one, which is the registered ' +
       'pair and what an unset variable means), `carry` (the cognitive system against itself ' +
       "with `semanticCarry` off, which is `S12`'s instrument), `clock` (the cognitive system " +
@@ -171,9 +177,11 @@ export function readArmPairing(raw: string | undefined): ArmPairing {
       '`PREREGISTRATION-MULTI-STEP.md` priced and barred and then had no instrument for), ' +
       '`superseded` (the cognitive system against itself with the inline superseded rendering off, ' +
       'which is the only pair whose treatment changes the bytes **inside** a turn rather than which ' +
-      'turns are carried) and `extraction` (the cognitive system against itself printing atoms instead ' +
+      'turns are carried), `extraction` (the cognitive system against itself printing atoms instead ' +
       'of turns, which is the pair `PREREGISTRATION-EXTRACTION.md` needs and the only one that can ' +
-      'make a prompt shorter and less true at once). A value that ' +
+      'make a prompt shorter and less true at once) and `review` (the cognitive system against itself ' +
+      'with the supersession pass on the feature side and the shipped bare pass on the control, which ' +
+      'is the pair the full-500 supersede registration asks for). A value that ' +
       'named none of them would publish a delta between two systems the dispatch never described.',
   );
 }
@@ -245,6 +253,15 @@ export type PairingTreatment = {
    * conclusion drawn from a dispatch that never extracted anything.
    */
   readonly extraction: boolean;
+  /**
+   * The review pass the **feature** side runs, in the arm's own spelling.
+   *
+   * A `string` for the reason `resolution` and `ask` are: the arm validates it against the product's
+   * pass list before the first call, and the dependency runs the other way. The control of a `review`
+   * pair is the named `bare` pass, which is also the shipped state, so a pair left at `bare` on both
+   * sides measures nothing and is refused.
+   */
+  readonly reviewPass: string;
 };
 
 /**
@@ -364,6 +381,15 @@ export function pairingViolation(pairing: ArmPairing, treatment: PairingTreatmen
         'to `mark` or `collapse`. Without it both sides render every turn byte-identically, the delta is ' +
         'zero by construction, and the artifact would publish a null -- and §18 would retire `I6` on that ' +
         'null at four times its price.'
+      );
+    case 'review':
+      if (treatment.reviewPass === 'supersede') return null;
+      return (
+        'CORTEX_MEMORY_AB=review pairs the cognitive system against itself with the shipped `bare` pass ' +
+        'on the control side, so the feature side must be the side that supersedes: set ' +
+        'CORTEX_MEMORY_REVIEW_PASS=supersede. Without it both sides run the control pass, the delta is ' +
+        'zero by construction, and the artifact would publish a null for a comparison that never ' +
+        'administered the supersession pass.'
       );
     case 'reference':
       // The registered pair compares two systems, so there is no one key to require: `buildBaseline` and

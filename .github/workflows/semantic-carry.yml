@@ -91,7 +91,7 @@ on:
         default: '2'
         type: string
       pairing:
-        description: 'Which two systems the sides are. `carry` puts the same cognitive system twice with `semanticCarry` off against on -- S12''s instrument. `clock` puts the same cognitive system twice with `sessionClock` off against on -- the boundary clock''s instrument, and the same shape one flag over. `resolution` puts the same cognitive system twice with `resolution` at the registered `raw` against `layered` -- C7''s instrument, and the one pair whose delta is a rendering form''s rather than a switch''s. `reference` is the arm''s registered pair (the reference pipeline against the cognitive one), which is what S10 needs: its two sides are two dispatches of one configuration differing by the turn window, so neither side is a carry arm. `ask` puts the same cognitive system twice with each route''s reference instruction block on the control side and the block named in the `ask` input on the feature side -- the pair `13.291`''s adoption should have been priced with, and the one `PREREG-CLOCK-AXIS.md` 7 asked for after run 45636994046 charged an ask with a rendering. It renders `layered` on both sides, because pricing an ask at a rendering the product does not ship is the defect that reading was withdrawn for'
+        description: 'Which two systems the sides are. `carry` puts the same cognitive system twice with `semanticCarry` off against on -- S12''s instrument. `clock` puts the same cognitive system twice with `sessionClock` off against on -- the boundary clock''s instrument, and the same shape one flag over. `resolution` puts the same cognitive system twice with `resolution` at the registered `raw` against `layered` -- C7''s instrument, and the one pair whose delta is a rendering form''s rather than a switch''s. `reference` is the arm''s registered pair (the reference pipeline against the cognitive one), which is what S10 needs: its two sides are two dispatches of one configuration differing by the turn window, so neither side is a carry arm. `ask` puts the same cognitive system twice with each route''s reference instruction block on the control side and the block named in the `ask` input on the feature side -- the pair `13.291`''s adoption should have been priced with, and the one `PREREG-CLOCK-AXIS.md` 7 asked for after run 45636994046 charged an ask with a rendering. It renders `layered` on both sides, because pricing an ask at a rendering the product does not ship is the defect that reading was withdrawn for. `review` puts the same cognitive system twice with the shipped `bare` pass on the control side and `review_pass=supersede` on the feature side -- the full-500 supersede instrument `PREREGISTRATION-SUPERSEDE-FULL.md` registers, paired in one job because two dispatches would buy the corpus drift. It renders `layered` on both sides because the registered main arm ships `layered`'
         required: false
         default: carry
         type: string
@@ -292,6 +292,12 @@ jobs:
             echo "::error::reach of zero for a mechanism that was never administered."
             exit 1
           fi
+          if [ "${PAIRING}" = "review" ] && [ "${PASS}" != "supersede" ]; then
+            echo "::error::pairing=review requires review_pass=supersede: the feature side is the pass under"
+            echo "::error::test and the control side is the shipped bare pass, so review_pass=${PASS} would"
+            echo "::error::put two controls on both sides and publish a zero for a pass never administered."
+            exit 1
+          fi
 
       # The rendering, mapped in one place and **fail-closed**. It used to be an expression with a
       # `|| '400'` tail, which meant a misspelled value fell through to the registered rendering and
@@ -333,7 +339,7 @@ jobs:
           # dispatch was refused in ten seconds and two fact_timeline runs never started.
           # Restated from the CORTEX_MEMORY_RESOLUTION expression below and held to it by
           # `test_semantic_carry_spend.py`, so the two cannot drift.
-          RENDERING: ${{ (inputs.pairing == 'resolution' || inputs.pairing == 'ask') && 'layered' || 'raw' }}
+          RENDERING: ${{ (inputs.pairing == 'resolution' || inputs.pairing == 'ask' || inputs.pairing == 'review') && 'layered' || 'raw' }}
         run: |
           echo "this job answers shard ${{ matrix.shard }} of ${{ matrix.shards }}; the figure below is the whole dispatch"
           if [ "${CAPABILITY}" = "all" ] || [ -z "${CAPABILITY}" ]; then
@@ -425,7 +431,7 @@ jobs:
           # `ask` joins `resolution` on the layered side: the ask has never been priced on the
           # rendering that ships, and a pair that measured it on `raw` would be the mistake
           # `RETRACTIONS.md` 28 withdraws, made again with an instrument that cannot be blamed.
-          CORTEX_MEMORY_RESOLUTION: ${{ (inputs.pairing == 'resolution' || inputs.pairing == 'ask') && 'layered' || 'raw' }}
+          CORTEX_MEMORY_RESOLUTION: ${{ (inputs.pairing == 'resolution' || inputs.pairing == 'ask' || inputs.pairing == 'review') && 'layered' || 'raw' }}
           CORTEX_WINDOWS: ${{ inputs.windows }}
           CORTEX_CAPABILITY: ${{ inputs.capability }}
           CORTEX_MEMORY_WORKERS: ${{ inputs.workers }}

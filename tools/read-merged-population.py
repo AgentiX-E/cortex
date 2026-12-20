@@ -69,6 +69,9 @@ PAIRINGS = (
     # because this tuple is what a reader is told can appear in `featureConfig`; a name missing here is an
     # artifact read as something it is not.
     'extraction',
+    # PREREGISTRATION-SUPERSEDE-FULL instrument, kept in step with arm-pairing.ts and the
+    # dispatchers for the same reason extraction is.
+    'review',
 )
 
 # Which `featureConfig` field says the arm built this pairing, for the pairings that put ONE FLAG of the
@@ -103,6 +106,9 @@ PAIR_FLAGS = {
     # came from. Without it an `IE` delta would be filed as a measurement of the registered pair -- the
     # mistake `PAIR_FLAGS` exists to make impossible, and the one the pre-registration prices at 12-18 CNY.
     'extraction': 'extractionPair',
+    # `PREREGISTRATION-SUPERSEDE-FULL.md`'s instrument: `reviewPass=supersede` names the treatment and only
+    # this flag says the control side ran the shipped `bare` pass in the same job.
+    'review': 'reviewPair',
 }
 
 # Derived rather than restated: a second tuple of the same names would be a second place to forget.

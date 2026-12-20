@@ -586,6 +586,17 @@ describe('the forward from the arm options into the product constructor', () => 
     // `raw` in the same job. Without it a `resolution` dispatch at one window is indistinguishable in the
     // artifact from a headline run that happened to set the form.
     expect(ARM).toContain("resolutionPair: pairing === 'resolution'");
+    expect(ARM).toContain("reviewPair: pairing === 'review'");
+  });
+
+  it('builds the review pair from the shipped bare pass and records its flag', () => {
+    // The control is the named `bare` pass rather than an absent key, so the artifact says what the
+    // control side was; the feature side reads `treatment.reviewPass` rather than `armOptions` so the
+    // supersession pass cannot land on both sides of its own instrument.
+    expect(ARM).toContain("case 'review':");
+    expect(ARM).toContain("return buildCortex({ ...armTreatment, reviewPass: 'bare' });");
+    expect(ARM).toContain('treatment.reviewPass ===');
+    expect(ARM).not.toContain("armOptions.reviewPass === 'none'");
   });
 
   it('names the same identifier that the product option type declares', () => {

@@ -1188,6 +1188,11 @@ async function main(): Promise<void> {
     // read of the parsed option there would print atoms on both -- the `resolution` defect, which cost nine
     // rounds before the pairing existed to expose it.
     extraction: armOptions.extraction !== undefined && armOptions.extraction !== 'none',
+    // The review pass's side of the pair. A `treatment` key rather than a read of `armOptions` inside
+    // `buildCortex`, for the reason `reader` and `superseded` are: under `pairing=review` the same
+    // construction is asked for twice with one pass between the sides, and a read of the parsed option
+    // there would put the supersession pass on both -- the `resolution` defect, one axis over.
+    reviewPass: armOptions.reviewPass ?? 'none',
     // Which question the extraction asks. A second key rather than part of the boolean, because the two
     // sides of `pairing=extraction` differ in *whether* the renderer runs, while `V2`'s dispatch differs in
     // *what it asks* -- and a variant spelled as `extraction: true` with a different prompt would let the
@@ -1422,12 +1427,11 @@ async function main(): Promise<void> {
       // from a configured one to a `!== undefined` check.
       // `bare` is a value of `reviewPass` at the dispatch boundary but not a member of the product's `ReviewPass`
       // union: it is a different treatment, not a different pass over the same reply. Excluded here so the cast below
-      // cannot smuggle it into a field the product would interpret as `recover`.
-      ...(armOptions.reviewPass === 'none' ||
-      armOptions.reviewPass === undefined ||
-      armOptions.reviewPass === 'bare'
+      // cannot smuggle it into a field the product would interpret as `recover`. Read from `treatment` rather than
+      // `armOptions` for the reason every treatment above is: `pairing=review` puts one pass on each side.
+      ...(treatment.reviewPass === 'none' || treatment.reviewPass === 'bare'
         ? {}
-        : { reviewPass: armOptions.reviewPass as ReviewPass }),
+        : { reviewPass: treatment.reviewPass as ReviewPass }),
       // Same conditional shape as `reviewPass`: absent is the shipped behaviour, and a present-but-false key would
       // make "the control ran" indistinguishable from "the switch was configured off" to a `!== undefined` check.
       ...(armOptions.reviewBareDecline === true ? { reviewBareDecline: true } : {}),
@@ -1660,6 +1664,11 @@ async function main(): Promise<void> {
         // `superseded` pair that left the key undefined would record the same field two different ways
         // depending on which branch built the instance.
         return buildCortex({ ...armTreatment, superseded: 'off' });
+      case 'review':
+        // The control is the shipped `bare` pass, named explicitly for the reason `superseded`'s `'off'`
+        // is: the artifact has to say what the control side **is** rather than leave the key absent.
+        // `reviewBareDecline` stays true on both sides through the spread, so the pair differs in one key.
+        return buildCortex({ ...armTreatment, reviewPass: 'bare' });
       case 'extraction':
         // The control is the **absence** of the pipeline, which `buildCortex` already expresses when
         // `treatment.extraction` is false -- so this branch flips one boolean and the construction stays one
@@ -1924,6 +1933,10 @@ async function main(): Promise<void> {
       // `PAIR_FLAGS` carries the same table on the reading side, and a pairing added here without an entry
       // there is an artifact read as the registered pair.
       extractionPair: pairing === 'extraction',
+      // The full-500 supersede pair: `reviewPass='supersede'` names the treatment and only this flag
+      // says the control side ran the shipped `bare` pass in the same job. `read-merged-population.py`'s
+      // `PAIR_FLAGS` carries the same table on the reading side.
+      reviewPair: pairing === 'review',
     },
     datasetFingerprint,
     // PREREGISTRATION-EXTRACTION.md §2's `D1`. Handed in as a reader rather than read off the feature, because

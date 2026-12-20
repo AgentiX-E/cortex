@@ -232,6 +232,29 @@ def test_the_artifact_must_agree_with_the_pairing_it_was_read_under(tmp_path):
     assert "clockPair" in result.stderr
 
 
+def test_a_review_pair_at_one_window_is_read_over_the_whole_population(tmp_path):
+    """`PREREGISTRATION-SUPERSEDE-FULL.md`'s instrument: 500 questions, one window, one flag.
+
+    The pair lives inside one job -- `bare` on the control side and `supersede` on the feature side --
+    so there is no second window to pair and the whole roster is the denominator. The artifact says
+    `reviewPair`; an artifact that says nothing is refused rather than read as the registered pair.
+    """
+    payload = document(windows=1, corpora=4)
+    payload["ablation"]["baselineCorrectByRun"] = ["1010"]
+    payload["ablation"]["featureCorrectByRun"] = ["1110"]
+    payload["featureConfig"] = {"reviewPair": True}
+    result = run(tmp_path, payload, "--windows", "1", "--pairing", "review")
+    assert result.returncode == 0, result.stderr
+    assert "whole population: n=4  delta=+1.0000" in result.stdout
+    assert "b=0 c=1" in result.stdout
+
+    absent = document(windows=1, corpora=4)
+    absent["featureConfig"] = {"reviewPair": False}
+    refused = run(tmp_path, absent, "--windows", "1", "--pairing", "review")
+    assert refused.returncode == 1
+    assert "reviewPair" in refused.stderr
+
+
 def test_the_pairing_vocabulary_is_the_arms_vocabulary():
     """Two copies of one closed set, held to each other by reading both.
 
