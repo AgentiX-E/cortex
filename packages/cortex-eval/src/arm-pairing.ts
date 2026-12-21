@@ -48,6 +48,16 @@ const PAIRING_VARIABLE = 'CORTEX_MEMORY_AB';
 const UNIT_PAIRING_CONTROL = 'turn';
 
 /**
+ * The cap the `width` pairing holds on its control side.
+ *
+ * A literal for the reason `UNIT_PAIRING_CONTROL` is one: **the control is the configuration the register's
+ * numbers were produced under, and it must not move when the product adopts a new width.** `400` is the cap
+ * every archived artifact was produced at; if `600` is adopted, that artifact stays the reading a future
+ * `width` pair is placed against, so the control keeps naming it.
+ */
+const WIDTH_PAIRING_CONTROL = 400;
+
+/**
  * The pairings this arm knows how to build.
  *
  * - `reference`: the reference pipeline against the cognitive one. The registered pair, and the
@@ -89,6 +99,12 @@ const UNIT_PAIRING_CONTROL = 'turn';
  *   **inside** a turn rather than which turns are carried, which is why `DESIGN-MULTI-STEP-RETRIEVAL.md`
  *   §6.1's oracle-evidence ceiling (C − S = 1.00 point, `p = 0.44`) does not bound it: that ceiling is a
  *   statement about the **set** of turns in the prompt, and this key leaves the set alone.
+ * - `width`: the same cognitive system twice, the registered 400-character per-turn cap on the control
+ *   side against the cap the dispatch names in `CORTEX_MEMORY_MAX_TURN_CHARS`. `PREREGISTRATION-TURN-WIDTH.md`
+ *   §1 asks for the full 500 questions with both sides in one job and calls the comparison "the BASELINE side
+ *   of this same dispatch" -- two dispatches cannot make it on a corpus whose between-run drift is 1.7-2.1pp.
+ *   This value makes that pre-registration dispatchable: the feature side's cap is the treatment, the control
+ *   side's is the registered 400, and `pairingViolation` refuses a run that leaves both sides at 400.
  * - `review`: the same cognitive system twice, the first answer kept on one side and the supersession pass
  *   on the other. `PREREGISTRATION-SUPERSEDE-FULL.md` asks for the full-500 net effect of the pass, and two
  *   dispatches would pair two runs on a corpus whose between-run drift is larger than the effect; this
@@ -135,6 +151,7 @@ type ArmPairing =
   | 'reader'
   | 'superseded'
   | 'extraction'
+  | 'width'
   | 'review';
 
 /**
@@ -160,9 +177,10 @@ export function readArmPairing(raw: string | undefined): ArmPairing {
   if (trimmed === 'reader') return 'reader';
   if (trimmed === 'superseded') return 'superseded';
   if (trimmed === 'extraction') return 'extraction';
+  if (trimmed === 'width') return 'width';
   if (trimmed === 'review') return 'review';
   throw new Error(
-    `${PAIRING_VARIABLE} does not name a pairing: got ${JSON.stringify(raw)}. The ten are ` +
+    `${PAIRING_VARIABLE} does not name a pairing: got ${JSON.stringify(raw)}. The eleven are ` +
       '`reference` (the reference pipeline against the cognitive one, which is the registered ' +
       'pair and what an unset variable means), `carry` (the cognitive system against itself ' +
       "with `semanticCarry` off, which is `S12`'s instrument), `clock` (the cognitive system " +
@@ -179,7 +197,10 @@ export function readArmPairing(raw: string | undefined): ArmPairing {
       'which is the only pair whose treatment changes the bytes **inside** a turn rather than which ' +
       'turns are carried), `extraction` (the cognitive system against itself printing atoms instead ' +
       'of turns, which is the pair `PREREGISTRATION-EXTRACTION.md` needs and the only one that can ' +
-      'make a prompt shorter and less true at once) and `review` (the cognitive system against itself ' +
+      'make a prompt shorter and less true at once), `width` (the cognitive system against itself with ' +
+      'the registered 400-character per-turn cap on the control side and the cap named in ' +
+      '`CORTEX_MEMORY_MAX_TURN_CHARS` on the feature side, which is the pair `PREREGISTRATION-TURN-WIDTH.md` ' +
+      'asks for) and `review` (the cognitive system against itself ' +
       'with the supersession pass on the feature side and the shipped bare pass on the control, which ' +
       'is the pair the full-500 supersede registration asks for). A value that ' +
       'named none of them would publish a delta between two systems the dispatch never described.',
@@ -253,6 +274,21 @@ export type PairingTreatment = {
    * conclusion drawn from a dispatch that never extracted anything.
    */
   readonly extraction: boolean;
+  /**
+   * The per-turn character cap the **feature** side renders at, or `undefined` when the arm named none.
+   *
+   * A number rather than a string because the arm's parser (`readMaxTurnChars`) validates the
+   * `<width>[:ellipsis|::match]` grammar at parse time, so by the time the treatment is built the width IS a
+   * number or absent. `undefined` is the arm's "no cap" state, which the product resolves to its registered
+   * 400 on the two capped routes -- the same bytes the control side of a `width` pair renders, which is why
+   * the refusal below refuses both `undefined` and `400`.
+   *
+   * The refusal exists because a `width` pair with the registered 400 (or no cap) on both sides renders
+   * every prompt byte-identically, and `PREREGISTRATION-TURN-WIDTH.md` §3's bar (`MR` at least +4) would then
+   * read zero for a comparison that never administered a wider turn -- after which §5.1 would close the axis
+   * on a dispatch error.
+   */
+  readonly maxTurnChars: number | undefined;
   /**
    * The review pass the **feature** side runs, in the arm's own spelling.
    *
@@ -381,6 +417,25 @@ export function pairingViolation(pairing: ArmPairing, treatment: PairingTreatmen
         'to `mark` or `collapse`. Without it both sides render every turn byte-identically, the delta is ' +
         'zero by construction, and the artifact would publish a null -- and §18 would retire `I6` on that ' +
         'null at four times its price.'
+      );
+    case 'width':
+      if (
+        treatment.maxTurnChars !== undefined &&
+        treatment.maxTurnChars !== WIDTH_PAIRING_CONTROL
+      ) {
+        return null;
+      }
+      // The `units` rung's shape for a key whose control is the registered value: a dispatcher who names
+      // the pairing and leaves `CORTEX_MEMORY_MAX_TURN_CHARS` at `400` (or unset, which the product
+      // resolves to the same cap on the two capped routes) gets two controls and a delta of exactly zero.
+      // `PREREGISTRATION-TURN-WIDTH.md` §3's bar (`MR` at least +4) would then fail for a reason that has
+      // nothing to do with the width, and §5.1 would close the axis on that null.
+      return (
+        'CORTEX_MEMORY_AB=width pairs the cognitive system against itself with the registered ' +
+        '400-character per-turn cap on the control side, so the feature side must name a different cap: ' +
+        'set CORTEX_MEMORY_MAX_TURN_CHARS=600. Without it both sides render every capped turn at 400 ' +
+        '(or at the product default, which is the same cap), the delta is zero by construction, and the ' +
+        'artifact would publish a null for a comparison that never administered a wider turn.'
       );
     case 'review':
       if (treatment.reviewPass === 'supersede') return null;

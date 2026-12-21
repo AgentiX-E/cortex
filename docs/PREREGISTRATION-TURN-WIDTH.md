@@ -21,7 +21,13 @@ One workflow input changes and no other:
 The arm is the full 500 questions with both sides in one job -- the pairing invariant of
 `PREREGISTRATION-CORTEX-MEMORY-ARM.md` §2.2 -- so the comparison is the BASELINE side of this same
 dispatch rather than an archived run from another day (time-of-day drift is 1.7–2.1 points, larger
-than any effect this arm could find).
+than any effect this arm could find). The instrument is `CORTEX_MEMORY_AB=width`
+(`packages/cortex-eval/src/arm-pairing.ts`): the control side renders at the registered 400-character
+cap and the feature side at the width this input names, with the same routes, marker, window, prompt
+budget and every other option; `pairingViolation` refuses a dispatch whose feature side names 400 or no
+cap, because both sides would render identically and publish a zero for a comparison that never
+administered a wider turn. `benchmark-cortex-memory.yml` is the dispatcher that carries this input;
+`semantic-carry.yml` refuses the pairing in its preflight because its cap is fixed at 400.
 
 ## 2. Population, and why it is the whole set
 

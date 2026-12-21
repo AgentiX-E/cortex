@@ -182,6 +182,11 @@ PAIRINGS = (
     # `PREREGISTRATION-SUPERSEDE-FULL.md`'s instrument: the shipped `bare` pass against `supersede` on
     # the registered 500, in one job so the pair does not pay the corpus drift.
     "review",
+    # the instrument of `PREREGISTRATION-TURN-WIDTH.md` §1: the registered 400-character cap against the cap
+    # named by the dispatch, in one job. This workflow cannot administer it -- its per-turn cap is fixed at
+    # 400 by the `turn_rendering` map -- so the preflight refuses it and the pair is dispatched from
+    # `benchmark-cortex-memory.yml`; the name is here so the two dispatchers keep one vocabulary.
+    "width",
 )
 
 

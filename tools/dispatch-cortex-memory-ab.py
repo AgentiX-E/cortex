@@ -178,9 +178,10 @@ ARM_BASELINE = Path(__file__).resolve().parent / "arm-config-baseline.json"
 # `units` requires a feature-side unit other than `turn` and the registered value is `turn`. A loud
 # refusal at the top of a job is the outcome this campaign wants from a leftover variable.
 #
-# The seven names are duplicated from `arm-pairing.ts` rather than imported for the reason every constant in
+# The names are duplicated from `arm-pairing.ts` rather than imported for the reason every constant in
 # this file is (this is a Python process talking to the API, and an import would make dispatching depend on
-# a TypeScript build). `test_session_clock_wiring.py` holds the two lists to each other in both directions.
+# a TypeScript build). `test_session_clock_wiring.py` holds this list and the paired dispatcher's to the
+# arm's union in both directions, so a pairing the arm builds cannot be missing from either dispatcher.
 PAIRING_VARIABLE = "CORTEX_MEMORY_AB"
 PAIRINGS = (
     "reference",
@@ -195,6 +196,15 @@ PAIRINGS = (
     # rather than reading a variable of its own, so naming the pair is the whole of what a dispatch has to do:
     # the switch and the pairing cannot disagree, and `pairingViolation` cannot fire from a dispatch.
     "extraction",
+    # `PREREGISTRATION-SUPERSEDE-FULL.md`'s instrument: the shipped `bare` pass against `supersede` on the
+    # registered 500. The workflow forwards `CORTEX_MEMORY_REVIEW_PASS` from its input, so a dispatch names
+    # the pair and overrides the pass to `supersede`; without this name the arm could build the pair and
+    # this dispatcher would refuse it before the call.
+    "review",
+    # the instrument of `PREREGISTRATION-TURN-WIDTH.md` §1: the registered 400-character cap against the cap
+    # named in `cortex_memory_max_turn_chars`, both in one job. This is the dispatcher that can administer
+    # it, because the benchmark workflow exposes that input and forwards it as `CORTEX_MEMORY_MAX_TURN_CHARS`.
+    "width",
 )
 
 # Which question the extraction asks, when the pairing above selects one at all.

@@ -72,6 +72,10 @@ PAIRINGS = (
     # PREREGISTRATION-SUPERSEDE-FULL instrument, kept in step with arm-pairing.ts and the
     # dispatchers for the same reason extraction is.
     'review',
+    # the instrument of PREREGISTRATION-TURN-WIDTH.md §1: the registered 400-character cap on the control side
+    # against the cap the dispatch names on the feature side, both in one job. Kept in step with
+    # arm-pairing.ts and the dispatchers for the same reason extraction and review are.
+    'width',
 )
 
 # Which `featureConfig` field says the arm built this pairing, for the pairings that put ONE FLAG of the
@@ -109,6 +113,10 @@ PAIR_FLAGS = {
     # `PREREGISTRATION-SUPERSEDE-FULL.md`'s instrument: `reviewPass=supersede` names the treatment and only
     # this flag says the control side ran the shipped `bare` pass in the same job.
     'review': 'reviewPair',
+    # the instrument of PREREGISTRATION-TURN-WIDTH.md §1: `maxTurnChars=600` names the treatment and only this
+    # flag says the control side rendered at the registered 400 in the same job. Without it a widened run
+    # would be filed as the registered pair, whose delta belongs to two systems rather than one cap.
+    'width': 'widthPair',
 }
 
 # Derived rather than restated: a second tuple of the same names would be a second place to forget.

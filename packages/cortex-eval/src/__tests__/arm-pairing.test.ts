@@ -69,6 +69,14 @@ describe('readArmPairing', () => {
     expect(readArmPairing('extraction')).toBe('extraction');
   });
 
+  it('reads the width pairing, which pairs the registered cap against the wider one in one job', () => {
+    // `PREREGISTRATION-TURN-WIDTH.md` §1 asks for the full 500 questions with both sides in one job and
+    // calls the comparison the baseline side of the same dispatch; before this value the arm could build
+    // two systems and two one-flag pairs, but not two caps of one system. `pairingViolation` refuses a
+    // width pair whose feature side names the registered 400, which is the control side.
+    expect(readArmPairing('width')).toBe('width');
+  });
+
   it('reads the review pairing, which pairs the shipped pass against the supersession pass', () => {
     // The full-500 supersede registration asks for one flag between two sides of one job; two dispatches
     // would buy the corpus drift the arm's opening paragraph prices above the effect.
@@ -85,6 +93,7 @@ describe('readArmPairing', () => {
     expect(readArmPairing(' Reader ')).toBe('reader');
     expect(readArmPairing(' Superseded ')).toBe('superseded');
     expect(readArmPairing(' Extraction ')).toBe('extraction');
+    expect(readArmPairing(' Width ')).toBe('width');
     expect(readArmPairing(' Review ')).toBe('review');
   });
 
@@ -102,6 +111,7 @@ describe('readArmPairing', () => {
     expect(() => readArmPairing('two-window')).toThrow(/`reader`/);
     expect(() => readArmPairing('two-window')).toThrow(/`superseded`/);
     expect(() => readArmPairing('two-window')).toThrow(/`extraction`/);
+    expect(() => readArmPairing('two-window')).toThrow(/`width`/);
     expect(() => readArmPairing('two-window')).toThrow(/`review`/);
     // The count is asserted in prose as well as by enumeration: "The three are" survived a fourth
     // member once already in this campaign's sibling selector, "The four are" survived a fifth one three
@@ -109,8 +119,8 @@ describe('readArmPairing', () => {
     // "The eight are" survived `extraction` for exactly one round -- a count in prose is the sentence a
     // reader trusts first, and it has now been wrong five times. Asserted as a number so a further member
     // has to edit this line rather than append a branch.
-    expect(() => readArmPairing('two-window')).toThrow(/The ten are/);
-    expect(() => readArmPairing('two-window')).not.toThrow(/The nine are/);
+    expect(() => readArmPairing('two-window')).toThrow(/The eleven are/);
+    expect(() => readArmPairing('two-window')).not.toThrow(/The ten are/);
   });
 });
 
@@ -132,6 +142,7 @@ describe('pairingViolation', () => {
     reader: true,
     superseded: 'mark',
     extraction: true,
+    maxTurnChars: 600,
     reviewPass: 'supersede',
   };
 
@@ -149,6 +160,7 @@ describe('pairingViolation', () => {
         reader: false,
         superseded: 'off',
         extraction: false,
+        maxTurnChars: undefined,
         reviewPass: 'bare',
       }),
     ).toBeNull();
@@ -174,6 +186,9 @@ describe('pairingViolation', () => {
     expect(pairingViolation('extraction', { ...base, extraction: false })).toContain(
       'CORTEX_MEMORY_EXTRACTION=atoms',
     );
+    expect(pairingViolation('width', { ...base, maxTurnChars: 400 })).toContain(
+      'CORTEX_MEMORY_MAX_TURN_CHARS=600',
+    );
     expect(pairingViolation('review', { ...base, reviewPass: 'bare' })).toContain(
       'CORTEX_MEMORY_REVIEW_PASS=supersede',
     );
@@ -198,6 +213,7 @@ describe('pairingViolation', () => {
       'units',
       'reader',
       'extraction',
+      'width',
       'review',
     ] as const) {
       const message = pairingViolation(pairing, {
@@ -209,6 +225,7 @@ describe('pairingViolation', () => {
         reader: false,
         superseded: 'off',
         extraction: false,
+        maxTurnChars: 400,
         reviewPass: 'bare',
       });
       expect({ pairing, saysWhatZeroMeans: /\b(null|zero)\b/.test(message ?? '') }).toEqual({
@@ -228,6 +245,7 @@ describe('pairingViolation', () => {
         reader: false,
         superseded: 'off',
         extraction: false,
+        maxTurnChars: 400,
         reviewPass: 'bare',
       }),
     ).toContain('F1');
@@ -243,6 +261,7 @@ describe('pairingViolation', () => {
         reader: false,
         superseded: 'off',
         extraction: false,
+        maxTurnChars: 400,
         reviewPass: 'bare',
       }),
     ).toContain('PREREG-TURN-FILL.md');
@@ -278,6 +297,9 @@ describe('pairingViolation', () => {
       // archived artifact printed, so a rung that accepted `false` would let a dispatch publish an
       // extraction delta from a pair with no extraction on either side.
       extraction: (treatment) => treatment.extraction,
+      // A named control like `units`: `400` and `undefined` (the arm's no-cap state, which the product
+      // resolves to the same registered cap) satisfy nothing, and any other width satisfies everything.
+      width: (treatment) => treatment.maxTurnChars !== undefined && treatment.maxTurnChars !== 400,
       review: (treatment) => treatment.reviewPass === 'supersede',
     };
     for (const [pairing, satisfied] of Object.entries(satisfactions)) {
@@ -289,23 +311,26 @@ describe('pairingViolation', () => {
                 for (const reader of [true, false]) {
                   for (const superseded of ['off', 'mark', 'collapse']) {
                     for (const extraction of [true, false]) {
-                      for (const reviewPass of ['bare', 'supersede']) {
-                        const treatment = {
-                          carry,
-                          clock,
-                          resolution,
-                          ask,
-                          units,
-                          reader,
-                          superseded,
-                          extraction,
-                          reviewPass,
-                        };
-                        expect({
-                          pairing,
-                          ...treatment,
-                          refused: pairingViolation(pairing as 'carry', treatment) !== null,
-                        }).toEqual({ pairing, ...treatment, refused: !satisfied(treatment) });
+                      for (const maxTurnChars of [400, 600]) {
+                        for (const reviewPass of ['bare', 'supersede']) {
+                          const treatment = {
+                            carry,
+                            clock,
+                            resolution,
+                            ask,
+                            units,
+                            reader,
+                            superseded,
+                            extraction,
+                            maxTurnChars,
+                            reviewPass,
+                          };
+                          expect({
+                            pairing,
+                            ...treatment,
+                            refused: pairingViolation(pairing as 'carry', treatment) !== null,
+                          }).toEqual({ pairing, ...treatment, refused: !satisfied(treatment) });
+                        }
                       }
                     }
                   }
@@ -345,6 +370,20 @@ describe('pairingViolation', () => {
         units,
         refused: false,
       });
+    }
+  });
+
+  it('refuses the registered width and the absent cap for the width pairing, and accepts every other', () => {
+    // `ask`'s and `units`' asymmetry one key over, with a second way to name the control: `undefined` is the
+    // arm's no-cap state, which the product resolves to the registered 400 on the two capped routes, so a
+    // width pair that named no cap at all would render both sides at the same width.
+    expect(pairingViolation('width', { ...base, maxTurnChars: 400 })).not.toBeNull();
+    expect(pairingViolation('width', { ...base, maxTurnChars: undefined })).not.toBeNull();
+    for (const maxTurnChars of [401, 600, 1200]) {
+      expect({
+        maxTurnChars,
+        refused: pairingViolation('width', { ...base, maxTurnChars }) !== null,
+      }).toEqual({ maxTurnChars, refused: false });
     }
   });
 });

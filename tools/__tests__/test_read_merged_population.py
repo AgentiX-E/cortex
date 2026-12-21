@@ -255,6 +255,28 @@ def test_a_review_pair_at_one_window_is_read_over_the_whole_population(tmp_path)
     assert "reviewPair" in refused.stderr
 
 
+def test_a_width_pair_is_read_over_the_whole_population_at_one_window(tmp_path):
+    """`PREREGISTRATION-TURN-WIDTH.md` §1's instrument: one cap between the sides, one window.
+
+    The pair lives inside one job -- the registered 400 on the control side and the dispatched cap on the
+    feature side -- so the whole roster is the denominator. An artifact that says nothing, or says another
+    pair's flag, is refused rather than read as the registered pair.
+    """
+    payload = document(windows=1, corpora=4, pair="widthPair")
+    payload["ablation"]["baselineCorrectByRun"] = ["1010"]
+    payload["ablation"]["featureCorrectByRun"] = ["1110"]
+    result = run(tmp_path, payload, "--windows", "1", "--pairing", "width")
+    assert result.returncode == 0, result.stderr
+    assert "whole population: n=4  delta=+1.0000" in result.stdout
+    assert "b=0 c=1" in result.stdout
+
+    absent = document(windows=1, corpora=4)
+    absent["featureConfig"] = {"widthPair": False}
+    refused = run(tmp_path, absent, "--windows", "1", "--pairing", "width")
+    assert refused.returncode == 1
+    assert "widthPair" in refused.stderr
+
+
 def test_the_pairing_vocabulary_is_the_arms_vocabulary():
     """Two copies of one closed set, held to each other by reading both.
 

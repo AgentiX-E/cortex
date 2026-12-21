@@ -168,3 +168,28 @@ def test_the_input_declares_the_three_renderings_it_accepts(tmp_path):
         assert f"`{rendering}`" in description, (
             f"turn_rendering accepts {rendering!r} but its description does not name it"
         )
+
+
+def test_the_pairing_preflight_refuses_width_before_the_corpus_download():
+    """`semantic-carry.yml`'s cap is fixed at 400 by `turn_rendering`, so a `width` dispatch here would
+    render the control on both sides and the arm would refuse it after the corpus fetch. The preflight
+    names the workflow that can administer the pair instead."""
+    step = next(
+        (step for step in _steps() if step.get("name") == "Check the pairing against the pass"),
+        None,
+    )
+    assert step is not None, "the pairing preflight step is missing from semantic-carry.yml"
+    done = subprocess.run(
+        ["bash", "-c", step["run"]],
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+            "PAIRING": "width",
+            "PASS": "bare",
+            "RENDERING": "head",
+        },
+    )
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "pairing=width" in done.stdout + done.stderr
+    assert "benchmark-cortex-memory.yml" in done.stdout + done.stderr

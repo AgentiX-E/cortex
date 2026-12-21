@@ -298,6 +298,13 @@ jobs:
             echo "::error::put two controls on both sides and publish a zero for a pass never administered."
             exit 1
           fi
+          if [ "${PAIRING}" = "width" ]; then
+            echo "::error::pairing=width is not dispatchable from this workflow: its per-turn cap is fixed"
+            echo "::error::at 400 by the turn_rendering map, so the feature side would render the control and"
+            echo "::error::the arm would refuse it. Use benchmark-cortex-memory.yml with CORTEX_MEMORY_AB=width"
+            echo "::error::and cortex_memory_max_turn_chars=600."
+            exit 1
+          fi
 
       # The rendering, mapped in one place and **fail-closed**. It used to be an expression with a
       # `|| '400'` tail, which meant a misspelled value fell through to the registered rendering and

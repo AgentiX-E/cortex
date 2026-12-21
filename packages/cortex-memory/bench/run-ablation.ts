@@ -1193,6 +1193,13 @@ async function main(): Promise<void> {
     // construction is asked for twice with one pass between the sides, and a read of the parsed option
     // there would put the supersession pass on both -- the `resolution` defect, one axis over.
     reviewPass: armOptions.reviewPass ?? 'none',
+    // The per-turn cap's side of the pair. A `treatment` key rather than a read of `armOptions` inside
+    // `buildCortex`, for the reason `reader` and `superseded` are: under `pairing=width` the same construction
+    // is asked for twice with one cap between the sides, and a read of the parsed option there would render
+    // both at the treatment width -- the `resolution` defect, one axis over. `undefined` is the arm's "no
+    // cap" state, which the product resolves to its registered 400 on the two capped routes; `pairingViolation`
+    // refuses that and 400 on the feature side because both make the pair two controls.
+    maxTurnChars: armOptions.maxTurnChars,
     // Which question the extraction asks. A second key rather than part of the boolean, because the two
     // sides of `pairing=extraction` differ in *whether* the renderer runs, while `V2`'s dispatch differs in
     // *what it asks* -- and a variant spelled as `extraction: true` with a different prompt would let the
@@ -1489,7 +1496,13 @@ async function main(): Promise<void> {
       // which is why the same value is echoed in the log line below and projected into the
       // artifact's config: a spread deleted here would leave the run's own log and its own
       // config claiming a treatment the prompt never received.
-      ...(armOptions.maxTurnChars === undefined ? {} : { maxTurnChars: armOptions.maxTurnChars }),
+      //
+      // `treatment.maxTurnChars` rather than `armOptions.maxTurnChars`, for the reason `reader` and
+      // `superseded` give: under `pairing=width` this same construction is asked for twice with one cap
+      // between the sides, and a read of the parsed option here would render the control at the treatment
+      // width and publish a null for a comparison that never differed. The `width` pairing's control branch
+      // writes `400` into this same field, so both sides take the same conditional spread.
+      ...(treatment.maxTurnChars === undefined ? {} : { maxTurnChars: treatment.maxTurnChars }),
       // §13.187.6D's mark. Spread only when named, for the reason every conditional spread in this
       // constructor is: `none` IS the historical rendering and is expressed by NOT passing the key,
       // so a run that names no marker reproduces every archived capped prompt byte for byte. The
@@ -1664,6 +1677,13 @@ async function main(): Promise<void> {
         // `superseded` pair that left the key undefined would record the same field two different ways
         // depending on which branch built the instance.
         return buildCortex({ ...armTreatment, superseded: 'off' });
+      case 'width':
+        // The one key whose control is the registered **width** rather than an absent or `false` one. `400`
+        // is a literal for the reason `ask`'s `'route'` and `units`'s `'turn'` are: the control is the
+        // configuration every archived artifact was produced under, and it must not move when the product
+        // adopts a wider default. Both sides keep the same `maxTurnCharsRoutes`, marker and window through
+        // the spread, so the pair differs in the cap and nothing else.
+        return buildCortex({ ...armTreatment, maxTurnChars: 400 });
       case 'review':
         // The control is the shipped `bare` pass, named explicitly for the reason `superseded`'s `'off'`
         // is: the artifact has to say what the control side **is** rather than leave the key absent.
@@ -1933,6 +1953,10 @@ async function main(): Promise<void> {
       // `PAIR_FLAGS` carries the same table on the reading side, and a pairing added here without an entry
       // there is an artifact read as the registered pair.
       extractionPair: pairing === 'extraction',
+      // PREREGISTRATION-TURN-WIDTH.md §1's pair: `maxTurnChars=600` names the treatment and only this flag
+      // says the control side rendered at the registered `400` in the same job. `read-merged-population.py`'s
+      // `PAIR_FLAGS` carries the same table on the reading side.
+      widthPair: pairing === 'width',
       // The full-500 supersede pair: `reviewPass='supersede'` names the treatment and only this flag
       // says the control side ran the shipped `bare` pass in the same job. `read-merged-population.py`'s
       // `PAIR_FLAGS` carries the same table on the reading side.

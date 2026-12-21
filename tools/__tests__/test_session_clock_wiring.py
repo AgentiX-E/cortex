@@ -274,6 +274,55 @@ def test_the_paired_workflow_derives_the_clock_from_the_pairing() -> None:
     )
 
 
+def test_the_arm_dispatcher_and_the_arm_agree_on_the_closed_set() -> None:
+    """The other dispatcher's copy of the same closed set.
+
+    The paired workflow's copy was held to the arm's union; this workflow's copy was not, and it had
+    drifted -- `review` and `width` were buildable by the arm and refused by `arm_pairing()` before the
+    dispatch. One vocabulary across the arm and both dispatchers is what the test below and this one
+    together pin.
+    """
+    module = load(DISPATCH, 'dispatch_cortex_memory_ab')
+    source = read(ROOT / 'packages/cortex-eval/src/arm-pairing.ts')
+    union = re.search(r"type ArmPairing =[ \t]*\n?([^;]+);", source)
+    assert union is not None, 'arm-pairing.ts has no `ArmPairing` union'
+    arm_names = sorted(re.findall(r"'(\w+)'", union.group(1)))
+    assert arm_names == sorted(module.PAIRINGS), (
+        f'the arm builds {arm_names} and the arm dispatcher accepts {sorted(module.PAIRINGS)}: a '
+        'dispatch of the missing one is refused before it is sent.'
+    )
+    assert module.arm_pairing({module.PAIRING_VARIABLE: ' Width '}) == 'width'
+    assert module.arm_pairing({module.PAIRING_VARIABLE: 'review'}) == 'review'
+
+
+def test_the_width_pair_is_wired_into_the_arm_the_workflow_and_the_readback() -> None:
+    """The five links of `PREREGISTRATION-TURN-WIDTH.md` §1's instrument, each one load-bearing.
+
+    The pairing is the comparison; the arm must read the cap from the treatment (a read of `armOptions`
+    inside the constructor would render the control at the treatment width), build the control side at
+    the registered 400, and record `widthPair` so the readback can refuse an artifact from another pair.
+    The benchmark workflow is the dispatcher that exposes the cap input this arm is registered on.
+    """
+    bench = read(BENCH)
+    assert 'maxTurnChars: armOptions.maxTurnChars,' in bench, (
+        'run-ablation.ts does not put the width in the treatment record, so the pair cannot split it'
+    )
+    assert 'treatment.maxTurnChars === undefined' in bench and (
+        '{ maxTurnChars: treatment.maxTurnChars }' in bench
+    ), 'buildCortex still reads the width from armOptions, which would render both sides at one cap'
+    assert "case 'width':" in bench and 'maxTurnChars: 400' in bench, (
+        'buildPairBaseline has no width branch holding the registered 400 cap on the control side'
+    )
+    assert "widthPair: pairing === 'width'" in bench, (
+        'the artifact does not record widthPair, so a readback would file the run as the registered pair'
+    )
+    workflow = read(WORKFLOW)
+    assert "CORTEX_MEMORY_AB: ${{ vars.CORTEX_MEMORY_AB || 'reference' }}" in workflow
+    assert (
+        'CORTEX_MEMORY_MAX_TURN_CHARS: ${{ github.event.inputs.cortex_memory_max_turn_chars }}' in workflow
+    ), 'the benchmark workflow does not forward the width input the width pair is dispatched with'
+
+
 def test_the_pair_dispatcher_and_the_arm_agree_on_the_closed_set() -> None:
     """Two copies of one grammar, held to each other by reading both.
 
