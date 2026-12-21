@@ -36,13 +36,6 @@
  * item's rule tag so the model can use vocabulary and provenance evidence rather than the label
  * alone.
  *
- * ## Resolving a shared token-overlap target
- *
- * `token-overlap` is a similarity rule, so two source classes can reach the same target with
- * different scores. `resolveDisoTokenOverlapTargets` keeps the unique closest source when every
- * accepted selection into a target comes from a `token-overlap` list; ties, mixed-rule groups and
- * single selections stay as the references' many-to-many shape.
- *
  * ## What is pure arithmetic here
  *
  * Everything except the HTTP call and the JSON file I/O: the item builder, the prompt, the chunker
@@ -261,14 +254,6 @@ function tokenSet(text: string): ReadonlySet<string> {
   );
 }
 
-/** Jaccard similarity of two token sets; two empty sets have similarity zero. */
-function tokenJaccard(left: ReadonlySet<string>, right: ReadonlySet<string>): number {
-  let intersection = 0;
-  for (const token of left) if (right.has(token)) intersection += 1;
-  const union = left.size + right.size - intersection;
-  return union === 0 ? 0 : intersection / union;
-}
-
 /**
  * Normalise a token to its stem for the token-bag rule.
  *
@@ -389,10 +374,11 @@ export function buildDisoCompletionItems(
         }
       }
       const scored: { readonly record: TargetRecord; readonly jaccard: number }[] = [];
-      for (const id of shared.keys()) {
+      for (const [id, intersection] of shared) {
         if (id === entry.id) continue;
         const record = targetById.get(id) as TargetRecord;
-        const jaccard = tokenJaccard(tokens, record.tokens);
+        const union = tokens.size + record.tokens.size - intersection;
+        const jaccard = intersection / union;
         if (jaccard >= jaccardThreshold) scored.push({ record, jaccard });
       }
       if (scored.length === 0) {
@@ -529,80 +515,6 @@ export function resolveDisoCompletionItems(
         codePointCompare(left.source, right.source) || codePointCompare(left.target, right.target),
     ),
   );
-}
-
-/**
- * Keep the closest token-overlap source when several sources reach the same target.
- *
- * A `token-overlap` candidate list is ranked by Jaccard similarity, so two different source
- * classes can reach the same target with different scores: run 50711306822 aligned `Depot,
- * ammunition` to `Ammunition Depot` at Jaccard 1.0 and `Depot, missile ammunition` to the same
- * target at 0.667, the second pair being the one judgeable false positive of that rule. When
- * every accepted selection into a target comes from `token-overlap` items and exactly one of
- * them holds the strictly highest similarity, only that selection is kept. A tied maximum, a
- * group with any non-`token-overlap` (or individual) member, or a target selected once is
- * returned unchanged: the references align same-named entities many-to-many, and an
- * `ambiguous-label` list shares one folded label by construction, so its candidates always tie.
- *
- * The result is the input order with dropped selections removed and depends on the items and
- * selections alone.
- */
-export function resolveDisoTokenOverlapTargets(
-  items: readonly DisoCompletionItem[],
-  selections: readonly DisoCompletionSelection[],
-): readonly DisoCompletionSelection[] {
-  const bySource = new Map<string, DisoCompletionItem>();
-  for (const item of items) {
-    if (item.rule === 'token-overlap') bySource.set(item.source, item);
-  }
-  if (bySource.size === 0) return selections;
-  type Scored = {
-    readonly selection: DisoCompletionSelection;
-    readonly similarity: number | null;
-  };
-  const groups = new Map<string, Scored[]>();
-  for (const selection of selections) {
-    const item = bySource.get(selection.source);
-    const candidate = item?.candidates.find((one) => one.id === selection.target);
-    const similarity =
-      item === undefined || candidate === undefined
-        ? null
-        : tokenJaccard(tokenSet(item.label), tokenSet(candidate.label));
-    const group = groups.get(selection.target);
-    if (group === undefined) groups.set(selection.target, [{ selection, similarity }]);
-    else group.push({ selection, similarity });
-  }
-  const dropped = new Set<DisoCompletionSelection>();
-  for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    const scored: { readonly selection: DisoCompletionSelection; readonly similarity: number }[] =
-      [];
-    let mixed = false;
-    for (const entry of group) {
-      if (entry.similarity === null) {
-        mixed = true;
-        break;
-      }
-      scored.push({ selection: entry.selection, similarity: entry.similarity });
-    }
-    if (mixed) continue;
-    let best = -1;
-    let winners = 0;
-    for (const entry of scored) {
-      if (entry.similarity > best) {
-        best = entry.similarity;
-        winners = 1;
-      } else if (entry.similarity === best) {
-        winners += 1;
-      }
-    }
-    if (winners !== 1) continue;
-    for (const entry of scored) {
-      if (entry.similarity < best) dropped.add(entry.selection);
-    }
-  }
-  if (dropped.size === 0) return selections;
-  return selections.filter((selection) => !dropped.has(selection));
 }
 
 /** The two fields the chunker and the parser read, so class and individual items share them. */
