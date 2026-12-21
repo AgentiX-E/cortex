@@ -582,6 +582,68 @@ def test_case_variant_extension_pairs_a_unique_source_with_an_unclaimed_target(
     }
 
 
+def test_head_noun_extension_pairs_an_unmatched_source_with_its_contained_target(
+    tmp_path: Path,
+) -> None:
+    """An unmatched composite name reaches the unclaimed target whose tokens it contains."""
+    source = {
+        "document": {
+            "id": "http://s.example/onto",
+            "classes": [
+                {"id": f"{SOURCE}Air_compressor", "label": "Air compressor"},
+                {"id": f"{SOURCE}Other", "label": "Other"},
+            ],
+            "properties": [],
+        },
+        "classes": [f"{SOURCE}Air_compressor", f"{SOURCE}Other"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [],
+    }
+    target = {
+        "document": {
+            "id": "http://t.example/onto",
+            "classes": [
+                {"id": f"{TARGET}Compressor", "label": "Compressor"},
+                {"id": f"{TARGET}Other", "label": "Other"},
+            ],
+            "properties": [],
+        },
+        "classes": [f"{TARGET}Compressor", f"{TARGET}Other"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}Air_compressor", "target": f"{TARGET}Compressor"},
+                    {"source": f"{SOURCE}Other", "target": f"{TARGET}Other"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}Air_compressor", "target": f"{TARGET}Compressor"},
+                    {"source": f"{SOURCE}Other", "target": f"{TARGET}Other"},
+                ],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    out_path = tmp_path / "report.json"
+    result = run_cli("--input", str(input_path), "--out", str(out_path))
+    assert result.returncode == 0, result.stderr
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=2/2/2)" in result.stdout
+    assert json.loads(out_path.read_text(encoding="utf-8"))["meta"] == {
+        "arm": "lexical",
+        "headNounExtensions": 1,
+    }
+
+
 def test_extension_completions_accept_an_unclaimed_same_name_target_only(tmp_path: Path) -> None:
     """The model's same-name extension is accepted only when the source is already matched to a
     same-name counterpart and the target is still unclaimed."""

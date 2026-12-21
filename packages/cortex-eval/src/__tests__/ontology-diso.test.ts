@@ -11,6 +11,7 @@ import {
   aggregateDiso,
   extendDisoCaseVariantPairs,
   extendDisoClassAliasPairs,
+  extendDisoHeadNounPairs,
   extendDisoIndividualClassPairs,
   extendDisoPropertyPairs,
   scoreDisoDataset,
@@ -665,5 +666,156 @@ describe('extendDisoCaseVariantPairs', () => {
     ]);
     expect(extendDisoCaseVariantPairs(ontology([], []), target, none)).toEqual([]);
     expect(extendDisoCaseVariantPairs(source, ontology([], []), none)).toEqual([]);
+  });
+});
+
+describe('extendDisoHeadNounPairs', () => {
+  function ontology(
+    classes: readonly { readonly id: string; readonly label?: string }[],
+    individuals: readonly { readonly id: string; readonly label?: string }[],
+  ): DisoEntityOntology {
+    return { document: { classes }, individuals };
+  }
+  const none = { sources: [], targets: [] };
+
+  it('pairs an unmatched source with the unclaimed same-kind target whose tokens are a proper subset', () => {
+    const source = ontology([{ id: `${S}Air_compressor`, label: 'Air compressor' }], []);
+    const target = ontology([{ id: `${T}Compressor`, label: 'Compressor' }], []);
+    expect(extendDisoHeadNounPairs(source, target, none)).toEqual([
+      { source: `${S}Air_compressor`, target: `${T}Compressor` },
+    ]);
+  });
+
+  it('keeps only the maximum-overlap target of a source', () => {
+    const source = ontology(
+      [{ id: `${S}NetworkSecurityPolicyCode`, label: 'NetworkSecurityPolicyCode' }],
+      [],
+    );
+    const target = ontology(
+      [
+        { id: `${T}NetworkSecurityPolicy`, label: 'NetworkSecurityPolicy' },
+        { id: `${T}SecurityPolicy`, label: 'Security Policy' },
+      ],
+      [],
+    );
+    expect(extendDisoHeadNounPairs(source, target, none)).toEqual([
+      { source: `${S}NetworkSecurityPolicyCode`, target: `${T}NetworkSecurityPolicy` },
+    ]);
+  });
+
+  it('refuses a target that is the best candidate of two sources', () => {
+    const source = ontology(
+      [
+        { id: `${S}Air_compressor`, label: 'Air compressor' },
+        { id: `${S}Gas_compressor`, label: 'Gas compressor' },
+      ],
+      [],
+    );
+    const target = ontology([{ id: `${T}Compressor`, label: 'Compressor' }], []);
+    expect(extendDisoHeadNounPairs(source, target, none)).toEqual([]);
+  });
+
+  it('requires the same kind, skips claimed sources and targets, and refuses self-pairs', () => {
+    const source = ontology([{ id: `${S}DimmerSwitch`, label: 'DimmerSwitch' }], []);
+    const classTarget = ontology([], [{ id: `${T}Dimmer`, label: 'Dimmer' }]);
+    expect(extendDisoHeadNounPairs(source, classTarget, none)).toEqual([]);
+    const target = ontology([{ id: `${T}Dimmer`, label: 'Dimmer' }], []);
+    expect(
+      extendDisoHeadNounPairs(source, target, { sources: [`${S}DimmerSwitch`], targets: [] }),
+    ).toEqual([]);
+    expect(
+      extendDisoHeadNounPairs(source, target, { sources: [], targets: [`${T}Dimmer`] }),
+    ).toEqual([]);
+    const shared = 'http://shared.example#Switch';
+    const selfSource = ontology([{ id: shared, label: 'On Off Switch' }], []);
+    const selfTarget = ontology([{ id: shared, label: 'Switch' }], []);
+    expect(extendDisoHeadNounPairs(selfSource, selfTarget, none)).toEqual([]);
+  });
+
+  it('splits camel-case and acronym boundaries and pairs individuals of the same kind', () => {
+    const source = ontology(
+      [],
+      [
+        { id: `${S}HTTPServer`, label: 'HTTPServer' },
+        { id: `${S}DimmerSwitch`, label: 'DimmerSwitch' },
+      ],
+    );
+    const target = ontology(
+      [],
+      [
+        { id: `${T}Server`, label: 'Server' },
+        { id: `${T}Dimmer`, label: 'Dimmer' },
+      ],
+    );
+    expect(extendDisoHeadNounPairs(source, target, none)).toEqual([
+      { source: `${S}DimmerSwitch`, target: `${T}Dimmer` },
+      { source: `${S}HTTPServer`, target: `${T}Server` },
+    ]);
+  });
+
+  it('falls back to the local name, skips over-long names and returns nothing for empty inputs', () => {
+    const long = 'One Two Three Four Five Six Seven Eight Nine Ten Eleven';
+    const source = ontology(
+      [
+        { id: `${S}Air_compressor` },
+        { id: `${S}LongName`, label: long },
+        { id: `${S}`, label: '   ' },
+      ],
+      [],
+    );
+    const target = ontology(
+      [
+        { id: `${T}Compressor`, label: 'Compressor' },
+        { id: `${T}Eleven`, label: 'Eleven' },
+        { id: `${T}`, label: '   ' },
+      ],
+      [],
+    );
+    expect(extendDisoHeadNounPairs(source, target, none)).toEqual([
+      { source: `${S}Air_compressor`, target: `${T}Compressor` },
+    ]);
+    expect(extendDisoHeadNounPairs(ontology([], []), target, none)).toEqual([]);
+    expect(extendDisoHeadNounPairs(source, ontology([], []), none)).toEqual([]);
+  });
+
+  it('drops a lower-overlap subset that appears after the best one', () => {
+    const source = ontology([{ id: `${S}Alpha_Beta_Gamma`, label: 'Alpha Beta Gamma' }], []);
+    const target = ontology(
+      [
+        { id: `${T}AlphaBeta`, label: 'Alpha Beta' },
+        { id: `${T}Gamma`, label: 'Gamma' },
+      ],
+      [],
+    );
+    expect(extendDisoHeadNounPairs(source, target, none)).toEqual([
+      { source: `${S}Alpha_Beta_Gamma`, target: `${T}AlphaBeta` },
+    ]);
+  });
+
+  it('pairs an unmatched source with every unclaimed target sharing its best token set', () => {
+    const source = ontology([{ id: `${S}Air_compressor`, label: 'Air compressor' }], []);
+    const target = ontology(
+      [
+        { id: `${T}Compressor`, label: 'Compressor' },
+        { id: `${T}compressor`, label: 'compressor' },
+      ],
+      [],
+    );
+    expect(extendDisoHeadNounPairs(source, target, none)).toEqual([
+      { source: `${S}Air_compressor`, target: `${T}Compressor` },
+      { source: `${S}Air_compressor`, target: `${T}compressor` },
+    ]);
+  });
+
+  it('ignores a target whose token set is not a proper subset of the source', () => {
+    const source = ontology([{ id: `${S}Shop`, label: 'Shop' }], []);
+    const target = ontology(
+      [
+        { id: `${T}Shop`, label: 'Shop' },
+        { id: `${T}ShopFront`, label: 'Shop Front' },
+      ],
+      [],
+    );
+    expect(extendDisoHeadNounPairs(source, target, none)).toEqual([]);
   });
 });

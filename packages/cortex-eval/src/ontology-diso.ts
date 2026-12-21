@@ -597,3 +597,102 @@ export function extendDisoCaseVariantPairs(
   }
   return Object.freeze(pairs.sort(byPair));
 }
+
+const HEAD_NOUN_MAX_TOKENS = 10;
+
+function headNounTokens(entry: DisoNamedEntity): readonly string[] | null {
+  const key = classTokenKey(classPrimaryName(entry));
+  if (key === null) return null;
+  const words = key.split(' ');
+  if (words.length > HEAD_NOUN_MAX_TOKENS) return null;
+  return words;
+}
+
+function tokenSetKey(words: readonly string[]): string {
+  return [...words].sort().join(' ');
+}
+
+type DisoHeadNounCandidate = { readonly id: string; readonly kind: 'class' | 'individual' };
+
+/**
+ * Extend the alignment with head-noun pairs: an unmatched source whose name carries a target's
+ * name as a proper token subset.
+ *
+ * DISO references align a composite source name (`Air compressor`, `Apartment building`,
+ * `NetworkSecurityPolicyCode`) with its head noun in the other vocabulary (`Compressor`,
+ * `Apartment`, `NetworkSecurityPolicy`). The class and individual proposers pair whole names and
+ * token bags only, so a target whose tokens are a strict subset of the source's tokens is never
+ * proposed. This function pairs an unclaimed same-kind target that is a proper non-empty token
+ * subset of an unmatched source, keeping only each source's maximum-overlap targets (smallest
+ * extra-token count) and only targets that are the best candidate of exactly one source. A target
+ * shared by two sources is refused rather than guessed; self-pairs, equal token sets, sources
+ * already matched as a source, targets already claimed, and names longer than ten tokens are
+ * skipped. No label, IRI or reference constant is read.
+ */
+export function extendDisoHeadNounPairs(
+  source: DisoEntityOntology,
+  target: DisoEntityOntology,
+  matched: DisoMatchedEntities,
+): readonly DisoPair[] {
+  const usedSources = new Set(matched.sources);
+  const usedTargets = new Set(matched.targets);
+  const targetsByKey = new Map<string, DisoHeadNounCandidate[]>();
+  const indexTarget = (entry: DisoNamedEntity, kind: 'class' | 'individual'): void => {
+    if (usedTargets.has(entry.id)) return;
+    const tokens = headNounTokens(entry);
+    if (tokens === null) return;
+    const key = `${kind}\u0000${tokenSetKey(tokens)}`;
+    const list = targetsByKey.get(key);
+    if (list === undefined) targetsByKey.set(key, [{ id: entry.id, kind }]);
+    else list.push({ id: entry.id, kind });
+  };
+  for (const entry of target.document.classes) indexTarget(entry, 'class');
+  for (const entry of target.individuals) indexTarget(entry, 'individual');
+  const bestBySource = new Map<string, readonly string[]>();
+  const considerSource = (entry: DisoNamedEntity, kind: 'class' | 'individual'): void => {
+    if (usedSources.has(entry.id)) return;
+    const tokens = headNounTokens(entry);
+    if (tokens === null) return;
+    const unique = [...new Set(tokens)];
+    if (unique.length < 2) return;
+    let bestExtra = Number.POSITIVE_INFINITY;
+    let bestTargets: string[] = [];
+    const total = 1 << unique.length;
+    for (let mask = 1; mask < total - 1; mask += 1) {
+      const subset: string[] = [];
+      for (let bit = 0; bit < unique.length; bit += 1) {
+        if ((mask & (1 << bit)) !== 0) subset.push(unique[bit] as string);
+      }
+      const key = tokenSetKey(subset);
+      const candidates = targetsByKey.get(`${kind}\u0000${key}`);
+      if (candidates === undefined) continue;
+      const extra = unique.length - subset.length;
+      if (extra < bestExtra) {
+        bestExtra = extra;
+        bestTargets = [];
+      }
+      if (extra !== bestExtra) continue;
+      for (const candidate of candidates) {
+        if (candidate.id !== entry.id) bestTargets.push(candidate.id);
+      }
+    }
+    if (bestExtra === Number.POSITIVE_INFINITY || bestTargets.length === 0) return;
+    bestBySource.set(entry.id, bestTargets);
+  };
+  for (const entry of source.document.classes) considerSource(entry, 'class');
+  for (const entry of source.individuals) considerSource(entry, 'individual');
+  const targetPartners = new Map<string, number>();
+  for (const targets of bestBySource.values()) {
+    for (const targetId of targets) {
+      targetPartners.set(targetId, (targetPartners.get(targetId) ?? 0) + 1);
+    }
+  }
+  const pairs: DisoPair[] = [];
+  for (const [sourceId, targets] of bestBySource) {
+    for (const targetId of targets) {
+      if (targetPartners.get(targetId) !== 1) continue;
+      pairs.push({ source: sourceId, target: targetId });
+    }
+  }
+  return Object.freeze(pairs.sort(byPair));
+}

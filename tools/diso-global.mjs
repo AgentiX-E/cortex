@@ -6,8 +6,9 @@
  * reference sets — is `tools/diso-prepare.py`, because the kernel has no XML parser. This tool
  * reads the converted JSON, proposes the kernel's lexical class and property zones, extends the
  * class zone with `skos:altLabel` synonym pairs, fills unclaimed target classes from same-named
- * source individuals, adds unique case-variant same-kind pairs, accepts the model's same-name
- * extension decisions for already-matched sources, and extends the property zone with
+ * source individuals, adds unique case-variant same-kind pairs, pairs unmatched composite names
+ * with their unclaimed head-noun targets, accepts the model's same-name extension decisions for
+ * already-matched sources, and extends the property zone with
  * label-normalised pairs,
  * and scores them with the tested arithmetic in `packages/cortex-eval/dist/ontology-diso.js`. It emits one
  * OAEI Alignment RDF per pair when `--emit-rdf` is given, so the official `scripts/score_global.py`
@@ -193,6 +194,7 @@ async function main() {
   let classAliasExtensionCount = 0;
   let crossKindExtensionCount = 0;
   let caseVariantExtensionCount = 0;
+  let headNounExtensionCount = 0;
   let extensionCompletionCount = 0;
   const predictions = {};
   if (options.emitRdf !== null) mkdirSync(options.emitRdf, { recursive: true });
@@ -319,6 +321,19 @@ async function main() {
     );
     caseVariantExtensionCount += caseVariantExtensions.length;
     pairs = canonicalPairs([...pairs, ...caseVariantExtensions]);
+    // The head-noun pass runs after every same-name and cross-kind zone: an unmatched source whose
+    // name carries an unclaimed same-kind target's name as a proper token subset is paired with
+    // its maximum-overlap target, and only when that target is the best candidate of one source.
+    const headNounExtensions = scorer.extendDisoHeadNounPairs(
+      { document: source.document, individuals: sourceIndividuals },
+      { document: target.document, individuals: targetIndividuals },
+      {
+        sources: pairs.map((pair) => pair.source),
+        targets: pairs.map((pair) => pair.target),
+      },
+    );
+    headNounExtensionCount += headNounExtensions.length;
+    pairs = canonicalPairs([...pairs, ...headNounExtensions]);
     if (extensions !== null) {
       const extra = extensions[entry.id] ?? [];
       if (!Array.isArray(extra)) {
@@ -371,9 +386,8 @@ async function main() {
       ...(caseVariantExtensionCount === 0
         ? {}
         : { caseVariantExtensions: caseVariantExtensionCount }),
-      ...(extensionCompletionCount === 0
-        ? {}
-        : { extensionCompletions: extensionCompletionCount }),
+      ...(headNounExtensionCount === 0 ? {} : { headNounExtensions: headNounExtensionCount }),
+      ...(extensionCompletionCount === 0 ? {} : { extensionCompletions: extensionCompletionCount }),
       ...(propertyExtensionCount === 0 ? {} : { propertyExtensions: propertyExtensionCount }),
       ...(completions === null
         ? {}
