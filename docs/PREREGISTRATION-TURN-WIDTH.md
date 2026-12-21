@@ -1,6 +1,6 @@
 # Pre-registration: the per-turn cap at 600 characters
 
-**Status:** pending — not dispatched, or dispatched and not yet read: no Result section exists for it.
+**Status:** decided — run `50853748071` — dispatched and read; §8 is the outcome and the decision is not adopted (the axis closes).
 
 Written before dispatch. The measurement that motivates it is `MEASURE-TURN-WIDTH.md`; the defect it
 addresses is `FAILURE-ANATOMY.md` §1 and §3.
@@ -123,3 +123,38 @@ If the reading passes §4 and survives §5:
 
 Nothing about the width is adopted from this document. It is adopted from the artifact, and only if
 the artifact says what §3 predicts.
+
+
+## 8. Outcome: the width moved nothing and the axis closes
+
+Run `50853748071` (head `aefcb80f`, workflow `Benchmark (cortex-memory A/B)`, `success`) read the
+full 500 questions x 4 runs with `featureConfig.widthPair=true`, `maxTurnChars=600` on
+`multi-session,temporal` (control side at 400), `turnCutMarker=none`, `resolution=layered`. It used
+5,361 calls, 29,396,566 prompt tokens (28,335,120 cache hits), 2,974,899 completion tokens; the
+bill is **16.714613 CNY** (feature/control ratio **1.0061**). The three earlier dispatches
+(`50800518041`, `50815989679`, `50833114456`) completed all eight passes and were killed at the
+end-of-run embedding-cache persist before any artifact was written; their projected cost
+(51.48 CNY) remains unconfirmed.
+
+| gate | threshold | measured | verdict |
+| --- | --- | --- | --- |
+| **F1** `MR` gain | `MR` **>= +4 questions** (102 -> >=106) | four-pass mean **109.0 -> 109.5 (+0.5)**; first repetition **110 -> 109 (-1)** | **not met** |
+| **F2** `TR` guard | no more than 3 questions lost (120 -> >=117) | four-pass mean **120.25 -> 120.75 (+0.5)**; first repetition **121 -> 120 (-1)** | pass |
+| **F3** internal control | `IE`, `KU`, `ABS`, `assistant`: `promptChars` identical on every question | **150/150**, **72/72**, **30/30**, **56/56** identical in both length and digest | pass |
+| **F4** cost | bill <= **1.02x**; median `promptChars` within **+-2%** | bill **1.0061x** (8.05 vs 8.10 CNY on the two sides); median delivered prompt **23,811.5 -> 23,813.0 (+0.006%)** | pass |
+| **F5** capability guard | no capability drops 3 or more questions | four-pass mean deltas **IE +0.25, ABS 0, MR +0.5, TR +0.5, KU +0.25**; first repetition **IE +2, MR -1, TR -1, KU +1, ABS 0** | pass |
+| population | treatment `MR` gold-band coverage **94.16% +-0.5 pt** | under `resolution=layered` `gold-band-census.mjs` reports width bands **n/a**; the artifact carries delivered `MR` gold **1,797/1,832 = 98.09%** and **1,767/1,832 = 96.45%** delivered with length <=600 | **not readable as registered** (see below) |
+
+Overall accuracy moved 0.940 -> 0.942 on the first repetition (470 -> 471 of 500; ablation delta
++0.003, McNemar p=0.4583, discordant 7/8), four-pass aggregate mean 0.937 -> 0.940.
+
+**Decision: not adopted; the per-turn cap stays at 400.** Falsification §5.1 is the rule that
+decides: `MR` moved by at most +1 question (+0.5 mean, -1 first repetition), so the truncation band
+behaves as a marker of hard questions rather than a cause of wrong ones and the constant width axis
+closes. No product change, no re-pin of `arm-config-baseline.json`, no matrix or `SOTA-BASELINE.md`
+edit. The population gate could not be read as registered for two reasons worth recording rather
+than hiding: the sweep was fitted on the older 102-`MR` arm while this run's control reads 109/110,
+and `resolution=layered` bounds a turn by its form ceiling so the census refuses width columns on
+this artifact; the delivered gold-turn coverage is reported above instead. Because F1 fails on its
+own, the decision does not depend on resolving that gate. The next candidate is the allocator
+(per-question widths) as §5.1 names, not another constant.
