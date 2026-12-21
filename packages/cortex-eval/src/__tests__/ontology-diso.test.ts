@@ -1241,7 +1241,7 @@ describe('extendDisoIndividualPropertyPairs', () => {
       [`${T}Twice1`, 'Twice'],
       [`${T}Twice2`, 'Twice'],
       [`${T}Matched`, 'Matched'],
-      [`${T}Unlabelled`],
+      [`${T}Unlabelled`, undefined],
       [`${S}Self`, 'self'],
       [`${T}Claimed`, 'Claimed'],
     );
