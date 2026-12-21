@@ -683,6 +683,24 @@ one mutual-unique name key agrees on both sides and the two kinds match: tier on
 and an endpoint matched in tier one is not reused in tier two. On the chat completion artifact the
 extension adds 9 pairs (2 true positives `brick-smartenv locatedIn -> locatedAt` and `city-brick
 member -> hasMember`, 7 non-judgeable, 0 judgeable false positives).
+The class zone is extended by `extendDisoClassAliasPairs` in the same module. `extract_ontology`
+gains `include_aliases=False`; with `True` (used by `tools/diso-prepare.py`) every declared class's
+`skos:altLabel` literals are trimmed, deduplicated, sorted, stripped of empty values and of the
+primary label, and written into a top-level `classAliases` map only for ontologies that declare
+any (the DISO distribution has five such classes and seven aliases in `facility.owl`, none
+elsewhere; Conference fixtures are unchanged). The extension gives each class its label (falling
+back to the IRI local name) plus aliases, tags which names are aliases, and pairs an unused source
+class with an unused target class when, under the folded-name tier first and the token-normal tier
+second, a key belongs to exactly one class on each side, at least one matching name is an alias,
+and the endpoints are not the same IRI; a class reaching two partners at one tier refuses both.
+Endpoints consumed by the folded tier are not reused by the token tier, and the result is sorted by
+`(source, target)`. `tools/diso-global.mjs` adds these pairs to the lexical zone before the property
+extension (recording `meta.classAliasExtensions` only when positive), and `tools/diso-complete.mjs`
+includes them in the matched set so completion items and conflict filtering cannot re-decide a
+lexically matched class. On the chat completion artifact the extension adds one true positive
+(`jc3iedm-facility Town_hall -> ont00000545`, via `Town Hall`) with no new judgeable false positive;
+the pre-registered arm passed F1-F5 in run `50749165582` and moved the published reading to
+**0.9309**.
 `.github/workflows/ontology-diso.yml` is `workflow_dispatch` only: it fetches the public data into
 `$RUNNER_TEMP`, validates every emitted RDF with the official `validate_global.py`, and runs the
 official `score_global.py` on every pair as a cross-check. No model, no embedding, no credential:
@@ -885,6 +903,18 @@ every one raises `R+` micro F1 from 0.8287 to **0.9157** (P 0.9976, R 0.8463, tp
   `PERSON` pairs are all gone and two pairs drop below -0.02. `auto` stays `choices` on both
   model lines and `--answer-format verdicts` remains an explicit research switch; the published
   reading stays 0.9297.
+- `50749165582` (`deepseek-chat`, class-level `skos:altLabel` synonym extension, `repeat=3`): 84
+  calls, 61,581 prompt + 7,252 completion tokens, **¥0.181178**, 129 selections,
+  `classAliasExtensions=1`, `propertyExtensions=9`, `conflictsDropped=4`, `minorityDropped=3`,
+  `extraChoice=3`, `unparsed=0`, `truncated=0`; `R+` micro P **0.9840** / R **0.8832** / F1
+  **0.9309** (tp 431, judgeable 438, |A| 537), macro P 0.9656 / R 0.8702 / F1 0.9107, `R` micro
+  P 0.9957 / R 0.7685 / F1 0.8675 (tp 468, judgeable 470). The pre-registered arm passes F1-F5:
+  the single added lexical pair `jc3iedm-facility Town_hall -> ont00000545` (tp 42/43/43/43,
+  F1 0.9767 within that pair) is a true positive in both references with no new judgeable false
+  positive; the diff is +1 TP and -1 non-judgeable (`jc3iedm-brick LIGHT-4 -> Brick#Light`,
+  sampling drift), 262 items and 28 batches are unchanged, official scorer 6/6 equal. The
+  published reading moves to **0.9309**; remaining 57 (30 C-C / 20 I-I / 5 I-C / 1 P-P / 1 I-P),
+  cumulative ¥304.756403.
 
 Re-scoring the recorded `50479465726` completions against the many-to-many individual zone reads
 `R+` micro P **0.9800** / R **0.8053** / F1 **0.8841** (tp 393, judgeable 401, |A| 465), macro
@@ -1898,6 +1928,7 @@ documents the input shape, the report fields and the versioning rule.
 | P26  | **negative (pre-registered F2/F3/F4 unmet, F1/F5 met; default stays `none`)**: DISO Task 1 class definition context — `extract_ontology(data_dir, name, *, include_notes=False)` reads `skos:definition` then `rdfs:comment` (English-first via `label_rank`, whitespace folded), `OntologyClass.note` carries the text as a display-only field, `buildDisoCompletionItems`/`buildDisoCompletionPrompt(..., classContext)` append `(definition: ...)` truncated to 200 code points, `--class-context none|definition` with `meta.classContext`, and the `class_context` workflow input; default `none` keeps prompts byte-identical and the opt-in arm `50730565575` (84 calls, 74,142 + 7,394 tokens, ¥0.207436) reads `R+` micro P **0.9683** / R **0.8770** / F1 **0.9204** (tp 428, judgeable 442, |A| 551), macro F1 **0.8919**, `R` micro F1 0.8781 — net -2 TP, judgeable false positives 7 -> 14, both `PERSON` pairs lost, selections 130 -> 144; cumulative ¥304.184719 |
 | P27  | **reverted (pre-registered F2/F3/F4 unmet, F1/F5 met)**: DISO Task 1 shared-target `token-overlap` convergence — `resolveDisoTokenOverlapTargets` with `tokenJaccard` kept the unique strictly closest source when two or more `token-overlap` sources reached one target (ties, mixed-rule groups and single selections untouched), wired after the merge in `tools/diso-complete.mjs` with `meta.tokenOverlapDropped`; run `50736644184` (`deepseek-chat`, `repeat=3`, 84 calls, 61,581 + 7,246 tokens, ¥0.18113, `tokenOverlapDropped=1`, `extraChoice=3`, `minorityDropped=6`, 127 selections) reads `R+` micro P **0.9862** / R **0.8791** / F1 **0.9296** (tp 429, judgeable 435, \|A\| 534), macro F1 0.9090, `R` micro F1 **0.8662** — the convergence resolves the `ont00000220` conflict (dropping the 0.667 judgeable false positive) while sampling drift drops one TP and one non-judgeable pair; reverted in `6c10ea3e`, published reading stays 0.9297; remaining 58 (31 C-C / 20 I-I / 5 I-C / 1 P-P / 1 I-P) |
 | P28  | **negative (pre-registered F2/F3/F4 unmet, F1/F5 met; `choices` default kept, `answer_format=verdicts` stays an explicit research switch)**: DISO Task 1 chat-line per-candidate verdict answer format — the existing `verdicts` branch of `parseDisoCompletion` and the verdict system prompts exposed on `deepseek-chat` through the new `answer_format` workflow input (`.github/workflows/ontology-diso.yml`, commit `fb02e2e6`, forwarding `--answer-format auto\|choices\|verdicts`, default `auto` resolving to `choices`, plus a CLI test) | run `50742756641` (`deepseek-chat`, `verdicts`, `repeat=3`, 84 calls, 66,840 + 9,462 tokens, ¥0.209376, `propertyExtensions=9`, `extraChoice=8`, `conflictsDropped=3`, `minorityDropped=7`, `selections=111`, `unparsed=0`, `truncated=0`): `R+` micro P **0.9835** / R **0.8566** / F1 **0.9157** (tp 418, judgeable 425, \|A\| 518), macro P 0.9661 / R 0.8371 / F1 0.8903, `R` micro P 0.9978 / R 0.7455 / F1 **0.8534** (tp 454, judgeable 455); official scorer 6/6 x both references equal; 0 of 7 double-gold cells recovered, 5 previously selected gold cells lost (`Building`, `PERSON`, `POINT`, `LIQUID`, `ORGANISATION`), diff +5 (3 TP / 1 judgeable FP / 1 non-judgeable) and -24 (15 TP / 1 judgeable FP / 8 non-judgeable), judgeable false positives 7 -> 7, `PERSON` pairs all lost, 2 pairs below -0.02; `auto` stays `choices`, verdicts 0.9157 below the 0.9297 baseline; remaining 58 (31 C-C / 20 I-I / 5 I-C / 1 P-P / 1 I-P); cumulative ¥304.575225 |
+| P29  | **done (pre-registered F1–F5 all pass; new SOTA reading 0.9309)**: DISO Task 1 class-level `skos:altLabel` synonym extension — `extract_ontology(include_aliases=True)` carries class `skos:altLabel` values in `classAliases` (5 facility classes, 7 aliases), `extendDisoClassAliasPairs` in `cortex-eval/src/ontology-diso.ts` pairs unused classes on folded then token keys with alias evidence on at least one side, unique classes per side and per-tier partner uniqueness; `tools/diso-global.mjs` adds the pairs to the lexical zone (`meta.classAliasExtensions`) and `tools/diso-complete.mjs` includes them in the matched set | run `50749165582` (`deepseek-chat`, `repeat=3`, 84 calls, 61,581 + 7,252 tokens, ¥0.181178, `classAliasExtensions=1`, `propertyExtensions=9`, `selections=129`, `conflictsDropped=4`, `minorityDropped=3`, `extraChoice=3`): `R+` micro P **0.9840** / R **0.8832** / F1 **0.9309** (tp 431, judgeable 438, \|A\| 537), macro P 0.9656 / R 0.8702 / F1 **0.9107**, `R` micro P 0.9957 / R 0.7685 / F1 **0.8675** (tp 468, judgeable 470); official scorer 6/6 x both references equal; +1 TP (`jc3iedm-facility Town_hall -> ont00000545`, `jc3iedm-facility` 42/43/43/43 F1 0.9767), -1 non-judgeable (`LIGHT-4 -> Brick#Light`, drift), 0 new judgeable false positives (7 -> 7), 262 items and 28 batches unchanged; **+0.0609 above LogMapLLM 0.870**; remaining 57 (30 C-C / 20 I-I / 5 I-C / 1 P-P / 1 I-P); cumulative ¥304.756403 |
 | P9   | **done**: DISO Task 1 annotation-alias instances and mutual-unique matching — `diso-prepare.py` emits short single-line `rdfs:comment` aliases (≤80 chars, excluding the label), `diso-global.mjs` matches on label-or-local keys plus aliases under mutual uniqueness                                                                                                                                                                                                                                                                                                                                                                    | `R+` micro F1 0.3345 (class/property only) → 0.4384 (individuals without aliases) → **0.8141** (with aliases, tp 335/488, P 1.0000); macro F1 0.6947; `R` micro F1 0.7246; 6/6 official `validate_global.py` and `score_global.py` counts identical; 0 model calls, 0 CNY; remaining misses 89 C-C / 55 I-I / 3 P-P / 6 mixed                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over
