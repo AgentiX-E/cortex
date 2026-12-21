@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -753,3 +754,15 @@ def test_complete_admits_and_resolves_class_items_deterministically(tmp_path: Pa
         {"source": f"{SOURCE}Twin", "target": f"{TARGET}TwinA"},
         {"source": f"{SOURCE}Twin", "target": f"{TARGET}TwinB"},
     ]
+
+
+def test_diso_workflow_timeout_accommodates_the_reasoning_arm() -> None:
+    """A reasoning completion run makes 84 calls and needs more than 20 minutes.
+
+    Run 50695888076 was cancelled at the 20-minute job timeout mid-way through the reasoning
+    arm, before `diso-complete.mjs` wrote its output. The job timeout must stay above that.
+    """
+    workflow = (REPO / ".github" / "workflows" / "ontology-diso.yml").read_text(encoding="utf-8")
+    match = re.search(r"^\s*timeout-minutes:\s*(\d+)\s*$", workflow, re.MULTILINE)
+    assert match is not None
+    assert int(match.group(1)) >= 60
