@@ -738,9 +738,10 @@ function foldedEntityName(entry: DisoNamedEntity): string | null {
  *    identical-spelling sibling of the case-variant pass, which deliberately skips raw-identical
  *    names.
  *
- * A source with two candidate targets or a target proposed by two sources is refused rather than
- * guessed, self-pairs are skipped, and the result is sorted by pair. No label, IRI or reference
- * constant is read.
+ * A target proposed by two sources is refused rather than guessed, while one matched source may
+ * reach several unclaimed same-named targets because the references align many-to-many (a source
+ * such as `jc3iedm PERSON` holds several same-named target classes). Self-pairs are skipped and
+ * the result is sorted by pair. No label, IRI or reference constant is read.
  */
 export function extendDisoSameNameCompletionPairs(
   source: DisoEntityOntology,
@@ -772,16 +773,12 @@ export function extendDisoSameNameCompletionPairs(
         });
       }
     }
-    const sourceCounts = new Map<string, number>();
     const targetCounts = new Map<string, number>();
     for (const candidate of candidates.values()) {
-      sourceCounts.set(candidate.source, (sourceCounts.get(candidate.source) ?? 0) + 1);
       targetCounts.set(candidate.target, (targetCounts.get(candidate.target) ?? 0) + 1);
     }
     for (const candidate of candidates.values()) {
-      if (sourceCounts.get(candidate.source) !== 1 || targetCounts.get(candidate.target) !== 1) {
-        continue;
-      }
+      if (targetCounts.get(candidate.target) !== 1) continue;
       pairs.push(candidate);
       usedTargets.add(candidate.target);
     }

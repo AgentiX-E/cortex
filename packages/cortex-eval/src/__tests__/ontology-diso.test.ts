@@ -1011,6 +1011,28 @@ describe('extendDisoSameNameCompletionPairs', () => {
     ).toEqual([{ source: `${S}Space`, target: `${T}RecSpace` }]);
   });
 
+  it('expands one anchored source to every unclaimed same-name target of the same kind', () => {
+    // The references align a source such as `jc3iedm PERSON` to several same-named target classes,
+    // so one matched source may claim every unclaimed same-kind target of its folded name.
+    const source = ontology([{ id: `${S}Person`, label: 'PERSON' }]);
+    const target = ontology([
+      { id: `${T}ContactPerson`, label: 'Person', subClassOf: [`${T}Agent`] },
+      { id: `${T}Person`, label: 'Person' },
+      { id: `${T}WordnetPerson`, label: 'Person' },
+      { id: `${T}Room`, label: 'Room' },
+    ]);
+    expect(
+      extendDisoSameNameCompletionPairs(source, target, {
+        sources: [`${S}Person`],
+        targets: [`${T}ContactPerson`],
+        pairs: pairs([`${S}Person`, `${T}ContactPerson`]),
+      }),
+    ).toEqual([
+      { source: `${S}Person`, target: `${T}Person` },
+      { source: `${S}Person`, target: `${T}WordnetPerson` },
+    ]);
+  });
+
   it('refuses to expand a match whose existing target is a hierarchy stub or whose pair data is absent', () => {
     const source = ontology([{ id: `${S}Person`, label: 'Person' }]);
     const target = ontology([

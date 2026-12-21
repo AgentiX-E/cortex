@@ -352,9 +352,9 @@ async function main() {
     lexicalVariantExtensionCount += lexicalVariantExtensions.length;
     pairs = canonicalPairs([...pairs, ...lexicalVariantExtensions]);
     // The same-name completion pass runs after every deterministic zone: a merged pair whose
-    // existing target is anchored in the target hierarchy expands to its other unclaimed
-    // same-named targets, and an unmatched source with a unique folded name takes the single
-    // unclaimed same-kind target of that name.
+    // existing target is anchored in the target hierarchy expands to every unclaimed same-named
+    // target (each target claimed once, the source may hold several), and an unmatched source
+    // with a unique folded name takes the single unclaimed same-kind target of that name.
     const sameNameExtensions = scorer.extendDisoSameNameCompletionPairs(
       { document: source.document, individuals: sourceIndividuals },
       { document: target.document, individuals: targetIndividuals },
