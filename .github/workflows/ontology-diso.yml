@@ -83,11 +83,11 @@ jobs:
   diso-global:
     name: diso task 1 (no model, no credential)
     runs-on: ubuntu-latest
-    # `repeat=3` over 28 batches is 84 completion calls. A reasoning line spends ~14 s per call,
-    # so run 50695888076 reached the old 20-minute ceiling inside the completion step and was
-    # cancelled before `diso-complete.mjs` wrote its output; the longer ceiling leaves room for
-    # both lines without changing any other input.
-    timeout-minutes: 60
+    # `repeat=3` over 28 batches is 84 completion calls. Run 50695888076 reached a 20-minute
+    # ceiling inside the completion step and was cancelled before `diso-complete.mjs` wrote its
+    # output; run 50698033901 then finished the reasoning arm in 56 minutes. Two hours leaves a
+    # margin for a reasoning line without changing any other input.
+    timeout-minutes: 120
     steps:
       - name: Checkout
         uses: actions/checkout@v4

@@ -480,9 +480,10 @@ def test_complete_adapts_the_ceiling_and_rates_to_a_reasoning_model(tmp_path: Pa
     assert result.returncode == 0, result.stderr
     meta = payload["meta"]
     assert meta["model"] == "deepseek-reasoner"
-    # The reasoning ceiling clears the 12,288-token truncation observed in run 50472495654.
-    assert meta["maxCompletionTokens"] == 32768
-    assert recorded[0]["max_tokens"] == 32768
+    # The reasoning ceiling clears the 12,288-token truncation of run 50472495654 and the
+    # 32,768-token truncation of run 50698033901; the V3.2 line returns up to 65,536 tokens.
+    assert meta["maxCompletionTokens"] == 65536
+    assert recorded[0]["max_tokens"] == 65536
     # A reasoning line is priced at the Pro ceiling (9 / 27 CNY per million tokens): 120 prompt and
     # 30 completion tokens are 0.00108 + 0.00081 = 0.00189 CNY, not the Flash 0.00048.
     assert abs(meta["spentCny"] - 0.00189) < 1e-9
@@ -760,9 +761,9 @@ def test_diso_workflow_timeout_accommodates_the_reasoning_arm() -> None:
     """A reasoning completion run makes 84 calls and needs more than 20 minutes.
 
     Run 50695888076 was cancelled at the 20-minute job timeout mid-way through the reasoning
-    arm, before `diso-complete.mjs` wrote its output. The job timeout must stay above that.
+    arm, before `diso-complete.mjs` wrote its output. Run 50698033901 then needed 56 minutes for the reasoning arm; the job timeout must stay above both.
     """
     workflow = (REPO / ".github" / "workflows" / "ontology-diso.yml").read_text(encoding="utf-8")
     match = re.search(r"^\s*timeout-minutes:\s*(\d+)\s*$", workflow, re.MULTILINE)
     assert match is not None
-    assert int(match.group(1)) >= 60
+    assert int(match.group(1)) >= 120

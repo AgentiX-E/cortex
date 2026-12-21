@@ -740,13 +740,16 @@ and prefer the spelling and namespace that match. The parser classifies malforme
 `tools/diso-complete.mjs` runs the arm against DeepSeek through the shared OpenAI-compatible
 client, charges every call against `--budget-cny` before it is made at the declared worst-case rates
 (2 CNY/M prompt, 8 CNY/M completion for `deepseek-chat`; 9 / 27 for a reasoning line, whose ceiling
-is raised to 32,768 tokens and whose transport uses the reasoning deadlines) and records `spentCny`,
+is raised to 65,536 tokens — 12,288 truncated 5/12 batches in run `50472495654`, 32,768 truncated
+1/84 calls in run `50698033901` — and whose transport uses the reasoning deadlines) and records `spentCny`,
 tokens, `budgetStopped`, `failedCalls` and `complete` in the completions file; `--items-only` prints
 the candidate inventory with no key. `tools/diso-global.mjs --completions` merges the selections
 with the lexical pairs, rejects only a pair that collides with the lexical zones or an exact repeat
 (shared endpoints are legal in both zones) and reports `arm=lexical+completion added=X dropped=Y`.
 `.github/workflows/ontology-diso.yml` exposes the arm behind `complete=on`, `budget_cny`,
-`batch_size` and `model` inputs and keeps the default dispatch zero-credential.
+`batch_size` and `model` inputs and keeps the default dispatch zero-credential; its job timeout is
+120 minutes because an 84-call reasoning arm took 56 minutes in run `50698033901` and was cancelled
+at the former 20-minute ceiling in run `50695888076`.
 
 **Candidate ceiling, measured.** On the six official pairs the generator builds **124 items in 13
 batches of 10** (`token-overlap` 61, `ambiguous-label` 52, `token-bag` 11); 58 missed cells have a
@@ -782,6 +785,12 @@ every one raises `R+` micro F1 from 0.8287 to **0.9157** (P 0.9976, R 0.8463, tp
   PERSON, Campus, Window, GasSecuritySystem, Zone_of_fire, Organization, Space) against +5 false
   positives. The variant is kept as a reasoning-only experiment; commit `abca22c9` reverts the
   example text so the rule-tagged prompt is the default for both lines.
+- `50698033901` (`deepseek-reasoner`, the current registered pipeline: 262 items, 28 batches,
+  `repeat=3` -> 84 calls): 63,765 prompt + 605,989 completion tokens, **¥16.935588**, 126
+  selections, `minorityDropped=30`, `truncated=1` at the then 32,768 ceiling; `R+` micro P 0.9746
+  / R 0.8648 / F1 **0.9164** (tp 422, judgeable 433, |A| 524), macro F1 0.8772, `R` micro 0.8550 —
+  below the `deepseek-chat` reading 0.9264, so the strong model is not adopted and the published
+  model line stays `deepseek-chat`.
 
 Re-scoring the recorded `50479465726` completions against the many-to-many individual zone reads
 `R+` micro P **0.9800** / R **0.8053** / F1 **0.8841** (tp 393, judgeable 401, |A| 465), macro
@@ -1788,6 +1797,7 @@ documents the input shape, the report fields and the versioning rule.
 | P19 | **done (pre-registered F1/F3/F4/F5 pass, F2 literally unmet; new SOTA reading 0.9217)**: DISO Task 1 class-channel deterministic admission + structural resolution under a 3-sample majority vote — restored `admitDisoCompletionItems` / `resolveDisoCompletionItems` in `cortex-eval/src/ontology-diso-completion.ts` and added `--repeat N` (`floor(N/2)+1` votes per pair, `meta.repeat`, `meta.minorityDropped`) to `tools/diso-complete.mjs` and `ontology-diso.yml` | 26 deterministic class items, 21 individual admissions; runs `50647161711` (A) and `50647179834` (B) (`deepseek-chat`, 84 calls each, 61,581 + 7,252 / 7,248 tokens, ¥0.181178 / ¥0.181146, `selections` 126 / 127, `minorityDropped` 2 / 1) both read `R+` micro P **0.9815** / R **0.8689** / F1 **0.9217** (tp 424, judgeable 432, |A| 524 / 525), macro P 0.9607 / R 0.8458 / F1 **0.8954**, `R` micro F1 **0.8529**; official scorer 6/6 equal; runs differ by one non-judgeable pair (`jc3iedm-brick LIGHT-4 -> Brick#Light`), so F2 is literally unmet and the result is kept as "majority vote not fully stable"; +0.0108 over the 0.9109 baseline, **+0.0517 above LogMapLLM 0.870**; remaining 64 (31 C-C / 24 I-I / 5 I-C / 3 P-P / 1 I-P), cumulative ¥271.779198 |
 | P20 | **done (pre-registered F1–F5 all pass; new SOTA reading 0.9264)**: DISO Task 1 exact-label single-candidate individual admission — `admitDisoIndividualCompletionItems` admits an alias-bearing single candidate when the source and candidate labels are identical after whitespace folding (case-sensitive), the candidate is alias-free and the source local name has no `-N` numbering; the alias-free folded-label path is unchanged | run `50648894840` (`deepseek-chat`, `repeat=3`, 84 calls, 61,581 + 7,250 tokens, ¥0.181162, `admittedIndividuals=28`, `conflictsDropped=4`) reads `R+` micro P **0.9817** / R **0.8770** / F1 **0.9264** (tp 428, judgeable 436, |A| 528), macro P 0.9607 / R 0.8483 / F1 **0.8968**, `R` micro F1 **0.8571**; official scorer 6/6 × both references equal; +4 TP (`ANGOLA`, `KUWAIT`, `N`, `RWANDA`) and 0 new judgeable false positives; **+0.0564 above LogMapLLM 0.870**; remaining 60 (31 C-C / 20 I-I / 5 I-C / 3 P-P / 1 I-P), cumulative ¥271.960360 |
 | P21 | **reverted (pre-registered F3 proxy missed and F4 not reproduced)**: KU supersede leading-line guard (R1) — `leadingLine` in `cortex-memory/src/supersede.ts` reads the restatement guard from the first non-empty answer line while the multi-number side guard keeps the whole-answer number set; 3 new tests | run `50646522477` (`pairing=review`, `review_pass=supersede`, KU 72 × 4 repeats, 72/72 `promptDigest` equal, ¥1.283622): baseline 66.0/72, feature 70.5/72, Δ_net +4.5, b=2/c=5, McNemar p=0.4531; `852ce960` 0/4 → **4/4** (`$400,000`, 4 replacements, 0 refusals), `replaced=26` / `restates=3`; F3 literally missed because `ba61f0b9` (4/4 correct, answer `6 women`, not `10 people`) applied one legal rewrite `5 -> 6 women`, so `supersessionReplacements=1` instead of the registered `0`; reverted in `b5e81090`, `supersede` stays `gated/off`, cumulative ¥273.243982 |
+| P22 | **negative (strong model not adopted; pre-registered F1/F2/F3/F4 unmet, F5 met)**: DISO Task 1 reasoning-line reading on the registered pipeline — `deepseek-reasoner`, same prompt, `repeat=3`; plus two infrastructure fixes (workflow job timeout 20 -> 60 -> 120 minutes, reasoning completion ceiling 32,768 -> 65,536) | run `50698033901` (84 calls, 63,765 + 605,989 tokens, ¥16.935588, `minorityDropped=30`, `truncated=1`): `R+` micro P 0.9746 / R 0.8648 / F1 **0.9164** (tp 422, judgeable 433, |A| 524), macro F1 0.8772, `R` micro 0.8550 — below the chat baseline 0.9264 (P 0.9817); first dispatch `50695888076` was cancelled at the old 20-minute ceiling with no artifact; published model stays `deepseek-chat`, cumulative ¥290.179570 |
 | P9   | **done**: DISO Task 1 annotation-alias instances and mutual-unique matching — `diso-prepare.py` emits short single-line `rdfs:comment` aliases (≤80 chars, excluding the label), `diso-global.mjs` matches on label-or-local keys plus aliases under mutual uniqueness | `R+` micro F1 0.3345 (class/property only) → 0.4384 (individuals without aliases) → **0.8141** (with aliases, tp 335/488, P 1.0000); macro F1 0.6947; `R` micro F1 0.7246; 6/6 official `validate_global.py` and `score_global.py` counts identical; 0 model calls, 0 CNY; remaining misses 89 C-C / 55 I-I / 3 P-P / 6 mixed |
 
 What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over

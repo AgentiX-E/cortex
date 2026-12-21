@@ -255,11 +255,12 @@ async function main() {
   const rates = llms.llms4olDeepSeekRates(options.model);
   // The reasoning line needs a higher completion ceiling than the LLMs4OL share: at 12,288 tokens
   // run 50472495654 truncated 5 of 12 batches of twelve items (`finish_reason: length`, empty
-  // content after the chain of thought), losing half the items. 32,768 leaves room for the
-  // reasoning plus the JSON answer; the budget guard prices it at the Pro ceiling before each call.
+  // content after the chain of thought), losing half the items, and at 32,768 tokens run
+  // 50698033901 truncated 1 of 84 calls the same way. The V3.2 reasoning line returns up to
+  // 65,536 tokens; the budget guard prices that ceiling at the Pro rates before each call.
   const pro = rates === llms.LLMS4OL_DEEPSEEK_PRO_RATES;
   const maxCompletionTokens = pro
-    ? Math.max(llms.llms4olMaxCompletionTokens('B', options.model), 32768)
+    ? Math.max(llms.llms4olMaxCompletionTokens('B', options.model), 65536)
     : llms.llms4olMaxCompletionTokens('B', options.model);
   const transport = llms.llms4olTransportOptions(options.model, 'default', 'default');
   const baseUrl = process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1';
