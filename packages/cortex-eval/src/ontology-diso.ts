@@ -319,3 +319,159 @@ export function extendDisoPropertyPairs(
   }
   return Object.freeze(pairs.sort(byPair));
 }
+
+/** One class-bearing ontology as the converter writes it: the kernel document's classes and the
+ * optional per-class `skos:altLabel` map (`classAliases`). */
+export type DisoClassOntology = {
+  readonly document: {
+    readonly classes: readonly { readonly id: string; readonly label?: string }[];
+  };
+  readonly classAliases?: Readonly<Record<string, readonly string[]>>;
+};
+
+type DisoClassName = { readonly text: string; readonly alias: boolean };
+
+function classLocalName(id: string): string {
+  return id.slice(Math.max(id.lastIndexOf('#'), id.lastIndexOf('/')) + 1);
+}
+
+function classPrimaryName(entry: { readonly id: string; readonly label?: string }): string {
+  const label = entry.label?.trim() ?? '';
+  return label === '' ? classLocalName(entry.id) : label;
+}
+
+/** The names a class is matched on: its label (or local name) and every `skos:altLabel`. */
+function classNames(
+  entry: { readonly id: string; readonly label?: string },
+  aliases: Readonly<Record<string, readonly string[]>>,
+): readonly DisoClassName[] {
+  const primary = classPrimaryName(entry);
+  const names: DisoClassName[] = [{ text: primary, alias: false }];
+  const seen = new Set<string>([primary]);
+  const raw = aliases[entry.id];
+  if (!Array.isArray(raw)) return names;
+  for (const value of raw) {
+    if (typeof value !== 'string') continue;
+    const text = value.trim();
+    if (text === '' || seen.has(text)) continue;
+    seen.add(text);
+    names.push({ text, alias: true });
+  }
+  return names;
+}
+
+/** A name folded the way the kernel's label proposer folds it: whitespace collapsed, lowercased. */
+function classFoldKey(text: string): string | null {
+  const key = text.replace(/\s+/gu, ' ').trim().toLowerCase();
+  return key === '' ? null : key;
+}
+
+/** A name split into word tokens the way the kernel's token proposer splits it. */
+function classTokenKey(text: string): string | null {
+  const spaced = text
+    .replace(/([a-z0-9])([A-Z])/gu, '$1 $2')
+    .replace(/([A-Z]+)([A-Z][a-z])/gu, '$1 $2')
+    .replace(/[^A-Za-z0-9]+/gu, ' ');
+  const words = spaced
+    .split(' ')
+    .filter((word) => word !== '')
+    .map((word) => word.toLowerCase());
+  return words.length === 0 ? null : words.join(' ');
+}
+
+type DisoNameBuckets = Map<string, Map<string, boolean>>;
+
+function disoNameBuckets(
+  ontology: DisoClassOntology,
+  keyOf: (text: string) => string | null,
+): DisoNameBuckets {
+  const aliases = ontology.classAliases ?? {};
+  const buckets: DisoNameBuckets = new Map();
+  for (const entry of ontology.document.classes) {
+    for (const name of classNames(entry, aliases)) {
+      const key = keyOf(name.text);
+      if (key === null) continue;
+      let byClass = buckets.get(key);
+      if (byClass === undefined) {
+        byClass = new Map();
+        buckets.set(key, byClass);
+      }
+      byClass.set(entry.id, byClass.get(entry.id) === true || name.alias);
+    }
+  }
+  return buckets;
+}
+
+function aliasTier(
+  source: DisoClassOntology,
+  target: DisoClassOntology,
+  keyOf: (text: string) => string | null,
+  usedSources: Set<string>,
+  usedTargets: Set<string>,
+): DisoPair[] {
+  const sourceBuckets = disoNameBuckets(source, keyOf);
+  const targetBuckets = disoNameBuckets(target, keyOf);
+  const candidates = new Map<string, DisoPair>();
+  for (const [key, sourcesById] of sourceBuckets) {
+    if (sourcesById.size !== 1) continue;
+    const targetsById = targetBuckets.get(key);
+    if (targetsById === undefined || targetsById.size !== 1) continue;
+    let sourceId = '';
+    let sourceAlias = false;
+    for (const [id, alias] of sourcesById) {
+      sourceId = id;
+      sourceAlias = alias;
+    }
+    let targetId = '';
+    let targetAlias = false;
+    for (const [id, alias] of targetsById) {
+      targetId = id;
+      targetAlias = alias;
+    }
+    if (sourceId === targetId) continue;
+    if (!sourceAlias && !targetAlias) continue;
+    if (usedSources.has(sourceId) || usedTargets.has(targetId)) continue;
+    candidates.set(`${sourceId}\u0000${targetId}`, { source: sourceId, target: targetId });
+  }
+  const sourcePartners = new Map<string, number>();
+  const targetPartners = new Map<string, number>();
+  for (const pair of candidates.values()) {
+    sourcePartners.set(pair.source, (sourcePartners.get(pair.source) ?? 0) + 1);
+    targetPartners.set(pair.target, (targetPartners.get(pair.target) ?? 0) + 1);
+  }
+  const accepted: DisoPair[] = [];
+  for (const pair of candidates.values()) {
+    if ((sourcePartners.get(pair.source) as number) > 1) continue;
+    if ((targetPartners.get(pair.target) as number) > 1) continue;
+    usedSources.add(pair.source);
+    usedTargets.add(pair.target);
+    accepted.push(pair);
+  }
+  return accepted;
+}
+
+/**
+ * Extend the class zone with pairs the label-only proposer cannot see.
+ *
+ * The fixture keeps every class's `skos:altLabel` names in `classAliases` while the kernel's
+ * `OntologyDocument` carries only labels, so an ontology that names a class `Seat of Local
+ * Government` and records `Town Hall` as an alternate name is invisible to `proposeAlignments`.
+ * This function reads the aliases: on folded names first, then on token-normal names, it pairs an
+ * unused source class with an unused target class only when, under one normalisation, the shared
+ * name belongs to exactly one class on each side and is an alias on at least one side. A class
+ * whose names reach two counterparts at the same tier is refused rather than guessed, and an
+ * endpoint matched at the folded tier is not reused at the token tier.
+ */
+export function extendDisoClassAliasPairs(
+  source: DisoClassOntology,
+  target: DisoClassOntology,
+  matched: DisoMatchedEntities,
+): readonly DisoPair[] {
+  const usedSources = new Set(matched.sources);
+  const usedTargets = new Set(matched.targets);
+  const pairs: DisoPair[] = [];
+  for (const keyOf of [classFoldKey, classTokenKey]) {
+    pairs.push(...aliasTier(source, target, keyOf, usedSources, usedTargets));
+  }
+  return Object.freeze(pairs.sort(byPair));
+}

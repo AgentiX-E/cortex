@@ -423,3 +423,52 @@ def test_property_extension_pairs_label_normalised_properties_outside_the_docume
     assert payload["meta"] == {"arm": "lexical", "propertyExtensions": 3}
     root = ET.parse(rdf_dir / "s-t.rdf").getroot()
     assert len([element for element in root.iter() if element.tag.split("}")[-1] == "Cell"]) == 3
+
+
+def test_class_alias_extension_pairs_a_target_alt_label_outside_the_lexical_zone(
+    tmp_path: Path,
+) -> None:
+    """A target layer records `Town Hall` as an altLabel for a differently named class."""
+    source = {
+        "document": {
+            "id": "http://s.example/onto",
+            "classes": [{"id": f"{SOURCE}Town_hall", "label": "Town hall"}],
+            "properties": [],
+        },
+        "classes": [f"{SOURCE}Town_hall"],
+        "properties": [],
+        "disjointness": [],
+    }
+    target = {
+        "document": {
+            "id": "http://t.example/onto",
+            "classes": [{"id": f"{TARGET}ont00000545", "label": "Seat of Local Government"}],
+            "properties": [],
+        },
+        "classes": [f"{TARGET}ont00000545"],
+        "properties": [],
+        "disjointness": [],
+        "classAliases": {f"{TARGET}ont00000545": ["City Hall", "Town Hall"]},
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [{"source": f"{SOURCE}Town_hall", "target": f"{TARGET}ont00000545"}],
+                "rapprox": [{"source": f"{SOURCE}Town_hall", "target": f"{TARGET}ont00000545"}],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    out_path = tmp_path / "report.json"
+    result = run_cli("--input", str(input_path), "--out", str(out_path))
+    assert result.returncode == 0, result.stderr
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=1/1/1)" in result.stdout
+    assert json.loads(out_path.read_text(encoding="utf-8"))["meta"] == {
+        "arm": "lexical",
+        "classAliasExtensions": 1,
+    }

@@ -94,14 +94,16 @@ def preferred_note(literals: Iterable[Any]) -> str | None:
 
 
 def extract_ontology(
-    data_dir: Path, name: str, *, include_notes: bool = False
+    data_dir: Path, name: str, *, include_notes: bool = False, include_aliases: bool = False
 ) -> dict[str, Any]:
     module = rdflib()
     graph = module.Graph()
     graph.parse(find_ontology_file(data_dir, name))
     definition_predicate = module.URIRef("http://www.w3.org/2004/02/skos/core#definition")
+    alt_label_predicate = module.URIRef("http://www.w3.org/2004/02/skos/core#altLabel")
 
     classes: list[dict[str, Any]] = []
+    class_aliases: dict[str, list[str]] = {}
     class_ids = sorted(
         str(subject)
         for subject in set(graph.subjects(module.RDF.type, module.OWL.Class))
@@ -120,6 +122,19 @@ def extract_ontology(
         entry: dict[str, Any] = {"id": class_id}
         if labels:
             entry["label"] = labels[0]
+        if include_aliases:
+            primary = labels[0] if labels else None
+            aliases = sorted(
+                {
+                    text
+                    for value in graph.objects(node, alt_label_predicate)
+                    if isinstance(value, module.Literal)
+                    for text in (str(value).strip(),)
+                    if text != "" and text != primary
+                }
+            )
+            if aliases:
+                class_aliases[class_id] = aliases
         if parents:
             entry["subClassOf"] = parents
         if include_notes:
@@ -190,13 +205,16 @@ def extract_ontology(
             disjoint_pairs.append([left, right])
     disjoint_pairs = sorted({tuple(pair) for pair in disjoint_pairs})
 
-    return {
+    extracted: dict[str, Any] = {
         "document": {"id": f"http://{name}", "classes": classes, "properties": property_entries},
         "classes": class_ids,
         "properties": properties,
         "propertyMeta": property_meta,
         "disjointness": [list(pair) for pair in disjoint_pairs],
     }
+    if include_aliases and class_aliases:
+        extracted["classAliases"] = class_aliases
+    return extracted
 
 
 def parse_reference(path: Path) -> list[list[str]]:

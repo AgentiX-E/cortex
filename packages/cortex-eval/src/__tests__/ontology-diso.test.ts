@@ -9,9 +9,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   aggregateDiso,
+  extendDisoClassAliasPairs,
   extendDisoPropertyPairs,
   scoreDisoDataset,
   scoreDisoPair,
+  type DisoClassOntology,
   type DisoDataset,
   type DisoPair,
   type DisoPropertyRecord,
@@ -318,5 +320,174 @@ describe('extendDisoPropertyPairs', () => {
       extendDisoPropertyPairs([], [prop(`${T}hasMember`, 'hasMember', 'object')], none),
     ).toEqual([]);
     expect(extendDisoPropertyPairs([prop(`${S}member`, 'member', 'object')], [], none)).toEqual([]);
+  });
+});
+
+describe('extendDisoClassAliasPairs', () => {
+  function ontology(
+    classes: readonly { readonly id: string; readonly label?: string }[],
+    classAliases?: Readonly<Record<string, readonly string[]>>,
+  ): DisoClassOntology {
+    return {
+      document: { classes },
+      ...(classAliases === undefined ? {} : { classAliases }),
+    };
+  }
+  const none = { sources: [], targets: [] };
+
+  it('pairs a source label with a target altLabel after folding', () => {
+    const source = ontology([{ id: `${S}Town_hall`, label: 'Town hall' }]);
+    const target = ontology([{ id: `${T}ont00000545`, label: 'Seat of Local Government' }], {
+      [`${T}ont00000545`]: ['City Hall', 'Town Hall'],
+    });
+    expect(extendDisoClassAliasPairs(source, target, none)).toEqual([
+      { source: `${S}Town_hall`, target: `${T}ont00000545` },
+    ]);
+  });
+
+  it('pairs a source altLabel with a target label and with a target altLabel', () => {
+    const source = ontology(
+      [
+        { id: `${S}a`, label: 'Alpha' },
+        { id: `${S}b`, label: 'Beta' },
+      ],
+      { [`${S}a`]: ['Gamma'], [`${S}b`]: ['Delta'] },
+    );
+    const target = ontology(
+      [
+        { id: `${T}one`, label: 'Gamma' },
+        { id: `${T}two`, label: 'Other' },
+      ],
+      { [`${T}two`]: ['delta'] },
+    );
+    expect(extendDisoClassAliasPairs(source, target, none)).toEqual([
+      { source: `${S}a`, target: `${T}one` },
+      { source: `${S}b`, target: `${T}two` },
+    ]);
+  });
+
+  it('falls back to token keys and IRI local names when folded names differ', () => {
+    const source = ontology([{ id: `${S}FooBar` }]);
+    const target = ontology([{ id: `${T}named`, label: 'Unrelated' }], {
+      [`${T}named`]: ['foo bar'],
+    });
+    expect(extendDisoClassAliasPairs(source, target, none)).toEqual([
+      { source: `${S}FooBar`, target: `${T}named` },
+    ]);
+    const slash = ontology([{ id: 'http://s.example/onto/FooBar' }]);
+    expect(extendDisoClassAliasPairs(slash, target, none)).toEqual([
+      { source: 'http://s.example/onto/FooBar', target: `${T}named` },
+    ]);
+  });
+
+  it('keeps folded matches ahead of token matches for the same source', () => {
+    const source = ontology([{ id: `${S}FooBar`, label: 'FooBar' }]);
+    const target = ontology(
+      [
+        { id: `${T}folded`, label: 'x' },
+        { id: `${T}spaced`, label: 'y' },
+      ],
+      { [`${T}folded`]: ['foobar'], [`${T}spaced`]: ['foo bar'] },
+    );
+    expect(extendDisoClassAliasPairs(source, target, none)).toEqual([
+      { source: `${S}FooBar`, target: `${T}folded` },
+    ]);
+  });
+
+  it('refuses a key shared by more than one class on either side', () => {
+    const twoSources = ontology([
+      { id: `${S}a`, label: 'Shared' },
+      { id: `${S}b`, label: 'Shared' },
+    ]);
+    const oneTarget = ontology([{ id: `${T}x`, label: 'Other' }], { [`${T}x`]: ['Shared'] });
+    expect(extendDisoClassAliasPairs(twoSources, oneTarget, none)).toEqual([]);
+    const oneSource = ontology([{ id: `${S}a`, label: 'Shared' }]);
+    const twoTargets = ontology(
+      [
+        { id: `${T}x`, label: 'One' },
+        { id: `${T}y`, label: 'Two' },
+      ],
+      { [`${T}x`]: ['Shared'], [`${T}y`]: ['shared'] },
+    );
+    expect(extendDisoClassAliasPairs(oneSource, twoTargets, none)).toEqual([]);
+  });
+
+  it('refuses a class whose names reach two classes at the same tier', () => {
+    const source = ontology([{ id: `${S}a`, label: 'Alpha' }], { [`${S}a`]: ['Beta'] });
+    const target = ontology(
+      [
+        { id: `${T}x`, label: 'Gamma' },
+        { id: `${T}y`, label: 'Beta' },
+      ],
+      { [`${T}x`]: ['Alpha'] },
+    );
+    expect(extendDisoClassAliasPairs(source, target, none)).toEqual([]);
+    const sharedTarget = ontology([{ id: `${T}x`, label: 'Other' }], {
+      [`${T}x`]: ['Alpha', 'Beta'],
+    });
+    const twoSources = ontology([
+      { id: `${S}a`, label: 'Alpha' },
+      { id: `${S}b`, label: 'Beta' },
+    ]);
+    expect(extendDisoClassAliasPairs(twoSources, sharedTarget, none)).toEqual([]);
+  });
+
+  it('only proposes pairs where at least one name is an alias', () => {
+    const source = ontology([{ id: `${S}a`, label: 'Same' }]);
+    const target = ontology([{ id: `${T}b`, label: 'Same' }]);
+    expect(extendDisoClassAliasPairs(source, target, none)).toEqual([]);
+  });
+
+  it('leaves endpoints already matched by the base alignment alone', () => {
+    const source = ontology([{ id: `${S}a`, label: 'Town hall' }]);
+    const target = ontology([{ id: `${T}b`, label: 'Seat' }], { [`${T}b`]: ['Town Hall'] });
+    expect(extendDisoClassAliasPairs(source, target, { sources: [`${S}a`], targets: [] })).toEqual(
+      [],
+    );
+    expect(extendDisoClassAliasPairs(source, target, { sources: [], targets: [`${T}b`] })).toEqual(
+      [],
+    );
+  });
+
+  it('skips self-correspondence, blank names, duplicates and malformed aliases', () => {
+    const shared = 'http://shared.example#Thing';
+    const selfSource = ontology([{ id: shared, label: 'Town hall' }]);
+    const selfTarget = ontology([{ id: shared, label: 'Seat' }], { [shared]: ['Town Hall'] });
+    expect(extendDisoClassAliasPairs(selfSource, selfTarget, none)).toEqual([]);
+    const blank = ontology([{ id: `${S}` }, { id: `${S}a`, label: '  ' }]);
+    const punctuation = ontology([{ id: `${T}---`, label: '---' }], { [`${T}---`]: ['Town hall'] });
+    expect(extendDisoClassAliasPairs(blank, punctuation, none)).toEqual([]);
+    const source = ontology([{ id: `${S}a`, label: 'Town hall' }]);
+    const target = ontology([{ id: `${T}b`, label: 'Seat' }], {
+      [`${T}b`]: ['Town Hall', 'Town Hall', '   ', 7 as unknown as string, ''],
+    });
+    expect(extendDisoClassAliasPairs(source, target, none)).toEqual([
+      { source: `${S}a`, target: `${T}b` },
+    ]);
+    const malformed = {
+      document: { classes: [{ id: `${T}b`, label: 'Seat' }] },
+      classAliases: { [`${T}b`]: 'Town Hall' as unknown as readonly string[] },
+    };
+    expect(extendDisoClassAliasPairs(source, malformed, none)).toEqual([]);
+  });
+
+  it('sorts multiple pairs canonically and returns nothing for empty inputs', () => {
+    const source = ontology([
+      { id: `${S}z`, label: 'Zulu' },
+      { id: `${S}a`, label: 'Alpha' },
+    ]);
+    const target = ontology(
+      [
+        { id: `${T}y`, label: 'One' },
+        { id: `${T}a`, label: 'Two' },
+      ],
+      { [`${T}y`]: ['Zulu'], [`${T}a`]: ['Alpha'] },
+    );
+    expect(extendDisoClassAliasPairs(source, target, none)).toEqual([
+      { source: `${S}a`, target: `${T}a` },
+      { source: `${S}z`, target: `${T}y` },
+    ]);
+    expect(extendDisoClassAliasPairs(ontology([]), target, none)).toEqual([]);
+    expect(extendDisoClassAliasPairs(source, ontology([]), none)).toEqual([]);
   });
 });

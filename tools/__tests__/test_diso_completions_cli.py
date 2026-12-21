@@ -242,6 +242,59 @@ def test_complete_items_only_is_deterministic_and_needs_no_key(tmp_path: Path) -
     assert json.loads(items_path.read_text(encoding="utf-8")) == first
 
 
+def test_complete_items_omit_a_class_matched_by_a_target_alt_label(tmp_path: Path) -> None:
+    """The alias extension is part of the lexical base, so the model is never asked to re-decide it."""
+    data = {
+        "ontologies": {
+            "s": {
+                "document": {
+                    "id": "http://s.example/onto",
+                    "classes": [{"id": f"{SOURCE}Town_hall", "label": "Town hall"}],
+                    "properties": [],
+                },
+                "classes": [f"{SOURCE}Town_hall"],
+                "properties": [],
+                "disjointness": [],
+            },
+            "t": {
+                "document": {
+                    "id": "http://t.example/onto",
+                    "classes": [{"id": f"{TARGET}seat", "label": "Town Hall Centre"}],
+                    "properties": [],
+                },
+                "classes": [f"{TARGET}seat"],
+                "properties": [],
+                "disjointness": [],
+                "classAliases": {f"{TARGET}seat": ["Town hall"]},
+            },
+        },
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [{"source": f"{SOURCE}Town_hall", "target": f"{TARGET}seat"}],
+                "rapprox": [{"source": f"{SOURCE}Town_hall", "target": f"{TARGET}seat"}],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    items_path = tmp_path / "items.json"
+    result = run_cli(
+        COMPLETE_CLI,
+        "--input",
+        str(input_path),
+        "--items-only",
+        "--items-out",
+        str(items_path),
+    )
+    assert result.returncode == 0, result.stderr
+    assert "diso completion items: cases=1 items=0 batches=0 batchSize=12" in result.stdout
+    payload = json.loads(items_path.read_text(encoding="utf-8"))
+    assert payload["items"]["s-t"] == []
+
+
 def test_complete_argument_validation(tmp_path: Path) -> None:
     input_path = write_fixture(tmp_path)
     checks = [

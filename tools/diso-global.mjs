@@ -4,8 +4,9 @@
  *
  * The heavy lifting — conversion of OWL/RDF-XML into `OntologyDocument` values and the two
  * reference sets — is `tools/diso-prepare.py`, because the kernel has no XML parser. This tool
- * reads the converted JSON, proposes the kernel's lexical class and property zones, and scores
- * them with the tested arithmetic in `packages/cortex-eval/dist/ontology-diso.js`. It emits one
+ * reads the converted JSON, proposes the kernel's lexical class and property zones, extends the
+ * class zone with `skos:altLabel` synonym pairs and the property zone with label-normalised pairs,
+ * and scores them with the tested arithmetic in `packages/cortex-eval/dist/ontology-diso.js`. It emits one
  * OAEI Alignment RDF per pair when `--emit-rdf` is given, so the official `scripts/score_global.py`
  * can be run on the same alignment and its counts compared with the report. `--completions` merges
  * the candidate-restricted model selections that `tools/diso-complete.mjs` wrote, only where
@@ -175,6 +176,7 @@ async function main() {
   let completionAdded = 0;
   let completionDropped = 0;
   let propertyExtensionCount = 0;
+  let classAliasExtensionCount = 0;
   const predictions = {};
   if (options.emitRdf !== null) mkdirSync(options.emitRdf, { recursive: true });
   for (const entry of cases) {
@@ -200,7 +202,7 @@ async function main() {
     const individualProposal = options.skipIndividuals
       ? []
       : completion.proposeIndividuals(source.individuals, target.individuals);
-    const lexicalPairs = canonicalPairs([
+    const primaryPairs = canonicalPairs([
       ...classProposal.zone.candidates.map(({ source: left, target: right }) => ({
         source: left,
         target: right,
@@ -211,6 +213,12 @@ async function main() {
       })),
       ...individualProposal,
     ]);
+    const classAliasExtensions = scorer.extendDisoClassAliasPairs(source, target, {
+      sources: primaryPairs.map((pair) => pair.source),
+      targets: primaryPairs.map((pair) => pair.target),
+    });
+    classAliasExtensionCount += classAliasExtensions.length;
+    const lexicalPairs = canonicalPairs([...primaryPairs, ...classAliasExtensions]);
     const propertyExtensions = scorer.extendDisoPropertyPairs(
       disoPropertyRecords(source),
       disoPropertyRecords(target),
@@ -288,6 +296,7 @@ async function main() {
     const meta = {
       arm: completions === null ? 'lexical' : 'lexical+completion',
       ...(options.skipIndividuals ? { individuals: false } : {}),
+      ...(classAliasExtensionCount === 0 ? {} : { classAliasExtensions: classAliasExtensionCount }),
       ...(propertyExtensionCount === 0 ? {} : { propertyExtensions: propertyExtensionCount }),
       ...(completions === null
         ? {}

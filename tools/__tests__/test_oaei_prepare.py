@@ -275,6 +275,47 @@ def test_extract_ontology_reads_class_notes_only_when_requested(tmp_path: Path) 
     assert 'note' not in by_id['http://noted.example#Silent']
 
 
+def test_extract_ontology_reads_class_alt_labels_only_when_requested(tmp_path: Path) -> None:
+    module = _load()
+    (tmp_path / 'aliased.owl').write_text(
+        """<?xml version="1.0"?>
+        <rdf:RDF
+            xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+            xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+            xmlns:owl="http://www.w3.org/2002/07/owl#"
+            xmlns:skos="http://www.w3.org/2004/02/skos/core#"
+            xml:base="http://aliased.example#">
+          <owl:Class rdf:ID="Seat">
+            <rdfs:label>Seat of Local Government</rdfs:label>
+            <skos:altLabel>Town Hall</skos:altLabel>
+            <skos:altLabel>  City Hall  </skos:altLabel>
+            <skos:altLabel>Town Hall</skos:altLabel>
+            <skos:altLabel>Seat of Local Government</skos:altLabel>
+            <skos:altLabel>   </skos:altLabel>
+          </owl:Class>
+          <owl:Class rdf:ID="Hall">
+            <rdfs:label>Hall</rdfs:label>
+            <skos:altLabel>Building</skos:altLabel>
+          </owl:Class>
+          <owl:Class rdf:ID="Plain">
+            <rdfs:label>Plain</rdfs:label>
+          </owl:Class>
+          <owl:NamedIndividual rdf:about="http://aliased.example#unit">
+            <skos:altLabel>Ignored Individual Alias</skos:altLabel>
+          </owl:NamedIndividual>
+        </rdf:RDF>
+        """,
+        encoding='utf-8',
+    )
+    plain = module.extract_ontology(tmp_path, 'aliased')
+    assert 'classAliases' not in plain
+    aliased = module.extract_ontology(tmp_path, 'aliased', include_aliases=True)
+    assert aliased['classAliases'] == {
+        'http://aliased.example#Hall': ['Building'],
+        'http://aliased.example#Seat': ['City Hall', 'Town Hall'],
+    }
+
+
 def test_extract_ontology_prefers_english_labels_then_untagged_then_text_order(
     tmp_path: Path,
 ) -> None:

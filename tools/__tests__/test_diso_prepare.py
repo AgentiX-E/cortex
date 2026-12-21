@@ -318,3 +318,29 @@ def test_extract_individuals_prefers_the_english_label_over_other_languages(tmp_
     )
     individuals = module.extract_individuals(directory, "multi")
     assert individuals == [{"id": "http://multi.example#second", "label": "Second"}]
+
+
+def test_build_carries_class_alt_labels_only_for_ontologies_that_declare_them(tmp_path: Path) -> None:
+    module = _load()
+    ontologies, rplus, rapprox = _scaffold(tmp_path)
+    (ontologies / 'facility.owl').write_text(
+        """<?xml version="1.0"?>
+        <rdf:RDF
+            xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+            xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+            xmlns:owl="http://www.w3.org/2002/07/owl#"
+            xmlns:skos="http://www.w3.org/2004/02/skos/core#"
+            xml:base="http://facility.example#">
+          <owl:Class rdf:ID="Seat">
+            <rdfs:label>Seat of Local Government</rdfs:label>
+            <skos:altLabel>Town Hall</skos:altLabel>
+          </owl:Class>
+        </rdf:RDF>
+        """,
+        encoding="utf-8",
+    )
+    payload = module.build(ontologies, rplus, rapprox)
+    assert payload["ontologies"]["facility"]["classAliases"] == {
+        "http://facility.example#Seat": ["Town Hall"]
+    }
+    assert "classAliases" not in payload["ontologies"]["brick"]

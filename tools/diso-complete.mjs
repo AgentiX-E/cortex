@@ -118,9 +118,7 @@ function parseArgs(argv) {
       options.answerFormat = value;
     } else if (name === 'class-context') {
       if (!CLASS_CONTEXTS.has(value)) {
-        throw new Error(
-          `--class-context must be none or definition, got ${JSON.stringify(value)}`,
-        );
+        throw new Error(`--class-context must be none or definition, got ${JSON.stringify(value)}`);
       }
       options.classContext = value;
     } else if (numeric.has(name)) {
@@ -160,6 +158,10 @@ async function main() {
   const completionModule = await loadModule(
     join(REPO, 'packages', 'cortex-eval', 'dist', 'ontology-diso-completion.js'),
     'cortex-eval DISO completion module',
+  );
+  const scorer = await loadModule(
+    join(REPO, 'packages', 'cortex-eval', 'dist', 'ontology-diso.js'),
+    'cortex-eval DISO scorer',
   );
   const llms = await loadModule(
     join(REPO, 'packages', 'cortex-eval', 'dist', 'ontology-llms4ol.js'),
@@ -206,10 +208,15 @@ async function main() {
       sources: classProposal.zone.candidates.map((candidate) => candidate.source),
       targets: classProposal.zone.candidates.map((candidate) => candidate.target),
     };
+    const classAliasPairs = scorer.extendDisoClassAliasPairs(source, target, classMatched);
+    const classMatchedWithAliases = {
+      sources: [...classMatched.sources, ...classAliasPairs.map((pair) => pair.source)],
+      targets: [...classMatched.targets, ...classAliasPairs.map((pair) => pair.target)],
+    };
     const classItems = completionModule.buildDisoCompletionItems(
       source.document,
       target.document,
-      classMatched,
+      classMatchedWithAliases,
     );
     const sourceIndividuals = Array.isArray(source.individuals) ? source.individuals : [];
     const targetIndividuals = Array.isArray(target.individuals) ? target.individuals : [];
@@ -247,8 +254,8 @@ async function main() {
     admittedIndividualsByCase.set(entry.id, admittedIndividuals);
     totalAdmittedIndividuals += admittedIndividuals.length;
     matchedByCase.set(entry.id, {
-      sources: [...classMatched.sources, ...individualMatched.sources],
-      targets: [...classMatched.targets, ...individualMatched.targets],
+      sources: [...classMatchedWithAliases.sources, ...individualMatched.sources],
+      targets: [...classMatchedWithAliases.targets, ...individualMatched.targets],
     });
     classItemsByCase.set(entry.id, classItems);
     individualItemsByCase.set(entry.id, individualItems);
@@ -348,7 +355,12 @@ async function main() {
         {
           items: classItemsByCase.get(entry.id),
           buildPrompt: (pairId, batch) =>
-            completionModule.buildDisoCompletionPrompt(pairId, batch, answerFormat, options.classContext),
+            completionModule.buildDisoCompletionPrompt(
+              pairId,
+              batch,
+              answerFormat,
+              options.classContext,
+            ),
         },
         {
           items: individualItemsByCase.get(entry.id),

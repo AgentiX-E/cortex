@@ -14,6 +14,10 @@ as in the organisers' `score_global.py`, and duplicate cells collapse before sco
 references are carried for every pair, including the three JC3IEDM pairs where they are equal, so
 a report never has to infer which pair was repaired.
 
+Each ontology's class-level `skos:altLabel` synonyms are carried in `classAliases` (only for
+ontologies that declare them) so the DISO alias extension can pair a class the label-only proposer
+cannot see.
+
 Nothing is persisted as a repository fixture: the workflow fetches the public data into a
 temporary directory and runs this converter there, so the licence of the data stays with DISO.
 """
@@ -166,7 +170,9 @@ def build(ontologies_dir: Path, rplus_dir: Path, rapprox_dir: Path) -> dict[str,
     """Convert seven ontologies and six pairs with both references into the fixture payload."""
     converter = _conference_converter()
     ontologies = {
-        name: converter.extract_ontology(ontologies_dir, name, include_notes=True)
+        name: converter.extract_ontology(
+            ontologies_dir, name, include_notes=True, include_aliases=True
+        )
         for name in ONTOLOGY_NAMES
     }
     for name, ontology in ontologies.items():
