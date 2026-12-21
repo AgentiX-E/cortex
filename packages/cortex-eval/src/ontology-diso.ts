@@ -527,3 +527,73 @@ export function extendDisoIndividualClassPairs(
   }
   return Object.freeze(pairs.sort(byPair));
 }
+
+/** One named entity (a class or an individual) as the case-variant extension reads it. */
+export type DisoNamedEntity = {
+  readonly id: string;
+  readonly label?: string;
+};
+
+/** An ontology carrying both kinds of named entity for the case-variant extension. */
+export type DisoEntityOntology = {
+  readonly document: { readonly classes: readonly DisoNamedEntity[] };
+  readonly individuals: readonly DisoNamedEntity[];
+};
+
+type DisoEntityEntry = { readonly entry: DisoNamedEntity; readonly kind: 'class' | 'individual' };
+
+function bucketNamedEntity(
+  buckets: Map<string, DisoEntityEntry[]>,
+  entry: DisoNamedEntity,
+  kind: 'class' | 'individual',
+): void {
+  const key = classFoldKey(classPrimaryName(entry));
+  if (key === null) return;
+  const list = buckets.get(key);
+  if (list === undefined) buckets.set(key, [{ entry, kind }]);
+  else list.push({ entry, kind });
+}
+
+/**
+ * Extend the lexical zone with same-name pairs whose two spellings differ only in case.
+ *
+ * The lexical proposers require an endpoint to be unused, so when one source entity already
+ * holds an edge to a same-named target (`JC3IEDM PERSON -> rec#Person`), the second same-named
+ * target (`schema.org/Person`) is never proposed even though the references are many-to-many.
+ * This function pairs a source entity whose folded name is unique across both kinds with the
+ * single unclaimed target entity of the same folded name and kind, when the raw primary names
+ * differ (a case variant, not the identical string an exact-name pass would already see). A
+ * folded name shared by two source entities, two unclaimed targets, mismatched kinds, self-pairs
+ * and raw identical names are refused rather than guessed. Targets already claimed by the merged
+ * alignment are never reused.
+ */
+export function extendDisoCaseVariantPairs(
+  source: DisoEntityOntology,
+  target: DisoEntityOntology,
+  matched: DisoMatchedEntities,
+): readonly DisoPair[] {
+  const usedTargets = new Set(matched.targets);
+  const sourceByKey = new Map<string, DisoEntityEntry[]>();
+  for (const entry of source.document.classes) bucketNamedEntity(sourceByKey, entry, 'class');
+  for (const entry of source.individuals) bucketNamedEntity(sourceByKey, entry, 'individual');
+  const targetByKey = new Map<string, DisoEntityEntry[]>();
+  for (const entry of target.document.classes) {
+    if (!usedTargets.has(entry.id)) bucketNamedEntity(targetByKey, entry, 'class');
+  }
+  for (const entry of target.individuals) {
+    if (!usedTargets.has(entry.id)) bucketNamedEntity(targetByKey, entry, 'individual');
+  }
+  const pairs: DisoPair[] = [];
+  for (const [key, sourceEntries] of sourceByKey) {
+    if (sourceEntries.length !== 1) continue;
+    const targetEntries = targetByKey.get(key);
+    if (targetEntries === undefined || targetEntries.length !== 1) continue;
+    const left = sourceEntries[0] as DisoEntityEntry;
+    const right = targetEntries[0] as DisoEntityEntry;
+    if (left.kind !== right.kind) continue;
+    if (left.entry.id === right.entry.id) continue;
+    if (classPrimaryName(left.entry) === classPrimaryName(right.entry)) continue;
+    pairs.push({ source: left.entry.id, target: right.entry.id });
+  }
+  return Object.freeze(pairs.sort(byPair));
+}

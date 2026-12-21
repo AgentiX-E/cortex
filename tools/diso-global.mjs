@@ -6,7 +6,8 @@
  * reference sets — is `tools/diso-prepare.py`, because the kernel has no XML parser. This tool
  * reads the converted JSON, proposes the kernel's lexical class and property zones, extends the
  * class zone with `skos:altLabel` synonym pairs, fills unclaimed target classes from same-named
- * source individuals, and extends the property zone with label-normalised pairs,
+ * source individuals, adds unique case-variant same-kind pairs, and extends the property zone with
+ * label-normalised pairs,
  * and scores them with the tested arithmetic in `packages/cortex-eval/dist/ontology-diso.js`. It emits one
  * OAEI Alignment RDF per pair when `--emit-rdf` is given, so the official `scripts/score_global.py`
  * can be run on the same alignment and its counts compared with the report. `--completions` merges
@@ -179,6 +180,7 @@ async function main() {
   let propertyExtensionCount = 0;
   let classAliasExtensionCount = 0;
   let crossKindExtensionCount = 0;
+  let caseVariantExtensionCount = 0;
   const predictions = {};
   if (options.emitRdf !== null) mkdirSync(options.emitRdf, { recursive: true });
   for (const entry of cases) {
@@ -268,10 +270,20 @@ async function main() {
     // Cross-kind fill runs after the class-level alignment is complete (lexical plus completion),
     // because a target class already claimed by a class-level pair is evidence that a same-named
     // source individual is a different enumeration value rather than the class's counterpart.
+    const sourceIndividuals = options.skipIndividuals
+      ? []
+      : Array.isArray(source.individuals)
+        ? source.individuals
+        : [];
+    const targetIndividuals = options.skipIndividuals
+      ? []
+      : Array.isArray(target.individuals)
+        ? target.individuals
+        : [];
     const crossKindExtensions = scorer.extendDisoIndividualClassPairs(
       {
         document: source.document,
-        individuals: Array.isArray(source.individuals) ? source.individuals : [],
+        individuals: sourceIndividuals,
       },
       target,
       {
@@ -281,6 +293,19 @@ async function main() {
     );
     crossKindExtensionCount += crossKindExtensions.length;
     pairs = canonicalPairs([...pairs, ...crossKindExtensions]);
+    // The case-variant pass runs after every zone that claims a target: it only adds a pair whose
+    // source name is unique on its side and whose same-kind target of the same folded name is
+    // still unclaimed, so an already matched target is never reused.
+    const caseVariantExtensions = scorer.extendDisoCaseVariantPairs(
+      { document: source.document, individuals: sourceIndividuals },
+      { document: target.document, individuals: targetIndividuals },
+      {
+        sources: pairs.map((pair) => pair.source),
+        targets: pairs.map((pair) => pair.target),
+      },
+    );
+    caseVariantExtensionCount += caseVariantExtensions.length;
+    pairs = canonicalPairs([...pairs, ...caseVariantExtensions]);
     predictions[entry.id] = pairs;
     if (options.emitRdf !== null) {
       writeFileSync(
@@ -316,6 +341,9 @@ async function main() {
       ...(options.skipIndividuals ? { individuals: false } : {}),
       ...(classAliasExtensionCount === 0 ? {} : { classAliasExtensions: classAliasExtensionCount }),
       ...(crossKindExtensionCount === 0 ? {} : { crossKindExtensions: crossKindExtensionCount }),
+      ...(caseVariantExtensionCount === 0
+        ? {}
+        : { caseVariantExtensions: caseVariantExtensionCount }),
       ...(propertyExtensionCount === 0 ? {} : { propertyExtensions: propertyExtensionCount }),
       ...(completions === null
         ? {}

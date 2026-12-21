@@ -521,3 +521,62 @@ def test_cross_kind_extension_pairs_a_source_individual_with_an_unclaimed_target
         "arm": "lexical",
         "crossKindExtensions": 1,
     }
+
+
+def test_case_variant_extension_pairs_a_unique_source_with_an_unclaimed_target(
+    tmp_path: Path,
+) -> None:
+    """A source entity already matched elsewhere still reaches the one unclaimed case variant."""
+    source = {
+        "document": {"id": "http://s.example/onto", "classes": [], "properties": []},
+        "classes": [],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [
+            {"id": f"{SOURCE}LIQUID", "label": "LIQUID", "aliases": ["Fluid"]},
+            {"id": f"{SOURCE}other", "label": "Other"},
+        ],
+    }
+    target = {
+        "document": {"id": "http://t.example/onto", "classes": [], "properties": []},
+        "classes": [],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [
+            {"id": f"{TARGET}Liquid", "label": "Liquid"},
+            {"id": f"{TARGET}Fluid", "label": "Fluid", "aliases": ["Liquid"]},
+            {"id": f"{TARGET}Other", "label": "Other"},
+        ],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}LIQUID", "target": f"{TARGET}Fluid"},
+                    {"source": f"{SOURCE}LIQUID", "target": f"{TARGET}Liquid"},
+                    {"source": f"{SOURCE}other", "target": f"{TARGET}Other"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}LIQUID", "target": f"{TARGET}Fluid"},
+                    {"source": f"{SOURCE}LIQUID", "target": f"{TARGET}Liquid"},
+                    {"source": f"{SOURCE}other", "target": f"{TARGET}Other"},
+                ],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    out_path = tmp_path / "report.json"
+    result = run_cli("--input", str(input_path), "--out", str(out_path))
+    assert result.returncode == 0, result.stderr
+    # `other`/`Other` pairs in the individual lexical zone; LIQUID/Liquid is a case variant whose
+    # target is still unclaimed, so the extension adds it.
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=3/3/3)" in result.stdout
+    assert json.loads(out_path.read_text(encoding="utf-8"))["meta"] == {
+        "arm": "lexical",
+        "caseVariantExtensions": 1,
+    }

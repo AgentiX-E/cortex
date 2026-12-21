@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   aggregateDiso,
+  extendDisoCaseVariantPairs,
   extendDisoClassAliasPairs,
   extendDisoIndividualClassPairs,
   extendDisoPropertyPairs,
@@ -16,6 +17,7 @@ import {
   scoreDisoPair,
   type DisoClassOntology,
   type DisoDataset,
+  type DisoEntityOntology,
   type DisoIndividualClassOntology,
   type DisoPair,
   type DisoPropertyRecord,
@@ -576,5 +578,92 @@ describe('extendDisoIndividualClassPairs', () => {
     expect(extendDisoIndividualClassPairs(source, target, none)).toEqual([]);
     expect(extendDisoIndividualClassPairs(ontology([], []), target, none)).toEqual([]);
     expect(extendDisoIndividualClassPairs(source, ontology([], []), none)).toEqual([]);
+  });
+});
+
+describe('extendDisoCaseVariantPairs', () => {
+  function ontology(
+    classes: readonly { readonly id: string; readonly label?: string }[],
+    individuals: readonly { readonly id: string; readonly label?: string }[],
+  ): DisoEntityOntology {
+    return { document: { classes }, individuals };
+  }
+  const none = { sources: [], targets: [] };
+
+  it('pairs a unique source with the single unclaimed same-kind target of a different raw spelling', () => {
+    const source = ontology([{ id: `${S}PERSON`, label: 'PERSON' }], []);
+    const target = ontology(
+      [
+        { id: `${T}Person`, label: 'Person' },
+        { id: `${T}Other`, label: 'Other' },
+      ],
+      [],
+    );
+    expect(extendDisoCaseVariantPairs(source, target, none)).toEqual([
+      { source: `${S}PERSON`, target: `${T}Person` },
+    ]);
+  });
+
+  it('leaves raw identical names alone and ignores a claimed target', () => {
+    const source = ontology([{ id: `${S}Shop`, label: 'Shop' }], []);
+    const target = ontology([{ id: `${T}Shop`, label: 'Shop' }], []);
+    expect(extendDisoCaseVariantPairs(source, target, none)).toEqual([]);
+    const variant = ontology([], [{ id: `${T}Liquid`, label: 'Liquid' }]);
+    const liquid = ontology([], [{ id: `${S}LIQUID`, label: 'LIQUID' }]);
+    expect(
+      extendDisoCaseVariantPairs(liquid, variant, {
+        sources: [`${S}LIQUID`],
+        targets: [`${T}Liquid`],
+      }),
+    ).toEqual([]);
+    const classVariant = ontology([{ id: `${S}PERSON`, label: 'PERSON' }], []);
+    const classTarget = ontology([{ id: `${T}Person`, label: 'Person' }], []);
+    expect(
+      extendDisoCaseVariantPairs(classVariant, classTarget, {
+        sources: [],
+        targets: [`${T}Person`],
+      }),
+    ).toEqual([]);
+  });
+
+  it('refuses a folded name shared by two source entities of either kind', () => {
+    const source = ontology([{ id: `${S}a`, label: 'Air' }], [{ id: `${S}b`, label: ' air ' }]);
+    const target = ontology([], [{ id: `${T}Air`, label: 'AIR' }]);
+    expect(extendDisoCaseVariantPairs(source, target, none)).toEqual([]);
+  });
+
+  it('requires the two endpoints to have the same kind', () => {
+    const source = ontology([], [{ id: `${S}AIR`, label: 'AIR' }]);
+    const target = ontology([{ id: `${T}Air`, label: 'Air' }], []);
+    expect(extendDisoCaseVariantPairs(source, target, none)).toEqual([]);
+  });
+
+  it('refuses a target key with two unclaimed candidates', () => {
+    const source = ontology([], [{ id: `${S}VOLUME`, label: 'VOLUME' }]);
+    const target = ontology(
+      [],
+      [
+        { id: `${T}Volume`, label: 'Volume' },
+        { id: `${T}volume`, label: 'volume' },
+      ],
+    );
+    expect(extendDisoCaseVariantPairs(source, target, none)).toEqual([]);
+  });
+
+  it('falls back to the local name, skips self-pairs and returns nothing for empty inputs', () => {
+    const shared = 'http://shared.example#Thing';
+    const source = ontology(
+      [{ id: shared }, { id: `${S}`, label: '   ' }],
+      [{ id: `${S}localonly` }],
+    );
+    const target = ontology(
+      [{ id: shared, label: 'thing' }],
+      [{ id: `${T}LocalOnly`, label: 'LocalOnly' }],
+    );
+    expect(extendDisoCaseVariantPairs(source, target, none)).toEqual([
+      { source: `${S}localonly`, target: `${T}LocalOnly` },
+    ]);
+    expect(extendDisoCaseVariantPairs(ontology([], []), target, none)).toEqual([]);
+    expect(extendDisoCaseVariantPairs(source, ontology([], []), none)).toEqual([]);
   });
 });
