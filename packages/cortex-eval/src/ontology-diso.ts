@@ -819,6 +819,87 @@ export function extendDisoSameNameCompletionPairs(
   return Object.freeze(pairs.sort(byPair));
 }
 
+function entityTokenSet(entry: DisoNamedEntity): ReadonlySet<string> | null {
+  const key = classTokenKey(classPrimaryName(entry));
+  return key === null ? null : new Set(key.split(' '));
+}
+
+function tokenOverlap(left: ReadonlySet<string> | null, right: ReadonlySet<string> | null): number {
+  if (left === null || right === null) return 0;
+  let shared = 0;
+  for (const token of left) if (right.has(token)) shared += 1;
+  return shared / (left.size + right.size - shared);
+}
+
+function foldedLocalName(id: string): string | null {
+  return classFoldKey(classLocalName(id));
+}
+
+/**
+ * Drop the model completions that lose a lexical tie-break against a sibling completion.
+ *
+ * The completion arm may return several pairs that share a source or a target. Two deterministic
+ * lexical signals resolve the ambiguity without a second model call:
+ *
+ * 1. Shared target: when several sources claim the same target, a pair whose token-set overlap
+ *    between the source and target primary names is strictly below the best overlap of its group
+ *    is dropped (e.g. `Depot__missile_ammunition` loses to `Depot__ammunition` for
+ *    `Ammunition Depot`). Ties are kept, so many-to-many same-name claims survive.
+ * 2. Shared source: when one source claims several targets and at least one of them repeats the
+ *    source's IRI local name (folded), pairs whose target local name differs are dropped (e.g.
+ *    `Thermostat -> Brick#Thermostat` outranks `Thermostat -> rec#ThermostatEquipment`).
+ *
+ * Only the given completion pairs are compared; deterministic channels are never touched. Pairs
+ * naming an entity outside the ontologies score zero overlap and no local-name agreement, and the
+ * result is deduplicated and sorted by pair.
+ */
+export function pruneDisoCompletionConflicts(
+  source: DisoEntityOntology,
+  target: DisoEntityOntology,
+  completions: readonly DisoPair[],
+): readonly DisoPair[] {
+  const sourceIndex = new Map<string, DisoKindEntry>();
+  const targetIndex = new Map<string, DisoKindEntry>();
+  indexEntityKind(source, sourceIndex);
+  indexEntityKind(target, targetIndex);
+  const overlapOf = (pair: DisoPair): number => {
+    const left = sourceIndex.get(pair.source);
+    const right = targetIndex.get(pair.target);
+    if (left === undefined || right === undefined) return 0;
+    return tokenOverlap(entityTokenSet(left.entry), entityTokenSet(right.entry));
+  };
+  const dropped = new Set<DisoPair>();
+  const byTarget = new Map<string, DisoPair[]>();
+  for (const pair of completions) {
+    const list = byTarget.get(pair.target);
+    if (list === undefined) byTarget.set(pair.target, [pair]);
+    else list.push(pair);
+  }
+  for (const list of byTarget.values()) {
+    if (list.length < 2) continue;
+    let best = 0;
+    for (const pair of list) best = Math.max(best, overlapOf(pair));
+    for (const pair of list) if (overlapOf(pair) < best) dropped.add(pair);
+  }
+  const localAgreement = (pair: DisoPair): boolean => {
+    const left = foldedLocalName(pair.source);
+    const right = foldedLocalName(pair.target);
+    return left !== null && right !== null && left === right;
+  };
+  const bySource = new Map<string, DisoPair[]>();
+  for (const pair of completions) {
+    const list = bySource.get(pair.source);
+    if (list === undefined) bySource.set(pair.source, [pair]);
+    else list.push(pair);
+  }
+  for (const list of bySource.values()) {
+    if (list.length < 2) continue;
+    if (!list.some((pair) => localAgreement(pair))) continue;
+    for (const pair of list) if (!localAgreement(pair)) dropped.add(pair);
+  }
+  return Object.freeze(uniquePairs(completions.filter((pair) => !dropped.has(pair))));
+}
+
 const LEXICAL_PREFIX_MIN = 5;
 const LEXICAL_EDIT_MIN = 7;
 const LEXICAL_INFLECTION_MIN_TOKENS = 2;

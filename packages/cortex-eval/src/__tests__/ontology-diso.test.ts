@@ -14,6 +14,7 @@ import {
   extendDisoHeadNounPairs,
   extendDisoLexicalVariantPairs,
   extendDisoSameNameCompletionPairs,
+  pruneDisoCompletionConflicts,
   extendDisoIndividualClassPairs,
   extendDisoPropertyPairs,
   scoreDisoDataset,
@@ -1192,5 +1193,106 @@ describe('extendDisoSameNameCompletionPairs', () => {
     ).toEqual([]);
     expect(extendDisoSameNameCompletionPairs(ontology([]), target, none)).toEqual([]);
     expect(extendDisoSameNameCompletionPairs(source, ontology([]), none)).toEqual([]);
+  });
+});
+
+describe('pruneDisoCompletionConflicts', () => {
+  type Entity = {
+    readonly id: string;
+    readonly label?: string;
+  };
+  function ontology(
+    classes: readonly Entity[],
+    individuals: readonly Entity[] = [],
+  ): DisoEntityOntology {
+    return { document: { classes }, individuals };
+  }
+
+  it('drops a completion whose token overlap with a shared target is strictly below the best claim', () => {
+    const source = ontology([
+      { id: `${S}Depot__ammunition`, label: 'Depot, ammunition' },
+      { id: `${S}Depot__missile_ammunition`, label: 'Depot, missile ammunition' },
+      { id: `${S}Ammunition__depot`, label: 'Ammunition, Depot' },
+    ]);
+    const target = ontology([{ id: `${T}AmmunitionDepot`, label: 'Ammunition Depot' }]);
+    expect(
+      pruneDisoCompletionConflicts(source, target, [
+        { source: `${S}Depot__ammunition`, target: `${T}AmmunitionDepot` },
+        { source: `${S}Depot__missile_ammunition`, target: `${T}AmmunitionDepot` },
+        { source: `${S}Ammunition__depot`, target: `${T}AmmunitionDepot` },
+      ]),
+    ).toEqual([
+      { source: `${S}Ammunition__depot`, target: `${T}AmmunitionDepot` },
+      { source: `${S}Depot__ammunition`, target: `${T}AmmunitionDepot` },
+    ]);
+  });
+
+  it('keeps the local-name-exact claim of a shared source and leaves agreement-free groups alone', () => {
+    const source = ontology([
+      { id: `${S}Thermostat`, label: 'Thermostat' },
+      { id: `${S}Device`, label: 'Device' },
+    ]);
+    const target = ontology([
+      { id: `${T}Thermostat`, label: 'Thermostat' },
+      { id: `${T}ThermostatEquipment`, label: 'Thermostat' },
+      { id: `${T}Gadget`, label: 'Gadget' },
+      { id: `${T}Widget`, label: 'Widget' },
+    ]);
+    expect(
+      pruneDisoCompletionConflicts(source, target, [
+        { source: `${S}Thermostat`, target: `${T}Thermostat` },
+        { source: `${S}Thermostat`, target: `${T}ThermostatEquipment` },
+        { source: `${S}Device`, target: `${T}Gadget` },
+        { source: `${S}Device`, target: `${T}Widget` },
+      ]),
+    ).toEqual([
+      { source: `${S}Device`, target: `${T}Gadget` },
+      { source: `${S}Device`, target: `${T}Widget` },
+      { source: `${S}Thermostat`, target: `${T}Thermostat` },
+    ]);
+  });
+
+  it('scores a pair naming an unknown entity as zero overlap and handles empty names', () => {
+    const source = ontology([
+      { id: `${S}Depot`, label: 'Depot' },
+      { id: `${S}Room` },
+      { id: `${S}`, label: '' },
+      { id: `${S}Thing` },
+    ]);
+    const target = ontology([
+      { id: `${T}Depot`, label: 'Depot' },
+      { id: `${T}Room` },
+      { id: `${T}`, label: '' },
+      { id: `${T}Thing` },
+    ]);
+    expect(
+      pruneDisoCompletionConflicts(source, target, [
+        { source: `${S}Depot`, target: `${T}Depot` },
+        { source: `${S}Depot`, target: `${T}Depot` },
+        { source: `${S}Unknown`, target: `${T}Depot` },
+        { source: `${S}`, target: `${T}Depot` },
+        { source: `${S}Depot`, target: `${T}Room` },
+        { source: `${S}`, target: `${T}Room` },
+        { source: `${S}Depot`, target: `${T}Unknown` },
+        { source: `${S}Thing`, target: `${T}Unknown` },
+        { source: `${S}Room`, target: `${T}` },
+        { source: `${S}Thing`, target: `${T}` },
+        { source: `${S}Thing`, target: `${T}Thing` },
+      ]),
+    ).toEqual([
+      { source: `${S}`, target: `${T}Room` },
+      { source: `${S}Depot`, target: `${T}Depot` },
+      { source: `${S}Room`, target: `${T}` },
+      { source: `${S}Thing`, target: `${T}Thing` },
+    ]);
+  });
+
+  it('returns an empty list for no completion and keeps a single completion untouched', () => {
+    const source = ontology([{ id: `${S}Depot`, label: 'Depot' }]);
+    const target = ontology([{ id: `${T}Depot`, label: 'Depot' }]);
+    expect(pruneDisoCompletionConflicts(source, target, [])).toEqual([]);
+    expect(
+      pruneDisoCompletionConflicts(source, target, [{ source: `${S}Depot`, target: `${T}Depot` }]),
+    ).toEqual([{ source: `${S}Depot`, target: `${T}Depot` }]);
   });
 });

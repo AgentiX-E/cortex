@@ -805,6 +805,92 @@ def test_same_name_completion_expands_an_anchored_match(
     assert meta["completions"] == {"added": 1, "dropped": 0}
 
 
+def test_completion_conflict_is_pruned_by_local_name_agreement(tmp_path: Path) -> None:
+    """When one source claims two same-label targets, the pair whose target local name repeats the
+    source local name wins and the sibling completion is dropped before the deterministic zones."""
+    source = {
+        "document": {
+            "id": "http://s.example/onto",
+            "classes": [
+                {"id": f"{SOURCE}Thermostat", "label": "Thermostat"},
+                {"id": f"{SOURCE}Other", "label": "Other"},
+            ],
+            "properties": [],
+        },
+        "classes": [f"{SOURCE}Thermostat", f"{SOURCE}Other"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [],
+    }
+    target = {
+        "document": {
+            "id": "http://t.example/onto",
+            "classes": [
+                {"id": f"{TARGET}Thermostat", "label": "Thermostat"},
+                {"id": f"{TARGET}ThermostatEquipment", "label": "Thermostat"},
+                {"id": f"{TARGET}Other", "label": "Other"},
+            ],
+            "properties": [],
+        },
+        "classes": [f"{TARGET}Thermostat", f"{TARGET}ThermostatEquipment", f"{TARGET}Other"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}Thermostat", "target": f"{TARGET}Thermostat"},
+                    {"source": f"{SOURCE}Other", "target": f"{TARGET}Other"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}Thermostat", "target": f"{TARGET}Thermostat"},
+                    {"source": f"{SOURCE}Other", "target": f"{TARGET}Other"},
+                ],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    completions_path = tmp_path / "completions.json"
+    completions_path.write_text(
+        json.dumps(
+            {
+                "completions": {
+                    "s-t": [
+                        {"source": f"{SOURCE}Thermostat", "target": f"{TARGET}Thermostat"},
+                        {
+                            "source": f"{SOURCE}Thermostat",
+                            "target": f"{TARGET}ThermostatEquipment",
+                        },
+                    ]
+                },
+                "extensions": {"s-t": []},
+            }
+        ),
+        encoding="utf-8",
+    )
+    out_path = tmp_path / "report.json"
+    result = run_cli(
+        "--input",
+        str(input_path),
+        "--out",
+        str(out_path),
+        "--completions",
+        str(completions_path),
+    )
+    assert result.returncode == 0, result.stderr
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=2/2/2)" in result.stdout
+    meta = json.loads(out_path.read_text(encoding="utf-8"))["meta"]
+    assert meta["completions"] == {"added": 1, "dropped": 0}
+    assert meta["completionsPruned"] == 1
+
+
 def test_extension_completions_accept_an_unclaimed_same_name_target_only(tmp_path: Path) -> None:
     """The model's same-name extension is accepted only when the source is already matched to a
     same-name counterpart and the target is still unclaimed."""
