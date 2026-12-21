@@ -29,7 +29,10 @@
  *    dependency field, and every `exports` target resolving inside the tarball.
  * 3. **Install** -- a temporary project that depends on the tarballs by `file:` and nothing else, so the
  *    resolution is the resolution a stranger gets. A missing runtime dependency fails here and nowhere
- *    else, because `pnpm -r build` in the workspace resolves through the workspace.
+ *    else, because `pnpm -r build` in the workspace resolves through the workspace. The temporary
+ *    manifest also carries the repository's `packageManager` pin, so the install leg resolves the same
+ *    way under pnpm 9 and under later majors, which no longer read the `pnpm` field the overrides live
+ *    in and would otherwise fetch an unpublished sibling from the registry.
  * 4. **Quickstart** -- `assembleMemory` over a `Storage` written in the probe, three turns appended, one
  *    question asked, and the delivered prompt read back. This is the only check in the repository that
  *    says the **installed** product renders the **registered** arm: the default profile, the room table,
@@ -300,6 +303,29 @@ export function inspectTarball(tarball, name) {
   return { paths, findings: inspect({ name, manifest, entries: paths, maps }) };
 }
 
+/**
+ * The temporary project's `package.json`: `file:` dependencies and `file:` overrides for every tarball,
+ * plus the repository's own `packageManager` pin.
+ *
+ * The pin is what makes the install leg mean the same thing under every pnpm the caller has on PATH.
+ * The overrides live in the `pnpm` field, which pnpm 9 reads; pnpm 10 and later no longer read that
+ * field and instead resolve the sibling `0.1.0` ranges from the registry, which is a 404 for a package
+ * that is not published yet. A project that declares `packageManager` makes a newer pnpm delegate to
+ * the pinned version, so the `pnpm` field keeps its meaning wherever the guard runs. Without the call
+ * out, `pnpm check` passed on the CI runner (pnpm 9) and failed on a workstation whose global pnpm
+ * was a later major -- the guard's own question, answered differently by the tool that asked it.
+ */
+export function installManifest({ dependencies, overrides, packageManager }) {
+  return {
+    name: 'cortex-install-smoke',
+    private: true,
+    type: 'module',
+    ...(packageManager === undefined ? {} : { packageManager }),
+    dependencies,
+    pnpm: { overrides },
+  };
+}
+
 /** Write the temporary project and install the tarballs into it. */
 function install(tarballs, project) {
   const dependencies = {};
@@ -308,9 +334,10 @@ function install(tarballs, project) {
     dependencies[`@agentix-e/${name}`] = `file:${tarball}`;
     overrides[`@agentix-e/${name}`] = `file:${tarball}`;
   }
+  const root = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
   writeFileSync(
     join(project, 'package.json'),
-    `${JSON.stringify({ name: 'cortex-install-smoke', private: true, type: 'module', dependencies, pnpm: { overrides } }, null, 2)}\n`,
+    `${JSON.stringify(installManifest({ dependencies, overrides, packageManager: root.packageManager }), null, 2)}\n`,
   );
   writeFileSync(join(project, 'probe.mjs'), probeSource());
 
@@ -444,6 +471,29 @@ function selfTest() {
   ]) {
     assert(inspectQuickstart(mutation).length === 1, `a mutated quickstart reading produced ${JSON.stringify(inspectQuickstart(mutation))}`);
   }
+
+  // The install manifest keeps `file:` pins on both the dependency and the override, and forwards the
+  // repository's `packageManager` so a pnpm newer than the pin delegates to it instead of reading a
+  // settings field later majors retired (pnpm 10+ ignores `pnpm.overrides` and would hit the registry
+  // for an unpublished sibling). Pinned here because the guard's correctness must not depend on which
+  // pnpm happens to be first on PATH.
+  const rootPin = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).packageManager;
+  assert(
+    typeof rootPin === 'string' && rootPin.startsWith('pnpm@'),
+    `package.json has no pnpm packageManager pin: ${JSON.stringify(rootPin)}`,
+  );
+  const manifest = installManifest({
+    dependencies: { '@agentix-e/cortex-core': 'file:/tmp/core.tgz' },
+    overrides: { '@agentix-e/cortex-core': 'file:/tmp/core.tgz' },
+    packageManager: rootPin,
+  });
+  assert(manifest.packageManager === rootPin, 'install manifest dropped the packageManager pin');
+  assert(manifest.pnpm.overrides['@agentix-e/cortex-core'] === 'file:/tmp/core.tgz', 'install manifest dropped a file: override');
+  assert(manifest.dependencies['@agentix-e/cortex-core'] === 'file:/tmp/core.tgz', 'install manifest dropped a file: dependency');
+  const unpinned = installManifest({ dependencies: {}, overrides: {}, packageManager: undefined });
+  assert(!('packageManager' in unpinned), 'install manifest wrote a packageManager key without a pin');
+  lines.push(`  ${'install-manifest'.padEnd(32)} -> pinned ${rootPin}`);
+
   assert(CODES.length === new Set(CODES).size, 'CODES holds a duplicate');
 
   // Every code the file can emit is in `CODES`, and every entry in `CODES` is emitted somewhere. Read
