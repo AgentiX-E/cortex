@@ -317,6 +317,10 @@ if (asJson) {
         source: describe(criterion.source),
         current: evaluation.current,
         status: evaluation.status,
+        // The status column the table prints: `pass` / `aim` / `FAIL` / `accept` / `unrun` / `STALE` / `void`.
+        // Exported so a document's copy of this table can be checked against the tool instead of
+        // re-deriving the `kind`/`accepted` rule from fields the JSON does not carry.
+        label: label(criterion, evaluation),
         // The stale reason travels in `note` like the unrun one, so a consumer does not have to special-case
         // which statuses carry an explanation.
 

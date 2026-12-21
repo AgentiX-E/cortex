@@ -27,9 +27,15 @@
  *
  * | status | means | required | forbidden |
  * | --- | --- | --- | --- |
- * | `pending` | registered before its dispatch | a `**Status:**` line | a Result section |
- * | `decided` | dispatched, and the reading is in the file | a Result section **and** a run id | — |
+ * | `pending` | registered before its dispatch | a `**Status:**` line | a Result/Outcome section |
+ * | `decided` | dispatched, and the reading is in the file | a Result/Outcome section **and** a run id | — |
  * | `live` | a standing registration that accumulates increments | a `**Status:**` line | — |
+ * | `withdrawn` | closed without a dispatch — its premise was refuted or it was not authorized | a `**Status:**` line and the word "withdraw" outside that line | — |
+ *
+ * `Outcome` is a result section too. `PREREGISTRATION-TEMPORAL-BUDGET.md` and
+ * `PREREGISTRATION-PREFERENCE-ROUTE.md` both wrote their reading under `## … Outcome`, and a guard that
+ * only read the word `Result` reported both as still open while their outcomes sat in the same file. The
+ * heading is prose; the run id and the section that reads the numbers are the fact.
  *
  * `live` exists for `PREREGISTRATION-CORTEX-MEMORY-ARM.md`, which is not one experiment but a ledger of them
  * and carries a Result section per increment. A two-state model would have forced it to `decided` the first
@@ -38,9 +44,9 @@
  *
  * ## The fourth check, which is the one about this repository rather than about one file
  *
- * A `decided` registration may still be **cited** — a later document has to be able to say "that axis
- * closed, here is why". What it may not do is cite it as the plan: the paragraph that names a decided file
- * must contain `result`, `decided`, or the run id. Three words, because the alternative is a prose analyser;
+ * A closed registration (`decided` or `withdrawn`) may still be **cited** — a later document has to be able
+ * to say "that axis closed, here is why". What it may not do is cite it as the plan: the paragraph that
+ * names a closed file must contain `result`, `decided`, `withdraw`, or the run id. Three words, because the alternative is a prose analyser;
  * the false-negative is a citation that happens to use none of them, and the false-positive is a paragraph
  * that says "result" for an unrelated reason. Both are rarer than the defect, and the check is cheap enough
  * to keep at that accuracy.
@@ -54,12 +60,12 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DOCS = path.resolve(HERE, '..', 'docs');
 
-const STATUSES = new Set(['pending', 'decided', 'live']);
+const STATUSES = new Set(['pending', 'decided', 'live', 'withdrawn']);
 const STATUS_LINE = /^\*\*Status:\*\*\s*(\S[^\n]*)$/m;
-const RESULT_SECTION = /^#{2,}\s.*\bResult\b/m;
+const RESULT_SECTION = /^#{2,}\s.*\b(?:Results?|Outcomes?)\b/mi;
 const RUN_ID = /\brun\s+`?(\d{8,})`?/gi;
 /** The words that make a citation about a result rather than a plan. */
-const ACKNOWLEDGES = /\b(result|decided|reading|refut|falsif|closed)\b|`?\d{8,}`?/i;
+const ACKNOWLEDGES = /\b(result|decided|reading|refut|falsif|closed|withdraw\w*)\b|`?\d{8,}`?/i;
 /**
  * The phrases that make a citation a **plan**, which is the defect this rule is about.
  *
@@ -94,11 +100,16 @@ export function census(files) {
       const status =
         declared === undefined ? undefined : declared.split(/[\s(:]/)[0].replace(/[.,;:]+$/, '');
       const runs = [...text.matchAll(RUN_ID)].map((match) => match[1]);
+      // The status line names the state; it is not itself the reason. A file that says only
+      // `**Status:** withdrawn` has not said why, and `withdraw` would match the word `withdrawn` in
+      // the line that declares it.
+      const body = text.replace(STATUS_LINE, '');
       return {
         file: stem(file),
         status,
         declared,
         hasResult: RESULT_SECTION.test(text),
+        withdrawnMentioned: /withdraw/i.test(body),
         runs,
       };
     })
@@ -125,7 +136,8 @@ export function findingsFor(entries) {
       findings.push({
         file: entry.file,
         rule: 'pending-with-result',
-        detail: 'declares pending and carries a Result section: the registration already happened',
+        detail:
+          'declares pending and carries a Result/Outcome section: the registration already happened',
       });
     }
     if (entry.status === 'decided') {
@@ -133,7 +145,7 @@ export function findingsFor(entries) {
         findings.push({
           file: entry.file,
           rule: 'decided-without-result',
-          detail: 'declares decided with no Result section to read',
+          detail: 'declares decided with no Result/Outcome section to read',
         });
       }
       if (entry.runs.length === 0) {
@@ -144,19 +156,28 @@ export function findingsFor(entries) {
         });
       }
     }
+    if (entry.status === 'withdrawn' && entry.withdrawnMentioned === false) {
+      findings.push({
+        file: entry.file,
+        rule: 'withdrawn-without-reason',
+        detail: 'declares withdrawn without saying why outside the status line',
+      });
+    }
   }
   return findings;
 }
 
 /**
- * Paragraphs that cite a decided registration without acknowledging that it is decided.
+ * Paragraphs that cite a closed registration without acknowledging that it is closed.
  *
  * The unit is the paragraph rather than the line because a citation and its acknowledgement are often in
  * different lines of the same sentence, and because a one-line window would fire on markdown that wrapped.
  */
 export function citationFindings(entries, documents, options = {}) {
   const strict = options.strict !== false;
-  const decided = entries.filter((entry) => entry.status === 'decided');
+  const decided = entries.filter(
+    (entry) => entry.status === 'decided' || entry.status === 'withdrawn',
+  );
   const findings = [];
   for (const doc of documents) {
     for (const paragraph of doc.text.split(/\n\s*\n/)) {
@@ -179,7 +200,7 @@ export function citationFindings(entries, documents, options = {}) {
         findings.push({
           file: doc.file,
           rule: 'cites-decided-as-plan',
-          detail: `${entry.file} is decided but this paragraph does not say so`,
+          detail: `${entry.file} is ${entry.status} but this paragraph does not say so`,
         });
       }
     }
@@ -344,6 +365,49 @@ function selfTest() {
   const failed = render(dead, deadFindings);
   assert(failed.includes('GATE FAIL'), 'the render states a failure');
   assert(failed.includes('pending-with-result'), 'the render names the rule');
+
+  // 9. An Outcome section is a result section. Two registrations wrote their reading under `## 8. Outcome`
+  // and were reported as open while their outcomes sat in the same file; the heading is prose, the section
+  // is the fact.
+  const outcome = census([
+    {
+      file: 'PREREG-OUTCOME.md',
+      text: base('**Status:** pending\n\n## 8. Outcome: the budget landed\n\nrun `45323303194`'),
+    },
+  ]);
+  assert(outcome[0].hasResult, 'an Outcome section is read as a result');
+  assert(
+    findingsFor(outcome).some((finding) => finding.rule === 'pending-with-result'),
+    'pending plus an Outcome section is a finding',
+  );
+
+  // 10. `withdrawn` is a closed state without a dispatch, and it has to say why outside the status line.
+  const withdrawn = census([
+    {
+      file: 'PREREG-WITHDRAWN.md',
+      text: base('**Status:** withdrawn\n\n## 0. Withdrawal\n\nThe premise was refuted.'),
+    },
+  ]);
+  assert(withdrawn[0].status === 'withdrawn', 'withdrawn is parsed');
+  assert(findingsFor(withdrawn).length === 0, 'a withdrawn registration with a reason passes');
+  const noReason = census([{ file: 'PREREG-BARE.md', text: base('**Status:** withdrawn') }]);
+  assert(
+    findingsFor(noReason).some((finding) => finding.rule === 'withdrawn-without-reason'),
+    'withdrawn without a reason outside the status line fails',
+  );
+
+  // 11. A withdrawn registration is closed: citing it as the plan fails, citing it as closed passes.
+  const citedAsPlan = citationFindings(withdrawn, [
+    { file: 'PLAN.md', text: 'The next experiment is PREREG-WITHDRAWN, which should move MR by six.' },
+  ]);
+  assert(
+    citedAsPlan.length === 1 && citedAsPlan[0].rule === 'cites-decided-as-plan',
+    'a plan citing a withdrawn registration fails',
+  );
+  const citedAsClosed = citationFindings(withdrawn, [
+    { file: 'PLAN.md', text: 'PREREG-WITHDRAWN is withdrawn: its premise was refuted before dispatch.' },
+  ]);
+  assert(citedAsClosed.length === 0, 'a citation that admits the withdrawal passes');
 
   process.stdout.write(`prereg-status: ${checks} assertion(s) passed\n`);
 }

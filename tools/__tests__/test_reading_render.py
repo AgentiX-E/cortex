@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import math
 import pathlib
+import re
 import shutil
 import subprocess
 
@@ -150,6 +151,53 @@ class TestTheTwoRendersAgree:
         for row in ratios:
             assert markers[row["id"]].endswith("%")
             assert len(markers[row["id"]].split(".")[-1]) == 2  # "83.5%": one decimal, one percent sign
+
+
+class TestTheDocumentTableCarriesTheCheckersStatus:
+    """The copy of the matrix in `docs/ACCEPTANCE-MATRIX.md` must match the tool, row for row.
+
+    The header of that file says the table below is `node tools/acceptance-check.mjs`'s output. It was
+    not: `K0` was missing entirely, and `S7`, `S11`, `C3` still read `fail` while the tool printed `aim`
+    (they are aims, not gates), and `S19` read `gate` in the status column while the tool printed `pass`.
+    A reader of the document and a reader of the tool saw two different ledgers. The values already had
+    `reading:` markers that `docs-crosscheck.mjs` verifies; the status column had no reader at all.
+    """
+
+    TABLE_ROW = re.compile(r"^\|\s*([A-Z]\d+)\s*\|")
+
+    def test_every_criterion_is_in_the_document_exactly_once(self, matrix):
+        document = REPO / "docs" / "ACCEPTANCE-MATRIX.md"
+        rows: list[str] = []
+        for line in document.read_text().splitlines():
+            match = self.TABLE_ROW.match(line)
+            if match:
+                rows.append(match.group(1))
+        assert sorted(rows) == sorted(row["id"] for row in matrix), (
+            "the document's table and the acceptance criteria disagree: "
+            f"missing {sorted(set(r['id'] for r in matrix) - set(rows))}, "
+            f"extra {sorted(set(rows) - set(r['id'] for r in matrix))}, "
+            f"duplicates {sorted({r for r in rows if rows.count(r) > 1})}"
+        )
+
+    def test_the_status_column_is_the_label_the_checker_prints(self, matrix):
+        document = REPO / "docs" / "ACCEPTANCE-MATRIX.md"
+        statuses: dict[str, str] = {}
+        for line in document.read_text().splitlines():
+            if not self.TABLE_ROW.match(line):
+                continue
+            cells = [cell.strip() for cell in line.split("|")]
+            # `| id | current | threshold | status | capability | measured on |` -> cells[4] is status.
+            assert len(cells) >= 7, f"matrix row has too few columns: {line!r}"
+            statuses[cells[1]] = cells[4]
+        mismatches = [
+            (row["id"], statuses.get(row["id"]), row["label"])
+            for row in matrix
+            if statuses.get(row["id"]) != row["label"]
+        ]
+        assert not mismatches, (
+            "the document's status column disagrees with the tool (id, document, tool): "
+            f"{mismatches}"
+        )
 
 
 class TestTheJsonDocumentSurvivesThePipe:

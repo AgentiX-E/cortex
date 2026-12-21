@@ -1,15 +1,16 @@
 # PREREGISTRATION-PREFERENCE-ROUTE
 
-**Status:** pending — not dispatched, or dispatched and not yet read: no Result section exists for it.
+**Status:** decided — runs `45297492685` and `45314580164` — dispatched twice and read; §8 and §9 are the outcomes.
 
 A pre-registration, written before the code, for giving the preference question its own answer
 contract in the product.
 
-> **STATUS: DISPATCHED ONCE, C1–C4 MET, artifact FAILS ITS OWN AUDIT (§8.2), confirmation draw
-> blocked by the embedding balance (§8.4).** The population below is counted on an archived artifact,
-> not estimated; §5 fixes the dispatch and §6 the decision rules, so the readout cannot choose its own
-> bar. §8 is the outcome and was written after the numbers were read, which is the only order that
-> makes §6 mean anything.
+> **STATUS: DISPATCHED TWICE, C1–C4 MET, draw 1's artifact failed its own audit (§8.2) and draw 2
+> passed it (§9.2).** The population below is counted on an archived artifact, not estimated; §5 fixes
+> the dispatch and §6 the decision rules, so the readout cannot choose its own bar. §8 and §9 are the
+> outcomes and were written after the numbers were read, which is the only order that makes §6 mean
+> anything. Both draws converted the same seven of the ten wrong preference questions; `S19` reads
+> 7 ≥ 5.
 
 ## 1. The population, counted
 

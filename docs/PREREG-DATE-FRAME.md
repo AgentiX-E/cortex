@@ -1,6 +1,6 @@
 # PREREG-DATE-FRAME
 
-**Status:** pending — not dispatched, or dispatched and not yet read: no Result section exists for it.
+**Status:** withdrawn — premise refuted before dispatch; see §0.
 
 A pre-registration, written before the code, for telling the reader what day it is.
 

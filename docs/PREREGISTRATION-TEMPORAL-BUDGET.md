@@ -1,10 +1,12 @@
 # A route-scoped window: `temporal` at 48,000, and nothing else moved
 
-**Status:** pending — not dispatched, or dispatched and not yet read: no Result section exists for it.
+**Status:** decided — run `45323303194` — dispatched and read; §8 is the outcome and the decision is not adopted.
 
-> **STATUS: REGISTERED, dispatch pending.** The population below is counted on the archived arm, not
+> **STATUS: DECIDED, not adopted.** The population below is counted on the archived arm, not
 > estimated; §5 fixes the dispatch and §6 the decision rules. Nothing in this file changes a string —
-> the treatment is one key of the per-route budget table.
+> the treatment is one key of the per-route budget table. Run `45323303194` read `TR` 121 of 127
+> against the registered 125 at twice the delivered characters, so `temporal` stays at 24,000; §8 is
+> the reading and §8.3 the decision.
 
 ## 1. The population
 

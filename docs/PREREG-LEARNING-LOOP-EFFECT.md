@@ -5,7 +5,7 @@
 > 2026-12-05 choice "1": design a registered experiment that can honestly close
 > issue #1 by verifying EFFECT, not just reachability.
 
-**Status:** pending
+**Status:** withdrawn — reach gate §1 closed; effect structurally unreachable on this harness, see §1's decision.
 
 ## 0. What is being tested, and what is not
 
@@ -50,9 +50,10 @@ opting-in host**: gate 1 via the (0,1) validation, gate 2 via the calibrated
 comparator at the sole machine abstention point, gate 3 remains the host's
 `FeedbackEvent.score`. This does NOT change the archived arm's reading — that arm
 never opted in, so `learning-loop-effect-reach.py` still reports `closed` on it,
-correctly. The status stays `pending`: no effect experiment has been dispatched,
-and the E1–E5 criteria below are unchanged. Authorization now requires a host
-that actually supplies post-hoc verdicts and runs the paired arms.
+correctly. At this update the status stayed `pending`; the reach decision below
+closes it as `withdrawn` — no effect experiment has been dispatched, and the
+E1–E6 criteria below are unchanged. Reopening requires a new pre-registration
+with a non-circular, predictive read-time signal (§1's decision).
 
 ## 2. What must be wired before the experiment is authorized
 
