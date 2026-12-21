@@ -852,3 +852,61 @@ def test_diso_workflow_timeout_accommodates_the_reasoning_arm() -> None:
     match = re.search(r"^\s*timeout-minutes:\s*(\d+)\s*$", workflow, re.MULTILINE)
     assert match is not None
     assert int(match.group(1)) >= 120
+
+
+def token_conflict_fixture() -> dict:
+    data = fixture()
+    source = data["ontologies"]["s"]["document"]["classes"]
+    source.append({"id": f"{SOURCE}DepotMissile", "label": "Depot, missile ammunition"})
+    data["ontologies"]["s"]["classes"].append(f"{SOURCE}DepotMissile")
+    return data
+
+
+def test_complete_keeps_the_closest_token_overlap_source_for_one_target(tmp_path: Path) -> None:
+    """Run 50711306822: `Depot, ammunition` (J 1.0) and `Depot, missile ammunition` (J 0.667)
+    both reached `Ammunition Depot`; the lower-similarity neighbour was a judgeable false positive.
+    """
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps(token_conflict_fixture()), encoding="utf-8")
+    items_path = tmp_path / "items.json"
+    listed = run_cli(COMPLETE_CLI, "--input", str(path), "--items-only", "--items-out", str(items_path))
+    assert listed.returncode == 0, listed.stderr
+    payload = json.loads(items_path.read_text(encoding="utf-8"))
+    assert [one["source"] for one in payload["items"]["s-t"]] == [
+        f"{SOURCE}Alpha",
+        f"{SOURCE}Depot",
+        f"{SOURCE}DepotMissile",
+    ]
+    out_path = tmp_path / "completions.json"
+    reply = json.dumps(
+        {
+            "matches": [
+                {"item": 1, "choice": "a"},
+                {"item": 2, "choice": "a"},
+                {"item": 3, "choice": "a"},
+            ]
+        }
+    )
+    with stub([reply]) as (base_url, recorded):
+        env = os.environ.copy()
+        env.pop("DEEPSEEK_API_KEY", None)
+        env.update({"DEEPSEEK_API_KEY": "stub-key", "DEEPSEEK_BASE_URL": base_url})
+        completed = subprocess.run(
+            ["node", str(COMPLETE_CLI), "--input", str(path), "--out", str(out_path)],
+            capture_output=True,
+            text=True,
+            cwd=REPO,
+            env=env,
+            check=False,
+        )
+    assert completed.returncode == 0, completed.stderr
+    assert len(recorded) == 1
+    assert "tokenOverlapDropped=1" in completed.stdout
+    result_payload = json.loads(out_path.read_text(encoding="utf-8"))
+    meta = result_payload["meta"]
+    assert meta["tokenOverlapDropped"] == 1
+    assert meta["selections"] == 2
+    assert result_payload["completions"]["s-t"] == [
+        {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaA"},
+        {"source": f"{SOURCE}Depot", "target": f"{TARGET}AmmoDepot"},
+    ]

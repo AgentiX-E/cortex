@@ -32,6 +32,11 @@
  * the cumulative bill is estimated from the actual token counts of the usage ledger; `--budget-cny`
  * stops the arm and records `budgetStopped` when the next call does not fit.
  *
+ * After a case's selections are merged, `resolveDisoTokenOverlapTargets` keeps only the closest
+ * `token-overlap` source when several sources reach the same target with different Jaccard
+ * similarity (`meta.tokenOverlapDropped` counts the dropped pairs; ties, mixed-rule groups and
+ * single selections are untouched).
+ *
  * `--repeat N` (default 1) asks each batch N times with the same prompt and keeps a pair only when
  * at least `floor(N / 2) + 1` samples select it. DeepSeek's greedy decoding is not reproducible
  * across calls: run 50643182142 and its control 50640272321 sent byte-identical prompts and still
@@ -335,6 +340,7 @@ async function main() {
     missingMatches: 0,
     dropped: { ...completionModule.emptyDisoCompletionDropped() },
     conflictsDropped: 0,
+    tokenOverlapDropped: 0,
     minorityDropped: 0,
     selections: 0,
     errors: [],
@@ -468,8 +474,17 @@ async function main() {
       seenPairs.add(key);
       chosen.push({ source: selection.source, target: selection.target });
     }
-    completions[entry.id] = chosen;
-    meta.selections += chosen.length;
+    // When every accepted selection into a target is a token-overlap match and one of them is
+    // strictly the closest by Jaccard, the lower-similarity neighbour of the same target is
+    // dropped (see `resolveDisoTokenOverlapTargets`); ties, mixed groups and single selections
+    // are left exactly as they were.
+    const resolved = completionModule.resolveDisoTokenOverlapTargets(
+      classItemsByCase.get(entry.id) ?? [],
+      chosen,
+    );
+    meta.tokenOverlapDropped += chosen.length - resolved.length;
+    completions[entry.id] = resolved;
+    meta.selections += resolved.length;
   }
   meta.spentCny = Number(spentCny.toFixed(6));
   meta.complete = meta.failedCalls === 0 && !budgetStopped;
@@ -481,7 +496,7 @@ async function main() {
   };
   writeFileSync(options.out, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   console.log(
-    `diso completion: model=${meta.model} items=${meta.items} admitted=${meta.admitted} admittedIndividuals=${meta.admittedIndividuals} batches=${meta.batches} calls=${meta.calls} selections=${meta.selections} conflictsDropped=${meta.conflictsDropped} spentCny=${meta.spentCny} budgetCny=${meta.budgetCny} budgetStopped=${meta.budgetStopped} failedCalls=${meta.failedCalls} dropped=${JSON.stringify(meta.dropped)} complete=${meta.complete}`,
+    `diso completion: model=${meta.model} items=${meta.items} admitted=${meta.admitted} admittedIndividuals=${meta.admittedIndividuals} batches=${meta.batches} calls=${meta.calls} selections=${meta.selections} conflictsDropped=${meta.conflictsDropped} tokenOverlapDropped=${meta.tokenOverlapDropped} spentCny=${meta.spentCny} budgetCny=${meta.budgetCny} budgetStopped=${meta.budgetStopped} failedCalls=${meta.failedCalls} dropped=${JSON.stringify(meta.dropped)} complete=${meta.complete}`,
   );
   if (options.itemsOut !== null) console.log(`wrote items to ${options.itemsOut}`);
   console.log(`wrote completions to ${options.out}`);
