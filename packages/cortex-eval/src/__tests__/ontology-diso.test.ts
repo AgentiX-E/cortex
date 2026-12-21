@@ -10,11 +10,13 @@ import { describe, expect, it } from 'vitest';
 import {
   aggregateDiso,
   extendDisoClassAliasPairs,
+  extendDisoIndividualClassPairs,
   extendDisoPropertyPairs,
   scoreDisoDataset,
   scoreDisoPair,
   type DisoClassOntology,
   type DisoDataset,
+  type DisoIndividualClassOntology,
   type DisoPair,
   type DisoPropertyRecord,
 } from '../ontology-diso.js';
@@ -489,5 +491,90 @@ describe('extendDisoClassAliasPairs', () => {
     ]);
     expect(extendDisoClassAliasPairs(ontology([]), target, none)).toEqual([]);
     expect(extendDisoClassAliasPairs(source, ontology([]), none)).toEqual([]);
+  });
+});
+
+describe('extendDisoIndividualClassPairs', () => {
+  function ontology(
+    classes: readonly { readonly id: string; readonly label?: string }[],
+    individuals: readonly { readonly id: string; readonly label?: string }[],
+  ): DisoIndividualClassOntology {
+    return { document: { classes }, individuals };
+  }
+  const none = { sources: [], targets: [] };
+
+  it('pairs a source individual with an unoccupied target class after folding', () => {
+    const source = ontology([], [{ id: `${S}COIL`, label: 'COIL' }]);
+    const target = ontology(
+      [
+        { id: `${T}Coil`, label: '  Coil  ' },
+        { id: `${T}Other`, label: 'Other' },
+        { id: `${T}#`, label: '   ' },
+      ],
+      [],
+    );
+    expect(extendDisoIndividualClassPairs(source, target, none)).toEqual([
+      { source: `${S}COIL`, target: `${T}Coil` },
+    ]);
+  });
+
+  it('leaves a target class already matched by the class zone alone', () => {
+    const source = ontology([], [{ id: `${S}Action`, label: 'Action' }]);
+    const target = ontology([{ id: `${T}Action`, label: 'Action' }], []);
+    expect(
+      extendDisoIndividualClassPairs(source, target, { sources: [], targets: [`${T}Action`] }),
+    ).toEqual([]);
+  });
+
+  it('refuses a folded name shared by two source individuals', () => {
+    const source = ontology(
+      [],
+      [
+        { id: `${S}a`, label: 'Coil' },
+        { id: `${S}b`, label: ' coil ' },
+      ],
+    );
+    const target = ontology([{ id: `${T}Coil`, label: 'Coil' }], []);
+    expect(extendDisoIndividualClassPairs(source, target, none)).toEqual([]);
+  });
+
+  it('pairs one source individual with every unoccupied same-named target class', () => {
+    const source = ontology([], [{ id: `${S}REGION`, label: 'REGION' }]);
+    const target = ontology(
+      [
+        { id: `${T}b`, label: 'Region' },
+        { id: `${T}a`, label: 'REGION' },
+      ],
+      [],
+    );
+    expect(extendDisoIndividualClassPairs(source, target, none)).toEqual([
+      { source: `${S}REGION`, target: `${T}a` },
+      { source: `${S}REGION`, target: `${T}b` },
+    ]);
+  });
+
+  it('allows a source individual that is already matched to a target individual', () => {
+    const source = ontology([], [{ id: `${S}COIL`, label: 'COIL' }]);
+    const target = ontology([{ id: `${T}Coil`, label: 'Coil' }], []);
+    expect(
+      extendDisoIndividualClassPairs(source, target, { sources: [`${S}COIL`], targets: [] }),
+    ).toEqual([{ source: `${S}COIL`, target: `${T}Coil` }]);
+  });
+
+  it('falls back to the local name when a label is missing or blank', () => {
+    const source = ontology([], [{ id: `${S}Safe` }, { id: `${S}   ` }]);
+    const target = ontology([{ id: `${T}safe`, label: 'Safe' }], []);
+    expect(extendDisoIndividualClassPairs(source, target, none)).toEqual([
+      { source: `${S}Safe`, target: `${T}safe` },
+    ]);
+  });
+
+  it('skips self-correspondence and returns nothing for empty inputs', () => {
+    const shared = 'http://shared.example#Thing';
+    const source = ontology([], [{ id: shared, label: 'Thing' }]);
+    const target = ontology([{ id: shared, label: 'Thing' }], []);
+    expect(extendDisoIndividualClassPairs(source, target, none)).toEqual([]);
+    expect(extendDisoIndividualClassPairs(ontology([], []), target, none)).toEqual([]);
+    expect(extendDisoIndividualClassPairs(source, ontology([], []), none)).toEqual([]);
   });
 });

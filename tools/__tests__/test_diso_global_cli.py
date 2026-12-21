@@ -472,3 +472,52 @@ def test_class_alias_extension_pairs_a_target_alt_label_outside_the_lexical_zone
         "arm": "lexical",
         "classAliasExtensions": 1,
     }
+
+
+def test_cross_kind_extension_pairs_a_source_individual_with_an_unclaimed_target_class(
+    tmp_path: Path,
+) -> None:
+    """A source enumeration individual meets a target class of the same name no class claimed."""
+    source = {
+        "document": {"id": "http://s.example/onto", "classes": [], "properties": []},
+        "classes": [],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [{"id": f"{SOURCE}COIL", "label": "COIL"}],
+    }
+    target = {
+        "document": {
+            "id": "http://t.example/onto",
+            "classes": [
+                {"id": f"{TARGET}Coil", "label": "Coil"},
+                {"id": f"{TARGET}Action", "label": "Action"},
+            ],
+            "properties": [],
+        },
+        "classes": [f"{TARGET}Coil", f"{TARGET}Action"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [{"source": f"{SOURCE}COIL", "target": f"{TARGET}Coil"}],
+                "rapprox": [{"source": f"{SOURCE}COIL", "target": f"{TARGET}Coil"}],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    out_path = tmp_path / "report.json"
+    result = run_cli("--input", str(input_path), "--out", str(out_path))
+    assert result.returncode == 0, result.stderr
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=1/1/1)" in result.stdout
+    assert json.loads(out_path.read_text(encoding="utf-8"))["meta"] == {
+        "arm": "lexical",
+        "crossKindExtensions": 1,
+    }

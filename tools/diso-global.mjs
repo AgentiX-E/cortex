@@ -5,7 +5,8 @@
  * The heavy lifting — conversion of OWL/RDF-XML into `OntologyDocument` values and the two
  * reference sets — is `tools/diso-prepare.py`, because the kernel has no XML parser. This tool
  * reads the converted JSON, proposes the kernel's lexical class and property zones, extends the
- * class zone with `skos:altLabel` synonym pairs and the property zone with label-normalised pairs,
+ * class zone with `skos:altLabel` synonym pairs, fills unclaimed target classes from same-named
+ * source individuals, and extends the property zone with label-normalised pairs,
  * and scores them with the tested arithmetic in `packages/cortex-eval/dist/ontology-diso.js`. It emits one
  * OAEI Alignment RDF per pair when `--emit-rdf` is given, so the official `scripts/score_global.py`
  * can be run on the same alignment and its counts compared with the report. `--completions` merges
@@ -177,6 +178,7 @@ async function main() {
   let completionDropped = 0;
   let propertyExtensionCount = 0;
   let classAliasExtensionCount = 0;
+  let crossKindExtensionCount = 0;
   const predictions = {};
   if (options.emitRdf !== null) mkdirSync(options.emitRdf, { recursive: true });
   for (const entry of cases) {
@@ -263,6 +265,22 @@ async function main() {
       }
       pairs = canonicalPairs([...basePairs, ...accepted]);
     }
+    // Cross-kind fill runs after the class-level alignment is complete (lexical plus completion),
+    // because a target class already claimed by a class-level pair is evidence that a same-named
+    // source individual is a different enumeration value rather than the class's counterpart.
+    const crossKindExtensions = scorer.extendDisoIndividualClassPairs(
+      {
+        document: source.document,
+        individuals: Array.isArray(source.individuals) ? source.individuals : [],
+      },
+      target,
+      {
+        sources: pairs.map((pair) => pair.source),
+        targets: pairs.map((pair) => pair.target),
+      },
+    );
+    crossKindExtensionCount += crossKindExtensions.length;
+    pairs = canonicalPairs([...pairs, ...crossKindExtensions]);
     predictions[entry.id] = pairs;
     if (options.emitRdf !== null) {
       writeFileSync(
@@ -297,6 +315,7 @@ async function main() {
       arm: completions === null ? 'lexical' : 'lexical+completion',
       ...(options.skipIndividuals ? { individuals: false } : {}),
       ...(classAliasExtensionCount === 0 ? {} : { classAliasExtensions: classAliasExtensionCount }),
+      ...(crossKindExtensionCount === 0 ? {} : { crossKindExtensions: crossKindExtensionCount }),
       ...(propertyExtensionCount === 0 ? {} : { propertyExtensions: propertyExtensionCount }),
       ...(completions === null
         ? {}

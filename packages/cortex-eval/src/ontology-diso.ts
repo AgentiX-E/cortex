@@ -475,3 +475,55 @@ export function extendDisoClassAliasPairs(
   }
   return Object.freeze(pairs.sort(byPair));
 }
+
+/** One ontology as the converter writes it for the cross-kind extension: the class document and
+ * the individual entries (an id and an optional label). */
+export type DisoIndividualClassOntology = {
+  readonly document: {
+    readonly classes: readonly { readonly id: string; readonly label?: string }[];
+  };
+  readonly individuals: readonly { readonly id: string; readonly label?: string }[];
+};
+
+/**
+ * Extend the class zone across kinds: pair a source individual with an unoccupied target class.
+ *
+ * DISO references align same-named entities many-to-many across the OWL modelling kind: a source
+ * enumeration individual (JC3IEDM `COIL`, `SAFE`) meets a target class of the same name (Brick
+ * `Coil`, `Safe`). The class proposer pairs classes only and the individual proposer pairs
+ * individuals only, so those cross-kind pairs are invisible to both. This function pairs a target
+ * class that no alignment has claimed yet with the one source individual whose folded label equals
+ * the class label. The target-side guard is the evidence: when the target class already carries a
+ * class-level counterpart (`Action`, `Sensor`), the same-named source individual is a different
+ * enumeration value and the pair is a judgeable false positive; when the class is unclaimed, the
+ * individual is its lexical counterpart. A folded label shared by two source individuals is
+ * refused rather than guessed, and a source individual already paired with a target individual is
+ * still eligible because the references are many-to-many.
+ */
+export function extendDisoIndividualClassPairs(
+  source: DisoIndividualClassOntology,
+  target: DisoClassOntology,
+  matched: DisoMatchedEntities,
+): readonly DisoPair[] {
+  const usedTargets = new Set(matched.targets);
+  const sourceByKey = new Map<string, string[]>();
+  for (const entry of source.individuals) {
+    const key = classFoldKey(classPrimaryName(entry));
+    if (key === null) continue;
+    const list = sourceByKey.get(key);
+    if (list === undefined) sourceByKey.set(key, [entry.id]);
+    else list.push(entry.id);
+  }
+  const pairs: DisoPair[] = [];
+  for (const entry of target.document.classes) {
+    if (usedTargets.has(entry.id)) continue;
+    const key = classFoldKey(classPrimaryName(entry));
+    if (key === null) continue;
+    const sources = sourceByKey.get(key);
+    if (sources === undefined || sources.length !== 1) continue;
+    const sourceId = sources[0] as string;
+    if (sourceId === entry.id) continue;
+    pairs.push({ source: sourceId, target: entry.id });
+  }
+  return Object.freeze(pairs.sort(byPair));
+}
