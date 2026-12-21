@@ -831,8 +831,9 @@ with the lexical pairs, rejects only a pair that collides with the lexical zones
 plus `--answer-format auto|choices|verdicts` (recorded as `meta.answerFormat`; `auto` always
 resolves to `choices` after the negative reasoning-line verdict arm, so `verdicts` is an explicit
 research switch). `.github/workflows/ontology-diso.yml` exposes the arm behind `complete=on`, `budget_cny`,
-`batch_size`, `model`, `repeat`, `class_context` and `answer_format` inputs (`answer_format`
-forwards `--answer-format auto|choices|verdicts`; the `auto` default still resolves to `choices`)
+`batch_size`, `model`, `repeat`, `class_context`, `answer_format` and `extension` inputs
+(`answer_format` forwards `--answer-format auto|choices|verdicts`; the `auto` default still
+resolves to `choices`; `extension` forwards `--extension off|on` and defaults to `off`)
 and keeps the default dispatch zero-credential; its job timeout is
 120 minutes because an 84-call reasoning arm took 56 minutes in run `50698033901` and was cancelled
 at the former 20-minute ceiling in run `50695888076`.
@@ -971,6 +972,21 @@ every one raises `R+` micro F1 from 0.8287 to **0.9157** (P 0.9976, R 0.8463, tp
   0.8462 -> 0.8636, the other five pairs are unchanged, 262 items and 28 batches are unchanged,
   official scorer 6/6 equal. The published reading moves to **0.9389**; remaining 50 (29 C-C / 19
   I-I / 0 I-C / 1 P-P / 1 I-P), cumulative ¥305.118775.
+- `50776160793` (`deepseek-chat`, same-name extension pass `--extension on`, `repeat=3`,
+  **rejected**): 99 calls (84 first-pass + 15 extension), 67,383 prompt + 7,711 completion tokens,
+  **¥0.196454**, 130 first-pass selections + 8 extension selections, `extensionItems=14`,
+  `extensionBatches=5`, `extensionCompletions=8`, `caseVariantExtensions=4`,
+  `crossKindExtensions=19`, `classAliasExtensions=1`, `propertyExtensions=9`,
+  `conflictsDropped=5`, `minorityDropped=1`, `extraChoice=3`, `unparsed=0`, `truncated=0`; `R+`
+  micro P 0.9821 / R 0.9016 / F1 **0.9402** (tp 440, judgeable 448, |A| 569), macro P 0.9582 / R
+  0.8908 / F1 0.9201, `R` micro P 0.9938 / R 0.7931 / F1 0.8822 (tp 483, judgeable 486). The
+  pre-registered arm passes F1/F2/F5 but fails F3 (macro F1 0.9213 -> 0.9201) and F4 (only 2 of
+  the 5 named gold extension pairs: `thinkhome-brick Space -> rec#Space` and `Lobby -> rec#Lobby`;
+  `brick-smartenv` falls 0.9730 -> 0.9474, -0.0256, through the added judgeable false positive
+  `Organization -> DUL#Organization`; the per-case chunking produced 5 extension batches instead
+  of the registered 2), so the extension pass is **not adopted**: `--extension` stays an explicit
+  research switch defaulting to `off`, the published reading stays **0.9389**, and the negative
+  result is recorded in `cortex-docs/docs/PREREGISTRATION-DISO-EXTENSION.md` §6.
 
 Re-scoring the recorded `50479465726` completions against the many-to-many individual zone reads
 `R+` micro P **0.9800** / R **0.8053** / F1 **0.8841** (tp 393, judgeable 401, |A| 465), macro
