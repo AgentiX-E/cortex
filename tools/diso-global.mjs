@@ -8,8 +8,7 @@
  * class zone with `skos:altLabel` synonym pairs, fills unclaimed target classes from same-named
  * source individuals, adds unique case-variant same-kind pairs, pairs unmatched composite names
  * with their unclaimed head-noun targets, adds unique lexical-variant pairs, completes
- * many-to-many same-name pairs with a hierarchy anchor, prunes completion conflicts by lexical
- * tie-break, accepts the model's same-name extension
+ * many-to-many same-name pairs with a hierarchy anchor, accepts the model's same-name extension
  * decisions for already-matched sources, and extends the property zone with
  * label-normalised pairs,
  * and scores them with the tested arithmetic in `packages/cortex-eval/dist/ontology-diso.js`. It emits one
@@ -192,7 +191,6 @@ async function main() {
   }
   let completionAdded = 0;
   let completionDropped = 0;
-  let completionPruned = 0;
   let propertyExtensionCount = 0;
   let classAliasExtensionCount = 0;
   let crossKindExtensionCount = 0;
@@ -211,16 +209,6 @@ async function main() {
         `pair ${entry.id} names an ontology missing from the fixture (${entry.source}, ${entry.target})`,
       );
     }
-    const sourceIndividuals = options.skipIndividuals
-      ? []
-      : Array.isArray(source.individuals)
-        ? source.individuals
-        : [];
-    const targetIndividuals = options.skipIndividuals
-      ? []
-      : Array.isArray(target.individuals)
-        ? target.individuals
-        : [];
     const classProposal = core.proposeAlignments(source.document, target.document);
     if (!classProposal.ok) {
       throw new Error(`pair ${entry.id}: class proposal refused (${classProposal.reason})`);
@@ -293,22 +281,23 @@ async function main() {
         }
         seenPairs.add(key);
         accepted.push({ source: pair.source, target: pair.target });
+        completionAdded += 1;
       }
-      // Completions that share a target or a source are tie-broken by lexical evidence: the
-      // weaker token overlap to a shared target and a target local name that does not repeat the
-      // source local name next to an agreeing sibling are dropped before the deterministic zones.
-      const pruned = scorer.pruneDisoCompletionConflicts(
-        { document: source.document, individuals: sourceIndividuals },
-        { document: target.document, individuals: targetIndividuals },
-        accepted,
-      );
-      completionPruned += accepted.length - pruned.length;
-      completionAdded += pruned.length;
-      pairs = canonicalPairs([...basePairs, ...pruned]);
+      pairs = canonicalPairs([...basePairs, ...accepted]);
     }
     // Cross-kind fill runs after the class-level alignment is complete (lexical plus completion),
     // because a target class already claimed by a class-level pair is evidence that a same-named
     // source individual is a different enumeration value rather than the class's counterpart.
+    const sourceIndividuals = options.skipIndividuals
+      ? []
+      : Array.isArray(source.individuals)
+        ? source.individuals
+        : [];
+    const targetIndividuals = options.skipIndividuals
+      ? []
+      : Array.isArray(target.individuals)
+        ? target.individuals
+        : [];
     const crossKindExtensions = scorer.extendDisoIndividualClassPairs(
       {
         document: source.document,
@@ -434,7 +423,6 @@ async function main() {
         ? {}
         : { lexicalVariantExtensions: lexicalVariantExtensionCount }),
       ...(sameNameExtensionCount === 0 ? {} : { sameNameExtensions: sameNameExtensionCount }),
-      ...(completionPruned === 0 ? {} : { completionsPruned: completionPruned }),
       ...(extensionCompletionCount === 0 ? {} : { extensionCompletions: extensionCompletionCount }),
       ...(propertyExtensionCount === 0 ? {} : { propertyExtensions: propertyExtensionCount }),
       ...(completions === null
