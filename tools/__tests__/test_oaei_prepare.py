@@ -240,6 +240,41 @@ def test_collect_submissions_matches_case_ids_and_rejects_unknown_files(tmp_path
         module.collect_submissions(tmp_path, ontologies, cases)
 
 
+def test_extract_ontology_reads_class_notes_only_when_requested(tmp_path: Path) -> None:
+    module = _load()
+    (tmp_path / 'noted.owl').write_text(
+        """<?xml version="1.0"?>
+        <rdf:RDF
+            xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+            xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+            xmlns:owl="http://www.w3.org/2002/07/owl#"
+            xmlns:skos="http://www.w3.org/2004/02/skos/core#"
+            xml:base="http://noted.example#">
+          <owl:Class rdf:ID="Action">
+            <rdfs:label>Action</rdfs:label>
+            <skos:definition xml:lang="es">Una accion.</skos:definition>
+            <skos:definition xml:lang="en">  A thing
+              that happens.  </skos:definition>
+            <rdfs:comment>ignored when a definition exists.</rdfs:comment>
+          </owl:Class>
+          <owl:Class rdf:ID="Comment">
+            <rdfs:comment xml:lang="en">Only a comment.</rdfs:comment>
+            <rdfs:comment xml:lang="es">Solo un comentario.</rdfs:comment>
+          </owl:Class>
+          <owl:Class rdf:ID="Silent"/>
+        </rdf:RDF>
+        """,
+        encoding='utf-8',
+    )
+    plain = module.extract_ontology(tmp_path, 'noted')
+    assert all('note' not in entry for entry in plain['document']['classes'])
+    noted = module.extract_ontology(tmp_path, 'noted', include_notes=True)
+    by_id = {entry['id']: entry for entry in noted['document']['classes']}
+    assert by_id['http://noted.example#Action']['note'] == 'A thing that happens.'
+    assert by_id['http://noted.example#Comment']['note'] == 'Only a comment.'
+    assert 'note' not in by_id['http://noted.example#Silent']
+
+
 def test_extract_ontology_prefers_english_labels_then_untagged_then_text_order(
     tmp_path: Path,
 ) -> None:

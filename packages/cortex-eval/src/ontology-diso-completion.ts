@@ -59,6 +59,8 @@ export type DisoCompletionCandidate = {
   readonly id: string;
   readonly label: string;
   readonly parents: readonly string[];
+  /** The source ontology's definition or comment for this class, when it declares one. */
+  readonly note?: string;
 };
 
 /** One source class awaiting a decision, with its closed candidate list. */
@@ -66,6 +68,8 @@ export type DisoCompletionItem = {
   readonly source: string;
   readonly label: string;
   readonly parents: readonly string[];
+  /** The source ontology's definition or comment for this class, when it declares one. */
+  readonly note?: string;
   readonly rule: DisoCompletionRule;
   readonly candidates: readonly DisoCompletionCandidate[];
 };
@@ -138,6 +142,9 @@ export type DisoCompletionPrompt = {
 /** How the model reports its answer: chosen letters or one boolean verdict per listed candidate. */
 type DisoCompletionAnswerFormat = 'choices' | 'verdicts';
 
+/** Which class evidence the prompt prints beside each label: names only, or names and definitions. */
+type DisoCompletionClassContext = 'none' | 'definition';
+
 /** One accepted correspondence, oriented from the source ontology to the target. */
 export type DisoCompletionSelection = {
   readonly source: string;
@@ -175,6 +182,7 @@ type TargetRecord = {
   readonly parents: readonly string[];
   readonly folded: string | null;
   readonly tokens: ReadonlySet<string>;
+  readonly note: string | undefined;
 };
 
 function resolveOptions(options: DisoCompletionOptions): ResolvedOptions {
@@ -204,6 +212,23 @@ function labelOf(entry: { readonly id: string; readonly label?: string }): strin
 function foldLabel(text: string): string | null {
   const folded = text.replace(/\s+/gu, ' ').trim().toLowerCase();
   return folded === '' ? null : folded;
+}
+
+/** Collapse the whitespace of a definition or comment; a blank note is absent. */
+function normalizeNote(text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  const collapsed = text.replace(/\s+/gu, ' ').trim();
+  return collapsed === '' ? undefined : collapsed;
+}
+
+/** Longest definition text printed beside one class; longer notes are truncated with an ellipsis. */
+const DISO_COMPLETION_NOTE_MAX = 200;
+
+function boundNote(text: string): string {
+  const points = Array.from(text);
+  return points.length <= DISO_COMPLETION_NOTE_MAX
+    ? text
+    : `${points.slice(0, DISO_COMPLETION_NOTE_MAX - 1).join('')}…`;
 }
 
 /**
@@ -297,6 +322,7 @@ export function buildDisoCompletionItems(
         parents: parentsOf(entry),
         folded: foldLabel(label),
         tokens: tokenSet(label),
+        note: normalizeNote(entry.note),
       };
     });
   const targetById = new Map(targets.map((record) => [record.id, record]));
@@ -371,18 +397,23 @@ export function buildDisoCompletionItems(
         chosen = scored.map((one) => one.record);
       }
     }
+    const sourceNote = normalizeNote(entry.note);
     items.push(
       Object.freeze({
         source: entry.id,
         label,
         parents: parentsOf(entry),
+        ...(sourceNote === undefined ? {} : { note: sourceNote }),
         rule,
         candidates: Object.freeze(
-          chosen
-            .slice(0, maxCandidates)
-            .map((record) =>
-              Object.freeze({ id: record.id, label: record.label, parents: record.parents }),
-            ),
+          chosen.slice(0, maxCandidates).map((record) =>
+            Object.freeze({
+              id: record.id,
+              label: record.label,
+              parents: record.parents,
+              ...(record.note === undefined ? {} : { note: record.note }),
+            }),
+          ),
         ),
       }),
     );
@@ -565,9 +596,19 @@ function iriHint(id: string): string {
   return name === '' ? local : `${name}${hash >= 0 ? '#' : '/'}${local}`;
 }
 
-function describeClass(label: string, parents: readonly string[], id: string): string {
+function describeClass(
+  label: string,
+  parents: readonly string[],
+  id: string,
+  note?: string,
+  classContext: DisoCompletionClassContext = 'none',
+): string {
   const named = `${label} [${iriHint(id)}]`;
-  return parents.length === 0 ? named : `${named} (subclass of ${parents.join(', ')})`;
+  const described = parents.length === 0 ? named : `${named} (subclass of ${parents.join(', ')})`;
+  if (classContext !== 'definition' || note === undefined) return described;
+  const normalized = normalizeNote(note);
+  if (normalized === undefined) return described;
+  return `${described} (definition: ${boundNote(normalized)})`;
 }
 
 /** Build the prompt for one batch of items of a pair. */
@@ -575,15 +616,16 @@ export function buildDisoCompletionPrompt(
   pairId: string,
   items: readonly DisoCompletionItem[],
   format: DisoCompletionAnswerFormat = 'choices',
+  classContext: DisoCompletionClassContext = 'none',
 ): DisoCompletionPrompt {
   const lines: string[] = [];
   items.forEach((item, position) => {
     lines.push(
-      `${position + 1}. source: ${describeClass(item.label, item.parents, item.source)} [${item.rule}]`,
+      `${position + 1}. source: ${describeClass(item.label, item.parents, item.source, item.note, classContext)} [${item.rule}]`,
     );
     item.candidates.forEach((candidate, index) => {
       lines.push(
-        `   ${String.fromCharCode(97 + index)}) ${describeClass(candidate.label, candidate.parents, candidate.id)}`,
+        `   ${String.fromCharCode(97 + index)}) ${describeClass(candidate.label, candidate.parents, candidate.id, candidate.note, classContext)}`,
       );
     });
   });

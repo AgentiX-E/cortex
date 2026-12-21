@@ -166,7 +166,8 @@ def build(ontologies_dir: Path, rplus_dir: Path, rapprox_dir: Path) -> dict[str,
     """Convert seven ontologies and six pairs with both references into the fixture payload."""
     converter = _conference_converter()
     ontologies = {
-        name: converter.extract_ontology(ontologies_dir, name) for name in ONTOLOGY_NAMES
+        name: converter.extract_ontology(ontologies_dir, name, include_notes=True)
+        for name in ONTOLOGY_NAMES
     }
     for name, ontology in ontologies.items():
         ontology["individuals"] = extract_individuals(ontologies_dir, name)

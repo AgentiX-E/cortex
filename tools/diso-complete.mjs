@@ -48,6 +48,13 @@
  * default stays `choices` on every model line. The two formats share the same item text,
  * candidate order, parser and merge.
  *
+ * `--class-context none|definition` (default `none`) controls what evidence the class prompt prints
+ * beside each label: the name, namespace hint and parents alone, or also the definition/comment the
+ * converter read from the ontology into each class's `note`. Items, candidate order, the parser,
+ * the deterministic admissions and the merge are identical in both settings, so an arm that turns
+ * it on changes one sentence-level input. Individual prompts already carry their short alias text
+ * and are untouched.
+ *
  * `--items-only` writes the deterministic candidate inventory and exits without requiring a
  * credential, which is how the workflow's dry run and the CLI tests inspect what would be asked.
  */
@@ -62,11 +69,12 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/diso-complete.mjs --input <cases.json> [--out completions.json] [--budget-cny 5] [--model deepseek-chat] [--batch-size 12] [--repeat 1] [--answer-format auto|choices|verdicts] [--items-out items.json] [--items-only]',
+    'usage: node tools/diso-complete.mjs --input <cases.json> [--out completions.json] [--budget-cny 5] [--model deepseek-chat] [--batch-size 12] [--repeat 1] [--answer-format auto|choices|verdicts] [--class-context none|definition] [--items-out items.json] [--items-only]',
   );
 }
 
 const ANSWER_FORMATS = new Set(['auto', 'choices', 'verdicts']);
+const CLASS_CONTEXTS = new Set(['none', 'definition']);
 
 function parseArgs(argv) {
   const options = {
@@ -77,6 +85,7 @@ function parseArgs(argv) {
     batchSize: 12,
     repeat: 1,
     answerFormat: 'auto',
+    classContext: 'none',
     itemsOut: null,
     itemsOnly: false,
   };
@@ -107,6 +116,13 @@ function parseArgs(argv) {
         );
       }
       options.answerFormat = value;
+    } else if (name === 'class-context') {
+      if (!CLASS_CONTEXTS.has(value)) {
+        throw new Error(
+          `--class-context must be none or definition, got ${JSON.stringify(value)}`,
+        );
+      }
+      options.classContext = value;
     } else if (numeric.has(name)) {
       const parsed = Number(value);
       if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -300,6 +316,7 @@ async function main() {
     budgetCny: options.budgetCny,
     maxCompletionTokens,
     answerFormat,
+    classContext: options.classContext,
     batchSize: options.batchSize,
     repeat: options.repeat,
     items: totalItems,
@@ -331,7 +348,7 @@ async function main() {
         {
           items: classItemsByCase.get(entry.id),
           buildPrompt: (pairId, batch) =>
-            completionModule.buildDisoCompletionPrompt(pairId, batch, answerFormat),
+            completionModule.buildDisoCompletionPrompt(pairId, batch, answerFormat, options.classContext),
         },
         {
           items: individualItemsByCase.get(entry.id),

@@ -57,6 +57,12 @@ export type OntologyClass = {
   readonly id: string;
   readonly label?: string;
   readonly subClassOf?: readonly string[];
+  /**
+   * A short definition or comment the converter read from the source ontology. It is display
+   * evidence for matchers, not an axiom: the projection emits no quad for it, so two documents
+   * that differ only in `note` compile to the same graph and keep the same fingerprint.
+   */
+  readonly note?: string;
 };
 
 /** A property. `datatype` is an XSD IRI for `datatype` properties; `range` is a class IRI. */

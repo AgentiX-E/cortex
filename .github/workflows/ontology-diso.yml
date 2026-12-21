@@ -79,6 +79,14 @@ on:
         required: false
         default: '1'
         type: string
+      class_context:
+        description: 'Class prompt evidence: none (label, namespace hint, parents) or definition (also the ontology definition/comment note)'
+        required: false
+        default: 'none'
+        type: choice
+        options:
+          - 'none'
+          - 'definition'
 
 permissions:
   contents: read
@@ -152,6 +160,7 @@ jobs:
           BATCH: ${{ github.event.inputs.batch_size }}
           MODEL: ${{ github.event.inputs.model }}
           REPEAT: ${{ github.event.inputs.repeat }}
+          CLASS_CONTEXT: ${{ github.event.inputs.class_context }}
         run: |
           set -euo pipefail
           node tools/diso-complete.mjs \
@@ -160,6 +169,7 @@ jobs:
             --budget-cny "$BUDGET" \
             --batch-size "$BATCH" \
             --repeat "$REPEAT" \
+            --class-context "$CLASS_CONTEXT" \
             --model "$MODEL"
 
       - name: Score the alignment and emit one RDF per pair

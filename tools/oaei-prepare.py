@@ -84,10 +84,22 @@ def preferred_labels(literals: Iterable[Any]) -> list[str]:
     return [text for _, text in sorted(label_rank(label) for label in literals)]
 
 
-def extract_ontology(data_dir: Path, name: str) -> dict[str, Any]:
+def preferred_note(literals: Iterable[Any]) -> str | None:
+    """The first preferred definition, whitespace collapsed; blank literals are skipped."""
+    for literal in sorted(literals, key=label_rank):
+        text = re.sub(r"\s+", " ", literal_text(literal)).strip()
+        if text != "":
+            return text
+    return None
+
+
+def extract_ontology(
+    data_dir: Path, name: str, *, include_notes: bool = False
+) -> dict[str, Any]:
     module = rdflib()
     graph = module.Graph()
     graph.parse(find_ontology_file(data_dir, name))
+    definition_predicate = module.URIRef("http://www.w3.org/2004/02/skos/core#definition")
 
     classes: list[dict[str, Any]] = []
     class_ids = sorted(
@@ -110,6 +122,18 @@ def extract_ontology(data_dir: Path, name: str) -> dict[str, Any]:
             entry["label"] = labels[0]
         if parents:
             entry["subClassOf"] = parents
+        if include_notes:
+            note = None
+            for predicate in (definition_predicate, module.RDFS.comment):
+                note = preferred_note(
+                    literal
+                    for literal in graph.objects(node, predicate)
+                    if isinstance(literal, module.Literal)
+                )
+                if note is not None:
+                    break
+            if note is not None:
+                entry["note"] = note
         classes.append(entry)
 
     properties = sorted(

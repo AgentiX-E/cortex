@@ -272,6 +272,31 @@ def test_build_carries_individuals_for_every_ontology(tmp_path: Path) -> None:
     ]
 
 
+def test_build_carries_class_notes_from_the_ontology(tmp_path: Path) -> None:
+    module = _load()
+    ontologies, rplus, rapprox = _scaffold(tmp_path)
+    (ontologies / "brick.owl").write_text(
+        """<?xml version="1.0"?>
+        <rdf:RDF
+            xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+            xmlns:rdfs="http://www.w3.org/2000/01/rdf-schema#"
+            xmlns:owl="http://www.w3.org/2002/07/owl#"
+            xmlns:skos="http://www.w3.org/2004/02/skos/core#"
+            xml:base="http://brick.example#">
+          <owl:Class rdf:ID="Thing">
+            <skos:definition>A thing.</skos:definition>
+          </owl:Class>
+        </rdf:RDF>
+        """,
+        encoding="utf-8",
+    )
+    payload = module.build(ontologies, rplus, rapprox)
+    classes = {
+        entry["id"]: entry for entry in payload["ontologies"]["brick"]["document"]["classes"]
+    }
+    assert classes["http://brick.example#Thing"]["note"] == "A thing."
+
+
 def test_extract_individuals_prefers_the_english_label_over_other_languages(tmp_path: Path) -> None:
     module = _load()
     directory = tmp_path / "ontologies"

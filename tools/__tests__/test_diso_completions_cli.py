@@ -69,7 +69,7 @@ def fixture() -> dict:
                 "document": {
                     "id": "http://s.example/onto",
                     "classes": [
-                        {"id": f"{SOURCE}Alpha", "label": "Alpha"},
+                        {"id": f"{SOURCE}Alpha", "label": "Alpha", "note": "Alpha source."},
                         {"id": f"{SOURCE}Shared", "label": "Shared"},
                         {"id": f"{SOURCE}Depot", "label": "Depot, ammunition"},
                     ],
@@ -84,8 +84,18 @@ def fixture() -> dict:
                 "document": {
                     "id": "http://t.example/onto",
                     "classes": [
-                        {"id": f"{TARGET}AlphaA", "label": "Alpha", "subClassOf": [f"{TARGET}RootA"]},
-                        {"id": f"{TARGET}AlphaB", "label": "Alpha", "subClassOf": [f"{TARGET}RootB"]},
+                        {
+                            "id": f"{TARGET}AlphaA",
+                            "label": "Alpha",
+                            "subClassOf": [f"{TARGET}RootA"],
+                            "note": "Alpha target A.",
+                        },
+                        {
+                            "id": f"{TARGET}AlphaB",
+                            "label": "Alpha",
+                            "subClassOf": [f"{TARGET}RootB"],
+                            "note": "Alpha target B.",
+                        },
                         {"id": f"{TARGET}Shared", "label": "Shared"},
                         {"id": f"{TARGET}AmmoDepot", "label": "Ammunition Depot"},
                     ],
@@ -247,6 +257,11 @@ def test_complete_argument_validation(tmp_path: Path) -> None:
             ("--input", str(input_path), "--out", "x", "--answer-format", "yesno"),
             1,
             "--answer-format must be auto, choices or verdicts",
+        ),
+        (
+            ("--input", str(input_path), "--out", "x", "--class-context", "verbose"),
+            1,
+            "--class-context must be none or definition",
         ),
     ]
     for args, code, text in checks:
@@ -503,6 +518,22 @@ def test_complete_adapts_the_ceiling_and_rates_to_a_reasoning_model(tmp_path: Pa
     # A reasoning line is priced at the Pro ceiling (9 / 27 CNY per million tokens): 120 prompt and
     # 30 completion tokens are 0.00108 + 0.00081 = 0.00189 CNY, not the Flash 0.00048.
     assert abs(meta["spentCny"] - 0.00189) < 1e-9
+
+
+def test_complete_adds_class_definitions_only_when_requested(tmp_path: Path) -> None:
+    reply = json.dumps({"matches": [{"item": 1, "choices": ["b"]}]})
+    result, recorded, payload = run_stub(tmp_path, reply)
+    assert result.returncode == 0, result.stderr
+    assert payload["meta"]["classContext"] == "none"
+    assert "definition:" not in recorded[0]["messages"][0]["content"]
+
+    result, recorded, payload = run_stub(tmp_path, reply, "--class-context", "definition")
+    assert result.returncode == 0, result.stderr
+    assert payload["meta"]["classContext"] == "definition"
+    content = recorded[0]["messages"][0]["content"]
+    assert "Alpha [onto#Alpha] (definition: Alpha source.)" in content
+    assert "Alpha [onto#AlphaA] (subclass of RootA) (definition: Alpha target A.)" in content
+    assert "Alpha [onto#AlphaB] (subclass of RootB) (definition: Alpha target B.)" in content
 
 
 def test_complete_honours_an_explicit_answer_format(tmp_path: Path) -> None:

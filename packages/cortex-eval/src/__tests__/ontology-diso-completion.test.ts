@@ -22,6 +22,7 @@ function document(
     readonly id: string;
     readonly label?: string;
     readonly subClassOf?: readonly string[];
+    readonly note?: string;
   }[],
 ): OntologyDocument {
   return { id, classes, properties: [] };
@@ -48,6 +49,30 @@ describe('buildDisoCompletionItems', () => {
         { id: `${T}SchemaPerson`, label: ' person ', parents: [] },
       ],
     });
+  });
+
+  it('carries a definition note on the source and each candidate that declares one', () => {
+    const source = document('s', [
+      { id: `${S}Person`, label: 'Person', note: '  A\nnatural   person.  ' },
+    ]);
+    const target = document('t', [
+      { id: `${T}RecPerson`, label: 'Person', note: 'A person record.' },
+      { id: `${T}SchemaPerson`, label: 'Person' },
+    ]);
+    const items = buildDisoCompletionItems(source, target, { sources: [], targets: [] });
+    expect(items).toEqual([
+      {
+        source: `${S}Person`,
+        label: 'Person',
+        parents: [],
+        note: 'A natural person.',
+        rule: 'ambiguous-label',
+        candidates: [
+          { id: `${T}RecPerson`, label: 'Person', parents: [], note: 'A person record.' },
+          { id: `${T}SchemaPerson`, label: 'Person', parents: [] },
+        ],
+      },
+    ]);
   });
 
   it('lists both sources of an ambiguous source label against the one target', () => {
@@ -367,6 +392,50 @@ describe('buildDisoCompletionPrompt', () => {
     expect(prompt.user).toContain('Person [0.1/Person]');
     expect(prompt.user).toContain('Thing [Thing]');
     expect(prompt.user).toContain('Root [Root]');
+  });
+
+  it('adds bounded definitions only when the definition context is requested', () => {
+    const long = 'word '.repeat(60).trim();
+    const items = [
+      {
+        source: 'http://s.example/onto#Alpha',
+        label: 'Alpha',
+        parents: [],
+        note: '  A   source\nnote. ',
+        rule: 'ambiguous-label' as const,
+        candidates: [
+          {
+            id: 'http://t.example/onto#Beta',
+            label: 'Beta',
+            parents: [],
+            note: long,
+          },
+        ],
+      },
+    ];
+    const plain = buildDisoCompletionPrompt('s-t', items);
+    expect(plain.user).not.toContain('definition:');
+    const blank = [
+      {
+        source: 'http://s.example/onto#Blank',
+        label: 'Blank',
+        parents: [],
+        note: '   ',
+        rule: 'ambiguous-label' as const,
+        candidates: [],
+      },
+    ];
+    expect(buildDisoCompletionPrompt('s-t', blank, 'choices', 'definition').user).not.toContain(
+      'definition:',
+    );
+    const defined = buildDisoCompletionPrompt('s-t', items, 'choices', 'definition');
+    expect(defined.system).toBe(plain.system);
+    expect(defined.user).toContain('Alpha [onto#Alpha] (definition: A source note.)');
+    expect(defined.user).toContain('Beta [onto#Beta] (definition: word word');
+    const line = defined.user.split('\n').find((one) => one.includes('Beta [onto#Beta]')) as string;
+    const note = line.slice(line.indexOf('(definition: ') + '(definition: '.length, -1);
+    expect(Array.from(note)).toHaveLength(200);
+    expect(note.endsWith('…')).toBe(true);
   });
 
   it('switches to the independent-adjudication system prompt when asked for verdicts', () => {
