@@ -482,18 +482,17 @@ def test_complete_stops_before_the_first_call_when_the_budget_cannot_cover_it(tm
 
 
 def test_complete_adapts_the_ceiling_and_rates_to_a_reasoning_model(tmp_path: Path) -> None:
-    reply = json.dumps(
-        {"matches": [{"item": 1, "verdicts": [False, True]}, {"item": 2, "verdicts": [False]}]}
-    )
+    reply = json.dumps({"matches": [{"item": 1, "choice": "b"}, {"item": 2, "choice": None}]})
     result, recorded, payload = run_stub(tmp_path, reply, "--model", "deepseek-reasoner")
     assert result.returncode == 0, result.stderr
     meta = payload["meta"]
     assert meta["model"] == "deepseek-reasoner"
-    assert meta["answerFormat"] == "verdicts"
-    # The reasoning line is asked for one boolean per candidate rather than a letter list.
+    # The negative result of run 50718731981 reverted the automatic format: auto resolves to
+    # choices on every model line, and verdicts stays an explicit research switch.
+    assert meta["answerFormat"] == "choices"
     content = recorded[0]["messages"][0]["content"]
-    assert "Judge every listed candidate independently" in content
-    assert '"verdicts"' in content
+    assert "Judge every listed candidate independently" not in content
+    assert '"verdicts"' not in content
     assert payload["completions"]["s-t"] == [
         {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaB"}
     ]
@@ -530,6 +529,18 @@ def test_complete_honours_an_explicit_answer_format(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     assert payload["meta"]["answerFormat"] == "choices"
     assert "Judge every listed candidate independently" not in recorded[0]["messages"][0]["content"]
+    # The verdicts switch still applies explicitly on the reasoning line.
+    result, recorded, payload = run_stub(
+        tmp_path,
+        reply,
+        "--model",
+        "deepseek-reasoner",
+        "--answer-format",
+        "verdicts",
+    )
+    assert result.returncode == 0, result.stderr
+    assert payload["meta"]["answerFormat"] == "verdicts"
+    assert "Judge every listed candidate independently" in recorded[0]["messages"][0]["content"]
 
 
 def individual_fixture() -> dict:

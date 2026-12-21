@@ -641,8 +641,9 @@ function emptyDropped(): DisoCompletionDropped {
  * The answer is a JSON object whose `matches` array carries entries with an item number and
  * either `choices` (an array of candidate letters, possibly empty), the single-letter `choice`
  * form or the independent-adjudication `verdicts` array (one boolean per listed candidate, in
- * candidate order; a null verdicts value is an abstention, while a non-array, a wrong-length
- * array or a non-boolean entry is a `badChoice` and the item is refused). A class may match
+ * candidate order; a null verdicts value is an abstention, while a non-array or a wrong-length
+ * array is a `badChoice` and the item is refused, and a non-boolean verdict is a `badChoice` and
+ * that verdict is dropped). A class may match
  * several listed candidates (several same-named counterparts in the target) and several source
  * classes may match the same candidate (several same-named source classes), so the parser does
  * not impose one-to-one uniqueness; it only maps letters or verdict positions back to the

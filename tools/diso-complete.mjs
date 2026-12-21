@@ -41,12 +41,12 @@
  *
  * `--answer-format auto|choices|verdicts` (default `auto`) chooses how the model reports each
  * item: `choices` lists the selected candidate letters, while `verdicts` asks for one boolean
- * verdict per listed candidate and makes every candidate an independent question. `auto` selects
- * `verdicts` for a reasoning model line (the Pro rates line, the same switch that raises the
- * completion ceiling and the transport deadline) and `choices` for the Flash line, because run
- * 50698033901 showed the reasoning line under-selecting one of several gold same-named
- * counterparts on multi-candidate lists while the Flash line did not. The two formats share the
- * same item text, candidate order, parser and merge.
+ * verdict per listed candidate and makes every candidate an independent question. `auto` always
+ * resolves to `choices`; `verdicts` is an explicit research switch only. The pre-registered
+ * reasoning-line arm (run 50718731981, `auto` -> `verdicts`) scored R+ micro F1 0.9107 against the
+ * 0.9297 single-choice baseline (tp 418 vs 430, 13 old true positives lost and 1 gained), so the
+ * default stays `choices` on every model line. The two formats share the same item text,
+ * candidate order, parser and merge.
  *
  * `--items-only` writes the deterministic candidate inventory and exits without requiring a
  * credential, which is how the workflow's dry run and the CLI tests inspect what would be asked.
@@ -281,8 +281,7 @@ async function main() {
   const maxCompletionTokens = pro
     ? Math.max(llms.llms4olMaxCompletionTokens('B', options.model), 65536)
     : llms.llms4olMaxCompletionTokens('B', options.model);
-  const answerFormat =
-    options.answerFormat === 'auto' ? (pro ? 'verdicts' : 'choices') : options.answerFormat;
+  const answerFormat = options.answerFormat === 'auto' ? 'choices' : options.answerFormat;
   const transport = llms.llms4olTransportOptions(options.model, 'default', 'default');
   const baseUrl = process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1';
   const llm = new ai.OpenAICompatibleLLM({
