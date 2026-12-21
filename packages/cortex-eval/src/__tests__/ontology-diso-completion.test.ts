@@ -454,6 +454,7 @@ describe('parseDisoCompletion', () => {
       badChoice: 3,
       duplicateItem: 2,
       duplicateTarget: 0,
+      extraChoice: 0,
     });
   });
 
@@ -486,6 +487,61 @@ describe('parseDisoCompletion', () => {
       { source: `${S}C`, target: `${T}Y` },
     ]);
     expect(reading.dropped.duplicateTarget).toBe(1);
+  });
+
+  it('keeps only the best-ranked candidate on a single-choice lexical-neighbour item', () => {
+    const items = [
+      {
+        source: `${S}Depot`,
+        label: 'Depot ammunition',
+        parents: [],
+        rule: 'token-overlap' as const,
+        candidates: [
+          { id: `${T}Best`, label: 'Ammunition Depot', parents: [] },
+          { id: `${T}Worse`, label: 'Depot', parents: [] },
+        ],
+      },
+      {
+        source: `${S}Command`,
+        label: 'Cool commands',
+        parents: [],
+        rule: 'token-bag' as const,
+        candidates: [
+          { id: `${T}First`, label: 'Cooling command', parents: [] },
+          { id: `${T}Second`, label: 'Command cool', parents: [] },
+        ],
+      },
+    ];
+    const reading = parseDisoCompletion(
+      JSON.stringify({
+        matches: [
+          { item: 1, choices: ['b', 'a'] },
+          { item: 2, choices: ['a', 'b'] },
+        ],
+      }),
+      items,
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.selections).toEqual([
+      { source: `${S}Command`, target: `${T}First` },
+      { source: `${S}Depot`, target: `${T}Best` },
+    ]);
+    expect(reading.dropped.extraChoice).toBe(2);
+  });
+
+  it('still accepts several choices on an ambiguous-label list', () => {
+    const reading = parseDisoCompletion(
+      JSON.stringify({ matches: [{ item: 1, choices: ['a', 'b'] }] }),
+      itemFixture(),
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.selections).toEqual([
+      { source: `${S}A`, target: `${T}X` },
+      { source: `${S}A`, target: `${T}Y` },
+    ]);
+    expect(reading.dropped.extraChoice).toBe(0);
   });
 
   it('counts a non-list choices value as a bad choice and prefers choices over choice', () => {

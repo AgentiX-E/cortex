@@ -148,6 +148,8 @@ export type DisoCompletionDropped = {
   readonly badChoice: number;
   readonly duplicateItem: number;
   readonly duplicateTarget: number;
+  /** Valid choices beyond the best-ranked one on a single-choice lexical-neighbour list. */
+  readonly extraChoice: number;
 };
 
 /** The reading of one completion answer: accepted selections or a named parse refusal. */
@@ -484,6 +486,7 @@ export function resolveDisoCompletionItems(
 /** The two fields the chunker and the parser read, so class and individual items share them. */
 type DisoCompletionItemShape = {
   readonly source: string;
+  readonly rule?: string;
   readonly candidates: readonly { readonly id: string }[];
 };
 
@@ -599,6 +602,7 @@ function emptyDropped(): DisoCompletionDropped {
     badChoice: 0,
     duplicateItem: 0,
     duplicateTarget: 0,
+    extraChoice: 0,
   });
 }
 
@@ -614,8 +618,11 @@ function emptyDropped(): DisoCompletionDropped {
  * last `}`, refuses an answer without a `matches` array by name, and counts every rejected entry
  * by kind: `malformed` (not an object), `outOfRange` (item not an integer in 1..items.length),
  * `badChoice` (a choice that is not a listed candidate letter), `duplicateItem` (the same item
- * answered twice) and `duplicateTarget` (the same candidate repeated inside one item). A null,
- * empty-string, empty-list or missing choice is an abstention, not a rejection.
+ * answered twice), `duplicateTarget` (the same candidate repeated inside one item) and
+ * `extraChoice` (a valid choice beyond the best-ranked one on a `token-overlap` or `token-bag`
+ * list, whose prompt asks for at most one candidate: the candidate list is already ranked by
+ * score, so the lowest index answers the question the model was asked). A null, empty-string,
+ * empty-list or missing choice is an abstention, not a rejection.
  */
 export function parseDisoCompletion<I extends DisoCompletionItemShape>(
   content: string,
@@ -628,7 +635,6 @@ export function parseDisoCompletion<I extends DisoCompletionItemShape>(
     return Object.freeze({ ok: false as const, code: 'missing-matches' as const });
   }
   const seenItems = new Set<number>();
-  const selectedPairs = new Set<string>();
   const selections: DisoCompletionSelection[] = [];
   const dropped = {
     malformed: 0,
@@ -636,6 +642,7 @@ export function parseDisoCompletion<I extends DisoCompletionItemShape>(
     badChoice: 0,
     duplicateItem: 0,
     duplicateTarget: 0,
+    extraChoice: 0,
   };
   for (const entry of matches) {
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
@@ -662,7 +669,9 @@ export function parseDisoCompletion<I extends DisoCompletionItemShape>(
       continue;
     }
     const item = items[itemNumber - 1] as I;
-    let accepted = false;
+    const singleChoice = item.rule === 'token-overlap' || item.rule === 'token-bag';
+    const chosen: { readonly index: number; readonly target: string }[] = [];
+    const seenTargets = new Set<string>();
     for (const rawChoice of rawChoices) {
       if (typeof rawChoice !== 'string') {
         dropped.badChoice += 1;
@@ -675,16 +684,25 @@ export function parseDisoCompletion<I extends DisoCompletionItemShape>(
         continue;
       }
       const candidate = item.candidates[index] as I['candidates'][number];
-      const pairKey = `${String(itemNumber)}\u0000${candidate.id}`;
-      if (selectedPairs.has(pairKey)) {
+      if (seenTargets.has(candidate.id)) {
         dropped.duplicateTarget += 1;
         continue;
       }
-      selectedPairs.add(pairKey);
-      accepted = true;
-      selections.push(Object.freeze({ source: item.source, target: candidate.id }));
+      seenTargets.add(candidate.id);
+      chosen.push({ index, target: candidate.id });
     }
-    if (accepted) seenItems.add(itemNumber);
+    // The prompt asks a lexical-neighbour list for at most one candidate; when the model names
+    // several, the ranked candidate list decides which one it selected rather than a coin flip.
+    if (singleChoice && chosen.length > 1) {
+      chosen.sort((left, right) => left.index - right.index);
+      dropped.extraChoice += chosen.length - 1;
+      chosen.splice(1);
+    }
+    if (chosen.length === 0) continue;
+    seenItems.add(itemNumber);
+    for (const selection of chosen) {
+      selections.push(Object.freeze({ source: item.source, target: selection.target }));
+    }
   }
   selections.sort((left, right) => codePointCompare(left.source, right.source));
   return Object.freeze({
