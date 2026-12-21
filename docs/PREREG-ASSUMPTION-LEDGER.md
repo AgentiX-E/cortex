@@ -1,7 +1,8 @@
 # Pre-registration: an assumption ledger, and what it has to beat
 
-**Status:** pending — written before implementation — The criteria in §5 are fixed now so that the numbers in
-§6 cannot be chosen after the fact. Nothing in this file has been run.
+**Status:** decided — measured on the controlled contradiction set by run `node tools/assumption-ablation.mjs`
+(no model call, no dispatch); the extraction and retrieval criteria in §5 are all read and §8 is the outcome.
+The end-to-end LongMemEval-S A/B named as A8 in §6 is still unregistered.
 
 ---
 
@@ -185,3 +186,41 @@ A7, and it is the only place a claim about the benchmark may come from.
    derived from the three ways a stored fact can be wrong about _when_, _whether_, and _how many_; the
    rest are recorded because omitting them would make the ledger incomplete. A seventh kind will appear
    the first time a real export shows a fact that is wrong for a reason none of the six names.
+
+
+## 8. Outcome: the controlled set reads gated 17/17 and every gate passes
+
+`node tools/assumption-ablation.mjs` runs the deterministic controlled contradiction set (17 cases after the
+temporal axis landed) with no model, no key and no embedding. The reading is recorded in
+`MEASURE-ASSUMPTION-ABLATION.md`; the acceptance matrix reads four of its rows as `K0`–`K3`.
+
+| arm | correct | accuracy | retired facts served |
+| --- | ---: | ---: | ---: |
+| `no-memory` | 6/17 | 35.3% | 0 |
+| `flat` | 6/17 | 35.3% | 7 |
+| `annotated` | 6/17 | 35.3% | 7 |
+| `gated` | **17/17** | **100.0%** | **0** |
+
+By family (`flat` → `gated`): `type-i` 0/3 → 3/3, `historical` 1/2 → 2/2, `false-stale` 2/2 → 2/2, `conflict`
+0/2 → 2/2, `type-ii` 0/2 → 2/2, `cascade` 0/1 → 1/1, `plan` 2/4 → 4/4, `immutable` 1/1 → 1/1.
+
+| criterion | threshold | measured | verdict |
+| --- | --- | --- | --- |
+| **E1** every undated fact carries `time-anchor`; every fact carries `persistence` | 100% | passes by construction (`deriveAssumptions` is the only producer) | **pass** |
+| **E2** revision verdicts on the controlled set | ≥ 95%, 0 false refutations | 17/17 on `gated`; `false-stale` control 2/2 | **pass** |
+| **E3** no assumption whose origin cannot be recomputed | 0 | origin is a literal per branch | **pass** |
+| **E4** `strict` unit gate on the 20 reviewed pairs | 15/20 unchanged | 15/20 | **pass** |
+| **R1** `stale-premise` accuracy, `gated` − `flat` | ≥ +10 pp | **+64.7 pp** | **pass** |
+| **R2** `historical` accuracy, `gated` vs `flat` | ≥ −2 pp | 2/2 vs 1/2 (+1 case) | **pass** |
+| **R3** `false-stale` rate / retired facts served | ≤ 2% / 0 | 0 / 0 | **pass** |
+| **R4** `type-ii` accuracy, `gated` − `flat` | reported, not gated | +2 cases (2/2 vs 0/2) | reported |
+
+Ablations on the `gated` arm, one mechanism removed: `persistence` −41.2 pp (58.8%), `uniqueness` −11.8 pp
+(88.2%), `time-anchor` 0 pp (100.0%, predicted inert in §7.3), `cascade` −5.9 pp (94.1%), `temporality`
+−11.8 pp (88.2%), `lapse` 0 pp, `fulfil` −5.9 pp, `immutability` −5.9 pp.
+
+**Decision: the ledger is adopted on its controlled set, with the limits §6 and §7 stated before the run.**
+The 17/17 is not a benchmark score: the baseline is deliberately weak, the conflicts are constructed, and the
+real-benchmark A/B (A8 on LongMemEval-S) remains unrun and unregistered. `annotated` equalling `flat` on every
+family is the reading that keeps the ledger in the decision path rather than as a label: a reader told which
+facts are retired does nothing with it, and the mechanism only pays when it participates in selection.

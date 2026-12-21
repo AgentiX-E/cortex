@@ -1,8 +1,7 @@
 # Pre-registration — `S9` at its registered instrument
 
-**Status:** pending. Written before the dispatch: two runs, `retrieval-anchored` then `self-index`, both at the
-commit this file lands on, 500 questions × 4 repetitions. Bars fixed in §3, decisions in §4, both taken while the
-numbers are unknown.
+**Status:** decided — runs `48752804671` (control) and `48764692445` (treatment), both at `caadeae2`, 500
+questions × 4 repetitions; all three bars pass and §8 is the outcome.
 
 ## 0. Why this pair, and why not the artifacts already on disk
 
@@ -105,3 +104,30 @@ re-dispatched unchanged and says so in the record; a run that produces a number 
 The extraction line is closed (`PREREGISTRATION-EXTRACTION-V2.md` §7) and stays closed. Nothing here changes a
 prompt, a room, a cap or a reader. `S8`, `S11`, `S14`, `S15`, `S17` and `C1` keep the values the matrix carries,
 and this file adds no third signal to any of them.
+
+
+## 8. Outcome: all three bars pass and the product's own index ranks
+
+Run `48752804671` (`retrieval-anchored`, control) and run `48764692445` (`self-index`, treatment) were
+dispatched at the same commit `caadeae2` on the same corpus (`sha256:d6f21ea9…`), same reader
+(`deepseek:deepseek-chat`) and same judge (`deepseek:deepseek-chat#reader`). The reading is committed at
+`cortex-docs/evidence/longmemeval/self-index.json`; the acceptance matrix reads it as `S9`.
+
+| bar | threshold | measured | verdict |
+| --- | --- | --- | --- |
+| **1** paired net correct, treatment minus control, 500 questions | ≥ −15 | **+3.25** (mean over four repetitions; first repetition +7.0; discordant 16/16, McNemar p = 1.0) | **pass** |
+| **2** texts embedded per corpus turn per question, treatment | ≤ 1.00 | **0.6912** (10,001 embed calls, 512,911 texts over 742,080 turns; 228,565 memo hits; 2,000 queries, 2,000 indexes) | **pass** |
+| **3** `rerankCalls` and `rerankDegraded` on the treatment | 0 and 0 | **0 / 0** | **pass** |
+
+Accuracy: control mean **92.20%** (first repetition 91.60%, Wilson 95% [89.51, 94.24]); treatment mean
+**92.85%** (first repetition 93.00%, Wilson 95% [90.25, 94.80]). By capability (treatment − control, in
+questions): `IE` −1.25, `ABS` 0, `MR` −1.0, `TR` +3.25, `KU` +2.25.
+
+The third reading of §5 is reported as written: the archived treatment `43778036604` read 91.40% mean and
+91.00% first repetition, so the cross-time drift is **+1.45 points** on the mean and **+2.00 points** on the
+first repetition — inside the 1.7–2.1 point band on the first repetition and just below it on the mean.
+
+**Decision: bar 1 passes and bar 2 passes, so `S9` closes.** The product's own index is the shipped ranking
+and the row stops being an architectural claim. Prompt digests agree on the two questions whose delivered
+length is identical, so the delta is attributable to the ranking rather than to a rendering difference. The
+extraction line stays closed and no prompt, room, cap or reader moved.

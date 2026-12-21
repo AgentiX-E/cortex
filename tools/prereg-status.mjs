@@ -63,7 +63,14 @@ const DOCS = path.resolve(HERE, '..', 'docs');
 const STATUSES = new Set(['pending', 'decided', 'live', 'withdrawn']);
 const STATUS_LINE = /^\*\*Status:\*\*\s*(\S[^\n]*)$/m;
 const RESULT_SECTION = /^#{2,}\s.*\b(?:Results?|Outcomes?)\b/mi;
-const RUN_ID = /\brun\s+`?(\d{8,})`?/gi;
+/**
+ * The locator a decided registration has to carry: a dispatched run id, or a hermetic tool command
+ * (a backticked script path) for a registration whose reading is produced without a dispatch --
+ * `PREREG-ASSUMPTION-LEDGER` is measured by `node tools/assumption-ablation.mjs`, which has no run
+ * id and whose command is the locator. A bare word after `run` is not enough: the path must end in
+ * a script extension.
+ */
+const RUN_ID = /\brun\s+`?(\d{8,}|[^`\s][^`]*\.(?:mjs|py|ts|sh))`?/gi;
 /** The words that make a citation about a result rather than a plan. */
 const ACKNOWLEDGES = /\b(result|decided|reading|refut|falsif|closed|withdraw\w*)\b|`?\d{8,}`?/i;
 /**
@@ -282,6 +289,26 @@ function selfTest() {
   assert(
     findingsFor(noResult).some((finding) => finding.rule === 'decided-without-result'),
     'decided without a Result section fails',
+  );
+
+  // 3b. A hermetic registration locates its reading by the command that produces it; a bare word
+  // after `run` is not a locator.
+  const hermetic = census([
+    {
+      file: 'PREREG-HERMETIC.md',
+      text: base('**Status:** decided\n\n## 8. Outcome\n\nrun `node tools/assumption-ablation.mjs`'),
+    },
+  ]);
+  assert(
+    findingsFor(hermetic).length === 0 && hermetic[0].runs.length === 1,
+    'a hermetic tool run locates the reading',
+  );
+  const bareWord = census([
+    { file: 'PREREG-BARE.md', text: base('**Status:** decided\n\n## 8. Outcome\n\nrun `tests`') },
+  ]);
+  assert(
+    findingsFor(bareWord).some((finding) => finding.rule === 'decided-without-run'),
+    'a bare word after run is not a locator',
   );
 
   // 4. Missing and unknown statuses are separate findings, because the fixes are different.
