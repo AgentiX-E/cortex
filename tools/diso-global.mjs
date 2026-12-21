@@ -7,8 +7,9 @@
  * reads the converted JSON, proposes the kernel's lexical class and property zones, extends the
  * class zone with `skos:altLabel` synonym pairs, fills unclaimed target classes from same-named
  * source individuals, adds unique case-variant same-kind pairs, pairs unmatched composite names
- * with their unclaimed head-noun targets, accepts the model's same-name extension decisions for
- * already-matched sources, and extends the property zone with
+ * with their unclaimed head-noun targets, adds unique lexical-variant pairs, completes
+ * many-to-many same-name pairs with a hierarchy anchor, accepts the model's same-name extension
+ * decisions for already-matched sources, and extends the property zone with
  * label-normalised pairs,
  * and scores them with the tested arithmetic in `packages/cortex-eval/dist/ontology-diso.js`. It emits one
  * OAEI Alignment RDF per pair when `--emit-rdf` is given, so the official `scripts/score_global.py`
@@ -196,6 +197,7 @@ async function main() {
   let caseVariantExtensionCount = 0;
   let headNounExtensionCount = 0;
   let lexicalVariantExtensionCount = 0;
+  let sameNameExtensionCount = 0;
   let extensionCompletionCount = 0;
   const predictions = {};
   if (options.emitRdf !== null) mkdirSync(options.emitRdf, { recursive: true });
@@ -335,10 +337,10 @@ async function main() {
     );
     headNounExtensionCount += headNounExtensions.length;
     pairs = canonicalPairs([...pairs, ...headNounExtensions]);
-    // The lexical-variant pass runs last among the deterministic zones: an unclaimed same-kind
-    // source and target with explicit labels whose names differ by a one-letter abbreviation
-    // extension, a single-character typo or a single inflected token are paired when each endpoint
-    // is unique inside the rule.
+    // The lexical-variant pass runs after the head-noun pass: an unclaimed same-kind source and
+    // target with explicit labels whose names differ by a one-letter abbreviation extension, a
+    // single-character typo or a single inflected token are paired when each endpoint is unique
+    // inside the rule.
     const lexicalVariantExtensions = scorer.extendDisoLexicalVariantPairs(
       { document: source.document, individuals: sourceIndividuals },
       { document: target.document, individuals: targetIndividuals },
@@ -349,6 +351,21 @@ async function main() {
     );
     lexicalVariantExtensionCount += lexicalVariantExtensions.length;
     pairs = canonicalPairs([...pairs, ...lexicalVariantExtensions]);
+    // The same-name completion pass runs after every deterministic zone: a merged pair whose
+    // existing target is anchored in the target hierarchy expands to its other unclaimed
+    // same-named targets, and an unmatched source with a unique folded name takes the single
+    // unclaimed same-kind target of that name.
+    const sameNameExtensions = scorer.extendDisoSameNameCompletionPairs(
+      { document: source.document, individuals: sourceIndividuals },
+      { document: target.document, individuals: targetIndividuals },
+      {
+        sources: pairs.map((pair) => pair.source),
+        targets: pairs.map((pair) => pair.target),
+        pairs,
+      },
+    );
+    sameNameExtensionCount += sameNameExtensions.length;
+    pairs = canonicalPairs([...pairs, ...sameNameExtensions]);
     if (extensions !== null) {
       const extra = extensions[entry.id] ?? [];
       if (!Array.isArray(extra)) {
@@ -405,6 +422,7 @@ async function main() {
       ...(lexicalVariantExtensionCount === 0
         ? {}
         : { lexicalVariantExtensions: lexicalVariantExtensionCount }),
+      ...(sameNameExtensionCount === 0 ? {} : { sameNameExtensions: sameNameExtensionCount }),
       ...(extensionCompletionCount === 0 ? {} : { extensionCompletions: extensionCompletionCount }),
       ...(propertyExtensionCount === 0 ? {} : { propertyExtensions: propertyExtensionCount }),
       ...(completions === null

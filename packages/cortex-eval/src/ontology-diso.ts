@@ -225,6 +225,8 @@ export type DisoPropertyRecord = {
 export type DisoMatchedEntities = {
   readonly sources: readonly string[];
   readonly targets: readonly string[];
+  /** The merged pairs themselves, when a pass needs the partner of a matched entity. */
+  readonly pairs?: readonly DisoPair[];
 };
 
 /** Leading verbs a property name may carry without changing the relation it denotes. */
@@ -532,6 +534,8 @@ export function extendDisoIndividualClassPairs(
 export type DisoNamedEntity = {
   readonly id: string;
   readonly label?: string;
+  /** Named superclasses of a class, used as the hierarchy anchor of a same-name completion. */
+  readonly subClassOf?: readonly string[];
 };
 
 /** An ontology carrying both kinds of named entity for the case-variant extension. */
@@ -693,6 +697,127 @@ export function extendDisoHeadNounPairs(
       if (targetPartners.get(targetId) !== 1) continue;
       pairs.push({ source: sourceId, target: targetId });
     }
+  }
+  return Object.freeze(pairs.sort(byPair));
+}
+
+function sameNameEntitiesOfKind(
+  ontology: DisoEntityOntology,
+  kind: 'class' | 'individual',
+): readonly DisoNamedEntity[] {
+  return kind === 'class' ? ontology.document.classes : ontology.individuals;
+}
+
+type DisoKindEntry = { readonly entry: DisoNamedEntity; readonly kind: 'class' | 'individual' };
+
+function indexEntityKind(ontology: DisoEntityOntology, into: Map<string, DisoKindEntry>): void {
+  for (const kind of ['class', 'individual'] as const) {
+    for (const entry of sameNameEntitiesOfKind(ontology, kind)) into.set(entry.id, { entry, kind });
+  }
+}
+
+function foldedEntityName(entry: DisoNamedEntity): string | null {
+  return classFoldKey(classPrimaryName(entry));
+}
+
+/**
+ * Extend the alignment with many-to-many same-name completions.
+ *
+ * The DISO references align same-named entities many-to-many, while the lexical zone pairs each
+ * source once: a second same-named target stays unclaimed and a same-named duplicate source stays
+ * unmatched. Two deterministic arms recover those pairs:
+ *
+ * 1. Target expansion: when a merged pair joins a source and a same-kind target of the same folded
+ *    primary name, every other unclaimed same-kind target of that folded name is paired with the
+ *    same source, provided the existing target is anchored in the target hierarchy by at least one
+ *    named superclass. A stub target with no superclass (an external vocabulary class such as a
+ *    `schema.org` node) carries no hierarchy evidence that a second same-named target is also a
+ *    counterpart, so its match is left unexpanded.
+ * 2. Exact-name fill: an unmatched source whose folded primary name is unique inside its kind is
+ *    paired with the single unclaimed same-kind target of the same folded name. This is the
+ *    identical-spelling sibling of the case-variant pass, which deliberately skips raw-identical
+ *    names.
+ *
+ * A source with two candidate targets or a target proposed by two sources is refused rather than
+ * guessed, self-pairs are skipped, and the result is sorted by pair. No label, IRI or reference
+ * constant is read.
+ */
+export function extendDisoSameNameCompletionPairs(
+  source: DisoEntityOntology,
+  target: DisoEntityOntology,
+  matched: DisoMatchedEntities,
+): readonly DisoPair[] {
+  const usedSources = new Set(matched.sources);
+  const usedTargets = new Set(matched.targets);
+  const pairs: DisoPair[] = [];
+  if (Array.isArray(matched.pairs)) {
+    const sourceIndex = new Map<string, DisoKindEntry>();
+    const targetIndex = new Map<string, DisoKindEntry>();
+    indexEntityKind(source, sourceIndex);
+    indexEntityKind(target, targetIndex);
+    const candidates = new Map<string, DisoPair>();
+    for (const pair of matched.pairs) {
+      const left = sourceIndex.get(pair.source);
+      const existing = targetIndex.get(pair.target);
+      if (left === undefined || existing === undefined || left.kind !== existing.kind) continue;
+      if ((existing.entry.subClassOf ?? []).length === 0) continue;
+      const folded = foldedEntityName(left.entry);
+      if (folded === null || foldedEntityName(existing.entry) !== folded) continue;
+      for (const candidate of sameNameEntitiesOfKind(target, left.kind)) {
+        if (usedTargets.has(candidate.id) || candidate.id === pair.source) continue;
+        if (foldedEntityName(candidate) !== folded) continue;
+        candidates.set(`${pair.source}\u0000${candidate.id}`, {
+          source: pair.source,
+          target: candidate.id,
+        });
+      }
+    }
+    const sourceCounts = new Map<string, number>();
+    const targetCounts = new Map<string, number>();
+    for (const candidate of candidates.values()) {
+      sourceCounts.set(candidate.source, (sourceCounts.get(candidate.source) ?? 0) + 1);
+      targetCounts.set(candidate.target, (targetCounts.get(candidate.target) ?? 0) + 1);
+    }
+    for (const candidate of candidates.values()) {
+      if (sourceCounts.get(candidate.source) !== 1 || targetCounts.get(candidate.target) !== 1) {
+        continue;
+      }
+      pairs.push(candidate);
+      usedTargets.add(candidate.target);
+    }
+  }
+  const sourceBuckets = new Map<string, DisoNamedEntity[]>();
+  for (const kind of ['class', 'individual'] as const) {
+    for (const entry of sameNameEntitiesOfKind(source, kind)) {
+      const folded = foldedEntityName(entry);
+      if (folded === null) continue;
+      const key = `${kind}\u0000${folded}`;
+      const list = sourceBuckets.get(key);
+      if (list === undefined) sourceBuckets.set(key, [entry]);
+      else list.push(entry);
+    }
+  }
+  const targetBuckets = new Map<string, DisoNamedEntity[]>();
+  for (const kind of ['class', 'individual'] as const) {
+    for (const entry of sameNameEntitiesOfKind(target, kind)) {
+      if (usedTargets.has(entry.id)) continue;
+      const folded = foldedEntityName(entry);
+      if (folded === null) continue;
+      const key = `${kind}\u0000${folded}`;
+      const list = targetBuckets.get(key);
+      if (list === undefined) targetBuckets.set(key, [entry]);
+      else list.push(entry);
+    }
+  }
+  for (const [key, sources] of sourceBuckets) {
+    if (sources.length !== 1) continue;
+    const left = sources[0] as DisoNamedEntity;
+    if (usedSources.has(left.id)) continue;
+    const targets = targetBuckets.get(key);
+    if (targets === undefined || targets.length !== 1) continue;
+    const right = targets[0] as DisoNamedEntity;
+    if (left.id === right.id) continue;
+    pairs.push({ source: left.id, target: right.id });
   }
   return Object.freeze(pairs.sort(byPair));
 }

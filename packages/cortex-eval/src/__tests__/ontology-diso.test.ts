@@ -13,6 +13,7 @@ import {
   extendDisoClassAliasPairs,
   extendDisoHeadNounPairs,
   extendDisoLexicalVariantPairs,
+  extendDisoSameNameCompletionPairs,
   extendDisoIndividualClassPairs,
   extendDisoPropertyPairs,
   scoreDisoDataset,
@@ -977,5 +978,197 @@ describe('extendDisoLexicalVariantPairs', () => {
     ]);
     expect(extendDisoLexicalVariantPairs(ontology([]), target, none)).toEqual([]);
     expect(extendDisoLexicalVariantPairs(source, ontology([]), none)).toEqual([]);
+  });
+});
+
+describe('extendDisoSameNameCompletionPairs', () => {
+  type Entity = {
+    readonly id: string;
+    readonly label?: string;
+    readonly subClassOf?: readonly string[];
+  };
+  function ontology(
+    classes: readonly Entity[],
+    individuals: readonly Entity[] = [],
+  ): DisoEntityOntology {
+    return { document: { classes }, individuals };
+  }
+  const none = { sources: [], targets: [] };
+
+  it('expands a matched same-name source to another unclaimed same-kind target when the existing target has a named superclass', () => {
+    const source = ontology([{ id: `${S}Space`, label: 'Space' }]);
+    const target = ontology([
+      { id: `${T}BrickSpace`, label: 'Space', subClassOf: [`${T}Location`] },
+      { id: `${T}RecSpace`, label: 'Space' },
+      { id: `${T}OtherRoom`, label: 'Room' },
+    ]);
+    expect(
+      extendDisoSameNameCompletionPairs(source, target, {
+        sources: [`${S}Space`],
+        targets: [`${T}BrickSpace`],
+        pairs: pairs([`${S}Space`, `${T}BrickSpace`]),
+      }),
+    ).toEqual([{ source: `${S}Space`, target: `${T}RecSpace` }]);
+  });
+
+  it('refuses to expand a match whose existing target is a hierarchy stub or whose pair data is absent', () => {
+    const source = ontology([{ id: `${S}Person`, label: 'Person' }]);
+    const target = ontology([
+      { id: `${T}Person`, label: 'Person' },
+      { id: `${T}RecPerson`, label: 'Person' },
+    ]);
+    expect(
+      extendDisoSameNameCompletionPairs(source, target, {
+        sources: [`${S}Person`],
+        targets: [`${T}Person`],
+        pairs: pairs([`${S}Person`, `${T}Person`]),
+      }),
+    ).toEqual([]);
+    expect(
+      extendDisoSameNameCompletionPairs(source, target, {
+        sources: [`${S}Person`],
+        targets: [`${T}Person`],
+      }),
+    ).toEqual([]);
+  });
+
+  it('refuses to expand across kinds and on a differing name', () => {
+    const source = ontology([
+      { id: `${S}Space`, label: 'Space' },
+      { id: `${S}Room`, label: 'Room' },
+    ]);
+    const target = ontology(
+      [
+        { id: `${T}Space`, label: 'Space', subClassOf: [`${T}Location`] },
+        { id: `${T}RecSpace`, label: 'Space' },
+      ],
+      [{ id: `${T}IndividualSpace`, label: 'Space' }],
+    );
+    expect(
+      extendDisoSameNameCompletionPairs(source, target, {
+        sources: [`${S}Space`],
+        targets: [`${T}IndividualSpace`],
+        pairs: pairs([`${S}Space`, `${T}IndividualSpace`]),
+      }),
+    ).toEqual([]);
+    expect(
+      extendDisoSameNameCompletionPairs(source, target, {
+        sources: [`${S}Room`, `${S}Space`],
+        targets: [`${T}Space`, `${T}RecSpace`],
+        pairs: pairs([`${S}Room`, `${T}Space`], [`${S}Space`, `${T}RecSpace`]),
+      }),
+    ).toEqual([]);
+  });
+
+  it('refuses to expand onto a claimed target or a self pair', () => {
+    const shared = `${S}Space`;
+    const source = ontology([
+      { id: `${S}Space`, label: 'Space' },
+      { id: `${S}Room`, label: 'Room' },
+    ]);
+    const target = ontology([
+      { id: `${T}BrickSpace`, label: 'Space', subClassOf: [`${T}Location`] },
+      { id: `${T}RecSpace`, label: 'Space' },
+      { id: shared, label: 'Space' },
+    ]);
+    expect(
+      extendDisoSameNameCompletionPairs(source, target, {
+        sources: [`${S}Space`],
+        targets: [`${T}BrickSpace`, `${T}RecSpace`],
+        pairs: pairs([`${S}Space`, `${T}BrickSpace`]),
+      }),
+    ).toEqual([]);
+    const selfTarget = ontology([
+      { id: `${T}BrickSpace`, label: 'Space', subClassOf: [`${T}Location`] },
+      { id: `${S}Space`, label: 'Space' },
+    ]);
+    expect(
+      extendDisoSameNameCompletionPairs(source, selfTarget, {
+        sources: [`${S}Space`],
+        targets: [`${T}BrickSpace`],
+        pairs: pairs([`${S}Space`, `${T}BrickSpace`]),
+      }),
+    ).toEqual([]);
+  });
+
+  it('refuses an extra target that two matched same-name sources propose', () => {
+    const source = ontology([
+      { id: `${S}SpaceOne`, label: 'Space' },
+      { id: `${S}SpaceTwo`, label: 'Space' },
+    ]);
+    const target = ontology([
+      { id: `${T}Space`, label: 'Space', subClassOf: [`${T}Location`] },
+      { id: `${T}RecSpace`, label: 'Space' },
+    ]);
+    expect(
+      extendDisoSameNameCompletionPairs(source, target, {
+        sources: [`${S}SpaceOne`, `${S}SpaceTwo`],
+        targets: [`${T}Space`],
+        pairs: pairs([`${S}SpaceOne`, `${T}Space`], [`${S}SpaceTwo`, `${T}Space`]),
+      }),
+    ).toEqual([]);
+  });
+
+  it('fills an unmatched unique source with the unique unclaimed same-kind target of the identical folded name', () => {
+    const source = ontology([{ id: `${S}Heat`, label: 'Heat' }], [{ id: `${S}Gas` }]);
+    const target = ontology([{ id: `${T}Heat`, label: 'Heat' }], [{ id: `${T}Gas`, label: 'Gas' }]);
+    expect(extendDisoSameNameCompletionPairs(source, target, none)).toEqual([
+      { source: `${S}Gas`, target: `${T}Gas` },
+      { source: `${S}Heat`, target: `${T}Heat` },
+    ]);
+  });
+
+  it('refuses duplicate source names, duplicate target names, kind mismatches and self-pairs', () => {
+    const shared = 'http://shared.example#Thing';
+    const source = ontology(
+      [
+        { id: `${S}SpaceOne`, label: 'Space' },
+        { id: `${S}SpaceTwo`, label: 'Space' },
+        { id: `${S}Room`, label: 'Room' },
+        { id: `${S}Window`, label: 'Window' },
+        { id: shared, label: 'Thing' },
+      ],
+      [{ id: `${S}Door`, label: 'Door' }],
+    );
+    const target = ontology(
+      [
+        { id: `${T}Space`, label: 'Space' },
+        { id: `${T}RoomOne`, label: 'Room' },
+        { id: `${T}RoomTwo`, label: 'Room' },
+        { id: shared, label: 'Thing' },
+      ],
+      [
+        { id: `${T}Door`, label: 'Door' },
+        { id: `${T}Window`, label: 'Window' },
+      ],
+    );
+    expect(extendDisoSameNameCompletionPairs(source, target, none)).toEqual([
+      { source: `${S}Door`, target: `${T}Door` },
+    ]);
+  });
+
+  it('skips entries whose primary name is empty', () => {
+    const source = ontology([{ id: `${S}` }]);
+    const target = ontology([{ id: `${T}` }]);
+    expect(extendDisoSameNameCompletionPairs(source, target, none)).toEqual([]);
+  });
+
+  it('skips matched sources and claimed targets in the exact-name fill and handles empty inputs', () => {
+    const source = ontology([{ id: `${S}Heat`, label: 'Heat' }]);
+    const target = ontology([{ id: `${T}Heat`, label: 'Heat' }]);
+    expect(
+      extendDisoSameNameCompletionPairs(source, target, {
+        sources: [`${S}Heat`],
+        targets: [],
+      }),
+    ).toEqual([]);
+    expect(
+      extendDisoSameNameCompletionPairs(source, target, {
+        sources: [],
+        targets: [`${T}Heat`],
+      }),
+    ).toEqual([]);
+    expect(extendDisoSameNameCompletionPairs(ontology([]), target, none)).toEqual([]);
+    expect(extendDisoSameNameCompletionPairs(source, ontology([]), none)).toEqual([]);
   });
 });

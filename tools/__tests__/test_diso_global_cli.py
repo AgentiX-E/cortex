@@ -158,14 +158,16 @@ def test_out_writes_the_report_and_emit_rdf_writes_one_alignment_per_pair(
     assert result.returncode == 0, result.stderr
     payload = json.loads(out_path.read_text(encoding="utf-8"))
     assert payload["tool"] == "tools/diso-global.mjs"
-    assert payload["meta"] == {"arm": "lexical"}
+    # The exact-name fill pairs the unique source `collide` (label Gamma) with the unique
+    # unclaimed target `gamma`, which the alias-aware lexical zone had abstained on.
+    assert payload["meta"] == {"arm": "lexical", "sameNameExtensions": 1}
     assert payload["report"]["pairs"][0]["id"] == "s-t"
     assert payload["report"]["rplus"]["micro"]["f1"] == 1
     rdf = rdf_dir / "s-t.rdf"
     assert rdf.is_file()
     root = ET.parse(rdf).getroot()
     cells = [element for element in root.iter() if element.tag.split("}")[-1] == "Cell"]
-    assert len(cells) == 4
+    assert len(cells) == 5
     assert "wrote 1 alignment RDF(s)" in result.stdout
 
 
@@ -704,6 +706,103 @@ def test_lexical_variant_extension_pairs_a_one_letter_abbreviation(
         "arm": "lexical",
         "lexicalVariantExtensions": 1,
     }
+
+
+def test_same_name_completion_expands_an_anchored_match(
+    tmp_path: Path,
+) -> None:
+    """An anchored same-name match expands to another unclaimed same-name target; the unique
+    exact-name pair stays with the lexical zone."""
+    source = {
+        "document": {
+            "id": "http://s.example/onto",
+            "classes": [
+                {"id": f"{SOURCE}Space", "label": "Space"},
+                {"id": f"{SOURCE}Heat"},
+                {"id": f"{SOURCE}Other", "label": "Other"},
+            ],
+            "properties": [],
+        },
+        "classes": [f"{SOURCE}Space", f"{SOURCE}Heat", f"{SOURCE}Other"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [],
+    }
+    target = {
+        "document": {
+            "id": "http://t.example/onto",
+            "classes": [
+                {
+                    "id": f"{TARGET}BrickSpace",
+                    "label": "Space",
+                    "subClassOf": [f"{TARGET}Location"],
+                },
+                {"id": f"{TARGET}RecSpace", "label": "Space"},
+                {"id": f"{TARGET}Heat", "label": "Heat"},
+                {"id": f"{TARGET}Other", "label": "Other"},
+            ],
+            "properties": [],
+        },
+        "classes": [
+            f"{TARGET}BrickSpace",
+            f"{TARGET}RecSpace",
+            f"{TARGET}Heat",
+            f"{TARGET}Other",
+        ],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}Space", "target": f"{TARGET}BrickSpace"},
+                    {"source": f"{SOURCE}Space", "target": f"{TARGET}RecSpace"},
+                    {"source": f"{SOURCE}Heat", "target": f"{TARGET}Heat"},
+                    {"source": f"{SOURCE}Other", "target": f"{TARGET}Other"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}Space", "target": f"{TARGET}BrickSpace"},
+                    {"source": f"{SOURCE}Space", "target": f"{TARGET}RecSpace"},
+                    {"source": f"{SOURCE}Heat", "target": f"{TARGET}Heat"},
+                    {"source": f"{SOURCE}Other", "target": f"{TARGET}Other"},
+                ],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    completions_path = tmp_path / "completions.json"
+    completions_path.write_text(
+        json.dumps(
+            {
+                "completions": {
+                    "s-t": [{"source": f"{SOURCE}Space", "target": f"{TARGET}BrickSpace"}]
+                },
+                "extensions": {"s-t": []},
+            }
+        ),
+        encoding="utf-8",
+    )
+    out_path = tmp_path / "report.json"
+    result = run_cli(
+        "--input",
+        str(input_path),
+        "--out",
+        str(out_path),
+        "--completions",
+        str(completions_path),
+    )
+    assert result.returncode == 0, result.stderr
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=4/4/4)" in result.stdout
+    meta = json.loads(out_path.read_text(encoding="utf-8"))["meta"]
+    assert meta["sameNameExtensions"] == 1
+    assert meta["completions"] == {"added": 1, "dropped": 0}
 
 
 def test_extension_completions_accept_an_unclaimed_same_name_target_only(tmp_path: Path) -> None:
