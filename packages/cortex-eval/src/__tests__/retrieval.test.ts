@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import type { EmbeddingModel } from '@agentix-e/cortex-core';
 import { DEFAULT_RRF_K } from '@agentix-e/cortex-core';
@@ -24,6 +27,7 @@ import {
   snapshotEmbeddingCache,
   mergeEmbeddingCache,
   serializeEmbeddingCache,
+  writeEmbeddingCache,
   deserializeEmbeddingCache,
   hashText,
   reciprocalRankFusion,
@@ -1198,6 +1202,108 @@ describe('embedding cache persistence', () => {
     );
     expect([...restored.get('用户: 我搬到了上海')!]).toEqual([1, 2, 3]);
     expect([...restored.get('emoji 🎯 key')!]).toEqual([4, 5, 6]);
+  });
+});
+
+describe('streamed embedding cache writer', () => {
+  /** Run `body` with a fresh temp file path, removing the directory afterwards. */
+  function withTempFile(body: (path: string) => void): void {
+    const dir = mkdtempSync(join(tmpdir(), 'cortex-embedding-write-'));
+    try {
+      body(join(dir, 'cache.bin'));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  const cache = new Map<string, Float64Array>([
+    ['hello', new Float64Array([0.1, -0.2, 0.3, 0.4])],
+    ['用户: 我搬到了上海', new Float64Array([1, 2, 3, 4])],
+    ['world', new Float64Array([0.5, 0.25, -0.125, 2])],
+  ]);
+
+  it('writes the same bytes as serializeEmbeddingCache', () => {
+    withTempFile((path) => {
+      writeEmbeddingCache(path, cache, provOf(4));
+      expect(
+        readFileSync(path).equals(Buffer.from(serializeEmbeddingCache(cache, provOf(4)))),
+      ).toBe(true);
+      const restored = deserializeEmbeddingCache(readFileSync(path), provOf(4));
+      expect(restored.size).toBe(3);
+      expect([...restored.get('hello')!].map((x) => Math.round(x * 1000))).toEqual([
+        100, -200, 300, 400,
+      ]);
+      expect([...restored.get('用户: 我搬到了上海')!]).toEqual([1, 2, 3, 4]);
+    });
+  });
+
+  it('writes an empty cache as a readable header', () => {
+    withTempFile((path) => {
+      writeEmbeddingCache(path, new Map(), provOf(4));
+      expect(
+        readFileSync(path).equals(Buffer.from(serializeEmbeddingCache(new Map(), provOf(4)))),
+      ).toBe(true);
+      expect(deserializeEmbeddingCache(readFileSync(path), provOf(4)).size).toBe(0);
+    });
+  });
+
+  it('flushes the chunk between entries when the next one would overflow it', () => {
+    // chunkBytes=10: an entry is 4 + text bytes + 4 * dim. Two one-character
+    // one-dim entries are 9 bytes each, so the second cannot share the chunk
+    // and the writer has to flush the first before encoding it.
+    const small = new Map<string, Float64Array>([
+      ['a', new Float64Array([1])],
+      ['b', new Float64Array([2])],
+      ['c', new Float64Array([3])],
+    ]);
+    withTempFile((path) => {
+      writeEmbeddingCache(path, small, provOf(1), { chunkBytes: 10 });
+      expect(
+        readFileSync(path).equals(Buffer.from(serializeEmbeddingCache(small, provOf(1)))),
+      ).toBe(true);
+      const restored = deserializeEmbeddingCache(readFileSync(path), provOf(1));
+      expect([...restored.get('b')!]).toEqual([2]);
+    });
+  });
+
+  it('writes an entry larger than the chunk through its own buffer, before and after a flush', () => {
+    // chunkBytes=14. The first entry (4 + 1 + 8 = 13 bytes) fills the chunk; the
+    // second (4 + 3 + 8 = 15 bytes) is larger than the chunk and forces a flush
+    // of the first (used > 0), then the third large entry starts with an empty
+    // chunk (used == 0). Both paths must still produce the canonical byte stream.
+    const mixed = new Map<string, Float64Array>([
+      ['a', new Float64Array([1, 0])],
+      ['big', new Float64Array([1, 2])],
+      ['hug', new Float64Array([3, 4])],
+    ]);
+    withTempFile((path) => {
+      writeEmbeddingCache(path, mixed, provOf(2), { chunkBytes: 14 });
+      expect(
+        readFileSync(path).equals(Buffer.from(serializeEmbeddingCache(mixed, provOf(2)))),
+      ).toBe(true);
+      const restored = deserializeEmbeddingCache(readFileSync(path), provOf(2));
+      expect([...restored.get('big')!]).toEqual([1, 2]);
+      expect([...restored.get('hug')!]).toEqual([3, 4]);
+    });
+  });
+
+  it('rejects a vector width that disagrees with the provenance', () => {
+    withTempFile((path) => {
+      expect(() => writeEmbeddingCache(path, cache, provOf(3))).toThrow(
+        /refusing to write an embedding cache whose vectors are 4-wide/,
+      );
+    });
+  });
+
+  it('rejects a non-positive or fractional chunk size before opening the file', () => {
+    withTempFile((path) => {
+      expect(() => writeEmbeddingCache(path, cache, provOf(4), { chunkBytes: 0 })).toThrow(
+        /chunkBytes must be a positive integer/,
+      );
+      expect(() => writeEmbeddingCache(path, cache, provOf(4), { chunkBytes: 1.5 })).toThrow(
+        /chunkBytes must be a positive integer/,
+      );
+    });
   });
 });
 

@@ -302,15 +302,14 @@ env:
 jobs:
   cortex-memory-ablation:
     name: cortex-memory A/B
-    # Pinned rather than `ubuntu-latest`: on 2026-12-21 the `ubuntu-latest` image
-    # (ubuntu-26.04, image 20261214.36.1) reclaimed the runner with a shutdown signal about
-    # 85 minutes into two consecutive full 500x4 dispatches (`50800518041`, `50815989679`),
-    # each time after all eight passes had finished and while the report was being written,
-    # so both runs paid for their model calls and published no artifact. The 22.04 LTS image
-    # carried the same workload to completion the day before (`50624272704`, 68 minutes;
-    # `50646522477`, 52 minutes); the arm is identical on both images because the pair runs
-    # inside one job.
-    runs-on: ubuntu-22.04
+    # `ubuntu-latest` rather than a pinned image: the three 2026-12-21 dispatches
+    # that died after all eight passes (`50800518041`, `50815989679` on ubuntu-26.04;
+    # `50833114456` on ubuntu-22.04) were killed in the same place -- the end-of-run
+    # embedding-cache persist, where a 328,152-vector cache was copied into a second
+    # full payload buffer and pushed the process past the runner's memory ceiling.
+    # `persistEmbeddingCache` now streams that write in bounded memory, so the image
+    # is not the variable and the default runner is the least surprising choice.
+    runs-on: ubuntu-latest
     # 240 minutes was sized against runs whose reader never thinks: the 500x4 arm takes 118
     # minutes (41222844945, 17:05Z-19:04Z 2026-10-31). It is not enough headroom for the
     # route-scoped reader §13.201.5 needs, and the arithmetic is measured rather than guessed:

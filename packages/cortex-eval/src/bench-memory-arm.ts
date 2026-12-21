@@ -42,7 +42,7 @@
  * `coverage.include`. What stays in the CLI is the part that has no decision in
  * it: construct two systems, hand them over, write the file.
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 
 import {
   createUsageTally,
@@ -100,8 +100,8 @@ import type { DeliveredTurnWindowCensus } from './types.js';
 import {
   deserializeEmbeddingCache,
   mergeEmbeddingCache,
-  serializeEmbeddingCache,
   snapshotEmbeddingCache,
+  writeEmbeddingCache,
 } from './retrieval.js';
 import { DEFAULT_RELEVANCE_TOP_K } from './relevance-index.js';
 import { resolveAnchorParameters } from './anchor-recall.js';
@@ -4055,7 +4055,12 @@ export function persistEmbeddingCache(
   if (snapshot.size === 0) {
     return 0;
   }
-  writeFileSync(path, serializeEmbeddingCache(snapshot, provenance));
+  // Streamed rather than serialized into one buffer: the arm's cache holds every
+  // restored vector (328,152 x 1024 at the time of writing), so a second full
+  // copy of the payload at the end of a completed run exceeds the runner's
+  // memory ceiling. `writeEmbeddingCache` produces the same bytes as
+  // `serializeEmbeddingCache` in a bounded buffer.
+  writeEmbeddingCache(path, snapshot, provenance);
   return snapshot.size;
 }
 

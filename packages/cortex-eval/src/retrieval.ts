@@ -5,6 +5,7 @@
  * diagnostics harness, so any remaining score discrepancy can only come from the
  * embedding provider rather than from divergent retrieval logic.
  */
+import { closeSync, openSync, writeSync } from 'node:fs';
 import type { EmbeddingModel } from '@agentix-e/cortex-core';
 import { BruteForceVectorIndex, DEFAULT_RRF_K, EmbeddingSpace } from '@agentix-e/cortex-core';
 import type { EmbeddingProvenance } from './embedding-factory.js';
@@ -332,28 +333,67 @@ export function serializeEmbeddingCache(
   cache: ReadonlyMap<string, Float64Array>,
   provenance: EmbeddingProvenance,
 ): Uint8Array {
-  const entries: { text: Buffer; vector: Float32Array }[] = [];
+  const header = embeddingCacheHeader(cache, provenance);
+  const buf = Buffer.alloc(header.bytes.length + header.payloadBytes);
+  header.bytes.copy(buf);
+  let offset = header.bytes.length;
+  for (const [text, vector] of cache) {
+    offset = writeCacheEntry(buf, offset, text, vector);
+  }
+  return new Uint8Array(buf);
+}
+
+/**
+ * Bytes buffered before {@link writeEmbeddingCache} issues a write.
+ *
+ * One MiB keeps the syscall count small (a 1.3 GB cache is ~1,300 writes) while
+ * holding only this much above the live vectors. That ceiling is the whole point
+ * of the streaming writer: a 328,152-vector run restored a 2.7 GB Float64 cache
+ * and the one-shot serializer then allocated a second copy of it (Float32Array
+ * per entry plus the full output buffer), pushing the process past the runner's
+ * memory ceiling at the very end of a completed measurement.
+ */
+const EMBEDDING_CACHE_WRITE_CHUNK_BYTES = 1 << 20;
+
+/** The fixed header of a serialized cache, with the payload size that follows it. */
+type EmbeddingCacheHeader = {
+  /** Total bytes of the entry region. */
+  payloadBytes: number;
+  /** Encoded header, ready to be written verbatim. */
+  bytes: Buffer;
+};
+
+/**
+ * Encode the header and measure the payload in one pass over the cache.
+ *
+ * The width and payload size both come from the vectors themselves rather than
+ * from the provenance alone, because the writer must lay out exactly what the
+ * reader will parse. An EMPTY cache still writes a width, and it takes the one
+ * the provenance declares rather than the `0` no vector produced: the reader
+ * compares that field against the caller's provenance, so writing `0` would make
+ * every empty file unreadable by the only run that could legitimately read it.
+ *
+ * The width is asserted at the WRITE, not only at the read. A file whose payload
+ * width disagrees with the provenance it carries is a file whose reader must
+ * reject it, so writing one is a bug in the caller rather than a condition the
+ * format has to survive -- and the failure belongs here, where it names the two
+ * numbers, rather than one process later as "could not restore".
+ */
+function embeddingCacheHeader(
+  cache: ReadonlyMap<string, Float64Array>,
+  provenance: EmbeddingProvenance,
+): EmbeddingCacheHeader {
   let dim = 0;
   let payloadBytes = 0;
   for (const [text, vector] of cache) {
     if (dim === 0) {
       dim = vector.length;
     }
-    const textBuf = Buffer.from(text, 'utf8');
-    entries.push({ text: textBuf, vector: Float32Array.from(vector) });
-    payloadBytes += 4 + textBuf.length + vector.length * 4;
+    payloadBytes += 4 + Buffer.byteLength(text, 'utf8') + vector.length * 4;
   }
-  // An EMPTY cache still writes a width, and it takes the one the provenance declares rather
-  // than the `0` no vector produced. The reader compares that field against the caller's
-  // provenance, so writing `0` would make every empty file unreadable by the only run that could
-  // legitimately read it -- and the arm's writer deliberately publishes empty files.
   if (dim === 0) {
     dim = provenance.dimensions;
   }
-  // Asserted at the WRITE, not only at the read. A file whose payload width disagrees with the
-  // provenance it carries is a file whose reader must reject it, so writing one is a bug in the
-  // caller rather than a condition the format has to survive -- and the failure belongs here,
-  // where it names the two numbers, rather than one process later as "could not restore".
   if (dim !== provenance.dimensions) {
     throw new Error(
       `refusing to write an embedding cache whose vectors are ${String(dim)}-wide under a ` +
@@ -371,31 +411,116 @@ export function serializeEmbeddingCache(
   );
   // magic(4) + version(1) + provLen(4) + provJson + count(4) + dim(4)
   const headerBytes = 4 + 1 + 4 + provJson.length + 4 + 4;
-  const buf = Buffer.alloc(headerBytes + payloadBytes);
+  const bytes = Buffer.alloc(headerBytes);
   let offset = 0;
-  buf.writeUInt32BE(EMBEDDING_CACHE_MAGIC, offset);
+  bytes.writeUInt32BE(EMBEDDING_CACHE_MAGIC, offset);
   offset += 4;
-  buf.writeUInt8(EMBEDDING_CACHE_VERSION, offset);
+  bytes.writeUInt8(EMBEDDING_CACHE_VERSION, offset);
   offset += 1;
-  buf.writeUInt32LE(provJson.length, offset);
+  bytes.writeUInt32LE(provJson.length, offset);
   offset += 4;
-  provJson.copy(buf, offset);
+  provJson.copy(bytes, offset);
   offset += provJson.length;
-  buf.writeUInt32LE(entries.length, offset);
+  bytes.writeUInt32LE(cache.size, offset);
   offset += 4;
-  buf.writeUInt32LE(dim, offset);
+  bytes.writeUInt32LE(dim, offset);
+  return { payloadBytes, bytes };
+}
+
+/**
+ * Encode one `(text, vector)` entry at `offset`, returning the next offset.
+ *
+ * Floats are written directly from the Float64Array into the destination as
+ * float32 (the native precision of the embedding API), which is the same
+ * rounding the old `Float32Array.from(vector)` copy performed -- without the
+ * per-entry typed array that doubled the cache's memory at write time.
+ */
+function writeCacheEntry(buf: Buffer, offset: number, text: string, vector: Float64Array): number {
+  const textBytes = Buffer.byteLength(text, 'utf8');
+  buf.writeUInt32LE(textBytes, offset);
   offset += 4;
-  for (const { text, vector } of entries) {
-    buf.writeUInt32LE(text.length, offset);
+  offset += buf.write(text, offset, textBytes, 'utf8');
+  for (let i = 0; i < vector.length; i++) {
+    buf.writeFloatLE(vector[i]!, offset);
     offset += 4;
-    text.copy(buf, offset);
-    offset += text.length;
-    for (let i = 0; i < vector.length; i++) {
-      buf.writeFloatLE(vector[i]!, offset);
-      offset += 4;
-    }
   }
-  return new Uint8Array(buf);
+  return offset;
+}
+
+/** Options for {@link writeEmbeddingCache}. */
+export type EmbeddingCacheWriteOptions = {
+  /**
+   * Bytes buffered before a write. An entry larger than this is written through
+   * its own buffer rather than copied through the chunk.
+   */
+  chunkBytes?: number;
+};
+
+/**
+ * Write a text->vector cache to `path` in bounded memory.
+ *
+ * Produces the same bytes as {@link serializeEmbeddingCache} -- both call the
+ * same header builder and entry encoder -- but never materializes the whole
+ * output buffer. The one-shot serializer is kept for callers and tests that need
+ * the bytes in memory; persistence uses this path because the arm's cache is
+ * large enough that holding the vectors and a second copy of the payload at the
+ * same time exceeds the runner's memory ceiling.
+ *
+ * The destination is truncated and written through a single file descriptor;
+ * a failure partway through leaves a truncated file, which the reader refuses
+ * by magic or payload bounds rather than trusting -- the same recovery path as
+ * any other unreadable cache.
+ */
+export function writeEmbeddingCache(
+  path: string,
+  cache: ReadonlyMap<string, Float64Array>,
+  provenance: EmbeddingProvenance,
+  options: EmbeddingCacheWriteOptions = {},
+): void {
+  const header = embeddingCacheHeader(cache, provenance);
+  const chunkBytes = options.chunkBytes ?? EMBEDDING_CACHE_WRITE_CHUNK_BYTES;
+  if (!Number.isInteger(chunkBytes) || chunkBytes < 1) {
+    throw new Error(
+      `embedding cache chunkBytes must be a positive integer, got ${String(chunkBytes)}`,
+    );
+  }
+  const fd = openSync(path, 'w');
+  try {
+    writeAll(fd, header.bytes, header.bytes.length);
+    const chunk = Buffer.allocUnsafe(chunkBytes);
+    let used = 0;
+    for (const [text, vector] of cache) {
+      const entryBytes = 4 + Buffer.byteLength(text, 'utf8') + vector.length * 4;
+      if (entryBytes > chunkBytes) {
+        if (used > 0) {
+          writeAll(fd, chunk, used);
+          used = 0;
+        }
+        const large = Buffer.allocUnsafe(entryBytes);
+        writeCacheEntry(large, 0, text, vector);
+        writeAll(fd, large, entryBytes);
+        continue;
+      }
+      if (used + entryBytes > chunkBytes) {
+        writeAll(fd, chunk, used);
+        used = 0;
+      }
+      used = writeCacheEntry(chunk, used, text, vector);
+    }
+    if (used > 0) {
+      writeAll(fd, chunk, used);
+    }
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Write every byte of `chunk[0..length)` to `fd`, tolerating short writes. */
+function writeAll(fd: number, chunk: Uint8Array, length: number): void {
+  let written = 0;
+  while (written < length) {
+    written += writeSync(fd, chunk, written, length - written);
+  }
 }
 
 /**
