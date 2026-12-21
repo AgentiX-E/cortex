@@ -193,12 +193,18 @@ def test_global_merges_completions_without_overwriting_lexical_pairs(tmp_path: P
     )
     assert result.returncode == 0, result.stderr
     assert "arm=lexical+completion added=2 dropped=1" in result.stdout
-    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=3/3/3)" in result.stdout
+    # The many-to-many same-name extension (`7fa04bbc`) lets one matched source claim every unclaimed
+    # same-named target: the lexical pair Alpha->AlphaA stands, the completion Alpha->AlphaB is dropped
+    # because its source is claimed, and the extension then adds Alpha->AlphaB as a second target of the
+    # same source. The reference aligns Alpha to AlphaB alone, so the extra AlphaA is a judged false
+    # positive: three true pairs out of four predictions, recall one.
+    assert "s-t: rplus(P=0.7500 R=1.0000 F1=0.8571 tp=3/4/3)" in result.stdout
     payload = json.loads(out_path.read_text(encoding="utf-8"))
     assert payload["meta"]["arm"] == "lexical+completion"
     assert payload["meta"]["completions"] == {"added": 2, "dropped": 1}
+    assert payload["meta"]["sameNameExtensions"] == 1
     cells = [element for element in rdf_dir.joinpath("s-t.rdf").read_text().split("<Cell>")[1:]]
-    assert len(cells) == 3
+    assert len(cells) == 4
 
 
 def test_global_refuses_malformed_completion_payloads(tmp_path: Path) -> None:
