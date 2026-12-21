@@ -746,7 +746,9 @@ letters as `badChoice` and treats `null`/`[]`/`""` as abstention. An answer entr
 or wrong-length array refuses the item and a non-boolean entry drops that verdict as `badChoice`,
 while `choices` keeps precedence when both keys appear), selected explicitly with
 `--answer-format verdicts`; `auto` resolves to `choices` on every model line after the
-pre-registered reasoning-line verdict arm (run `50718731981`) scored lower than the 0.9297 baseline.
+pre-registered reasoning-line verdict arm (run `50718731981`) scored lower than the 0.9297 baseline
+and the chat-line verdict arm (run `50742756641`) scored 0.9157 with none of the seven double-gold
+cells recovered and five previously selected gold cells lost.
 Each prompt line
 carries the source and candidate label with a compact **namespace hint** (`iriHint`:
 `schema.org/Person`, `BrickTag#Active`, `unit/SEC`, `JC3IEDM#ACTION`; version segments and
@@ -779,7 +781,9 @@ with the lexical pairs, rejects only a pair that collides with the lexical zones
 plus `--answer-format auto|choices|verdicts` (recorded as `meta.answerFormat`; `auto` always
 resolves to `choices` after the negative reasoning-line verdict arm, so `verdicts` is an explicit
 research switch). `.github/workflows/ontology-diso.yml` exposes the arm behind `complete=on`, `budget_cny`,
-`batch_size` and `model` inputs and keeps the default dispatch zero-credential; its job timeout is
+`batch_size`, `model`, `repeat`, `class_context` and `answer_format` inputs (`answer_format`
+forwards `--answer-format auto|choices|verdicts`; the `auto` default still resolves to `choices`)
+and keeps the default dispatch zero-credential; its job timeout is
 120 minutes because an 84-call reasoning arm took 56 minutes in run `50698033901` and was cancelled
 at the former 20-minute ceiling in run `50695888076`.
 
@@ -868,6 +872,19 @@ every one raises `R+` micro F1 from 0.8287 to **0.9157** (P 0.9976, R 0.8463, tp
   (`thinkhome-brick Window -> Window`, `minorityDropped=6` against 1) and one non-judgeable pair
   (`LIGHT-4 -> Brick#Light`), leaving 429 TP and precision 0.9862. Reverted in `6c10ea3e`; the
   default is unchanged and the published reading stays 0.9297.
+- `50742756641` (`deepseek-chat`, `answer_format=verdicts`, `repeat=3`): 84 calls, 66,840 prompt +
+  9,462 completion tokens, **¥0.209376**, 111 selections, `propertyExtensions=9`, `extraChoice=8`,
+  `conflictsDropped=3`, `minorityDropped=7`, `unparsed=0`, `truncated=0`; `R+` micro P **0.9835** /
+  R 0.8566 / F1 **0.9157** (tp 418, judgeable 425, |A| 518), macro P 0.9661 / R 0.8371 / F1
+  0.8903, `R` micro P 0.9978 / R 0.7455 / F1 0.8534 (tp 454, judgeable 455). The pre-registered
+  chat-line arm passes F1/F5 and fails F2/F3/F4: none of the seven double-gold cells is recovered,
+  five previously selected gold cells are lost (`Building`, `PERSON`, `POINT`, `LIQUID`,
+  `ORGANISATION`), the diff is +5 (3 TP: `MINUTE`, `Water`, `Hail`; 1 judgeable false positive
+  `Gas -> Brick#Gas`; 1 non-judgeable) and -24 (15 TP, 1 judgeable false positive
+  `Depot__missile_ammunition -> ont00000220`, 8 non-judgeable), judgeable false positives stay 7,
+  `PERSON` pairs are all gone and two pairs drop below -0.02. `auto` stays `choices` on both
+  model lines and `--answer-format verdicts` remains an explicit research switch; the published
+  reading stays 0.9297.
 
 Re-scoring the recorded `50479465726` completions against the many-to-many individual zone reads
 `R+` micro P **0.9800** / R **0.8053** / F1 **0.8841** (tp 393, judgeable 401, |A| 465), macro
@@ -1880,6 +1897,7 @@ documents the input shape, the report fields and the versioning rule.
 | P25  | **negative (pre-registered F2/F3/F4 unmet, F1/F5 met; default reverted)**: DISO Task 1 reasoning-line per-candidate verdict answer format — `DisoCompletionAnswerFormat`, `COMPLETION_VERDICT_SYSTEM_PROMPT` / `INDIVIDUAL_COMPLETION_VERDICT_SYSTEM_PROMPT`, the `verdicts` branch of `parseDisoCompletion` (one boolean per listed candidate, length/type validated, `choices` precedence, shared single-choice contract) and `--answer-format auto\|choices\|verdicts` with `meta.answerFormat`; `auto` resolved to `verdicts` on the reasoning line for the pre-registered arm and now resolves to `choices` on every model line, keeping `--answer-format verdicts` as an explicit research switch | run `50718731981` (`deepseek-reasoner`, `verdicts`, `repeat=3`, 84 calls, 69,024 + 474,599 tokens, ¥13.435389, `propertyExtensions=9`, `badChoice=0`, `unparsed=0`, `truncated=0`, `selections=115`): `R+` micro P **0.9721** / R **0.8566** / F1 **0.9107** (tp 418, judgeable 430, \|A\| 522), macro P 0.9461 / R 0.8278 / F1 0.8782, `R` micro P 0.9935 / R 0.7504 / F1 **0.8550** (tp 457, judgeable 460); official scorer 6/6 x both references equal; vs the 0.9297 baseline -12 TP and +5 judgeable false positives, both `PERSON` pairs lost, 3 pairs below -0.02; `auto` reverted to `choices` in `bbdf8535` / remote `36789c9e`; remaining 58 (31 C-C / 20 I-I / 5 I-C / 1 P-P / 1 I-P); cumulative ¥303.977283 |
 | P26  | **negative (pre-registered F2/F3/F4 unmet, F1/F5 met; default stays `none`)**: DISO Task 1 class definition context — `extract_ontology(data_dir, name, *, include_notes=False)` reads `skos:definition` then `rdfs:comment` (English-first via `label_rank`, whitespace folded), `OntologyClass.note` carries the text as a display-only field, `buildDisoCompletionItems`/`buildDisoCompletionPrompt(..., classContext)` append `(definition: ...)` truncated to 200 code points, `--class-context none|definition` with `meta.classContext`, and the `class_context` workflow input; default `none` keeps prompts byte-identical and the opt-in arm `50730565575` (84 calls, 74,142 + 7,394 tokens, ¥0.207436) reads `R+` micro P **0.9683** / R **0.8770** / F1 **0.9204** (tp 428, judgeable 442, |A| 551), macro F1 **0.8919**, `R` micro F1 0.8781 — net -2 TP, judgeable false positives 7 -> 14, both `PERSON` pairs lost, selections 130 -> 144; cumulative ¥304.184719 |
 | P27  | **reverted (pre-registered F2/F3/F4 unmet, F1/F5 met)**: DISO Task 1 shared-target `token-overlap` convergence — `resolveDisoTokenOverlapTargets` with `tokenJaccard` kept the unique strictly closest source when two or more `token-overlap` sources reached one target (ties, mixed-rule groups and single selections untouched), wired after the merge in `tools/diso-complete.mjs` with `meta.tokenOverlapDropped`; run `50736644184` (`deepseek-chat`, `repeat=3`, 84 calls, 61,581 + 7,246 tokens, ¥0.18113, `tokenOverlapDropped=1`, `extraChoice=3`, `minorityDropped=6`, 127 selections) reads `R+` micro P **0.9862** / R **0.8791** / F1 **0.9296** (tp 429, judgeable 435, \|A\| 534), macro F1 0.9090, `R` micro F1 **0.8662** — the convergence resolves the `ont00000220` conflict (dropping the 0.667 judgeable false positive) while sampling drift drops one TP and one non-judgeable pair; reverted in `6c10ea3e`, published reading stays 0.9297; remaining 58 (31 C-C / 20 I-I / 5 I-C / 1 P-P / 1 I-P) |
+| P28  | **negative (pre-registered F2/F3/F4 unmet, F1/F5 met; `choices` default kept, `answer_format=verdicts` stays an explicit research switch)**: DISO Task 1 chat-line per-candidate verdict answer format — the existing `verdicts` branch of `parseDisoCompletion` and the verdict system prompts exposed on `deepseek-chat` through the new `answer_format` workflow input (`.github/workflows/ontology-diso.yml`, commit `fb02e2e6`, forwarding `--answer-format auto\|choices\|verdicts`, default `auto` resolving to `choices`, plus a CLI test) | run `50742756641` (`deepseek-chat`, `verdicts`, `repeat=3`, 84 calls, 66,840 + 9,462 tokens, ¥0.209376, `propertyExtensions=9`, `extraChoice=8`, `conflictsDropped=3`, `minorityDropped=7`, `selections=111`, `unparsed=0`, `truncated=0`): `R+` micro P **0.9835** / R **0.8566** / F1 **0.9157** (tp 418, judgeable 425, \|A\| 518), macro P 0.9661 / R 0.8371 / F1 0.8903, `R` micro P 0.9978 / R 0.7455 / F1 **0.8534** (tp 454, judgeable 455); official scorer 6/6 x both references equal; 0 of 7 double-gold cells recovered, 5 previously selected gold cells lost (`Building`, `PERSON`, `POINT`, `LIQUID`, `ORGANISATION`), diff +5 (3 TP / 1 judgeable FP / 1 non-judgeable) and -24 (15 TP / 1 judgeable FP / 8 non-judgeable), judgeable false positives 7 -> 7, `PERSON` pairs all lost, 2 pairs below -0.02; `auto` stays `choices`, verdicts 0.9157 below the 0.9297 baseline; remaining 58 (31 C-C / 20 I-I / 5 I-C / 1 P-P / 1 I-P); cumulative ¥304.575225 |
 | P9   | **done**: DISO Task 1 annotation-alias instances and mutual-unique matching — `diso-prepare.py` emits short single-line `rdfs:comment` aliases (≤80 chars, excluding the label), `diso-global.mjs` matches on label-or-local keys plus aliases under mutual uniqueness                                                                                                                                                                                                                                                                                                                                                                    | `R+` micro F1 0.3345 (class/property only) → 0.4384 (individuals without aliases) → **0.8141** (with aliases, tp 335/488, P 1.0000); macro F1 0.6947; `R` micro F1 0.7246; 6/6 official `validate_global.py` and `score_global.py` counts identical; 0 model calls, 0 CNY; remaining misses 89 C-C / 55 I-I / 3 P-P / 6 mixed                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 What is not planned: a triple store, a SPARQL endpoint, an OWL DL tableau, an embedding index over
