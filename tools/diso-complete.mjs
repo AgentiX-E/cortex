@@ -39,6 +39,15 @@
  * majority vote is the stable reading of the same question, and with N=1 it is the single sample
  * every archived artifact used.
  *
+ * `--answer-format auto|choices|verdicts` (default `auto`) chooses how the model reports each
+ * item: `choices` lists the selected candidate letters, while `verdicts` asks for one boolean
+ * verdict per listed candidate and makes every candidate an independent question. `auto` selects
+ * `verdicts` for a reasoning model line (the Pro rates line, the same switch that raises the
+ * completion ceiling and the transport deadline) and `choices` for the Flash line, because run
+ * 50698033901 showed the reasoning line under-selecting one of several gold same-named
+ * counterparts on multi-candidate lists while the Flash line did not. The two formats share the
+ * same item text, candidate order, parser and merge.
+ *
  * `--items-only` writes the deterministic candidate inventory and exits without requiring a
  * credential, which is how the workflow's dry run and the CLI tests inspect what would be asked.
  */
@@ -53,9 +62,11 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/diso-complete.mjs --input <cases.json> [--out completions.json] [--budget-cny 5] [--model deepseek-chat] [--batch-size 12] [--repeat 1] [--items-out items.json] [--items-only]',
+    'usage: node tools/diso-complete.mjs --input <cases.json> [--out completions.json] [--budget-cny 5] [--model deepseek-chat] [--batch-size 12] [--repeat 1] [--answer-format auto|choices|verdicts] [--items-out items.json] [--items-only]',
   );
 }
+
+const ANSWER_FORMATS = new Set(['auto', 'choices', 'verdicts']);
 
 function parseArgs(argv) {
   const options = {
@@ -65,6 +76,7 @@ function parseArgs(argv) {
     model: process.env.DEEPSEEK_MODEL || 'deepseek-chat',
     batchSize: 12,
     repeat: 1,
+    answerFormat: 'auto',
     itemsOut: null,
     itemsOnly: false,
   };
@@ -88,7 +100,14 @@ function parseArgs(argv) {
     else if (name === 'out') options.out = value;
     else if (name === 'model') options.model = value;
     else if (name === 'items-out') options.itemsOut = value;
-    else if (numeric.has(name)) {
+    else if (name === 'answer-format') {
+      if (!ANSWER_FORMATS.has(value)) {
+        throw new Error(
+          `--answer-format must be auto, choices or verdicts, got ${JSON.stringify(value)}`,
+        );
+      }
+      options.answerFormat = value;
+    } else if (numeric.has(name)) {
       const parsed = Number(value);
       if (!Number.isFinite(parsed) || parsed <= 0) {
         throw new Error(`--${name} must be a positive number, got ${JSON.stringify(value)}`);
@@ -262,6 +281,8 @@ async function main() {
   const maxCompletionTokens = pro
     ? Math.max(llms.llms4olMaxCompletionTokens('B', options.model), 65536)
     : llms.llms4olMaxCompletionTokens('B', options.model);
+  const answerFormat =
+    options.answerFormat === 'auto' ? (pro ? 'verdicts' : 'choices') : options.answerFormat;
   const transport = llms.llms4olTransportOptions(options.model, 'default', 'default');
   const baseUrl = process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1';
   const llm = new ai.OpenAICompatibleLLM({
@@ -279,6 +300,7 @@ async function main() {
     model: options.model,
     budgetCny: options.budgetCny,
     maxCompletionTokens,
+    answerFormat,
     batchSize: options.batchSize,
     repeat: options.repeat,
     items: totalItems,
@@ -309,11 +331,13 @@ async function main() {
       const groups = [
         {
           items: classItemsByCase.get(entry.id),
-          buildPrompt: completionModule.buildDisoCompletionPrompt,
+          buildPrompt: (pairId, batch) =>
+            completionModule.buildDisoCompletionPrompt(pairId, batch, answerFormat),
         },
         {
           items: individualItemsByCase.get(entry.id),
-          buildPrompt: completionModule.buildDisoIndividualCompletionPrompt,
+          buildPrompt: (pairId, batch) =>
+            completionModule.buildDisoIndividualCompletionPrompt(pairId, batch, answerFormat),
         },
       ];
       for (const group of groups) {

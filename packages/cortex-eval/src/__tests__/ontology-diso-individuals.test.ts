@@ -468,6 +468,20 @@ describe('buildDisoIndividualCompletionPrompt', () => {
     expect(prompt.user).toContain('1. source: Person [onto#p] [shared-key]');
     expect(prompt.user).not.toContain('()');
   });
+
+  it('switches to the independent-adjudication system prompt when asked for verdicts', () => {
+    const items = buildDisoIndividualCompletionItems(
+      [entry(`${S}e`, 'E', { aliases: ['East.'], types: [`${S}Direction`] })],
+      [entry(`${T}e1`, 'E', { types: [`${T}Direction`] }), entry(`${T}e2`, 'E')],
+      { sources: [], targets: [] },
+    );
+    const choices = buildDisoIndividualCompletionPrompt('s-t', items);
+    const verdicts = buildDisoIndividualCompletionPrompt('s-t', items, 'verdicts');
+    expect(verdicts.system).not.toBe(choices.system);
+    expect(verdicts.system).toContain('Judge every listed candidate independently');
+    expect(verdicts.system).toContain('"verdicts"');
+    expect(verdicts.user).toBe(choices.user);
+  });
 });
 
 describe('individual items share the chunker and the parser', () => {

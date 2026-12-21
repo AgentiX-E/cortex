@@ -243,6 +243,11 @@ def test_complete_argument_validation(tmp_path: Path) -> None:
         (("--input", str(input_path), "--out", "x", "--batch-size", "1.5"), 1, "must be an integer"),
         (("--input", str(input_path), "--out", "x", "--repeat", "1.5"), 1, "must be an integer"),
         (("--input", str(input_path), "--out", "x", "--repeat", "0"), 1, "positive number"),
+        (
+            ("--input", str(input_path), "--out", "x", "--answer-format", "yesno"),
+            1,
+            "--answer-format must be auto, choices or verdicts",
+        ),
     ]
     for args, code, text in checks:
         result = run_cli(COMPLETE_CLI, *args)
@@ -296,12 +301,14 @@ def test_complete_calls_the_model_and_maps_letters_to_candidate_ids(tmp_path: Pa
     assert len(messages) == 1
     assert messages[0]["role"] == "user"
     assert "closed list of candidate target classes" in messages[0]["content"]
+    assert "Judge every listed candidate independently" not in messages[0]["content"]
     assert "source: Alpha" in messages[0]["content"]
     assert "a) Alpha" in messages[0]["content"]
     meta = payload["meta"]
     assert meta["calls"] == 1
     assert meta["items"] == 2
     assert meta["batches"] == 1
+    assert meta["answerFormat"] == "choices"
     assert meta["selections"] == 2
     assert meta["conflictsDropped"] == 0
     assert meta["complete"] is True
@@ -475,11 +482,21 @@ def test_complete_stops_before_the_first_call_when_the_budget_cannot_cover_it(tm
 
 
 def test_complete_adapts_the_ceiling_and_rates_to_a_reasoning_model(tmp_path: Path) -> None:
-    reply = json.dumps({"matches": [{"item": 1, "choice": "b"}, {"item": 2, "choice": None}]})
+    reply = json.dumps(
+        {"matches": [{"item": 1, "verdicts": [False, True]}, {"item": 2, "verdicts": [False]}]}
+    )
     result, recorded, payload = run_stub(tmp_path, reply, "--model", "deepseek-reasoner")
     assert result.returncode == 0, result.stderr
     meta = payload["meta"]
     assert meta["model"] == "deepseek-reasoner"
+    assert meta["answerFormat"] == "verdicts"
+    # The reasoning line is asked for one boolean per candidate rather than a letter list.
+    content = recorded[0]["messages"][0]["content"]
+    assert "Judge every listed candidate independently" in content
+    assert '"verdicts"' in content
+    assert payload["completions"]["s-t"] == [
+        {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaB"}
+    ]
     # The reasoning ceiling clears the 12,288-token truncation of run 50472495654 and the
     # 32,768-token truncation of run 50698033901; the V3.2 line returns up to 65,536 tokens.
     assert meta["maxCompletionTokens"] == 65536
@@ -487,6 +504,32 @@ def test_complete_adapts_the_ceiling_and_rates_to_a_reasoning_model(tmp_path: Pa
     # A reasoning line is priced at the Pro ceiling (9 / 27 CNY per million tokens): 120 prompt and
     # 30 completion tokens are 0.00108 + 0.00081 = 0.00189 CNY, not the Flash 0.00048.
     assert abs(meta["spentCny"] - 0.00189) < 1e-9
+
+
+def test_complete_honours_an_explicit_answer_format(tmp_path: Path) -> None:
+    reply = json.dumps({"matches": [{"item": 1, "verdicts": [True, False]}]})
+    result, recorded, payload = run_stub(
+        tmp_path, reply, "--answer-format", "verdicts"
+    )
+    assert result.returncode == 0, result.stderr
+    assert payload["meta"]["answerFormat"] == "verdicts"
+    assert "Judge every listed candidate independently" in recorded[0]["messages"][0]["content"]
+    assert payload["completions"]["s-t"] == [
+        {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaA"}
+    ]
+    # An explicit choices request keeps the letter prompt even on the reasoning line.
+    reply = json.dumps({"matches": [{"item": 1, "choice": "b"}]})
+    result, recorded, payload = run_stub(
+        tmp_path,
+        reply,
+        "--model",
+        "deepseek-reasoner",
+        "--answer-format",
+        "choices",
+    )
+    assert result.returncode == 0, result.stderr
+    assert payload["meta"]["answerFormat"] == "choices"
+    assert "Judge every listed candidate independently" not in recorded[0]["messages"][0]["content"]
 
 
 def individual_fixture() -> dict:

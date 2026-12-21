@@ -368,6 +368,16 @@ describe('buildDisoCompletionPrompt', () => {
     expect(prompt.user).toContain('Thing [Thing]');
     expect(prompt.user).toContain('Root [Root]');
   });
+
+  it('switches to the independent-adjudication system prompt when asked for verdicts', () => {
+    const choices = buildDisoCompletionPrompt('s-t', itemFixture());
+    const verdicts = buildDisoCompletionPrompt('s-t', itemFixture(), 'verdicts');
+    expect(verdicts.system).not.toBe(choices.system);
+    expect(verdicts.system).toContain('Judge every listed candidate independently');
+    expect(verdicts.system).toContain('"verdicts"');
+    expect(verdicts.system).toContain('one boolean per listed candidate');
+    expect(verdicts.user).toBe(choices.user);
+  });
 });
 
 describe('parseDisoCompletion', () => {
@@ -573,6 +583,92 @@ describe('parseDisoCompletion', () => {
       items,
     );
     expect(reading.ok && reading.selections.map((one) => one.source)).toEqual([`${S}A`, `${S}B`]);
+  });
+
+  it('reads one boolean verdict per candidate from the independent-adjudication answer', () => {
+    const reading = parseDisoCompletion(
+      JSON.stringify({
+        matches: [
+          { item: 1, verdicts: [true, false] },
+          { item: 2, verdicts: [true] },
+        ],
+      }),
+      itemFixture(),
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.selections).toEqual([
+      { source: `${S}A`, target: `${T}X` },
+      { source: `${S}B`, target: `${T}Z` },
+    ]);
+    expect(reading.dropped).toEqual({
+      malformed: 0,
+      outOfRange: 0,
+      badChoice: 0,
+      duplicateItem: 0,
+      duplicateTarget: 0,
+      extraChoice: 0,
+    });
+  });
+
+  it('abstains on all-false or null verdicts and refuses malformed verdict arrays', () => {
+    const reading = parseDisoCompletion(
+      JSON.stringify({
+        matches: [
+          { item: 1, verdicts: [false, false] },
+          { item: 2, verdicts: null },
+          { item: 1, verdicts: [true] },
+          { item: 2, verdicts: 'yes' },
+          { item: 1, verdicts: [true, 'yes'] },
+        ],
+      }),
+      itemFixture(),
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.selections).toEqual([{ source: `${S}A`, target: `${T}X` }]);
+    expect(reading.dropped.badChoice).toBe(3);
+  });
+
+  it('enforces the single-choice contract on verdicts and prefers choices when both appear', () => {
+    const items = [
+      {
+        source: `${S}Depot`,
+        label: 'Depot',
+        parents: [],
+        rule: 'token-overlap' as const,
+        candidates: [
+          { id: `${T}Best`, label: 'Depot', parents: [] },
+          { id: `${T}Worse`, label: 'Depot', parents: [] },
+        ],
+      },
+      {
+        source: `${S}Thing`,
+        label: 'Thing',
+        parents: [],
+        rule: 'ambiguous-label' as const,
+        candidates: [
+          { id: `${T}T1`, label: 'Thing', parents: [] },
+          { id: `${T}T2`, label: 'Thing', parents: [] },
+        ],
+      },
+    ];
+    const reading = parseDisoCompletion(
+      JSON.stringify({
+        matches: [
+          { item: 1, verdicts: [true, true] },
+          { item: 2, verdicts: [false, true], choices: ['a'] },
+        ],
+      }),
+      items,
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.selections).toEqual([
+      { source: `${S}Depot`, target: `${T}Best` },
+      { source: `${S}Thing`, target: `${T}T1` },
+    ]);
+    expect(reading.dropped.extraChoice).toBe(1);
   });
 });
 

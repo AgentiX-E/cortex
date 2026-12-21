@@ -31,10 +31,14 @@
 # (possibly several: the DISO references align same-named entities many-to-many) in fixed batches,
 # charges every call against `budget_cny` at the declared worst-case rates before it is made, and
 # records the bill beside the selections. Each class line carries a compact namespace hint so the
-# model can recognise a shared vocabulary. `diso-global.mjs --completions` then merges the
-# selections with the deterministic lexical pairs (dropping a pair that collides with the lexical
-# zone; completion pairs may share endpoints with each other) before the same official validator
-# and scorer run. An off arm stays byte-identical to the lexical baseline.
+# model can recognise a shared vocabulary. The answer format follows the model line: the Flash
+# line replies with candidate letters (`choices`), while the reasoning line is asked for one
+# boolean verdict per listed candidate (`verdicts`, `--answer-format auto`) so several equivalent
+# same-named counterparts are judged independently instead of against each other. `diso-global.mjs`
+# --completions` then merges the selections with the deterministic lexical pairs (dropping a pair
+# that collides with the lexical zone; completion pairs may share endpoints with each other) before
+# the same official validator and scorer run. An off arm stays byte-identical to the lexical
+# baseline.
 #
 # ## Why it is dispatch-only
 #

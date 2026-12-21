@@ -135,6 +135,9 @@ export type DisoCompletionPrompt = {
   readonly user: string;
 };
 
+/** How the model reports its answer: chosen letters or one boolean verdict per listed candidate. */
+type DisoCompletionAnswerFormat = 'choices' | 'verdicts';
+
 /** One accepted correspondence, oriented from the source ontology to the target. */
 export type DisoCompletionSelection = {
   readonly source: string;
@@ -519,6 +522,31 @@ const COMPLETION_SYSTEM_PROMPT = [
 ].join(' ');
 
 /**
+ * The independent-adjudication prompt: the same closed candidate lists and evidence, but every
+ * listed candidate must receive a boolean verdict of its own instead of a shared letter list.
+ *
+ * A single `choices` list lets one answer stand for the whole item: the model writes the best
+ * candidate and never states a verdict on the others, and the reasoning line under-selected one
+ * of several gold counterparts on every multi-candidate same-name list in run 50698033901. Asking
+ * for one boolean per candidate makes each candidate a separate question, which is the binary
+ * oracle shape the ontology-matching oracle literature uses, so several equivalent counterparts
+ * are marked true independently rather than compared against each other. The item text, the
+ * candidate order and the rule guidance are unchanged.
+ */
+const COMPLETION_VERDICT_SYSTEM_PROMPT = [
+  'You match classes between two ontologies.',
+  'For each numbered source class you are given a closed list of candidate target classes labelled a, b, ... and a rule tag naming how the list was built.',
+  'Each class is shown as: label [namespace hint] (subclass of parents).',
+  'Judge every listed candidate independently: decide for each candidate on its own whether it denotes the same concept as the source class, and report a true or false verdict for it.',
+  'Do not pick one best candidate: several listed candidates may denote the same concept, and marking one true does not make another false.',
+  'An ambiguous-label list holds candidates with the same name as the source: mark a candidate true only when its namespace hint or parent context supports the equivalence; a shared name alone is not enough.',
+  'A token-overlap or token-bag list holds lexical neighbours: mark at most one candidate true, the one whose words carry the source concept (for example GetOccupancyCommand matches Occupancy Command).',
+  'Prefer candidates whose namespace hint matches the source namespace hint or whose parents match the source parents.',
+  'Mark every candidate false only when none listed denotes the same concept. Never mark a candidate true that is not listed.',
+  'Reply with a JSON object only: {"matches":[{"item":1,"verdicts":[true,false]},{"item":2,"verdicts":[false]}]} where each verdicts array has exactly one boolean per listed candidate in order a, b, ... and every item is covered.',
+].join(' ');
+
+/**
  * A short namespace hint for a class IRI: the last meaningful namespace segment and the local
  * name, e.g. `foaf/Person`, `BrickTag#Active`, `unit/SEC`, `JC3IEDM#ACTION`. It lets the model
  * recognise that two same-labelled classes come from the same vocabulary (schema.org to
@@ -546,6 +574,7 @@ function describeClass(label: string, parents: readonly string[], id: string): s
 export function buildDisoCompletionPrompt(
   pairId: string,
   items: readonly DisoCompletionItem[],
+  format: DisoCompletionAnswerFormat = 'choices',
 ): DisoCompletionPrompt {
   const lines: string[] = [];
   items.forEach((item, position) => {
@@ -559,7 +588,7 @@ export function buildDisoCompletionPrompt(
     });
   });
   return Object.freeze({
-    system: COMPLETION_SYSTEM_PROMPT,
+    system: format === 'verdicts' ? COMPLETION_VERDICT_SYSTEM_PROMPT : COMPLETION_SYSTEM_PROMPT,
     user: [`Pair: ${pairId}`, 'Items:', ...lines, '', 'Return the JSON object now.'].join('\n'),
   });
 }
@@ -610,10 +639,13 @@ function emptyDropped(): DisoCompletionDropped {
  * Read one completion answer back into declared candidate IDs.
  *
  * The answer is a JSON object whose `matches` array carries entries with an item number and
- * either `choices` (an array of candidate letters, possibly empty) or the single-letter `choice`
- * form. A class may match several listed candidates (several same-named counterparts in the
- * target) and several source classes may match the same candidate (several same-named source
- * classes), so the parser does not impose one-to-one uniqueness; it only maps letters back to the
+ * either `choices` (an array of candidate letters, possibly empty), the single-letter `choice`
+ * form or the independent-adjudication `verdicts` array (one boolean per listed candidate, in
+ * candidate order; a null verdicts value is an abstention, while a non-array, a wrong-length
+ * array or a non-boolean entry is a `badChoice` and the item is refused). A class may match
+ * several listed candidates (several same-named counterparts in the target) and several source
+ * classes may match the same candidate (several same-named source classes), so the parser does
+ * not impose one-to-one uniqueness; it only maps letters or verdict positions back to the
  * candidates declared for that item. It accepts the object whole or between its first `{` and
  * last `}`, refuses an answer without a `matches` array by name, and counts every rejected entry
  * by kind: `malformed` (not an object), `outOfRange` (item not an integer in 1..items.length),
@@ -661,9 +693,21 @@ export function parseDisoCompletion<I extends DisoCompletionItemShape>(
       continue;
     }
     const raw = record.choices !== undefined ? record.choices : record.choice;
-    if (raw === null || raw === undefined || raw === '') continue;
-    const rawChoices = Array.isArray(raw) ? raw : [raw];
-    if (rawChoices.length === 0) continue;
+    const rawVerdicts = record.verdicts;
+    // A verdict answer carries one boolean per listed candidate in candidate order; `choices`
+    // keeps precedence when both keys appear.
+    const verdictMode = raw === undefined && rawVerdicts !== undefined;
+    if (verdictMode) {
+      if (rawVerdicts === null) continue;
+      if (!Array.isArray(rawVerdicts)) {
+        dropped.badChoice += 1;
+        continue;
+      }
+    } else if (raw === null || raw === undefined || raw === '') {
+      continue;
+    }
+    const rawChoices = verdictMode ? [] : Array.isArray(raw) ? raw : [raw];
+    if (!verdictMode && rawChoices.length === 0) continue;
     if (seenItems.has(itemNumber)) {
       dropped.duplicateItem += 1;
       continue;
@@ -672,24 +716,41 @@ export function parseDisoCompletion<I extends DisoCompletionItemShape>(
     const singleChoice = item.rule === 'token-overlap' || item.rule === 'token-bag';
     const chosen: { readonly index: number; readonly target: string }[] = [];
     const seenTargets = new Set<string>();
-    for (const rawChoice of rawChoices) {
-      if (typeof rawChoice !== 'string') {
+    if (verdictMode) {
+      const verdicts = rawVerdicts as readonly unknown[];
+      if (verdicts.length !== item.candidates.length) {
         dropped.badChoice += 1;
         continue;
       }
-      const letter = rawChoice.trim().toLowerCase();
-      const index = letter.length === 1 ? letter.charCodeAt(0) - 97 : -1;
-      if (index < 0 || index >= item.candidates.length) {
-        dropped.badChoice += 1;
-        continue;
+      verdicts.forEach((verdict, index) => {
+        if (typeof verdict !== 'boolean') {
+          dropped.badChoice += 1;
+          return;
+        }
+        if (!verdict) return;
+        const candidate = item.candidates[index] as I['candidates'][number];
+        chosen.push({ index, target: candidate.id });
+      });
+    } else {
+      for (const rawChoice of rawChoices) {
+        if (typeof rawChoice !== 'string') {
+          dropped.badChoice += 1;
+          continue;
+        }
+        const letter = rawChoice.trim().toLowerCase();
+        const index = letter.length === 1 ? letter.charCodeAt(0) - 97 : -1;
+        if (index < 0 || index >= item.candidates.length) {
+          dropped.badChoice += 1;
+          continue;
+        }
+        const candidate = item.candidates[index] as I['candidates'][number];
+        if (seenTargets.has(candidate.id)) {
+          dropped.duplicateTarget += 1;
+          continue;
+        }
+        seenTargets.add(candidate.id);
+        chosen.push({ index, target: candidate.id });
       }
-      const candidate = item.candidates[index] as I['candidates'][number];
-      if (seenTargets.has(candidate.id)) {
-        dropped.duplicateTarget += 1;
-        continue;
-      }
-      seenTargets.add(candidate.id);
-      chosen.push({ index, target: candidate.id });
     }
     // The prompt asks a lexical-neighbour list for at most one candidate; when the model names
     // several, the ranked candidate list decides which one it selected rather than a coin flip.
@@ -1044,6 +1105,18 @@ const INDIVIDUAL_COMPLETION_SYSTEM_PROMPT = [
   'Reply with a JSON object only: {"matches":[{"item":1,"choices":["a"]},{"item":2,"choices":[]}]} covering every item.',
 ].join(' ');
 
+/** The independent-adjudication prompt for individual shared-key lists. */
+const INDIVIDUAL_COMPLETION_VERDICT_SYSTEM_PROMPT = [
+  'You match individuals (named things such as countries, units, currencies, ranks and codes) between two ontologies.',
+  'For each numbered source individual you are given a closed list of candidate target individuals labelled a, b, ... and a rule tag naming how the list was built.',
+  'Each individual is shown as: label [namespace hint] (type: ...; alias: ...).',
+  'Judge every listed candidate independently: decide for each candidate on its own whether it denotes the same real-world thing as the source individual, and report a true or false verdict for it.',
+  'Do not pick one best candidate: several listed candidates may denote the same thing, and marking one true does not make another false.',
+  'A shared-key list holds candidates that share a name or a short alias with the source: a shared name alone is not enough, because several same-named individuals can exist on one side; use the alias text and the type to tell them apart.',
+  'Mark a candidate true only when the alias text and type support it; mark every candidate false when none listed does -- an abstention is expected when the shared name belongs to different things. Never mark a candidate true that is not listed.',
+  'Reply with a JSON object only: {"matches":[{"item":1,"verdicts":[true,false]},{"item":2,"verdicts":[false]}]} where each verdicts array has exactly one boolean per listed candidate in order a, b, ... and every item is covered.',
+].join(' ');
+
 function describeIndividual(
   label: string,
   types: readonly string[],
@@ -1061,6 +1134,7 @@ function describeIndividual(
 export function buildDisoIndividualCompletionPrompt(
   pairId: string,
   items: readonly DisoIndividualCompletionItem[],
+  format: DisoCompletionAnswerFormat = 'choices',
 ): DisoCompletionPrompt {
   const lines: string[] = [];
   items.forEach((item, position) => {
@@ -1074,7 +1148,10 @@ export function buildDisoIndividualCompletionPrompt(
     });
   });
   return Object.freeze({
-    system: INDIVIDUAL_COMPLETION_SYSTEM_PROMPT,
+    system:
+      format === 'verdicts'
+        ? INDIVIDUAL_COMPLETION_VERDICT_SYSTEM_PROMPT
+        : INDIVIDUAL_COMPLETION_SYSTEM_PROMPT,
     user: [`Pair: ${pairId}`, 'Items:', ...lines, '', 'Return the JSON object now.'].join('\n'),
   });
 }
