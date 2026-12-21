@@ -69,12 +69,13 @@ const REPO = dirname(HERE);
 
 function usage() {
   console.error(
-    'usage: node tools/diso-complete.mjs --input <cases.json> [--out completions.json] [--budget-cny 5] [--model deepseek-chat] [--batch-size 12] [--repeat 1] [--answer-format auto|choices|verdicts] [--class-context none|definition] [--items-out items.json] [--items-only]',
+    'usage: node tools/diso-complete.mjs --input <cases.json> [--out completions.json] [--budget-cny 5] [--model deepseek-chat] [--batch-size 12] [--repeat 1] [--answer-format auto|choices|verdicts] [--class-context none|definition] [--extension off|on] [--items-out items.json] [--items-only]',
   );
 }
 
 const ANSWER_FORMATS = new Set(['auto', 'choices', 'verdicts']);
 const CLASS_CONTEXTS = new Set(['none', 'definition']);
+const EXTENSION_MODES = new Set(['off', 'on']);
 
 function parseArgs(argv) {
   const options = {
@@ -86,6 +87,7 @@ function parseArgs(argv) {
     repeat: 1,
     answerFormat: 'auto',
     classContext: 'none',
+    extension: 'off',
     itemsOut: null,
     itemsOnly: false,
   };
@@ -121,6 +123,11 @@ function parseArgs(argv) {
         throw new Error(`--class-context must be none or definition, got ${JSON.stringify(value)}`);
       }
       options.classContext = value;
+    } else if (name === 'extension') {
+      if (!EXTENSION_MODES.has(value)) {
+        throw new Error(`--extension must be off or on, got ${JSON.stringify(value)}`);
+      }
+      options.extension = value;
     } else if (numeric.has(name)) {
       const parsed = Number(value);
       if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -184,14 +191,18 @@ async function main() {
   );
 
   const matchedByCase = new Map();
+  const matchedPairsByCase = new Map();
   const classItemsByCase = new Map();
   const individualItemsByCase = new Map();
+  const extensionItemsByCase = new Map();
   const admittedByCase = new Map();
   const admittedIndividualsByCase = new Map();
   let totalItems = 0;
   let totalAdmitted = 0;
   let totalAdmittedIndividuals = 0;
   let totalBatches = 0;
+  let totalExtensionItems = 0;
+  let totalExtensionBatches = 0;
   for (const entry of cases) {
     const source = dataset.ontologies[entry.source];
     const target = dataset.ontologies[entry.target];
@@ -253,6 +264,15 @@ async function main() {
       completionModule.admitDisoIndividualCompletionItems(individualItems);
     admittedIndividualsByCase.set(entry.id, admittedIndividuals);
     totalAdmittedIndividuals += admittedIndividuals.length;
+    const matchedPairs = [
+      ...classProposal.zone.candidates.map((candidate) => ({
+        source: candidate.source,
+        target: candidate.target,
+      })),
+      ...classAliasPairs,
+      ...individualProposal,
+    ];
+    matchedPairsByCase.set(entry.id, matchedPairs);
     matchedByCase.set(entry.id, {
       sources: [...classMatchedWithAliases.sources, ...individualMatched.sources],
       targets: [...classMatchedWithAliases.targets, ...individualMatched.targets],
@@ -263,6 +283,22 @@ async function main() {
     totalBatches +=
       completionModule.chunkDisoCompletionItems(classItems, options.batchSize).length +
       completionModule.chunkDisoCompletionItems(individualItems, options.batchSize).length;
+    // The deterministic inventory lists the extension items the deterministic admissions imply;
+    // the model-backed run rebuilds them after the completion selections are merged, because an
+    // already-matched same-name source is what the extension pass starts from.
+    const deterministicPairs = [...matchedPairs, ...admitted, ...admittedIndividuals];
+    const extensionItems =
+      options.extension === 'on'
+        ? completionModule.buildDisoExtensionItems(
+            { document: source.document, individuals: sourceIndividuals },
+            { document: target.document, individuals: targetIndividuals },
+            deterministicPairs,
+          )
+        : [];
+    extensionItemsByCase.set(entry.id, extensionItems);
+    totalExtensionItems += extensionItems.length;
+    totalExtensionBatches +=
+      completionModule.chunkDisoCompletionItems(extensionItems, options.batchSize).length;
   }
 
   if (options.itemsOut !== null) {
@@ -270,6 +306,7 @@ async function main() {
       tool: 'tools/diso-complete.mjs',
       items: Object.fromEntries([...classItemsByCase.entries()]),
       individualItems: Object.fromEntries([...individualItemsByCase.entries()]),
+      extensionItems: Object.fromEntries([...extensionItemsByCase.entries()]),
       admitted: Object.fromEntries([...admittedByCase.entries()]),
       admittedIndividuals: Object.fromEntries([...admittedIndividualsByCase.entries()]),
     };
@@ -277,7 +314,7 @@ async function main() {
   }
   if (options.itemsOnly) {
     console.log(
-      `diso completion items: cases=${cases.length} items=${totalItems} batches=${totalBatches} batchSize=${options.batchSize}`,
+      `diso completion items: cases=${cases.length} items=${totalItems} batches=${totalBatches} batchSize=${options.batchSize} extensionItems=${totalExtensionItems} extensionBatches=${totalExtensionBatches}`,
     );
     return;
   }
@@ -324,12 +361,15 @@ async function main() {
     maxCompletionTokens,
     answerFormat,
     classContext: options.classContext,
+    extension: options.extension,
     batchSize: options.batchSize,
     repeat: options.repeat,
     items: totalItems,
+    extensionItems: totalExtensionItems,
     admitted: totalAdmitted,
     admittedIndividuals: totalAdmittedIndividuals,
     batches: totalBatches,
+    extensionBatches: totalExtensionBatches,
     calls: 0,
     promptTokens: 0,
     completionTokens: 0,
@@ -344,13 +384,93 @@ async function main() {
     conflictsDropped: 0,
     minorityDropped: 0,
     selections: 0,
+    extensionSelections: 0,
     errors: [],
   };
   let spentCny = 0;
   let budgetStopped = false;
   const selectionsByCase = new Map(cases.map((entry) => [entry.id, []]));
+  const extensionSelectionsByCase = new Map(cases.map((entry) => [entry.id, []]));
+
+  // Ask one batch group and return the majority-voted selections. A budget stop or a failed call
+  // returns `stopped: true` so the caller ends the whole arm exactly as the previous single-loop
+  // version did, with `complete` false.
+  const ask = async (entryId, items, buildPrompt) => {
+    const selections = [];
+    for (const batch of completionModule.chunkDisoCompletionItems(items, options.batchSize)) {
+      const prompt = buildPrompt(entryId, batch);
+      const promptEstimate =
+        llms.estimateTokenUpperBound(prompt.system) +
+        llms.estimateTokenUpperBound(prompt.user) +
+        llms.estimateTokenUpperBound('\n\n');
+      const votes = new Map();
+      for (let sample = 0; sample < options.repeat; sample += 1) {
+        if (
+          !llms.canAffordCall(
+            spentCny,
+            options.budgetCny,
+            promptEstimate,
+            maxCompletionTokens,
+            rates,
+          )
+        ) {
+          budgetStopped = true;
+          meta.budgetStopped += 1;
+          return { selections, stopped: true };
+        }
+        const before = tally.snapshot();
+        let reading;
+        try {
+          reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
+            temperature: 0,
+            maxTokens: maxCompletionTokens,
+          });
+        } catch (error) {
+          meta.failedCalls += 1;
+          meta.errors.push(`${entryId}: ${error.message}`);
+          return { selections, stopped: true };
+        }
+        meta.calls += 1;
+        const after = tally.snapshot();
+        meta.promptTokens += after.promptTokens - before.promptTokens;
+        meta.completionTokens += after.completionTokens - before.completionTokens;
+        spentCny = llms.estimateCallCostCny(meta.promptTokens, meta.completionTokens, rates);
+        if (reading.finishReason === 'length') meta.truncated += 1;
+        if (reading.content === '') meta.emptyContent += 1;
+        const parsed = completionModule.parseDisoCompletion(reading.content, batch);
+        if (!parsed.ok) {
+          if (parsed.code === 'unparsed') meta.unparsed += 1;
+          else if (parsed.code === 'not-an-object') meta.notAnObject += 1;
+          else meta.missingMatches += 1;
+          continue;
+        }
+        for (const key of Object.keys(meta.dropped)) {
+          meta.dropped[key] += parsed.dropped[key];
+        }
+        for (const selection of parsed.selections) {
+          const voteKey = `${selection.source}\u0000${selection.target}`;
+          votes.set(voteKey, (votes.get(voteKey) ?? 0) + 1);
+        }
+      }
+      const threshold = Math.floor(options.repeat / 2) + 1;
+      for (const [voteKey, count] of votes) {
+        if (count < threshold) {
+          meta.minorityDropped += 1;
+          continue;
+        }
+        const [source, target] = voteKey.split('\u0000');
+        selections.push({ source, target });
+      }
+    }
+    return { selections, stopped: false };
+  };
+
+  const completions = {};
+  const extensions = {};
+  const effectivePairsByCase = new Map();
+  let stopped = false;
   try {
-    outer: for (const entry of cases) {
+    for (const entry of cases) {
       const groups = [
         {
           items: classItemsByCase.get(entry.id),
@@ -369,92 +489,136 @@ async function main() {
         },
       ];
       for (const group of groups) {
-        const batches = completionModule.chunkDisoCompletionItems(group.items, options.batchSize);
-        for (const batch of batches) {
-          const prompt = group.buildPrompt(entry.id, batch);
-          const promptEstimate =
-            llms.estimateTokenUpperBound(prompt.system) +
-            llms.estimateTokenUpperBound(prompt.user) +
-            llms.estimateTokenUpperBound('\n\n');
-          const votes = new Map();
-          for (let sample = 0; sample < options.repeat; sample += 1) {
-            if (
-              !llms.canAffordCall(
-                spentCny,
-                options.budgetCny,
-                promptEstimate,
-                maxCompletionTokens,
-                rates,
-              )
-            ) {
-              budgetStopped = true;
-              meta.budgetStopped += 1;
-              break outer;
-            }
-            const before = tally.snapshot();
-            let reading;
-            try {
-              reading = await llm.completeReading(`${prompt.system}\n\n${prompt.user}`, {
-                temperature: 0,
-                maxTokens: maxCompletionTokens,
-              });
-            } catch (error) {
-              meta.failedCalls += 1;
-              meta.errors.push(`${entry.id}: ${error.message}`);
-              break outer;
-            }
-            meta.calls += 1;
-            const after = tally.snapshot();
-            meta.promptTokens += after.promptTokens - before.promptTokens;
-            meta.completionTokens += after.completionTokens - before.completionTokens;
-            spentCny = llms.estimateCallCostCny(meta.promptTokens, meta.completionTokens, rates);
-            if (reading.finishReason === 'length') meta.truncated += 1;
-            if (reading.content === '') meta.emptyContent += 1;
-            const parsed = completionModule.parseDisoCompletion(reading.content, batch);
-            if (!parsed.ok) {
-              if (parsed.code === 'unparsed') meta.unparsed += 1;
-              else if (parsed.code === 'not-an-object') meta.notAnObject += 1;
-              else meta.missingMatches += 1;
-              continue;
-            }
-            for (const key of Object.keys(meta.dropped)) {
-              meta.dropped[key] += parsed.dropped[key];
-            }
-            for (const selection of parsed.selections) {
-              const voteKey = `${selection.source}\u0000${selection.target}`;
-              votes.set(voteKey, (votes.get(voteKey) ?? 0) + 1);
-            }
-          }
-          const threshold = Math.floor(options.repeat / 2) + 1;
-          for (const [voteKey, count] of votes) {
-            if (count < threshold) {
-              meta.minorityDropped += 1;
-              continue;
-            }
-            const [source, target] = voteKey.split('\u0000');
-            selectionsByCase.get(entry.id).push({ source, target });
-          }
+        const result = await ask(entry.id, group.items, group.buildPrompt);
+        selectionsByCase.get(entry.id).push(...result.selections);
+        if (result.stopped) {
+          stopped = true;
+          break;
         }
       }
+      if (stopped) break;
+    }
+    // Merge the completion selections exactly as the scorer will, so the extension candidates are
+    // built against the alignment state the scorer sees (lexical zone plus accepted completions).
+    for (const entry of cases) {
+      const matched = matchedByCase.get(entry.id);
+      const baseSources = new Set(matched.sources);
+      const baseTargets = new Set(matched.targets);
+      const seenPairs = new Set();
+      const chosen = [];
+      const admitted = admittedByCase.get(entry.id) ?? [];
+      const admittedIndividuals = admittedIndividualsByCase.get(entry.id) ?? [];
+      const deterministicSources = new Set(admitted.map((selection) => selection.source));
+      const modelSelections = selectionsByCase
+        .get(entry.id)
+        .filter((selection) => !deterministicSources.has(selection.source));
+      const ordered = [...admitted, ...admittedIndividuals, ...modelSelections].sort((left, right) =>
+        left.source < right.source
+          ? -1
+          : left.source > right.source
+            ? 1
+            : left.target < right.target
+              ? -1
+              : left.target > right.target
+                ? 1
+                : 0,
+      );
+      for (const selection of ordered) {
+        const key = `${selection.source}\u0000${selection.target}`;
+        // A class may have several same-named counterparts on the other side and several source
+        // classes may share one target, so only the lexical zone and an exact repeat are refused.
+        if (
+          baseSources.has(selection.source) ||
+          baseTargets.has(selection.target) ||
+          seenPairs.has(key)
+        ) {
+          meta.conflictsDropped += 1;
+          continue;
+        }
+        seenPairs.add(key);
+        chosen.push({ source: selection.source, target: selection.target });
+      }
+      completions[entry.id] = chosen;
+      meta.selections += chosen.length;
+      effectivePairsByCase.set(entry.id, [
+        ...(matchedPairsByCase.get(entry.id) ?? []),
+        ...admitted,
+        ...admittedIndividuals,
+        ...chosen,
+      ]);
+    }
+    if (!stopped && options.extension === 'on') {
+      let actualExtensionItems = 0;
+      let actualExtensionBatches = 0;
+      for (const entry of cases) {
+        const source = dataset.ontologies[entry.source];
+        const target = dataset.ontologies[entry.target];
+        const sourceIndividuals = Array.isArray(source.individuals) ? source.individuals : [];
+        const targetIndividuals = Array.isArray(target.individuals) ? target.individuals : [];
+        // The deterministic cross-kind and case-variant arms run after completion in the scorer;
+        // applying them here too keeps a target those arms will claim out of the extension list.
+        let effectivePairs = effectivePairsByCase.get(entry.id) ?? [];
+        const crossKind = scorer.extendDisoIndividualClassPairs(
+          { document: source.document, individuals: sourceIndividuals },
+          target,
+          {
+            sources: effectivePairs.map((pair) => pair.source),
+            targets: effectivePairs.map((pair) => pair.target),
+          },
+        );
+        effectivePairs = [...effectivePairs, ...crossKind];
+        const caseVariant = scorer.extendDisoCaseVariantPairs(
+          { document: source.document, individuals: sourceIndividuals },
+          { document: target.document, individuals: targetIndividuals },
+          {
+            sources: effectivePairs.map((pair) => pair.source),
+            targets: effectivePairs.map((pair) => pair.target),
+          },
+        );
+        effectivePairs = [...effectivePairs, ...caseVariant];
+        const extensionItems = completionModule.buildDisoExtensionItems(
+          { document: source.document, individuals: sourceIndividuals },
+          { document: target.document, individuals: targetIndividuals },
+          effectivePairs,
+        );
+        extensionItemsByCase.set(entry.id, extensionItems);
+        actualExtensionItems += extensionItems.length;
+        actualExtensionBatches += completionModule.chunkDisoCompletionItems(
+          extensionItems,
+          options.batchSize,
+        ).length;
+        if (extensionItems.length === 0) continue;
+        const result = await ask(entry.id, extensionItems, (pairId, batch) =>
+          completionModule.buildDisoExtensionPrompt(
+            pairId,
+            batch,
+            answerFormat,
+            options.classContext,
+          ),
+        );
+        extensionSelectionsByCase.get(entry.id).push(...result.selections);
+        if (result.stopped) {
+          stopped = true;
+          break;
+        }
+      }
+      meta.extensionItems = actualExtensionItems;
+      meta.extensionBatches = actualExtensionBatches;
     }
   } finally {
     restore();
   }
 
-  const completions = {};
   for (const entry of cases) {
-    const matched = matchedByCase.get(entry.id);
-    const baseSources = new Set(matched.sources);
-    const baseTargets = new Set(matched.targets);
-    const seenPairs = new Set();
-    const chosen = [];
-    const admitted = admittedByCase.get(entry.id) ?? [];
-    const admittedIndividuals = admittedIndividualsByCase.get(entry.id) ?? [];
-    const deterministicSources = new Set(admitted.map((selection) => selection.source));
-    const modelSelections = selectionsByCase
-      .get(entry.id)
-      .filter((selection) => !deterministicSources.has(selection.source));
-    const ordered = [...admitted, ...admittedIndividuals, ...modelSelections].sort((left, right) =>
+    const extensionSeen = new Set();
+    const extensionChosen = [];
+    for (const selection of extensionSelectionsByCase.get(entry.id)) {
+      const key = `${selection.source}\u0000${selection.target}`;
+      if (extensionSeen.has(key)) continue;
+      extensionSeen.add(key);
+      extensionChosen.push({ source: selection.source, target: selection.target });
+    }
+    extensionChosen.sort((left, right) =>
       left.source < right.source
         ? -1
         : left.source > right.source
@@ -465,23 +629,8 @@ async function main() {
               ? 1
               : 0,
     );
-    for (const selection of ordered) {
-      const key = `${selection.source}\u0000${selection.target}`;
-      // A class may have several same-named counterparts on the other side and several source
-      // classes may share one target, so only the lexical zone and an exact repeat are refused.
-      if (
-        baseSources.has(selection.source) ||
-        baseTargets.has(selection.target) ||
-        seenPairs.has(key)
-      ) {
-        meta.conflictsDropped += 1;
-        continue;
-      }
-      seenPairs.add(key);
-      chosen.push({ source: selection.source, target: selection.target });
-    }
-    completions[entry.id] = chosen;
-    meta.selections += chosen.length;
+    extensions[entry.id] = extensionChosen;
+    meta.extensionSelections += extensionChosen.length;
   }
   meta.spentCny = Number(spentCny.toFixed(6));
   meta.complete = meta.failedCalls === 0 && !budgetStopped;
@@ -490,16 +639,17 @@ async function main() {
     tool: 'tools/diso-complete.mjs',
     meta,
     completions,
+    extensions,
   };
   writeFileSync(options.out, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   console.log(
-    `diso completion: model=${meta.model} items=${meta.items} admitted=${meta.admitted} admittedIndividuals=${meta.admittedIndividuals} batches=${meta.batches} calls=${meta.calls} selections=${meta.selections} conflictsDropped=${meta.conflictsDropped} spentCny=${meta.spentCny} budgetCny=${meta.budgetCny} budgetStopped=${meta.budgetStopped} failedCalls=${meta.failedCalls} dropped=${JSON.stringify(meta.dropped)} complete=${meta.complete}`,
+    `diso completion: model=${meta.model} items=${meta.items} extensionItems=${meta.extensionItems} admitted=${meta.admitted} admittedIndividuals=${meta.admittedIndividuals} batches=${meta.batches} extensionBatches=${meta.extensionBatches} calls=${meta.calls} selections=${meta.selections} extensionSelections=${meta.extensionSelections} conflictsDropped=${meta.conflictsDropped} spentCny=${meta.spentCny} budgetCny=${meta.budgetCny} budgetStopped=${meta.budgetStopped} failedCalls=${meta.failedCalls} dropped=${JSON.stringify(meta.dropped)} complete=${meta.complete}`,
   );
   if (options.itemsOut !== null) console.log(`wrote items to ${options.itemsOut}`);
   console.log(`wrote completions to ${options.out}`);
   for (const entry of cases) {
     const chosen = completions[entry.id];
-    console.log(`  ${entry.id}: completions=${chosen.length}`);
+    console.log(`  ${entry.id}: completions=${chosen.length} extensions=${extensions[entry.id].length}`);
   }
   if (meta.calls > 0) {
     console.log(

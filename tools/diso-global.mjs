@@ -6,7 +6,8 @@
  * reference sets — is `tools/diso-prepare.py`, because the kernel has no XML parser. This tool
  * reads the converted JSON, proposes the kernel's lexical class and property zones, extends the
  * class zone with `skos:altLabel` synonym pairs, fills unclaimed target classes from same-named
- * source individuals, adds unique case-variant same-kind pairs, and extends the property zone with
+ * source individuals, adds unique case-variant same-kind pairs, accepts the model's same-name
+ * extension decisions for already-matched sources, and extends the property zone with
  * label-normalised pairs,
  * and scores them with the tested arithmetic in `packages/cortex-eval/dist/ontology-diso.js`. It emits one
  * OAEI Alignment RDF per pair when `--emit-rdf` is given, so the official `scripts/score_global.py`
@@ -164,6 +165,7 @@ async function main() {
     left.id < right.id ? -1 : left.id > right.id ? 1 : 0,
   );
   let completions = null;
+  let extensions = null;
   if (options.completions !== null) {
     const payload = JSON.parse(readFileSync(options.completions, 'utf8'));
     if (
@@ -174,6 +176,16 @@ async function main() {
       throw new Error(`${options.completions} has no completions map`);
     }
     completions = payload.completions;
+    if (payload.extensions !== undefined) {
+      if (
+        payload.extensions === null ||
+        typeof payload.extensions !== 'object' ||
+        Array.isArray(payload.extensions)
+      ) {
+        throw new Error(`${options.completions} has an extensions field that is not a map`);
+      }
+      extensions = payload.extensions;
+    }
   }
   let completionAdded = 0;
   let completionDropped = 0;
@@ -181,6 +193,7 @@ async function main() {
   let classAliasExtensionCount = 0;
   let crossKindExtensionCount = 0;
   let caseVariantExtensionCount = 0;
+  let extensionCompletionCount = 0;
   const predictions = {};
   if (options.emitRdf !== null) mkdirSync(options.emitRdf, { recursive: true });
   for (const entry of cases) {
@@ -306,6 +319,20 @@ async function main() {
     );
     caseVariantExtensionCount += caseVariantExtensions.length;
     pairs = canonicalPairs([...pairs, ...caseVariantExtensions]);
+    if (extensions !== null) {
+      const extra = extensions[entry.id] ?? [];
+      if (!Array.isArray(extra)) {
+        throw new Error(`${options.completions}: extensions for ${entry.id} is not a list`);
+      }
+      const accepted = completion.acceptDisoExtensionSelections(
+        { document: source.document, individuals: sourceIndividuals },
+        { document: target.document, individuals: targetIndividuals },
+        pairs,
+        extra,
+      );
+      extensionCompletionCount += accepted.length;
+      pairs = canonicalPairs([...pairs, ...accepted]);
+    }
     predictions[entry.id] = pairs;
     if (options.emitRdf !== null) {
       writeFileSync(
@@ -344,6 +371,9 @@ async function main() {
       ...(caseVariantExtensionCount === 0
         ? {}
         : { caseVariantExtensions: caseVariantExtensionCount }),
+      ...(extensionCompletionCount === 0
+        ? {}
+        : { extensionCompletions: extensionCompletionCount }),
       ...(propertyExtensionCount === 0 ? {} : { propertyExtensions: propertyExtensionCount }),
       ...(completions === null
         ? {}

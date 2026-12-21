@@ -580,3 +580,140 @@ def test_case_variant_extension_pairs_a_unique_source_with_an_unclaimed_target(
         "arm": "lexical",
         "caseVariantExtensions": 1,
     }
+
+
+def test_extension_completions_accept_an_unclaimed_same_name_target_only(tmp_path: Path) -> None:
+    """The model's same-name extension is accepted only when the source is already matched to a
+    same-name counterpart and the target is still unclaimed."""
+    source = {
+        "document": {
+            "id": "http://s.example/onto",
+            "classes": [
+                {"id": f"{SOURCE}Space", "label": "Space"},
+                {"id": f"{SOURCE}Other", "label": "Other"},
+            ],
+            "properties": [],
+        },
+        "classes": [f"{SOURCE}Space", f"{SOURCE}Other"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [],
+    }
+    target = {
+        "document": {
+            "id": "http://t.example/onto",
+            "classes": [
+                {"id": f"{TARGET}BrickSpace", "label": "Space"},
+                {"id": f"{TARGET}RecSpace", "label": "Space"},
+                {"id": f"{TARGET}Other", "label": "Other"},
+            ],
+            "properties": [],
+        },
+        "classes": [f"{TARGET}BrickSpace", f"{TARGET}RecSpace", f"{TARGET}Other"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}Space", "target": f"{TARGET}BrickSpace"},
+                    {"source": f"{SOURCE}Space", "target": f"{TARGET}RecSpace"},
+                    {"source": f"{SOURCE}Other", "target": f"{TARGET}Other"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}Space", "target": f"{TARGET}BrickSpace"},
+                    {"source": f"{SOURCE}Space", "target": f"{TARGET}RecSpace"},
+                    {"source": f"{SOURCE}Other", "target": f"{TARGET}Other"},
+                ],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    completions_path = tmp_path / "completions.json"
+    completions_path.write_text(
+        json.dumps(
+            {
+                "completions": {
+                    "s-t": [{"source": f"{SOURCE}Space", "target": f"{TARGET}BrickSpace"}]
+                },
+                "extensions": {
+                    "s-t": [
+                        {"source": f"{SOURCE}Space", "target": f"{TARGET}RecSpace"},
+                        {"source": f"{SOURCE}Space", "target": f"{TARGET}BrickSpace"},
+                        {"source": f"{SOURCE}Other", "target": f"{TARGET}RecSpace"},
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    out_path = tmp_path / "report.json"
+    result = run_cli(
+        "--input",
+        str(input_path),
+        "--out",
+        str(out_path),
+        "--completions",
+        str(completions_path),
+    )
+    assert result.returncode == 0, result.stderr
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=3/3/3)" in result.stdout
+    assert json.loads(out_path.read_text(encoding="utf-8"))["meta"] == {
+        "arm": "lexical+completion",
+        "extensionCompletions": 1,
+        "completions": {"added": 1, "dropped": 0},
+    }
+
+
+def test_extensions_payload_must_be_a_map_of_lists(tmp_path: Path) -> None:
+    data = {
+        "ontologies": {
+            "s": {
+                "document": {
+                    "id": "http://s.example/onto",
+                    "classes": [{"id": f"{SOURCE}A", "label": "A"}],
+                    "properties": [],
+                },
+                "classes": [f"{SOURCE}A"],
+                "properties": [],
+                "disjointness": [],
+            },
+            "t": {
+                "document": {
+                    "id": "http://t.example/onto",
+                    "classes": [{"id": f"{TARGET}A", "label": "A"}],
+                    "properties": [],
+                },
+                "classes": [f"{TARGET}A"],
+                "properties": [],
+                "disjointness": [],
+            },
+        },
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [{"source": f"{SOURCE}A", "target": f"{TARGET}A"}],
+                "rapprox": [{"source": f"{SOURCE}A", "target": f"{TARGET}A"}],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    for payload, message in [
+        ({"completions": {}, "extensions": []}, "extensions field that is not a map"),
+        ({"completions": {}, "extensions": {"s-t": "nope"}}, "extensions for s-t is not a list"),
+    ]:
+        completions_path = tmp_path / "completions.json"
+        completions_path.write_text(json.dumps(payload), encoding="utf-8")
+        result = run_cli("--input", str(input_path), "--completions", str(completions_path))
+        assert result.returncode != 0
+        assert message in result.stderr

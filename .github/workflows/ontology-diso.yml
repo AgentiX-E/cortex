@@ -97,6 +97,14 @@ on:
           - 'auto'
           - 'choices'
           - 'verdicts'
+      extension:
+        description: 'Same-name extension pass for already-matched sources: off (baseline) or on (second-pass closed list)'
+        required: false
+        default: 'off'
+        type: choice
+        options:
+          - 'off'
+          - 'on'
 
 permissions:
   contents: read
@@ -172,6 +180,7 @@ jobs:
           REPEAT: ${{ github.event.inputs.repeat }}
           CLASS_CONTEXT: ${{ github.event.inputs.class_context }}
           ANSWER_FORMAT: ${{ github.event.inputs.answer_format }}
+          EXTENSION: ${{ github.event.inputs.extension }}
         run: |
           set -euo pipefail
           node tools/diso-complete.mjs \
@@ -182,6 +191,7 @@ jobs:
             --repeat "$REPEAT" \
             --class-context "$CLASS_CONTEXT" \
             --answer-format "$ANSWER_FORMAT" \
+            --extension "$EXTENSION" \
             --model "$MODEL"
 
       - name: Score the alignment and emit one RDF per pair

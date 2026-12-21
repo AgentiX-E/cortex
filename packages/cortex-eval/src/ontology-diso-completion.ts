@@ -1198,3 +1198,323 @@ export function buildDisoIndividualCompletionPrompt(
     user: [`Pair: ${pairId}`, 'Items:', ...lines, '', 'Return the JSON object now.'].join('\n'),
   });
 }
+
+/**
+ * One named entity the same-name extension pass reads: a class or an individual.
+ *
+ * The extension pass starts from a source entity the alignment already relates to a same-named
+ * target and asks whether a second, still unclaimed same-kind target of the same folded name is a
+ * genuine counterpart too. The DISO references align same-named entities many-to-many, so a
+ * source that already met one same-named target can still meet another; the shared name alone
+ * does not decide it, which is why the model answers the closed list.
+ */
+export type DisoExtensionEntity = {
+  readonly id: string;
+  readonly label?: string;
+  readonly subClassOf?: readonly string[];
+  readonly note?: string;
+  readonly aliases?: readonly string[];
+  readonly types?: readonly string[];
+};
+
+/** One ontology side of the extension pass: its document classes and its individual inventory. */
+export type DisoExtensionOntology = {
+  readonly document: OntologyDocument;
+  readonly individuals?: readonly DisoIndividualEntry[];
+};
+
+/** One target entity offered to the extension pass, with the evidence the prompt prints. */
+export type DisoExtensionCandidate = {
+  readonly id: string;
+  readonly kind: 'class' | 'individual';
+  readonly label: string;
+  readonly parents: readonly string[];
+  readonly note?: string;
+  readonly types: readonly string[];
+  readonly aliases: readonly string[];
+};
+
+/**
+ * One already-matched source entity awaiting a decision on its unclaimed same-name counterparts:
+ * the target(s) it is already related to and the closed list of unclaimed same-kind targets that
+ * carry the same folded name.
+ */
+export type DisoExtensionItem = {
+  readonly source: string;
+  readonly kind: 'class' | 'individual';
+  readonly label: string;
+  readonly parents: readonly string[];
+  readonly note?: string;
+  readonly types: readonly string[];
+  readonly aliases: readonly string[];
+  readonly existing: readonly DisoExtensionCandidate[];
+  readonly rule: 'same-name-extension';
+  readonly candidates: readonly DisoExtensionCandidate[];
+};
+
+type ExtensionEntity = {
+  readonly kind: 'class' | 'individual';
+  readonly id: string;
+  readonly label: string;
+  readonly folded: string | null;
+  readonly parents: readonly string[];
+  readonly note: string | undefined;
+  readonly types: readonly string[];
+  readonly aliases: readonly string[];
+};
+
+function extensionCandidateOf(entity: ExtensionEntity): DisoExtensionCandidate {
+  return Object.freeze({
+    id: entity.id,
+    kind: entity.kind,
+    label: entity.label,
+    parents: entity.parents,
+    ...(entity.note === undefined ? {} : { note: entity.note }),
+    types: entity.types,
+    aliases: entity.aliases,
+  });
+}
+
+function collectExtensionEntities(ontology: DisoExtensionOntology): readonly ExtensionEntity[] {
+  const entities: ExtensionEntity[] = [];
+  const classes = ontology.document.classes;
+  if (Array.isArray(classes)) {
+    for (const entry of classes) {
+      if (
+        entry === null ||
+        typeof entry !== 'object' ||
+        typeof entry.id !== 'string' ||
+        entry.id === ''
+      ) {
+        continue;
+      }
+      const label = labelOf(entry);
+      entities.push({
+        kind: 'class',
+        id: entry.id,
+        label,
+        folded: foldLabel(label),
+        parents: parentsOf(entry),
+        note: normalizeNote(entry.note),
+        types: Object.freeze([]),
+        aliases: Object.freeze([]),
+      });
+    }
+  }
+  const individuals = ontology.individuals;
+  if (Array.isArray(individuals)) {
+    for (const entry of individuals) {
+      if (
+        entry === null ||
+        typeof entry !== 'object' ||
+        typeof entry.id !== 'string' ||
+        entry.id === ''
+      ) {
+        continue;
+      }
+      const label = individualLabel(entry);
+      entities.push({
+        kind: 'individual',
+        id: entry.id,
+        label,
+        folded: foldLabel(label),
+        parents: Object.freeze([]),
+        note: undefined,
+        types: individualTypes(entry),
+        aliases: individualAliases(entry),
+      });
+    }
+  }
+  return entities;
+}
+
+function sameNameKindPair(source: ExtensionEntity, target: ExtensionEntity): boolean {
+  return (
+    source.kind === target.kind &&
+    source.folded !== null &&
+    source.folded === target.folded &&
+    source.id !== target.id
+  );
+}
+
+/**
+ * List every already-matched source entity that has at least one unclaimed same-kind target of
+ * the same folded name, with the matched same-name counterpart(s) and the closed candidate list.
+ *
+ * The pass is the many-to-many complement of the lexical zones: a source entity that the
+ * alignment already relates to a same-named target may still denote a second same-named target
+ * in another vocabulary, and the reference aligns such pairs many-to-many. Only a same-kind
+ * target whose folded label equals the source's folded label and that no current pair claims
+ * enters the list; a matched target never enters it, and the source's already matched same-name
+ * counterpart(s) are printed beside the item as context. Items, candidates and existing lists are
+ * sorted by code point and capped at `maxCandidates`, so the output depends on the inputs alone.
+ */
+export function buildDisoExtensionItems(
+  sourceOntology: DisoExtensionOntology,
+  targetOntology: DisoExtensionOntology,
+  pairs: readonly DisoCompletionSelection[],
+  options: DisoCompletionOptions = {},
+): readonly DisoExtensionItem[] {
+  const maxCandidates = options.maxCandidates ?? DISO_COMPLETION_MAX_CANDIDATES;
+  if (!Number.isInteger(maxCandidates) || maxCandidates < 1 || maxCandidates > 26) {
+    throw new RangeError(
+      `maxCandidates must be an integer between 1 and 26, got ${JSON.stringify(maxCandidates)}`,
+    );
+  }
+  const sources = collectExtensionEntities(sourceOntology);
+  const targets = collectExtensionEntities(targetOntology);
+  const sourceById = new Map(sources.map((entity) => [entity.id, entity]));
+  const targetById = new Map(targets.map((entity) => [entity.id, entity]));
+  const claimed = new Set<string>();
+  const existingBySource = new Map<string, Map<string, ExtensionEntity>>();
+  for (const pair of pairs) {
+    claimed.add(pair.target);
+    const source = sourceById.get(pair.source);
+    const target = targetById.get(pair.target);
+    if (source === undefined || target === undefined) continue;
+    if (!sameNameKindPair(source, target)) continue;
+    const bucket = existingBySource.get(source.id) ?? new Map<string, ExtensionEntity>();
+    bucket.set(target.id, target);
+    existingBySource.set(source.id, bucket);
+  }
+  const items: DisoExtensionItem[] = [];
+  for (const source of sources) {
+    const existing = existingBySource.get(source.id);
+    if (existing === undefined || existing.size === 0) continue;
+    const candidates = targets
+      .filter((target) => !claimed.has(target.id) && sameNameKindPair(source, target))
+      .sort((left, right) => codePointCompare(left.id, right.id));
+    if (candidates.length === 0) continue;
+    items.push(
+      Object.freeze({
+        source: source.id,
+        kind: source.kind,
+        label: source.label,
+        parents: source.parents,
+        ...(source.note === undefined ? {} : { note: source.note }),
+        types: source.types,
+        aliases: source.aliases,
+        existing: Object.freeze(
+          [...existing.values()]
+            .sort((left, right) => codePointCompare(left.id, right.id))
+            .map(extensionCandidateOf),
+        ),
+        rule: 'same-name-extension' as const,
+        candidates: Object.freeze(candidates.slice(0, maxCandidates).map(extensionCandidateOf)),
+      }),
+    );
+  }
+  return Object.freeze(items.sort((left, right) => codePointCompare(left.source, right.source)));
+}
+
+/**
+ * Accept the model's extension selections that satisfy the structural precondition.
+ *
+ * The item builder decided which candidates were offered against the alignment state it was
+ * handed; the scorer's alignment state also contains the deterministic extensions that ran after
+ * completion, so every proposal is re-checked against the pairs the scorer is about to publish:
+ * the target must still be unclaimed, the source must already be related to a same-kind target of
+ * the same folded name, and the proposal must be a same-kind same-folded-name pair. Duplicates
+ * and pairs already present are dropped; the result is sorted by source then target IRI.
+ */
+export function acceptDisoExtensionSelections(
+  sourceOntology: DisoExtensionOntology,
+  targetOntology: DisoExtensionOntology,
+  pairs: readonly DisoCompletionSelection[],
+  proposed: readonly DisoCompletionSelection[],
+): readonly DisoCompletionSelection[] {
+  const sources = collectExtensionEntities(sourceOntology);
+  const targets = collectExtensionEntities(targetOntology);
+  const sourceById = new Map(sources.map((entity) => [entity.id, entity]));
+  const targetById = new Map(targets.map((entity) => [entity.id, entity]));
+  const claimed = new Set(pairs.map((pair) => pair.target));
+  const existing = new Set<string>();
+  const existingSources = new Set<string>();
+  for (const pair of pairs) {
+    const source = sourceById.get(pair.source);
+    const target = targetById.get(pair.target);
+    if (source === undefined || target === undefined) continue;
+    if (!sameNameKindPair(source, target)) continue;
+    existing.add(`${pair.source}\u0000${pair.target}`);
+    existingSources.add(source.id);
+  }
+  const seen = new Set<string>();
+  const accepted: DisoCompletionSelection[] = [];
+  for (const pair of proposed) {
+    if (pair === null || typeof pair !== 'object') continue;
+    if (typeof pair.source !== 'string' || typeof pair.target !== 'string') continue;
+    const key = `${pair.source}\u0000${pair.target}`;
+    if (seen.has(key) || existing.has(key) || claimed.has(pair.target)) continue;
+    if (!existingSources.has(pair.source)) continue;
+    const source = sourceById.get(pair.source);
+    const target = targetById.get(pair.target);
+    if (source === undefined || target === undefined) continue;
+    if (!sameNameKindPair(source, target)) continue;
+    seen.add(key);
+    accepted.push(Object.freeze({ source: pair.source, target: pair.target }));
+  }
+  return Object.freeze(
+    accepted.sort(
+      (left, right) =>
+        codePointCompare(left.source, right.source) || codePointCompare(left.target, right.target),
+    ),
+  );
+}
+
+const EXTENSION_SYSTEM_PROMPT = [
+  'You match classes and individuals between two ontologies.',
+  'For each numbered source entity you are given the same-name target it is already aligned to, and a closed list of still unclaimed candidates of the same kind and the same name labelled a, b, ...',
+  'The source is already aligned to the existing target; decide which listed candidates ALSO denote the same concept as the source.',
+  "Choose a candidate only when it is the same concept in another vocabulary (for example a re-exported class or a domain ontology's counterpart), not merely a broader, narrower, upper-ontology or same-named but different concept.",
+  'Each entity is shown as: label [namespace hint] (subclass of parents). Prefer candidates whose namespace hint or parents support the equivalence.',
+  'Choose none when no listed candidate is the same concept. Never choose a candidate that is not listed.',
+  'Reply with a JSON object only: {"matches":[{"item":1,"choices":["a"]},{"item":2,"choices":[]}]} covering every item.',
+].join(' ');
+
+const EXTENSION_VERDICT_SYSTEM_PROMPT = [
+  'You match classes and individuals between two ontologies.',
+  'For each numbered source entity you are given the same-name target it is already aligned to, and a closed list of still unclaimed candidates of the same kind and the same name labelled a, b, ...',
+  'Judge every listed candidate independently: decide for each candidate on its own whether it ALSO denotes the same concept as the source, and report a true or false verdict for it.',
+  "Choose a candidate only when it is the same concept in another vocabulary (for example a re-exported class or a domain ontology's counterpart), not merely a broader, narrower, upper-ontology or same-named but different concept.",
+  'Each entity is shown as: label [namespace hint] (subclass of parents). Prefer candidates whose namespace hint or parents support the equivalence.',
+  'Mark every candidate false when none listed is the same concept. Never mark a candidate true that is not listed.',
+  'Reply with a JSON object only: {"matches":[{"item":1,"verdicts":[true,false]},{"item":2,"verdicts":[false]}]} where each verdicts array has exactly one boolean per listed candidate in order a, b, ... and every item is covered.',
+].join(' ');
+
+function describeExtensionEntity(
+  entity: Omit<DisoExtensionCandidate, 'id'>,
+  id: string,
+  classContext: DisoCompletionClassContext,
+): string {
+  if (entity.kind === 'individual') {
+    return describeIndividual(entity.label, entity.types, entity.aliases, id);
+  }
+  return describeClass(entity.label, entity.parents, id, entity.note, classContext);
+}
+
+/** Build the prompt for one batch of same-name extension items of a pair. */
+export function buildDisoExtensionPrompt(
+  pairId: string,
+  items: readonly DisoExtensionItem[],
+  format: DisoCompletionAnswerFormat = 'choices',
+  classContext: DisoCompletionClassContext = 'none',
+): DisoCompletionPrompt {
+  const lines: string[] = [];
+  items.forEach((item, position) => {
+    lines.push(
+      `${position + 1}. source: ${describeExtensionEntity(item, item.source, classContext)} [${item.rule}]`,
+    );
+    for (const one of item.existing) {
+      lines.push(`   already matched to: ${describeExtensionEntity(one, one.id, classContext)}`);
+    }
+    item.candidates.forEach((candidate, index) => {
+      lines.push(
+        `   ${String.fromCharCode(97 + index)}) ${describeExtensionEntity(candidate, candidate.id, classContext)}`,
+      );
+    });
+  });
+  return Object.freeze({
+    system: format === 'verdicts' ? EXTENSION_VERDICT_SYSTEM_PROMPT : EXTENSION_SYSTEM_PROMPT,
+    user: [`Pair: ${pairId}`, 'Items:', ...lines, '', 'Return the JSON object now.'].join('\n'),
+  });
+}

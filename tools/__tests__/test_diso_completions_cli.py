@@ -914,3 +914,94 @@ def test_the_diso_workflow_exposes_an_explicit_answer_format_override() -> None:
     assert "          - 'verdicts'\n" in workflow
     assert "ANSWER_FORMAT: ${{ github.event.inputs.answer_format }}" in workflow
     assert '--answer-format "$ANSWER_FORMAT"' in workflow
+
+
+def test_complete_extension_items_are_listed_and_answered_in_a_second_pass(tmp_path: Path) -> None:
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps(resolved_fixture()), encoding="utf-8")
+    items_path = tmp_path / "items.json"
+    listed = run_cli(
+        COMPLETE_CLI,
+        "--input",
+        str(path),
+        "--items-only",
+        "--extension",
+        "on",
+        "--items-out",
+        str(items_path),
+    )
+    assert listed.returncode == 0, listed.stderr
+    assert "extensionItems=1 extensionBatches=1" in listed.stdout
+    payload = json.loads(items_path.read_text(encoding="utf-8"))
+    extensions = payload["extensionItems"]["s-t"]
+    assert [one["source"] for one in extensions] == [f"{SOURCE}Hinted"]
+    assert [one["id"] for one in extensions[0]["existing"]] == [f"{TARGET}Hinted"]
+    assert [one["id"] for one in extensions[0]["candidates"]] == ["http://t.example/aaa#Hinted"]
+
+    out_path = tmp_path / "completions.json"
+    class_reply = json.dumps(
+        {
+            "matches": [
+                {"item": 1, "choice": "b"},
+                {"item": 2, "choice": "a"},
+                {"item": 3, "choice": "a"},
+                {"item": 4, "choice": "a"},
+                {"item": 5, "choices": []},
+                {"item": 6, "choice": "a"},
+            ]
+        }
+    )
+    extension_reply = json.dumps(
+        {"matches": [{"item": 1, "choice": "a"}, {"item": 2, "choices": []}]}
+    )
+    with stub([class_reply, extension_reply]) as (base_url, recorded):
+        env = os.environ.copy()
+        env.pop("DEEPSEEK_API_KEY", None)
+        env.update({"DEEPSEEK_API_KEY": "stub-key", "DEEPSEEK_BASE_URL": base_url})
+        completed = subprocess.run(
+            [
+                "node",
+                str(COMPLETE_CLI),
+                "--input",
+                str(path),
+                "--out",
+                str(out_path),
+                "--extension",
+                "on",
+            ],
+            capture_output=True,
+            text=True,
+            cwd=REPO,
+            env=env,
+            check=False,
+        )
+    assert completed.returncode == 0, completed.stderr
+    assert len(recorded) == 2
+    extension_prompt = recorded[1]["messages"][0]["content"]
+    assert "already matched to: Alpha [onto#AlphaB]" in extension_prompt
+    assert "already matched to: Hinted [onto#Hinted]" in extension_prompt
+    result_payload = json.loads(out_path.read_text(encoding="utf-8"))
+    meta = result_payload["meta"]
+    assert meta["extension"] == "on"
+    assert meta["calls"] == 2
+    assert meta["extensionItems"] == 2
+    assert meta["extensionBatches"] == 1
+    assert meta["extensionSelections"] == 1
+    assert result_payload["extensions"]["s-t"] == [
+        {"source": f"{SOURCE}Alpha", "target": f"{TARGET}AlphaA"}
+    ]
+
+
+def test_complete_refuses_an_unknown_extension_mode(tmp_path: Path) -> None:
+    input_path = write_fixture(tmp_path)
+    result = run_cli(COMPLETE_CLI, "--input", str(input_path), "--extension", "maybe")
+    assert result.returncode != 0
+    assert "--extension must be off or on" in result.stderr
+
+
+def test_the_diso_workflow_exposes_the_extension_switch() -> None:
+    workflow = (REPO / ".github" / "workflows" / "ontology-diso.yml").read_text(encoding="utf-8")
+    assert "      extension:\n" in workflow
+    assert "          - 'off'\n          - 'on'\n" in workflow
+    assert "EXTENSION: ${{ github.event.inputs.extension }}" in workflow
+    assert '--extension "$EXTENSION"' in workflow

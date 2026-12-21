@@ -3,14 +3,18 @@ import { describe, expect, it } from 'vitest';
 import type { OntologyDocument } from '@agentix-e/cortex-core/ontology';
 
 import {
+  acceptDisoExtensionSelections,
   admitDisoCompletionItems,
   buildDisoCompletionItems,
   buildDisoCompletionPrompt,
+  buildDisoExtensionItems,
+  buildDisoExtensionPrompt,
   chunkDisoCompletionItems,
   emptyDisoCompletionDropped,
   parseDisoCompletion,
   resolveDisoCompletionItems,
   type DisoCompletionItem,
+  type DisoExtensionOntology,
 } from '../ontology-diso-completion.js';
 
 const S = 'http://s.example/onto#';
@@ -984,5 +988,310 @@ describe('resolveDisoCompletionItems', () => {
     ];
     // Both candidates share the source label but differ in parents; no parent or hint rule applies.
     expect(resolveDisoCompletionItems(ordered)).toEqual([]);
+  });
+});
+
+describe('buildDisoExtensionItems', () => {
+  it('lists an unclaimed same-name same-kind target beside the existing match', () => {
+    const source = {
+      document: document('s', [{ id: `${S}Space`, label: 'Space' }]),
+    };
+    const target = {
+      document: document('t', [
+        { id: `${T}BrickSpace`, label: 'Space' },
+        { id: `${T}RecSpace`, label: 'space' },
+        { id: `${T}Other`, label: 'Other' },
+      ]),
+    };
+    const items = buildDisoExtensionItems(source, target, [
+      { source: `${S}Space`, target: `${T}BrickSpace` },
+    ]);
+    expect(items).toEqual([
+      {
+        source: `${S}Space`,
+        kind: 'class',
+        label: 'Space',
+        parents: [],
+        types: [],
+        aliases: [],
+        existing: [
+          {
+            id: `${T}BrickSpace`,
+            kind: 'class',
+            label: 'Space',
+            parents: [],
+            types: [],
+            aliases: [],
+          },
+        ],
+        rule: 'same-name-extension',
+        candidates: [
+          {
+            id: `${T}RecSpace`,
+            kind: 'class',
+            label: 'space',
+            parents: [],
+            types: [],
+            aliases: [],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('lists several existing same-name counterparts in code-point order', () => {
+    const source = { document: document('s', [{ id: `${S}Space`, label: 'Space' }]) };
+    const target = {
+      document: document('t', [
+        { id: `${T}ZSpace`, label: 'Space' },
+        { id: `${T}ASpace`, label: 'Space' },
+        { id: `${T}MSpace`, label: 'Space' },
+      ]),
+    };
+    const items = buildDisoExtensionItems(source, target, [
+      { source: `${S}Space`, target: `${T}ZSpace` },
+      { source: `${S}Space`, target: `${T}ASpace` },
+    ]);
+    expect(items[0]?.existing.map((one) => one.id)).toEqual([`${T}ASpace`, `${T}ZSpace`]);
+    expect(items[0]?.candidates.map((one) => one.id)).toEqual([`${T}MSpace`]);
+  });
+
+  it('requires the same kind and ignores a source matched to a different name', () => {
+    const source = {
+      document: document('s', [
+        { id: `${S}Space`, label: 'Space' },
+        { id: `${S}Other`, label: 'Other' },
+      ]),
+      individuals: [{ id: `${S}Gas`, label: 'Gas' }],
+    };
+    const target = {
+      document: document('t', [
+        { id: `${T}BrickSpace`, label: 'Space' },
+        { id: `${T}RecSpace`, label: 'Space' },
+        { id: `${T}BrickGas`, label: 'Gas' },
+      ]),
+      individuals: [
+        { id: `${T}Gas`, label: 'Gas' },
+        { id: `${T}GasTwo`, label: 'Gas' },
+      ],
+    };
+    const items = buildDisoExtensionItems(source, target, [
+      { source: `${S}Space`, target: `${T}BrickSpace` },
+      { source: `${S}Other`, target: `${T}BrickSpace` },
+      { source: `${S}Gas`, target: `${T}Gas` },
+    ]);
+    expect(items.map((item) => [item.source, item.kind, item.candidates.map((c) => c.id)])).toEqual(
+      [
+        [`${S}Gas`, 'individual', [`${T}GasTwo`]],
+        [`${S}Space`, 'class', [`${T}RecSpace`]],
+      ],
+    );
+    const individual = items.find((item) => item.kind === 'individual');
+    expect(individual?.candidates[0]).toMatchObject({ kind: 'individual', label: 'Gas' });
+  });
+
+  it('carries notes, falls back to the local name and skips malformed entries', () => {
+    const source: DisoExtensionOntology = {
+      document: {
+        id: 's',
+        properties: [],
+        classes: [{ id: `${S}Space`, note: '  A   space.  ' }, null, { id: '' }, { id: 7 }],
+      } as unknown as OntologyDocument,
+      individuals: [null, { id: '' }, { id: `${S}Gas` }] as unknown as NonNullable<
+        DisoExtensionOntology['individuals']
+      >,
+    };
+    const target = {
+      document: document('t', [
+        { id: `${T}BrickSpace`, label: 'Space' },
+        { id: `${T}RecSpace`, label: 'Space', note: 'A room.' },
+      ]),
+      individuals: [
+        { id: `${T}Gas`, label: 'gas' },
+        { id: `${T}GasTwo`, label: 'gas' },
+      ],
+    };
+    const items = buildDisoExtensionItems(source, target, [
+      { source: `${S}Space`, target: `${T}BrickSpace` },
+      { source: `${S}Gas`, target: `${T}Gas` },
+    ]);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      source: `${S}Gas`,
+      kind: 'individual',
+      label: 'Gas',
+      candidates: [{ id: `${T}GasTwo`, label: 'gas' }],
+    });
+    expect(items[1]).toMatchObject({
+      source: `${S}Space`,
+      label: 'Space',
+      note: 'A space.',
+      candidates: [{ id: `${T}RecSpace`, label: 'Space', note: 'A room.' }],
+    });
+  });
+
+  it('ignores missing individuals arrays and malformed pairs, and skips when nothing is unclaimed', () => {
+    const source = {
+      document: {
+        id: 's',
+        properties: [],
+        classes: undefined,
+      } as unknown as OntologyDocument,
+    };
+    expect(
+      buildDisoExtensionItems(source, { document: document('t', [{ id: `${T}A`, label: 'A' }]) }, [
+        { source: `${S}A`, target: `${T}A` },
+      ]),
+    ).toEqual([]);
+    const sourceWithClass = {
+      document: document('s', [{ id: `${S}Space`, label: 'Space' }]),
+    };
+    const target = {
+      document: document('t', [{ id: `${T}BrickSpace`, label: 'Space' }]),
+    };
+    const pairs = [
+      { source: `${S}Space`, target: `${T}BrickSpace` },
+      { source: `${S}Missing`, target: `${T}BrickSpace` },
+      { source: `${S}Space`, target: `${T}Missing` },
+    ];
+    expect(buildDisoExtensionItems(sourceWithClass, target, pairs)).toEqual([]);
+  });
+
+  it('caps the candidate list and validates the cap', () => {
+    const source = {
+      document: document('s', [{ id: `${S}A`, label: 'A' }]),
+    };
+    const target = {
+      document: document('t', [
+        { id: `${T}A1`, label: 'A' },
+        { id: `${T}A2`, label: 'A' },
+        { id: `${T}A3`, label: 'A' },
+      ]),
+    };
+    const pairs = [{ source: `${S}A`, target: `${T}A1` }];
+    expect(
+      buildDisoExtensionItems(source, target, pairs, { maxCandidates: 1 })[0]?.candidates,
+    ).toHaveLength(1);
+    expect(() => buildDisoExtensionItems(source, target, pairs, { maxCandidates: 0 })).toThrow(
+      RangeError,
+    );
+    expect(() => buildDisoExtensionItems(source, target, pairs, { maxCandidates: 27 })).toThrow(
+      RangeError,
+    );
+  });
+});
+
+describe('acceptDisoExtensionSelections', () => {
+  it('accepts a valid extension and drops every structurally invalid proposal', () => {
+    const source = {
+      document: document('s', [
+        { id: `${S}Space`, label: 'Space' },
+        { id: `${S}Lonely`, label: 'Lonely' },
+      ]),
+      individuals: [{ id: `${S}Gas`, label: 'Gas' }],
+    };
+    const target = {
+      document: document('t', [
+        { id: `${T}BrickSpace`, label: 'Space' },
+        { id: `${T}RecSpace`, label: 'Space' },
+        { id: `${T}Claimed`, label: 'Space' },
+        { id: `${T}RecSpace2`, label: 'Space' },
+        { id: `${T}GasClass`, label: 'Gas' },
+        { id: `${T}OtherClass`, label: 'Other' },
+      ]),
+      individuals: [
+        { id: `${T}Gas`, label: 'Gas' },
+        { id: `${T}GasTwo`, label: 'Gas' },
+      ],
+    };
+    const pairs = [
+      { source: `${S}Space`, target: `${T}BrickSpace` },
+      { source: `${S}Space`, target: `${T}Claimed` },
+      { source: `${S}Space`, target: `${T}GasClass` },
+      { source: `${S}Gas`, target: `${T}Gas` },
+    ];
+    const accepted = acceptDisoExtensionSelections(source, target, pairs, [
+      { source: `${S}Space`, target: `${T}RecSpace` },
+      { source: `${S}Space`, target: `${T}RecSpace2` },
+      { source: `${S}Space`, target: `${T}RecSpace` },
+      { source: `${S}Space`, target: `${T}Claimed` },
+      { source: `${S}Space`, target: `${T}BrickSpace` },
+      { source: `${S}Space`, target: `${T}GasClass` },
+      { source: `${S}Space`, target: `${T}OtherClass` },
+      { source: `${S}Lonely`, target: `${T}RecSpace` },
+      { source: `${S}Missing`, target: `${T}RecSpace` },
+      { source: `${S}Space`, target: `${T}Missing` },
+      { source: `${S}Gas`, target: `${T}GasTwo` },
+      null as unknown as { source: string; target: string },
+      { source: 1, target: 2 } as unknown as { source: string; target: string },
+    ]);
+    expect(accepted).toEqual([
+      { source: `${S}Gas`, target: `${T}GasTwo` },
+      { source: `${S}Space`, target: `${T}RecSpace` },
+      { source: `${S}Space`, target: `${T}RecSpace2` },
+    ]);
+  });
+
+  it('ignores pairs whose endpoints are absent or not same-name when collecting existing matches', () => {
+    const source = { document: document('s', [{ id: `${S}A`, label: 'A' }]) };
+    const target = { document: document('t', [{ id: `${T}A`, label: 'A' }]) };
+    expect(
+      acceptDisoExtensionSelections(
+        source,
+        target,
+        [
+          { source: `${S}Missing`, target: `${T}A` },
+          { source: `${S}A`, target: `${T}Missing` },
+        ],
+        [{ source: `${S}A`, target: `${T}A` }],
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('buildDisoExtensionPrompt', () => {
+  const source = {
+    document: document('s', [
+      { id: `${S}Space`, label: 'Space', subClassOf: [`${S}Physical`], note: 'A space.' },
+    ]),
+    individuals: [{ id: `${S}Gas`, label: 'Gas', types: [`${S}Substance`], aliases: ['Vapour'] }],
+  };
+  const target = {
+    document: document('t', [
+      { id: `${T}BrickSpace`, label: 'Space', subClassOf: [`${T}Location`] },
+      { id: `${T}RecSpace`, label: 'Space', subClassOf: [`${T}Resource`] },
+    ]),
+    individuals: [
+      { id: `${T}Gas`, label: 'Gas', types: [`${T}Tag`] },
+      { id: `${T}GasTwo`, label: 'Gas' },
+    ],
+  };
+  const items = buildDisoExtensionItems(source, target, [
+    { source: `${S}Space`, target: `${T}BrickSpace` },
+    { source: `${S}Gas`, target: `${T}Gas` },
+  ]);
+
+  it('prints the existing match, the candidates and the rule tag in the choices prompt', () => {
+    const prompt = buildDisoExtensionPrompt('city-brick', items);
+    expect(prompt.system).toContain('same concept in another vocabulary');
+    expect(prompt.user).toContain('Pair: city-brick');
+    expect(prompt.user).toContain(
+      '1. source: Gas [onto#Gas] (type: Substance; alias: Vapour) [same-name-extension]',
+    );
+    expect(prompt.user).toContain('   already matched to: Gas [onto#Gas] (type: Tag)');
+    expect(prompt.user).toContain('   a) Gas [onto#GasTwo]');
+    expect(prompt.user).toContain(
+      '2. source: Space [onto#Space] (subclass of Physical) [same-name-extension]',
+    );
+    expect(prompt.user).toContain(
+      '   already matched to: Space [onto#BrickSpace] (subclass of Location)',
+    );
+    expect(prompt.user).toContain('   a) Space [onto#RecSpace] (subclass of Resource)');
+  });
+
+  it('uses the verdict prompt and definition context when asked', () => {
+    const prompt = buildDisoExtensionPrompt('city-brick', items, 'verdicts', 'definition');
+    expect(prompt.system).toContain('verdicts');
+    expect(prompt.user).toContain('definition: A space.');
   });
 });
