@@ -267,6 +267,106 @@ function admittedAt(question, width, env) {
   return turns.slice(0, admit(turns, width, room, overhead));
 }
 
+/**
+ * What a per-question width allocator could buy, bounded before any dispatch.
+ *
+ * The constant-width axis closed on a reading: run `50853748071` widened every capped turn from
+ * 400 to 600, which at `resolution=layered` strictly dominates 400 per question on delivered gold
+ * (no question loses a whole gold turn, `MR` 87 and `TR` 90 questions gain one), and accuracy did
+ * not move (`MR` +0.5 mean, -1 first repetition). That leaves one candidate the axis named -- an
+ * allocator that chooses the width per question rather than per arm -- and this function prices
+ * its ceiling without a model call.
+ *
+ * Two bounds, both per question, neither implementable as stated because both read the gold:
+ *
+ * - **oracle** is the best width for each question over the ladder, maximising whole gold turns.
+ *   No allocator, causal or not, can deliver more gold than this.
+ * - **no-eviction** is the same choice restricted to widths that do not push a gold turn the base
+ *   width delivered out of the prefix. It is what an allocator can reach if it never trades one
+ *   gold turn for another, which is the only trade the dispatch's cost gate would allow.
+ *
+ * A capability whose oracle does not beat the constant arm cannot be helped by an allocator; one
+ * whose oracle beats it by a few gold turns is priced against the effect the constant measured.
+ */
+export function allocatorCeiling(report, widths = DEFAULT_WIDTHS, baseWidth = 400) {
+  const config = report.memoryArmConfig ?? {};
+  const cap = config.maxTurnChars;
+  const routes = config.maxTurnCharsRoutes;
+  const rooms = config.maxPromptCharsByRoute ?? {};
+  if (typeof cap !== 'number') {
+    throw new Error('the artifact records no maxTurnChars: there is no width to sweep from');
+  }
+  const capped = (route) => routes === undefined || routes.includes(route);
+  const env = { room: (question) => rooms[question.route], capped, cap };
+  const questions = (report.questions ?? []).filter(
+    (question) => (question.goldOverlap?.goldTurns ?? []).length > 0,
+  );
+  const bandAt = (question, width) => {
+    const admitted = new Set(admittedAt(question, width, env).map(textOf));
+    const room = env.room(question);
+    return band(question, admitted, width, capped(question.route) && room !== undefined);
+  };
+  const add = (target, bands) => {
+    target.total += bands.total;
+    target.whole += bands.whole;
+    target.cut += bands.cut;
+    target.absent += bands.absent;
+    if (bands.whole === bands.total) target.allWhole += 1;
+  };
+  const zero = () => ({ total: 0, whole: 0, cut: 0, absent: 0, allWhole: 0 });
+  const out = {
+    cap,
+    base: baseWidth,
+    routes: routes ?? 'every route',
+    questions: questions.length,
+    widths,
+    byCapability: {},
+    all: { base: zero(), atCap: zero(), oracle: zero(), noEviction: zero() },
+  };
+  for (const question of questions) {
+    const cell = (out.byCapability[question.capability] ??= {
+      asked: 0,
+      base: zero(),
+      atCap: zero(),
+      oracle: zero(),
+      noEviction: zero(),
+      dominance: { worse: 0, better: 0, same: 0 },
+      oracleOverCap: { questions: 0, goldTurns: 0 },
+    });
+    const base = bandAt(question, baseWidth);
+    const atCap = bandAt(question, cap);
+    let oracle = base;
+    let noEviction = base;
+    for (const width of widths) {
+      const bands = bandAt(question, width);
+      // Widths are visited in ascending order, so an equal band keeps the narrower width: the
+      // allocator buys nothing by spending more characters on the same delivery.
+      if (bands.whole > oracle.whole) oracle = bands;
+      if (
+        bands.absent <= base.absent &&
+        bands.whole > noEviction.whole
+      ) {
+        noEviction = bands;
+      }
+    }
+    cell.asked += 1;
+    for (const target of [cell, out.all]) {
+      add(target.base, base);
+      add(target.atCap, atCap);
+      add(target.oracle, oracle);
+      add(target.noEviction, noEviction);
+    }
+    if (atCap.whole < base.whole) cell.dominance.worse += 1;
+    else if (atCap.whole > base.whole) cell.dominance.better += 1;
+    else cell.dominance.same += 1;
+    if (oracle.whole > atCap.whole) {
+      cell.oracleOverCap.questions += 1;
+      cell.oracleOverCap.goldTurns += oracle.whole - atCap.whole;
+    }
+  }
+  return out;
+}
+
 function blank() {
   return { total: 0, whole: 0, cut: 0, absent: 0, allWhole: 0, asked: 0, projection: null };
 }
@@ -318,9 +418,44 @@ function table(result) {
   return lines.join('\n');
 }
 
+function allocatorTable(result) {
+  const lines = [];
+  lines.push(
+    `width allocator ceiling: ${result.questions} question(s) with annotated gold, base ${result.base}, ` +
+      `arm cap ${result.cap} on ${result.routes}`,
+  );
+  lines.push('');
+  lines.push(
+    '| capability | asked | base whole | cap whole | oracle whole | no-eviction whole | oracle over cap (q / gold) | cap vs base (worse/better/same) |',
+  );
+  lines.push('| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |');
+  for (const capability of Object.keys(result.byCapability).sort()) {
+    const cell = result.byCapability[capability];
+    lines.push(
+      `| ${capability} | ${cell.asked} | ${cell.base.whole} | ${cell.atCap.whole} | ` +
+        `${cell.oracle.whole} | ${cell.noEviction.whole} | ` +
+        `${cell.oracleOverCap.questions} / ${cell.oracleOverCap.goldTurns} | ` +
+        `${cell.dominance.worse}/${cell.dominance.better}/${cell.dominance.same} |`,
+    );
+  }
+  lines.push(
+    `| all | ${result.questions} | ${result.all.base.whole} | ${result.all.atCap.whole} | ` +
+      `${result.all.oracle.whole} | ${result.all.noEviction.whole} | — | — |`,
+  );
+  lines.push('');
+  lines.push(
+    '`oracle` chooses the best width per question from the gold, so no allocator can deliver more ' +
+      'gold turns than it; `no-eviction` is the same choice restricted to widths that do not drop a ' +
+      'gold turn the base delivered. `cap vs base` is the constant arm\'s per-question dominance.',
+  );
+  return lines.join('\n');
+}
+
 function selfTest() {
   const errors = [];
+  let assertions = 0;
   const eq = (label, got, want) => {
+    assertions += 1;
     if (JSON.stringify(got) !== JSON.stringify(want))
       errors.push(`${label}: got ${got}, want ${want}`);
   };
@@ -402,12 +537,68 @@ function selfTest() {
     refused = true;
   }
   eq('an artifact with no cap is refused', refused, true);
+
+  // The allocator ceiling: `d` is the one question a per-question width can buy -- its 500-character
+  // gold turn is cut at 400 and whole at 600 without evicting anything. `a` is the trap: widening
+  // its 900-character turn to 600 leaves it cut and spends the room of the turn behind it, so the
+  // oracle keeps the base width. `e` is on an uncapped route and may never move.
+  const allocReport = {
+    memoryArmConfig: {
+      maxTurnChars: 400,
+      maxTurnCharsRoutes: ['multi-session'],
+      maxPromptCharsByRoute: { 'multi-session': 1_000, flat: 1_000 },
+    },
+    questions: [
+      q('a', 'MR', 'multi-session', true, [rep(900, 'z'), rep(300, 'y')], [rep(200, 'w')]),
+      q('b', 'MR', 'multi-session', true, [rep(100, 'y')], [rep(200, 'w')]),
+      q('d', 'MR', 'multi-session', true, [rep(500, 'x')], [rep(100, 'u'), rep(100, 'v')]),
+      q('e', 'IE', 'flat', true, [rep(900, 'q')], []),
+    ],
+  };
+  const ceiling = allocatorCeiling(allocReport, [400, 600], 400);
+  eq('allocator base whole', ceiling.byCapability.MR.base.whole, 2);
+  eq('allocator cap equals base at 400', ceiling.byCapability.MR.atCap.whole, 2);
+  eq('allocator oracle whole', ceiling.byCapability.MR.oracle.whole, 3);
+  eq('allocator oracle all-whole', ceiling.byCapability.MR.oracle.allWhole, 2);
+  eq('allocator no-eviction whole', ceiling.byCapability.MR.noEviction.whole, 3);
+  eq('allocator oracle gain over cap', ceiling.byCapability.MR.oracleOverCap, {
+    questions: 1,
+    goldTurns: 1,
+  });
+  eq('allocator dominance at the base cap', ceiling.byCapability.MR.dominance, {
+    worse: 0,
+    better: 0,
+    same: 3,
+  });
+  eq('allocator leaves an uncapped route alone', ceiling.byCapability.IE.oracle.whole, 1);
+  eq('allocator leaves an uncapped route at base', ceiling.byCapability.IE.base.whole, 1);
+  const cap600 = allocatorCeiling(
+    { ...allocReport, memoryArmConfig: { ...allocReport.memoryArmConfig, maxTurnChars: 600 } },
+    [400, 600],
+    400,
+  );
+  eq('a cap that delivers the oracle has nothing left to allocate', cap600.byCapability.MR.oracleOverCap, {
+    questions: 0,
+    goldTurns: 0,
+  });
+  eq('cap 600 dominates base 400 per question', cap600.byCapability.MR.dominance, {
+    worse: 0,
+    better: 1,
+    same: 2,
+  });
+  let allocRefused = false;
+  try {
+    allocatorCeiling({ memoryArmConfig: {}, questions: [] });
+  } catch {
+    allocRefused = true;
+  }
+  eq('an allocator ceiling with no cap is refused', allocRefused, true);
   if (errors.length > 0) {
     console.error(`turn-width self-test FAILED\n  ${errors.join('\n  ')}`);
     process.exitCode = 1;
     return;
   }
-  console.log(`turn-width self-test: ${13} assertions, all passed`);
+  console.log(`turn-width self-test: ${assertions} assertions, all passed`);
 }
 
 function q(questionId, capability, route, correct, goldTurns, extraTurns) {
@@ -427,10 +618,15 @@ const args = process.argv.slice(2);
 if (args.includes('--self-test')) {
   selfTest();
 } else {
-  const path = args.find((arg) => !arg.startsWith('--'));
+  const optionValues = new Set();
+  for (const flag of ['--widths', '--base']) {
+    const index = args.indexOf(flag);
+    if (index !== -1 && args[index + 1] !== undefined) optionValues.add(index + 1);
+  }
+  const path = args.find((arg, index) => !arg.startsWith('--') && !optionValues.has(index));
   if (path === undefined) {
     console.error(
-      'usage: node tools/turn-width.mjs <report.json> [--widths a,b] [--json] | --self-test',
+      'usage: node tools/turn-width.mjs <report.json> [--widths a,b] [--allocator] [--base n] [--json] | --self-test',
     );
     process.exitCode = 2;
   } else {
@@ -442,9 +638,17 @@ if (args.includes('--self-test')) {
             .split(',')
             .map((value) => Number.parseInt(value, 10))
             .filter((value) => Number.isInteger(value) && value > 0);
+    const baseAt = args.indexOf('--base');
+    const base = baseAt === -1 ? 400 : Number.parseInt(args[baseAt + 1] ?? '', 10);
     if (widths.length === 0) {
       console.error('--widths needs at least one positive integer');
       process.exitCode = 2;
+    } else if (args.includes('--allocator') && (!Number.isInteger(base) || base <= 0)) {
+      console.error('--base needs a positive integer');
+      process.exitCode = 2;
+    } else if (args.includes('--allocator')) {
+      const result = allocatorCeiling(JSON.parse(readFileSync(path, 'utf8')), widths, base);
+      console.log(args.includes('--json') ? JSON.stringify(result, null, 2) : allocatorTable(result));
     } else {
       const result = sweep(JSON.parse(readFileSync(path, 'utf8')), widths);
       console.log(args.includes('--json') ? JSON.stringify(result, null, 2) : table(result));

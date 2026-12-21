@@ -819,6 +819,57 @@ export function extendDisoSameNameCompletionPairs(
   return Object.freeze(pairs.sort(byPair));
 }
 
+/**
+ * Extend the alignment with an individual-to-property cross-kind pair sharing an explicit label.
+ *
+ * The lexical zone pairs individuals with individuals and properties with properties, and the
+ * cross-kind pass only reads classes, so a source individual whose name matches a target property
+ * is never proposed even though the DISO reference aligns entities many-to-many across kinds. This
+ * pass reads the target's property records -- including properties the kernel keeps out of the
+ * ontology document for want of a domain and range -- and pairs an unmatched source individual
+ * with the single unclaimed target property whose explicit label folds to the same key, when the
+ * source is also the only unmatched source individual of that name. A target property without an
+ * explicit label, a claimed endpoint, a self-pair, and a name shared by two sources or two targets
+ * are refused rather than guessed. No label, IRI or reference constant is read.
+ */
+export function extendDisoIndividualPropertyPairs(
+  sourceIndividuals: readonly DisoNamedEntity[],
+  targetProperties: readonly DisoPropertyRecord[],
+  matched: DisoMatchedEntities,
+): readonly DisoPair[] {
+  const usedSources = new Set(matched.sources);
+  const usedTargets = new Set(matched.targets);
+  const sourceBuckets = new Map<string, DisoNamedEntity[]>();
+  for (const entry of sourceIndividuals) {
+    if (usedSources.has(entry.id)) continue;
+    const folded = classFoldKey(classPrimaryName(entry));
+    if (folded === null) continue;
+    const list = sourceBuckets.get(folded);
+    if (list === undefined) sourceBuckets.set(folded, [entry]);
+    else list.push(entry);
+  }
+  const targetBuckets = new Map<string, DisoPropertyRecord[]>();
+  for (const record of targetProperties) {
+    if (usedTargets.has(record.id)) continue;
+    const folded = classFoldKey(record.label?.trim() ?? '');
+    if (folded === null) continue;
+    const list = targetBuckets.get(folded);
+    if (list === undefined) targetBuckets.set(folded, [record]);
+    else list.push(record);
+  }
+  const pairs: DisoPair[] = [];
+  for (const [folded, sources] of sourceBuckets) {
+    if (sources.length !== 1) continue;
+    const targets = targetBuckets.get(folded);
+    if (targets === undefined || targets.length !== 1) continue;
+    const left = sources[0] as DisoNamedEntity;
+    const right = targets[0] as DisoPropertyRecord;
+    if (left.id === right.id) continue;
+    pairs.push({ source: left.id, target: right.id });
+  }
+  return Object.freeze(pairs.sort(byPair));
+}
+
 const LEXICAL_PREFIX_MIN = 5;
 const LEXICAL_EDIT_MIN = 7;
 const LEXICAL_INFLECTION_MIN_TOKENS = 2;

@@ -15,6 +15,7 @@ import {
   extendDisoLexicalVariantPairs,
   extendDisoSameNameCompletionPairs,
   extendDisoIndividualClassPairs,
+  extendDisoIndividualPropertyPairs,
   extendDisoPropertyPairs,
   scoreDisoDataset,
   scoreDisoPair,
@@ -1192,5 +1193,65 @@ describe('extendDisoSameNameCompletionPairs', () => {
     ).toEqual([]);
     expect(extendDisoSameNameCompletionPairs(ontology([]), target, none)).toEqual([]);
     expect(extendDisoSameNameCompletionPairs(source, ontology([]), none)).toEqual([]);
+  });
+});
+
+describe('extendDisoIndividualPropertyPairs', () => {
+  const none = { sources: [], targets: [] };
+  const props = (
+    ...entries: readonly (readonly [string, string | undefined])[]
+  ): DisoPropertyRecord[] =>
+    entries.map(([id, label]) => (label === undefined ? { id } : { id, label }));
+
+  it('pairs an unmatched individual with the single unclaimed target property of the same folded label', () => {
+    const source = [{ id: `${S}VOLUME`, label: 'VOLUME' }];
+    const target = props([`${T}volume`, 'volume'], [`${T}other`, 'other']);
+    expect(
+      extendDisoIndividualPropertyPairs(source, target, {
+        sources: [],
+        targets: [`${T}other`],
+      }),
+    ).toEqual([{ source: `${S}VOLUME`, target: `${T}volume` }]);
+  });
+
+  it('folds case and whitespace and falls back to the local name when the source label is blank', () => {
+    const source = [
+      { id: `${S}Month`, label: '  month  ' },
+      { id: `${S}PLAN`, label: '   ' },
+    ];
+    const target = props([`${T}MONTH`, 'MONTH'], [`${T}plan`, 'plan']);
+    expect(extendDisoIndividualPropertyPairs(source, target, none)).toEqual([
+      { source: `${S}Month`, target: `${T}MONTH` },
+      { source: `${S}PLAN`, target: `${T}plan` },
+    ]);
+  });
+
+  it('refuses ambiguous labels, missing target labels, claimed endpoints and self-pairs', () => {
+    const source = [
+      { id: `${S}A`, label: 'Shared' },
+      { id: `${S}B`, label: 'Shared' },
+      { id: `${S}C`, label: 'Twice' },
+      { id: `${S}D`, label: 'Matched' },
+      { id: `${S}E`, label: 'Unlabelled' },
+      { id: `${S}Self`, label: 'self' },
+      { id: `${S}F`, label: 'Claimed' },
+    ];
+    const target = props(
+      [`${T}Shared`, 'Shared'],
+      [`${T}Twice1`, 'Twice'],
+      [`${T}Twice2`, 'Twice'],
+      [`${T}Matched`, 'Matched'],
+      [`${T}Unlabelled`],
+      [`${S}Self`, 'self'],
+      [`${T}Claimed`, 'Claimed'],
+    );
+    expect(
+      extendDisoIndividualPropertyPairs(source, target, {
+        sources: [`${S}D`],
+        targets: [`${T}Claimed`],
+      }),
+    ).toEqual([]);
+    expect(extendDisoIndividualPropertyPairs([], target, none)).toEqual([]);
+    expect(extendDisoIndividualPropertyPairs(source, [], none)).toEqual([]);
   });
 });

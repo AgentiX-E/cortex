@@ -100,7 +100,46 @@ maximum) and the projection is used as a directional check rather than as the de
 `IE`, `KU` and `ABS` have no projection at all: their complete rows hold 0 to 26 questions, and the
 tool refuses a cell under five by name.
 
-## 4. What this does not prove
+## 5. The allocator ceiling, priced without a dispatch
+
+`PREREGISTRATION-TURN-WIDTH.md` §5.1 closed the constant width and named a per-question allocator as
+the next candidate. That candidate can be bounded on the same artifact before spending a call:
+`node tools/turn-width.mjs <report.json> --allocator --base 400` replays the prefix rule at every
+width on the ladder and reports, per question, the best width an allocator could choose if it read
+the gold (`oracle`), and the best width restricted to choices that do not evict a gold turn the base
+delivered (`no-eviction`). Run on the `50853748071` report:
+
+| capability | asked | base 400 whole | cap 600 whole | oracle whole | no-eviction whole | oracle over cap (q / gold) | 600 vs 400 (worse/better/same) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `ABS` | 30 | 239 | 239 | 239 | 239 | 0 / 0 | 0/0/30 |
+| `IE` | 150 | 997 | 997 | 997 | 997 | 0 / 0 | 0/0/150 |
+| `KU` | 72 | 843 | 843 | 843 | 843 | 0 / 0 | 0/0/72 |
+| `MR` | 121 | 1,555 | 1,767 | 1,793 | 1,793 | 16 / 26 | 0/87/34 |
+| `TR` | 127 | 1,107 | 1,314 | 1,340 | 1,339 | 20 / 26 | 0/90/37 |
+| **all** | **500** | **4,741** | **5,160** | **5,212** | **5,211** | — | — |
+
+Three readings close the family:
+
+1. **The constant 600 strictly dominates 400 per question.** No question loses a whole gold turn, 87
+   `MR` and 90 `TR` questions gain one, and the three uncapped routes do not move. An allocator
+   cannot be justified by avoiding eviction, because at `resolution=layered` there is no eviction
+   to avoid.
+2. **The gold-informed oracle adds 26 whole gold turns over 600 on `MR`** (16 questions,
+   1,767 → 1,793) and 26 on `TR` (20 questions); the no-eviction oracle lands on the same number.
+   It raises `MR`'s all-whole population from 87 to 99 questions (+12) and `TR`'s from 25 to 31
+   (+6).
+3. **What a converted question is worth was measured by the dispatch, and it is near zero.** At
+   600, 59 more `MR` questions had every gold turn whole (28 → 87) and accuracy moved +0.5
+   questions on the four-pass mean and −1 on the first repetition. Scaling the oracle's 12 extra
+   all-whole questions by that rate is about 0.1 question; even the older sweep's 14.6-point gap,
+   applied to all 12, is 1.75 questions. Both are below the +4 bar the constant missed, and the
+   oracle is not implementable in the first place.
+
+**The allocator family closes at ¥0; no registration follows.** The width lever moved delivery by
+212 gold turns on `MR` and moved accuracy by nothing measurable, so no width — constant or
+per-question — can be justified from the cut band.
+
+## 6. What this does not prove
 
 1. **It does not prove the width causes the 18 failures.** It proves the band those failures sit in
    is the band the width moves. The pairing that would price the mechanism is the dispatch in
@@ -118,9 +157,10 @@ tool refuses a cell under five by name.
 ## Reproducing
 
 ```bash
-node tools/turn-width.mjs --self-test                 # 13 assertions, hermetic
+node tools/turn-width.mjs --self-test                 # 27 assertions, hermetic
 node tools/turn-width.mjs <report.json>               # the ladder above
 node tools/turn-width.mjs <report.json> --widths 400,600 --json
+node tools/turn-width.mjs <report.json> --allocator --base 400   # the ceiling table in section 5
 ```
 
 The reading is committed at `packages/cortex-memory/test/turn-width/result.json` and pinned by

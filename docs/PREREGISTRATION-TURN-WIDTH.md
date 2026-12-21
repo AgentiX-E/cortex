@@ -156,5 +156,8 @@ edit. The population gate could not be read as registered for two reasons worth 
 than hiding: the sweep was fitted on the older 102-`MR` arm while this run's control reads 109/110,
 and `resolution=layered` bounds a turn by its form ceiling so the census refuses width columns on
 this artifact; the delivered gold-turn coverage is reported above instead. Because F1 fails on its
-own, the decision does not depend on resolving that gate. The next candidate is the allocator
-(per-question widths) as §5.1 names, not another constant.
+own, the decision does not depend on resolving that gate. The next candidate named by §5.1, a per-question width allocator, was then priced at ¥0 on the
+same artifact (`MEASURE-TURN-WIDTH.md` §5): a gold-informed oracle buys +26 `MR` gold turns (+12
+all-whole questions) over 600, worth at most 1.75 questions under the old 14.6-point gap and about
+0.1 under this run's measured conversion, so the allocator closes without a registration and the
+width family ends here.

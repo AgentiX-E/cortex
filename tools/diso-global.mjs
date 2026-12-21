@@ -198,6 +198,7 @@ async function main() {
   let headNounExtensionCount = 0;
   let lexicalVariantExtensionCount = 0;
   let sameNameExtensionCount = 0;
+  let individualPropertyExtensionCount = 0;
   let extensionCompletionCount = 0;
   const predictions = {};
   if (options.emitRdf !== null) mkdirSync(options.emitRdf, { recursive: true });
@@ -366,6 +367,19 @@ async function main() {
     );
     sameNameExtensionCount += sameNameExtensions.length;
     pairs = canonicalPairs([...pairs, ...sameNameExtensions]);
+    // The individual-to-property pass runs after every same-kind zone: an unmatched source
+    // individual whose explicit name matches the single unclaimed target property of that name is
+    // paired with it, reading the property records that stay out of the ontology document.
+    const individualPropertyExtensions = scorer.extendDisoIndividualPropertyPairs(
+      sourceIndividuals,
+      disoPropertyRecords(target),
+      {
+        sources: pairs.map((pair) => pair.source),
+        targets: pairs.map((pair) => pair.target),
+      },
+    );
+    individualPropertyExtensionCount += individualPropertyExtensions.length;
+    pairs = canonicalPairs([...pairs, ...individualPropertyExtensions]);
     if (extensions !== null) {
       const extra = extensions[entry.id] ?? [];
       if (!Array.isArray(extra)) {
@@ -423,6 +437,9 @@ async function main() {
         ? {}
         : { lexicalVariantExtensions: lexicalVariantExtensionCount }),
       ...(sameNameExtensionCount === 0 ? {} : { sameNameExtensions: sameNameExtensionCount }),
+      ...(individualPropertyExtensionCount === 0
+        ? {}
+        : { individualPropertyExtensions: individualPropertyExtensionCount }),
       ...(extensionCompletionCount === 0 ? {} : { extensionCompletions: extensionCompletionCount }),
       ...(propertyExtensionCount === 0 ? {} : { propertyExtensions: propertyExtensionCount }),
       ...(completions === null
