@@ -110,6 +110,11 @@ def test_extract_ontology_reads_complete_properties_and_keeps_incomplete_out_of_
         'http://tiny.example#orphan',
         'http://tiny.example#writes',
     ]
+    assert extracted['propertyMeta'] == {
+        'http://tiny.example#age': {'kind': 'datatype'},
+        'http://tiny.example#orphan': {'kind': 'object'},
+        'http://tiny.example#writes': {'kind': 'object', 'label': 'writes papers'},
+    }
     assert extracted['document'] == {
         'id': 'http://tiny',
         'classes': [

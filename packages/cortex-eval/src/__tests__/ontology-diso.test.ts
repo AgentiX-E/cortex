@@ -9,10 +9,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   aggregateDiso,
+  extendDisoPropertyPairs,
   scoreDisoDataset,
   scoreDisoPair,
   type DisoDataset,
   type DisoPair,
+  type DisoPropertyRecord,
 } from '../ontology-diso.js';
 
 const S = 'http://s.example/onto#';
@@ -200,5 +202,121 @@ describe('scoreDisoDataset', () => {
 
   it('refuses a dataset with no case', () => {
     expect(() => scoreDisoDataset({ cases: [] }, {})).toThrow('at least one case');
+  });
+});
+
+describe('extendDisoPropertyPairs', () => {
+  function prop(id: string, label?: string, kind?: string): DisoPropertyRecord {
+    return {
+      id,
+      ...(label === undefined ? {} : { label }),
+      ...(kind === undefined ? {} : { kind }),
+    };
+  }
+  const none = { sources: [], targets: [] };
+
+  it('pairs a property that carries an auxiliary prefix with its bare counterpart', () => {
+    const pairs = extendDisoPropertyPairs(
+      [prop(`${S}member`, 'member', 'object')],
+      [prop(`${T}hasMember`, 'hasMember', 'object')],
+      none,
+    );
+    expect(pairs).toEqual([{ source: `${S}member`, target: `${T}hasMember` }]);
+  });
+
+  it('pairs two spellings that differ only in a linking particle', () => {
+    const pairs = extendDisoPropertyPairs(
+      [prop(`${S}locatedIn`, 'locatedIn', 'object')],
+      [prop(`${T}locatedAt`, 'located at', 'object')],
+      none,
+    );
+    expect(pairs).toEqual([{ source: `${S}locatedIn`, target: `${T}locatedAt` }]);
+  });
+
+  it('refuses a key that names more than one source or more than one target', () => {
+    const twoSources = extendDisoPropertyPairs(
+      [prop(`${S}a`, 'hasValue', 'datatype'), prop(`${S}b`, 'hasValue', 'datatype')],
+      [prop(`${T}value`, 'value', 'datatype')],
+      none,
+    );
+    expect(twoSources).toEqual([]);
+    const twoTargets = extendDisoPropertyPairs(
+      [prop(`${S}value`, 'value', 'datatype')],
+      [prop(`${T}a`, 'value', 'datatype'), prop(`${T}b`, 'Value', 'datatype')],
+      none,
+    );
+    expect(twoTargets).toEqual([]);
+  });
+
+  it('refuses a key whose two sides declare different property kinds', () => {
+    const pairs = extendDisoPropertyPairs(
+      [prop(`${S}locatedIn`, 'locatedIn', 'object')],
+      [prop(`${T}locatedAt`, 'locatedAt', 'datatype')],
+      none,
+    );
+    expect(pairs).toEqual([]);
+  });
+
+  it('leaves endpoints already matched by the base alignment alone, and requires a kind', () => {
+    const alreadyMatched = extendDisoPropertyPairs(
+      [prop(`${S}member`, 'member', 'object')],
+      [prop(`${T}hasMember`, 'hasMember', 'object')],
+      { sources: [`${S}member`], targets: [] },
+    );
+    expect(alreadyMatched).toEqual([]);
+    const untyped = extendDisoPropertyPairs(
+      [prop(`${S}member`, 'member')],
+      [prop(`${T}hasMember`, 'hasMember', 'object')],
+      none,
+    );
+    expect(untyped).toEqual([]);
+  });
+
+  it('falls back to the IRI local name when a property carries no label', () => {
+    const hashed = extendDisoPropertyPairs(
+      [prop(`${S}locatedIn`, undefined, 'object')],
+      [prop(`${T}located at`, undefined, 'object'), prop(`${T}locatedAt`, 'located at', 'object')],
+      none,
+    );
+    expect(hashed).toEqual([]);
+    const suffixed = extendDisoPropertyPairs(
+      [prop(`${S}member`, undefined, 'object')],
+      [prop(`${T}hasMember`, undefined, 'object')],
+      none,
+    );
+    expect(suffixed).toEqual([{ source: `${S}member`, target: `${T}hasMember` }]);
+    const slash = extendDisoPropertyPairs(
+      [prop('http://s.example/onto/locatedIn', undefined, 'object')],
+      [prop('http://t.example/onto/locatedAt', undefined, 'object')],
+      none,
+    );
+    expect(slash).toEqual([
+      { source: 'http://s.example/onto/locatedIn', target: 'http://t.example/onto/locatedAt' },
+    ]);
+  });
+
+  it('skips labels that yield no token and returns pairs in canonical order', () => {
+    const noTokens = extendDisoPropertyPairs(
+      [prop(`${S}a`, '---', 'object'), prop(`${S}b`, 'in', 'object')],
+      [prop(`${T}a`, '---', 'object')],
+      none,
+    );
+    expect(noTokens).toEqual([]);
+    const ordered = extendDisoPropertyPairs(
+      [prop(`${S}z`, 'member', 'object'), prop(`${S}a`, 'locatedIn', 'object')],
+      [prop(`${T}hasMember`, 'hasMember', 'object'), prop(`${T}locatedAt`, 'locatedAt', 'object')],
+      none,
+    );
+    expect(ordered).toEqual([
+      { source: `${S}a`, target: `${T}locatedAt` },
+      { source: `${S}z`, target: `${T}hasMember` },
+    ]);
+  });
+
+  it('returns nothing for empty inputs', () => {
+    expect(
+      extendDisoPropertyPairs([], [prop(`${T}hasMember`, 'hasMember', 'object')], none),
+    ).toEqual([]);
+    expect(extendDisoPropertyPairs([prop(`${S}member`, 'member', 'object')], [], none)).toEqual([]);
   });
 });

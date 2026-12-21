@@ -89,6 +89,23 @@ function canonicalPairs(pairs) {
     .map(([, pair]) => ({ source: pair.source, target: pair.target }));
 }
 
+/**
+ * The property records the DISO extension reads: every declared property with the kind and label
+ * the converter kept in `propertyMeta`. The kernel's document omits a property that lacks a domain
+ * or a range, so the document alone cannot offer those properties to a label match.
+ */
+function disoPropertyRecords(ontology) {
+  const meta =
+    ontology.propertyMeta !== null && typeof ontology.propertyMeta === 'object'
+      ? ontology.propertyMeta
+      : {};
+  const properties = Array.isArray(ontology.properties) ? ontology.properties : [];
+  return properties.map((id) => {
+    const entry = meta[id];
+    return entry !== null && typeof entry === 'object' ? { id, ...entry } : { id };
+  });
+}
+
 function alignmentRdf(entry, source, target, pairs) {
   const cells = pairs
     .map(
@@ -157,6 +174,7 @@ async function main() {
   }
   let completionAdded = 0;
   let completionDropped = 0;
+  let propertyExtensionCount = 0;
   const predictions = {};
   if (options.emitRdf !== null) mkdirSync(options.emitRdf, { recursive: true });
   for (const entry of cases) {
@@ -182,7 +200,7 @@ async function main() {
     const individualProposal = options.skipIndividuals
       ? []
       : completion.proposeIndividuals(source.individuals, target.individuals);
-    const basePairs = canonicalPairs([
+    const lexicalPairs = canonicalPairs([
       ...classProposal.zone.candidates.map(({ source: left, target: right }) => ({
         source: left,
         target: right,
@@ -193,6 +211,16 @@ async function main() {
       })),
       ...individualProposal,
     ]);
+    const propertyExtensions = scorer.extendDisoPropertyPairs(
+      disoPropertyRecords(source),
+      disoPropertyRecords(target),
+      {
+        sources: lexicalPairs.map((pair) => pair.source),
+        targets: lexicalPairs.map((pair) => pair.target),
+      },
+    );
+    propertyExtensionCount += propertyExtensions.length;
+    const basePairs = canonicalPairs([...lexicalPairs, ...propertyExtensions]);
     let pairs = basePairs;
     if (completions !== null) {
       const extra = completions[entry.id] ?? [];
@@ -260,6 +288,7 @@ async function main() {
     const meta = {
       arm: completions === null ? 'lexical' : 'lexical+completion',
       ...(options.skipIndividuals ? { individuals: false } : {}),
+      ...(propertyExtensionCount === 0 ? {} : { propertyExtensions: propertyExtensionCount }),
       ...(completions === null
         ? {}
         : { completions: { added: completionAdded, dropped: completionDropped } }),

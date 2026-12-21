@@ -212,3 +212,110 @@ export function scoreDisoDataset(
     rapprox: aggregateDiso(rapproxScores),
   });
 }
+
+/** One property as a fixture records it: its IRI, its label when the ontology names one, and its
+ * declared kind (`object` or `datatype`). */
+export type DisoPropertyRecord = {
+  readonly id: string;
+  readonly label?: string;
+  readonly kind?: string;
+};
+
+/** The endpoints a base alignment already uses, so an extension never reuses one. */
+export type DisoMatchedEntities = {
+  readonly sources: readonly string[];
+  readonly targets: readonly string[];
+};
+
+/** Leading verbs a property name may carry without changing the relation it denotes. */
+const PROPERTY_AUXILIARY_PREFIXES: ReadonlySet<string> = new Set(['has', 'is']);
+
+/** Linking particles property names use to connect an entity with its relation. */
+const PROPERTY_LINKING_PARTICLES: ReadonlySet<string> = new Set(['at', 'in', 'of', 'on']);
+
+function propertyLocalName(id: string): string {
+  const hash = id.lastIndexOf('#');
+  const tail = hash >= 0 ? id.slice(hash + 1) : id;
+  return tail.slice(tail.lastIndexOf('/') + 1);
+}
+
+function propertyLabel(record: DisoPropertyRecord): string {
+  const label = record.label?.trim() ?? '';
+  return label !== '' ? label : propertyLocalName(record.id);
+}
+
+function propertyTokens(label: string): readonly string[] {
+  const spaced = label.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').toLowerCase();
+  return spaced.match(/[a-z0-9]+/gu) ?? [];
+}
+
+/** Two property names are the same word sequence once an auxiliary prefix is set aside. */
+function propertyPrefixKey(label: string): string | null {
+  const tokens = propertyTokens(label);
+  if (tokens.length > 1 && PROPERTY_AUXILIARY_PREFIXES.has(tokens[0] as string)) {
+    return tokens.slice(1).join(' ');
+  }
+  return tokens.length === 0 ? null : tokens.join(' ');
+}
+
+/** Two property names are the same word bag once linking particles are set aside. */
+function propertyParticleKey(label: string): string | null {
+  const tokens = propertyTokens(label).filter((token) => !PROPERTY_LINKING_PARTICLES.has(token));
+  return tokens.length === 0 ? null : [...tokens].sort().join(' ');
+}
+
+function propertyBuckets(
+  records: readonly DisoPropertyRecord[],
+  keyOf: (label: string) => string | null,
+  used: ReadonlySet<string>,
+): Map<string, DisoPropertyRecord[]> {
+  const buckets = new Map<string, DisoPropertyRecord[]>();
+  for (const record of records) {
+    if (used.has(record.id)) continue;
+    const key = keyOf(propertyLabel(record));
+    if (key === null) continue;
+    const bucket = buckets.get(key);
+    if (bucket === undefined) buckets.set(key, [record]);
+    else bucket.push(record);
+  }
+  return buckets;
+}
+
+/**
+ * Extend the property zone with pairs the exact lexical proposer cannot see.
+ *
+ * Properties without both a domain and a range stay out of the kernel's `OntologyDocument` (a
+ * guessed axiom would be worse than none), so a target such as Brick's property set never reaches
+ * `proposePropertyAlignments`. The fixture keeps every property's label and kind in `propertyMeta`,
+ * and this function reads them: it pairs a source with a target only when, after one of two
+ * generic name normalisations, the key matches exactly one unused property on each side and the
+ * two kinds agree. The two tiers run in order so `hasMember` pairs with `member` before particle
+ * removal could collide it with `isMemberOf`, and an endpoint matched in the first tier is not
+ * reused in the second. Every pair is a singleton on both sides; an ambiguous key is left to the
+ * caller rather than guessed.
+ */
+export function extendDisoPropertyPairs(
+  source: readonly DisoPropertyRecord[],
+  target: readonly DisoPropertyRecord[],
+  matched: DisoMatchedEntities,
+): readonly DisoPair[] {
+  const usedSources = new Set(matched.sources);
+  const usedTargets = new Set(matched.targets);
+  const pairs: DisoPair[] = [];
+  for (const keyOf of [propertyPrefixKey, propertyParticleKey]) {
+    const sourceBuckets = propertyBuckets(source, keyOf, usedSources);
+    const targetBuckets = propertyBuckets(target, keyOf, usedTargets);
+    for (const [key, sourceRecords] of sourceBuckets) {
+      const targetRecords = targetBuckets.get(key);
+      if (targetRecords === undefined) continue;
+      if (sourceRecords.length !== 1 || targetRecords.length !== 1) continue;
+      const left = sourceRecords[0] as DisoPropertyRecord;
+      const right = targetRecords[0] as DisoPropertyRecord;
+      if (left.kind === undefined || left.kind !== right.kind) continue;
+      usedSources.add(left.id);
+      usedTargets.add(right.id);
+      pairs.push({ source: left.id, target: right.id });
+    }
+  }
+  return Object.freeze(pairs.sort(byPair));
+}

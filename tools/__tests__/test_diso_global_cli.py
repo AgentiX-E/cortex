@@ -359,3 +359,67 @@ def test_individual_alias_qualifier_stripping_matches_and_stays_ambiguous(tmp_pa
     assert result.returncode == 0, result.stderr
     # One match through the stripped alias; the two Slovakian aliases collide and stay unmatched.
     assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=1/1/1)" in result.stdout
+
+
+def test_property_extension_pairs_label_normalised_properties_outside_the_document(
+    tmp_path: Path,
+) -> None:
+    """A property without domain/range lives in `propertyMeta` only; the label extension sees it."""
+    source = {
+        "document": {"id": "http://s.example/onto", "classes": [], "properties": []},
+        "classes": [],
+        "properties": [f"{SOURCE}member", f"{SOURCE}locatedIn", f"{SOURCE}hasValue"],
+        "propertyMeta": {
+            f"{SOURCE}member": {"kind": "object", "label": "member"},
+            f"{SOURCE}locatedIn": {"kind": "object", "label": "locatedIn"},
+            f"{SOURCE}hasValue": {"kind": "datatype", "label": "hasValue"},
+        },
+        "disjointness": [],
+    }
+    target = {
+        "document": {"id": "http://t.example/onto", "classes": [], "properties": []},
+        "classes": [],
+        "properties": [f"{TARGET}hasMember", f"{TARGET}locatedAt", f"{TARGET}value"],
+        "propertyMeta": {
+            f"{TARGET}hasMember": {"kind": "object", "label": "hasMember"},
+            f"{TARGET}locatedAt": {"kind": "object", "label": "locatedAt"},
+            f"{TARGET}value": {"kind": "datatype", "label": "value"},
+        },
+        "disjointness": [],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}member", "target": f"{TARGET}hasMember"},
+                    {"source": f"{SOURCE}locatedIn", "target": f"{TARGET}locatedAt"},
+                    {"source": f"{SOURCE}hasValue", "target": f"{TARGET}value"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}member", "target": f"{TARGET}hasMember"},
+                    {"source": f"{SOURCE}locatedIn", "target": f"{TARGET}locatedAt"},
+                ],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    out_path = tmp_path / "report.json"
+    rdf_dir = tmp_path / "rdf"
+    result = run_cli(
+        "--input", str(input_path), "--out", str(out_path), "--emit-rdf", str(rdf_dir)
+    )
+    assert result.returncode == 0, result.stderr
+    # `member -> hasMember` (prefix tier) and `locatedIn -> locatedAt` (particle tier); the
+    # `hasValue -> value` key is unique on the target side but the source has only one and the
+    # kinds agree, so it pairs too: the extension is the label normalisation, not a gold lookup.
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=3/3/3)" in result.stdout
+    assert "rapprox(P=1.0000 R=1.0000 F1=1.0000 tp=2/2/2)" in result.stdout
+    payload = json.loads(out_path.read_text(encoding="utf-8"))
+    assert payload["meta"] == {"arm": "lexical", "propertyExtensions": 3}
+    root = ET.parse(rdf_dir / "s-t.rdf").getroot()
+    assert len([element for element in root.iter() if element.tag.split("}")[-1] == "Cell"]) == 3
