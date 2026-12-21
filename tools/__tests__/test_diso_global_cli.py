@@ -644,6 +644,68 @@ def test_head_noun_extension_pairs_an_unmatched_source_with_its_contained_target
     }
 
 
+def test_lexical_variant_extension_pairs_a_one_letter_abbreviation(
+    tmp_path: Path,
+) -> None:
+    """A code name reaches its one-letter-longer counterpart when both endpoints are unique."""
+    source = {
+        "document": {
+            "id": "http://s.example/onto",
+            "classes": [
+                {"id": f"{SOURCE}GUARAN", "label": "GUARAN"},
+                {"id": f"{SOURCE}Other", "label": "Other"},
+            ],
+            "properties": [],
+        },
+        "classes": [f"{SOURCE}GUARAN", f"{SOURCE}Other"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [],
+    }
+    target = {
+        "document": {
+            "id": "http://t.example/onto",
+            "classes": [
+                {"id": f"{TARGET}Guarani", "label": "Guarani"},
+                {"id": f"{TARGET}Other", "label": "Other"},
+            ],
+            "properties": [],
+        },
+        "classes": [f"{TARGET}Guarani", f"{TARGET}Other"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}GUARAN", "target": f"{TARGET}Guarani"},
+                    {"source": f"{SOURCE}Other", "target": f"{TARGET}Other"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}GUARAN", "target": f"{TARGET}Guarani"},
+                    {"source": f"{SOURCE}Other", "target": f"{TARGET}Other"},
+                ],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    out_path = tmp_path / "report.json"
+    result = run_cli("--input", str(input_path), "--out", str(out_path))
+    assert result.returncode == 0, result.stderr
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=2/2/2)" in result.stdout
+    assert json.loads(out_path.read_text(encoding="utf-8"))["meta"] == {
+        "arm": "lexical",
+        "lexicalVariantExtensions": 1,
+    }
+
+
 def test_extension_completions_accept_an_unclaimed_same_name_target_only(tmp_path: Path) -> None:
     """The model's same-name extension is accepted only when the source is already matched to a
     same-name counterpart and the target is still unclaimed."""

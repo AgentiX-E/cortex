@@ -696,3 +696,184 @@ export function extendDisoHeadNounPairs(
   }
   return Object.freeze(pairs.sort(byPair));
 }
+
+const LEXICAL_PREFIX_MIN = 5;
+const LEXICAL_EDIT_MIN = 7;
+const LEXICAL_INFLECTION_MIN_TOKENS = 2;
+const LEXICAL_INFLECTION_MAX_TOKENS = 6;
+const LEXICAL_INFLECTION_TOKEN_MIN = 5;
+const LEXICAL_INFLECTION_PREFIX_MIN = 4;
+const LEXICAL_INFLECTION_RATIO = 0.6;
+
+function lexicalTokens(entry: DisoNamedEntity): readonly string[] | null {
+  const label = entry.label?.trim() ?? '';
+  if (label === '') return null;
+  const key = classTokenKey(label);
+  return key === null ? null : key.split(' ');
+}
+
+function commonPrefixLength(a: string, b: string): number {
+  let length = 0;
+  while (length < a.length && length < b.length && a[length] === b[length]) length += 1;
+  return length;
+}
+
+function singleEditApart(a: string, b: string): boolean {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) {
+    let edits = 0;
+    for (let index = 0; index < a.length; index += 1) {
+      if (a[index] !== b[index]) edits += 1;
+      if (edits > 1) return false;
+    }
+    return edits === 1;
+  }
+  const shorter = a.length < b.length ? a : b;
+  const longer = a.length < b.length ? b : a;
+  let short = 0;
+  let long = 0;
+  let edits = 0;
+  while (short < shorter.length && long < longer.length) {
+    if (shorter[short] === longer[long]) {
+      short += 1;
+      long += 1;
+      continue;
+    }
+    edits += 1;
+    if (edits > 1) return false;
+    long += 1;
+  }
+  return edits === 1;
+}
+
+function uniqueLexicalPairs(candidates: readonly DisoPair[]): DisoPair[] {
+  const sources = new Map<string, number>();
+  const targets = new Map<string, number>();
+  for (const pair of candidates) {
+    sources.set(pair.source, (sources.get(pair.source) ?? 0) + 1);
+    targets.set(pair.target, (targets.get(pair.target) ?? 0) + 1);
+  }
+  return candidates.filter(
+    (pair) => sources.get(pair.source) === 1 && targets.get(pair.target) === 1,
+  );
+}
+
+function singleTokenEntries(
+  entries: readonly DisoNamedEntity[],
+  used: ReadonlySet<string>,
+): readonly { readonly id: string; readonly word: string }[] {
+  const out: { id: string; word: string }[] = [];
+  for (const entry of entries) {
+    if (used.has(entry.id)) continue;
+    const tokens = lexicalTokens(entry);
+    if (tokens === null || tokens.length !== 1) continue;
+    out.push({ id: entry.id, word: tokens[0] as string });
+  }
+  return out;
+}
+
+function multiTokenEntries(
+  entries: readonly DisoNamedEntity[],
+  used: ReadonlySet<string>,
+): readonly { readonly id: string; readonly tokens: readonly string[] }[] {
+  const out: { id: string; tokens: readonly string[] }[] = [];
+  for (const entry of entries) {
+    if (used.has(entry.id)) continue;
+    const tokens = lexicalTokens(entry);
+    if (
+      tokens === null ||
+      tokens.length < LEXICAL_INFLECTION_MIN_TOKENS ||
+      tokens.length > LEXICAL_INFLECTION_MAX_TOKENS
+    ) {
+      continue;
+    }
+    out.push({ id: entry.id, tokens });
+  }
+  return out;
+}
+
+/**
+ * Extend the alignment with lexical-variant pairs: abbreviations, single-character typos and
+ * single-token inflections that whole-name folding, token bags and head-noun containment miss.
+ *
+ * Every pair needs an explicit `rdfs:label` on both ends (local-name fallbacks are skipped),
+ * the same kind, neither endpoint claimed by the merged alignment, and a source and target that
+ * are each unique inside the rule. Three narrow rules run: a single-token prefix whose shorter
+ * name has at least five letters and whose longer name extends it by exactly one letter
+ * (`GUARAN` / `Guarani`); a single-token edit at distance one where both names have at least
+ * seven letters and the same first letter (`Lightning` / `Lighting`); and a two-to-six token name
+ * that differs in exactly one position whose two tokens both have at least five letters and share
+ * a prefix of at least four letters covering 60% of the longer token (`OccupancyState` /
+ * `Occupancy Status`, `Transport facility` / `Transportation Facility`). A pair proposed by two
+ * rules is kept once; a source with two targets or a target with two sources is refused. No
+ * label, IRI or reference constant is read.
+ */
+export function extendDisoLexicalVariantPairs(
+  source: DisoEntityOntology,
+  target: DisoEntityOntology,
+  matched: DisoMatchedEntities,
+): readonly DisoPair[] {
+  const usedSources = new Set(matched.sources);
+  const usedTargets = new Set(matched.targets);
+  const candidates: DisoPair[] = [];
+  const propose = (sourceId: string, targetId: string): void => {
+    if (sourceId === targetId) return;
+    candidates.push({ source: sourceId, target: targetId });
+  };
+  for (const kind of ['class', 'individual'] as const) {
+    const sourceEntries = kind === 'class' ? source.document.classes : source.individuals;
+    const targetEntries = kind === 'class' ? target.document.classes : target.individuals;
+    const sourceSingles = singleTokenEntries(sourceEntries, usedSources);
+    const targetSingles = singleTokenEntries(targetEntries, usedTargets);
+    for (const from of sourceSingles) {
+      for (const to of targetSingles) {
+        const shorter = from.word.length < to.word.length ? from.word : to.word;
+        const longer = from.word.length < to.word.length ? to.word : from.word;
+        if (
+          shorter.length >= LEXICAL_PREFIX_MIN &&
+          longer.length - shorter.length === 1 &&
+          longer.startsWith(shorter)
+        ) {
+          propose(from.id, to.id);
+        }
+        if (
+          from.word.length >= LEXICAL_EDIT_MIN &&
+          to.word.length >= LEXICAL_EDIT_MIN &&
+          from.word[0] === to.word[0] &&
+          singleEditApart(from.word, to.word)
+        ) {
+          propose(from.id, to.id);
+        }
+      }
+    }
+    const sourceMultiples = multiTokenEntries(sourceEntries, usedSources);
+    const targetMultiples = multiTokenEntries(targetEntries, usedTargets);
+    for (const from of sourceMultiples) {
+      for (const to of targetMultiples) {
+        if (from.tokens.length !== to.tokens.length) continue;
+        let differing = -1;
+        let count = 0;
+        for (let index = 0; index < from.tokens.length; index += 1) {
+          if (from.tokens[index] !== to.tokens[index]) {
+            differing = index;
+            count += 1;
+          }
+        }
+        if (count !== 1) continue;
+        const a = from.tokens[differing] as string;
+        const b = to.tokens[differing] as string;
+        if (a.length < LEXICAL_INFLECTION_TOKEN_MIN || b.length < LEXICAL_INFLECTION_TOKEN_MIN) {
+          continue;
+        }
+        const shared = commonPrefixLength(a, b);
+        if (
+          shared >= LEXICAL_INFLECTION_PREFIX_MIN &&
+          shared >= LEXICAL_INFLECTION_RATIO * Math.max(a.length, b.length)
+        ) {
+          propose(from.id, to.id);
+        }
+      }
+    }
+  }
+  return Object.freeze(uniqueLexicalPairs(candidates).sort(byPair));
+}

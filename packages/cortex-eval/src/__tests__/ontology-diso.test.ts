@@ -12,6 +12,7 @@ import {
   extendDisoCaseVariantPairs,
   extendDisoClassAliasPairs,
   extendDisoHeadNounPairs,
+  extendDisoLexicalVariantPairs,
   extendDisoIndividualClassPairs,
   extendDisoPropertyPairs,
   scoreDisoDataset,
@@ -817,5 +818,164 @@ describe('extendDisoHeadNounPairs', () => {
       [],
     );
     expect(extendDisoHeadNounPairs(source, target, none)).toEqual([]);
+  });
+});
+
+describe('extendDisoLexicalVariantPairs', () => {
+  function ontology(
+    classes: readonly { readonly id: string; readonly label?: string }[],
+    individuals: readonly { readonly id: string; readonly label?: string }[] = [],
+  ): DisoEntityOntology {
+    return { document: { classes }, individuals };
+  }
+  const none = { sources: [], targets: [] };
+
+  it('pairs a single-token prefix abbreviation with a one-letter extension', () => {
+    const source = ontology([{ id: `${S}GUARAN`, label: 'GUARAN' }]);
+    const target = ontology([{ id: `${T}Guarani`, label: 'Guarani' }]);
+    expect(extendDisoLexicalVariantPairs(source, target, none)).toEqual([
+      { source: `${S}GUARAN`, target: `${T}Guarani` },
+    ]);
+  });
+
+  it('refuses a prefix shorter than five letters or a wider gap', () => {
+    const source = ontology([
+      { id: `${S}AIDS`, label: 'AIDS' },
+      { id: `${S}MONTEN`, label: 'MONTEN' },
+    ]);
+    const target = ontology([
+      { id: `${T}Aid`, label: 'Aid' },
+      { id: `${T}MONTENEGRO`, label: 'MONTENEGRO' },
+    ]);
+    expect(extendDisoLexicalVariantPairs(source, target, none)).toEqual([]);
+  });
+
+  it('pairs a single-character edit when both names are long enough and start alike', () => {
+    const source = ontology([
+      { id: `${S}Lightning`, label: 'Lightning' },
+      { id: `${S}organise`, label: 'organise' },
+    ]);
+    const target = ontology([
+      { id: `${T}Lighting`, label: 'Lighting' },
+      { id: `${T}organize`, label: 'organize' },
+    ]);
+    expect(extendDisoLexicalVariantPairs(source, target, none)).toEqual([
+      { source: `${S}Lightning`, target: `${T}Lighting` },
+      { source: `${S}organise`, target: `${T}organize` },
+    ]);
+  });
+
+  it('refuses short names, a different first letter and edits beyond one character', () => {
+    const source = ontology([
+      { id: `${S}Flood`, label: 'Flood' },
+      { id: `${S}Heater`, label: 'Heater' },
+      { id: `${S}abcdefgh`, label: 'abcdefgh' },
+      { id: `${S}bcdefghi`, label: 'bcdefghi' },
+      { id: `${S}Lightning`, label: 'Lightning' },
+    ]);
+    const target = ontology([
+      { id: `${T}Floor`, label: 'Floor' },
+      { id: `${T}Theater`, label: 'Theater' },
+      { id: `${T}abcdxyzw`, label: 'abcdxyzw' },
+      { id: `${T}bcdefgxyz`, label: 'bcdefgxyz' },
+      { id: `${T}Lightningxy`, label: 'Lightningxy' },
+    ]);
+    expect(extendDisoLexicalVariantPairs(source, target, none)).toEqual([]);
+  });
+
+  it('pairs a multi-token inflection on one differing token', () => {
+    const source = ontology([
+      { id: `${S}OccupancyState`, label: 'OccupancyState' },
+      { id: `${S}Transport_facility`, label: 'Transport facility' },
+    ]);
+    const target = ontology([
+      { id: `${T}Occupancy_Status`, label: 'Occupancy Status' },
+      { id: `${T}Transportation_Facility`, label: 'Transportation Facility' },
+    ]);
+    expect(extendDisoLexicalVariantPairs(source, target, none)).toEqual([
+      { source: `${S}OccupancyState`, target: `${T}Occupancy_Status` },
+      { source: `${S}Transport_facility`, target: `${T}Transportation_Facility` },
+    ]);
+  });
+
+  it('refuses single-token inflections, weak shared prefixes and multi-token edits', () => {
+    const source = ontology([
+      { id: `${S}Status`, label: 'Status' },
+      { id: `${S}Alpha_Brick`, label: 'Alpha Brick' },
+      { id: `${S}Alpha_Beta`, label: 'Alpha Beta' },
+      { id: `${S}OccupancyState`, label: 'OccupancyState' },
+    ]);
+    const target = ontology([
+      { id: `${T}state`, label: 'state' },
+      { id: `${T}Alpha_Bright`, label: 'Alpha Bright' },
+      { id: `${T}Alpha_Bebra`, label: 'Alpha Bebra' },
+      { id: `${T}Occupancy_Status_Extra`, label: 'Occupancy Status Extra' },
+    ]);
+    expect(extendDisoLexicalVariantPairs(source, target, none)).toEqual([]);
+  });
+
+  it('skips entities without an explicit label and punctuation-only labels', () => {
+    const source = ontology([
+      { id: `${S}Lightning` },
+      { id: `${S}Punct`, label: '---' },
+      { id: `${S}Blank`, label: '   ' },
+    ]);
+    const target = ontology([
+      { id: `${T}Lighting`, label: 'Lighting' },
+      { id: `${T}Punct`, label: '---' },
+      { id: `${T}Blank`, label: '   ' },
+    ]);
+    expect(extendDisoLexicalVariantPairs(source, target, none)).toEqual([]);
+  });
+
+  it('refuses a target claimed by two sources and a source with two targets', () => {
+    const source = ontology([
+      { id: `${S}GUARAN`, label: 'GUARAN' },
+      { id: `${S}GUARANX`, label: 'GUARANX' },
+      { id: `${S}VANUAT`, label: 'VANUAT' },
+    ]);
+    const target = ontology([
+      { id: `${T}Guarani`, label: 'Guarani' },
+      { id: `${T}VANUATU`, label: 'VANUATU' },
+      { id: `${T}VANUATO`, label: 'VANUATO' },
+    ]);
+    expect(extendDisoLexicalVariantPairs(source, target, none)).toEqual([]);
+  });
+
+  it('skips claimed sources and targets and refuses self-pairs', () => {
+    const shared = 'http://shared.example#Lightning';
+    const source = ontology(
+      [{ id: `${S}GUARAN`, label: 'GUARAN' }],
+      [{ id: `${S}Lightning`, label: 'Lightning' }],
+    );
+    const target = ontology(
+      [{ id: `${T}Guarani`, label: 'Guarani' }],
+      [{ id: shared, label: 'Lightning' }],
+    );
+    expect(
+      extendDisoLexicalVariantPairs(source, target, {
+        sources: [`${S}GUARAN`],
+        targets: [],
+      }),
+    ).toEqual([]);
+    expect(
+      extendDisoLexicalVariantPairs(source, target, {
+        sources: [],
+        targets: [`${T}Guarani`],
+      }),
+    ).toEqual([]);
+    const selfSource = ontology([], [{ id: shared, label: 'Lightning' }]);
+    const selfTarget = ontology([], [{ id: shared, label: 'Lighting' }]);
+    expect(extendDisoLexicalVariantPairs(selfSource, selfTarget, none)).toEqual([]);
+  });
+
+  it('proposes a one-letter extension once and returns nothing for empty inputs', () => {
+    const source = ontology([{ id: `${S}Guaranix`, label: 'Guaranix' }]);
+    const target = ontology([{ id: `${T}Guarani`, label: 'Guarani' }]);
+    expect(extendDisoLexicalVariantPairs(source, target, none)).toEqual([
+      { source: `${S}Guaranix`, target: `${T}Guarani` },
+    ]);
+    expect(extendDisoLexicalVariantPairs(ontology([]), target, none)).toEqual([]);
+    expect(extendDisoLexicalVariantPairs(source, ontology([]), none)).toEqual([]);
   });
 });

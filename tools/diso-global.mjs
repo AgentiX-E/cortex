@@ -195,6 +195,7 @@ async function main() {
   let crossKindExtensionCount = 0;
   let caseVariantExtensionCount = 0;
   let headNounExtensionCount = 0;
+  let lexicalVariantExtensionCount = 0;
   let extensionCompletionCount = 0;
   const predictions = {};
   if (options.emitRdf !== null) mkdirSync(options.emitRdf, { recursive: true });
@@ -334,6 +335,20 @@ async function main() {
     );
     headNounExtensionCount += headNounExtensions.length;
     pairs = canonicalPairs([...pairs, ...headNounExtensions]);
+    // The lexical-variant pass runs last among the deterministic zones: an unclaimed same-kind
+    // source and target with explicit labels whose names differ by a one-letter abbreviation
+    // extension, a single-character typo or a single inflected token are paired when each endpoint
+    // is unique inside the rule.
+    const lexicalVariantExtensions = scorer.extendDisoLexicalVariantPairs(
+      { document: source.document, individuals: sourceIndividuals },
+      { document: target.document, individuals: targetIndividuals },
+      {
+        sources: pairs.map((pair) => pair.source),
+        targets: pairs.map((pair) => pair.target),
+      },
+    );
+    lexicalVariantExtensionCount += lexicalVariantExtensions.length;
+    pairs = canonicalPairs([...pairs, ...lexicalVariantExtensions]);
     if (extensions !== null) {
       const extra = extensions[entry.id] ?? [];
       if (!Array.isArray(extra)) {
@@ -387,6 +402,9 @@ async function main() {
         ? {}
         : { caseVariantExtensions: caseVariantExtensionCount }),
       ...(headNounExtensionCount === 0 ? {} : { headNounExtensions: headNounExtensionCount }),
+      ...(lexicalVariantExtensionCount === 0
+        ? {}
+        : { lexicalVariantExtensions: lexicalVariantExtensionCount }),
       ...(extensionCompletionCount === 0 ? {} : { extensionCompletions: extensionCompletionCount }),
       ...(propertyExtensionCount === 0 ? {} : { propertyExtensions: propertyExtensionCount }),
       ...(completions === null
