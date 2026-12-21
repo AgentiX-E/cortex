@@ -32,9 +32,10 @@
 # charges every call against `budget_cny` at the declared worst-case rates before it is made, and
 # records the bill beside the selections. Each class line carries a compact namespace hint so the
 # model can recognise a shared vocabulary. The answer format defaults to candidate letters
-# (`choices`) on every model line; `--answer-format verdicts` (one boolean per listed candidate)
-# remains an explicit research switch after the pre-registered reasoning-line arm scored lower
-# than the single-choice baseline (run 50718731981). `diso-global.mjs`
+# (`choices`) on every model line; the `answer_format` input forwards `--answer-format verdicts`
+# (one boolean per listed candidate) as an explicit research switch, which is how a model line is
+# tested on its own without changing the default. The pre-registered reasoning-line arm scored
+# lower than the single-choice baseline (run 50718731981). `diso-global.mjs`
 # --completions` then merges the selections with the deterministic lexical pairs (dropping a pair
 # that collides with the lexical zone; completion pairs may share endpoints with each other) before
 # the same official validator and scorer run. An off arm stays byte-identical to the lexical
@@ -87,6 +88,15 @@ on:
         options:
           - 'none'
           - 'definition'
+      answer_format:
+        description: 'Answer contract: auto (choices on every model line), choices (candidate letters) or verdicts (one boolean per listed candidate)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - 'auto'
+          - 'choices'
+          - 'verdicts'
 
 permissions:
   contents: read
@@ -161,6 +171,7 @@ jobs:
           MODEL: ${{ github.event.inputs.model }}
           REPEAT: ${{ github.event.inputs.repeat }}
           CLASS_CONTEXT: ${{ github.event.inputs.class_context }}
+          ANSWER_FORMAT: ${{ github.event.inputs.answer_format }}
         run: |
           set -euo pipefail
           node tools/diso-complete.mjs \
@@ -170,6 +181,7 @@ jobs:
             --batch-size "$BATCH" \
             --repeat "$REPEAT" \
             --class-context "$CLASS_CONTEXT" \
+            --answer-format "$ANSWER_FORMAT" \
             --model "$MODEL"
 
       - name: Score the alignment and emit one RDF per pair

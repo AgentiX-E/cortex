@@ -852,3 +852,12 @@ def test_diso_workflow_timeout_accommodates_the_reasoning_arm() -> None:
     match = re.search(r"^\s*timeout-minutes:\s*(\d+)\s*$", workflow, re.MULTILINE)
     assert match is not None
     assert int(match.group(1)) >= 120
+
+
+def test_the_diso_workflow_exposes_an_explicit_answer_format_override() -> None:
+    workflow = (REPO / ".github" / "workflows" / "ontology-diso.yml").read_text(encoding="utf-8")
+    assert "      answer_format:\n" in workflow
+    assert "default: 'auto'" in workflow
+    assert "          - 'verdicts'\n" in workflow
+    assert "ANSWER_FORMAT: ${{ github.event.inputs.answer_format }}" in workflow
+    assert '--answer-format "$ANSWER_FORMAT"' in workflow
