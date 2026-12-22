@@ -318,3 +318,17 @@ def test_a_rejected_call_and_an_unparseable_reply_are_both_visible(tmp_path: Pat
     assert [question['id'] for question in written['questions']] == ['q2']
     assert written['questions'][0]['parseOk'] is False
     assert len(recorded) == 2
+
+
+def test_both_i8_workflows_check_the_expected_sha_where_the_file_was_written() -> None:
+    """Run 51200872958: the download wrote to `data/`, `sha256sum --check` read the repo root.
+
+    The dispatch input `expected_sha` was empty on run `51094769414`, so the check never ran and the
+    relative path was never exercised. A check that fails open when its input is absent is fine; a check
+    whose path is wrong when the input is present is a dispatch refused for the wrong reason. Both I8
+    workflows carry the same block, so both are pinned here.
+    """
+    for name in ('i8-item-gold.yml', 'i8-model-candidates.yml'):
+        text = (REPO / '.github' / 'workflows' / name).read_text()
+        assert '(cd "${{ github.workspace }}/data" && printf' in text, name
+        assert "longmemeval_s_cleaned.json\\n' \"$EXPECTED_SHA\" | sha256sum --check --strict -)" in text, name

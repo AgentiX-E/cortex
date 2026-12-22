@@ -77,7 +77,7 @@ jobs:
           echo "corpus sha256: $ACTUAL_SHA"
           echo "corpus bytes : $(stat -c%s "${{ github.workspace }}/data/longmemeval_s_cleaned.json")"
           if [ -n "${EXPECTED_SHA:-}" ]; then
-            printf '%s  longmemeval_s_cleaned.json\n' "$EXPECTED_SHA" | sha256sum --check --strict -
+            (cd "${{ github.workspace }}/data" && printf '%s  longmemeval_s_cleaned.json\n' "$EXPECTED_SHA" | sha256sum --check --strict -)
           fi
 
       - name: Annotate the 94 enumeration questions
