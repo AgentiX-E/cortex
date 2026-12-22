@@ -1,0 +1,229 @@
+{
+  "what": "Model-side candidate coverage against the annotated gold item names on the 94 enumeration questions of LongMemEval-S (MR, non-abstention)",
+  "tool": "tools/model-candidate-coverage.mjs",
+  "goldRun": "51094769414",
+  "candidatesRun": "51201337385",
+  "model": "deepseek-chat",
+  "questions": 94,
+  "covered": 75,
+  "coverage": 0.7978723404255319,
+  "items": 269,
+  "itemCovered": 225,
+  "itemCoverage": 0.8364312267657993,
+  "medianCandidates": 4,
+  "medianTurns": 24,
+  "compression": 0.16666666666666666,
+  "gate": false,
+  "misses": [
+    {
+      "id": "aae3761f",
+      "relation": "sum",
+      "items": 3,
+      "missing": 2,
+      "missingItems": [
+        "drove for five hours",
+        "drove for six hours"
+      ]
+    },
+    {
+      "id": "gpt4_2f8be40d",
+      "relation": "count",
+      "items": 0,
+      "missing": 0,
+      "missingItems": []
+    },
+    {
+      "id": "gpt4_7fce9456",
+      "relation": "count",
+      "items": 4,
+      "missing": 1,
+      "missingItems": [
+        "property in Cedar Creek"
+      ]
+    },
+    {
+      "id": "9d25d4e0",
+      "relation": "count",
+      "items": 3,
+      "missing": 1,
+      "missingItems": [
+        "silver necklace with pendant"
+      ]
+    },
+    {
+      "id": "129d1232",
+      "relation": "sum",
+      "items": 3,
+      "missing": 1,
+      "missingItems": [
+        "$250 through sponsors"
+      ]
+    },
+    {
+      "id": "gpt4_194be4b3",
+      "relation": "count",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "5-piece Pearl Export drum set"
+      ]
+    },
+    {
+      "id": "gpt4_731e37d7",
+      "relation": "sum",
+      "items": 3,
+      "missing": 3,
+      "missingItems": [
+        "paid $20 to attend",
+        "paid $200 to attend",
+        "paid $500 to attend"
+      ]
+    },
+    {
+      "id": "gpt4_2f91af09",
+      "relation": "sum",
+      "items": 3,
+      "missing": 1,
+      "missingItems": [
+        "piece titled \"The Smell of Old Books\""
+      ]
+    },
+    {
+      "id": "a4996e51",
+      "relation": "other",
+      "items": 3,
+      "missing": 2,
+      "missingItems": [
+        "working up to 50 hours per week",
+        "often working up to 50 hours/week"
+      ]
+    },
+    {
+      "id": "e25c3b8d",
+      "relation": "other",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "designer handbag",
+        "TK Maxx"
+      ]
+    },
+    {
+      "id": "9ee3ecd6",
+      "relation": "other",
+      "items": 1,
+      "missing": 1,
+      "missingItems": [
+        "free skincare product"
+      ]
+    },
+    {
+      "id": "720133ac",
+      "relation": "sum",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "$25 for a 3-month supply"
+      ]
+    },
+    {
+      "id": "67e0d0f2",
+      "relation": "count",
+      "items": 20,
+      "missing": 19,
+      "missingItems": [
+        "previous 8 edX courses",
+        "online courses on edX",
+        "Machine Learning course",
+        "Data Visualization with Python",
+        "Data Visualization with Matplotlib",
+        "Matplotlib for Data Visualization",
+        "Data Visualization with Seaborn",
+        "Seaborn for Data Visualization",
+        "Visualizing Data with Seaborn",
+        "Data Visualization with Python: Matplotlib and Seaborn",
+        "Python Data Visualization: Matplotlib, Seaborn, and Plotly",
+        "Interactive Data Visualization with Bokeh",
+        "Data Visualization with Plotly",
+        "Introduction to Data Visualization with Python",
+        "DataCamp's Introduction to R",
+        "DataCamp's Data Science with Python and R",
+        "Data Visualization by University of California, Berkeley",
+        "Big Data Specialization",
+        "NoSQL Databases"
+      ]
+    },
+    {
+      "id": "73d42213",
+      "relation": "other",
+      "items": 1,
+      "missing": 1,
+      "missingItems": [
+        "9:00 AM"
+      ]
+    },
+    {
+      "id": "09ba9854",
+      "relation": "other",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "taxi from the airport",
+        "train from the airport"
+      ]
+    },
+    {
+      "id": "a3332713",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "coworker's baby shower gift",
+        "brother's graduation gift"
+      ]
+    },
+    {
+      "id": "f0e564bc",
+      "relation": "sum",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "high-end skincare products"
+      ]
+    },
+    {
+      "id": "37f165cf",
+      "relation": "sum",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "416-page novel"
+      ]
+    },
+    {
+      "id": "8e91e7d9",
+      "relation": "count",
+      "items": 4,
+      "missing": 2,
+      "missingItems": [
+        "10 females",
+        "4 males"
+      ]
+    }
+  ],
+  "parsed": 94,
+  "parseRate": 1,
+  "overCap": 0,
+  "overCapRate": 0,
+  "medianCandidateChars": 122.5,
+  "criteria": {
+    "M1": true,
+    "M2": true,
+    "M3": false,
+    "M4": true,
+    "M5": true
+  },
+  "dataset": "longmemeval_s_cleaned.json",
+  "gold": "i8-item-gold.json",
+  "candidates": "i8-model-candidates.json"
+}
