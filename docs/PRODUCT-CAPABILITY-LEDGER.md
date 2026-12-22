@@ -109,7 +109,7 @@ So the column records the claim and says what it was based on. Where the claim i
 work — the rows the audit grouped as "the instrument ranks, the product does not" — the
 evidence is the `state` column, which is derived.
 
-## The boundary (64 product exports)
+## The boundary (66 product exports)
 
 Product exports whose only callers are the instrument. This is the audit's §3.3 argument as a
 set of names rather than a paragraph, and `pnpm ledger:check` fails on a new member: a
@@ -181,4 +181,10 @@ The arithmetic cores of the three replicated SOTA mechanisms (SF-AMS survival, H
 `partitionByPredicate` is the X3 dirty-set host port: it splits a host quad set into a rule-relevant slice and the rest with a frozen census for a host that keeps incremental closure. The current caller is the scale instrument (`cortex-eval` / `tools/ontology-scale.mjs`), which checks that queries over the relevant slice answer the same as over the full graph.
 
 `partitionByPredicate`
+
+### candidate-values-reached-only-by-the-offline-instrument (2)
+
+The value-preserving candidate dedupe (I8 stage one) lives in the product package because the offline coverage instrument has to measure against the same key the product would apply; its only caller today is `tools/candidate-coverage.mjs`. The capability it serves is the candidate-set verdict prompt, which stays behind the 90% coverage gate until a dispatch is registered.
+
+`candidateValueKey`, `groupCandidateValues`
 

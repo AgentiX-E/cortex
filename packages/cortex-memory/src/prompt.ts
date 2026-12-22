@@ -3495,6 +3495,24 @@ export type AssembledPrompt = {
   readonly ranking?: readonly string[];
 
   /**
+   * The identities behind {@link ranking}, index-aligned: the turn id at each ranked position.
+   *
+   * `ranking` carries turn **texts**, and a corpus may repeat a turn verbatim -- `SearchIndex` keeps
+   * one entry per text while the selection scores every turn it was handed, so the same text can
+   * occupy two positions for two different turns. A digest over `ranking` alone therefore cannot
+   * tell two runs apart when the only difference is *which* copy of a repeated text ranked where,
+   * and that is exactly the difference a tie-break is supposed to make reproducible.
+   *
+   * Present on the same two selectors that publish `ranking` (`selectByRelevance` and
+   * `selectByTurnFill`), absent wherever `ranking` is absent -- an identity list for an order that
+   * did not run would read as an empty ranking. The pair is what the determinism contract digests:
+   * same corpus twice must give the same `(id, text)` sequence, and stripping the ids must collapse
+   * the sequence when two candidates share a text -- the negative control that shows the ids are
+   * load-bearing rather than decorative.
+   */
+  readonly rankingIds?: readonly string[];
+
+  /**
    * What the cap did to the turns this prompt carries.
    *
    * Absent when the prompt carries no evidence at all, which is the same state `carried: []` reports and
@@ -4245,6 +4263,7 @@ function fitToBudget(
       // Spread rather than set, so the clip path (which reports no order) keeps the two-field object it
       // had before this field existed -- byte-identical in JSON, the rule `goldOverlap` follows too.
       ...(selected.ranking === undefined ? {} : { ranking: selected.ranking }),
+      ...(selected.rankingIds === undefined ? {} : { rankingIds: selected.rankingIds }),
     };
   };
 
@@ -4262,6 +4281,7 @@ const NOTHING_CARRIED: {
   evidence: string;
   carried: readonly AdmittedTurn[] | null;
   ranking?: readonly string[];
+  rankingIds?: readonly string[];
 } = {
   evidence: '',
   carried: null,
@@ -4321,7 +4341,12 @@ function chooseEvidence(
   question: string,
   plan: EvidencePlan,
   room: number,
-): { evidence: string; carried: readonly AdmittedTurn[] | null; ranking?: readonly string[] } {
+): {
+  evidence: string;
+  carried: readonly AdmittedTurn[] | null;
+  ranking?: readonly string[];
+  rankingIds?: readonly string[];
+} {
   if (plan.relevanceFor === undefined) {
     return { evidence: truncateCodePointSafe(plan.render(plan.turns), room), carried: null };
   }
@@ -4453,7 +4478,12 @@ function selectByRelevance(
   plan: EvidencePlan,
   relevanceFor: RelevanceFor,
   room: number,
-): { evidence: string; carried: readonly AdmittedTurn[]; ranking: readonly string[] } {
+): {
+  evidence: string;
+  carried: readonly AdmittedTurn[];
+  ranking: readonly string[];
+  rankingIds: readonly string[];
+} {
   // The score is compared at the precision `orderableRelevance` allows, and that is a correction
   // rather than a refinement: `R1` found two of 121 prompts differing between dispatches by exactly
   // one boundary turn, because two candidates whose scores differ by less than the provider's noise
@@ -4479,9 +4509,12 @@ function selectByRelevance(
   // the binary search above ran over, so a caller reading `ranking` and a caller reading the payload are
   // reading one array. `EvidenceOrder` documents why a pool-shaped field was not enough.
   const ranking = ranked.map(({ turn: candidate }) => candidate.content);
+  // The identities in the same order: `ranking` is text-keyed and a repeated text occupies two
+  // positions for two different turns, so the digest pair is what a determinism contract reads.
+  const rankingIds = ranked.map(({ turn: candidate }) => candidate.id);
 
   const carried = chronological(low);
-  if (carried.length > 0) return { evidence: plan.render(carried), carried, ranking };
+  if (carried.length > 0) return { evidence: plan.render(carried), carried, ranking, rankingIds };
 
   // No whole turn fits. The room buys the best-ranked turn **clipped** rather than nothing, because "the
   // evidence was too long to read" and "there is no evidence" are different answers and only the second one
@@ -4513,7 +4546,12 @@ function selectByRelevance(
   // before this function is called (`NOTHING_CARRIED` in `buildPrompt`). A guard here would be a branch no
   // test could reach, and this repository deletes those rather than collecting them.
   const best = ranked[0]!;
-  return { evidence: truncateCodePointSafe(plan.render([best.turn]), room), carried, ranking };
+  return {
+    evidence: truncateCodePointSafe(plan.render([best.turn]), room),
+    carried,
+    ranking,
+    rankingIds,
+  };
 }
 
 /**
@@ -4580,7 +4618,12 @@ function selectByTurnFill(
   plan: EvidencePlan,
   relevanceFor: RelevanceFor,
   room: number,
-): { evidence: string; carried: readonly AdmittedTurn[]; ranking: readonly string[] } {
+): {
+  evidence: string;
+  carried: readonly AdmittedTurn[];
+  ranking: readonly string[];
+  rankingIds: readonly string[];
+} {
   const ranked = rankedCandidates(question, plan.turns, relevanceFor);
 
   const chronological = (indices: readonly number[]): AdmittedTurn[] =>
@@ -4603,8 +4646,9 @@ function selectByTurnFill(
   }
 
   const ranking = ranked.map(({ turn: candidate }) => candidate.content);
+  const rankingIds = ranked.map(({ turn: candidate }) => candidate.id);
   const carried = chronological(kept);
-  if (carried.length > 0) return { evidence: plan.render(carried), carried, ranking };
+  if (carried.length > 0) return { evidence: plan.render(carried), carried, ranking, rankingIds };
 
   // Not one whole turn fits, which is the one outcome filling cannot fix and the branch
   // `selectByRelevance` reaches for the same reason: the room buys the best-ranked turn **clipped**,
@@ -4612,7 +4656,12 @@ function selectByTurnFill(
   // only the second one is what an empty window says. Reached identically from both rules, so the
   // two agree on the questions where neither can fill anything.
   const best = ranked[0]!;
-  return { evidence: truncateCodePointSafe(plan.render([best.turn]), room), carried, ranking };
+  return {
+    evidence: truncateCodePointSafe(plan.render([best.turn]), room),
+    carried,
+    ranking,
+    rankingIds,
+  };
 }
 
 /**

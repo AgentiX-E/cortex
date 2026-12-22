@@ -346,6 +346,16 @@ export { buildSpecPrompt } from './aggregation/plan-prompt.js';
  */
 export { classifyQuestionShape, type QuestionShape } from './question-shape.js';
 
+// candidate values
+/**
+ * The identity rule for a candidate value and the value-preserving dedupe built on it.
+ *
+ * Exported because the offline coverage instrument (`tools/candidate-coverage.mjs`) has to measure
+ * against the same key the grouping uses: a second normalisation in the instrument would make its
+ * reading describe a different dedupe than the one the product would apply.
+ */
+export { candidateValueKey, groupCandidateValues } from './candidate-values.js';
+
 // turn clock
 /**
  * Writes each session boundary's own date into an already-assembled prompt.

@@ -534,6 +534,14 @@
       "symbols": [
         "partitionByPredicate"
       ]
+    },
+    {
+      "category": "candidate-values-reached-only-by-the-offline-instrument",
+      "rationale": "The value-preserving candidate dedupe (I8 stage one) lives in the product package because the offline coverage instrument has to measure against the same key the product would apply; its only caller today is `tools/candidate-coverage.mjs`. The capability it serves is the candidate-set verdict prompt, which stays behind the 90% coverage gate until a dispatch is registered.",
+      "symbols": [
+        "candidateValueKey",
+        "groupCandidateValues"
+      ]
     }
   ]
 }

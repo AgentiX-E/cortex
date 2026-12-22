@@ -1,0 +1,272 @@
+{
+  "what": "Candidate-extractor coverage on the 94 enumeration questions of LongMemEval-S (MR, non-abstention)",
+  "tool": "tools/candidate-coverage.mjs",
+  "dataset": "longmemeval_s_cleaned.json",
+  "questions": 94,
+  "covered": 43,
+  "coverage": 0.4574468085106383,
+  "anchorTotal": 127,
+  "anchorHit": 79,
+  "anchorCoverage": 0.6220472440944882,
+  "medianCandidates": 295.5,
+  "medianTurns": 24,
+  "compression": 12.3125,
+  "gate": false,
+  "misses": [
+    {
+      "id": "b5ef892d",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "e831120c",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "gpt4_d84a3211",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "aae3761f",
+      "anchors": 2,
+      "missing": 2
+    },
+    {
+      "id": "gpt4_f2262a51",
+      "anchors": 0,
+      "missing": 0
+    },
+    {
+      "id": "gpt4_a56e767c",
+      "anchors": 0,
+      "missing": 0
+    },
+    {
+      "id": "6cb6f249",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "28dc39ac",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "gpt4_2f8be40d",
+      "anchors": 6,
+      "missing": 1
+    },
+    {
+      "id": "7024f17c",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "gpt4_5501fe77",
+      "anchors": 0,
+      "missing": 0
+    },
+    {
+      "id": "b3c15d39",
+      "anchors": 2,
+      "missing": 2
+    },
+    {
+      "id": "eeda8a6d",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "60bf93ed",
+      "anchors": 2,
+      "missing": 2
+    },
+    {
+      "id": "129d1232",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "d851d5ba",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "5a7937c8",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "gpt4_ab202e7f",
+      "anchors": 0,
+      "missing": 0
+    },
+    {
+      "id": "gpt4_e05b82a6",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "gpt4_731e37d7",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "edced276",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "10d9b85a",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "e3038f8c",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "2b8f3739",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "gpt4_372c3eed",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "gpt4_2f91af09",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "d3ab962e",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "2311e44b",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "f35224e0",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "a4996e51",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "60036106",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "e25c3b8d",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "4bc144e2",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "ef66a6e5",
+      "anchors": 0,
+      "missing": 0
+    },
+    {
+      "id": "5025383b",
+      "anchors": 0,
+      "missing": 0
+    },
+    {
+      "id": "3fdac837",
+      "anchors": 6,
+      "missing": 3
+    },
+    {
+      "id": "0100672e",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "1c549ce4",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "6c49646a",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "1192316e",
+      "anchors": 0,
+      "missing": 0
+    },
+    {
+      "id": "67e0d0f2",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "bb7c3b45",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "60159905",
+      "anchors": 0,
+      "missing": 0
+    },
+    {
+      "id": "ef9cf60a",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "bc149d6b",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "d6062bb9",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "55241a1f",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "a08a253f",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "f0e564bc",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "37f165cf",
+      "anchors": 1,
+      "missing": 1
+    },
+    {
+      "id": "87f22b4a",
+      "anchors": 1,
+      "missing": 1
+    }
+  ]
+}
