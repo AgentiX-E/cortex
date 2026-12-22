@@ -206,6 +206,7 @@ jobs:
           model="${ZHIPU_MODEL:-glm-4.6}"
           payload=$(printf '{"model":"%s","messages":[{"role":"user","content":"hi"}],"max_tokens":2,"stream":false}' "$model")
           code=$(curl -sS --max-time 60 -o /tmp/zhipu-chat.json -w '%{http_code}' \
+            -D /tmp/zhipu-chat.headers \
             -H "Authorization: Bearer $ZHIPU_API_KEY" \
             -H 'Content-Type: application/json' \
             -d "$payload" \
@@ -230,12 +231,12 @@ jobs:
             exit 0
           fi
           body_code=$(python3 -c 'import json,sys; print(json.load(open("/tmp/zhipu-chat.json")).get("error",{}).get("code",""))' 2>/dev/null || true)
-          if [ "$code" = "429" ] && [ "$body_code" = "1113" ]; then
-            echo "::error::HTTP 429 from Zhipu (code 1113): balance, not a throttle -- retrying will never clear it; top up or change the account"
-            exit 1
-          fi
           if [ "$code" = "429" ]; then
-            echo "::error::HTTP 429 from Zhipu (code ${body_code:-unstated}): throttled, not a balance -- rate limit window, wait before re-dispatching"
+            # Code 1113 reuses the balance wording for a saturated resource pack, which is a rate and
+            # concurrency budget rather than money. Every Zhipu 429 is a throttle: report the provider
+            # window and let the retry ladder back off, never send the operator to top up.
+            retry_after=$(grep -i '^retry-after:' /tmp/zhipu-chat.headers 2>/dev/null | tr -d '\r' | awk '{print $2}' | tail -1)
+            echo "::error::HTTP 429 from Zhipu (code ${body_code:-unstated}): throttled by the rate limit (retry-after=${retry_after:-unstated}s); wait the window before re-dispatching"
             exit 1
           fi
           if [ "$code" = "402" ]; then

@@ -4,9 +4,8 @@
  * ## The dispatch this exists for
  *
  * `48951944700` ran four repetitions of the reranking arm and degraded on **2,000 of 2,000** scoring
- * calls. The artifact said so, the gate refused it, and nothing anywhere said why: `429` reads as a
- * condition to wait out, `{"code":"1113"}` reads as an account with no credit, and the two want opposite
- * repairs. The run cost about two hours and its only product was a count, which is the same trade the
+ * calls. The artifact said so, the gate refused it, and nothing anywhere said why: `429` is a throttle
+ * that the ladder retries, while `{"code":"1113"}` wording looks like an empty account and is not. The run cost about two hours and its only product was a count, which is the same trade the
  * embedding preflight was written to end -- and the reason this file is a near-copy of it.
  *
  * ## Why the shape of the request matters
@@ -47,8 +46,8 @@ export type RerankPreflight = {
    * The provider's own words, verbatim, when it refused; `''` on success.
    *
    * Verbatim for the reason `EmbeddingPreflight.message` gives: `429 Too Many Requests —
-   * {"error":{"code":"1113"}}` is a rate limit to the first half of the string and an empty account to the
-   * second, and summarising to "the provider refused" keeps the fact and loses the remedy.
+   * {"error":{"code":"1113"}}` is a throttle whose balance wording can be misread as insolvency,
+   * and summarising to "the provider refused" keeps the fact and loses the remedy.
    */
   readonly message: string;
 };

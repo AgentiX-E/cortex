@@ -13,9 +13,9 @@
  * process. It removed the 430 wasted round trips, and it encoded a claim that later turned out to be
  * false -- that `1113` means the account is empty. The account was solvent. `1113` is also what Zhipu
  * answers when the *resource pack* has no slot free, and a resource pack is a rate and concurrency
- * budget: an unpaced client that fills it is told there is nothing left in exactly the words used for
- * an empty balance. The real cause was that `OpenAIEmbedding` had no `pacer` option at all -- the
- * schedule existed, was tested, and was wired into the LLM adapter only.
+ * budget: the retry ladder now treats Zhipu's `429` as a throttle and backs off, so sustained `1113`
+ * no longer reaches this valve as a typed quota refusal. What remains here is the genuinely typed
+ * quota refusal (`402` or an explicit billing marker), still probed because a gateway can be wrong.
  *
  * So the two runs together say: **do not spend 430 requests on a refusal, and do not turn one refusal
  * into a verdict.** What replaces both is a valve that waits, probes, and decides on sustained

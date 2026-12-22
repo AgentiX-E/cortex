@@ -2116,7 +2116,7 @@ export const CRITERIA: readonly Criterion[] = [
     source: {
       kind: 'unrun',
       reason:
-        '`AUDIT-MODEL-PORTABILITY.md` section 7 has the ratio this needs — between-provider variance against within-provider variance — and states that it has never been measured. Until it is, portability is an architectural claim with a test design and no reading. On 2026-12-12 the first dispatch that would have scored it stopped at the provider billing refusal the provider itself returned (`1113`, text generation: balance empty while the embedding pack is not), so the omission is now an account fact rather than a design one: the priced arm, the pinned judge and the probe all exist, and `tools/prices/zhipu-glm-4-6.json` makes the 500-question pair quotable the day the balance is not empty',
+        "`AUDIT-MODEL-PORTABILITY.md` section 7 has the ratio this needs — between-provider variance against within-provider variance — and states that it has never been measured. Until it is, portability is an architectural claim with a test design and no reading. On 2026-12-12 the first dispatch that would have scored it stopped at the provider's rate-limit refusal: a Zhipu `429` with code `1113`, whose balance wording describes a saturated resource pack rather than an empty account. The retry ladder now treats Zhipu `429` as a throttle and backs off (`retry.ts`), so that refusal is no longer an account fact; the priced arm, the pinned judge and the probe all exist, and `tools/prices/zhipu-glm-4-6.json` makes the 500-question pair quotable when a dispatch is scheduled",
     },
     competitors: [
       // This field was empty for two rounds on the argument that every published portability claim in this

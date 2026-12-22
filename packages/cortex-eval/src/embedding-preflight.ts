@@ -48,11 +48,11 @@ export type EmbeddingPreflight = {
   /**
    * The provider's own words, verbatim, when it refused; `''` on success.
    *
-   * Verbatim rather than summarised, and this is the field's whole point. A refusal
-   * reaches the run as `429 Too Many Requests — {"error":{"code":"1113", ...}}`, where the
-   * status alone reads as a rate limit -- a condition you wait out -- and the body says the
-   * account has no credit, which is the opposite. Summarising to "the provider refused"
-   * would keep the fact and lose the remedy.
+   * Verbatim rather than summarised, and this is the field's whole point. A refusal reaches
+   * the run as `429 Too Many Requests — {"error":{"code":"1113", ...}}`, where the body's
+   * balance wording describes a saturated resource pack rather than an empty account, and
+   * the status is the throttle the retry ladder backs off from. Summarising to "the provider
+   * refused" would keep the fact and lose the provider's own diagnosis.
    */
   readonly message: string;
 };

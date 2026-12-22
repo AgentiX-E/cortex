@@ -36,18 +36,26 @@ export function isRetryableStatus(status: number): boolean {
  * asking too fast.
  *
  * Every entry is a phrase a vendor publishes for "this will not succeed until someone tops up": OpenAI's
- * `insufficient_quota` and `billing_hard_limit_reached`, the `quota_exhausted` spelling used by several
- * OpenAI-compatible gateways, and Zhipu's Chinese message. Absent from the list on purpose are
- * `rate_limit_exceeded` and `rate_limit_error`, which are the ordinary throttle — retrying those is what
- * the ladder is for.
+ * `insufficient_quota`, `quota_exhausted`, `exceeded your current quota` and `billing_hard_limit_reached`.
+ * Absent from the list on purpose are `rate_limit_exceeded` and `rate_limit_error`, which are the ordinary
+ * throttle — retrying those is what the ladder is for.
+ *
+ * ## Why Zhipu's wording is deliberately not here
+ *
+ * Zhipu answers a saturated resource pack with the same `429` body it uses for an empty balance:
+ * `{"code":"1113","message":"余额不足或无可用资源包,请充值。"}`. A resource pack is a rate and concurrency
+ * budget, not money: run `44354315890` met 431 of them on a solvent account, and the operator's reading is
+ * that a Zhipu `429` is a rate limit. Treating that body as insolvency skipped the retry ladder and turned
+ * a throttle storm into a stopped run -- the inversion of what the ladder exists for. Zhipu's `429` is
+ * therefore retried with backoff and `Retry-After`, and the adaptive pacer widens the request interval.
+ * The terminal statuses that remain are the unambiguous ones: `402` (payment refused) and explicit billing
+ * quota codes from providers that publish them.
  */
 const QUOTA_MARKERS: readonly string[] = [
   'insufficient_quota',
   'quota_exhausted',
   'exceeded your current quota',
   'billing_hard_limit',
-  '余额不足',
-  '无可用资源包',
 ];
 
 /**
@@ -59,7 +67,8 @@ const QUOTA_MARKERS: readonly string[] = [
  * a minute, and an empty balance does not become true at all. Treating the second as the first costs
  * the ladder's whole allowance and then fails anyway — run `43866639154` spent 127 seconds retrying
  * `{"code":"1113","message":"余额不足或无可用资源包,请充值。"}` seven times before throwing away two
- * hours of graded answers.
+ * hours of graded answers. The operator has since corrected that reading: Zhipu's `1113` is a rate and
+ * resource-pack refusal, not an empty balance, so it stays on the ladder rather than here.
  *
  * ## Why a `402` answers this question on its status alone
  *
@@ -69,9 +78,8 @@ const QUOTA_MARKERS: readonly string[] = [
  * `docs/PREREGISTRATION-CORTEX-MEMORY-ARM.md`: the arm met its first `402`, the ladder correctly
  * declined to retry it, and the run went on paying one refused call per question for forty minutes
  * because the *typed* error — the only signal `cortex-eval`'s chat gate can close on — was never
- * thrown. A mechanism whose firing condition cannot occur is the defect this file's own docblock
- * names, so the condition is widened to the status that carries it. `402` is unambiguous in a way no
- * `429` body is: no vendor uses it for a throttle, and it does not clear without someone paying.
+ * thrown. `402` is unambiguous in a way no `429` body is: no vendor uses it for a throttle, and it
+ * does not clear without someone paying.
  *
  * ## Why the matcher is a whitelist and the status is checked first
  *
@@ -80,9 +88,6 @@ const QUOTA_MARKERS: readonly string[] = [
  * inversion of the defect this repairs. `S9` ran `16,166` calls against a throttling provider and
  * needed every retry it got. The status check comes first because the same string in a `200` or a
  * `503` is a different event; only a `402` or a `429` can be a balance.
- *
- * Zhipu's `1113` is matched with its key rather than as a bare substring, so a message that happens to
- * mention the number cannot be read as a code.
  */
 export function isQuotaExhausted(status: number, body: string): boolean {
   // Before the body, because this status does not need one: a provider that answers `402` has said the
@@ -90,8 +95,7 @@ export function isQuotaExhausted(status: number, body: string): boolean {
   if (status === 402) return true;
   if (status !== 429 || body.length === 0) return false;
   const lowered = body.toLowerCase();
-  if (QUOTA_MARKERS.some((marker) => lowered.includes(marker.toLowerCase()))) return true;
-  return /"code"\s*:\s*"?1113"?/.test(body);
+  return QUOTA_MARKERS.some((marker) => lowered.includes(marker.toLowerCase()));
 }
 
 /** Resolve after `ms` milliseconds. */

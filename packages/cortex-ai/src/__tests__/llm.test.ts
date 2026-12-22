@@ -576,7 +576,9 @@ describe('OpenAIEmbedding quota refusal', () => {
     const fetchFn = async (url: string): Promise<Response> => {
       seen.push(url);
       return new Response(
-        JSON.stringify({ error: { code: '1113', message: '余额不足或无可用资源包,请充值。' } }),
+        JSON.stringify({
+          error: { code: 'insufficient_quota', message: 'You exceeded your current quota' },
+        }),
         { status, headers: { 'Content-Type': 'application/json' } },
       );
     };
@@ -586,9 +588,9 @@ describe('OpenAIEmbedding quota refusal', () => {
   it("throws a typed error that carries the provider's own words", async () => {
     const { fetchFn } = quotaFetch();
     const emb = new OpenAIEmbedding({
-      baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+      baseUrl: 'https://api.openai.com/v1',
       apiKey: 'k',
-      model: 'embedding-3',
+      model: 'text-embedding-3-small',
       dimensions: 1024,
       fetchFn,
     });
@@ -598,7 +600,7 @@ describe('OpenAIEmbedding quota refusal', () => {
     const typed = error as EmbeddingQuotaExhaustedError;
     expect(typed.status).toBe(429);
     // The message a person reads to decide what to do next, verbatim rather than paraphrased.
-    expect(typed.detail).toContain('余额不足');
+    expect(typed.detail).toContain('insufficient_quota');
     expect(typed.message).toContain('no quota left');
     // Not an `Error` subclass that a `catch (e) { if (e.message === ...) }` would have to find.
     expect(typed.name).toBe('EmbeddingQuotaExhaustedError');
@@ -617,6 +619,33 @@ describe('OpenAIEmbedding quota refusal', () => {
     });
     await emb.embed(['hello']).catch(() => undefined);
     expect(seen).toHaveLength(1);
+  });
+
+  it('retries the Zhipu 429 code 1113 as a rate limit instead of typing it', async () => {
+    // Code 1113 is what Zhipu answers when its resource pack has no free slot; the account is
+    // solvent, so the refusal is a throttle to back off from, not an unpaid balance to stop on.
+    let seen = 0;
+    const emb = new OpenAIEmbedding({
+      baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+      apiKey: 'k',
+      model: 'embedding-3',
+      dimensions: 1024,
+      maxRetries: 1,
+      retryBaseDelayMs: 1,
+      fetchFn: (async () => {
+        seen += 1;
+        return new Response(
+          JSON.stringify({
+            error: { code: '1113', message: '余额不足或无可用资源包,请充值。' },
+          }),
+          { status: 429, headers: { 'Content-Type': 'application/json' } },
+        );
+      }) as never,
+    });
+    const error = await emb.embed(['hello']).catch((caught: unknown) => caught);
+    expect(seen).toBe(2);
+    expect(error).not.toBeInstanceOf(EmbeddingQuotaExhaustedError);
+    expect((error as Error).message).toMatch(/Embedding request failed: 429/);
   });
 
   it('leaves an ordinary rejection as an ordinary error', async () => {

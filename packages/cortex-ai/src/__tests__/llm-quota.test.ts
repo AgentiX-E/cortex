@@ -21,6 +21,9 @@ import { LlmQuotaExhaustedError } from '../llm/quota-error.js';
 import { OpenAICompatibleLLM } from '../llm/openai-compatible.js';
 
 const QUOTA_BODY = JSON.stringify({
+  error: { code: 'insufficient_quota', message: 'You exceeded your current quota' },
+});
+const ZHIPU_RATE_LIMIT_BODY = JSON.stringify({
   error: { code: '1113', message: '余额不足或无可用资源包,请充值。' },
 });
 const THROTTLE_BODY = JSON.stringify({
@@ -50,6 +53,7 @@ function client(
       model: 'deepseek-chat',
       fetchFn: fetchFn as never,
       maxRetries,
+      retryBaseDelayMs: 1,
     }),
     seen,
   };
@@ -63,11 +67,20 @@ describe('OpenAICompatibleLLM quota refusal', () => {
     const typed = error as LlmQuotaExhaustedError;
     expect(typed.status).toBe(429);
     // The sentence a person reads to decide whether the account is empty or the key is wrong.
-    expect(typed.detail).toContain('余额不足');
+    expect(typed.detail).toContain('insufficient_quota');
     expect(typed.name).toBe('LlmQuotaExhaustedError');
-    // The ladder already decided not to retry a balance, so the adapter sees one response -- the property the
-    // whole repair exists for, and the one `43866639154`'s 127 seconds were spent on.
+    // The ladder already decided not to retry a balance, so the adapter sees one response.
     expect(seen).toHaveLength(1);
+  });
+
+  it("retries Zhipu's 429 code 1113 as a rate limit and does not type it", async () => {
+    // Zhipu's resource-pack refusal reuses the balance wording; the account is solvent and the
+    // refusal clears once the client backs off, so it must walk the ladder rather than stop the pass.
+    const { llm, seen } = client(ZHIPU_RATE_LIMIT_BODY, 429, 1);
+    const error = await llm.complete('hello').catch((caught: unknown) => caught);
+    expect(seen).toHaveLength(2);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(LlmQuotaExhaustedError);
   });
 
   it('does not type a throttle, which must stay retryable', async () => {

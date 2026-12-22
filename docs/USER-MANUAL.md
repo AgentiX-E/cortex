@@ -193,11 +193,11 @@ does not accept 512.
 
 #### Staying under a provider's rate limit
 
-A provider refuses on **rate**, and the refusal usually arrives as a `429` whose body names the
-account's balance — Zhipu's `{"code":"1113","message":"余额不足或无可用资源包,请充值。"}` is also what
-a saturated resource pack says. Retrying such a refusal is right; retrying it _at the same speed_ is
-what turns a five-second throttle into a failed batch, and reading it as an empty balance is what
-turns it into a stopped process.
+A provider refuses on **rate**, and the refusal usually arrives as a `429` whose body may name the
+account's balance — Zhipu's `{"code":"1113","message":"余额不足或无可用资源包,请充值。"}` is what a
+saturated resource pack says, and the account is solvent. Retrying such a refusal is right; retrying
+it _at the same speed_ is what turns a five-second throttle into a failed batch, and reading it as an
+empty balance is what turns it into a stopped process; a `402` or explicit billing code is unpaid.
 
 `OpenAIEmbedding` takes an optional `pacer`, and `@agentix-e/cortex-ai` exports two:
 
@@ -2948,7 +2948,7 @@ them is a recommendation.
 | `the remote backend needs CORTEX_LLM_MODEL, ...`          | missing environment                                      | the message lists every missing name at once                                                      |
 | a run is slow with no errors                              | `minIntervalMs` pacing, or thinking mode on a 48k prompt | lower `thinking`, or raise `retryBudgetMs` above `timeoutMs`                                      |
 | answers are right but the score is not                    | the judge, not the reader                                | see the harness's judge audit; a 0-false-accept record is reported separately                     |
-| `429` with `insufficient_quota` or `余额不足` in the body | the account cannot pay, which no retry can fix           | top up, or pass no `embed` and run the lexical index (§12.1)                                      |
+| `402` or `429` with `insufficient_quota` in the body      | the account cannot pay, which no retry can fix           | top up, or pass no `embed` and run the lexical index (§12.1)                                      |
 | the vector channel stopped ranking halfway through a run  | the embedder started failing                             | see §12.1: the default is to throw, and `onEmbedFailure: 'lexical'` is the documented alternative |
 
 ### 12.1 When the embedder stops answering
@@ -2958,8 +2958,8 @@ reason the caller cannot fix by adjusting a parameter. Two events arrive as the 
 
 | the body says                                                                                  | what it means           | what this product does                        |
 | ---------------------------------------------------------------------------------------------- | ----------------------- | --------------------------------------------- |
-| `rate_limit_exceeded`, `rate_limit_error`                                                      | you are asking too fast | retries with backoff, honouring `Retry-After` |
-| `insufficient_quota`, `quota_exhausted`, `billing_hard_limit_reached`, `余额不足`, `code 1113` | the account cannot pay  | stops at once — a wait cannot make this true  |
+| `rate_limit_exceeded`, `rate_limit_error`, Zhipu `code 1113` / `code 1302`                      | you are asking too fast | retries with backoff, honouring `Retry-After` |
+| `insufficient_quota`, `quota_exhausted`, `billing_hard_limit_reached`, or HTTP `402`           | the account cannot pay  | stops at once — a wait cannot make this true  |
 
 The second row is not a tuning problem, so it is not retried: `EmbeddingQuotaExhaustedError` carries the
 provider's own words and the status, and a caller can tell it from a rejected request with `instanceof`.

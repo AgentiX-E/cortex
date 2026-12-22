@@ -172,3 +172,25 @@ def test_the_probe_refuses_a_balance_below_the_stated_budget() -> None:
     assert re.search(r'if total < budget:.*?sys\.exit\(1\)', text, re.DOTALL), (
         'the balance comparison does not fail the job, so a short balance reads as a green probe'
     )
+
+
+def test_zhipu_429_code_1113_is_reported_as_a_rate_limit_not_a_balance() -> None:
+    """The operator's correction: a Zhipu 429 is a rate limit, including code 1113.
+
+    Code 1113 reuses the balance wording for a saturated resource pack, so a probe that reads that
+    wording as insolvency sends an operator to top up an account that is already paying. Every 429
+    branch must name the throttle, and none may say "balance, not a throttle".
+    """
+    text = code_only()
+    zhipu_429 = [line for line in text.splitlines() if 'HTTP 429 from Zhipu' in line]
+    assert zhipu_429, 'the Zhipu 429 branch is missing its error line'
+    for line in zhipu_429:
+        assert re.search(r'throttl|rate.?limit', line, re.IGNORECASE), (
+            f'a Zhipu 429 line does not name the rate limit: {line}'
+        )
+        assert 'balance, not a throttle' not in line, (
+            f'a Zhipu 429 line still calls the refusal a balance: {line}'
+        )
+    assert '1113' in read(), (
+        'the workflow no longer mentions code 1113 anywhere; the correction would be silent'
+    )

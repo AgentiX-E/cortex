@@ -12,14 +12,13 @@
  *
  * ## Why the verdict now requires sustained evidence, when it did not before
  *
- * The first version of this file closed on the **first** typed refusal, and that was wrong for the reason
- * `embedding-quota-valve.ts` records at length: the body that reaches this layer is not proof of insolvency.
- * Zhipu answers `429` with `{"code":"1113","message":"余额不足或无可用资源包,请充值。"}` both when the account
- * is empty **and** when no resource-pack slot is free -- the second is a concurrency refusal that clears in
- * seconds, and `pacing.ts` records the run where a solvent account produced 431 of them. Closing the process
- * on the first one turns a throttle storm into a dead two-hour pass, and the judge makes it worse: one
- * process builds the reader **and** the judge (§"Why the counters are process-wide"), so a Zhipu judge's
- * concurrency blip stopped a DeepSeek reader that was paying happily.
+ * The first version of this file closed on the **first** typed refusal, and that was wrong: the body that
+ * reaches this layer is not proof of insolvency. The ladder now retries Zhipu's `429` -- including code
+ * `1113`, whose balance wording describes a saturated resource pack -- as a throttle with backoff, so what
+ * arrives here is a `402` or a `429` carrying an explicit billing marker (`insufficient_quota`, ...). Even
+ * those get one sustained-evidence window, because a gateway can reflect a transient quota blip, and the
+ * cost of probing once is small beside killing a two-hour pass. One process builds the reader **and** the
+ * judge, so a judge failure can stop a reader that was paying happily.
  *
  * So the two statuses get the treatment their own semantics earn:
  *
