@@ -1429,3 +1429,83 @@ The general lesson is in the two readings of the same knob: a 200-question sampl
 said **−4.35**. §19.1's third row (`deepseek-v4-pro`, −7.20) and this one are therefore the same story told at
 two scales — **on this arm, the reader moves are large enough to see and small enough to be hidden by a sample**,
 which is why every row in this section that is quoted carries its N.
+
+
+## 20. The December 2026 board: three primary protocols, two not held out, and one judge that is not the benchmark's
+
+Gathered 2026-12-22 from the vendors' own pages, and added to `tools/competitor-ledger.json` (73 → 80 entries)
+because the ledger previously carried Recallium only through an aggregator's two-decimal transcription
+(98.41) and did not carry Renor or CoreSpeed at all. All three publish a protocol table on the same page as
+the score, which is the condition §1 asks for and the reason they can be recorded as `self` rows rather than
+as a competitor's table. The primary figures are **98.4** (492/500), **98.4** (492/500) and **94.2**
+(93.8 unlabelled); where older records here say 98.41 / 96.82 / 95.64, those were transcription of an
+aggregated table and the primary pages say 98.4 / 96.8 / 95.6.
+
+### 20.1 The rows, on LongMemEval-S with one answer per question
+
+| system | score | reader | judge | page / retrieval | held out | date |
+| --- | ---: | --- | --- | --- | --- | --- |
+| Recallium | **98.4** (492/500) | Claude Opus 5.5, agentic | `gpt-4o-2024-08-06`, official per-type prompts, T=0 | one search, up to 10 results, 3.8 average; 12.6k reader tokens per question (basis not stated) | not stated | 2026-09-30 |
+| Recallium | **90.2** (451/500) | GPT-4o, official LongMemEval reader script | same judge, same pages | same | not stated | 2026-09-30 |
+| Renor | **98.4** (492/500) | Claude Opus 5.5, xhigh effort | `gpt-4o-2024-08-06`, official prompt | deep search: top-K 50, 4,000-token budget; mean page 5,537, mean reader prompt 8,722 | **no** — developed on these 500; 394/400 on the 400 outside the 100-question dev set | 2026-10-27 |
+| Renor | **94.4** (472/500) | Claude Opus 5.5 | same judge, same pages | lean: top 20, 1,300-token budget | **no** | 2026-11-09 |
+| Renor | **60.4** | gpt-4o-mini | not restated on the page | official nightly, that day's defaults | no | 2026-10-19 |
+| CoreSpeed / Lore | **94.2** (93.8 unlabelled) | Gemini 3.5 Flash | **Gemini 3.5 Flash**, official prompts (commit `d6dc8b5`), T=0 | top 10 sessions, ~28k tokens/question; full-text + vector rank fusion, recall@10 0.99 | measured 2026-08 | 2026-08 |
+| **cortex (this arm)** | **93.45** (four-run mean) | deepseek-chat | self-built judge | 7,346 prompt tokens/question | — | S18 |
+
+Two cells decide how the table may be read. **Renor says on its own page that the number is not held out** —
+the defaults were chosen reading these same 500 questions, and each strong-model run is done once because it
+is paid. **CoreSpeed's judge is Gemini 3.5 Flash, not GPT-4o**, and the page prints that beside the score; it
+is the only top row whose judge is neither the official one nor unstated, and it is also the only one with an
+open-source engine and test code (`corespeed-io/lore`). Recallium is the only one of the three that states
+blind reading (question and memory ids replaced), one pass per reader, no best-of-N, and two further judges
+agreeing on 497–500 of 500 labels; its eight Opus 5.5 misses are itemised by cause (1 no evidence served,
+2 partial, 3 reader with all evidence on the page, 2 answers that should have declined).
+
+### 20.2 What the per-category splits add
+
+| capability | Recallium GPT-4o | Recallium Opus 5.5 | Renor deep (Opus 5.5) | CoreSpeed (Gemini 3.5 Flash) | cortex (S18 / registered S1–S5) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| single-session-user | 97.1 | 98.6 | 69/70 (98.6) | 97.1 | — |
+| single-session-assistant | 98.2 | 100.0 | 54/56 (96.4) | 100.0 | — |
+| single-session-preference | 80.0 | 100.0 | 30/30 (100.0) | 93.3 | — |
+| knowledge-update | 94.9 | 100.0 | 78/78 (100.0) | 94.9 | 90.6 |
+| multi-session | 85.0 | 98.5 | 131/133 (98.5) | 91.7 | **89.5** |
+| temporal-reasoning | 88.0 | 96.2 | 130/133 (97.7) | 92.5 | 94.5 |
+| abstention | 76.7 | 93.3 | — | — | 100.0 |
+| **overall** | **90.2** | **98.4** | **98.4** | **94.2** | **93.45** |
+
+The multi-session column is the one that matters for this project's weakest route: two of the three vendors
+reach 91.7–98.5 there, and Renor's mechanism sentence is "facts keep their history, a new value replaces the
+old one as the same fact; two searches, one ranking — facts first, then notes by meaning and by exact
+words". That is the write-path supersede mechanism this repository has already built and has gated (`off`)
+because the 500-question paired test did not separate it (Δ_net +2.0, p=0.8388, KU subgroup +4.75 with
+p=0.03125). The vendor numbers are not evidence that the gated mechanism works here — they are on a different
+reader and a different judge — they say only that the field's own best multi-session readings are carried by
+that shape of memory, which is the same shape that failed its gate here. Do not re-open it on this table.
+
+### 20.3 Three things the board changes, and one it does not
+
+1. **The ceiling is 98.4 on a strong reader, and the like-for-like row has not moved.** The highest published
+   QA is 98.4 (Recallium Opus 5.5, and Renor deep with the same reader); on a GPT-4o-class reader the highest
+   published figure is still Recallium **90.2**, 0.2 under this arm's registered 90.40 — at a different judge,
+   so the claim remains "not behind", not "ahead". The whole gap from 93.45 to 98.4 is in the reader tier, and
+   this repository has no measurement at an Opus-class reader yet, and reaching one is a new paid arm with
+   its own pre-registration; this section opens none.
+2. **The reader axis is not "small at the top".** §19.2 read the reader effect as shrinking as the baseline
+   gets stronger (22.6 > 10.64 > 4.70 > 1.4). Three identical-page pairs now sit above the Synap 1.4:
+   Recallium **+8.2** (GPT-4o 90.2 → Opus 5.5 98.4), Renor **+10.5** on the same lean pages
+   (Haiku 5.5 83.9 → Opus 5.5 94.4), and the Renor **+4.0** between lean and deep at a fixed reader is a
+   retrieval-budget effect, not a reader one. So the 1.4 is one vendor's configuration, not a law: four
+   vendors span 1.4–10.5 on the same swap direction.
+3. **Page depth buys points at a fixed reader, and the ladder is published by CoreSpeed**: extracted facts
+   2.8k tokens 87.8 < best chunks 13k 84.6 < top 5 sessions 14k 90.2 < top 10 sessions 28k 94.2, same engine
+   and reader. That is the same shape as this arm's own finding that gold-session delivery is not the
+   binding constraint (it is 100.0% session-level here); what differs is that their reader gets whole
+   sessions and this arm's budget cuts at the turn. It is a retrieval-side number, not a new mechanism.
+
+**It does not change** any registered reading, any gate, or the `I8` order. The ledger gains seven rows and
+the board gains a table that says what the top three actually claim; the next action is still the one §236.324
+lists, with two wording rules added: quote the **reader** beside any headline gap (98.4 is an Opus 5.5
+reading; 94.2 is a Gemini 3.5 Flash reading with a Gemini 3.5 Flash judge), and keep 90.2 (Recallium, GPT-4o,
+official prompts) as the like-for-like row rather than 98.4.

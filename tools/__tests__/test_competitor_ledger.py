@@ -110,6 +110,55 @@ class TestTheRealLedger:
         data = json.loads(r.stdout)
         assert not [row for row in data["spreads"] if row["system"].startswith("cortex")]
 
+    def test_the_primary_protocols_of_the_top_board_are_recorded(self) -> None:
+        # The ledger's opening sentence promises "every published number this arm can quote". The
+        # top three vendors published primary pages with explicit protocols, and quoting them from
+        # a competitor's aggregated table instead would put a second-hand rounding in the record:
+        # the primary page for Recallium says 98.4 (492/500), not 98.41. Pinned by reader so that
+        # deleting the recessive arm cannot make the vendor look like one configuration.
+        ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
+        rows = [
+            row
+            for row in ledger["entries"]
+            if row["dataset"] == "LongMemEval" and row["variant"] == "S"
+        ]
+        recallium = sorted(row["score"] for row in rows if row["system"] == "Recallium")
+        renor = sorted(row["score"] for row in rows if row["system"] == "Renor")
+        corespeed = sorted(row["score"] for row in rows if row["system"] == "CoreSpeed / Lore")
+        assert recallium == [90.2, 98.4], recallium
+        assert renor == [60.4, 94.4, 98.4], renor
+        assert corespeed == [93.8, 94.2], corespeed
+        for row in rows:
+            if row["system"] == "Recallium" or (
+                row["system"] == "Renor" and row["score"] != 60.4
+            ):
+                assert row["judge"].startswith("gpt-4o-2024-08-06"), row
+            if row["system"] == "Renor" and row["score"] == 60.4:
+                # The page does not restate the judge for its nightly run, so the row records the
+                # absence instead of borrowing the judge from the Opus 5.5 run beside it.
+                assert row["judge"] == "unknown", row
+            if row["system"] == "CoreSpeed / Lore":
+                # The judge is the same model as the reader, not the benchmark's GPT-4o: a row
+                # that hid this would sit in the official-judge group it does not belong to.
+                assert row["judge"].startswith("Gemini 3.5 Flash"), row
+
+    def test_a_vendor_that_states_its_own_limit_keeps_it(self) -> None:
+        # Renor publishes its non-held-out status on the same page as the score, and CoreSpeed
+        # publishes the labelled/unlabelled split in a footnote. Both are conditions of the
+        # number, so the record has to carry them beside the score rather than in a separate
+        # summary that a later reader would not open.
+        ledger = json.loads(LEDGER.read_text(encoding="utf-8"))
+        renor_deep = next(
+            row
+            for row in ledger["entries"]
+            if row["system"] == "Renor" and row["score"] == 98.4
+        )
+        assert "not held out" in renor_deep["source"], renor_deep["source"]
+        assert "held-out" in renor_deep["note"], renor_deep["note"]
+        corespeed = [row for row in ledger["entries"] if row["system"] == "CoreSpeed / Lore"]
+        assert len({row["harness"] for row in corespeed}) == 2, corespeed
+        assert any("without question-type labels" in row["source"] for row in corespeed)
+
 
 class TestTheSixTuple:
     def test_a_judge_difference_is_not_absorbed_into_one_group(self, tmp_path: Path) -> None:
