@@ -1,0 +1,2210 @@
+{
+  "what": "Gold item names for the 94 enumeration questions of LongMemEval-S (MR, non-abstention)",
+  "tool": "tools/i8-item-gold.mjs",
+  "dataset": "longmemeval_s_cleaned.json",
+  "meta": {
+    "arm": "i8-item-gold",
+    "model": "deepseek-chat",
+    "temperature": 0,
+    "maxCompletionTokens": 1200,
+    "budgetCny": 5,
+    "population": 94,
+    "calls": 94,
+    "promptTokens": 831320,
+    "completionTokens": 2562,
+    "spentCny": 1.683136,
+    "failedCalls": 0,
+    "budgetStopped": 0,
+    "parseFailures": 0,
+    "truncated": 0,
+    "complete": true,
+    "errors": []
+  },
+  "summary": {
+    "questions": 94,
+    "parsed": 94,
+    "parseRate": 1,
+    "items": 283,
+    "grounded": 269,
+    "groundedRate": 0.950530035335689,
+    "questionsAllGrounded": 86,
+    "countQuestions": 27,
+    "countConsistent": 25,
+    "countRate": 0.9259259259259259,
+    "relations": {
+      "count": 39,
+      "sum": 39,
+      "argmax": 2,
+      "other": 14
+    }
+  },
+  "questions": [
+    {
+      "id": "0a995998",
+      "question": "How many items of clothing do I need to pick up or return from a store?",
+      "answer": "3",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "navy blue blazer",
+          "grounded": true
+        },
+        {
+          "text": "boots",
+          "grounded": true
+        },
+        {
+          "text": "new pair",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "6d550036",
+      "question": "How many projects have I led or am currently leading?",
+      "answer": "2",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Marketing Research class project",
+          "grounded": true
+        },
+        {
+          "text": "solo project for my Data Mining class",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "gpt4_59c863d7",
+      "question": "How many model kits have I worked on or bought?",
+      "answer": "I have worked on or bought five model kits. The scales of the models are: Revell F-15 Eagle (scale not mentioned), Tamiya 1/48 scale Spitfire Mk.V, 1/16 scale German Tiger I tank, 1/72 scale B-29 bomber, and 1/24 scale '69 Camaro.",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Revell F-15 Eagle kit",
+          "grounded": true
+        },
+        {
+          "text": "Tamiya 1/48 scale Spitfire Mk.V",
+          "grounded": true
+        },
+        {
+          "text": "1/16 scale German Tiger I tank",
+          "grounded": true
+        },
+        {
+          "text": "1/72 scale B-29 bomber",
+          "grounded": true
+        },
+        {
+          "text": "1/24 scale '69 Camaro",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "b5ef892d",
+      "question": "How many days did I spend on camping trips in the United States this year?",
+      "answer": "8 days.",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "7-day family road trip",
+          "grounded": true
+        },
+        {
+          "text": "5-day camping trip",
+          "grounded": true
+        },
+        {
+          "text": "3-day solo camping trip",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "e831120c",
+      "question": "How many weeks did it take me to watch all the Marvel Cinematic Universe movies and the main Star Wars films?",
+      "answer": "3.5 weeks",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "all 22 Marvel Cinematic Universe movies in two weeks",
+          "grounded": true
+        },
+        {
+          "text": "all the main films in a week and a half",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "3a704032",
+      "question": "How many plants did I acquire in the last month?",
+      "answer": "3",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "peace lily",
+          "grounded": true
+        },
+        {
+          "text": "succulent",
+          "grounded": true
+        },
+        {
+          "text": "snake plant",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "gpt4_d84a3211",
+      "question": "How much total money have I spent on bike-related expenses since the start of the year?",
+      "answer": "$185",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "replace the chain",
+          "grounded": true
+        },
+        {
+          "text": "new set of bike lights",
+          "grounded": true
+        },
+        {
+          "text": "Bell Zephyr helmet",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "aae3761f",
+      "question": "How many hours in total did I spend driving to my three road trip destinations combined?",
+      "answer": "15 hours for getting to the three destinations (or 30 hours for the round trip)",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "four hours to drive there",
+          "grounded": true
+        },
+        {
+          "text": "drove for five hours",
+          "grounded": true
+        },
+        {
+          "text": "drove for six hours",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "gpt4_f2262a51",
+      "question": "How many different doctors did I visit?",
+      "answer": "I visited three different doctors: a primary care physician, an ENT specialist, and a dermatologist.",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "primary care physician",
+          "grounded": true
+        },
+        {
+          "text": "ENT specialist",
+          "grounded": true
+        },
+        {
+          "text": "dermatologist",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "dd2973ad",
+      "question": "What time did I go to bed on the day before I had a doctor's appointment?",
+      "answer": "2 AM",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "2 AM",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "c4a1ceb8",
+      "question": "How many different types of citrus fruits have I used in my cocktail recipes?",
+      "answer": "3",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "orange",
+          "grounded": true
+        },
+        {
+          "text": "lime",
+          "grounded": true
+        },
+        {
+          "text": "lemon",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "gpt4_a56e767c",
+      "question": "How many movie festivals that I attended?",
+      "answer": "I attended four movie festivals.",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Austin Film Festival",
+          "grounded": true
+        },
+        {
+          "text": "Portland Film Festival",
+          "grounded": true
+        },
+        {
+          "text": "AFI Fest",
+          "grounded": true
+        },
+        {
+          "text": "Seattle International Film Festival",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "6cb6f249",
+      "question": "How many days did I take social media breaks in total?",
+      "answer": "17 days",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "10-day break in mid-February",
+          "grounded": true
+        },
+        {
+          "text": "week-long break from it in mid-January",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "46a3abf7",
+      "question": "How many tanks do I currently have, including the one I set up for my friend's kid?",
+      "answer": "3",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "community tank",
+          "grounded": true
+        },
+        {
+          "text": "5-gallon tank",
+          "grounded": true
+        },
+        {
+          "text": "20-gallon community tank",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "36b9f61e",
+      "question": "What is the total amount I spent on luxury items in the past few months?",
+      "answer": "$2,500",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "luxury evening gown",
+          "grounded": true
+        },
+        {
+          "text": "designer handbag from Gucci",
+          "grounded": false
+        },
+        {
+          "text": "leather boots from a high-end Italian designer",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "28dc39ac",
+      "question": "How many hours have I spent playing games in total?",
+      "answer": "140 hours",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "70 hours playing Assassin's Creed Odyssey",
+          "grounded": true
+        },
+        {
+          "text": "5 hours to finish",
+          "grounded": true
+        },
+        {
+          "text": "30 hours to finish",
+          "grounded": true
+        },
+        {
+          "text": "10 hours to complete",
+          "grounded": true
+        },
+        {
+          "text": "25 hours to complete",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "gpt4_2f8be40d",
+      "question": "How many weddings have I attended in this year?",
+      "answer": "I attended three weddings. The couples were Rachel and Mike, Emily and Sarah, and Jen and Tom.",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Rachel and Mike",
+          "grounded": false
+        },
+        {
+          "text": "Emily and Sarah",
+          "grounded": false
+        },
+        {
+          "text": "Jen and Tom",
+          "grounded": false
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "2e6d26dc",
+      "question": "How many babies were born to friends and family members in the last few months?",
+      "answer": "5",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Jasper",
+          "grounded": true
+        },
+        {
+          "text": "Max",
+          "grounded": true
+        },
+        {
+          "text": "Charlotte",
+          "grounded": true
+        },
+        {
+          "text": "Ava and Lily",
+          "grounded": true
+        }
+      ],
+      "countConsistent": false
+    },
+    {
+      "id": "gpt4_15e38248",
+      "question": "How many pieces of furniture did I buy, assemble, sell, or fix in the past few months?",
+      "answer": "4",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "new coffee table",
+          "grounded": true
+        },
+        {
+          "text": "new mattress",
+          "grounded": true
+        },
+        {
+          "text": "IKEA bookshelf",
+          "grounded": true
+        },
+        {
+          "text": "kitchen table",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "88432d0a",
+      "question": "How many times did I bake something in the past two weeks?",
+      "answer": "4",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "new bread recipe using sourdough starter",
+          "grounded": true
+        },
+        {
+          "text": "chocolate cake",
+          "grounded": true
+        },
+        {
+          "text": "whole wheat baguette",
+          "grounded": true
+        },
+        {
+          "text": "batch of cookies",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "80ec1f4f",
+      "question": "How many different museums or galleries did I visit in the month of February?",
+      "answer": "2",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "The Art Cube",
+          "grounded": true
+        },
+        {
+          "text": "Natural History Museum",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "d23cf73b",
+      "question": "How many different cuisines have I learned to cook or tried out in the past few months?",
+      "answer": "4",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Ethiopian restaurant",
+          "grounded": true
+        },
+        {
+          "text": "Indian cuisine",
+          "grounded": true
+        },
+        {
+          "text": "Korean bibimbap",
+          "grounded": true
+        },
+        {
+          "text": "vegan cuisine",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "gpt4_7fce9456",
+      "question": "How many properties did I view before making an offer on the townhouse in the Brookside neighborhood?",
+      "answer": "I viewed four properties before making an offer on the townhouse in the Brookside neighborhood. The reasons I didn't make an offer on them were: the kitchen of the bungalow needed serious renovation, the property in Cedar Creek was out of my budget, the noise from the highway was a deal-breaker for the 1-bedroom condo, and my offer on the 2-bedroom condo was rejected due to a higher bid.",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "bungalow",
+          "grounded": true
+        },
+        {
+          "text": "property in Cedar Creek",
+          "grounded": true
+        },
+        {
+          "text": "1-bedroom condo",
+          "grounded": true
+        },
+        {
+          "text": "2-bedroom condo",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "d682f1a2",
+      "question": "How many different types of food delivery services have I used recently?",
+      "answer": "3",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Domino's Pizza",
+          "grounded": true
+        },
+        {
+          "text": "Uber Eats",
+          "grounded": true
+        },
+        {
+          "text": "Fresh Fusion",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "7024f17c",
+      "question": "How many hours of jogging and yoga did I do last week?",
+      "answer": "0.5 hours",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "30-minute jog",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "gpt4_5501fe77",
+      "question": "Which social media platform did I gain the most followers on over the past month?",
+      "answer": "TikTok",
+      "parseOk": true,
+      "note": "",
+      "relation": "argmax",
+      "items": [
+        {
+          "text": "Twitter follower count",
+          "grounded": true
+        },
+        {
+          "text": "TikTok",
+          "grounded": true
+        },
+        {
+          "text": "Facebook follower count",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "gpt4_2ba83207",
+      "question": "Which grocery store did I spend the most money at in the past month?",
+      "answer": "Thrive Market",
+      "parseOk": true,
+      "note": "",
+      "relation": "argmax",
+      "items": [
+        {
+          "text": "Thrive Market",
+          "grounded": true
+        },
+        {
+          "text": "Walmart",
+          "grounded": true
+        },
+        {
+          "text": "Trader Joe's",
+          "grounded": true
+        },
+        {
+          "text": "Publix",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "2ce6a0f2",
+      "question": "How many different art-related events did I attend in the past month?",
+      "answer": "4",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Art Afternoon event",
+          "grounded": true
+        },
+        {
+          "text": "lecture on 'The Evolution of Street Art'",
+          "grounded": false
+        },
+        {
+          "text": "'Women in Art' exhibition",
+          "grounded": true
+        },
+        {
+          "text": "guided tour at the History Museum",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "00ca467f",
+      "question": "How many doctor's appointments did I go to in March?",
+      "answer": "2",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "follow-up appointment with my orthopedic surgeon",
+          "grounded": true
+        },
+        {
+          "text": "appointment with my primary care physician",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "b3c15d39",
+      "question": "How many days did it take for me to receive the new remote shutter release after I ordered it?",
+      "answer": "5 days. 6 days (including the last day) is also acceptable.",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "new remote shutter release",
+          "grounded": true
+        },
+        {
+          "text": "ordered a new one online",
+          "grounded": true
+        },
+        {
+          "text": "ordered a new remote shutter release",
+          "grounded": true
+        },
+        {
+          "text": "arrived on February 10th",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "gpt4_31ff4165",
+      "question": "How many health-related devices do I use in a day?",
+      "answer": "4",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Fitbit Versa 3 smartwatch",
+          "grounded": true
+        },
+        {
+          "text": "hearing aids",
+          "grounded": true
+        },
+        {
+          "text": "nebulizer machine",
+          "grounded": true
+        },
+        {
+          "text": "Accu-Chek Aviva Nano system",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "eeda8a6d",
+      "question": "How many fish are there in total in both of my aquariums?",
+      "answer": "17",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "10 neon tetras",
+          "grounded": true
+        },
+        {
+          "text": "5 golden honey gouramis",
+          "grounded": true
+        },
+        {
+          "text": "small pleco catfish",
+          "grounded": true
+        },
+        {
+          "text": "betta fish, Bubbles",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "2788b940",
+      "question": "How many fitness classes do I attend in a typical week?",
+      "answer": "5",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Zumba classes on Tuesdays",
+          "grounded": true
+        },
+        {
+          "text": "Zumba classes on Thursdays",
+          "grounded": false
+        },
+        {
+          "text": "BodyPump class on Mondays",
+          "grounded": true
+        },
+        {
+          "text": "yoga class on Sundays",
+          "grounded": false
+        },
+        {
+          "text": "Hip Hop Abs class on Saturdays",
+          "grounded": false
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "60bf93ed",
+      "question": "How many days did it take for my laptop backpack to arrive after I bought it?",
+      "answer": "5 days. 6 days (including the last day) is also acceptable.",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "bought it from Amazon on 1/15",
+          "grounded": true
+        },
+        {
+          "text": "arrived on 1/20",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "9d25d4e0",
+      "question": "How many pieces of jewelry did I acquire in the last two months?",
+      "answer": "3",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "emerald earrings",
+          "grounded": true
+        },
+        {
+          "text": "silver necklace with pendant",
+          "grounded": true
+        },
+        {
+          "text": "engagement ring",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "129d1232",
+      "question": "How much money did I raise in total through all the charity events I participated in?",
+      "answer": "$5,850",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "$250 through sponsors",
+          "grounded": true
+        },
+        {
+          "text": "raised $600",
+          "grounded": true
+        },
+        {
+          "text": "raise $5,000",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "60472f9c",
+      "question": "How many projects have I been working on simultaneously, excluding my thesis?",
+      "answer": "2",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Data Mining project",
+          "grounded": true
+        },
+        {
+          "text": "Database Systems project",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "gpt4_194be4b3",
+      "question": "How many musical instruments do I currently own?",
+      "answer": "I currently own 4 musical instruments. I've had the Fender Stratocaster electric guitar for 5 years, the Yamaha FG800 acoustic guitar for 8 years, the 5-piece Pearl Export drum set for an unspecified amount of time, and the Korg B1 piano for 3 years.",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Fender Stratocaster electric guitar",
+          "grounded": true
+        },
+        {
+          "text": "Yamaha FG800 acoustic guitar",
+          "grounded": false
+        },
+        {
+          "text": "5-piece Pearl Export drum set",
+          "grounded": true
+        },
+        {
+          "text": "Korg B1 piano",
+          "grounded": false
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "a9f6b44c",
+      "question": "How many bikes did I service or plan to service in March?",
+      "answer": "2",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "commuter bike",
+          "grounded": true
+        },
+        {
+          "text": "road bike",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "d851d5ba",
+      "question": "How much money did I raise for charity in total?",
+      "answer": "$3,750",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "raised $1,000",
+          "grounded": true
+        },
+        {
+          "text": "raised $250",
+          "grounded": true
+        },
+        {
+          "text": "raised $500",
+          "grounded": false
+        },
+        {
+          "text": "raise $2,000",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "5a7937c8",
+      "question": "How many days did I spend participating in faith-related activities in December?",
+      "answer": "3 days.",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "church's annual holiday food drive",
+          "grounded": true
+        },
+        {
+          "text": "midnight mass on Christmas Eve",
+          "grounded": true
+        },
+        {
+          "text": "Bible study on this same topic",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "gpt4_ab202e7f",
+      "question": "How many kitchen items did I replace or fix?",
+      "answer": "I replaced or fixed five items: the kitchen faucet, the kitchen mat, the toaster, the coffee maker, and the kitchen shelves.",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "kitchen faucet",
+          "grounded": true
+        },
+        {
+          "text": "kitchen mat",
+          "grounded": true
+        },
+        {
+          "text": "toaster",
+          "grounded": true
+        },
+        {
+          "text": "coffee maker",
+          "grounded": true
+        },
+        {
+          "text": "kitchen shelves",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "gpt4_e05b82a6",
+      "question": "How many times did I ride rollercoasters across all the events I attended from July to October?",
+      "answer": "10 times",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "Revenge of the Mummy rollercoaster three times",
+          "grounded": true
+        },
+        {
+          "text": "Xcelerator rollercoaster",
+          "grounded": true
+        },
+        {
+          "text": "Space Mountain: Ghost Galaxy three times",
+          "grounded": true
+        },
+        {
+          "text": "Mako, Kraken, and Manta rollercoasters",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "gpt4_731e37d7",
+      "question": "How much total money did I spend on attending workshops in the last four months?",
+      "answer": "$720",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "paid $20 to attend",
+          "grounded": true
+        },
+        {
+          "text": "paid $200 to attend",
+          "grounded": true
+        },
+        {
+          "text": "paid $500 to attend",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "edced276",
+      "question": "How many days did I spend in total traveling in Hawaii and in New York City?",
+      "answer": "15 days",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "solo trip to New York City for five days",
+          "grounded": true
+        },
+        {
+          "text": "10-day so far in advance",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "10d9b85a",
+      "question": "How many days did I spend attending workshops, lectures, and conferences in April?",
+      "answer": "3 days",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "lecture on sustainable development",
+          "grounded": true
+        },
+        {
+          "text": "2-day workshop",
+          "grounded": true
+        },
+        {
+          "text": "workshop",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "e3038f8c",
+      "question": "How many rare items do I have in total?",
+      "answer": "99",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "12 rare figurines",
+          "grounded": true
+        },
+        {
+          "text": "57 rare records",
+          "grounded": true
+        },
+        {
+          "text": "5 rare books",
+          "grounded": true
+        },
+        {
+          "text": "25 rare coins",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "2b8f3739",
+      "question": "What is the total amount of money I earned from selling my products at the markets?",
+      "answer": "$495",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "15 jars of my homemade jam",
+          "grounded": true
+        },
+        {
+          "text": "20 potted herb plants",
+          "grounded": true
+        },
+        {
+          "text": "12 bunches of fresh organic herbs",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "1a8a66a6",
+      "question": "How many magazine subscriptions do I currently have?",
+      "answer": "2",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "The New Yorker",
+          "grounded": true
+        },
+        {
+          "text": "Architectural Digest",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "c2ac3c61",
+      "question": "How many online courses have I completed in total?",
+      "answer": "5",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "three courses on Coursera",
+          "grounded": true
+        },
+        {
+          "text": "two courses on edX",
+          "grounded": true
+        },
+        {
+          "text": "three courses on Coursera",
+          "grounded": true
+        },
+        {
+          "text": "two courses on edX",
+          "grounded": true
+        },
+        {
+          "text": "three courses on Coursera",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "bf659f65",
+      "question": "How many music albums or EPs have I purchased or downloaded?",
+      "answer": "3",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Happier Than Ever",
+          "grounded": true
+        },
+        {
+          "text": "Midnight Sky",
+          "grounded": true
+        },
+        {
+          "text": "Tame Impala vinyl",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "gpt4_372c3eed",
+      "question": "How many years in total did I spend in formal education from high school to the completion of my Bachelor's degree?",
+      "answer": "10 years",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "Arcadia High School from 2010 to 2014",
+          "grounded": true
+        },
+        {
+          "text": "four years to complete",
+          "grounded": true
+        },
+        {
+          "text": "Associate's degree in Computer Science",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "gpt4_2f91af09",
+      "question": "How many total pieces of writing have I completed since I started writing again three weeks ago, including short stories, poems, and pieces for the writing challenge?",
+      "answer": "23",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "17 poems",
+          "grounded": true
+        },
+        {
+          "text": "five short stories",
+          "grounded": true
+        },
+        {
+          "text": "piece titled \"The Smell of Old Books\"",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "81507db6",
+      "question": "How many graduation ceremonies have I attended in the past three months?",
+      "answer": "3",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "nephew Jack's eighth grade graduation ceremony",
+          "grounded": true
+        },
+        {
+          "text": "little cousin Emma's preschool graduation",
+          "grounded": true
+        },
+        {
+          "text": "colleague Alex's graduation",
+          "grounded": true
+        },
+        {
+          "text": "best friend Rachel's master's degree graduation ceremony",
+          "grounded": true
+        }
+      ],
+      "countConsistent": false
+    },
+    {
+      "id": "d3ab962e",
+      "question": "What is the total distance of the hikes I did on two consecutive weekends?",
+      "answer": "8 miles",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "3-mile loop trail",
+          "grounded": true
+        },
+        {
+          "text": "5-mile hike",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "2311e44b",
+      "question": "How many pages do I have left to read in 'The Nightingale'?",
+      "answer": "190",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "The Nightingale",
+          "grounded": true
+        },
+        {
+          "text": "page 250",
+          "grounded": true
+        },
+        {
+          "text": "440 pages",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "4f54b7c9",
+      "question": "How many antique items did I inherit or acquire from my family members?",
+      "answer": "5",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "antique tea set",
+          "grounded": true
+        },
+        {
+          "text": "vintage typewriter",
+          "grounded": true
+        },
+        {
+          "text": "vintage diamond necklace",
+          "grounded": true
+        },
+        {
+          "text": "antique music box",
+          "grounded": true
+        },
+        {
+          "text": "depression-era glassware",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "85fa3a3f",
+      "question": "What is the total cost of the new food bowl, measuring cup, dental chews, and flea and tick collar I got for Max?",
+      "answer": "$50",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "new stainless steel food bowl",
+          "grounded": true
+        },
+        {
+          "text": "measuring cup",
+          "grounded": true
+        },
+        {
+          "text": "dental chews",
+          "grounded": true
+        },
+        {
+          "text": "flea and tick collar",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "51c32626",
+      "question": "When did I submit my research paper on sentiment analysis?",
+      "answer": "February 1st",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "research paper on sentiment analysis",
+          "grounded": true
+        },
+        {
+          "text": "submitted to ACL",
+          "grounded": true
+        },
+        {
+          "text": "submission date was February 1st",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "f35224e0",
+      "question": "What is the total number of episodes I've listened to from 'How I Built This' and 'My Favorite Murder'?",
+      "answer": "27",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "episode 12 of the \"My Favorite Murder\" podcast",
+          "grounded": true
+        },
+        {
+          "text": "around 15 episodes so far",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "6456829e",
+      "question": "How many plants did I initially plant for tomatoes and cucumbers?",
+      "answer": "8",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "3 plants",
+          "grounded": true
+        },
+        {
+          "text": "5 tomato plants",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "a4996e51",
+      "question": "How many hours do I work in a typical week during peak campaign seasons?",
+      "answer": "50",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "working up to 50 hours per week",
+          "grounded": true
+        },
+        {
+          "text": "working extended hours (up to 50 hours/week)",
+          "grounded": true
+        },
+        {
+          "text": "often working up to 50 hours/week",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "60036106",
+      "question": "What was the total number of people reached by my Facebook ad campaign and Instagram influencer collaboration?",
+      "answer": "12,000",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "reached around 2,000 people",
+          "grounded": true
+        },
+        {
+          "text": "her 10,000 followers",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "681a1674",
+      "question": "How many Marvel movies did I re-watch?",
+      "answer": "2",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "Avengers: Endgame",
+          "grounded": true
+        },
+        {
+          "text": "Spider-Man: No Way Home",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "e25c3b8d",
+      "question": "How much did I save on the designer handbag at TK Maxx?",
+      "answer": "$300",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "designer handbag",
+          "grounded": true
+        },
+        {
+          "text": "TK Maxx",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "4adc0475",
+      "question": "What is the total number of goals and assists I have in the recreational indoor soccer league?",
+      "answer": "5",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "scored 3 goals",
+          "grounded": true
+        },
+        {
+          "text": "two assists",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "4bc144e2",
+      "question": "How much did I spend on car wash and parking ticket?",
+      "answer": "$65",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "car wash on February 3rd",
+          "grounded": true
+        },
+        {
+          "text": "parking ticket on January 5th",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "ef66a6e5",
+      "question": "How many sports have I played competitively in the past?",
+      "answer": "two",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "swim competitively in college",
+          "grounded": true
+        },
+        {
+          "text": "playing soccer and tennis",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "5025383b",
+      "question": "What are the two hobbies that led me to join online communities?",
+      "answer": "photography and cooking",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "photography",
+          "grounded": true
+        },
+        {
+          "text": "cooking",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "9ee3ecd6",
+      "question": "How many points do I need to earn to redeem a free skincare product at Sephora?",
+      "answer": "100",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "free skincare product",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "3fdac837",
+      "question": "What is the total number of days I spent in Japan and Chicago?",
+      "answer": "11 days (or 12 days, if April 15th to 22nd is considered as 8 days)",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "last 4-day trip to Chicago",
+          "grounded": true
+        },
+        {
+          "text": "April 15th to 22nd",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "720133ac",
+      "question": "What is the total cost of Lola's vet visit and flea medication?",
+      "answer": "$75",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "discounted consultation fee of $50",
+          "grounded": true
+        },
+        {
+          "text": "$25 for a 3-month supply",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "8979f9ec",
+      "question": "What is the total number of lunch meals I got from the chicken fajitas and lentil soup?",
+      "answer": "8 meals",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "third meal I got from my chicken fajitas",
+          "grounded": true
+        },
+        {
+          "text": "lentil soup that lasted me for 5 lunches",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "0100672e",
+      "question": "How much did I spend on each coffee mug for my coworkers?",
+      "answer": "$12",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "$60 on coffee mugs",
+          "grounded": true
+        },
+        {
+          "text": "5 coffee mugs with funny quotes",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "a96c20ee",
+      "question": "At which university did I present a poster on my thesis research?",
+      "answer": "Harvard University",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "Harvard University",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "1c549ce4",
+      "question": "What is the total cost of the car cover and detailing spray I purchased?",
+      "answer": "$140",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "waterproof car cover",
+          "grounded": true
+        },
+        {
+          "text": "detailing spray",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "6c49646a",
+      "question": "What is the total distance I covered in my four road trips?",
+      "answer": "3,000 miles",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "1,800 miles",
+          "grounded": true
+        },
+        {
+          "text": "1,200 miles",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "1192316e",
+      "question": "What is the total time it takes I to get ready and commute to work?",
+      "answer": "an hour and a half",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "about an hour to get ready",
+          "grounded": true
+        },
+        {
+          "text": "30 minutes",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "67e0d0f2",
+      "question": "What is the total number of online courses I've completed?",
+      "answer": "20",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "previous 8 edX courses",
+          "grounded": true
+        },
+        {
+          "text": "12 courses on Coursera",
+          "grounded": true
+        },
+        {
+          "text": "online courses on edX",
+          "grounded": true
+        },
+        {
+          "text": "Machine Learning course",
+          "grounded": true
+        },
+        {
+          "text": "Data Visualization with Python",
+          "grounded": true
+        },
+        {
+          "text": "Data Visualization with Matplotlib",
+          "grounded": true
+        },
+        {
+          "text": "Matplotlib for Data Visualization",
+          "grounded": true
+        },
+        {
+          "text": "Data Visualization with Seaborn",
+          "grounded": true
+        },
+        {
+          "text": "Seaborn for Data Visualization",
+          "grounded": true
+        },
+        {
+          "text": "Visualizing Data with Seaborn",
+          "grounded": true
+        },
+        {
+          "text": "Data Visualization with Python: Matplotlib and Seaborn",
+          "grounded": true
+        },
+        {
+          "text": "Python Data Visualization: Matplotlib, Seaborn, and Plotly",
+          "grounded": true
+        },
+        {
+          "text": "Interactive Data Visualization with Bokeh",
+          "grounded": true
+        },
+        {
+          "text": "Data Visualization with Plotly",
+          "grounded": true
+        },
+        {
+          "text": "Introduction to Data Visualization with Python",
+          "grounded": true
+        },
+        {
+          "text": "DataCamp's Introduction to R",
+          "grounded": true
+        },
+        {
+          "text": "DataCamp's Data Science with Python and R",
+          "grounded": true
+        },
+        {
+          "text": "Data Visualization by University of California, Berkeley",
+          "grounded": true
+        },
+        {
+          "text": "Big Data Specialization",
+          "grounded": true
+        },
+        {
+          "text": "NoSQL Databases",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "bb7c3b45",
+      "question": "How much did I save on the Jimmy Choo heels?",
+      "answer": "$300",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "Jimmy Choo heels",
+          "grounded": true
+        },
+        {
+          "text": "$200",
+          "grounded": true
+        },
+        {
+          "text": "$500",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "60159905",
+      "question": "How many dinner parties have I attended in the past month?",
+      "answer": "three",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "BBQ at Mike's place",
+          "grounded": false
+        },
+        {
+          "text": "dinner party at Alex's place",
+          "grounded": false
+        },
+        {
+          "text": "Italian feast at Sarah's place",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "ef9cf60a",
+      "question": "How much did I spend on gifts for my sister?",
+      "answer": "$300",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "silver necklace with a small pendant",
+          "grounded": true
+        },
+        {
+          "text": "gift card to her favorite spa",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "73d42213",
+      "question": "What time did I reach the clinic on Monday?",
+      "answer": "9:00 AM",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "9:00 AM",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "bc149d6b",
+      "question": "What is the total weight of the new feed I purchased in the past two months?",
+      "answer": "70 pounds",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "50-pound batch",
+          "grounded": true
+        },
+        {
+          "text": "20 pounds of organic scratch grains",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "09ba9854",
+      "question": "How much will I save by taking the train from the airport to my hotel instead of a taxi?",
+      "answer": "$50",
+      "parseOk": true,
+      "note": "",
+      "relation": "other",
+      "items": [
+        {
+          "text": "taxi from the airport",
+          "grounded": true
+        },
+        {
+          "text": "train from the airport",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "d6062bb9",
+      "question": "What is the total number of views on my most popular videos on YouTube and TikTok?",
+      "answer": "1,998",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "1,456 views",
+          "grounded": true
+        },
+        {
+          "text": "542 views",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "a3332713",
+      "question": "What is the total amount I spent on gifts for my coworker and brother?",
+      "answer": "$200",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "coworker's baby shower gift",
+          "grounded": true
+        },
+        {
+          "text": "brother's graduation gift",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "55241a1f",
+      "question": "What is the total number of comments on my recent Facebook Live session and my most popular YouTube video?",
+      "answer": "33",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "12 comments",
+          "grounded": true
+        },
+        {
+          "text": "21 comments",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "a08a253f",
+      "question": "How many days a week do I attend fitness classes?",
+      "answer": "4 days.",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "yoga class on Wednesdays",
+          "grounded": true
+        },
+        {
+          "text": "weightlifting class on Saturdays",
+          "grounded": true
+        },
+        {
+          "text": "Zumba classes on Tuesdays",
+          "grounded": true
+        },
+        {
+          "text": "Zumba classes on Thursdays",
+          "grounded": false
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "f0e564bc",
+      "question": "What is the total amount I spent on the designer handbag and high-end skincare products?",
+      "answer": "$1,300",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "Coach handbag",
+          "grounded": true
+        },
+        {
+          "text": "high-end skincare products",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "37f165cf",
+      "question": "What was the page count of the two novels I finished in January and March?",
+      "answer": "856",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "The Nightingale",
+          "grounded": true
+        },
+        {
+          "text": "416-page novel",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "8e91e7d9",
+      "question": "What is the total number of siblings I have?",
+      "answer": "4",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "3 sisters",
+          "grounded": true
+        },
+        {
+          "text": "a brother",
+          "grounded": true
+        },
+        {
+          "text": "10 females",
+          "grounded": true
+        },
+        {
+          "text": "4 males",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    },
+    {
+      "id": "87f22b4a",
+      "question": "How much have I made from selling eggs this month?",
+      "answer": "$120",
+      "parseOk": true,
+      "note": "",
+      "relation": "sum",
+      "items": [
+        {
+          "text": "40 dozen eggs",
+          "grounded": true
+        },
+        {
+          "text": "$3 a dozen",
+          "grounded": true
+        }
+      ],
+      "countConsistent": null
+    },
+    {
+      "id": "21d02d0d",
+      "question": "How many fun runs did I miss in March due to work commitments?",
+      "answer": "2",
+      "parseOk": true,
+      "note": "",
+      "relation": "count",
+      "items": [
+        {
+          "text": "5K fun run on March 26th",
+          "grounded": true
+        },
+        {
+          "text": "run on March 5th",
+          "grounded": true
+        }
+      ],
+      "countConsistent": true
+    }
+  ],
+  "runId": "51094769414"
+}

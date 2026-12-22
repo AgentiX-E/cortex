@@ -1,0 +1,575 @@
+{
+  "what": "Item-level extractor coverage against the annotated gold item names on the 94 enumeration questions of LongMemEval-S (MR, non-abstention)",
+  "tool": "tools/item-coverage.mjs",
+  "dataset": "longmemeval_s_cleaned.json",
+  "gold": "i8-item-gold.json",
+  "goldRun": "51094769414",
+  "questions": 94,
+  "covered": 39,
+  "coverage": 0.4148936170212766,
+  "items": 269,
+  "itemCovered": 152,
+  "itemCoverage": 0.5650557620817844,
+  "medianCandidates": 1077,
+  "medianTurns": 24,
+  "compression": 44.875,
+  "gate": false,
+  "misses": [
+    {
+      "id": "6d550036",
+      "relation": "count",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "solo project for my Data Mining class"
+      ]
+    },
+    {
+      "id": "gpt4_59c863d7",
+      "relation": "count",
+      "items": 5,
+      "missing": 2,
+      "missingItems": [
+        "Tamiya 1/48 scale Spitfire Mk.V",
+        "1/16 scale German Tiger I tank"
+      ]
+    },
+    {
+      "id": "e831120c",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "all 22 Marvel Cinematic Universe movies in two weeks",
+        "all the main films in a week and a half"
+      ]
+    },
+    {
+      "id": "gpt4_d84a3211",
+      "relation": "sum",
+      "items": 3,
+      "missing": 1,
+      "missingItems": [
+        "new set of bike lights"
+      ]
+    },
+    {
+      "id": "aae3761f",
+      "relation": "sum",
+      "items": 3,
+      "missing": 3,
+      "missingItems": [
+        "four hours to drive there",
+        "drove for five hours",
+        "drove for six hours"
+      ]
+    },
+    {
+      "id": "6cb6f249",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "10-day break in mid-February",
+        "week-long break from it in mid-January"
+      ]
+    },
+    {
+      "id": "36b9f61e",
+      "relation": "sum",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "leather boots from a high-end Italian designer"
+      ]
+    },
+    {
+      "id": "28dc39ac",
+      "relation": "sum",
+      "items": 5,
+      "missing": 4,
+      "missingItems": [
+        "5 hours to finish",
+        "30 hours to finish",
+        "10 hours to complete",
+        "25 hours to complete"
+      ]
+    },
+    {
+      "id": "gpt4_2f8be40d",
+      "relation": "count",
+      "items": 0,
+      "missing": 0,
+      "missingItems": []
+    },
+    {
+      "id": "2e6d26dc",
+      "relation": "count",
+      "items": 4,
+      "missing": 1,
+      "missingItems": [
+        "Ava and Lily"
+      ]
+    },
+    {
+      "id": "88432d0a",
+      "relation": "count",
+      "items": 4,
+      "missing": 1,
+      "missingItems": [
+        "batch of cookies"
+      ]
+    },
+    {
+      "id": "gpt4_7fce9456",
+      "relation": "count",
+      "items": 4,
+      "missing": 1,
+      "missingItems": [
+        "property in Cedar Creek"
+      ]
+    },
+    {
+      "id": "2ce6a0f2",
+      "relation": "count",
+      "items": 3,
+      "missing": 2,
+      "missingItems": [
+        "'Women in Art' exhibition",
+        "guided tour at the History Museum"
+      ]
+    },
+    {
+      "id": "00ca467f",
+      "relation": "count",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "follow-up appointment with my orthopedic surgeon",
+        "appointment with my primary care physician"
+      ]
+    },
+    {
+      "id": "b3c15d39",
+      "relation": "other",
+      "items": 4,
+      "missing": 1,
+      "missingItems": [
+        "arrived on February 10th"
+      ]
+    },
+    {
+      "id": "2788b940",
+      "relation": "count",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "Zumba classes on Tuesdays",
+        "BodyPump class on Mondays"
+      ]
+    },
+    {
+      "id": "60bf93ed",
+      "relation": "other",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "bought it from Amazon on 1/15",
+        "arrived on 1/20"
+      ]
+    },
+    {
+      "id": "9d25d4e0",
+      "relation": "count",
+      "items": 3,
+      "missing": 1,
+      "missingItems": [
+        "silver necklace with pendant"
+      ]
+    },
+    {
+      "id": "129d1232",
+      "relation": "sum",
+      "items": 3,
+      "missing": 3,
+      "missingItems": [
+        "$250 through sponsors",
+        "raised $600",
+        "raise $5,000"
+      ]
+    },
+    {
+      "id": "d851d5ba",
+      "relation": "sum",
+      "items": 3,
+      "missing": 2,
+      "missingItems": [
+        "raised $1,000",
+        "raise $2,000"
+      ]
+    },
+    {
+      "id": "5a7937c8",
+      "relation": "count",
+      "items": 3,
+      "missing": 2,
+      "missingItems": [
+        "midnight mass on Christmas Eve",
+        "Bible study on this same topic"
+      ]
+    },
+    {
+      "id": "gpt4_e05b82a6",
+      "relation": "sum",
+      "items": 4,
+      "missing": 3,
+      "missingItems": [
+        "Revenge of the Mummy rollercoaster three times",
+        "Space Mountain: Ghost Galaxy three times",
+        "Mako, Kraken, and Manta rollercoasters"
+      ]
+    },
+    {
+      "id": "gpt4_731e37d7",
+      "relation": "sum",
+      "items": 3,
+      "missing": 3,
+      "missingItems": [
+        "paid $20 to attend",
+        "paid $200 to attend",
+        "paid $500 to attend"
+      ]
+    },
+    {
+      "id": "edced276",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "solo trip to New York City for five days",
+        "10-day so far in advance"
+      ]
+    },
+    {
+      "id": "10d9b85a",
+      "relation": "count",
+      "items": 3,
+      "missing": 1,
+      "missingItems": [
+        "lecture on sustainable development"
+      ]
+    },
+    {
+      "id": "2b8f3739",
+      "relation": "sum",
+      "items": 3,
+      "missing": 2,
+      "missingItems": [
+        "15 jars of my homemade jam",
+        "12 bunches of fresh organic herbs"
+      ]
+    },
+    {
+      "id": "c2ac3c61",
+      "relation": "count",
+      "items": 5,
+      "missing": 5,
+      "missingItems": [
+        "three courses on Coursera",
+        "two courses on edX",
+        "three courses on Coursera",
+        "two courses on edX",
+        "three courses on Coursera"
+      ]
+    },
+    {
+      "id": "bf659f65",
+      "relation": "count",
+      "items": 3,
+      "missing": 1,
+      "missingItems": [
+        "Happier Than Ever"
+      ]
+    },
+    {
+      "id": "gpt4_372c3eed",
+      "relation": "sum",
+      "items": 3,
+      "missing": 3,
+      "missingItems": [
+        "Arcadia High School from 2010 to 2014",
+        "four years to complete",
+        "Associate's degree in Computer Science"
+      ]
+    },
+    {
+      "id": "gpt4_2f91af09",
+      "relation": "sum",
+      "items": 3,
+      "missing": 1,
+      "missingItems": [
+        "piece titled \"The Smell of Old Books\""
+      ]
+    },
+    {
+      "id": "81507db6",
+      "relation": "count",
+      "items": 4,
+      "missing": 2,
+      "missingItems": [
+        "nephew Jack's eighth grade graduation ceremony",
+        "best friend Rachel's master's degree graduation ceremony"
+      ]
+    },
+    {
+      "id": "85fa3a3f",
+      "relation": "sum",
+      "items": 4,
+      "missing": 1,
+      "missingItems": [
+        "flea and tick collar"
+      ]
+    },
+    {
+      "id": "51c32626",
+      "relation": "other",
+      "items": 3,
+      "missing": 3,
+      "missingItems": [
+        "research paper on sentiment analysis",
+        "submitted to ACL",
+        "submission date was February 1st"
+      ]
+    },
+    {
+      "id": "f35224e0",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "episode 12 of the \"My Favorite Murder\" podcast",
+        "around 15 episodes so far"
+      ]
+    },
+    {
+      "id": "a4996e51",
+      "relation": "other",
+      "items": 3,
+      "missing": 3,
+      "missingItems": [
+        "working up to 50 hours per week",
+        "working extended hours (up to 50 hours/week)",
+        "often working up to 50 hours/week"
+      ]
+    },
+    {
+      "id": "60036106",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "reached around 2,000 people",
+        "her 10,000 followers"
+      ]
+    },
+    {
+      "id": "681a1674",
+      "relation": "count",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "Avengers: Endgame",
+        "Spider-Man: No Way Home"
+      ]
+    },
+    {
+      "id": "4bc144e2",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "car wash on February 3rd",
+        "parking ticket on January 5th"
+      ]
+    },
+    {
+      "id": "ef66a6e5",
+      "relation": "count",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "swim competitively in college",
+        "playing soccer and tennis"
+      ]
+    },
+    {
+      "id": "3fdac837",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "last 4-day trip to Chicago",
+        "April 15th to 22nd"
+      ]
+    },
+    {
+      "id": "720133ac",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "discounted consultation fee of $50",
+        "$25 for a 3-month supply"
+      ]
+    },
+    {
+      "id": "8979f9ec",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "third meal I got from my chicken fajitas",
+        "lentil soup that lasted me for 5 lunches"
+      ]
+    },
+    {
+      "id": "0100672e",
+      "relation": "other",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "$60 on coffee mugs",
+        "5 coffee mugs with funny quotes"
+      ]
+    },
+    {
+      "id": "6c49646a",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "1,800 miles",
+        "1,200 miles"
+      ]
+    },
+    {
+      "id": "1192316e",
+      "relation": "sum",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "about an hour to get ready"
+      ]
+    },
+    {
+      "id": "67e0d0f2",
+      "relation": "count",
+      "items": 20,
+      "missing": 16,
+      "missingItems": [
+        "12 courses on Coursera",
+        "online courses on edX",
+        "Data Visualization with Python",
+        "Data Visualization with Matplotlib",
+        "Matplotlib for Data Visualization",
+        "Data Visualization with Seaborn",
+        "Seaborn for Data Visualization",
+        "Visualizing Data with Seaborn",
+        "Data Visualization with Python: Matplotlib and Seaborn",
+        "Python Data Visualization: Matplotlib, Seaborn, and Plotly",
+        "Interactive Data Visualization with Bokeh",
+        "Data Visualization with Plotly",
+        "Introduction to Data Visualization with Python",
+        "DataCamp's Introduction to R",
+        "DataCamp's Data Science with Python and R",
+        "Data Visualization by University of California, Berkeley"
+      ]
+    },
+    {
+      "id": "60159905",
+      "relation": "count",
+      "items": 1,
+      "missing": 1,
+      "missingItems": [
+        "Italian feast at Sarah's place"
+      ]
+    },
+    {
+      "id": "ef9cf60a",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "silver necklace with a small pendant",
+        "gift card to her favorite spa"
+      ]
+    },
+    {
+      "id": "73d42213",
+      "relation": "other",
+      "items": 1,
+      "missing": 1,
+      "missingItems": [
+        "9:00 AM"
+      ]
+    },
+    {
+      "id": "bc149d6b",
+      "relation": "sum",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "20 pounds of organic scratch grains"
+      ]
+    },
+    {
+      "id": "09ba9854",
+      "relation": "other",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "taxi from the airport",
+        "train from the airport"
+      ]
+    },
+    {
+      "id": "d6062bb9",
+      "relation": "sum",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "1,456 views"
+      ]
+    },
+    {
+      "id": "a08a253f",
+      "relation": "count",
+      "items": 3,
+      "missing": 3,
+      "missingItems": [
+        "yoga class on Wednesdays",
+        "weightlifting class on Saturdays",
+        "Zumba classes on Tuesdays"
+      ]
+    },
+    {
+      "id": "8e91e7d9",
+      "relation": "count",
+      "items": 4,
+      "missing": 1,
+      "missingItems": [
+        "a brother"
+      ]
+    },
+    {
+      "id": "21d02d0d",
+      "relation": "count",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "5K fun run on March 26th",
+        "run on March 5th"
+      ]
+    }
+  ]
+}

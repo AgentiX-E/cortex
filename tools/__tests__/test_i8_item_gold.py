@@ -224,6 +224,25 @@ def test_annotate_record_grounds_items_and_checks_the_integer_count() -> None:
     assert out['broken']['parseOk'] is False and out['broken']['items'] == []
 
 
+def test_an_item_may_not_span_two_turns_to_ground_itself() -> None:
+    script = """
+    import { annotateRecord } from './tools/i8-item-gold.mjs';
+    const entry = {
+      question_id: 'q1', question: 'How many items?', answer: '2',
+      answer_session_ids: ['s1'], haystack_session_ids: ['s1'], haystack_dates: ['2023/02/15'],
+      haystack_sessions: [[
+        { role: 'user', content: 'I still need my hat' },
+        { role: 'assistant', content: 'boots are also waiting at the store.' },
+      ]],
+    };
+    const record = annotateRecord(entry, '{"relation": "count", "items": ["hat boots", "hat"]}');
+    console.log(JSON.stringify(record.items));
+    """
+    items = export(script)
+    assert items[0]['text'] == 'hat boots' and items[0]['grounded'] is False
+    assert items[1]['text'] == 'hat' and items[1]['grounded'] is True
+
+
 def test_the_run_records_every_question_and_prices_the_ledger(tmp_path: Path) -> None:
     dataset = [
         entry(

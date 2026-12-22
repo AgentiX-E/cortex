@@ -82,10 +82,10 @@ export function selectEnumeration(dataset) {
   );
 }
 
-/** The gold sessions as text: `[session k | date]` lines followed by `role: content` turns. */
-export function goldEvidence(entry) {
+/** The gold-session turns in order: each carries its session label and its own content. */
+export function goldTurns(entry) {
   const wanted = new Map((entry.answer_session_ids ?? []).map((id, index) => [id, index]));
-  const blocks = [];
+  const turns = [];
   const sessions = entry.haystack_sessions ?? [];
   const ids = entry.haystack_session_ids ?? [];
   const dates = entry.haystack_dates ?? [];
@@ -93,12 +93,25 @@ export function goldEvidence(entry) {
     const id = String(ids[index] ?? '');
     if (!wanted.has(id)) continue;
     const label = `[session ${wanted.get(id) + 1}${dates[index] ? ` | ${dates[index]}` : ''}]`;
-    const lines = [label];
     for (const turn of sessions[index]) {
-      lines.push(`${turn.role}: ${String(turn.content)}`);
+      turns.push({ label, role: turn.role, content: String(turn.content) });
     }
-    blocks.push(lines.join('\n'));
   }
+  return turns;
+}
+
+/** The gold sessions as text: `[session k | date]` lines followed by `role: content` turns. */
+export function goldEvidence(entry) {
+  const blocks = [];
+  let current = null;
+  for (const turn of goldTurns(entry)) {
+    if (current === null || current.label !== turn.label) {
+      if (current !== null) blocks.push(current.lines.join('\n'));
+      current = { label: turn.label, lines: [turn.label] };
+    }
+    current.lines.push(`${turn.role}: ${turn.content}`);
+  }
+  if (current !== null) blocks.push(current.lines.join('\n'));
   return blocks.join('\n\n');
 }
 
@@ -165,10 +178,16 @@ export function parseAnnotation(content) {
   return { parseOk: true, relation, items, note: '' };
 }
 
-/** One question's record: the annotation plus the two checks that make it usable as a label. */
+/**
+ * One question's record: the annotation plus the two checks that make it usable as a label.
+ *
+ * Grounding is checked **per turn**, not against the flattened session text: an item must be
+ * copied verbatim from one message, and flattening turns to one token stream would join the last
+ * word of one message to the first of the next and ground a phrase that no message states.
+ */
 export function annotateRecord(entry, replyContent) {
   const answer = typeof entry.answer === 'string' ? entry.answer : String(entry.answer);
-  const evidenceTokens = phraseTokens(goldEvidence(entry));
+  const turnTokens = goldTurns(entry).map((turn) => phraseTokens(turn.content));
   const parsed = parseAnnotation(replyContent);
   if (!parsed.parseOk) {
     return {
@@ -184,7 +203,7 @@ export function annotateRecord(entry, replyContent) {
   }
   const items = parsed.items.map((text) => {
     const tokens = phraseTokens(text);
-    return { text, grounded: containsTokens(evidenceTokens, tokens) };
+    return { text, grounded: turnTokens.some((tokensOfTurn) => containsTokens(tokensOfTurn, tokens)) };
   });
   const integerAnswer = /^\d+$/.test(answer.trim()) ? Number(answer.trim()) : null;
   const countConsistent =

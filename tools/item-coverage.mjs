@@ -381,7 +381,7 @@ function main() {
     tool: 'tools/item-coverage.mjs',
     dataset: path.basename(options.dataset),
     gold: path.basename(options.gold),
-    goldRun: gold.meta?.runId ?? null,
+    goldRun: gold.runId ?? gold.meta?.runId ?? null,
     ...readItemCoverage(dataset, gold),
   };
   if (options.out !== null) writeFileSync(options.out, `${JSON.stringify(reading, null, 2)}\n`);
