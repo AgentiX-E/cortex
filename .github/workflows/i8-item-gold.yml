@@ -1,0 +1,127 @@
+# I8 stage one, anchor repair: annotate the gold item names of the 94 enumeration questions.
+#
+# The first gate (tools/candidate-coverage.mjs) read the gold *answer string* as its anchor, and on
+# this population 80 of 94 answers are derived values (3, $185, 8 days) rather than items. This
+# workflow runs the annotator that writes the replacement labels -- registered in
+# docs/PREREGISTRATION-I8-ITEM-GOLD.md before the first call -- and uploads the JSON file. It is
+# dispatch-only: it bills a small number of deepseek-chat calls against the org secret and a
+# domain measurement is raised by hand and recorded, never fired by a commit.
+#
+# It does not run `pnpm check`: the Verify workflow owns the gate on every push, and this job only
+# needs the compiled packages the annotator imports (`classifyQuestionShape` from `dist`).
+name: I8 item-gold annotation
+
+on:
+  workflow_dispatch:
+    inputs:
+      budget_cny:
+        description: 'Ceiling on this annotation dispatch. DeepSeek is priced before every call over a prompt upper bound plus the completion ceiling; a call that would cross the budget is not sent and the arm stops with budgetStopped > 0'
+        required: false
+        default: '5'
+        type: string
+      model:
+        description: 'Annotator model line (the pre-registered one is deepseek-chat)'
+        required: false
+        default: 'deepseek-chat'
+        type: string
+      expected_sha:
+        description: 'Expected SHA-256 of longmemeval_s_cleaned.json (empty = print the digest and proceed)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+
+jobs:
+  annotate:
+    name: Annotate the 94 enumeration questions
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Download LongMemEval-S
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          EXPECTED_SHA: ${{ github.event.inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${{ github.workspace }}/data"
+          auth=()
+          if [ -n "${HF_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer ${HF_TOKEN}"); fi
+          curl -fL --retry 3 --retry-delay 5 "${auth[@]}" \
+            -o "${{ github.workspace }}/data/longmemeval_s_cleaned.json" \
+            "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_s_cleaned.json"
+          ACTUAL_SHA="$(sha256sum "${{ github.workspace }}/data/longmemeval_s_cleaned.json" | cut -d' ' -f1)"
+          echo "corpus sha256: $ACTUAL_SHA"
+          echo "corpus bytes : $(stat -c%s "${{ github.workspace }}/data/longmemeval_s_cleaned.json")"
+          if [ -n "${EXPECTED_SHA:-}" ]; then
+            printf '%s  longmemeval_s_cleaned.json\n' "$EXPECTED_SHA" | sha256sum --check --strict -
+          fi
+
+      - name: Annotate the 94 enumeration questions
+        env:
+          BUDGET_CNY: ${{ github.event.inputs.budget_cny }}
+          MODEL: ${{ github.event.inputs.model }}
+        run: |
+          set -euo pipefail
+          node tools/i8-item-gold.mjs \
+            --dataset "${{ github.workspace }}/data/longmemeval_s_cleaned.json" \
+            --out "${{ github.workspace }}/i8-item-gold.json" \
+            --budget-cny "${BUDGET_CNY:-5}" \
+            --model "${MODEL:-deepseek-chat}"
+
+      - name: Write the step summary
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ ! -s "${{ github.workspace }}/i8-item-gold.json" ]; then
+            echo "no i8-item-gold.json was written" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          data = json.load(open('i8-item-gold.json'))
+          meta = data.get('meta', {})
+          summary = data.get('summary') or {}
+          print('### I8 item-gold annotation')
+          print('')
+          print('| field | value |')
+          print('| --- | --- |')
+          for key in ('model', 'population', 'calls', 'promptTokens', 'completionTokens', 'spentCny', 'budgetStopped', 'failedCalls', 'parseFailures', 'complete'):
+              print(f'| {key} | {meta.get(key)} |')
+          print('')
+          print('```json')
+          print(json.dumps(summary, indent=2))
+          print('```')
+          PY
+
+      - name: Upload the annotation file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: i8-item-gold
+          path: ${{ github.workspace }}/i8-item-gold.json
+          if-no-files-found: error
+          retention-days: 30
