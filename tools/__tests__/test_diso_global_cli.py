@@ -1005,3 +1005,72 @@ def test_canonical_same_name_extensions_pair_the_canonical_individual_with_every
         "arm": "lexical",
         "canonicalSameNameExtensions": 2,
     }
+
+
+def test_canonical_target_extensions_expand_a_matched_canonical_source(
+    tmp_path: Path,
+) -> None:
+    """A canonical source already matched by the property pass expands to every unclaimed target
+    whose label and IRI local name both carry the name; a compound-local target is refused."""
+    source = {
+        "document": {
+            "id": "http://s.example/onto",
+            "classes": [{"id": f"{SOURCE}Person", "label": "Person"}],
+            "properties": [],
+        },
+        "classes": [f"{SOURCE}Person"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [
+            {"id": f"{SOURCE}VOLUME", "label": "VOLUME"},
+        ],
+    }
+    target = {
+        "document": {
+            "id": "http://t.example/onto",
+            "classes": [{"id": f"{TARGET}Person", "label": "Person"}],
+            "properties": [],
+        },
+        "classes": [f"{TARGET}Person"],
+        "properties": [f"{TARGET}volume"],
+        "propertyMeta": {f"{TARGET}volume": {"kind": "object", "label": "Volume"}},
+        "disjointness": [],
+        "individuals": [
+            {"id": f"{TARGET}Volume", "label": "Volume"},
+            {"id": "http://t2.example/onto#Volume", "label": "Volume"},
+            {"id": f"{TARGET}CartesianVolume", "label": "volume"},
+        ],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}Person", "target": f"{TARGET}Person"},
+                    {"source": f"{SOURCE}VOLUME", "target": f"{TARGET}volume"},
+                    {"source": f"{SOURCE}VOLUME", "target": f"{TARGET}Volume"},
+                    {"source": f"{SOURCE}VOLUME", "target": "http://t2.example/onto#Volume"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}Person", "target": f"{TARGET}Person"},
+                    {"source": f"{SOURCE}VOLUME", "target": f"{TARGET}volume"},
+                    {"source": f"{SOURCE}VOLUME", "target": f"{TARGET}Volume"},
+                    {"source": f"{SOURCE}VOLUME", "target": "http://t2.example/onto#Volume"},
+                ],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    out_path = tmp_path / "report.json"
+    result = run_cli("--input", str(input_path), "--out", str(out_path))
+    assert result.returncode == 0, result.stderr
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=4/4/4)" in result.stdout
+    assert json.loads(out_path.read_text(encoding="utf-8"))["meta"] == {
+        "arm": "lexical",
+        "individualPropertyExtensions": 1,
+        "canonicalTargetExtensions": 2,
+    }

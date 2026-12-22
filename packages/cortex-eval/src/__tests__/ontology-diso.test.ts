@@ -15,6 +15,7 @@ import {
   extendDisoLexicalVariantPairs,
   extendDisoSameNameCompletionPairs,
   extendDisoIndividualCanonicalSameNamePairs,
+  extendDisoIndividualCanonicalTargetPairs,
   extendDisoIndividualClassPairs,
   extendDisoIndividualPropertyPairs,
   extendDisoPropertyPairs,
@@ -1318,6 +1319,154 @@ describe('extendDisoIndividualCanonicalSameNamePairs', () => {
     expect(extendDisoIndividualCanonicalSameNamePairs(canonical, labelledTarget, none)).toEqual([
       { source: `${S}Air`, target: `${T}Air` },
     ]);
+  });
+});
+
+describe('extendDisoIndividualCanonicalTargetPairs', () => {
+  type Entity = { readonly id: string; readonly label?: string };
+  function ontology(
+    classes: readonly Entity[],
+    individuals: readonly Entity[],
+  ): DisoEntityOntology {
+    return { document: { classes }, individuals };
+  }
+  const none = { sources: [], targets: [] };
+
+  it('pairs a matched canonical source with every unclaimed canonical target of the same folded name', () => {
+    // The source already reaches one counterpart; the references align same-name individuals
+    // many-to-many, so the remaining canonical targets stay eligible. A target whose local name
+    // only carries the name as a compound token is not a canonical target.
+    const source = ontology(
+      [],
+      [
+        { id: `${S}VOLUME`, label: 'VOLUME' },
+        { id: `${S}VOLUME-1`, label: 'VOLUME' },
+      ],
+    );
+    const target = ontology(
+      [{ id: `${T}CartesianVolume`, label: 'volume' }],
+      [
+        { id: `${T}Volume`, label: 'Volume' },
+        { id: `${T}BrickTag#Volume`, label: 'Volume' },
+        { id: `${T}CartesianVolume`, label: 'volume' },
+      ],
+    );
+    expect(
+      extendDisoIndividualCanonicalTargetPairs(source, target, {
+        sources: [`${S}VOLUME`],
+        targets: [],
+      }),
+    ).toEqual([
+      { source: `${S}VOLUME`, target: `${T}BrickTag#Volume` },
+      { source: `${S}VOLUME`, target: `${T}Volume` },
+    ]);
+  });
+
+  it('refuses an unmatched canonical source and a bucket without exactly one canonical source', () => {
+    const source = ontology([], [{ id: `${S}Air`, label: 'Air' }]);
+    const target = ontology([], [{ id: `${T}Air`, label: 'Air' }]);
+    expect(extendDisoIndividualCanonicalTargetPairs(source, target, none)).toEqual([]);
+    const twoCanonicals = ontology(
+      [],
+      [
+        { id: `${S}Air`, label: 'Air' },
+        { id: 'http://other.example#Air', label: 'Air' },
+      ],
+    );
+    expect(
+      extendDisoIndividualCanonicalTargetPairs(twoCanonicals, target, {
+        sources: [`${S}Air`],
+        targets: [],
+      }),
+    ).toEqual([]);
+    const suffixedOnly = ontology([], [{ id: `${S}Air-1`, label: 'Air' }]);
+    expect(
+      extendDisoIndividualCanonicalTargetPairs(suffixedOnly, target, {
+        sources: [`${S}Air-1`],
+        targets: [],
+      }),
+    ).toEqual([]);
+  });
+
+  it('skips a claimed target, a self pair and a target whose local name differs from its label', () => {
+    const source = ontology([], [{ id: `${S}Air`, label: 'Air' }]);
+    const target = ontology(
+      [],
+      [
+        { id: `${T}Air`, label: 'Air' },
+        { id: 'http://t2.example/onto#Air', label: 'Air' },
+        { id: `${T}AirCompound`, label: 'air' },
+        { id: `${S}Air`, label: 'Air' },
+      ],
+    );
+    expect(
+      extendDisoIndividualCanonicalTargetPairs(source, target, {
+        sources: [`${S}Air`],
+        targets: ['http://t2.example/onto#Air'],
+      }),
+    ).toEqual([{ source: `${S}Air`, target: `${T}Air` }]);
+  });
+
+  it('folds case and whitespace, sorts the result and freezes it', () => {
+    const source = ontology(
+      [],
+      [
+        { id: `${S}Zed`, label: ' Zed ' },
+        { id: `${S}Air`, label: ' Air ' },
+      ],
+    );
+    const target = ontology(
+      [],
+      [
+        { id: `${T}ZED`, label: 'ZED' },
+        { id: `${T}AIR`, label: 'AIR' },
+      ],
+    );
+    const result = extendDisoIndividualCanonicalTargetPairs(source, target, {
+      sources: [`${S}Zed`, `${S}Air`],
+      targets: [],
+    });
+    expect(result).toEqual([
+      { source: `${S}Air`, target: `${T}AIR` },
+      { source: `${S}Zed`, target: `${T}ZED` },
+    ]);
+    expect(Object.isFrozen(result)).toBe(true);
+  });
+
+  it('ignores classes, unlabelled entries and blank labels, and handles empty inputs', () => {
+    const source = ontology([], [{ id: `${S}Air`, label: 'Air' }]);
+    const matched = { sources: [`${S}Air`], targets: [] };
+    expect(
+      extendDisoIndividualCanonicalTargetPairs(
+        source,
+        ontology([{ id: `${T}Air`, label: 'Air' }], []),
+        matched,
+      ),
+    ).toEqual([]);
+    expect(
+      extendDisoIndividualCanonicalTargetPairs(
+        source,
+        ontology([], [{ id: `${T}Air` }, { id: `${T}Air2`, label: '   ' }]),
+        matched,
+      ),
+    ).toEqual([]);
+    expect(
+      extendDisoIndividualCanonicalTargetPairs(
+        ontology([], [{ id: `${S}Air`, label: '   ' }]),
+        ontology([], [{ id: `${T}Air`, label: 'Air' }]),
+        { sources: [`${S}Air`], targets: [] },
+      ),
+    ).toEqual([]);
+    expect(
+      extendDisoIndividualCanonicalTargetPairs(
+        ontology([], [{ id: `${S}Air` }]),
+        ontology([], [{ id: `${T}Air`, label: 'Air' }]),
+        { sources: [`${S}Air`], targets: [] },
+      ),
+    ).toEqual([]);
+    expect(
+      extendDisoIndividualCanonicalTargetPairs(ontology([], []), ontology([], []), none),
+    ).toEqual([]);
   });
 });
 
