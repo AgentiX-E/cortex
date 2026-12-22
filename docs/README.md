@@ -10,6 +10,7 @@ two option tables are compared against the option types in both directions.
 | ------------------------------------------ | ------------------------------------------------------------------------------------ |
 | [`../ARCHITECTURE.md`](../ARCHITECTURE.md) | The layer map, the two flows, the interfaces you extend, and the honest status table |
 | [`USER-MANUAL.md`](USER-MANUAL.md)         | Install, providers, storage, every option, cost control, troubleshooting             |
+| [`CARD-VAULT-CONTRACT.md`](CARD-VAULT-CONTRACT.md) | The portable card-vault lifecycle, erasure, ontology and conformance contract |
 
 **The research record** is everything below this paragraph: measurement records, audits, designs,
 decisions and verdicts. They are English, they are kept because a decision without its measurement is

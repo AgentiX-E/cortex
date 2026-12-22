@@ -327,7 +327,7 @@ function main(argv) {
     if (argv[i] === '--file' && argv[i + 1] !== undefined) pages.push(resolve(argv[i + 1]));
   }
   if (pages.length === 0) {
-    pages.push(DEFAULT_FILE, DEFAULT_README);
+    pages.push(DEFAULT_FILE, DEFAULT_README, join(REPO, 'docs/CARD-VAULT-CONTRACT.md'));
     // The package READMEs are the pages a consumer lands on from the registry. They carry the same
     // kind of claim as the manual -- an import that must resolve, a call that must type-check -- so
     // they are checked by the same compiler rather than trusted because they are shorter.

@@ -3031,6 +3031,7 @@ The packages are `0.x`. What that means concretely:
 | --------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | [`ARCHITECTURE.md`](../ARCHITECTURE.md)                   | The layer map, the dependency rules, and what is wired to what.                   |
 | [`SOTA-BASELINE.md`](../SOTA-BASELINE.md)                 | The published numbers this repository compares itself against, with the settings. |
+| [`docs/CARD-VAULT-CONTRACT.md`](CARD-VAULT-CONTRACT.md)   | The portable card-vault contract: lifecycle, erasure, ontology, vectors.           |
 | [`docs/DESIGN-CORTEX-MEMORY.md`](DESIGN-CORTEX-MEMORY.md) | Why the gates are shaped the way they are.                                        |
 | [`docs/ACCEPTANCE-MATRIX.md`](ACCEPTANCE-MATRIX.md)       | The acceptance criteria each capability is held to.                               |
 | [`RETRACTIONS.md`](../RETRACTIONS.md)                     | Every published number that was later corrected, and why.                         |

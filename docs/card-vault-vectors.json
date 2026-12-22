@@ -1,0 +1,679 @@
+{
+  "what": "Card-vault conformance vectors: admission, refusal, edit, forget, ontology and lifecycle observations for @agentix-e/cortex-core 0.1.0",
+  "contract": "docs/CARD-VAULT-CONTRACT.md",
+  "revision": 1,
+  "clock": 1700000000000,
+  "decayMs": 1000,
+  "vectors": [
+    {
+      "name": "admission-deferred-opens-a-proposed-card",
+      "category": "admission",
+      "steps": [
+        {
+          "op": "admit",
+          "args": {
+            "id": "v-admit-1",
+            "text": "I keep a list of books I want to read on the train."
+          },
+          "expect": {
+            "ok": true,
+            "stored": true,
+            "visibility": "private",
+            "scope": "defer",
+            "rule": null,
+            "withheld": null,
+            "version": 1,
+            "owner": null,
+            "rowsPrivate": 1,
+            "rowsShared": 0,
+            "textInStores": 1
+          }
+        },
+        {
+          "op": "open",
+          "args": { "id": "v-admit-1" },
+          "expect": {
+            "ok": true,
+            "card": {
+              "id": "v-admit-1",
+              "text": "I keep a list of books I want to read on the train.",
+              "sourceText": "I keep a list of books I want to read on the train.",
+              "state": "proposed",
+              "reason": "No rule recognised this sentence, so it is stored privately. Publishing it is your decision.",
+              "rule": null,
+              "createdAt": 1700000000000,
+              "updatedAt": 1700000000000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "admission-rule-matched-is-stored-without-a-card",
+      "category": "admission",
+      "steps": [
+        {
+          "op": "admit",
+          "args": {
+            "id": "v-shared-1",
+            "text": "We decided the roadmap for the project."
+          },
+          "expect": {
+            "stored": true,
+            "visibility": "shared",
+            "scope": "shared",
+            "rule": "org-knowledge",
+            "withheld": null,
+            "rowsPrivate": 0,
+            "rowsShared": 1
+          }
+        },
+        {
+          "op": "open",
+          "args": { "id": "v-shared-1" },
+          "expect": { "ok": true, "card": null }
+        },
+        {
+          "op": "admit",
+          "args": {
+            "id": "v-private-1",
+            "text": "My landlord is Ana Ruiz; she prefers email."
+          },
+          "expect": {
+            "stored": true,
+            "visibility": "private",
+            "scope": "private",
+            "rule": "third-party",
+            "rowsPrivate": 1,
+            "rowsShared": 1
+          }
+        },
+        {
+          "op": "open",
+          "args": { "id": "v-private-1" },
+          "expect": { "ok": true, "card": null }
+        }
+      ]
+    },
+    {
+      "name": "credential-admission-is-withheld-and-writes-nothing",
+      "category": "refusal",
+      "steps": [
+        {
+          "op": "admit",
+          "args": { "id": "v-cred-1", "text": "My password is hunter2." },
+          "expect": {
+            "ok": true,
+            "stored": false,
+            "visibility": "private",
+            "scope": "private",
+            "rule": "credential",
+            "withheld": {
+              "rule": "credential",
+              "policy": "credentials are never stored, not even as a card"
+            },
+            "version": 1,
+            "rowsPrivate": 0,
+            "rowsShared": 0,
+            "textInStores": 0
+          }
+        },
+        {
+          "op": "open",
+          "args": { "id": "v-cred-1" },
+          "expect": { "ok": true, "card": null }
+        }
+      ]
+    },
+    {
+      "name": "edit-refusal-keeps-the-text-and-stores-no-refused-string",
+      "category": "refusal",
+      "steps": [
+        {
+          "op": "admit",
+          "args": {
+            "id": "v-edit-refuse-1",
+            "text": "I keep a list of books I want to read on the train."
+          },
+          "expect": { "stored": true, "rowsPrivate": 1 }
+        },
+        {
+          "op": "open",
+          "args": { "id": "v-edit-refuse-1" },
+          "expect": { "ok": true, "card": { "state": "proposed" } }
+        },
+        {
+          "op": "edit",
+          "args": { "id": "v-edit-refuse-1", "text": "My password is hunter2." },
+          "expect": {
+            "ok": true,
+            "hasRefused": true,
+            "editTextInStores": 0,
+            "card": {
+              "state": "proposed",
+              "text": "I keep a list of books I want to read on the train.",
+              "refused": {
+                "rule": "credential",
+                "policy": "credentials are never stored, not even as a card",
+                "at": 1700000000000
+              }
+            },
+            "privateFact": { "text": "I keep a list of books I want to read on the train.", "version": 1 },
+            "sharedFact": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "edit-publishes-and-stamps-a-decay",
+      "category": "edit",
+      "steps": [
+        {
+          "op": "admit",
+          "args": {
+            "id": "v-edit-1",
+            "text": "I keep a list of books I want to read on the train."
+          },
+          "expect": { "stored": true }
+        },
+        {
+          "op": "open",
+          "args": { "id": "v-edit-1" },
+          "expect": { "ok": true, "card": { "state": "proposed" } }
+        },
+        {
+          "op": "edit",
+          "args": {
+            "id": "v-edit-1",
+            "text": "The bookshop on the corner reopens next month."
+          },
+          "expect": {
+            "ok": true,
+            "hasRefused": false,
+            "card": {
+              "state": "edited",
+              "text": "The bookshop on the corner reopens next month.",
+              "sourceText": "I keep a list of books I want to read on the train.",
+              "decidedAt": 1700000000000,
+              "decayAt": 1700000001000,
+              "updatedAt": 1700000000000
+            },
+            "privateFact": null,
+            "sharedFact": {
+              "visibility": "shared",
+              "text": "The bookshop on the corner reopens next month.",
+              "confirmedAt": 1700000000000,
+              "version": 3,
+              "triage": { "scope": "defer", "rule": null, "policy": null }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "dismiss-is-terminal-and-idempotent",
+      "category": "refusal",
+      "steps": [
+        {
+          "op": "admit",
+          "args": {
+            "id": "v-dismiss-1",
+            "text": "I keep a list of books I want to read on the train."
+          },
+          "expect": { "stored": true }
+        },
+        {
+          "op": "open",
+          "args": { "id": "v-dismiss-1" },
+          "expect": { "ok": true, "card": { "state": "proposed" } }
+        },
+        {
+          "op": "dismiss",
+          "args": { "id": "v-dismiss-1" },
+          "expect": {
+            "ok": true,
+            "card": { "state": "dismissed", "decidedAt": 1700000000000, "updatedAt": 1700000000000 },
+            "privateFact": { "version": 1 },
+            "sharedFact": null
+          }
+        },
+        {
+          "op": "dismiss",
+          "args": { "id": "v-dismiss-1" },
+          "expect": { "ok": true, "card": { "state": "dismissed", "updatedAt": 1700000000000 } }
+        },
+        {
+          "op": "accept",
+          "args": { "id": "v-dismiss-1" },
+          "expect": { "ok": false, "error": { "name": "TriageError", "messageIncludes": "was dismissed" } }
+        },
+        {
+          "op": "edit",
+          "args": { "id": "v-dismiss-1", "text": "The bookshop on the corner reopens next month." },
+          "expect": { "ok": false, "error": { "name": "TriageError", "messageIncludes": "cannot be edited" } }
+        },
+        {
+          "op": "refresh",
+          "args": { "id": "v-dismiss-1" },
+          "expect": { "ok": false, "error": { "name": "TriageError", "messageIncludes": "only a stale card" } }
+        }
+      ]
+    },
+    {
+      "name": "expire-withdraws-and-refresh-restores",
+      "category": "lifecycle",
+      "steps": [
+        {
+          "op": "admit",
+          "args": {
+            "id": "v-expire-1",
+            "text": "I keep a list of books I want to read on the train."
+          },
+          "expect": { "stored": true }
+        },
+        {
+          "op": "open",
+          "args": { "id": "v-expire-1" },
+          "expect": { "ok": true, "card": { "state": "proposed" } }
+        },
+        {
+          "op": "accept",
+          "args": { "id": "v-expire-1" },
+          "expect": {
+            "ok": true,
+            "card": { "state": "accepted", "decidedAt": 1700000000000, "decayAt": 1700000001000 },
+            "privateFact": null,
+            "sharedFact": { "visibility": "shared", "confirmedAt": 1700000000000, "version": 2 }
+          }
+        },
+        {
+          "op": "advance",
+          "args": { "ms": 999 },
+          "expect": { "ok": true, "now": 1700000000999 }
+        },
+        {
+          "op": "expire",
+          "args": {},
+          "expect": { "ok": true, "changed": [] }
+        },
+        {
+          "op": "advance",
+          "args": { "ms": 1 },
+          "expect": { "ok": true, "now": 1700000001000 }
+        },
+        {
+          "op": "expire",
+          "args": {},
+          "expect": {
+            "ok": true,
+            "changed": [{ "id": "v-expire-1", "state": "stale", "decayAt": 1700000001000 }]
+          }
+        },
+        {
+          "op": "refresh",
+          "args": { "id": "v-expire-1" },
+          "expect": {
+            "ok": true,
+            "card": {
+              "state": "accepted",
+              "decidedAt": 1700000001000,
+              "decayAt": 1700000002000
+            },
+            "sharedFact": { "stale": false, "version": 4 }
+          }
+        }
+      ]
+    },
+    {
+      "name": "forget-leaves-a-wording-free-tombstone",
+      "category": "forget",
+      "steps": [
+        {
+          "op": "admit",
+          "args": {
+            "id": "v-forget-1",
+            "text": "I keep a list of books I want to read on the train."
+          },
+          "expect": { "stored": true }
+        },
+        {
+          "op": "open",
+          "args": { "id": "v-forget-1" },
+          "expect": { "ok": true, "card": { "state": "proposed" } }
+        },
+        {
+          "op": "accept",
+          "args": { "id": "v-forget-1" },
+          "expect": { "ok": true, "card": { "state": "accepted" } }
+        },
+        {
+          "op": "forget",
+          "args": {
+            "id": "v-forget-1",
+            "reason": "user-request",
+            "acknowledge": "erase-permanently"
+          },
+          "expect": {
+            "ok": true,
+            "card": {
+              "id": "v-forget-1",
+              "text": "",
+              "state": "forgotten",
+              "reason": "Erased at the owner's request. No wording is kept, and the id is burned.",
+              "rule": null,
+              "createdAt": 1700000000000,
+              "updatedAt": 1700000000000,
+              "decidedAt": 1700000000000
+            },
+            "cardKeys": [
+              "createdAt",
+              "decidedAt",
+              "id",
+              "reason",
+              "rule",
+              "state",
+              "text",
+              "updatedAt"
+            ],
+            "record": {
+              "id": "v-forget-1",
+              "reason": "user-request",
+              "acknowledged": "erase-permanently",
+              "requestedAt": 1700000000000,
+              "completedAt": 1700000000000,
+              "removed": {
+                "facts": 1,
+                "cards": 1,
+                "releases": 0,
+                "vectors": 0,
+                "turns": 0,
+                "atoms": 0
+              }
+            },
+            "admitTextInStores": 0
+          }
+        },
+        {
+          "op": "open",
+          "args": { "id": "v-forget-1" },
+          "expect": { "ok": true, "card": { "id": "v-forget-1", "state": "forgotten", "text": "" } }
+        },
+        {
+          "op": "accept",
+          "args": { "id": "v-forget-1" },
+          "expect": { "ok": false, "error": { "name": "TriageError", "messageIncludes": "was erased" } }
+        },
+        {
+          "op": "dismiss",
+          "args": { "id": "v-forget-1" },
+          "expect": { "ok": false, "error": { "name": "TriageError", "messageIncludes": "was erased" } }
+        },
+        {
+          "op": "refresh",
+          "args": { "id": "v-forget-1" },
+          "expect": { "ok": false, "error": { "name": "TriageError", "messageIncludes": "was erased" } }
+        }
+      ]
+    },
+    {
+      "name": "forget-is-idempotent-and-burns-the-id",
+      "category": "forget",
+      "steps": [
+        {
+          "op": "admit",
+          "args": {
+            "id": "v-burn-1",
+            "text": "I keep a list of books I want to read on the train."
+          },
+          "expect": { "stored": true }
+        },
+        {
+          "op": "open",
+          "args": { "id": "v-burn-1" },
+          "expect": { "ok": true, "card": { "state": "proposed" } }
+        },
+        {
+          "op": "forget",
+          "args": {
+            "id": "v-burn-1",
+            "reason": "correction",
+            "acknowledge": "erase-permanently"
+          },
+          "expect": {
+            "ok": true,
+            "card": {
+              "state": "forgotten",
+              "reason": "Erased as a correction. No wording is kept, and the id is burned."
+            },
+            "record": {
+              "reason": "correction",
+              "completedAt": 1700000000000,
+              "removed": {
+                "facts": 1,
+                "cards": 1,
+                "releases": 0,
+                "vectors": 0,
+                "turns": 0,
+                "atoms": 0
+              }
+            }
+          }
+        },
+        {
+          "op": "forget",
+          "args": {
+            "id": "v-burn-1",
+            "reason": "correction",
+            "acknowledge": "erase-permanently"
+          },
+          "expect": {
+            "ok": true,
+            "card": { "state": "forgotten", "text": "" },
+            "record": {
+              "requestedAt": 1700000000000,
+              "completedAt": 1700000000000,
+              "removed": {
+                "facts": 1,
+                "cards": 1,
+                "releases": 0,
+                "vectors": 0,
+                "turns": 0,
+                "atoms": 0
+              }
+            }
+          }
+        },
+        {
+          "op": "admit",
+          "args": { "id": "v-burn-1", "text": "The bookshop on the corner reopens next month." },
+          "expect": { "ok": false, "error": { "name": "TriageError", "messageIncludes": "its id is burned" } }
+        }
+      ]
+    },
+    {
+      "name": "ontology-valid-document-compiles-and-exports-its-document",
+      "category": "ontology",
+      "steps": [
+        {
+          "op": "ontology",
+          "args": {
+            "document": {
+              "id": "https://example.org/vault#",
+              "classes": [{ "id": "https://example.org/vault#Note", "label": "Note" }],
+              "properties": [
+                {
+                  "id": "https://example.org/vault#title",
+                  "kind": "datatype",
+                  "label": "title",
+                  "domain": "https://example.org/vault#Note",
+                  "range": "http://www.w3.org/2001/XMLSchema#string",
+                  "required": true
+                }
+              ]
+            }
+          },
+          "expect": {
+            "ok": true,
+            "keys": ["document", "fingerprint", "shapes"],
+            "shapes": 1,
+            "propertyShapes": 1,
+            "owlQuads": 6,
+            "shaclQuads": 6,
+            "fingerprint": "54d8818a6bba49d31afdef8b8a4c376ad32ddd06ad366393bcbb2f4665b43fd9",
+            "dl": { "ok": true }
+          }
+        },
+        {
+          "op": "exportOntology",
+          "args": { "from": "document", "target": "owl" },
+          "expect": { "ok": true, "count": 6 }
+        },
+        {
+          "op": "exportOntology",
+          "args": { "from": "document", "target": "shacl" },
+          "expect": { "ok": true, "count": 6 }
+        }
+      ]
+    },
+    {
+      "name": "ontology-malformed-documents-are-caught-by-checkdl",
+      "category": "ontology",
+      "steps": [
+        {
+          "op": "checkDl",
+          "args": {
+            "document": {
+              "id": "https://example.org/vault#",
+              "classes": [{ "id": "https://example.org/vault#Note" }],
+              "properties": [
+                {
+                  "id": "https://example.org/vault#title",
+                  "kind": "datatype",
+                  "domain": "https://example.org/vault#Note",
+                  "range": "xsd:string"
+                }
+              ]
+            }
+          },
+          "expect": { "ok": true, "dl": { "ok": false, "code": "unknown-datatype" } }
+        },
+        {
+          "op": "checkDl",
+          "args": {
+            "document": {
+              "id": "https://example.org/vault#",
+              "classes": [
+                { "id": "https://example.org/vault#Note" },
+                { "id": "https://example.org/vault#Note" }
+              ],
+              "properties": []
+            }
+          },
+          "expect": { "ok": true, "dl": { "ok": false, "code": "duplicate-class" } }
+        },
+        {
+          "op": "checkDl",
+          "args": {
+            "document": {
+              "id": "https://example.org/vault#",
+              "classes": [
+                { "id": "https://example.org/vault#A", "subClassOf": ["https://example.org/vault#B"] },
+                { "id": "https://example.org/vault#B", "subClassOf": ["https://example.org/vault#A"] }
+              ],
+              "properties": []
+            }
+          },
+          "expect": { "ok": true, "dl": { "ok": false, "code": "cycle" } }
+        },
+        {
+          "op": "checkDl",
+          "args": {
+            "document": {
+              "id": "https://example.org/vault#",
+              "classes": [{ "id": "https://example.org/vault#Note" }],
+              "properties": [
+                {
+                  "id": "https://example.org/vault#link",
+                  "kind": "object",
+                  "domain": "https://example.org/vault#Note",
+                  "range": "https://example.org/vault#Page"
+                }
+              ]
+            }
+          },
+          "expect": { "ok": true, "dl": { "ok": false, "code": "unknown-class" } }
+        },
+        {
+          "op": "checkDl",
+          "args": { "document": {} },
+          "expect": { "ok": true, "dl": { "ok": false, "code": "bad-document" } }
+        },
+        {
+          "op": "checkDl",
+          "args": {
+            "document": {
+              "id": "https://example.org/vault#",
+              "classes": [{ "id": "https://example.org/vault#Note" }],
+              "properties": [
+                {
+                  "id": "https://example.org/vault#title",
+                  "kind": "weird",
+                  "domain": "https://example.org/vault#Note",
+                  "range": "https://example.org/vault#Note"
+                }
+              ]
+            }
+          },
+          "expect": { "ok": true, "dl": { "ok": false, "code": "bad-property" } }
+        }
+      ]
+    },
+    {
+      "name": "ontology-exporters-take-the-document-not-the-wrapper",
+      "category": "ontology",
+      "steps": [
+        {
+          "op": "ontology",
+          "args": {
+            "document": {
+              "id": "https://example.org/vault#",
+              "classes": [{ "id": "https://example.org/vault#Note", "label": "Note" }],
+              "properties": [
+                {
+                  "id": "https://example.org/vault#title",
+                  "kind": "datatype",
+                  "label": "title",
+                  "domain": "https://example.org/vault#Note",
+                  "range": "http://www.w3.org/2001/XMLSchema#string",
+                  "required": true
+                }
+              ]
+            }
+          },
+          "expect": { "ok": true, "shapes": 1 }
+        },
+        {
+          "op": "exportOntology",
+          "args": { "from": "document", "target": "owl" },
+          "expect": { "ok": true, "count": 6 }
+        },
+        {
+          "op": "exportOntology",
+          "args": { "from": "compiled", "target": "owl" },
+          "expect": {
+            "ok": false,
+            "error": { "name": "TypeError", "messageIncludes": "not iterable" }
+          }
+        },
+        {
+          "op": "exportOntology",
+          "args": { "from": "compiled", "target": "shacl" },
+          "expect": {
+            "ok": false,
+            "error": { "name": "TypeError", "messageIncludes": "not iterable" }
+          }
+        }
+      ]
+    }
+  ]
+}
