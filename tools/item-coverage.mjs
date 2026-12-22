@@ -271,20 +271,35 @@ export function containsTokens(haystack, needle) {
   return false;
 }
 
-function median(values) {
+export function median(values) {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((left, right) => left - right);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
+/** Turns over the gold sessions of one entry: the denominator of the compression ratio. */
+export function goldTurnsOf(entry) {
+  const goldIds = new Set(entry.answer_session_ids ?? []);
+  let turns = 0;
+  for (let index = 0; index < entry.haystack_sessions.length; index += 1) {
+    if (!goldIds.has(entry.haystack_session_ids[index])) continue;
+    turns += entry.haystack_sessions[index].length;
+  }
+  return turns;
+}
+
 /**
- * The reading over one dataset object and one annotated gold file.
+ * The coverage arithmetic over one dataset object, one annotated gold file and a candidate list per
+ * question id.
  *
- * Split out of `main` so a test can drive the arithmetic on a miniature dataset without the real
- * corpus or the real annotation file.
+ * Both gates share this function: stage one's deterministic extractor builds its lists from the gold
+ * sessions here, and the model-side extractor feeds the lists its own replies produced. One copy of
+ * the containment rule and the median arithmetic, because a second copy of "what counts as covered"
+ * is the class of defect this campaign has already paid for once (the value gate measured the answer
+ * string rather than the items).
  */
-export function readItemCoverage(dataset, gold) {
+export function scoreCoverage(dataset, gold, candidatesById) {
   const goldById = new Map((gold.questions ?? []).map((question) => [String(question.id), question]));
   const enumeration = dataset.filter(
     (entry) =>
@@ -295,20 +310,9 @@ export function readItemCoverage(dataset, gold) {
   const perQuestion = [];
   for (const entry of enumeration) {
     const annotation = goldById.get(String(entry.question_id));
-    const goldIds = new Set(entry.answer_session_ids);
-    let turns = 0;
-    const occurrences = [];
-    for (let index = 0; index < entry.haystack_sessions.length; index += 1) {
-      if (!goldIds.has(entry.haystack_session_ids[index])) continue;
-      const session = entry.haystack_sessions[index];
-      for (let turn = 0; turn < session.length; turn += 1) {
-        turns += 1;
-        const text = String(session[turn].content);
-        occurrences.push(...itemCandidates(text, `${entry.haystack_session_ids[index]}:${turn}`));
-      }
-    }
-    const groups = groupCandidateValues(occurrences);
-    const candidateTokens = groups.map((group) => phraseTokens(group.value));
+    const turns = goldTurnsOf(entry);
+    const candidates = candidatesById.get(String(entry.question_id)) ?? [];
+    const candidateTokens = candidates.map((candidate) => phraseTokens(candidate));
     const grounded = (annotation?.items ?? []).filter((item) => item.grounded);
     const missing = grounded
       .filter((item) => !candidateTokens.some((tokens) => containsTokens(tokens, phraseTokens(item.text))))
@@ -320,7 +324,7 @@ export function readItemCoverage(dataset, gold) {
       missing: missing.length,
       missingItems: missing,
       covered: grounded.length > 0 && missing.length === 0,
-      candidates: groups.length,
+      candidates: candidates.length,
       turns,
     });
   }
@@ -352,6 +356,40 @@ export function readItemCoverage(dataset, gold) {
         missingItems: row.missingItems,
       })),
   };
+}
+
+/**
+ * The reading over one dataset object and one annotated gold file, for the deterministic extractor.
+ *
+ * Split out of `main` so a test can drive the arithmetic on a miniature dataset without the real
+ * corpus or the real annotation file.
+ */
+export function readItemCoverage(dataset, gold) {
+  const enumeration = dataset.filter(
+    (entry) =>
+      entry.question_type === 'multi-session' &&
+      !String(entry.question_id).endsWith('_abs') &&
+      classifyQuestionShape(String(entry.question)) === 'enumeration',
+  );
+  const candidatesById = new Map();
+  for (const entry of enumeration) {
+    const goldIds = new Set(entry.answer_session_ids);
+    const occurrences = [];
+    for (let index = 0; index < entry.haystack_sessions.length; index += 1) {
+      if (!goldIds.has(entry.haystack_session_ids[index])) continue;
+      const session = entry.haystack_sessions[index];
+      for (let turn = 0; turn < session.length; turn += 1) {
+        occurrences.push(
+          ...itemCandidates(String(session[turn].content), `${entry.haystack_session_ids[index]}:${turn}`),
+        );
+      }
+    }
+    candidatesById.set(
+      String(entry.question_id),
+      groupCandidateValues(occurrences).map((group) => group.value),
+    );
+  }
+  return scoreCoverage(dataset, gold, candidatesById);
 }
 
 function parseArgs(argv) {

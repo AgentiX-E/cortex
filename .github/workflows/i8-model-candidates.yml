@@ -1,0 +1,126 @@
+# I8 stage one, second candidate generator: model-side candidate items for the 94 enumeration questions.
+#
+# The two deterministic extractors read 41.5% and 88.3% (the latter with the compression gone) against the
+# annotated gold item names. This workflow runs the reader-shaped extractor registered in
+# docs/PREREGISTRATION-I8-MODEL-CANDIDATES.md before the first call and uploads the JSON file; the coverage
+# gate is scored afterwards by tools/model-candidate-coverage.mjs, offline. Dispatch-only: it bills a small
+# number of deepseek-chat calls against the org secret and is raised by hand and recorded, never fired by a
+# commit. It does not run `pnpm check`: the Verify workflow owns the gate on every push, and this job only
+# needs the compiled packages the extractor imports (`classifyQuestionShape` from `dist`).
+name: I8 model-side candidates
+
+on:
+  workflow_dispatch:
+    inputs:
+      budget_cny:
+        description: 'Ceiling on this extraction dispatch. DeepSeek is priced before every call over a prompt upper bound plus the completion ceiling; a call that would cross the budget is not sent and the arm stops with budgetStopped > 0'
+        required: false
+        default: '5'
+        type: string
+      model:
+        description: 'Extractor model line (the pre-registered one is deepseek-chat)'
+        required: false
+        default: 'deepseek-chat'
+        type: string
+      expected_sha:
+        description: 'Expected SHA-256 of longmemeval_s_cleaned.json (empty = print the digest and proceed)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+
+jobs:
+  extract:
+    name: Extract candidate items for the 94 enumeration questions
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Download LongMemEval-S
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          EXPECTED_SHA: ${{ github.event.inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${{ github.workspace }}/data"
+          auth=()
+          if [ -n "${HF_TOKEN:-}" ]; then auth=(-H "Authorization: Bearer ${HF_TOKEN}"); fi
+          curl -fL --retry 3 --retry-delay 5 "${auth[@]}" \
+            -o "${{ github.workspace }}/data/longmemeval_s_cleaned.json" \
+            "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_s_cleaned.json"
+          ACTUAL_SHA="$(sha256sum "${{ github.workspace }}/data/longmemeval_s_cleaned.json" | cut -d' ' -f1)"
+          echo "corpus sha256: $ACTUAL_SHA"
+          echo "corpus bytes : $(stat -c%s "${{ github.workspace }}/data/longmemeval_s_cleaned.json")"
+          if [ -n "${EXPECTED_SHA:-}" ]; then
+            printf '%s  longmemeval_s_cleaned.json\n' "$EXPECTED_SHA" | sha256sum --check --strict -
+          fi
+
+      - name: Extract candidate items for the 94 enumeration questions
+        env:
+          BUDGET_CNY: ${{ github.event.inputs.budget_cny }}
+          MODEL: ${{ github.event.inputs.model }}
+        run: |
+          set -euo pipefail
+          node tools/i8-model-candidates.mjs \
+            --dataset "${{ github.workspace }}/data/longmemeval_s_cleaned.json" \
+            --out "${{ github.workspace }}/i8-model-candidates.json" \
+            --budget-cny "${BUDGET_CNY:-5}" \
+            --model "${MODEL:-deepseek-chat}" \
+            --run-id "${{ github.run_id }}"
+
+      - name: Write the step summary
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ ! -s "${{ github.workspace }}/i8-model-candidates.json" ]; then
+            echo "no i8-model-candidates.json was written" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          data = json.load(open('i8-model-candidates.json'))
+          meta = data.get('meta', {})
+          summary = data.get('summary') or {}
+          print('### I8 model-side candidates')
+          print('')
+          print('| field | value |')
+          print('| --- | --- |')
+          for key in ('model', 'candidateCap', 'population', 'calls', 'promptTokens', 'completionTokens', 'spentCny', 'budgetStopped', 'failedCalls', 'parseFailures', 'overCap', 'complete'):
+              print(f'| {key} | {meta.get(key)} |')
+          print('')
+          print('```json')
+          print(json.dumps(summary, indent=2))
+          print('```')
+          PY
+
+      - name: Upload the candidate file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: i8-model-candidates
+          path: ${{ github.workspace }}/i8-model-candidates.json
+          if-no-files-found: error
+          retention-days: 30
