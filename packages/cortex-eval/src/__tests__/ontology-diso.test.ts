@@ -16,6 +16,7 @@ import {
   extendDisoSameNameCompletionPairs,
   extendDisoIndividualCanonicalSameNamePairs,
   extendDisoIndividualCanonicalMatchedNamePairs,
+  extendDisoIndividualAliasPairs,
   extendDisoIndividualCanonicalTargetPairs,
   extendDisoIndividualClassPairs,
   extendDisoIndividualPropertyPairs,
@@ -1588,6 +1589,123 @@ describe('extendDisoIndividualCanonicalMatchedNamePairs', () => {
         { sources: [], targets: [`${T}`, `${T}ZED`] },
       ),
     ).toEqual([]);
+  });
+});
+
+describe('extendDisoIndividualAliasPairs', () => {
+  type AliasEntity = {
+    readonly id: string;
+    readonly label?: string;
+    readonly aliases?: readonly string[];
+  };
+  function ontology(individuals: readonly AliasEntity[]): {
+    readonly individuals: readonly AliasEntity[];
+  } {
+    return { individuals };
+  }
+  const none = { sources: [], targets: [] };
+
+  it('pairs an individual whose alias token bag equals the target name', () => {
+    const source = ontology([
+      { id: `${S}HMD`, label: 'HMD', aliases: ['Heard and Mcdonald Islands'] },
+    ]);
+    const target = ontology([{ id: `${T}Country_HM`, label: 'HEARD ISLAND AND MCDONALD ISLANDS' }]);
+    expect(extendDisoIndividualAliasPairs(source, target, none)).toEqual([
+      { source: `${S}HMD`, target: `${T}Country_HM` },
+    ]);
+  });
+
+  it('pairs an individual whose alias starts with a multi-token target name', () => {
+    const source = ontology([
+      {
+        id: `${S}BETA`,
+        label: 'BETA',
+        aliases: ['Radioactive decay in which an electron is emitted.'],
+      },
+      { id: `${S}MID`, label: 'MID', aliases: ['An electron emitted by radioactive decay.'] },
+    ]);
+    const target = ontology([{ id: `${T}RadioactiveDecay`, label: 'radioactive decay' }]);
+    expect(extendDisoIndividualAliasPairs(source, target, none)).toEqual([
+      { source: `${S}BETA`, target: `${T}RadioactiveDecay` },
+    ]);
+  });
+
+  it('refuses ambiguous endpoints, matched endpoints, self pairs and single-token names', () => {
+    const twoTargets = ontology([
+      { id: `${T}One`, label: 'Radioactive decay' },
+      { id: `${T}Two`, label: 'radioactive decay' },
+    ]);
+    const beta = ontology([
+      {
+        id: `${S}BETA`,
+        label: 'BETA',
+        aliases: ['Radioactive decay in which an electron is emitted.'],
+      },
+    ]);
+    expect(extendDisoIndividualAliasPairs(beta, twoTargets, none)).toEqual([]);
+
+    const twoSources = ontology([
+      {
+        id: `${S}BETA`,
+        label: 'BETA',
+        aliases: ['Radioactive decay in which an electron is emitted.'],
+      },
+      { id: `${S}BETA2`, label: 'BETA2', aliases: ['Radioactive decay of a nucleus.'] },
+    ]);
+    const oneTarget = ontology([{ id: `${T}RadioactiveDecay`, label: 'radioactive decay' }]);
+    expect(extendDisoIndividualAliasPairs(twoSources, oneTarget, none)).toEqual([]);
+
+    expect(
+      extendDisoIndividualAliasPairs(beta, oneTarget, {
+        sources: [`${S}BETA`],
+        targets: [],
+      }),
+    ).toEqual([]);
+    expect(
+      extendDisoIndividualAliasPairs(beta, oneTarget, {
+        sources: [],
+        targets: [`${T}RadioactiveDecay`],
+      }),
+    ).toEqual([]);
+    expect(
+      extendDisoIndividualAliasPairs(
+        ontology([
+          {
+            id: `${S}Same`,
+            label: 'Same',
+            aliases: ['Radioactive decay in which an electron is emitted.'],
+          },
+        ]),
+        ontology([{ id: `${S}Same`, label: 'Radioactive decay' }]),
+        none,
+      ),
+    ).toEqual([]);
+
+    const singleToken = ontology([{ id: `${T}Aid`, label: 'Aid' }]);
+    const support = ontology([
+      {
+        id: `${S}SUPPRT`,
+        label: 'SUPPRT',
+        aliases: ['To aid, protect, complement or sustain any other object.'],
+      },
+    ]);
+    expect(extendDisoIndividualAliasPairs(support, singleToken, none)).toEqual([]);
+  });
+
+  it('ignores individuals without aliases and handles empty inputs', () => {
+    const target = ontology([{ id: `${T}RadioactiveDecay`, label: 'radioactive decay' }]);
+    expect(
+      extendDisoIndividualAliasPairs(
+        ontology([
+          { id: `${S}BETA`, label: 'BETA' },
+          { id: `${S}BETA2`, label: 'BETA2', aliases: ['  '] },
+        ]),
+        target,
+        none,
+      ),
+    ).toEqual([]);
+    expect(extendDisoIndividualAliasPairs(ontology([]), ontology([]), none)).toEqual([]);
+    expect(extendDisoIndividualAliasPairs(ontology([]), target, none)).toEqual([]);
   });
 });
 

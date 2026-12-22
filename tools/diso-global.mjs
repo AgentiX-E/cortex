@@ -12,7 +12,8 @@
  * decisions for already-matched sources, pairs the canonical individual of an ambiguous same-name
  * bucket with every unclaimed same-name target individual, expands a matched canonical individual
  * to its unclaimed canonical same-name targets, joins an unmatched canonical individual to the
- * already matched targets carrying its local name, and extends the property zone with
+ * already matched targets carrying its local name, joins an unmatched individual to the target
+ * named by its alias or definition text, and extends the property zone with
  * label-normalised pairs,
  * and scores them with the tested arithmetic in `packages/cortex-eval/dist/ontology-diso.js`. It emits one
  * OAEI Alignment RDF per pair when `--emit-rdf` is given, so the official `scripts/score_global.py`
@@ -205,6 +206,7 @@ async function main() {
   let canonicalSameNameExtensionCount = 0;
   let canonicalTargetExtensionCount = 0;
   let canonicalMatchedNameExtensionCount = 0;
+  let individualAliasExtensionCount = 0;
   let extensionCompletionCount = 0;
   const predictions = {};
   if (options.emitRdf !== null) mkdirSync(options.emitRdf, { recursive: true });
@@ -425,6 +427,18 @@ async function main() {
     );
     canonicalMatchedNameExtensionCount += canonicalMatchedNameExtensions.length;
     pairs = canonicalPairs([...pairs, ...canonicalMatchedNameExtensions]);
+    // The alias pass reads the definition text beside an individual: an alias whose content words
+    // match the target name, or whose text opens with it, joins the two unmatched individuals.
+    const individualAliasExtensions = scorer.extendDisoIndividualAliasPairs(
+      { individuals: sourceIndividuals },
+      { individuals: targetIndividuals },
+      {
+        sources: pairs.map((pair) => pair.source),
+        targets: pairs.map((pair) => pair.target),
+      },
+    );
+    individualAliasExtensionCount += individualAliasExtensions.length;
+    pairs = canonicalPairs([...pairs, ...individualAliasExtensions]);
     if (extensions !== null) {
       const extra = extensions[entry.id] ?? [];
       if (!Array.isArray(extra)) {
@@ -494,6 +508,9 @@ async function main() {
       ...(canonicalMatchedNameExtensionCount === 0
         ? {}
         : { canonicalMatchedNameExtensions: canonicalMatchedNameExtensionCount }),
+      ...(individualAliasExtensionCount === 0
+        ? {}
+        : { individualAliasExtensions: individualAliasExtensionCount }),
       ...(extensionCompletionCount === 0 ? {} : { extensionCompletions: extensionCompletionCount }),
       ...(propertyExtensionCount === 0 ? {} : { propertyExtensions: propertyExtensionCount }),
       ...(completions === null

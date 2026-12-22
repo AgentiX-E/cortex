@@ -1136,3 +1136,75 @@ def test_canonical_matched_name_extensions_join_an_unmatched_canonical_individua
         "arm": "lexical",
         "canonicalMatchedNameExtensions": 1,
     }
+
+
+def test_individual_alias_extensions_read_the_definition_text_beside_an_individual(
+    tmp_path: Path,
+) -> None:
+    """An unmatched individual reaches a target named by its alias token bag or leading phrase."""
+    source = {
+        "document": {
+            "id": "http://s.example/onto",
+            "classes": [{"id": f"{SOURCE}Person", "label": "Person"}],
+            "properties": [],
+        },
+        "classes": [f"{SOURCE}Person"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [
+            {
+                "id": f"{SOURCE}BETA",
+                "label": "BETA",
+                "aliases": ["Radioactive decay in which an electron is emitted."],
+            },
+            {
+                "id": f"{SOURCE}HMD",
+                "label": "HMD",
+                "aliases": ["Heard and Mcdonald Islands"],
+            },
+        ],
+    }
+    target = {
+        "document": {
+            "id": "http://t.example/onto",
+            "classes": [{"id": f"{TARGET}Person", "label": "Person"}],
+            "properties": [],
+        },
+        "classes": [f"{TARGET}Person"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [
+            {"id": f"{TARGET}RadioactiveDecay", "label": "radioactive decay"},
+            {"id": f"{TARGET}Country_HM", "label": "HEARD ISLAND AND MCDONALD ISLANDS"},
+        ],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}Person", "target": f"{TARGET}Person"},
+                    {"source": f"{SOURCE}BETA", "target": f"{TARGET}RadioactiveDecay"},
+                    {"source": f"{SOURCE}HMD", "target": f"{TARGET}Country_HM"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}Person", "target": f"{TARGET}Person"},
+                    {"source": f"{SOURCE}BETA", "target": f"{TARGET}RadioactiveDecay"},
+                    {"source": f"{SOURCE}HMD", "target": f"{TARGET}Country_HM"},
+                ],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    out_path = tmp_path / "report.json"
+    result = run_cli("--input", str(input_path), "--out", str(out_path))
+    assert result.returncode == 0, result.stderr
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=3/3/3)" in result.stdout
+    assert json.loads(out_path.read_text(encoding="utf-8"))["meta"] == {
+        "arm": "lexical",
+        "individualAliasExtensions": 2,
+    }

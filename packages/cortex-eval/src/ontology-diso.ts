@@ -996,6 +996,176 @@ export function extendDisoIndividualCanonicalMatchedNamePairs(
   return Object.freeze(pairs.sort(byPair));
 }
 
+/** An individual carrying free-text alias or definition strings as the converter writes them. */
+export type DisoAliasIndividual = {
+  readonly id: string;
+  readonly label?: string;
+  readonly aliases?: readonly string[];
+};
+
+/** An ontology whose source individuals may carry alias or definition text. */
+export type DisoAliasOntology = {
+  readonly individuals: readonly DisoAliasIndividual[];
+};
+
+/** Function words dropped before an alias phrase is compared with an entity name. */
+const ALIAS_STOPWORDS = new Set([
+  'a',
+  'an',
+  'the',
+  'of',
+  'to',
+  'and',
+  'or',
+  'in',
+  'on',
+  'for',
+  'by',
+  'with',
+  'is',
+  'are',
+  'that',
+  'which',
+  'as',
+  'at',
+  'from',
+]);
+
+function aliasContentTokens(text: string): readonly string[] | null {
+  const key = classTokenKey(text);
+  if (key === null) return null;
+  const words = key.split(' ').filter((word) => !ALIAS_STOPWORDS.has(word));
+  return words.length === 0 ? null : words;
+}
+
+function aliasStem(word: string): string {
+  if (word.length > 4 && word.endsWith('ies')) return `${word.slice(0, -3)}y`;
+  if (word.length > 4 && word.endsWith('ing')) return word.slice(0, -3);
+  if (word.length > 3 && word.endsWith('es')) return word.slice(0, -2);
+  if (word.length > 3 && word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1);
+  return word;
+}
+
+function aliasBagKey(words: readonly string[]): string | null {
+  if (new Set(words).size < 2) return null;
+  return [...new Set(words.map(aliasStem))].sort().join(' ');
+}
+
+/**
+ * Extend the alignment with individual pairs grounded in an alias or definition phrase.
+ *
+ * The converter keeps an individual's `skos:altLabel` or definition text beside its label, and
+ * that text often carries the counterpart's name when the code or local name does not. Two narrow
+ * rules read it, and only for unmatched source and target individuals:
+ *
+ * 1. Alias bag: the content words of an alias (function words dropped, plurals folded) equal the
+ *    content words of the target's primary name, at least two distinct words on both sides. A
+ *    country code whose alias is `Heard and Mcdonald Islands` meets `HEARD ISLAND AND MCDONALD
+ *    ISLANDS` even though the code and the name share no token.
+ * 2. Leading phrase: the target's content words (at least two) open the alias text, so a
+ *    definition that begins `Radioactive decay in which an electron is emitted` meets
+ *    `radioactive decay`. A name mentioned later in a sentence is not evidence of identity and is
+ *    refused.
+ *
+ * Each rule accepts a source only when all its aliases point at one target and a target only
+ * when one source reaches it; a class entry, a source without aliases, a blank alias, a
+ * single-word target name, a claimed endpoint and a self pair are refused rather than guessed.
+ * No label, IRI or reference constant is read.
+ */
+export function extendDisoIndividualAliasPairs(
+  source: DisoAliasOntology,
+  target: DisoAliasOntology,
+  matched: DisoMatchedEntities,
+): readonly DisoPair[] {
+  const usedSources = new Set(matched.sources);
+  const usedTargets = new Set(matched.targets);
+  const targetRecords: {
+    readonly id: string;
+    readonly tokens: readonly string[];
+    readonly bag: string | null;
+  }[] = [];
+  for (const entry of target.individuals) {
+    if (usedTargets.has(entry.id)) continue;
+    const tokens = aliasContentTokens(classPrimaryName(entry));
+    if (tokens === null) continue;
+    targetRecords.push({ id: entry.id, tokens, bag: aliasBagKey(tokens) });
+  }
+  const byBag = new Map<string, string[]>();
+  const bySequence = new Map<string, string[]>();
+  const targetLengths = new Set<number>();
+  for (const record of targetRecords) {
+    if (record.bag !== null) {
+      const list = byBag.get(record.bag);
+      if (list === undefined) byBag.set(record.bag, [record.id]);
+      else list.push(record.id);
+    }
+    if (record.tokens.length >= 2) {
+      targetLengths.add(record.tokens.length);
+      const key = record.tokens.join(' ');
+      const list = bySequence.get(key);
+      if (list === undefined) bySequence.set(key, [record.id]);
+      else list.push(record.id);
+    }
+  }
+  const lengths = [...targetLengths].sort((left, right) => left - right);
+  const accepted = new Map<string, DisoPair>();
+  const runRule = (collect: (sourceEntry: DisoAliasIndividual) => readonly string[]): void => {
+    const bySource: { readonly source: string; readonly targets: readonly string[] }[] = [];
+    for (const entry of source.individuals) {
+      if (usedSources.has(entry.id)) continue;
+      if (!Array.isArray(entry.aliases)) continue;
+      const targets = collect(entry);
+      if (targets.length !== 1) continue;
+      const targetId = targets[0] as string;
+      if (targetId === entry.id) continue;
+      bySource.push({ source: entry.id, targets });
+    }
+    const targetPartners = new Map<string, number>();
+    for (const candidate of bySource) {
+      for (const targetId of candidate.targets) {
+        targetPartners.set(targetId, (targetPartners.get(targetId) ?? 0) + 1);
+      }
+    }
+    for (const candidate of bySource) {
+      const targetId = candidate.targets[0] as string;
+      if (targetPartners.get(targetId) !== 1) continue;
+      accepted.set(`${candidate.source}\u0000${targetId}`, {
+        source: candidate.source,
+        target: targetId,
+      });
+    }
+  };
+  const uniqueTargets = (found: Set<string>): readonly string[] =>
+    found.size === 1 ? [...found] : [];
+  runRule((entry) => {
+    const found = new Set<string>();
+    for (const alias of entry.aliases ?? []) {
+      if (typeof alias !== 'string') continue;
+      const tokens = aliasContentTokens(alias);
+      if (tokens === null) continue;
+      const bag = aliasBagKey(tokens);
+      if (bag === null) continue;
+      for (const targetId of byBag.get(bag) ?? []) found.add(targetId);
+    }
+    return uniqueTargets(found);
+  });
+  runRule((entry) => {
+    const found = new Set<string>();
+    for (const alias of entry.aliases ?? []) {
+      if (typeof alias !== 'string') continue;
+      const tokens = aliasContentTokens(alias);
+      if (tokens === null) continue;
+      for (const length of lengths) {
+        if (tokens.length < length) break;
+        const key = tokens.slice(0, length).join(' ');
+        for (const targetId of bySequence.get(key) ?? []) found.add(targetId);
+      }
+    }
+    return uniqueTargets(found);
+  });
+  return Object.freeze([...accepted.values()].sort(byPair));
+}
+
 /**
  * Extend the alignment with an individual-to-property cross-kind pair sharing an explicit label.
  *
