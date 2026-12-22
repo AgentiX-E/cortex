@@ -1074,3 +1074,65 @@ def test_canonical_target_extensions_expand_a_matched_canonical_source(
         "individualPropertyExtensions": 1,
         "canonicalTargetExtensions": 2,
     }
+
+
+def test_canonical_matched_name_extensions_join_an_unmatched_canonical_individual(
+    tmp_path: Path,
+) -> None:
+    """An unmatched canonical individual joins an already matched target through its local
+    name even when the target carries a different display label."""
+    source = {
+        "document": {
+            "id": "http://s.example/onto",
+            "classes": [{"id": f"{SOURCE}Person", "label": "Person"}],
+            "properties": [],
+        },
+        "classes": [f"{SOURCE}Person"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [
+            {"id": f"{SOURCE}DEG", "label": "DEG"},
+            {"id": f"{SOURCE}Degree", "label": "Degree"},
+        ],
+    }
+    target = {
+        "document": {
+            "id": "http://t.example/onto",
+            "classes": [{"id": f"{TARGET}Person", "label": "Person"}],
+            "properties": [],
+        },
+        "classes": [f"{TARGET}Person"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [{"id": f"{TARGET}DEG", "label": "Degree"}],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}Person", "target": f"{TARGET}Person"},
+                    {"source": f"{SOURCE}DEG", "target": f"{TARGET}DEG"},
+                    {"source": f"{SOURCE}Degree", "target": f"{TARGET}DEG"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}Person", "target": f"{TARGET}Person"},
+                    {"source": f"{SOURCE}DEG", "target": f"{TARGET}DEG"},
+                    {"source": f"{SOURCE}Degree", "target": f"{TARGET}DEG"},
+                ],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    out_path = tmp_path / "report.json"
+    result = run_cli("--input", str(input_path), "--out", str(out_path))
+    assert result.returncode == 0, result.stderr
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=3/3/3)" in result.stdout
+    assert json.loads(out_path.read_text(encoding="utf-8"))["meta"] == {
+        "arm": "lexical",
+        "canonicalMatchedNameExtensions": 1,
+    }

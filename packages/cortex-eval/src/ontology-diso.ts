@@ -948,6 +948,55 @@ export function extendDisoIndividualCanonicalTargetPairs(
 }
 
 /**
+ * Extend the alignment with already matched targets reached by an unmatched canonical individual.
+ *
+ * Earlier passes only expand an unmatched canonical source over unclaimed same-name targets, so an
+ * individual whose target was already claimed by another source (a numbered duplicate in the same
+ * bucket, or a differently labelled source such as `DEGREE`) stays unpaired even though the
+ * references align individuals many-to-many. This pass reads the source identity signal alone: a
+ * source individual whose IRI local name equals its trimmed explicit label is canonical. When such
+ * a source is still unmatched, it joins every already matched target individual whose IRI local
+ * name folds to the same key as the source label. The target keeps its own display label: a
+ * target may name the concept differently (`Degree` at local name `DEG`) or carry no explicit
+ * label at all (`minute`), so only its IRI local name is compared. Unclaimed targets stay with
+ * the earlier same-name passes, a non-canonical source (a numbered duplicate or a case-folded
+ * local name), a matched source, a self pair, missing or blank source labels and class entries
+ * are refused rather than guessed. No label, IRI or reference constant is read.
+ */
+export function extendDisoIndividualCanonicalMatchedNamePairs(
+  source: DisoEntityOntology,
+  target: DisoEntityOntology,
+  matched: DisoMatchedEntities,
+): readonly DisoPair[] {
+  const usedSources = new Set(matched.sources);
+  const usedTargets = new Set(matched.targets);
+  const targetsByLocal = new Map<string, string[]>();
+  for (const entry of target.individuals) {
+    if (!usedTargets.has(entry.id)) continue;
+    const key = classFoldKey(classLocalName(entry.id));
+    if (key === null) continue;
+    const list = targetsByLocal.get(key);
+    if (list === undefined) targetsByLocal.set(key, [entry.id]);
+    else list.push(entry.id);
+  }
+  const pairs: DisoPair[] = [];
+  for (const entry of source.individuals) {
+    if (usedSources.has(entry.id)) continue;
+    const label = entry.label?.trim() ?? '';
+    const key = classFoldKey(label);
+    if (key === null) continue;
+    if (classLocalName(entry.id) !== label) continue;
+    const targets = targetsByLocal.get(key);
+    if (targets === undefined) continue;
+    for (const targetId of targets) {
+      if (targetId === entry.id) continue;
+      pairs.push({ source: entry.id, target: targetId });
+    }
+  }
+  return Object.freeze(pairs.sort(byPair));
+}
+
+/**
  * Extend the alignment with an individual-to-property cross-kind pair sharing an explicit label.
  *
  * The lexical zone pairs individuals with individuals and properties with properties, and the

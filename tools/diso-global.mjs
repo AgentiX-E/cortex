@@ -11,7 +11,8 @@
  * many-to-many same-name pairs with a hierarchy anchor, accepts the model's same-name extension
  * decisions for already-matched sources, pairs the canonical individual of an ambiguous same-name
  * bucket with every unclaimed same-name target individual, expands a matched canonical individual
- * to its unclaimed canonical same-name targets, and extends the property zone with
+ * to its unclaimed canonical same-name targets, joins an unmatched canonical individual to the
+ * already matched targets carrying its local name, and extends the property zone with
  * label-normalised pairs,
  * and scores them with the tested arithmetic in `packages/cortex-eval/dist/ontology-diso.js`. It emits one
  * OAEI Alignment RDF per pair when `--emit-rdf` is given, so the official `scripts/score_global.py`
@@ -203,6 +204,7 @@ async function main() {
   let individualPropertyExtensionCount = 0;
   let canonicalSameNameExtensionCount = 0;
   let canonicalTargetExtensionCount = 0;
+  let canonicalMatchedNameExtensionCount = 0;
   let extensionCompletionCount = 0;
   const predictions = {};
   if (options.emitRdf !== null) mkdirSync(options.emitRdf, { recursive: true });
@@ -410,6 +412,19 @@ async function main() {
     );
     canonicalTargetExtensionCount += canonicalTargetExtensions.length;
     pairs = canonicalPairs([...pairs, ...canonicalTargetExtensions]);
+    // The canonical matched-name pass fills the remaining many-to-many case: an unmatched
+    // canonical individual joins already matched targets whose IRI local name carries its label,
+    // so a numbered duplicate's match never hides the canonical record from the alignment.
+    const canonicalMatchedNameExtensions = scorer.extendDisoIndividualCanonicalMatchedNamePairs(
+      { document: source.document, individuals: sourceIndividuals },
+      { document: target.document, individuals: targetIndividuals },
+      {
+        sources: pairs.map((pair) => pair.source),
+        targets: pairs.map((pair) => pair.target),
+      },
+    );
+    canonicalMatchedNameExtensionCount += canonicalMatchedNameExtensions.length;
+    pairs = canonicalPairs([...pairs, ...canonicalMatchedNameExtensions]);
     if (extensions !== null) {
       const extra = extensions[entry.id] ?? [];
       if (!Array.isArray(extra)) {
@@ -476,6 +491,9 @@ async function main() {
       ...(canonicalTargetExtensionCount === 0
         ? {}
         : { canonicalTargetExtensions: canonicalTargetExtensionCount }),
+      ...(canonicalMatchedNameExtensionCount === 0
+        ? {}
+        : { canonicalMatchedNameExtensions: canonicalMatchedNameExtensionCount }),
       ...(extensionCompletionCount === 0 ? {} : { extensionCompletions: extensionCompletionCount }),
       ...(propertyExtensionCount === 0 ? {} : { propertyExtensions: propertyExtensionCount }),
       ...(completions === null

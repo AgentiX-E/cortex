@@ -15,6 +15,7 @@ import {
   extendDisoLexicalVariantPairs,
   extendDisoSameNameCompletionPairs,
   extendDisoIndividualCanonicalSameNamePairs,
+  extendDisoIndividualCanonicalMatchedNamePairs,
   extendDisoIndividualCanonicalTargetPairs,
   extendDisoIndividualClassPairs,
   extendDisoIndividualPropertyPairs,
@@ -1466,6 +1467,126 @@ describe('extendDisoIndividualCanonicalTargetPairs', () => {
     ).toEqual([]);
     expect(
       extendDisoIndividualCanonicalTargetPairs(ontology([], []), ontology([], []), none),
+    ).toEqual([]);
+  });
+});
+
+describe('extendDisoIndividualCanonicalMatchedNamePairs', () => {
+  type Entity = { readonly id: string; readonly label?: string };
+  function ontology(
+    classes: readonly Entity[],
+    individuals: readonly Entity[],
+  ): DisoEntityOntology {
+    return { document: { classes }, individuals };
+  }
+  const none = { sources: [], targets: [] };
+
+  it('pairs an unmatched canonical source with every already matched target of the same local name', () => {
+    // A display label may differ from the target IRI local name (`Degree` at `unit/DEG`), or the
+    // target may carry no explicit label at all (`minute`); the already matched target is still
+    // reachable through the source's canonical local name.
+    const source = ontology(
+      [],
+      [
+        { id: `${S}DEG`, label: 'DEG' },
+        { id: `${S}MINUTE`, label: 'MINUTE' },
+        { id: `${S}MINUTE-1`, label: 'MINUTE' },
+      ],
+    );
+    const target = ontology(
+      [],
+      [{ id: `${T}DEG`, label: 'Degree' }, { id: `${T}minute` }, { id: `${T}SECOND` }],
+    );
+    expect(
+      extendDisoIndividualCanonicalMatchedNamePairs(source, target, {
+        sources: [`${S}MINUTE-1`],
+        targets: [`${T}DEG`, `${T}minute`, `${T}SECOND`],
+      }),
+    ).toEqual([
+      { source: `${S}DEG`, target: `${T}DEG` },
+      { source: `${S}MINUTE`, target: `${T}minute` },
+    ]);
+  });
+
+  it('refuses an unclaimed target, a matched source and a non-canonical source', () => {
+    const source = ontology(
+      [],
+      [
+        { id: `${S}MINUTE`, label: 'MINUTE' },
+        { id: `${S}MINUTE-1`, label: 'MINUTE' },
+        { id: `${S}Air`, label: 'Air' },
+      ],
+    );
+    const target = ontology([], [{ id: `${T}minute` }, { id: `${T}MINUTE-1` }, { id: `${T}Air` }]);
+    expect(
+      extendDisoIndividualCanonicalMatchedNamePairs(source, target, {
+        sources: [`${S}MINUTE`, `${S}MINUTE-1`, `${S}Air`],
+        targets: [`${T}minute`, `${T}MINUTE-1`, `${T}Air`],
+      }),
+    ).toEqual([]);
+    expect(
+      extendDisoIndividualCanonicalMatchedNamePairs(
+        ontology([], [{ id: `${S}MINUTE-1`, label: 'MINUTE' }]),
+        ontology([], [{ id: `${T}MINUTE`, label: 'MINUTE' }]),
+        { sources: [], targets: [`${T}MINUTE`] },
+      ),
+    ).toEqual([]);
+  });
+
+  it('folds case and whitespace, skips self pairs, sorts the result and freezes it', () => {
+    const source = ontology(
+      [],
+      [
+        { id: `${S}Zed`, label: ' Zed ' },
+        { id: `${S}Air`, label: ' Air ' },
+      ],
+    );
+    const target = ontology([], [{ id: `${T}ZED` }, { id: `${T}AIR` }, { id: `${S}Air` }]);
+    const result = extendDisoIndividualCanonicalMatchedNamePairs(source, target, {
+      sources: [],
+      targets: [`${T}ZED`, `${T}AIR`, `${S}Air`],
+    });
+    expect(result).toEqual([
+      { source: `${S}Air`, target: `${T}AIR` },
+      { source: `${S}Zed`, target: `${T}ZED` },
+    ]);
+    expect(Object.isFrozen(result)).toBe(true);
+  });
+
+  it('ignores classes, unlabelled entries and blank labels, and handles empty inputs', () => {
+    const target = ontology([], [{ id: `${T}Air` }]);
+    const matched = { sources: [], targets: [`${T}Air`] };
+    expect(
+      extendDisoIndividualCanonicalMatchedNamePairs(
+        ontology([{ id: `${S}Air`, label: 'Air' }], []),
+        target,
+        matched,
+      ),
+    ).toEqual([]);
+    expect(
+      extendDisoIndividualCanonicalMatchedNamePairs(
+        ontology([], [{ id: `${S}Air` }, { id: `${S}Air2`, label: '   ' }]),
+        target,
+        matched,
+      ),
+    ).toEqual([]);
+    expect(
+      extendDisoIndividualCanonicalMatchedNamePairs(ontology([], []), ontology([], []), none),
+    ).toEqual([]);
+    expect(
+      extendDisoIndividualCanonicalMatchedNamePairs(
+        ontology([], [{ id: `${S}Air`, label: 'Air' }]),
+        ontology([], []),
+        matched,
+      ),
+    ).toEqual([]);
+    // An unclaimed target and a matched target with an empty local name are skipped.
+    expect(
+      extendDisoIndividualCanonicalMatchedNamePairs(
+        ontology([], [{ id: `${S}Air`, label: 'Air' }]),
+        ontology([], [{ id: `${T}Air` }, { id: `${T}` }, { id: `${T}ZED` }]),
+        { sources: [], targets: [`${T}`, `${T}ZED`] },
+      ),
     ).toEqual([]);
   });
 });
