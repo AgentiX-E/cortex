@@ -940,3 +940,68 @@ def test_extensions_payload_must_be_a_map_of_lists(tmp_path: Path) -> None:
         result = run_cli("--input", str(input_path), "--completions", str(completions_path))
         assert result.returncode != 0
         assert message in result.stderr
+
+
+def test_canonical_same_name_extensions_pair_the_canonical_individual_with_every_target(
+    tmp_path: Path,
+) -> None:
+    """An ambiguous source bucket whose IRI local name picks one canonical record pairs that
+    record with every unclaimed same-name target individual."""
+    source = {
+        "document": {
+            "id": "http://s.example/onto",
+            "classes": [{"id": f"{SOURCE}Person", "label": "Person"}],
+            "properties": [],
+        },
+        "classes": [f"{SOURCE}Person"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [
+            {"id": f"{SOURCE}AIR", "label": "AIR"},
+            {"id": f"{SOURCE}AIR-1", "label": "AIR"},
+        ],
+    }
+    target = {
+        "document": {
+            "id": "http://t.example/onto",
+            "classes": [{"id": f"{TARGET}Person", "label": "Person"}],
+            "properties": [],
+        },
+        "classes": [f"{TARGET}Person"],
+        "properties": [],
+        "disjointness": [],
+        "individuals": [
+            {"id": f"{TARGET}BrickAir", "label": "Air"},
+            {"id": f"{TARGET}BrickTagAir", "label": "Air"},
+        ],
+    }
+    data = {
+        "ontologies": {"s": source, "t": target},
+        "cases": [
+            {
+                "id": "s-t",
+                "source": "s",
+                "target": "t",
+                "rplus": [
+                    {"source": f"{SOURCE}Person", "target": f"{TARGET}Person"},
+                    {"source": f"{SOURCE}AIR", "target": f"{TARGET}BrickAir"},
+                    {"source": f"{SOURCE}AIR", "target": f"{TARGET}BrickTagAir"},
+                ],
+                "rapprox": [
+                    {"source": f"{SOURCE}Person", "target": f"{TARGET}Person"},
+                    {"source": f"{SOURCE}AIR", "target": f"{TARGET}BrickAir"},
+                    {"source": f"{SOURCE}AIR", "target": f"{TARGET}BrickTagAir"},
+                ],
+            }
+        ],
+    }
+    input_path = tmp_path / "cases.json"
+    input_path.write_text(json.dumps(data), encoding="utf-8")
+    out_path = tmp_path / "report.json"
+    result = run_cli("--input", str(input_path), "--out", str(out_path))
+    assert result.returncode == 0, result.stderr
+    assert "s-t: rplus(P=1.0000 R=1.0000 F1=1.0000 tp=3/3/3)" in result.stdout
+    assert json.loads(out_path.read_text(encoding="utf-8"))["meta"] == {
+        "arm": "lexical",
+        "canonicalSameNameExtensions": 2,
+    }

@@ -819,6 +819,70 @@ export function extendDisoSameNameCompletionPairs(
   return Object.freeze(pairs.sort(byPair));
 }
 
+type DisoCanonicalSource = { readonly id: string; readonly canonical: boolean };
+
+/**
+ * Extend the alignment with same-name individuals chosen by their IRI local name.
+ *
+ * A DISO source vocabulary can name one concept several times: the original record (`AIR`) and
+ * numbered duplicates (`AIR-1`, `AIR-2`) share a label, and the references align the concept with
+ * several same-named target individuals. Every earlier same-name pass demands a unique source
+ * bucket or a unique canonical name on both sides, so an ambiguous source bucket never reaches an
+ * unclaimed same-name target. This pass reads the identity signal the duplicates leave behind: the
+ * canonical record is the one whose IRI local name equals its explicit label exactly after
+ * trimming. When that record is unique inside the folded-label bucket and still unmatched, it is
+ * paired with every unclaimed target individual sharing the folded label (the target may repeat
+ * the name, the source may hold several edges). A bucket with zero or several canonical records, a
+ * numbered duplicate whose local name only carries the suffix, a case-folded but not identical
+ * local name, a matched canonical source, a claimed target, a self pair, a missing explicit label
+ * on either side and class entries are refused rather than guessed. No label, IRI or reference
+ * constant is read.
+ */
+export function extendDisoIndividualCanonicalSameNamePairs(
+  source: DisoEntityOntology,
+  target: DisoEntityOntology,
+  matched: DisoMatchedEntities,
+): readonly DisoPair[] {
+  const usedSources = new Set(matched.sources);
+  const usedTargets = new Set(matched.targets);
+  const sourceBuckets = new Map<string, DisoCanonicalSource[]>();
+  for (const entry of source.individuals) {
+    const label = entry.label?.trim() ?? '';
+    const folded = classFoldKey(label);
+    if (folded === null) continue;
+    const item: DisoCanonicalSource = {
+      id: entry.id,
+      canonical: classLocalName(entry.id) === label,
+    };
+    const list = sourceBuckets.get(folded);
+    if (list === undefined) sourceBuckets.set(folded, [item]);
+    else list.push(item);
+  }
+  const targetBuckets = new Map<string, string[]>();
+  for (const entry of target.individuals) {
+    if (usedTargets.has(entry.id)) continue;
+    const folded = classFoldKey(entry.label?.trim() ?? '');
+    if (folded === null) continue;
+    const list = targetBuckets.get(folded);
+    if (list === undefined) targetBuckets.set(folded, [entry.id]);
+    else list.push(entry.id);
+  }
+  const pairs: DisoPair[] = [];
+  for (const [folded, sources] of sourceBuckets) {
+    const targets = targetBuckets.get(folded);
+    if (targets === undefined) continue;
+    const canonicals = sources.filter((entry) => entry.canonical);
+    if (canonicals.length !== 1) continue;
+    const left = canonicals[0] as DisoCanonicalSource;
+    if (usedSources.has(left.id)) continue;
+    for (const targetId of targets) {
+      if (left.id === targetId) continue;
+      pairs.push({ source: left.id, target: targetId });
+    }
+  }
+  return Object.freeze(pairs.sort(byPair));
+}
+
 /**
  * Extend the alignment with an individual-to-property cross-kind pair sharing an explicit label.
  *
