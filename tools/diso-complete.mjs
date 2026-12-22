@@ -39,6 +39,15 @@
  * majority vote is the stable reading of the same question, and with N=1 it is the single sample
  * every archived artifact used.
  *
+ * On a reasoning line the vote is not free: DeepSeek's thinking mode ignores `temperature`,
+ * `presence_penalty` and `frequency_penalty` (vendor documentation), so `repeat=3` is three
+ * independent draws. Replaying both archived `deepseek-reasoner` artifacts under the current
+ * pipeline reads 0.9474 (`choices`) and 0.9374 (`verdicts`), both below the published
+ * `deepseek-chat` 0.9546, and the pre-registered single-sample arm (`repeat=1`, run 50933210902,
+ * ¥6.010038) removes sampling noise yet still reads 0.9388 with 15 judgeable false positives
+ * against 7. The published model line therefore stays `deepseek-chat`; a reasoning arm has to
+ * solve the same-name precision–recall trade, not win a vote.
+ *
  * `--answer-format auto|choices|verdicts` (default `auto`) chooses how the model reports each
  * item: `choices` lists the selected candidate letters, while `verdicts` asks for one boolean
  * verdict per listed candidate and makes every candidate an independent question. `auto` always
