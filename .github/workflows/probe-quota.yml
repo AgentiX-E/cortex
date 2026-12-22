@@ -65,7 +65,7 @@ on:
         default: ''
         type: string
       zhipu_model:
-        description: 'Chat model on the Zhipu endpoint to test with (empty = glm-4.6); Zhipu reports both a throttle and an exhausted account as HTTP 429, so the body code decides'
+        description: 'Chat model on the Zhipu endpoint to test with (empty = glm-4.6); Zhipu reports throttles as HTTP 429, including code 1113, so the probe treats every 429 as a rate limit to wait out'
         required: false
         default: 'glm-4.6'
         type: string
