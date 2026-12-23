@@ -276,6 +276,8 @@ jobs:
           CORTEX_CAPABILITY: all
           ABLATION_RUNS: ${{ inputs.ablation_runs }}
           TEMPERATURE: '0'
+          # arm-config: DEEPSEEK_MODEL departs — the provider swap is the experiment: the
+          # registered reader is `deepseek-chat` and this dispatch reads with `zhipu:glm-4.6`.
           DEEPSEEK_MODEL: ${{ inputs.model }}
           DEEPSEEK_THINKING: ${{ inputs.thinking }}
           # The grader does not follow the reader: `deepseek-chat` grades both arms, so the provider
