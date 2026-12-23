@@ -1213,7 +1213,8 @@ async function main(): Promise<void> {
     // sides of `pairing=extraction` differ in *whether* the renderer runs, while `V2`'s dispatch differs in
     // *what it asks* -- and a variant spelled as `extraction: true` with a different prompt would let the
     // pairing's own guard pass for a treatment it does not administer.
-    coverage: armOptions.extraction === 'atoms-coverage' || armOptions.extraction === 'atoms-alongside',
+    coverage:
+      armOptions.extraction === 'atoms-coverage' || armOptions.extraction === 'atoms-alongside',
     // `atoms-alongside` asks the coverage question as its extractor and prints the body too: the label
     // decides both, so a pipeline built for one rendering can never report the other.
     alongside: armOptions.extraction === 'atoms-alongside',
@@ -1712,7 +1713,12 @@ async function main(): Promise<void> {
         // document above.
         // `coverage: false` beside it: the control asks no question at all, and a record that kept `true` there
         // would say the baseline side was dispatched for a prompt it never sent.
-        return buildCortex({ ...armTreatment, extraction: false, coverage: false, alongside: false });
+        return buildCortex({
+          ...armTreatment,
+          extraction: false,
+          coverage: false,
+          alongside: false,
+        });
     }
   };
 
