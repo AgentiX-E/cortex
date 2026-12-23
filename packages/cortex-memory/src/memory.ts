@@ -2999,9 +2999,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
    * `#consult` -- so `[]` here would be a claim that a prompt was built and left empty.
    */
   #resetPerQuestion(): void {
-    this.#lastRawOutput = null;
-    this.#lastReview = null;
-    this.#lastVote = null;
+    this.#clearModelOutcome();
     // No prompt was assembled, so no budget was decided. Leaving the previous question's decision in
     // place would make `lastWidth()` describe a cut that this question never had -- and the arm writes
     // that field once per question.
@@ -3023,6 +3021,20 @@ export class CortexMemory implements SessionAwareMemorySystem {
     // still carries -- clearing it would remove the one fact an audit of a decline most needs.
     this.#lastRoleCensus = null;
     this.#lastTurnWindowCensus = null;
+  }
+
+  /**
+   * Clear the model's own output for this question and leave its delivery alone.
+   *
+   * Called from `#resetPerQuestion` and from `#completeReader`'s catch. The two callers differ in what
+   * else they clear: a question that declined before a reader has no delivery to keep, and a question
+   * whose reader threw has the prompt and evidence it was sent. Both have no model output of their
+   * own, so `#lastRawOutput`, `#lastReview` and `#lastVote` are cleared in both.
+   */
+  #clearModelOutcome(): void {
+    this.#lastRawOutput = null;
+    this.#lastReview = null;
+    this.#lastVote = null;
   }
 
   /**
@@ -3650,6 +3662,11 @@ export class CortexMemory implements SessionAwareMemorySystem {
     this.#recordRanking(question, this.#rankingIsProductOwn ? assembled.ranking : undefined);
     this.#lastReview = null;
     this.#lastVote = null;
+    // Recorded before the reader is called, as the flat route already does, so a refusal leaves the
+    // prompt and delivery of the question that was refused on the slots rather than nothing: the
+    // provider-portability comparison needs the digest of the bytes that were sent
+    // (`P1-a`, run `51354405144`).
+    this.#recordEvidence(sessionTurns, assembled);
     // §13.101's sample count. One consultation is the shipped behaviour, and the loop reduces to
     // exactly the previous single call when the count is 1: same prompt, same one parse, same raw.
     const samples = this.#options.selfConsistency ?? 1;
@@ -4005,13 +4022,16 @@ export class CortexMemory implements SessionAwareMemorySystem {
       return await this.#readerFor(route).complete(prompt, opts);
     } catch (error) {
       this.#reasons.failed += 1;
-      // The throw is the question's only outcome, so every slot the route may already have
-      // written -- the flat route records evidence and the prompt before it consults -- is
-      // cleared here. The contract is the one `#resetPerQuestion` states: a question with no
-      // answer carries no prompt, no delivery and no model outcome, so the roster cannot
-      // publish this question's name over another call's text and `promptVariants` cannot
-      // count a second prompt the reader never answered.
-      this.#resetPerQuestion();
+      // The delivery stays and only the model's own outcome is cleared: the reader was reached,
+      // the prompt was built and sent, and the provider's refusal is why there is no answer. That
+      // is the state a provider comparison needs -- run `51354405144`: question `46a3abf7`,
+      // refused by `glm-4.6` on all four repetitions, was the one prompt digest `P1-a` could not
+      // see -- and it cannot publish another question's text: `#enterRoute` resets every delivery
+      // slot before the question starts, so what survives a throw is this question's own
+      // delivery. The outcome is still the question's one `failed` booking, and a throw on a later
+      // consultation of the same question clears `#lastRawOutput`, `#lastReview` and `#lastVote`
+      // because the question produced no outcome of its own.
+      this.#clearModelOutcome();
       throw error;
     }
   }

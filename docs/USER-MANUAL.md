@@ -1998,9 +1998,10 @@ void memory.answerEnvelope('Where did I move?', {}); // status, citations, route
 number: nothing was admitted (`empty`), the gate closed (`threshold`), the model declined (`llm`), the
 model answered (`answered`), or the reader call raised (`failed`). The first two are machine decisions
 and cost no request, the middle two are the model's outcomes, and `failed` is the call that never
-returned a reply — a provider content refusal or transport error. A thrown call leaves no prompt or
-raw output in the per-question slots and counts once in `failed`, so the five keys always sum to the
-number of questions the memory was asked, even when a provider refuses one.
+returned a reply — a provider content refusal or transport error. A thrown call clears the model's
+raw output and judgement and keeps the prompt and the delivery that were sent, so the digest of a
+refused question can still be compared across providers. It counts once in `failed`, and the five
+keys always sum to the number of questions the memory was asked, even when a provider refuses one.
 
 `lastRawOutput()` exists because `null` from `parseAnswer` covers three different model behaviours —
 the bare token, a labelled token, and an explanation followed by the token. The parsed answer cannot

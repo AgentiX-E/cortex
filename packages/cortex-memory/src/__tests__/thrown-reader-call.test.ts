@@ -84,7 +84,13 @@ const EVIDENCE = ['[2023/02/15 (Wed) 03:14] user: I need to pick up two jackets.
 const SESSIONS = [[EVIDENCE[0]!]];
 
 describe('a thrown reader call leaves no trace of the previous question', () => {
-  it('clears every per-question slot on the session route', async () => {
+  // The prompt and the delivery stay, and they are **this** question's: the prompt the reader was
+  // sent is what the provider refused, and without it the artifact cannot prove that both arms of a
+  // provider pair sent the same bytes on a refused question (`P1-a`, run `51354405144`). The stale
+  // text the first version of this file was written against is prevented at entry -- `#enterRoute`
+  // resets before any call -- so what remains after a throw is the delivery of the question that
+  // threw. Only the model's own outcome is cleared, because there is none.
+  it('keeps the refused question’s own delivery and clears its output on the session route', async () => {
     const memory = openSystem(refusingLlm('Berlin', 2));
 
     await memory.answerSessions('first', SESSIONS);
@@ -96,17 +102,18 @@ describe('a thrown reader call leaves no trace of the previous question', () => 
     await expect(memory.answerSessions('second', SESSIONS)).rejects.toThrow(/contentFilter/);
 
     expect(memory.lastRawOutput()).toBeNull();
-    expect(memory.lastPromptText()).toBeNull();
-    expect(memory.lastRetrievedContext()).toBeNull();
-    expect(memory.lastAdmittedEvidence()).toBeNull();
-    expect(memory.lastPromptEvidenceChars()).toBeNull();
-    expect(memory.lastWidth()).toBeUndefined();
-    expect(memory.lastIndexCensus()).toBeUndefined();
+    // The prompt is the second question's, not the first's: the stale-text defect is what this
+    // distinguishes.
+    expect(memory.lastPromptText()).toContain('second');
+    expect(memory.lastPromptText()).not.toContain('first');
+    expect(memory.lastRetrievedContext()).toEqual(EVIDENCE);
+    expect(memory.lastAdmittedEvidence()).not.toBeNull();
+    expect(memory.lastPromptEvidenceChars()).not.toBeNull();
     expect(memory.lastReview()).toBeNull();
     expect(memory.lastVote()).toBeNull();
   });
 
-  it('clears every per-question slot on the flat route', async () => {
+  it('keeps the refused question’s own delivery and clears its output on the flat route', async () => {
     const memory = openSystem(refusingLlm('Berlin', 2));
 
     await memory.answer('first', EVIDENCE);
@@ -115,9 +122,9 @@ describe('a thrown reader call leaves no trace of the previous question', () => 
     await expect(memory.answer('second', EVIDENCE)).rejects.toThrow(/contentFilter/);
 
     expect(memory.lastRawOutput()).toBeNull();
-    expect(memory.lastPromptText()).toBeNull();
-    expect(memory.lastRetrievedContext()).toBeNull();
-    expect(memory.lastAdmittedEvidence()).toBeNull();
+    expect(memory.lastPromptText()).toContain('second');
+    expect(memory.lastRetrievedContext()).toEqual(EVIDENCE);
+    expect(memory.lastAdmittedEvidence()).not.toBeNull();
   });
 });
 
