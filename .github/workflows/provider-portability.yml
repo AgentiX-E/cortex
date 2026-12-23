@@ -176,9 +176,14 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      # Eight concurrent shards is the provider's account window rather than the runner's
-      # concurrency; a dispatch with more shards queues the rest behind eight in flight.
-      max-parallel: 8
+      # Four concurrent shards rather than eight. The eight-shard pass (run 51223389241) ran at
+      # 8 x (12 s pacing) = ~40 requests/min and ~2.7 k prompt tokens each, and the account answered
+      # 429 throughout: 124-159 refusals per shard, every shard ending on the transport-loss ceiling
+      # and the last loss an exhausted ladder (every attempt 429; shard 5's body code 1113, and a
+      # lone two-token probe 12 h later was refused with the same code). Halving the concurrent
+      # shards halves the demand on the account without changing shards, inputs or the budget; the
+      # second wave starts as the first frees runners, so the pass is ~two shard-lengths.
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     timeout-minutes: 360
     env:
