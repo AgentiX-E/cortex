@@ -190,5 +190,5 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
         timeout=300,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert 'manual:check ok -- 8 page(s)' in result.stdout
-    assert '73 example(s) compiled' in result.stdout
+    assert 'manual:check ok -- 9 page(s)' in result.stdout
+    assert '78 example(s) compiled' in result.stdout
