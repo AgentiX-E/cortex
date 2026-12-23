@@ -461,8 +461,12 @@ per-question figures would suggest.
 | 3 | `langmem` (MIT) | the `3.26M`-token arm MRAgent compares against; pure Python, no service | yes — `langmem_driver.py` wired, `sut=langmem` | 20 q: no ingest model calls (embedding only) |
 | 4 | `MemOS` | vendor `89.20`, and OmniMemEval independently measured `89.20` — a row where self-report and reproduction agree, so a difference from it is a difference from something real | yes — `memos_driver.py` wired (`GeneralTextMemory` plaintext arm, `build: embedding`), `sut=memos` | 20 q: no ingest model calls (embedding only) |
 | 5 | `Hindsight` | publishes its own model ladder: 83.6% with a 20B open-weight model against 39.0% full-context — the one published experiment whose reader substitution we can reproduce | yes — `hindsight_driver.py` wired (`retain_extraction_mode=chunks`, embedded Postgres `pg0`, `build: embedding`), `sut=hindsight` | 20 q: no ingest model calls (embedding only) + embedded service |
-| 6 | `Graphiti` (Zep) | the **cost** SOTA we have to beat: 4,878 tokens per correct answer | needs Neo4j or FalkorDB | 20 q + one graph database |
+| 6 | `Graphiti` (Zep) | the **cost** SOTA we have to beat: 4,878 tokens per correct answer | **refused** — its only ingest path is `build: llm` (`add_episode` extracts nodes/edges and resolves them, ≥4 model calls per episode); 20-question projection ¥38.9 (session episodes) to ¥393 (turn episodes) against a ¥15 ceiling; `GLiNER2Client` replaces entity extraction only and delegates edges to an LLM, `add_triplet` would be our graph not theirs. `PREREGISTRATION-GRAPHITI-SUT.md` §1 | ¥0 (not dispatched) |
 | — | Recallium, ContextStream, Agent Zero, MemStrata | **no code** | no | reading only, never a row |
+
+The queue is now resolved: five rows measured under one harness (mem0, letta, langmem, MemOS, Hindsight) and the sixth
+(Graphiti) is a **stated refusal** per §7.5 rather than an open item. What remains below the queue is the product side:
+npm release readiness and the LME-S aims already read as failure rows.
 
 The first two are one dispatch each and they are the whole difference between a campaign that quotes vendors and
 one that measures them. Nothing below the first two is worth scheduling until they exist.
