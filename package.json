@@ -66,6 +66,7 @@
     "test:browser:manual": "pnpm --filter @agentix-e/cortex-memory test:browser:manual",
     "acceptance": "node tools/acceptance-check.mjs",
     "acceptance:check": "node tools/acceptance-check.mjs",
+    "release:signal": "node tools/release-signal.mjs",
     "docs:crosscheck": "node tools/docs-crosscheck.mjs",
     "manual:check": "node tools/manual-examples.mjs",
     "guard:ci": "python3 tools/ci-gate-audit.py",

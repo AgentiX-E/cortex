@@ -37,6 +37,31 @@ across packages, a missing `keywords` array, a package with no `README.md` besid
 more. Run them before anything else: the failures they prevent cost a publish attempt each, and one of
 them -- a scoped first publish landing in a paid private scope -- succeeds while being wrong.
 
+## The publishability signal, which has a reader now
+
+`cortex-docs/docs/01-product-whitepaper.md` §6.18.3 defines "publishable" in three clauses: every gate passes, no
+product-face criterion (`S1`/`S3`/`S4`/`C1`/`C2`/`B1`/`B2`/`M1`/`P1`) is `unrun`, and every missed aim
+names an action. That verdict used to be typed into a report by hand, and the copy drifted: one update
+listed `C2`/`M1`/`P1` as unrun while the matrix printed `C2` 48.7% pass and `M1` 4.3pp pass.
+
+`node tools/release-signal.mjs` computes the verdict from `node tools/acceptance-check.mjs --json` and
+exits 0 only when all three clauses hold. It prints each clause separately and names the blocker, so a
+`no` is actionable:
+
+```
+release signal — publishable: NO
+  clause 1  every gate passes                 PASS  27/27 gate(s) pass
+  clause 2  product-face criteria have values FAIL  missing: P1 (unrun)
+  clause 3  every aim miss carries an action  PASS  8 aim miss(es), 0 without an on-miss sentence
+blocked by: P1 (unrun)
+```
+
+This is a precondition for a real publish, not a substitute for one: `release.yml` still requires
+`NPM_TOKEN` and a version, and the signal refuses on a stale or void product-face row rather than
+treating it as zero. Today it reads `NO` solely because `P1` is blocked (the second provider's LLM is
+not enabled; Zhipu serves `embedding-3` only), which is the honest state rather than a publish blocker
+that can be waived in prose.
+
 `pnpm typecheck` must leave `dist` as `pnpm build` wrote it. `cortex-eval`'s `typecheck` runs its own
 `pnpm build` first -- a clean `tsconfig.build.json` emit, so the bench project never resolves a stale
 declaration -- and then two `--noEmit` passes; every other package's `typecheck` is `--noEmit` throughout.

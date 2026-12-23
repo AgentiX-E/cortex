@@ -314,6 +314,12 @@ if (asJson) {
         // and rendering it as a ratio would put 12105% in a table.
         unit: criterion.unit,
         threshold: criterion.threshold,
+        // The two fields the release-signal rule in §6.18.3 needs and cannot re-derive from the status
+        // column: a failed `gate` is a regression while a failed `aim` is work, and an aim miss only
+        // carries its action if `onMiss` is a non-empty sentence rather than a placeholder.
+        kind: criterion.kind,
+        accepted: criterion.accepted === true,
+        onMiss: criterion.onMiss,
         source: describe(criterion.source),
         current: evaluation.current,
         status: evaluation.status,
