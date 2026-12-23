@@ -1,0 +1,396 @@
+# The `P1` provider-portability dispatch: the registered arm, a second provider, one sharded pass.
+#
+# ## Why a workflow of its own
+#
+# `benchmark-cortex-memory.yml` sits at 24 of GitHub's 25 `workflow_dispatch` inputs and
+# `tools/__tests__/test_dispatch_inputs.py` refuses a workflow that reaches the ceiling, so the
+# shard matrix cannot be added there as an input. It is also the right shape independently: the
+# second provider answers a question per ~25-35 s on a large prompt, so the 500 x 4 arm needs more
+# than a 360-minute job; `CORTEX_SHARD`/`CORTEX_SHARDS` already split the population by position
+# (`packages/cortex-eval/src/shard.ts`) and `tools/merge-ablation.mjs` already folds the shards back
+# into one population. `semantic-carry.yml` is the same pattern for the semantic rows.
+#
+# ## What this dispatch is
+#
+# `P1` in `ACCEPTANCE-MATRIX.md`: accuracy points lost against the reference provider, same reader
+# class, same 500 questions, prompt bytes held, at most 2.0 points. The reference is the registered
+# arm's own artifact (`control_run`, `48098500569`, 500 questions, 4 repetitions, `deepseek-chat`).
+# The treatment runs the shipped arm with `model=zhipu:glm-4.6` and the judge **pinned** to
+# `deepseek-chat` so the grader does not follow the reader. The arm's configuration is the product's
+# own defaults -- the same forwards as `benchmark-cortex-memory.yml`, with the same repository
+# variable fallbacks -- so the artifact is the registered arm except `reader.model` and
+# `judge.source`, which `tools/readout-arm-run.py --registration --departs model,judge` names.
+#
+# ## The three jobs
+#
+#   plan     expand the shard count into a matrix and price the dispatch before anything is fetched
+#   shards   one job per slice of the 500 questions, each a whole `runAblationReport` pass
+#   merge    fold the shard reports into one population with `tools/merge-ablation.mjs`
+#   compare  download the reference artifact and the merged treatment, and write the `P1` reading
+#            with `tools/provider-portability.py` (prompt digest equality included)
+#
+# ## What is deliberately not here
+#
+# No `limit` default above 0 on a real dispatch: the row is the 500-question population and the
+# reference comparison is refused on any other count. No `thinking` default different from the
+# registered one. No saving of the embedding cache per shard -- the primary key names the run id,
+# so the first shard to finish writes it and the rest restore from the prefix.
+name: Provider portability (P1)
+
+on:
+  workflow_dispatch:
+    inputs:
+      shards:
+        description: "Jobs the 500-question population is split into. 8 is the first attempt: ~63 questions per shard, 4 repetitions, ~250 reader calls each"
+        required: false
+        default: '8'
+        type: string
+      limit:
+        description: "Questions to sample before the split. 0 = the full 500-question file, which is the registered population and the only one P1 admits"
+        required: false
+        default: '0'
+        type: string
+      ablation_runs:
+        description: "Repetitions. 4 is the registered scale and matches the reference artifact's four, which the pairing tool refuses otherwise"
+        required: false
+        default: '4'
+        type: string
+      model:
+        description: "Reader model, provider-prefixed: 'zhipu:glm-4.6' for the P1 treatment"
+        required: false
+        default: 'zhipu:glm-4.6'
+        type: string
+      thinking:
+        description: "Thinking mode, the registered 'multi-session+temporal'"
+        required: false
+        default: 'multi-session+temporal'
+        type: string
+      workers:
+        description: "Questions in flight inside one shard. 4 is the registered deployment width; questions are independent and the pacer is per process"
+        required: false
+        default: '4'
+        type: string
+      budget_cny:
+        description: "Ceiling for the whole dispatch, all shards together, in CNY. 140 covers 104 at list price with no cache credit and 61 if the cache hits at the reference rate"
+        required: false
+        default: '140'
+        type: string
+      control_run:
+        description: "Run id of the reference artifact (the registered arm, 500 x 4, deepseek-chat)"
+        required: false
+        default: '48098500569'
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: provider-portability-${{ github.run_id }}
+  cancel-in-progress: false
+
+env:
+  # The dispatch's own pacing on the second provider, and the retry ladder. Same repository
+  # variables and the same fallbacks as the registered workflow.
+  CORTEX_LLM_MIN_INTERVAL_MS: ${{ startsWith(inputs.model, 'zhipu:') && vars.CORTEX_LLM_MIN_INTERVAL_MS || '' }}
+  CORTEX_LLM_RETRY_BUDGET_MS: ${{ vars.CORTEX_LLM_RETRY_BUDGET_MS }}
+  CORTEX_LLM_MAX_RETRIES: ${{ vars.CORTEX_LLM_MAX_RETRIES }}
+  CORTEX_LLM_MAX_BACKOFF_MS: ${{ vars.CORTEX_LLM_MAX_BACKOFF_MS }}
+  CORTEX_READER_TIMEOUT_MS: ${{ vars.CORTEX_READER_TIMEOUT_MS }}
+
+jobs:
+  plan:
+    name: plan the shards and price the dispatch
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.expand.outputs.matrix }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check the budget covers the projection
+        env:
+          LIMIT: ${{ inputs.limit }}
+          RUNS: ${{ inputs.ablation_runs }}
+          MODEL: ${{ inputs.model }}
+          THINKING: ${{ inputs.thinking }}
+          BUDGET: ${{ inputs.budget_cny }}
+        run: |
+          set -euo pipefail
+          limit="${LIMIT}"
+          if [ "${limit}" = "0" ]; then
+            limit="$(node -p 'require("./tools/spend-baseline.json").questionCount')"
+          fi
+          args=(
+            --report tools/spend-baseline.json
+            --limit "${limit}"
+            --runs "${RUNS}"
+            --rendering layered
+            --thinking "${THINKING}"
+            --budget "${BUDGET}"
+          )
+          case "${MODEL}" in
+            zhipu:*)
+              args+=(--model "${MODEL}" --prices tools/prices/zhipu-glm-4-6.json)
+              ;;
+            deepseek:*|deepseek-chat)
+              ;;
+            *)
+              echo "::error::model '${MODEL}' has no price table in this workflow; pass zhipu:glm-4.6 or a deepseek model"
+              exit 1
+              ;;
+          esac
+          node tools/spend-projection.mjs "${args[@]}"
+
+      - name: Expand the shard count into a matrix
+        id: expand
+        env:
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          set -euo pipefail
+          python3 - "$SHARDS" <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          import sys
+
+          raw = sys.argv[1].strip()
+          if not raw.isdigit() or int(raw) < 1:
+              raise SystemExit(
+                  f"CORTEX_SHARDS must be a positive whole number of jobs: got {raw!r}"
+              )
+          count = int(raw)
+          print("matrix=" + json.dumps({"shard": list(range(count)), "shards": [count]}))
+          PY
+          grep -q '^matrix=' "$GITHUB_OUTPUT" || {
+            echo "::error::the shard matrix did not expand"
+            exit 1
+          }
+
+  provider-portability:
+    name: provider portability, shard ${{ matrix.shard }} of ${{ matrix.shards }}
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      # Eight concurrent shards is the provider's account window rather than the runner's
+      # concurrency; a dispatch with more shards queues the rest behind eight in flight.
+      max-parallel: 8
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    timeout-minutes: 360
+    env:
+      CORTEX_MEMORY_BUDGET_MINUTES: '340'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Download LongMemEval-S
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          mkdir -p "${{ github.workspace }}/data"
+          curl -fL --retry 3 --retry-delay 5 \
+            -H "Authorization: Bearer ${HF_TOKEN}" \
+            -o "${{ github.workspace }}/data/longmemeval_s_cleaned.json" \
+            "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_s_cleaned.json"
+          ACTUAL_SHA="$(sha256sum "${{ github.workspace }}/data/longmemeval_s_cleaned.json" | cut -d' ' -f1)"
+          echo "corpus sha256: $ACTUAL_SHA"
+          printf '%s  longmemeval_s_cleaned.json\n' "$ACTUAL_SHA" > "${{ github.workspace }}/data/dataset.sha256"
+
+      - name: Restore embedding cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/data/embedding-cache.bin
+          key: longmemeval-embedding-${{ hashFiles('data/dataset.sha256') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            longmemeval-embedding-${{ hashFiles('data/dataset.sha256') }}-
+            longmemeval-embedding-
+
+      - name: Run cortex-memory A/B, this shard
+        env:
+          LONGMEMEVAL_PATH: ${{ github.workspace }}/data/longmemeval_s_cleaned.json
+          EMBEDDING_CACHE_PATH: ${{ github.workspace }}/data/embedding-cache.bin
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+          # The arm's registered inputs, written literally rather than forwarded blank: this
+          # workflow is not dispatched through `dispatch-cortex-memory-ab.py`, so the product
+          # defaults are not the registration's only copy and the artifact must resolve to the
+          # registered arm field for field except `reader.model` and `judge.source`.
+          CORTEX_MEMORY: '1'
+          CORTEX_MEMORY_RETRIEVAL_THRESHOLD: '0'
+          CORTEX_MEMORY_SOURCE_TRUST: '0.5'
+          CORTEX_MEMORY_PROMPT_CONTRACT: evidence-blocks-unsourced
+          CORTEX_MEMORY_ASK: verbatim-acts
+          CORTEX_MEMORY_RELEVANCE: self-index
+          CORTEX_MEMORY_RELEVANCE_TOP_K: '256'
+          CORTEX_MEMORY_RELEVANCE_UNITS: turn
+          CORTEX_MEMORY_MAX_TURN_CHARS: '400'
+          CORTEX_MEMORY_MAX_TURN_CHARS_ROUTES: multi-session,temporal
+          CORTEX_MEMORY_MAX_PROMPT_CHARS: 'abstention:24000,assistant:24000,flat:24000,knowledge-update:24000,multi-session:48460,temporal:24000'
+          CORTEX_MEMORY_REVIEW_PASS: bare
+          CORTEX_MEMORY_RERANK: none
+          CORTEX_MEMORY_QUERY_EXPANSION: none
+          CORTEX_MEMORY_SELF_CONSISTENCY: none
+          CORTEX_MEMORY_EVIDENCE_ROLES: user
+          CORTEX_MEMORY_EVIDENCE_ROLES_ROUTES: multi-session,temporal
+          CORTEX_MEMORY_EVIDENCE_TURNS: '256'
+          # The conditions, through the same repository variables with the same fallbacks as the
+          # registered workflow.
+          CORTEX_MEMORY_THRESHOLD: ${{ vars.CORTEX_MEMORY_THRESHOLD || '0' }}
+          CORTEX_MEMORY_CONFIDENCE: ${{ vars.CORTEX_MEMORY_CONFIDENCE || 'none' }}
+          CORTEX_MEMORY_ORACLE: ${{ vars.CORTEX_MEMORY_ORACLE || '0' }}
+          CORTEX_MEMORY_REPLY_REPAIR: ${{ vars.CORTEX_MEMORY_REPLY_REPAIR || 'off' }}
+          CORTEX_MEMORY_CONFLICTS: ${{ vars.CORTEX_MEMORY_CONFLICTS }}
+          CORTEX_MEMORY_READER_SEARCH: ${{ vars.CORTEX_MEMORY_READER_SEARCH || '0' }}
+          CORTEX_MEMORY_MULTI_STEP: ${{ vars.CORTEX_MEMORY_MULTI_STEP || '' }}
+          CORTEX_MEMORY_SUPERSEDED: ${{ vars.CORTEX_MEMORY_SUPERSEDED || 'off' }}
+          CORTEX_MEMORY_INDEX_EMBEDDING: ${{ vars.CORTEX_MEMORY_INDEX_EMBEDDING || 'injected' }}
+          CORTEX_MEMORY_LEXICAL_WEIGHTING: ${{ vars.CORTEX_MEMORY_LEXICAL_WEIGHTING || 'flat' }}
+          CORTEX_MEMORY_LEXICAL_ANALYSIS: ${{ vars.CORTEX_MEMORY_LEXICAL_ANALYSIS || 'none' }}
+          CORTEX_MEMORY_SESSION_CLOCK: ${{ vars.CORTEX_MEMORY_SESSION_CLOCK || 'off' }}
+          CORTEX_MEMORY_RESOLUTION: ${{ vars.CORTEX_MEMORY_RESOLUTION || 'layered' }}
+          CORTEX_MEMORY_AB: ${{ vars.CORTEX_MEMORY_AB || 'reference' }}
+          CORTEX_MEMORY_EXTRACTION: 'none'
+          CORTEX_MEMORY_WORKERS: ${{ inputs.workers }}
+          LIMIT: ${{ inputs.limit }}
+          CORTEX_CAPABILITY: all
+          ABLATION_RUNS: ${{ inputs.ablation_runs }}
+          TEMPERATURE: '0'
+          DEEPSEEK_MODEL: ${{ inputs.model }}
+          DEEPSEEK_THINKING: ${{ inputs.thinking }}
+          # The grader does not follow the reader: `deepseek-chat` grades both arms, so the provider
+          # swap moves the answer and not the judge. This is a declared departure (`judge`).
+          CORTEX_JUDGE_MODEL: 'deepseek-chat'
+          # The split. Both variables are read together by `readShardPartition`; the artifact
+          # records `population.shard` so the merge reads the index from the document rather than
+          # from the file name.
+          CORTEX_SHARD: ${{ matrix.shard }}
+          CORTEX_SHARDS: ${{ matrix.shards }}
+          CORTEX_MEMORY_BUDGET_MINUTES: '340'
+          EMBEDDING_BATCH_INTERVAL_MS: ${{ github.event.inputs.embedding_batch_interval_ms || '0' }}
+          EMBEDDING_MIN_INTERVAL_MS: ${{ vars.EMBEDDING_MIN_INTERVAL_MS || '' }}
+        run: pnpm --filter @agentix-e/cortex-memory bench
+
+      - name: Upload the shard report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: provider-portability-shard-${{ matrix.shard }}-of-${{ matrix.shards }}
+          path: |
+            packages/cortex-memory/benchmark-*.json
+            packages/cortex-memory/benchmark-error.log
+          retention-days: 30
+
+  merge:
+    name: merge the shards
+    needs: [plan, provider-portability]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Download every shard
+        uses: actions/download-artifact@v4
+        with:
+          pattern: provider-portability-shard-*
+          path: merged
+
+      - name: Merge into one population
+        env:
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          set -euo pipefail
+          mkdir -p merged/out
+          node tools/merge-ablation.mjs --dir merged --shards "${SHARDS}" --out merged/out/provider-portability-report.json
+
+      - name: Upload the merged report
+        uses: actions/upload-artifact@v4
+        with:
+          name: provider-portability-report
+          path: merged/out/provider-portability-report.json
+          retention-days: 30
+
+      - name: Read the merged artifact against the registration
+        env:
+          DEPARTS: model,judge
+        run: |
+          set -euo pipefail
+          python3 tools/readout-arm-run.py --registration merged/out/provider-portability-report.json --departs "${DEPARTS}"
+
+  compare:
+    name: compare the providers
+    needs: merge
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Download the merged treatment report
+        uses: actions/download-artifact@v4
+        with:
+          name: provider-portability-report
+          path: treatment
+
+      - name: Download the reference artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONTROL_RUN: ${{ inputs.control_run }}
+        run: |
+          set -euo pipefail
+          mkdir -p reference
+          gh run download "${CONTROL_RUN}" -R "${{ github.repository }}" -n longmemeval-s-report -D reference
+          find reference -name '*ablation-report.json' -print
+
+      - name: Write the provider-portability reading
+        env:
+          CONTROL_RUN: ${{ inputs.control_run }}
+        run: |
+          set -euo pipefail
+          reference="$(find reference -name '*ablation-report.json' | head -1)"
+          python3 tools/provider-portability.py \
+            --reference "${reference}" --run-reference "${CONTROL_RUN}" \
+            --provider treatment/provider-portability-report.json --run-provider "${GITHUB_RUN_ID}" \
+            --write provider-portability.json
+
+      - name: Upload the reading
+        uses: actions/upload-artifact@v4
+        with:
+          name: provider-portability-evidence
+          path: provider-portability.json
+          retention-days: 90
