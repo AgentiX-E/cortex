@@ -116,6 +116,54 @@ class TestProviderPortability(unittest.TestCase):
             self.tool.repetition_mean(broken)
         self.assertIn('covers 3 questions', str(caught.exception))
 
+    def test_capabilities_align_by_question_id_when_a_sharded_merge_reorders_questions(self) -> None:
+        # The sharded dispatch splits strided and merge concatenates in shard order; this is the
+        # same four questions as the reference, listed in another order with its own mask order.
+        reference = make_report(['1100'], IDS, CAPS, DIGESTS)
+        provider = make_report(
+            ['0100'],
+            ['q3', 'q1', 'q4', 'q2'],
+            ['MR', 'IE', 'MR', 'IE'],
+            ['d3', 'd1', 'd4', 'd2'],
+        )
+        result = self.tool.reading(reference, provider, 'run-a', 'run-b')
+        self.assertTrue(result['promptIdentity']['admissible'])
+        by_cap = {row['capability']: row for row in result['perCapability']}
+        self.assertAlmostEqual(by_cap['IE']['reference'], 1.0)
+        self.assertAlmostEqual(by_cap['IE']['provider'], 0.5)
+        self.assertAlmostEqual(by_cap['IE']['lossPoints'], 0.5)
+        self.assertAlmostEqual(by_cap['MR']['reference'], 0.0)
+        self.assertAlmostEqual(by_cap['MR']['provider'], 0.0)
+        self.assertAlmostEqual(result['lossPoints'], 0.25)
+
+    def test_a_provider_capability_that_disagrees_on_one_question_is_refused(self) -> None:
+        reference = make_report(['1111'], IDS, CAPS, DIGESTS)
+        provider = make_report(['1111'], IDS, ['IE', 'IE', 'IE', 'MR'], DIGESTS)
+        with self.assertRaises(SystemExit) as caught:
+            self.tool.reading(reference, provider, 'run-a', 'run-b')
+        self.assertIn('capability', str(caught.exception))
+
+    def test_a_duplicate_or_missing_question_id_is_refused(self) -> None:
+        reference = make_report(['1111'], IDS, CAPS, DIGESTS)
+        duplicated = make_report(['1111'], ['q1', 'q2', 'q3', 'q3'], CAPS, DIGESTS)
+        with self.assertRaises(SystemExit) as caught:
+            self.tool.per_capability(reference, duplicated)
+        self.assertIn('twice', str(caught.exception))
+        missing = make_report(['1111'], ['q1', 'q2', 'q3', 'q9'], CAPS, DIGESTS)
+        with self.assertRaises(SystemExit) as caught:
+            self.tool.per_capability(reference, missing)
+        self.assertIn('not in the provider one', str(caught.exception))
+        unnamed = make_report(['1111'], IDS, CAPS, DIGESTS)
+        del unnamed['questions'][1]['questionId']
+        with self.assertRaises(SystemExit) as caught:
+            self.tool.per_capability(reference, unnamed)
+        self.assertIn('has no questionId', str(caught.exception))
+        unlabelled = make_report(['1111'], IDS, CAPS, DIGESTS)
+        del unlabelled['questions'][1]['capability']
+        with self.assertRaises(SystemExit) as caught:
+            self.tool.per_capability(unlabelled, reference)
+        self.assertIn('has no capability', str(caught.exception))
+
     def test_the_cli_writes_json_and_prints_the_table(self) -> None:
         import tempfile
 

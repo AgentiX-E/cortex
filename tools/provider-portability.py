@@ -135,26 +135,54 @@ def identity(reference: dict, provider: dict) -> dict:
 
 
 def per_capability(reference: dict, provider: dict) -> list[dict]:
-    """Each report's repetition mean per capability, computed from its own masks."""
+    """Each report's repetition mean per capability, computed from its own masks.
+
+    A sharded dispatch splits the population strided (`position % shards === shard`) and
+    `merge-ablation.mjs` concatenates the shards in shard order, so the merged artifact lists
+    the same questions in a different order from the unsharded control. The pairing is
+    therefore by `questionId`: a positional zip would refuse every real P1 pair, and a zip
+    that silently assumed the orders matched would read the wrong verdict beside a question.
+    """
     left_masks, left_questions = masks_of(reference)
     right_masks, right_questions = masks_of(provider)
-    if len(left_questions) != len(right_questions):
-        raise SystemExit('the two artifacts graded different populations')
-    for a, b in zip(left_questions, right_questions):
-        if a.get('questionId') != b.get('questionId'):
-            raise SystemExit('the two artifacts order their questions differently')
-    by_capability: dict[str, list[int]] = {}
+    right_position: dict[str, int] = {}
+    for index, question in enumerate(right_questions):
+        identifier = question.get('questionId')
+        if not isinstance(identifier, str) or not identifier:
+            raise SystemExit(f'the provider artifact question {index} has no questionId')
+        if identifier in right_position:
+            raise SystemExit(
+                f'the provider artifact carries question {identifier!r} twice, so which mask bit '
+                'answers it is ambiguous'
+            )
+        right_position[identifier] = index
+    by_capability: dict[str, list[tuple[int, int]]] = {}
     for index, question in enumerate(left_questions):
         capability = question.get('capability')
         if not isinstance(capability, str) or not capability:
             raise SystemExit(f'question {index} has no capability')
-        by_capability.setdefault(capability, []).append(index)
+        identifier = question.get('questionId')
+        if not isinstance(identifier, str) or not identifier:
+            raise SystemExit(f'question {index} has no questionId')
+        right_index = right_position.get(identifier)
+        if right_index is None:
+            raise SystemExit(
+                f'question {identifier!r} is in the reference artifact and not in the provider one'
+            )
+        if right_questions[right_index].get('capability') != capability:
+            raise SystemExit(
+                f'question {identifier!r} has capability {capability!r} in the reference artifact '
+                f'and {right_questions[right_index].get("capability")!r} in the provider one'
+            )
+        by_capability.setdefault(capability, []).append((index, right_index))
     rows = []
     for capability in sorted(by_capability):
-        indexes = by_capability[capability]
-        n = len(indexes)
-        left = sum(1 for row in left_masks for i in indexes if row[i] == '1') / (len(left_masks) * n)
-        right = sum(1 for row in right_masks for i in indexes if row[i] == '1') / (
+        pairs = by_capability[capability]
+        n = len(pairs)
+        left = sum(1 for row in left_masks for i, _ in pairs if row[i] == '1') / (
+            len(left_masks) * n
+        )
+        right = sum(1 for row in right_masks for _, j in pairs if row[j] == '1') / (
             len(right_masks) * n
         )
         rows.append(
