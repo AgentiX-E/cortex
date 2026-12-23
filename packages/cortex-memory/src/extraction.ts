@@ -86,6 +86,17 @@ type ExtractionTuning = {
    * re-attached by the sentence they came from, so the rendered bytes are the same at any width.
    */
   readonly concurrency?: number;
+  /**
+   * What the renderer prints when a turn has atoms: the atoms **instead of** the body (`replace`, the
+   * default every archived extraction artifact was produced under), or the body **followed by** its atoms
+   * (`append`, `PREREGISTRATION-EXTRACTION-V3.md`).
+   *
+   * `append` keeps every name and number the body carried and adds the atoms as a visible index, so its
+   * mechanism can only be attention rather than coverage -- which is the difference the two earlier
+   * registrations could not separate. It is an option on the pipeline rather than a second renderer so the
+   * census, the memo, the four gates and the erasure surface stay one object.
+   */
+  readonly printing?: 'replace' | 'append';
 };
 
 export type ExtractionOptions = ExtractionTuning & {
@@ -159,6 +170,7 @@ export class ExtractionPipeline {
   readonly #cache: ExtractionCache;
   readonly #version: string;
   readonly #concurrency: number;
+  readonly #printing: 'replace' | 'append';
   #turns = 0;
   #calls = 0;
   #providerFailed = 0;
@@ -176,6 +188,7 @@ export class ExtractionPipeline {
     this.#propose = options.propose;
     this.#version = options.promptVersion ?? PROPOSER_PROMPT_VERSION;
     this.#concurrency = Math.max(1, Math.trunc(options.concurrency ?? DEFAULT_CONCURRENCY));
+    this.#printing = options.printing ?? 'replace';
     this.#cache =
       options.cache ??
       (options.maxEntries === undefined
@@ -330,7 +343,15 @@ export class ExtractionPipeline {
       // how to print, and `atomsFor` returns the same `undefined` for a failure and for a model that said
       // the sentence carries no fact.
       if (list === undefined) return turn;
-      return { ...turn, content: `${entry.head}${list.map((atom) => atom.text).join(' ')}` };
+      const printed = list.map((atom) => atom.text).join(' ');
+      // `replace` is the historical rendering byte for byte; `append` keeps the body and puts the atoms on
+      // their own line behind a label the reader can tell apart from what the speaker said. The head stays
+      // on both, for the reason above: on the capped routes `TR` answers with the dateline.
+      const content =
+        this.#printing === 'append'
+          ? `${entry.head}${entry.body}\nFacts: ${printed}`
+          : `${entry.head}${printed}`;
+      return { ...turn, content };
     });
   }
 

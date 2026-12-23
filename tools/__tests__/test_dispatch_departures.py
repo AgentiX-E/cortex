@@ -737,7 +737,7 @@ class TestTheExtractionPrompt:
         # The two names are the arm's two label spellings, held here rather than imported because this is a
         # Python process talking to the API -- the same reason the pairing list is duplicated.
         module = _module()
-        for name in ('triage', 'coverage'):
+        for name in ('triage', 'coverage', 'alongside'):
             assert module.extraction_prompt_switch({module.EXTRACTION_PROMPT_VARIABLE: name}) == name
         assert module.extraction_prompt_switch({module.EXTRACTION_PROMPT_VARIABLE: ' COVERAGE '}) == (
             'coverage'

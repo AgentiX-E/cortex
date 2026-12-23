@@ -438,6 +438,27 @@ describe('the arm can be dispatched to ask the coverage question', () => {
     expect(config.extraction).toBe('atoms-coverage');
   });
 
+  it('records the beside-the-turn rendering under its own label', () => {
+    const config = toMemoryArmConfig(
+      cortextMemoryArmOptions({ ...ARM_ON, CORTEX_MEMORY_EXTRACTION: 'atoms-alongside' }),
+    );
+    expect(config.extraction).toBe('atoms-alongside');
+  });
+
+  it('holds atoms-alongside to the coverage question, since it prints that question’s atoms', async () => {
+    const report = await runWith({
+      extraction: 'atoms-alongside',
+      census: () => ({ ...CENSUS, promptVersion: 'extraction-proposer/v1' }),
+    });
+    expect(report.extraction?.promptVersion).toBe('extraction-proposer/v1');
+    await expect(
+      runWith({
+        extraction: 'atoms-alongside',
+        census: () => ({ ...CENSUS, promptVersion: 'triage-proposer/v4' }),
+      }),
+    ).rejects.toThrow(/label names one question and the run asked another/);
+  });
+
   it('prints the value on the line a human reads', async () => {
     expect(
       formatAblationReport(

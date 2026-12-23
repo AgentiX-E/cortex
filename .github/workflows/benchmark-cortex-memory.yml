@@ -799,6 +799,9 @@ jobs:
           # alone would compare atoms against the reference pipeline -- two systems, not one flag -- which is
           # the comparison `arm-pairing.ts` exists to prevent.
           #
+          # `PREREGISTRATION-EXTRACTION-V3.md` §2 adds `atoms-alongside` on that channel: the coverage atoms
+          # rendered beside the turn rather than instead of it.
+          #
           # `PREREGISTRATION-EXTRACTION-V2.md` §2 adds the third value on the same channel. The question the
           # prompt asks is *not* a second pairing: both values print atoms, so the graph of sides is the same
           # and the only thing that differs is the bytes the model is sent. It therefore has to ride inside the
@@ -807,7 +810,7 @@ jobs:
           #
           # The fallback stays `atoms` rather than `atoms-coverage`: every artifact on disk that says `atoms`
           # was the admission question, and a reader checking out this commit must get that configuration back.
-          CORTEX_MEMORY_EXTRACTION: ${{ vars.CORTEX_MEMORY_AB == 'extraction' && (vars.CORTEX_MEMORY_EXTRACTION_PROMPT == 'coverage' && 'atoms-coverage' || 'atoms') || 'none' }}
+          CORTEX_MEMORY_EXTRACTION: ${{ vars.CORTEX_MEMORY_AB == 'extraction' && (vars.CORTEX_MEMORY_EXTRACTION_PROMPT == 'coverage' && 'atoms-coverage' || vars.CORTEX_MEMORY_EXTRACTION_PROMPT == 'alongside' && 'atoms-alongside' || 'atoms') || 'none' }}
           # Section 13.83's reach, passed the same way. Blank means every route; the untouched
           # routes are this experiment's control.
           CORTEX_MEMORY_EVIDENCE_ROLES_ROUTES: ${{ github.event.inputs.cortex_memory_evidence_roles_routes }}

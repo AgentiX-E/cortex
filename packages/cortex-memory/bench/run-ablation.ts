@@ -463,6 +463,15 @@ type ArmTreatment = PairingTreatment & {
    * travel across that branch and put the treatment on both sides.
    */
   readonly coverage: boolean;
+  /**
+   * Whether the renderer prints the turn **and** its atoms (`extraction=atoms-alongside`,
+   * `PREREGISTRATION-EXTRACTION-V3.md`) rather than the atoms in place of the body.
+   *
+   * A side-level fact for the same reason `coverage` is: it rides the label the artifact prints instead of
+   * a read of `armOptions`, so the bytes the reader saw and the configuration line that describes them
+   * cannot disagree.
+   */
+  readonly alongside: boolean;
 };
 
 /**
@@ -1204,7 +1213,10 @@ async function main(): Promise<void> {
     // sides of `pairing=extraction` differ in *whether* the renderer runs, while `V2`'s dispatch differs in
     // *what it asks* -- and a variant spelled as `extraction: true` with a different prompt would let the
     // pairing's own guard pass for a treatment it does not administer.
-    coverage: armOptions.extraction === 'atoms-coverage',
+    coverage: armOptions.extraction === 'atoms-coverage' || armOptions.extraction === 'atoms-alongside',
+    // `atoms-alongside` asks the coverage question as its extractor and prints the body too: the label
+    // decides both, so a pipeline built for one rendering can never report the other.
+    alongside: armOptions.extraction === 'atoms-alongside',
   };
 
   // PREREGISTRATION-EXTRACTION.md §2. The pipeline is built ONCE, outside every instance, and that is the cost
@@ -1241,6 +1253,7 @@ async function main(): Promise<void> {
       : prepareExtraction({
           propose: (text: string) => extractionProposer.propose(text),
           promptVersion: extractionProposer.promptVersion,
+          printing: armTreatment.alongside ? 'append' : 'replace',
         });
   // The reader the arm takes, as a value rather than a `!` inside a closure: the arm validates the payload and
   // recomputes the share, so nothing here can make the meter disagree with the counts it is derived from.
@@ -1699,7 +1712,7 @@ async function main(): Promise<void> {
         // document above.
         // `coverage: false` beside it: the control asks no question at all, and a record that kept `true` there
         // would say the baseline side was dispatched for a prompt it never sent.
-        return buildCortex({ ...armTreatment, extraction: false, coverage: false });
+        return buildCortex({ ...armTreatment, extraction: false, coverage: false, alongside: false });
     }
   };
 

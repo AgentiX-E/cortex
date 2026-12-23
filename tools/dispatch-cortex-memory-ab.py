@@ -219,7 +219,7 @@ PAIRINGS = (
 # 35.6% of the names; `PREREGISTRATION-EXTRACTION-V2.md` §2 dispatches the coverage question under bars of its
 # own. The two are one hypothesis apart, so the dispatch has to be able to name which one it means.
 EXTRACTION_PROMPT_VARIABLE = "CORTEX_MEMORY_EXTRACTION_PROMPT"
-EXTRACTION_PROMPTS = ("triage", "coverage")
+EXTRACTION_PROMPTS = ("triage", "coverage", "alongside")
 
 # §13.312's judge pin, reachable from the only workflow that dispatches a **pair** of arms.
 #
@@ -2295,7 +2295,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"{EXTRACTION_PROMPT_VARIABLE} = {prompt}"
             f"{' *' if prompt != 'triage' else ''} -> extraction="
-            f"{'atoms-coverage' if prompt == 'coverage' else 'atoms'}"
+            f"{'atoms-coverage' if prompt == 'coverage' else 'atoms-alongside' if prompt == 'alongside' else 'atoms'}"
         )
     else:
         print(

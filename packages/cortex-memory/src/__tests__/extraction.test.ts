@@ -263,6 +263,47 @@ describe('the reader is shown the atoms, and the turn identity is untouched', ()
   });
 });
 
+describe('atoms beside the turn, not instead of it', () => {
+  it('prints the body and then the atoms behind their label', async () => {
+    const pipeline = prepareExtraction({
+      printing: 'append',
+      propose: async () =>
+        proposal('I have 1250 followers on Instagram.', 'Insights would help me.'),
+    });
+
+    const [rendered] = await pipeline.render([
+      turn(
+        '[2023/06/01] user: I have got 1250 followers on Instagram now, so insights would help.',
+      ),
+    ]);
+    expect(rendered?.content).toBe(
+      '[2023/06/01] user: I have got 1250 followers on Instagram now, so insights would help.\n' +
+        'Facts: I have 1250 followers on Instagram. Insights would help me.',
+    );
+    // Every other field is carried through, like the replacing rendering.
+    expect(rendered?.id).toBe('t1');
+  });
+
+  it('leaves the turn alone when a turn has no atoms, and prints the head once', async () => {
+    const pipeline = prepareExtraction({
+      printing: 'append',
+      propose: async () => ({ ok: false, failure: { reason: 'empty', detail: 'no statements' } }),
+    });
+
+    const [rendered] = await pipeline.render([turn('[2023/06/01] user: just a line')]);
+    expect(rendered?.content).toBe('[2023/06/01] user: just a line');
+  });
+
+  it('defaults to replacing, so every archived artifact keeps its bytes', async () => {
+    const pipeline = prepareExtraction({
+      propose: async () => proposal('I have 1250 followers on Instagram.'),
+    });
+
+    const [rendered] = await pipeline.render([turn(SOURCE)]);
+    expect(rendered?.content).toBe('I have 1250 followers on Instagram.');
+  });
+});
+
 describe('the head rule is narrow on purpose', () => {
   it('extracts the sentence under a bracketed date, and leaves a sentence that merely starts with one', async () => {
     const pipeline = prepareExtraction({

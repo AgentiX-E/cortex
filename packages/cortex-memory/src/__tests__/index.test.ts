@@ -160,11 +160,39 @@ describe('cortex-memory package exports', () => {
 /**
  * The ontology path a deployment can actually walk.
  *
- * `@agentix-e/cortex-memory` publishes one entry (`package.json`'s `exports` has a single `.`), so a
- * name reachable only through `./ontology.js` is a name a customer cannot import. That was true of
- * `activate`/`applyPatch`/`governedRead` for one round, and the product-path test that caught it
- * imported `../ontology.js` -- inside the package, which is not where a customer stands. These
- * assertions are the same path through `../index.js`.
+ * `@agentix-e/cortex-memory` publishes two entries: the package root and `./ontology`, the standalone
+ * value gate. A name reachable only through `./ontology.js` used to be a name a customer could not
+ * import; now the subpath is the customer's own import path, and these assertions keep both paths
+ * real. The product-path test that caught the earlier gap imported `../ontology.js` -- inside the
+ * package, which was not where a customer stood.
+ */
+describe('cortex-memory published subpaths', () => {
+  it('publishes the ontology gate at the ./ontology subpath', async () => {
+    const { readFileSync } = await import('node:fs');
+    const manifest = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    ) as { exports: Record<string, { types: string; import: string }> };
+    expect(manifest.exports['.']).toEqual({
+      types: './dist/index.d.ts',
+      import: './dist/index.js',
+    });
+    expect(manifest.exports['./ontology']).toEqual({
+      types: './dist/ontology.d.ts',
+      import: './dist/ontology.js',
+    });
+  });
+
+  it('exposes the gate from the module the subpath names', async () => {
+    const ontology = await import('../ontology.js');
+    expect(typeof ontology.createOntologyGate).toBe('function');
+    expect(typeof ontology.createShapesGate).toBe('function');
+  });
+});
+
+/**
+ * The ontology path a deployment can actually walk.
+ *
+ * The root re-exports the same names, so a customer who installs only the package still sees them.
  */
 describe('cortex-memory ontology surface, through the published entry', () => {
   const schema: memory.Schema = {

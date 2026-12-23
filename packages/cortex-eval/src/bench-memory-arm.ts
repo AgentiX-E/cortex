@@ -2537,6 +2537,13 @@ const EXTRACTIONS = {
    * accuracy doing it.
    */
   'atoms-coverage': 'atoms-coverage',
+  /**
+   * The coverage atoms printed **beside** the turn they came from (`PREREGISTRATION-EXTRACTION-V3.md`).
+   *
+   * Same question as `atoms-coverage` and a different rendering: the body stays, so names and numbers are
+   * present by construction and any movement is the atoms' salience rather than the rewrite's coverage.
+   */
+  'atoms-alongside': 'atoms-alongside',
 } as const;
 
 /** The state a run gets when it names none, which is what every archived artifact was printed under. */
@@ -6999,6 +7006,7 @@ function extractionOf(reader: (() => unknown) | undefined): {
 const PROMPT_FAMILIES: Readonly<Record<string, string>> = {
   atoms: 'triage-proposer/',
   'atoms-coverage': 'extraction-proposer/',
+  'atoms-alongside': 'extraction-proposer/',
 };
 
 function assertExtractionReached(

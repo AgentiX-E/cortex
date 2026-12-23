@@ -4,6 +4,19 @@ The composition root of [Cortex](https://github.com/AgentiX-E/cortex): `CortexMe
 `assembleMemory` wire the value gates in `@agentix-e/cortex-core` into a memory that remembers turns,
 assembles evidence and answers questions — or declines to.
 
+## The ontology gate, without a memory
+
+`@agentix-e/cortex-memory/ontology` exports `createOntologyGate` and `createShapesGate`: compile a
+declarative model (or a published proposal) into SHACL shapes, an OWL projection and an RL closure,
+and validate instance quads by pure function. It opens no store, reads no clock and calls no model.
+
+```ts
+import { createOntologyGate } from '@agentix-e/cortex-memory/ontology';
+
+const gate = createOntologyGate({ id: 'hr:model', classes: [], properties: [] });
+gate.fingerprint;
+```
+
 ## Install
 
 ```bash

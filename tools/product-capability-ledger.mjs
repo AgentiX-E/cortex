@@ -336,6 +336,11 @@ const ENTRY_FILES = [
   // is a start point in exactly the sense the two above are, and a barrel is traversed without having
   // its own tokens counted, so this widens what the walk can see without making every export reachable.
   'packages/cortex-memory/src/index.ts',
+  // `@agentix-e/cortex-memory/ontology` is a published subpath in `package.json`, so the gate
+  // is a surface a customer names directly. It is not imported by anything else in the package
+  // by design (`tools/ontology-independence.mjs` asserts that graph), which is why the walk was
+  // blind to it: an opt-in surface reached only by the customer's own import.
+  'packages/cortex-memory/src/ontology.ts',
   // `@agentix-e/cortex-core/ontology` is a published subpath in `package.json`, so the layer is an
   // entry a customer can name directly, not an internal detail reached through `cortex-memory`.
   'packages/cortex-core/src/ontology/index.ts',

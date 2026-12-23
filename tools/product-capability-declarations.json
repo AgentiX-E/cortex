@@ -350,11 +350,11 @@
     {
       "id": 39,
       "capability": "ontology gate over a reviewed document",
-      "expect": "product-blocked",
+      "expect": "product",
       "symbol": "createOntologyGate",
       "site": "packages/cortex-memory/src/ontology.ts",
       "d3": "declared: compiles the contract a review published (or a document a caller authors), not state the module reads for itself",
-      "reason": "OPT-IN BY DESIGN, AND THAT IS WHY IT IS BLOCKED. `ontology.ts` states the contract: nothing else in `cortex-memory` imports it, so a build that never constructs a gate behaves exactly as before, and `tools/ontology-independence.mjs` asserts that import graph rather than trusting the sentence. The consequence is a row with no product caller by construction -- the caller is the customer -- and this ledger derives `blocked` from the caller census, so the row is declared blocked rather than the import being faked to satisfy a gate. What is not claimed: the ontology layer contributes to the accuracy reading today, because no question in any arm goes through it. Its measured results are conformance results (SHACL 1.0 Core 98/98, OWL 2 RL 78/78), not benchmark accuracy."
+      "reason": "PUBLISHED SUBPATH, AND THAT IS WHY IT IS REACHABLE. `@agentix-e/cortex-memory/ontology` is a subpath the customer names directly, added to the package exports map so the gate no longer depends on the root barrel to be seen. Nothing else in `cortex-memory` imports it, by design -- `tools/ontology-independence.mjs` asserts that import graph -- and the ledger now walks the subpath itself as an entry, as it already does for `@agentix-e/cortex-core/ontology` and the browser stores. What is not claimed: the ontology layer contributes to the accuracy reading today, because no question in any arm goes through it; its measured results are conformance results (SHACL 1.0 Core 98/98, OWL 2 RL 78/78)."
     },
     {
       "id": 40,

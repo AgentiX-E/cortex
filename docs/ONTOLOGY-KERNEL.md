@@ -21,8 +21,10 @@ second connection. A value cannot do that.
 
 ## 2. What a user gets
 
+The gate is a published subpath (`@agentix-e/cortex-memory/ontology`) and is also re-exported from the package root. The subpath is the entry for a caller whose whole dependency is the value gate: nothing in `cortex-memory` imports it, so it ships as a separate surface a bundle can take without the `CortexMemory` class.
+
 ```ts
-import { createOntologyGate } from '@agentix-e/cortex-memory';
+import { createOntologyGate } from '@agentix-e/cortex-memory/ontology';
 
 const gate = createOntologyGate({
   id: 'hr:model',

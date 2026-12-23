@@ -1,7 +1,7 @@
 {
   "name": "@agentix-e/cortex-memory",
   "version": "0.1.0",
-  "description": "cortex-memory — composes cortex-core's value gates into a runnable, conformance-passing MemorySystem",
+  "description": "cortex-memory \u2014 composes cortex-core's value gates into a runnable, conformance-passing MemorySystem",
   "keywords": [
     "ai",
     "agents",
@@ -26,6 +26,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./ontology": {
+      "types": "./dist/ontology.d.ts",
+      "import": "./dist/ontology.js"
     }
   },
   "files": [

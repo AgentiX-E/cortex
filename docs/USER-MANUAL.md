@@ -26,7 +26,7 @@ small interfaces.
 | `@agentix-e/cortex-core`    | The contracts (`LLM`, `EmbeddingModel`, `Storage`) and the pure algorithms behind the value gates, consolidation and contradiction resolution. Zero I/O. | none                 |
 | `@agentix-e/cortex-storage` | Storage backends, one subpath each: `./sqlite`, `./pg`, `./opfs`, `./opfs/worker`, `./idb`. **The package root exports nothing** — §6.2.                 | optional peers       |
 | `@agentix-e/cortex-ai`      | Model adapters: OpenAI-compatible HTTP (`.`) , local transformers.js (`./local`), the browser's built-in model (`./web`).                                | `fetch` for `.`      |
-| `@agentix-e/cortex-memory`  | `CortexMemory` — the composition that turns a model plus the value gates into something that answers questions.                                          | none                 |
+| `@agentix-e/cortex-memory`  | `CortexMemory` — the composition that turns a model plus the value gates into something that answers questions. The `./ontology` subpath is the standalone value gate (§9). | none                 |
 | `@agentix-e/cortex-eval`    | The measurement harness: dataset types, the memory-system contract, scoring, statistics.                                                                 | none                 |
 
 Code and comments are English throughout. The packages are ESM-only and target Node 22 or any
@@ -2387,6 +2387,39 @@ const memory = new CortexMemory({
 });
 void memory;
 ```
+
+**An ontology gate on its own, with no memory and no store.** An ontology here is a contract, not an
+index: `@agentix-e/cortex-memory/ontology` compiles a document you author (or a review published) into
+SHACL shapes, an OWL projection and an RL closure, and validates instance quads by pure function. It
+opens no database, reads no clock and calls no model, and importing the subpath does not pull the
+`CortexMemory` class into a bundle that only needs the value gate.
+
+```ts
+import { createOntologyGate } from '@agentix-e/cortex-memory/ontology';
+
+const gate = createOntologyGate({
+  id: 'hr:model',
+  classes: [{ id: 'https://example.test/Person', label: 'Person' }],
+  properties: [
+    {
+      id: 'https://example.test/name',
+      kind: 'datatype',
+      domain: 'https://example.test/Person',
+      range: 'http://www.w3.org/2001/XMLSchema#string',
+      required: true,
+    },
+  ],
+});
+
+const report = gate.validate([]); // conforms, results and focusCensus over the quads you pass
+const closure = gate.infer([]); // RL closure, coverage and inconsistency witnesses
+gate.fingerprint; // SHA-256 over the projections: the contract's identity
+gate.shaclText; // the SHACL projection as N-Triples, ready to write to a file
+```
+
+The gate is also re-exported from the package root; the subpath is the entry to name when the gate is
+the whole dependency. `docs/ONTOLOGY-KERNEL.md` lists what is implemented and the conformance readings
+(SHACL 1.0 Core 98/98, OWL 2 RL 78/78); no benchmark arm answers through the ontology layer today.
 
 ## 10. Abstention
 
