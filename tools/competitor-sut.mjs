@@ -73,6 +73,10 @@ const DRIVERS = {
   // MemOS's plaintext memory (`GeneralTextMemory`) over a local Qdrant collection: one item per turn, no model
   // call at ingest (`build: embedding`); its scheduler and LLM extraction are not part of this arm.
   memos: { script: 'memos_driver.py', name: 'memos' },
+  // Hindsight's verbatim chunk store (`retain_extraction_mode=chunks`, no model call) over an embedded Postgres
+  // and pgvector, read through `POST .../memories/recall`: semantic + BM25 + graph RRF with a recency boost
+  // (`build: embedding`); the vendor's extraction/consolidation stack is not part of this arm.
+  hindsight: { script: 'hindsight_driver.py', name: 'hindsight' },
 };
 
 /** The default patience for one operation. Ingest of a five-hundred-turn haystack is minutes, not seconds. */

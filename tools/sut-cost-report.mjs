@@ -148,6 +148,26 @@ process.stdout.write(
   `cost and accuracy — read from ${readPath}\n` +
     `prices: ¥${PRICE.prompt}/M prompt, ¥${PRICE.completion}/M completion (list, ${PRICE.date}); cache hits not modelled, so this over-reports\n\n`,
 );
+// The shared reader and judge are the one bill no arm's row carries. When the artifact snapshotted the
+// provider-ledger delta (`llmUsage`, written by `competitor-harness.mjs` for reading runs), price it here so a
+// pilot's measured reader+judge spend can be read back rather than projected. An artifact written before the
+// snapshot existed has no number; say "not recorded" rather than printing a zero that looks like a free run.
+if (payload.llmUsage === undefined || payload.llmUsage === null) {
+  process.stdout.write(
+    'process model usage: not recorded in this artifact (retrieval-only run, or written before the ledger snapshot); ' +
+      'the shared reader and judge cost cannot be read from this file.\n\n',
+  );
+} else {
+  const usage = payload.llmUsage;
+  const yuan =
+    ((usage.promptTokens ?? 0) * PRICE.prompt + (usage.completionTokens ?? 0) * PRICE.completion) / 1_000_000;
+  process.stdout.write(
+    `process model usage in the artifact: ${String(usage.calls)} call(s), ` +
+      `${String(usage.promptTokens)} prompt token(s), ${String(usage.completionTokens)} completion token(s)` +
+      ` (cache-hit ${String(usage.cacheHitPromptTokens ?? 0)}, unpriced ${String(usage.unpricedCalls ?? 0)})` +
+      ` → ¥${yuan.toFixed(4)} at these prices\n\n`,
+  );
+}
 process.stdout.write(
   `${pad('provider', 20)}${pad('by', 6)}${pad('acc', 9)}${pad('read', 6)}${pad('ctx tok/q', 10)}${pad('own tok/q', 10)}${pad('own ¥/q', 10)}\n`,
 );

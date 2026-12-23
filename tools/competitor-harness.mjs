@@ -54,6 +54,7 @@ import {
 } from '../packages/cortex-eval/dist/index.js';
 import { loadLongMemEval } from '../packages/cortex-eval/dist/datasets/longmemeval-loader.js';
 import { generateSyntheticBenchmark } from '../packages/cortex-eval/dist/datasets/synthetic-benchmark.js';
+import { llmUsage, usageDelta } from '../packages/cortex-ai/dist/index.js';
 import { CortexSessionProvider } from '../packages/cortex-memory/dist/index.js';
 import { createSutProvider } from './competitor-sut.mjs';
 import { createProgressWrapper } from './progress-wrap.mjs';
@@ -398,12 +399,21 @@ if (readAnswers) {
 // Named once and printed from this binding: the footer used to repeat the string, so the two could drift.
 const MODE = 'isolated';
 
+// The reading stage's own bill, as the provider reported it. `@agentix-e/cortex-ai` already records every
+// OpenAI-compatible response's `usage` block in a process-wide ledger; the delta across `measureRetrieval` is
+// what the shared reader and the judge spent in this process. Without this snapshot a reading run's artifact
+// had only the system-under-test meter (zero for a pure-embedding driver), so a pilot's reader+judge cost could
+// only be projected, never quoted from the file. An in-process product arm's own calls land in the same ledger
+// and are included here while the metering proxy also counts them; a system-under-test driver runs in its own
+// process and is counted only by the proxy. Retrieval-only runs make no model calls and write no `llmUsage`.
+const usageBefore = llmUsage();
 const scores = await measureRetrieval(dataset, providers, {
   limit,
   mode: MODE,
   goldOf,
   ...(reader === null || judge === null ? {} : { answer: reader, judge, accuracyFor: READ_ARMS }),
 });
+const runLlmUsage = readAnswers ? usageDelta(usageBefore, llmUsage()) : null;
 
 // The reader and judge are named by the model that actually ran, not by "deepseek": `comparability()` compares
 // these strings, so a run whose configuration says `deepseek-chat` and whose calls went to `deepseek-v4-pro`
@@ -434,14 +444,17 @@ const config = {
   scoring: 'single',
 };
 
+// One payload object for both outputs, so the file and stdout cannot describe different runs.
+const payload = { config, scores, ...(runLlmUsage === null ? {} : { llmUsage: runLlmUsage }) };
+
 if (jsonOut !== undefined) {
   // Written before the table so a crash in rendering cannot cost the artifact, and with the same object the
   // table is rendered from, so the two cannot describe different runs.
-  writeFileSync(jsonOut, `${JSON.stringify({ config, scores }, null, 2)}\n`);
+  writeFileSync(jsonOut, `${JSON.stringify(payload, null, 2)}\n`);
 }
 
 if (asJson) {
-  const body = `${JSON.stringify({ config, scores }, null, 2)}\n`;
+  const body = `${JSON.stringify(payload, null, 2)}\n`;
   // `process.exit` does not wait for stdout to drain, and a pipe buffer is 8 KiB. The failure this prevents is
   // silent and it happened: with one record per question the payload crossed 8 KiB, and every consumer read a
   // file that stopped mid-string at char 8190 -- a truncated JSON document rather than an error. The callback
@@ -559,6 +572,16 @@ process.stdout.write(
     differing: versusRetrieval.differing,
   }),
 );
+// The provider's own usage for the shared reader and judge, printed beside the configuration they ran under.
+// An unpriced call is shown because a response that carried no `usage` block is an unknown price, not free.
+if (runLlmUsage !== null) {
+  process.stdout.write(
+    `\nmodel usage in this process: ${String(runLlmUsage.calls)} call(s), ` +
+      `${String(runLlmUsage.promptTokens)} prompt token(s), ` +
+      `${String(runLlmUsage.completionTokens)} completion token(s)` +
+      ` (cache-hit prompt ${String(runLlmUsage.cacheHitPromptTokens)}, unpriced ${String(runLlmUsage.unpricedCalls)})\n`,
+  );
+}
 process.stdout.write(
   '\nscope: lexical-reference covers ordering and the empty store; cortex-session covers admission, the\n' +
     'session budget, the relevance key and the hit order. Both declare build=none, so neither row was\n' +
