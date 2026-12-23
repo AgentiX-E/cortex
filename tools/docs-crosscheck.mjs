@@ -32,7 +32,12 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
-import { CRITERIA, currentOf, verdictOf } from '../packages/cortex-eval/dist/acceptance.js';
+import {
+  CRITERIA,
+  attestationOf,
+  currentOf,
+  verdictOf,
+} from '../packages/cortex-eval/dist/acceptance.js';
 import {
   ablate,
   buildCases,
@@ -58,8 +63,8 @@ const listOnly = argv.includes('--list');
 const reviewHtml =
   flag('--html') ??
   process.env.CORTEX_REVIEW_HTML ??
-  (locate('cortex-docs/evidence/a3-review/review-remote.html', rootFlag) ??
-    path.join(root, 'cortex-docs/evidence/a3-review/review-remote.html'));
+  locate('cortex-docs/evidence/a3-review/review-remote.html', rootFlag) ??
+  path.join(root, 'cortex-docs/evidence/a3-review/review-remote.html');
 
 let setCache;
 const controlledSet = () => {
@@ -97,22 +102,49 @@ function probeReading(name) {
   return map[name];
 }
 
+/** The parsed evidence file, cached by path so one check parses each file once. */
+const parsedEvidence = new Map();
+function evidenceAt(relative) {
+  if (parsedEvidence.has(relative)) return parsedEvidence.get(relative);
+  const file = locate(relative, rootFlag);
+  let parsed;
+  if (file !== undefined) {
+    try {
+      parsed = JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+      parsed = undefined;
+    }
+  }
+  parsedEvidence.set(relative, parsed);
+  return parsed;
+}
+
+function pluckRaw(value, key) {
+  let cursor = value;
+  for (const step of key.split('.')) {
+    if (cursor === null || typeof cursor !== 'object' || !(step in cursor)) return undefined;
+    cursor = cursor[step];
+  }
+  return cursor;
+}
+
 const resolve = {
   probe: probeReading,
   artifact: (relative, key) => {
-    const file = locate(relative, rootFlag);
-    if (file === undefined) return undefined;
-    try {
-      let cursor = JSON.parse(readFileSync(file, 'utf8'));
-      for (const step of key.split('.')) {
-        if (cursor === null || typeof cursor !== 'object' || !(step in cursor)) return undefined;
-        cursor = cursor[step];
-      }
-      return typeof cursor === 'number' ? cursor : undefined;
-    } catch {
-      return undefined;
-    }
+    const parsed = evidenceAt(relative);
+    if (parsed === undefined) return undefined;
+    const found = pluckRaw(parsed, key);
+    return typeof found === 'number' ? found : undefined;
   },
+  // The two readers an attestation needs, and the reason this file carried no attestation check before:
+  // `acceptance-check.mjs` had them and this one did not, so a row the checker prints `stale` showed as
+  // `pass` here -- the two readers of one matrix disagreed about the row's state, which is the defect
+  // this file exists to prevent one layer up.
+  artifactRaw: (relative, key) => {
+    const parsed = evidenceAt(relative);
+    return parsed === undefined ? undefined : pluckRaw(parsed, key);
+  },
+  artifactExists: (relative) => evidenceAt(relative) !== undefined,
   arm: (name) => scoreArm(controlledSet().cases, name).accuracy,
   gap: () => {
     const { cases } = controlledSet();
@@ -146,7 +178,8 @@ function render(criterion, value) {
 const readings = new Map();
 for (const criterion of CRITERIA) {
   const value = currentOf(criterion, resolve);
-  const evaluation = verdictOf(criterion, value === undefined ? null : value);
+  const stale = attestationOf(criterion, resolve);
+  const evaluation = verdictOf(criterion, value === undefined ? null : value, stale);
   readings.set(criterion.id, {
     criterion,
     value: value === undefined ? null : value,
@@ -176,10 +209,7 @@ if (listOnly) {
  * while the workflow had been checking it out all along. A skipped marker is a number nobody checks.
  */
 function markdownFiles() {
-  const roots = [
-    path.join(REPO, 'docs'),
-    ...candidates('cortex-docs/docs', rootFlag),
-  ];
+  const roots = [path.join(REPO, 'docs'), ...candidates('cortex-docs/docs', rootFlag)];
   const found = [];
   for (const dir of [...new Set(roots)]) {
     if (!existsSync(dir)) continue;

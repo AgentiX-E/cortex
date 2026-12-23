@@ -94,7 +94,7 @@ unrun    no value could be computed — reported, never counted as a pass
 | C7  | <!-- reading:C7 -->0      | = 0        | pass   | verifiable erasure                      | synthetic 2 sentences + 1 survivor, 8 surfaces, 3 stores, 1 vector cache: occurrences of an erased sentence anywhere, including the transcript, the cache key list and the cache entries |
 | C8  | <!-- reading:C8 -->0      | = 0        | pass   | verifiable erasure                      | the same session: private evidence, shared evidence, the export, the release log |
 | M1  | <!-- reading:M1 -->4.3pp  | ≥ 3.0pp   | pass   | reader strength                        | LongMemEval-S, 500 questions, two readers, prompt bytes held |
-| P1  | <!-- reading:P1 -->—      | ≤ 2.0pp   | unrun  | provider portability                   | LongMemEval-S, one dispatch, two providers, prompt bytes held |
+| P1  | <!-- reading:P1 -->1.3pp  | ≤ 2.0pp   | STALE  | provider portability                   | LongMemEval-S, one dispatch, two providers, prompt bytes held |
 
 `S1`, `S9` and `S11` are one product measured with three answers to one question -- who builds the ranking --
 and they differ in nothing else: same dataset, same reader, same judge, same prompt, same repetitions.
@@ -245,9 +245,21 @@ holes. `LANDSCAPE-CONTROLLED-BOARD.md` §7 is the argument; this is the record o
   `thinking=multi-session+temporal` against `thinking=disabled`, +21.75 questions net on 5 repaired and 26
   broken (exact p = 1.9e-4, resolution 13). The row carries four attestations, so a pair drawn on another
   population, at another repetition count, or with one differing prompt prints `stale` rather than a number.
-  For `P1`, `AUDIT-MODEL-PORTABILITY.md` §7 names the ratio the criterion needs and states it has never been
-  measured — the second provider answers 1.41 questions per minute, so a 500-question dispatch on it is five
-  times the run budget, and the row says so instead of quoting a smoke.
+  **`P1` left `unrun` on 2026-12-23 with a reading, and the row is `stale` on purpose.** Run `51354405144`
+  (8 shards, 500 questions × 4, reader `zhipu:glm-4.6`, judge pinned to `deepseek-chat`) scores 91.75%
+  against the reference arm's 93.05% (`48098500569`): **1.30 points** of loss, inside the 2.0-point bar, and
+  the loss stays between 1.10 and 1.30 under every treatment of the one refused question. The reading is
+  written in `cortex-docs/evidence/longmemeval/provider-portability.json`, and the row carries the six
+  pre-registered attestations — so it evaluates `stale` because the pair is **inadmissible as registered**:
+  P1-a needs 500 of 500 prompt digests and reads 499 identical, 0 differ, 1 missing (question `46a3abf7`,
+  which glm-4.6 refused with a content filter in all four repetitions, the same question Zhipu refused in
+  `50347059442`, and for which the product then recorded no prompt when the reader threw — repaired
+  after the reading so the artifact stays as dispatched), and P1-d reads 188.07
+  CNY at ceiling list price against the 140 CNY cap (glm-4.6 reasoning output, 7.48M completion tokens
+  against the 2.10M projected). A `stale` row is not a pass; see the P1 pre-registration's §5.2 for the
+  attribution. The prompt-digest defect is repaired: a thrown reader clears only the model's outcome and
+  keeps the prompt and delivery it was sent, and a second protocol still needs a budget sized to the
+  measured reasoning output.
 
 ### 2.1 `S1` read a stale artifact for three rounds, and the repair is an attestation
 
@@ -304,8 +316,9 @@ makes the clause satisfiable only by re-downloading every artifact in it.) `S2`/
 different path with no `--run` discipline and no attestation — the distance between the two is one script, and
 it is the script `13.298.4` specified.
 
-`P1` also carries an empty competitor field on purpose. Every published portability claim in this field is a
-sentence ("works with any model"), a sentence is not a value, and a fabricated row would be worse than the gap.
+`P1` carried an empty competitor field for two rounds; it now holds one published pair, `MemStrata` at
+−0.2 points on byte-identical packets (`arXiv:2610.05343`), with its grade and recipe beside it. Vendor
+sentences of the "works with any model" kind are still not values and are still not listed.
 
 `S6` and `S7` are `unrun` for the same reason and became rows before the run that fills them, which is the point
 of writing a criterion early: `S6` is a **gate on the instrument** rather than on accuracy — the number of

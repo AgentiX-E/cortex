@@ -2114,9 +2114,29 @@ export const CRITERIA: readonly Criterion[] = [
     unit: 'points',
     kind: 'aim',
     source: {
-      kind: 'unrun',
-      reason:
-        "`AUDIT-MODEL-PORTABILITY.md` section 7 has the ratio this needs — between-provider variance against within-provider variance — and states that it has never been measured. Until it is, portability is an architectural claim with a test design and no reading. On 2026-12-23 the first complete dispatch (`51223389241`, 8 shards, 500 questions, 4 runs, reader `zhipu:glm-4.6`) failed as infrastructure and produced no reading: seven shards hit the transport-loss ceiling on repeated 429s and shard 5 was refused with Zhipu code 1113; the pass spent 102.01 CNY. The product's LLM is DeepSeek and Zhipu is used for embedding-3 only, so the Zhipu LLM arm is disabled and this pass is not re-dispatched: the row stays unrun until a second affordable LLM provider or a self-hosted endpoint is available. The portability contract remains covered by the provider-agnostic tests (selection parsing, pinned judge, byte-identical prompts); what is missing is only the cross-provider reading",
+      kind: 'artifact',
+      // 2026-12-23, run `51354405144` (`2eadadd2`, 8 shards, 500 questions x 4, reader
+      // `zhipu:glm-4.6`, judge pinned to `deepseek-chat`): 91.75% against the reference arm's
+      // 93.05% (`48098500569`), **1.30 points** of loss. The reading is written in full, and it is
+      // **not admitted as a P1 value**: P1-a asks for 500/500 identical prompt digests and reads 499
+      // identical, 0 differ, 1 missing — question `46a3abf7`, which glm-4.6 answered with a content
+      // refusal in all four repetitions (the same question Zhipu refused in `50347059442`) and for
+      // which `CortexMemory` used to record no prompt when the reader threw — repaired after this
+      // reading, so the artifact stays as dispatched. P1-d failed as well: 188.07 CNY at ceiling
+      // list price against the 140 CNY cap (glm-4.6 reasoning output, 7.48M completion tokens
+      // against the 2.10M projected). The
+      // attestations are kept exactly as registered so the row evaluates `stale` rather than
+      // passing on a pair whose pre-registered admissibility clause did not hold.
+      path: 'cortex-docs/evidence/longmemeval/provider-portability.json',
+      key: 'lossPoints',
+      attest: [
+        { key: 'promptIdentity.differ', equals: 0 },
+        { key: 'promptIdentity.missing', equals: 0 },
+        { key: 'provider.questionCount', equals: 500 },
+        { key: 'reference.questionCount', equals: 500 },
+        { key: 'provider.runs', equals: 4 },
+        { key: 'reference.runs', equals: 4 },
+      ],
     },
     competitors: [
       // This field was empty for two rounds on the argument that every published portability claim in this

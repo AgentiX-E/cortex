@@ -377,17 +377,16 @@ describe('the table is well formed', () => {
     );
   });
 
-  it('names the rows with no source at all, and there are fewer of them than rows', () => {
+  it('gives every row a source, so no criterion is left unrun', () => {
     // `unrun` used to be an exported convenience for this. It was deleted rather than kept: only this test
     // called it, the checker filters on `verdict.status` because a source can now be `stale` as well, and an
     // export whose only caller is a test is an orphan export by this project's own census rule.
-    const missing = CRITERIA.filter((criterion) => criterion.source.kind === 'unrun');
-    expect(missing.length).toBeLessThan(CRITERIA.length);
-
-    // The exact list, because "some rows are unrun" is a statement that cannot regress. Naming them means a
-    // row quietly losing its source is a failure here rather than a row that stops appearing in a report.
-    //   P1 -- never measured: the portability ratio has a design and no run, and the second provider
-    //         answers 1.41 questions per minute, so a 500-question dispatch is five times the budget.
+    //
+    // The exact list used to hold P1, which had a design and no run. It left in round 238: dispatch
+    // `51354405144` produced `cortex-docs/evidence/longmemeval/provider-portability.json`, and P1 now
+    // reads `lossPoints` from it. The row is `stale` rather than `pass` because its attestation fails
+    // on purpose -- the missing prompt digest on one refused question (P1-a) -- and P1-d records
+    // spend over its declared ceiling; that is a reading that is not adopted, not a row without one.
     // D1 left this list in round 237: it read 7.1% on `48704774588`, the extraction registration's own
     // dispatch (150 `IE` questions, four repetitions, `pairing=extraction`). The reading is archived in
     // `cortex-docs/evidence/longmemeval/extraction-ie.json`, and it is a pass on a mechanism that lost 22.5
@@ -402,12 +401,8 @@ describe('the table is well formed', () => {
     // mechanism could not reach the product's ranking until plan §34 added the seam. It now reads an
     // artifact — round 145's `S18` pair, `+4` of 121 against a threshold of +5, so a miss rather than a
     // message, and the first S17 reading whose delta `E0` attributes to the flag.
-    expect(missing.map((criterion) => criterion.id)).toEqual(['P1']);
-    for (const criterion of missing) {
-      if (criterion.source.kind !== 'unrun') throw new Error('unreachable: filtered on the kind');
-      // A reason of one word is the same as no reason; these strings are what a reader is left with.
-      expect(criterion.source.reason.length).toBeGreaterThan(60);
-    }
+    const missing = CRITERIA.filter((criterion) => criterion.source.kind === 'unrun');
+    expect(missing).toEqual([]);
   });
 
   it('reads S17 from the evidence file the dispatch wrote, not from a remembered number', () => {
