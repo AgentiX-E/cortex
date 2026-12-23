@@ -408,10 +408,14 @@ jobs:
         run: |
           set -o pipefail
           python3 -m pip install --upgrade pip
-          python3 -m pip install "langmem==0.0.30"
+          # `orjson` is an undeclared dependency of langmem 0.0.30: `langmem/utils.py` imports it at module top
+          # level while the wheel's METADATA lists no such requirement, so a bare install passes pip and fails on
+          # `import langmem`. Run 51234442667 died there. Pinned alongside the package so the import check below
+          # means the same thing on a clean runner as it does where another package happened to bring orjson in.
+          python3 -m pip install "langmem==0.0.30" "orjson>=3.10"
           python3 - <<'PY'
           import importlib.metadata as metadata
-          print("langmem", metadata.version("langmem"), "langgraph", metadata.version("langgraph"))
+          print("langmem", metadata.version("langmem"), "langgraph", metadata.version("langgraph"), "orjson", metadata.version("orjson"))
           import langmem  # noqa: F401
           import langgraph.store.memory  # noqa: F401
           print("langmem and the LangGraph store import")

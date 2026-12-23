@@ -154,6 +154,18 @@ def base_env(base_url: str, **extra: str) -> dict[str, str]:
 # ---- the pure layer, which needs neither package ----------------------------------------------------------------
 
 
+def test_the_workflow_installs_the_undeclared_orjson_langmem_imports() -> None:
+    """Run 51234442667 passed pip and failed on `import langmem`: its `utils.py` imports orjson, and the wheel's
+    METADATA declares no such requirement. The install line has to pin it next to the package, or the import
+    check after it means different things on a clean runner and on a machine where something else brought it in.
+    """
+    workflow = (REPO / ".github" / "workflows" / "competitor-retrieval.yml").read_text(encoding="utf-8")
+    install = [line for line in workflow.splitlines() if 'pip install "langmem==' in line]
+    assert len(install) == 1
+    assert "orjson" in install[0]
+    assert "langmem==0.0.30" in install[0]
+
+
 def test_normalise_hits_keeps_text_score_and_instant_from_the_tools_json() -> None:
     payload = json.dumps(
         [
