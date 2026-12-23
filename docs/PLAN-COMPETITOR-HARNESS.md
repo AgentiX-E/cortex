@@ -458,7 +458,7 @@ per-question figures would suggest.
 | --- | --- | --- | --- | --- |
 | 1 | `mem0` OSS | driver exists, installs by name, and it is the field's reference baseline | **yes** — `--sut mem0`, `sut_infer=0` | 20 q: one ingest (~10k embeddings) + 40 model calls |
 | 2 | `letta` @ `0.16.8` | **the only competitor with a published same-reader number** (MemStrata's 438/500) | yes — archived V1 server, driver refuses the successor product | 20 q: one container + 40 model calls |
-| 3 | `langmem` (MIT) | the `3.26M`-token arm MRAgent compares against; pure Python, no service | yes, adapter needed | 20 q: no ingest model calls |
+| 3 | `langmem` (MIT) | the `3.26M`-token arm MRAgent compares against; pure Python, no service | yes — `langmem_driver.py` wired, `sut=langmem` | 20 q: no ingest model calls (embedding only) |
 | 4 | `MemOS` | vendor `89.20`, and OmniMemEval independently measured `89.20` — a row where self-report and reproduction agree, so a difference from it is a difference from something real | yes, adapter needed | 20 q |
 | 5 | `Hindsight` | publishes its own model ladder: 83.6% with a 20B open-weight model against 39.0% full-context — the one published experiment whose reader substitution we can reproduce | yes, needs Postgres/pg0 | 20 q + one service |
 | 6 | `Graphiti` (Zep) | the **cost** SOTA we have to beat: 4,878 tokens per correct answer | needs Neo4j or FalkorDB | 20 q + one graph database |

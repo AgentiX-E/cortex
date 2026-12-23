@@ -70,7 +70,7 @@ on:
         default: '0'
         type: string
       sut:
-        description: 'System under test to run as one more arm (empty = none; `mem0` and `letta` run their own code, `reference` is the offline floor). `letta` installs the archived V1 server at tag 0.16.8 rather than `pip install letta`, which now resolves to Letta Code — a different product — see tools/competitor-sut/PROTOCOL.md'
+        description: 'System under test to run as one more arm (empty = none; `mem0` and `letta` run their own code, `reference` is the offline floor, `langmem` reads its long-term store through its own search tool). `letta` installs the archived V1 server at tag 0.16.8 rather than `pip install letta`, which now resolves to Letta Code — a different product — see tools/competitor-sut/PROTOCOL.md'
         required: false
         default: ''
         type: string
@@ -181,6 +181,7 @@ jobs:
       TEMPERATURE: ${{ github.event.inputs.temperature || '0' }}
       MEM0_EMBEDDER: ${{ github.event.inputs.sut_embed_cache || 'openai-cached' }}
       MEM0_EMBED_CACHE_PATH: ${{ github.workspace }}/.cache/competitor-embed/embeddings.sqlite
+      LANGMEM_EMBED_CACHE_PATH: ${{ github.workspace }}/.cache/competitor-embed/langmem-embeddings.sqlite
       # §14.132. Every model call a system under test makes goes to the metering proxy, so "the same LLM" is a base
       # URL rather than a claim, and the token column comes back from the provider's own `usage`. These belong to the
       # job rather than to each step: they were declared per step, and the ingest step was missing the ones the three
@@ -398,6 +399,52 @@ jobs:
             console.log('@mastra/core  ', require('@mastra/core/package.json').version);
           "
 
+      # LangMem is a toolkit rather than a service, installed by exact version because its memory tools and the
+      # LangGraph store they read are two packages whose versions have to agree -- a number from a moved tree is a
+      # number about a later system. The arm the driver measures calls no model at ingest; the package's background
+      # manager does and is not part of it, which is what the manifest's `build: embedding` states.
+      - name: Install the system under test (langmem, exact version)
+        if: inputs.sut == 'langmem'
+        run: |
+          set -o pipefail
+          python3 -m pip install --upgrade pip
+          python3 -m pip install "langmem==0.0.30"
+          python3 - <<'PY'
+          import importlib.metadata as metadata
+          print("langmem", metadata.version("langmem"), "langgraph", metadata.version("langgraph"))
+          import langmem  # noqa: F401
+          import langgraph.store.memory  # noqa: F401
+          print("langmem and the LangGraph store import")
+          PY
+
+      # A protocol round trip on the installed tree, with no key and no model: it proves the packages import, that
+      # the driver answers a manifest before anything else, and that the manifest declares the cost class the
+      # driver actually runs in. The unit suite cannot cover this where the packages are not installed, so the
+      # step is the workflow's half of the same test the MemCog and Mastra smokes carry.
+      - name: LangMem protocol smoke (manifest only, no model call)
+        if: inputs.sut == 'langmem'
+        run: |
+          set -o pipefail
+          mkdir -p "${{ github.workspace }}/.cache/competitor-embed"
+          printf '{"op":"manifest"}\n{"op":"shutdown"}\n' | python3 tools/competitor-sut/langmem_driver.py > langmem-manifest.json
+          cat langmem-manifest.json
+          python3 - <<'PY'
+          import json, sys
+          manifest = [json.loads(line) for line in open("langmem-manifest.json", encoding="utf-8") if line.strip()][0]
+          notes = json.loads(manifest.get("notes") or "{}")
+          checks = {
+              "name": manifest.get("name") == "langmem",
+              "build": manifest.get("build") == "embedding",
+              "version": str(manifest.get("version", "")) not in ("", "unknown"),
+              "dims": notes.get("dims") == 1024,
+              "model": notes.get("model") == "embedding-3",
+          }
+          bad = [name for name, ok in checks.items() if not ok]
+          if bad:
+              sys.exit("bad manifest fields: " + ", ".join(bad))
+          print("langmem manifest ok:", manifest["version"], notes["model"], notes["dims"])
+          PY
+
       # The MemCog round trip, on the interpreter the driver re-execs into. The unit suite covers the driver's
       # protocol layer against a stand-in, but it cannot cover *this* tree on *this* version: the package does not
       # import below 3.12 and the test runner is 3.11, so the end-to-end tests skip there and this step is what
@@ -471,7 +518,7 @@ jobs:
       # per-SUT counter baseline before it starts each competitor arm; with no proxy there is no baseline,
       # and the refusal is deliberate rather than a skipped measurement.
       - name: Start the metering proxy
-        if: inputs.sut == 'memcog' || inputs.sut == 'mastra' || inputs.sut == 'mem0' || inputs.sut == 'letta' || inputs.product != ''
+        if: inputs.sut == 'memcog' || inputs.sut == 'mastra' || inputs.sut == 'mem0' || inputs.sut == 'letta' || inputs.sut == 'langmem' || inputs.product != ''
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |
@@ -943,6 +990,7 @@ jobs:
             sut-llm-calls.jsonl
             mastra-manifest.json
             memcog-manifest.json
+            langmem-manifest.json
             competitor-read-dispatch2.txt
             competitor-read-dispatch2.json
             competitor-paired.txt

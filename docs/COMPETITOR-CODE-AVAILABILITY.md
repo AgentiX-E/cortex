@@ -19,7 +19,7 @@ system's own code in its own interpreter and ships nothing.
 | `MemTensor/MemOS` | Apache-2.0 | 12,312 | 2026-11-04 | vendor-reported `89.20` on the board; measured `89.20 → 89.20` under OmniMemEval's independent harness |
 | `getzep/zep` | Apache-2.0 | 5,000 | 2026-11-04 | the cost leader we quote (`~4,400` tokens/question) |
 | `memodb-io/memobase` | Apache-2.0 | 2,950 | 2026-01-11 | **stale**: ten months without a push, so a number from it is a number about a 2026-01 build |
-| `langchain-ai/langmem` | MIT | 1,751 | 2026-11-03 | the `3.26M` token arm MRAgent compares against |
+| `langchain-ai/langmem` | MIT | 1,827 | 2026-12-14 | the `3.26M` token arm MRAgent compares against; wired as `tools/competitor-sut/langmem_driver.py` (`build: embedding`: its long-term store read through its own search tool, one memory item per turn, no ingest model call) |
 | `xiaowu0162/LongMemEval` | MIT | 1,201 | 2026-05-11 | the **harness** we already run: `evaluate_qa.py` is the reference-only protocol this repository reproduces |
 | `xiaowu0162/LongMemEval-V2` | Apache-2.0 | 203 | 2026-08-09 | a **second track with official baselines** — see §3 |
 
