@@ -351,3 +351,6 @@ difference between the two attempts is now one value (`COVERAGE_TEMPLATE` vs `TR
 onto every proposal and into the artifact's census, and `assertExtractionReached` refuses a run whose label and
 whose prompt disagree. Any third attempt -- including the turn-plus-atoms variant §12 mentions -- can be priced
 against two readings instead of a guess, and neither of these two registrations' bars may be reused.
+
+`PREREGISTRATION-EXTRACTION-V3.md` registers that third mechanism (`atoms-alongside`): the body kept and the
+coverage atoms printed after it behind a `Facts:` label, with its own bars and decision rule.
