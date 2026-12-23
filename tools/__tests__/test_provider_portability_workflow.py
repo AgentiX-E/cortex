@@ -61,7 +61,7 @@ class TestProviderPortabilityWorkflow(unittest.TestCase):
     def test_the_shard_matrix_runs_at_most_four_shards_concurrently(self) -> None:
         # Run `51223389241` ran all eight shards at once and every one ended on the transport-loss
         # ceiling: at 8 x 12 s pacing the account answered 429 throughput the pass, shard 5's body
-        # code 1113, and a lone two-token probe twelve hours later was still refused with 1113.
+        # code 1113, and a lone two-token probe 21 minutes later was still refused with 1113.
         # The concurrent count is the lever that halves the rate on the account without touching
         # shards, inputs or budget, so it is pinned here rather than left to the next editor.
         strategy = load_document()['jobs']['provider-portability']['strategy']
