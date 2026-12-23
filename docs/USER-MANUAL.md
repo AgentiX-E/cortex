@@ -433,9 +433,11 @@ await storage.close();
 | PostgreSQL | `@agentix-e/cortex-storage/pg`     | `{ pool }` where `pool` is a `pg.Pool`. JSONB values, GIN-indexed tags.                                                          |
 | OPFS       | `@agentix-e/cortex-storage/opfs`   | `openOpfsStorage({ sqliteModuleUrl })` — SQLite compiled to wasm, file in the origin-private filesystem, statements on a worker. |
 | IndexedDB  | `@agentix-e/cortex-storage/idb`    | `openIdbStorage({ databaseName })` — the fallback tier when OPFS cannot open.                                                    |
+| Memory     | `@agentix-e/cortex-storage/memory` | `new MemoryStorage({ now? })` — the reference in-memory adapter: JSON values, lazy expiry, real transactions, not durable.       |
 
-All four implement `Storage`: `put`, `get`, `del`, `query`, `transaction`, `close`. If you have none
-of them, an in-memory object with those six methods is a valid backend, and the packages will use it.
+All five implement `Storage`: `put`, `get`, `del`, `query`, `transaction`, `close`. If you have none
+of them, an in-memory object with those six methods is a valid backend, and the packages will use it —
+`docs/HOST-INTEGRATION-CONTRACT.md` states the rules a replacement has to keep and the error taxonomy.
 
 ### 5.1 The empty root rule
 
@@ -3032,6 +3034,7 @@ The packages are `0.x`. What that means concretely:
 | [`ARCHITECTURE.md`](../ARCHITECTURE.md)                   | The layer map, the dependency rules, and what is wired to what.                   |
 | [`SOTA-BASELINE.md`](../SOTA-BASELINE.md)                 | The published numbers this repository compares itself against, with the settings. |
 | [`docs/CARD-VAULT-CONTRACT.md`](CARD-VAULT-CONTRACT.md)   | The portable card-vault contract: lifecycle, erasure, ontology, vectors.           |
+| [`docs/HOST-INTEGRATION-CONTRACT.md`](HOST-INTEGRATION-CONTRACT.md) | Snapshots, scoping, observability, adapters, error codes and integration examples. |
 | [`docs/DESIGN-CORTEX-MEMORY.md`](DESIGN-CORTEX-MEMORY.md) | Why the gates are shaped the way they are.                                        |
 | [`docs/ACCEPTANCE-MATRIX.md`](ACCEPTANCE-MATRIX.md)       | The acceptance criteria each capability is held to.                               |
 | [`RETRACTIONS.md`](../RETRACTIONS.md)                     | Every published number that was later corrected, and why.                         |

@@ -39,6 +39,7 @@ await storage.close();
 | `@agentix-e/cortex-storage/opfs`     | OPFS with SQLite compiled to WebAssembly (browser, worker) | none                 |
 | `@agentix-e/cortex-storage/opfs/worker` | The worker entry that `opfs` starts                   | none                 |
 | `@agentix-e/cortex-storage/idb`      | IndexedDB (browser)                                      | none                 |
+| `@agentix-e/cortex-storage/memory`   | In-memory reference adapter (`new MemoryStorage()`; not durable) | none        |
 
 Both Node peers are optional: they are declared under `peerDependenciesMeta` as optional and nothing in
 the package root reaches them.

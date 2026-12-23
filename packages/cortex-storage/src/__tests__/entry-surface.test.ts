@@ -81,7 +81,14 @@ describe('manifest', () => {
     // build never emits. Naming it as a subpath is what turns "copy a file out of node_modules into
     // your public directory" into "add a second entry point" (`tools/bundle-guard.mjs` reports the
     // difference, `test/browser/bundle-probe.mjs` runs both).
-    expect(subpaths.sort()).toEqual(['./idb', './opfs', './opfs/worker', './pg', './sqlite']);
+    expect(subpaths.sort()).toEqual([
+      './idb',
+      './memory',
+      './opfs',
+      './opfs/worker',
+      './pg',
+      './sqlite',
+    ]);
     for (const [key, target] of Object.entries(manifest.exports)) {
       expect(target.types, key).toMatch(/\.d\.ts$/);
       expect(target.import, key).toMatch(/\.js$/);

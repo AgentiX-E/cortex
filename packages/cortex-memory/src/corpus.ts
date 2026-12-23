@@ -49,6 +49,7 @@
  * never promised.
  */
 import type { Storage } from '@agentix-e/cortex-core';
+import { sha256Hex } from '@agentix-e/cortex-core/ontology';
 
 /** Schema version. Read on every row and refused when unknown — never guessed at. */
 export const CORPUS_SCHEMA = 1;
@@ -126,7 +127,7 @@ export type CorpusOptions = {
 };
 
 /** What went wrong, by kind, so a caller can tell an input mistake from a corrupted store. */
-export type CorpusErrorCode = 'input' | 'rewrite' | 'schema';
+export type CorpusErrorCode = 'input' | 'rewrite' | 'schema' | 'digest';
 
 export class CorpusError extends Error {
   readonly code: CorpusErrorCode;
@@ -403,6 +404,29 @@ export class Corpus {
     return { turns: placed.map((entry) => entry.row), index };
   }
 
+  /**
+   * A deterministic snapshot of the corpus: ordered sessions, every turn's ordinal and text, and a digest.
+   *
+   * The snapshot is a function of the transcript alone. `at` is deliberately absent: it is the wall clock
+   * the row was appended under, so two replicas replaying the same turns at different instants hold the
+   * same memory and must produce the same snapshot. Order is the corpus's own `(session arrival, ordinal)`
+   * order, which the read path already guarantees (`turns()`), and the digest is SHA-256 over the canonical
+   * JSON body (fixed field order, no whitespace).
+   */
+  async snapshot(): Promise<CorpusSnapshot> {
+    return snapshotCorpus(this);
+  }
+
+  /** Recompute the snapshot and report whether it matches, naming the first difference when it does not. */
+  async verifySnapshot(snapshot: CorpusSnapshot): Promise<SnapshotCheck> {
+    return verifyCorpusSnapshot(this, snapshot);
+  }
+
+  /** Append every turn a snapshot carries, in snapshot order, and report what was new. */
+  async restore(snapshot: CorpusSnapshot): Promise<AppendReport> {
+    return restoreCorpusSnapshot(this, snapshot);
+  }
+
   /** Validate and key one offered turn. */
   #prepare(turn: CorpusTurn, at: number): StoredTurn {
     if (turn.sessionId === '') {
@@ -463,4 +487,232 @@ export class Corpus {
         'turn, or choose an ordinal that is not taken',
     );
   }
+}
+
+/**
+ * The deterministic snapshot contract for a corpus.
+ *
+ * ## Why a snapshot is not just `turns()`
+ *
+ * `turns()` returns the rows the store holds, including their wall-clock `at`. Two replicas that ingested
+ * the same conversation at different times, or a store restored from a backup, would disagree on `at` for
+ * the same memory, so a byte comparison over `turns()` would report a difference where the transcript is
+ * identical. A snapshot names **state** rather than history: `(session order, ordinal, text)` and a digest
+ * over those fields alone.
+ *
+ * ## Why field order is fixed rather than sorted
+ *
+ * The digest is defined over the bytes `snapshotBodyJson` produces, and that function writes the objects
+ * itself in a fixed order. A host in another language has to reproduce those bytes; a specification that
+ * said "sorted keys" would be a second algorithm to implement, and a specifier that said "JSON.stringify"
+ * would invite a serializer with different escaping. The literal layout is the contract, and the tests pin
+ * its exact bytes.
+ */
+export const CORPUS_SNAPSHOT_SCHEMA = 1;
+
+/** One turn in a snapshot: its position in the session and its text, never its wall-clock field. */
+export type SnapshotTurn = {
+  readonly ordinal: number;
+  readonly text: string;
+};
+
+/** One session in a snapshot, in arrival order. `seq` is the position in that order, from 0. */
+export type SnapshotSession = {
+  readonly sessionId: string;
+  readonly seq: number;
+  readonly turns: readonly SnapshotTurn[];
+};
+
+/** The snapshot without its digest — the bytes that are hashed. */
+export type CorpusSnapshotBody = {
+  readonly schema: typeof CORPUS_SNAPSHOT_SCHEMA;
+  readonly turnCount: number;
+  readonly sessions: readonly SnapshotSession[];
+};
+
+/** A corpus snapshot: the body and the SHA-256 hex digest of its canonical JSON. */
+export type CorpusSnapshot = CorpusSnapshotBody & { readonly digest: string };
+
+/** Whether a snapshot matches the corpus that was asked to verify it. */
+export type SnapshotCheck = {
+  readonly ok: boolean;
+  readonly expected: string;
+  readonly actual: string;
+  /** Where the two first differ, e.g. `sessions[1].turns[0].text`; `null` when they agree. */
+  readonly firstDifference: string | null;
+};
+
+/** Canonical JSON for a snapshot body: fixed field order, no whitespace, deterministic escaping. */
+export function snapshotBodyJson(body: CorpusSnapshotBody | CorpusSnapshot): string {
+  const sessions = body.sessions.map((session) => ({
+    sessionId: session.sessionId,
+    seq: session.seq,
+    turns: session.turns.map((turn) => ({ ordinal: turn.ordinal, text: turn.text })),
+  }));
+  return JSON.stringify({ schema: body.schema, turnCount: body.turnCount, sessions });
+}
+
+/** The digest a snapshot body must carry. */
+export function snapshotDigest(body: CorpusSnapshotBody | CorpusSnapshot): string {
+  return sha256Hex(snapshotBodyJson(body));
+}
+
+/**
+ * Refuse a snapshot this build cannot verify, before comparing anything.
+ *
+ * Four conditions, each with a code a caller can branch on: an unknown schema, a body that is not shaped
+ * like a snapshot (`schema`), a session order or ordinal sequence that could not have come from a corpus
+ * (`input`), and a digest that does not match its own body (`digest`).
+ */
+export function assertCorpusSnapshot(snapshot: CorpusSnapshot): void {
+  if (snapshot === null || typeof snapshot !== 'object') {
+    throw new CorpusError('schema', 'a snapshot must be an object');
+  }
+  if (snapshot.schema !== CORPUS_SNAPSHOT_SCHEMA) {
+    throw new CorpusError(
+      'schema',
+      `snapshot schema is ${String((snapshot as { schema?: unknown }).schema)} and this build reads ` +
+        `version ${String(CORPUS_SNAPSHOT_SCHEMA)}`,
+    );
+  }
+  if (!Array.isArray(snapshot.sessions) || typeof snapshot.digest !== 'string') {
+    throw new CorpusError('schema', 'a snapshot needs a sessions array and a digest string');
+  }
+  const seen = new Set<string>();
+  let turnCount = 0;
+  for (const [index, session] of snapshot.sessions.entries()) {
+    if (
+      session === null ||
+      typeof session !== 'object' ||
+      typeof session.sessionId !== 'string' ||
+      session.sessionId === '' ||
+      seen.has(session.sessionId)
+    ) {
+      throw new CorpusError(
+        'input',
+        `snapshot session ${String(index)} has a missing or duplicate sessionId`,
+      );
+    }
+    seen.add(session.sessionId);
+    if (session.seq !== index) {
+      throw new CorpusError(
+        'input',
+        `snapshot session ${JSON.stringify(session.sessionId)} has seq ${String(session.seq)} at position ` +
+          `${String(index)}: seq is the arrival position and must equal the array index`,
+      );
+    }
+    let previous = -1;
+    for (const turn of session.turns) {
+      if (
+        !Number.isInteger(turn.ordinal) ||
+        turn.ordinal <= previous ||
+        typeof turn.text !== 'string'
+      ) {
+        throw new CorpusError(
+          'input',
+          `snapshot session ${JSON.stringify(session.sessionId)} has an ordinal that is not an increasing ` +
+            'integer, or a turn without text',
+        );
+      }
+      previous = turn.ordinal;
+      turnCount += 1;
+    }
+  }
+  if (turnCount !== snapshot.turnCount) {
+    throw new CorpusError(
+      'input',
+      `snapshot says ${String(snapshot.turnCount)} turns and carries ${String(turnCount)}`,
+    );
+  }
+  if (snapshotDigest(snapshot) !== snapshot.digest) {
+    throw new CorpusError('digest', 'snapshot digest does not match its body');
+  }
+}
+
+/** Snapshot a corpus: read once, order by the corpus's own order, hash the state fields. */
+export async function snapshotCorpus(corpus: Corpus): Promise<CorpusSnapshot> {
+  const turns = await corpus.turns();
+  const sessions: SnapshotSession[] = [];
+  let current: { sessionId: string; seq: number; turns: SnapshotTurn[] } | null = null;
+  for (const turn of turns) {
+    if (current === null || current.sessionId !== turn.sessionId) {
+      current = { sessionId: turn.sessionId, seq: sessions.length, turns: [] };
+      sessions.push(current);
+    }
+    current.turns.push({ ordinal: turn.ordinal, text: turn.text });
+  }
+  const body: CorpusSnapshotBody = {
+    schema: CORPUS_SNAPSHOT_SCHEMA,
+    turnCount: turns.length,
+    sessions,
+  };
+  return { ...body, digest: snapshotDigest(body) };
+}
+
+/** Where two snapshot bodies first disagree, or `null` when they are identical. */
+function firstSnapshotDifference(
+  left: CorpusSnapshotBody,
+  right: CorpusSnapshotBody,
+): string | null {
+  const limit = Math.max(left.sessions.length, right.sessions.length);
+  for (let index = 0; index < limit; index += 1) {
+    const a = left.sessions[index];
+    const b = right.sessions[index];
+    if (a === undefined || b === undefined) return `sessions[${String(index)}]`;
+    if (a.sessionId !== b.sessionId) return `sessions[${String(index)}].sessionId`;
+    const turns = Math.max(a.turns.length, b.turns.length);
+    for (let turn = 0; turn < turns; turn += 1) {
+      const x = a.turns[turn];
+      const y = b.turns[turn];
+      if (x === undefined || y === undefined)
+        return `sessions[${String(index)}].turns[${String(turn)}]`;
+      if (x.ordinal !== y.ordinal)
+        return `sessions[${String(index)}].turns[${String(turn)}].ordinal`;
+      if (x.text !== y.text) return `sessions[${String(index)}].turns[${String(turn)}].text`;
+    }
+  }
+  return null;
+}
+
+/**
+ * Verify a snapshot against a corpus.
+ *
+ * The supplied snapshot is validated first: a snapshot whose own digest does not match its body is not a
+ * comparison partner, it is damaged input, and comparing it would report a difference the corpus did not
+ * cause. The check compares the digests and, when they differ, names the first field that differs.
+ */
+export async function verifyCorpusSnapshot(
+  corpus: Corpus,
+  snapshot: CorpusSnapshot,
+): Promise<SnapshotCheck> {
+  assertCorpusSnapshot(snapshot);
+  const actual = await snapshotCorpus(corpus);
+  return {
+    ok: actual.digest === snapshot.digest,
+    expected: snapshot.digest,
+    actual: actual.digest,
+    firstDifference: firstSnapshotDifference(snapshot, actual),
+  };
+}
+
+/**
+ * Restore a snapshot into a corpus by appending its turns in snapshot order.
+ *
+ * Idempotent over a corpus that already holds the same rows: `Corpus.append` treats same identity and same
+ * text as a replay. A corpus holding different text at one of the snapshot's identities refuses with
+ * `rewrite`, because restoring is not rewriting history. Verification is the caller's next step --
+ * `verify` after `restore` returns `ok: true` for an empty target.
+ */
+export async function restoreCorpusSnapshot(
+  corpus: Corpus,
+  snapshot: CorpusSnapshot,
+): Promise<AppendReport> {
+  assertCorpusSnapshot(snapshot);
+  const turns: CorpusTurn[] = [];
+  for (const session of snapshot.sessions) {
+    for (const turn of session.turns) {
+      turns.push({ sessionId: session.sessionId, ordinal: turn.ordinal, text: turn.text });
+    }
+  }
+  return corpus.append(turns);
 }

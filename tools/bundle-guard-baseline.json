@@ -10,6 +10,10 @@
       "gzip": 1349,
       "bytes": 3054
     },
+    "./memory": {
+      "gzip": 999,
+      "bytes": 2171
+    },
     "./opfs": {
       "gzip": 5027,
       "bytes": 13411

@@ -121,6 +121,9 @@ const TARGETS = {
   './idb': 'browser',
   './sqlite': 'node',
   './pg': 'node',
+  // The reference in-memory adapter is portable on purpose: a host bundles it for tests and short-lived
+  // tools in either runtime, and it reaches no node: builtin and no native module.
+  './memory': 'browser',
   // cortex-core's ontology kernel is loaded by a downstream consumer in the same process as its
   // deterministic evaluation worker; the browser build is what makes that claim checkable.
   './ontology': 'browser',

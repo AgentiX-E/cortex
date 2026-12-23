@@ -18,6 +18,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 RATIONALE = {
+    "host-integration-api": (
+        "The host integration contract added for issue #8: deterministic corpus snapshots "
+        "(`snapshotCorpus`, `snapshotBodyJson`, `snapshotDigest`, `verifyCorpusSnapshot`, "
+        "`assertCorpusSnapshot`, `restoreCorpusSnapshot`, `CORPUS_SNAPSHOT_SCHEMA` and their types) "
+        "and the reference in-memory adapter `MemoryStorage` with its options type. Both are "
+        "host-facing API: the snapshot helpers are called by the `Corpus.snapshot()/verifySnapshot()/"
+        "restore()` methods inside `corpus.ts` and the census does not count a same-file reference as "
+        "a caller, and `MemoryStorage` is instantiated by a host application through the "
+        "`@agentix-e/cortex-storage/memory` subpath, just like `PgStorage` in the catch-all group. "
+        "The compiled manual examples in `docs/HOST-INTEGRATION-CONTRACT.md` and the unit suites are "
+        "their only in-tree readers. Recorded rather than deleted because deleting them would delete "
+        "the contract the issue asked for."
+    ),
     "census-tool-public-api": (
         "The census module's own exports. Three of them (`censusPackage`, `buildCensusReport`, "
         "`listOrphans`) are called by tools/export-census.mjs and so are already counted. The rest "
@@ -279,6 +292,7 @@ GROUP_ORDER = [
     "question-answering-surface",
     "multi-step-citation-quality-api",
     "optin-research-components-api",
+    "host-integration-api",
 ]
 
 # The three single-file groups, matched by suffix so a package rename does not silently
@@ -328,9 +342,34 @@ ABLATION_KEYS = (
 )
 
 
+# Symbols added for the host integration contract (issue #8): the deterministic corpus snapshot and its
+# verification/restore helpers. Listed by name rather than by file so the older corpus exports stay in the
+# catch-all group they were recorded under.
+HOST_INTEGRATION_SYMBOLS = {
+    "CORPUS_SNAPSHOT_SCHEMA",
+    "CorpusSnapshot",
+    "CorpusSnapshotBody",
+    "SnapshotCheck",
+    "SnapshotSession",
+    "SnapshotTurn",
+    "assertCorpusSnapshot",
+    "restoreCorpusSnapshot",
+    "snapshotBodyJson",
+    "snapshotCorpus",
+    "snapshotDigest",
+    "verifyCorpusSnapshot",
+}
+
 def category(orphan: str) -> str:
     _, rest = orphan.split(": ", 1)
+    symbol = rest.split(" (", 1)[0]
     path = rest.split("(")[1].split(":")[0]
+    # Issue #8's host integration surface: the corpus snapshot contract and the reference in-memory
+    # adapter. Both are host-facing APIs whose caller is a deployment rather than this repository, so
+    # the census counts them as orphans exactly as it counts `PgStorage` and the manual's compiled
+    # examples. Their own paragraph keeps that reason next to the names.
+    if symbol in HOST_INTEGRATION_SYMBOLS or path.endswith("cortex-storage/src/storage/memory.ts"):
+        return "host-integration-api"
     if path.endswith("cortex-memory/src/scope.ts") or path.endswith(
         "cortex-memory/src/envelope.ts"
     ) or path.endswith("cortex-core/src/protocol/capability-route.ts"):

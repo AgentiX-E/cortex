@@ -1,7 +1,7 @@
 {
   "name": "@agentix-e/cortex-storage",
   "version": "0.1.0",
-  "description": "cortex-storage — storage backends for Cortex, one subpath per backend: SQLite and PostgreSQL in Node, OPFS and IndexedDB in the browser",
+  "description": "cortex-storage \u2014 storage backends for Cortex, one subpath per backend: SQLite and PostgreSQL in Node, OPFS and IndexedDB in the browser",
   "keywords": [
     "ai",
     "agents",
@@ -48,6 +48,10 @@
     "./idb": {
       "types": "./dist/browser/idb.d.ts",
       "import": "./dist/browser/idb.js"
+    },
+    "./memory": {
+      "types": "./dist/storage/memory.d.ts",
+      "import": "./dist/storage/memory.js"
     }
   },
   "files": [

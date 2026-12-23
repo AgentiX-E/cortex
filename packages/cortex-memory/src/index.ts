@@ -433,13 +433,25 @@ export { CortexMemory } from './memory.js';
  */
 export {
   CORPUS_SCHEMA,
+  CORPUS_SNAPSHOT_SCHEMA,
   Corpus,
   CorpusError,
+  assertCorpusSnapshot,
+  restoreCorpusSnapshot,
+  snapshotBodyJson,
+  snapshotCorpus,
+  snapshotDigest,
   turnId,
+  verifyCorpusSnapshot,
   type AppendReport,
   type CorpusErrorCode,
   type CorpusOptions,
+  type CorpusSnapshot,
+  type CorpusSnapshotBody,
   type CorpusTurn,
+  type SnapshotCheck,
+  type SnapshotSession,
+  type SnapshotTurn,
   type StoredTurn,
 } from './corpus.js';
 
