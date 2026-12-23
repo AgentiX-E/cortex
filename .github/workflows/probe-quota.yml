@@ -65,9 +65,9 @@ on:
         default: ''
         type: string
       zhipu_model:
-        description: 'Chat model on the Zhipu endpoint to test with (empty = glm-4.6); Zhipu reports throttles as HTTP 429, including code 1113, so the probe treats every 429 as a rate limit to wait out'
+        description: 'Chat model on the Zhipu endpoint to test with. Empty (the default) skips the Zhipu chat call: the product uses DeepSeek for LLMs and Zhipu only for embedding-3, so an unprompted probe must not spend on a Zhipu LLM. Zhipu reports throttles as HTTP 429, including code 1113, so the probe treats every 429 as a rate limit to wait out'
         required: false
-        default: 'glm-4.6'
+        default: ''
         type: string
 
 permissions:
@@ -203,7 +203,11 @@ jobs:
           ZHIPU_MODEL: ${{ github.event.inputs.zhipu_model }}
         run: |
           set -o pipefail
-          model="${ZHIPU_MODEL:-glm-4.6}"
+          model="${ZHIPU_MODEL:-}"
+          if [ -z "$model" ]; then
+            echo "skipped: no zhipu_model requested (the product's LLM is DeepSeek; Zhipu serves embedding-3 only)"
+            exit 0
+          fi
           payload=$(printf '{"model":"%s","messages":[{"role":"user","content":"hi"}],"max_tokens":2,"stream":false}' "$model")
           code=$(curl -sS --max-time 60 -o /tmp/zhipu-chat.json -w '%{http_code}' \
             -D /tmp/zhipu-chat.headers \

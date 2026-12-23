@@ -194,3 +194,28 @@ def test_zhipu_429_code_1113_is_reported_as_a_rate_limit_not_a_balance() -> None
     assert '1113' in read(), (
         'the workflow no longer mentions code 1113 anywhere; the correction would be silent'
     )
+
+
+def test_the_probe_does_not_spend_on_a_zhipu_llm_unless_asked() -> None:
+    """Zhipu serves embedding-3 in this product; the LLM is DeepSeek.
+
+    The probe's Zhipu chat input defaulted to `glm-4.6`, so every dispatch billed a Zhipu LLM call
+    even when nobody asked for one. The P1 pass then spent 102 CNY on `zhipu:glm-4.6` and drained
+    the resource pack. A probe that runs by default must not call an LLM the product does not use:
+    the default is now empty, and an empty model skips the step instead of falling back to glm-4.6.
+    """
+    document = yaml.safe_load(read())
+    inputs = document[True]['workflow_dispatch']['inputs']
+    assert inputs['zhipu_model']['default'] == '', (
+        'zhipu_model defaults to a model, so an unprompted probe bills a Zhipu LLM call'
+    )
+    text = code_only()
+    assert '${ZHIPU_MODEL:-glm-4.6}' not in text, (
+        'the Zhipu chat step still falls back to glm-4.6 when the input is empty'
+    )
+    assert re.search(r'if \[ -z "\$model" \]; then', text), (
+        'the Zhipu chat step has no skip guard for an empty model'
+    )
+    assert 'skipped: no zhipu_model requested' in text, (
+        'the skip guard does not say why it skipped'
+    )
