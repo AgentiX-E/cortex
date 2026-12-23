@@ -1,6 +1,6 @@
 # Pre-registration — the turn and its atoms
 
-**Status:** registered 2026-12-23; dispatch pending. Two earlier renderings lost on the same population
+**Status:** decided. Dispatched 2026-12-23 as `51356022582` on `18c79f5e`; read below: bar 2 **failed** at −34 against +6 and bar 3 **failed** at 2.31× against 1.25×. §5 closes the extraction line with three readings. Two earlier renderings lost on the same population
 (`PREREGISTRATION-EXTRACTION.md`, `PREREGISTRATION-EXTRACTION-V2.md`); this is the third mechanism those
 readings named and did not yet test.
 
@@ -71,3 +71,25 @@ adds atoms to the reader prompt on the treatment side only. Estimate **¥8–12*
    bar 1 is the artifact-side check.
 3. **The `D1` void fires.** The atoms are paraphrases by two readings; if a prompt change turns them into
    slices of the body, the index is a window with extra steps and the void rule closes the run before bar 2.
+
+## 5. Result (run `51356022582`, head `18c79f5e`)
+
+**Bar 2 and bar 3 failed; bar 1 and the void rule passed.** One dispatch, 150 `IE` questions × 4, 14.5 minutes,
+¥9.03 at DeepSeek list price.
+
+| bar | reading | verdict |
+| --- | --- | --- |
+| 1 mechanism | calls 2,968, atoms 12,640, `promptVersion=extraction-proposer/v1`; body kept by construction | pass |
+| 2 product | accuracy **73.67%** against **95.83%** control: **−22.17 points**, 36 sold / 2 bought, exact McNemar **p = 5.4e-9**; net −34 against +6 | **fail** |
+| 3 bill | reader prompt **11,774** tokens/question against 5,090: **2.31×** (plus the proposer's 2,968 calls) | **fail** |
+| void | `D1` verbatimShare 21.02% (2,657 / 12,640) ≤ 45% | pass |
+
+Per-repetition accuracy ran 72.67–74.67% on the treatment against 95.33–96.67% on the control; 16 calls
+truncated on the treatment side against 0; the treatment produced 2.27M answer characters against 63.8k.
+
+The reading is not "extraction loses coverage" — the body was present on every printed turn. The appended
+`Facts:` lines acted as a distractor: the reader spent far more output, truncated calls appeared, and it
+missed 36 questions it had answered on the control while gaining 2. The index is not a neutral addition.
+Per §2, both failing bars close the line: extraction at the renderer is closed with three readings (two
+replacing, one beside the body), and no fourth prompt is tried. The machinery stays where it was — the
+`printing` option defaults to `replace` byte for byte and no profile offers any extraction key.
