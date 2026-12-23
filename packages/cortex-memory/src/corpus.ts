@@ -48,8 +48,7 @@
  * that trusted either the engine's order or a redundant counter would be relying on something the port
  * never promised.
  */
-import type { Storage } from '@agentix-e/cortex-core';
-import { sha256Hex } from '@agentix-e/cortex-core/ontology';
+import { sha256Hex, type Storage } from '@agentix-e/cortex-core';
 
 /** Schema version. Read on every row and refused when unknown — never guessed at. */
 export const CORPUS_SCHEMA = 1;

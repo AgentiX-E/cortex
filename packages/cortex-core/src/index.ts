@@ -66,6 +66,11 @@ export {
   type VectorEraser,
 } from './cache/embedding-cache.js';
 
+// cache: the digest the default key is built from, exported so a product path that needs SHA-256
+// (the corpus snapshot contract) borrows the one checked implementation instead of reimplementing
+// one or reaching for the ontology subpath, which tools/ontology-independence.mjs keeps shut.
+export { sha256Hex } from './cache/sha256.js';
+
 // cache, durable: the same memo over the `Storage` a deployment already has
 export {
   StorageEmbeddingCache,
