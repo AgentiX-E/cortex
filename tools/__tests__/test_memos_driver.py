@@ -291,3 +291,13 @@ def test_the_protocol_round_trip_ingests_searches_and_resets(stub) -> None:
     assert after_reset["ok"] is True and after_reset["hits"] == []
     assert shutdown["ok"] is True
     assert server.requests, "the vendor's embedder never reached the endpoint"
+
+
+def test_the_artifact_uploads_the_memos_manifest() -> None:
+    """Run 51258688932 passed its smoke step and the manifest printed into read.txt, but the uploaded artifact
+    omitted `memos-manifest.json`: the upload path list names mastra/memcog/langmem manifests and was not given
+    the new arm's, so a reader who downloads the artifact cannot check the manifest's own bytes."""
+    workflow = (REPO / ".github" / "workflows" / "competitor-retrieval.yml").read_text(encoding="utf-8")
+    assert "mastra-manifest.json" in workflow
+    upload = workflow.split("uses: actions/upload-artifact@v4", 1)[1]
+    assert "memos-manifest.json" in upload, "the MemOS manifest is not in the artifact upload path list"

@@ -1041,6 +1041,7 @@ jobs:
             mastra-manifest.json
             memcog-manifest.json
             langmem-manifest.json
+            memos-manifest.json
             competitor-read-dispatch2.txt
             competitor-read-dispatch2.json
             competitor-paired.txt
