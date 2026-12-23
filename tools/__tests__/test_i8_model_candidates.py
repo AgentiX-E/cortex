@@ -332,3 +332,24 @@ def test_both_i8_workflows_check_the_expected_sha_where_the_file_was_written() -
         text = (REPO / '.github' / 'workflows' / name).read_text()
         assert '(cd "${{ github.workspace }}/data" && printf' in text, name
         assert "longmemeval_s_cleaned.json\\n' \"$EXPECTED_SHA\" | sha256sum --check --strict -)" in text, name
+
+
+def test_the_candidate_rules_ask_for_item_grain_and_the_whole_mentioning_phrase() -> None:
+    """Pre-registration v2: the 79.8% reading's two named causes get one rule each.
+
+    Run `51201337385` missed 44 gold items; 37 had no lexical relation, and the two causes the
+    diagnosis named were grain (a candidate saying "8 edX courses" where the gold lists each course)
+    and phrase shape (a candidate giving the bare noun where the gold carries the words around it).
+    Both rules are pinned here so a later edit cannot drop them silently.
+    """
+    rules = export(
+        "import { CANDIDATE_RULES, CANDIDATE_CAP } from './tools/i8-model-candidates.mjs';"
+        "console.log(JSON.stringify({ rules: CANDIDATE_RULES, cap: CANDIDATE_CAP }));"
+    )
+    text = rules['rules']
+    assert 'One item per entry, at the grain of the question' in text
+    assert 'never as a' in text and 'group such as "8 courses"' in text
+    assert 'Quote the whole phrase that mentions the item' in text
+    assert '1 to 15 words' in text
+    assert 'at most 32' in text
+    assert rules['cap'] == 32

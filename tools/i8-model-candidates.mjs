@@ -58,15 +58,29 @@ export const SYSTEM_PROMPT =
   'You list the candidate items a memory benchmark question asks a reader to enumerate. ' +
   'Reply with one JSON object and nothing else.';
 
-/** The candidate rules, fixed in the pre-registration before any call was made. */
+/**
+ * The candidate rules, fixed in the pre-registration before any call was made.
+ *
+ * v2 (docs/PREREGISTRATION-I8-MODEL-CANDIDATES-V2.md) adds two clauses to the rules that ran as run
+ * `51201337385`: one item per entry at the grain of the question (never "8 courses" where the gold
+ * lists each course) and the whole mentioning phrase with its verb and amounts. Both come from the
+ * diagnosis of that run's 44 missed gold items; both are pinned by
+ * `test_the_candidate_rules_ask_for_item_grain_and_the_whole_mentioning_phrase`.
+ */
 export const CANDIDATE_RULES = [
   'Rules for the JSON object:',
   `- "items" is a list of at most ${CANDIDATE_CAP} short phrases.`,
-  '- Each phrase is 1 to 10 words copied verbatim, as a contiguous phrase, from the messages above;',
+  '- Each phrase is 1 to 15 words copied verbatim, as a contiguous phrase, from the messages above;',
   '  do not paraphrase, and do not add parenthetical notes.',
   '- List the items the question asks about: for a count, every distinct thing that could be counted;',
   '  for a total, every entry that could be added up; for a largest/most/best question, every',
   '  competing candidate; otherwise the thing the question is about.',
+  '- One item per entry, at the grain of the question: when the question counts named things',
+  '  (courses, trips, purchases, people, games), name each distinct one separately, never as a',
+  '  group such as "8 courses" or "a few trips".',
+  '- Quote the whole phrase that mentions the item, including the words around it that tie it to',
+  '  the question: keep its verb, amounts, durations and dates (for example "paid $20 to attend",',
+  '  "drove for five hours"), rather than an isolated noun.',
   '- Include every plausible candidate that the messages mention in connection with the question,',
   '  even if you are unsure whether it belongs; a later pass decides what counts.',
   '- Do not include unrelated things from the messages.',
