@@ -1,0 +1,1408 @@
+{
+  "what": "Model-side candidate items for the 94 enumeration questions of LongMemEval-S (MR, non-abstention)",
+  "tool": "tools/i8-model-candidates.mjs",
+  "dataset": "longmemeval_s_cleaned.json",
+  "runId": "51215315125",
+  "meta": {
+    "arm": "i8-model-candidates",
+    "model": "deepseek-chat",
+    "temperature": 0,
+    "maxCompletionTokens": 1024,
+    "candidateCap": 32,
+    "budgetCny": 5,
+    "population": 94,
+    "calls": 94,
+    "promptTokens": 837420,
+    "completionTokens": 6355,
+    "spentCny": 1.72568,
+    "failedCalls": 0,
+    "budgetStopped": 0,
+    "parseFailures": 0,
+    "truncated": 0,
+    "overCap": 0,
+    "complete": true,
+    "errors": []
+  },
+  "summary": {
+    "questions": 94,
+    "parsed": 94,
+    "parseRate": 1,
+    "overCap": 0,
+    "overCapRate": 0,
+    "candidates": 430,
+    "medianCandidates": 4,
+    "medianCandidateChars": 188.5
+  },
+  "questions": [
+    {
+      "id": "0a995998",
+      "question": "How many items of clothing do I need to pick up or return from a store?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "pick up my dry cleaning for the navy blue blazer",
+        "return some boots to Zara",
+        "pick up the new pair",
+        "return the old ones"
+      ],
+      "candidateChars": 118
+    },
+    {
+      "id": "6d550036",
+      "question": "How many projects have I led or am currently leading?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I led the data analysis team",
+        "I'm working on a project that involves analyzing customer data",
+        "I've been working on a solo project for my Data Mining class"
+      ],
+      "candidateChars": 154
+    },
+    {
+      "id": "gpt4_59c863d7",
+      "question": "How many model kits have I worked on or bought?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "my new 1/72 scale B-29 bomber model kit",
+        "I just got this kit and a 1/24 scale '69 Camaro",
+        "I recently finished a simple Revell F-15 Eagle kit",
+        "I started working on a diorama featuring a 1/16 scale German Tiger I tank",
+        "I recently finished a Tamiya 1/48 scale Spitfire Mk.V"
+      ],
+      "candidateChars": 270
+    },
+    {
+      "id": "b5ef892d",
+      "question": "How many days did I spend on camping trips in the United States this year?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "we had a 7-day family road trip there in February",
+        "not camping for this time",
+        "5-day camping trip to Yellowstone National Park last month",
+        "3-day solo camping trip to Big Sur in early April"
+      ],
+      "candidateChars": 187
+    },
+    {
+      "id": "e831120c",
+      "question": "How many weeks did it take me to watch all the Marvel Cinematic Universe movies and the main Star Wars films?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "watched all 22 Marvel Cinematic Universe movies in two weeks",
+        "watched all the main films in a week and a half",
+        "I did it in about two weeks"
+      ],
+      "candidateChars": 138
+    },
+    {
+      "id": "3a704032",
+      "question": "How many plants did I acquire in the last month?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "my peace lily, which I got from the nursery two weeks ago",
+        "along with a succulent",
+        "the peace lily and a succulent plant two weeks ago",
+        "my snake plant, which I got from my sister last month"
+      ],
+      "candidateChars": 188
+    },
+    {
+      "id": "gpt4_d84a3211",
+      "question": "How much total money have I spent on bike-related expenses since the start of the year?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "replace the chain, which I did, and it cost me $25",
+        "new set of bike lights installed, which were $40",
+        "Bell Zephyr helmet for $120",
+        "new set of bike lights installed, which were $40"
+      ],
+      "candidateChars": 179
+    },
+    {
+      "id": "aae3761f",
+      "question": "How many hours in total did I spend driving to my three road trip destinations combined?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "my recent trip to Outer Banks in North Carolina - it only took me four hours to drive there",
+        "my recent trip to the mountains in Tennessee - I drove for five hours to get there",
+        "when I drove for six hours to Washington D.C. recently"
+      ],
+      "candidateChars": 231
+    },
+    {
+      "id": "gpt4_f2262a51",
+      "question": "How many different doctors did I visit?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "nasal spray prescription from Dr. Patel",
+        "follow-up appointment with your dermatologist, Dr. Lee",
+        "prescribed antibiotics by my primary care physician, Dr. Smith",
+        "diagnosed with it by an ENT specialist",
+        "diagnosed with chronic sinusitis by an ENT specialist, Dr. Patel",
+        "follow up with Dr. Patel",
+        "follow-up appointment with my primary care physician"
+      ],
+      "candidateChars": 345
+    },
+    {
+      "id": "dd2973ad",
+      "question": "What time did I go to bed on the day before I had a doctor's appointment?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I didn't get to bed until 2 AM last Wednesday"
+      ],
+      "candidateChars": 45
+    },
+    {
+      "id": "c4a1ceb8",
+      "question": "How many different types of citrus fruits have I used in my cocktail recipes?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "orange peels and vodka",
+        "freshly squeezed lemon juice",
+        "freshly squeezed orange juice",
+        "orange slice or wheel",
+        "lemon twist",
+        "lemon wheel",
+        "orange bitters",
+        "fresh lime juice",
+        "lime wheel",
+        "lime wheel and slice of fresh ginger",
+        "sliced peaches, strawberries, and kiwi",
+        "lime wheel and pomegranate seeds",
+        "watermelon slice and lime wheel",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon",
+        "slices of orange and lemon"
+      ],
+      "candidateChars": 855
+    },
+    {
+      "id": "gpt4_a56e767c",
+      "question": "How many movie festivals that I attended?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "participated in the 48-hour film challenge at the Austin Film Festival",
+        "volunteered at the Portland Film Festival",
+        "just got back from AFI Fest in LA",
+        "attended a screening of \"Joker\"",
+        "attended a Q&A session after the screening at the Seattle International Film Festival"
+      ],
+      "candidateChars": 268
+    },
+    {
+      "id": "6cb6f249",
+      "question": "How many days did I take social media breaks in total?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I actually just got back from a 10-day break in mid-February",
+        "I even took a week-long break from it in mid-January"
+      ],
+      "candidateChars": 114
+    },
+    {
+      "id": "46a3abf7",
+      "question": "How many tanks do I currently have, including the one I set up for my friend's kid?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "a small 1-gallon tank that I set up for a friend's kid",
+        "I have a 5-gallon tank with a solitary betta fish named Finley",
+        "My old tank was a 5-gallon one that I got from my cousin",
+        "I've since set up a new 20-gallon community tank",
+        "I've finally set up my 20-gallon freshwater community tank, which I've named \"Amazonia\"",
+        "setting up a separate quarantine tank for my new fish"
+      ],
+      "candidateChars": 370
+    },
+    {
+      "id": "36b9f61e",
+      "question": "What is the total amount I spent on luxury items in the past few months?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "bought a luxury evening gown for a wedding",
+        "It was a big purchase, $800",
+        "designer handbag I just got from Gucci for $1,200",
+        "pair of leather boots from a high-end Italian designer",
+        "I got for $500",
+        "pack of graphic tees from H&M for $20"
+      ],
+      "candidateChars": 233
+    },
+    {
+      "id": "28dc39ac",
+      "question": "How many hours have I spent playing games in total?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I spent around 70 hours playing Assassin's Creed Odyssey",
+        "which took me 5 hours to finish",
+        "which took me 10 hours to complete",
+        "it took me 30 hours to finish",
+        "it took me 25 hours to complete"
+      ],
+      "candidateChars": 189
+    },
+    {
+      "id": "gpt4_2f8be40d",
+      "question": "How many weddings have I attended in this year?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I just got back from my college roommate's wedding in the city",
+        "my cousin's wedding at a vineyard in August",
+        "I just got back from a friend's wedding last weekend",
+        "my friend Jen got married last weekend"
+      ],
+      "candidateChars": 201
+    },
+    {
+      "id": "2e6d26dc",
+      "question": "How many babies were born to friends and family members in the last few months?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "David, had a baby boy named Jasper a few weeks ago",
+        "my cousin Rachel's son Max, who was born in March",
+        "my friends Mike and Emma's daughter Charlotte, who was born around the same time",
+        "my aunt's twins, Ava and Lily, who were born in April",
+        "My friend Sarah's adopted daughter Aaliyah",
+        "our friends Mike and Emma welcomed their first baby, a girl named Charlotte",
+        "they just had their third child, a baby boy named Jasper, a few weeks ago",
+        "my aunt, she's been busy with her new twin girls, Ava and Lily",
+        "my colleague Sarah, she recently adopted a child from Ethiopia, a girl named Aaliyah"
+      ],
+      "candidateChars": 584
+    },
+    {
+      "id": "gpt4_15e38248",
+      "question": "How many pieces of furniture did I buy, assemble, sell, or fix in the past few months?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I just got a new coffee table",
+        "I finally took the plunge and ordered one from Casper",
+        "I finally got around to fixing the wobbly leg on my kitchen table",
+        "I finally assembled that IKEA bookshelf for my home office"
+      ],
+      "candidateChars": 211
+    },
+    {
+      "id": "88432d0a",
+      "question": "How many times did I bake something in the past two weeks?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I tried out a new bread recipe using sourdough starter on Tuesday",
+        "I recently baked a chocolate cake for my sister's birthday party",
+        "I made a delicious whole wheat baguette last Saturday",
+        "I used it to bake a batch of cookies last Thursday",
+        "I just baked a chocolate cake for my sister's birthday party last weekend"
+      ],
+      "candidateChars": 313
+    },
+    {
+      "id": "80ec1f4f",
+      "question": "How many different museums or galleries did I visit in the month of February?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I visited The Art Cube on 2/15",
+        "I took my niece to the Natural History Museum on 2/8",
+        "attending a guided workshop at the Modern Art Museum in January"
+      ],
+      "candidateChars": 149
+    },
+    {
+      "id": "d23cf73b",
+      "question": "How many different cuisines have I learned to cook or tried out in the past few months?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "tried out a new Ethiopian restaurant in town last week",
+        "learned how to make a perfect chicken tikka masala in a class on Indian cuisine",
+        "tried out a recipe for Korean bibimbap from the cooking class's online recipe library",
+        "attended a class on vegan cuisine that got me really inspired",
+        "attended a workshop on fermentation at a local food co-op",
+        "learned how to make my own sauerkraut and kimchi",
+        "learned how to make a delicious vegan lasagna with a cashew-based ricotta"
+      ],
+      "candidateChars": 469
+    },
+    {
+      "id": "gpt4_7fce9456",
+      "question": "How many properties did I view before making an offer on the townhouse in the Brookside neighborhood?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I actually fell in love with a 2-bedroom condo on February 15th",
+        "I viewed a 1-bedroom condo on February 10th",
+        "I saw the 3-bedroom townhouse in the Brookside neighborhood on February 22nd",
+        "I recently saw a beautiful 3-bedroom bungalow in the Oakwood neighborhood on January 22nd",
+        "I've seen some properties that just didn't fit my budget, like that one in Cedar Creek on February 1st"
+      ],
+      "candidateChars": 381
+    },
+    {
+      "id": "d682f1a2",
+      "question": "How many different types of food delivery services have I used recently?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I had Domino's Pizza three times last week",
+        "my weekends have been all about Uber Eats lately",
+        "relying on food delivery services, like this new one I found called Fresh Fusion"
+      ],
+      "candidateChars": 174
+    },
+    {
+      "id": "7024f17c",
+      "question": "How many hours of jogging and yoga did I do last week?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I went for a 30-minute jog around the neighborhood on Saturday",
+        "I used to practice yoga three times a week, each time for 2 hours",
+        "I'm hoping to get back into yoga this week, maybe by starting with just one or two sessions a week",
+        "I think I'll try to schedule my yoga practice for Monday, Wednesday, and Friday mornings at 7:00 am"
+      ],
+      "candidateChars": 330
+    },
+    {
+      "id": "gpt4_5501fe77",
+      "question": "Which social media platform did I gain the most followers on over the past month?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "my Twitter follower count has jumped from 420 to 540 over the past month",
+        "TikTok, where I've gained around 200 followers over the past three weeks",
+        "my Facebook follower count has remained steady at around 800",
+        "my Instagram stories get a lot of views"
+      ],
+      "candidateChars": 249
+    },
+    {
+      "id": "gpt4_2ba83207",
+      "question": "Which grocery store did I spend the most money at in the past month?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "placed an online order with Thrive Market last month and spent around $150",
+        "went grocery shopping last Saturday, exactly a week ago, and spent around $120 at Walmart",
+        "my sister and I went to Trader Joe's the week before last and spent around $80",
+        "I ordered from Publix last week and spent around $60"
+      ],
+      "candidateChars": 299
+    },
+    {
+      "id": "2ce6a0f2",
+      "question": "How many different art-related events did I attend in the past month?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "volunteered at the Children's Museum for their \"Art Afternoon\" event on February 17th",
+        "attended a lecture at the Art Gallery on 'The Evolution of Street Art' on March 3rd",
+        "attended on February 10th",
+        "went on a guided tour at the History Museum on February 24th"
+      ],
+      "candidateChars": 259
+    },
+    {
+      "id": "00ca467f",
+      "question": "How many doctor's appointments did I go to in March?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "had a follow-up appointment with my orthopedic surgeon, Dr. Thompson, on March 20th",
+        "went to see my primary care physician, Dr. Smith, on March 3rd",
+        "I had an appointment with my primary care physician",
+        "I'm scheduled to start physical therapy sessions twice a week since March 25th",
+        "I'm considering scheduling an appointment with my gastroenterologist, Dr. Patel",
+        "I have an EMG test scheduled with my neurologist, Dr. Johnson, on April 1st",
+        "I'll schedule an appointment with Dr. Smith and Dr. Johnson"
+      ],
+      "candidateChars": 499
+    },
+    {
+      "id": "b3c15d39",
+      "question": "How many days did it take for me to receive the new remote shutter release after I ordered it?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "ordered a new remote shutter release online on February 5th",
+        "new remote shutter release that arrived on February 10th"
+      ],
+      "candidateChars": 117
+    },
+    {
+      "id": "gpt4_31ff4165",
+      "question": "How many health-related devices do I use in a day?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "wearing my Fitbit Versa 3 smartwatch non-stop",
+        "tracking my sleep patterns more closely using my Fitbit Versa 3",
+        "testing my blood sugar levels three times a day with my Accu-Chek Aviva Nano system",
+        "using my Fitbit Versa 3 to track my activity levels and sleep patterns",
+        "doing inhalation treatments twice a day with my nebulizer machine",
+        "using my hearing aids a lot lately",
+        "guided breathing sessions with my Fitbit",
+        "guided breathing sessions on my Fitbit"
+      ],
+      "candidateChars": 452
+    },
+    {
+      "id": "eeda8a6d",
+      "question": "How many fish are there in total in both of my aquariums?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "10 neon tetras",
+        "5 golden honey gouramis",
+        "a small pleco catfish",
+        "my betta fish, Bubbles"
+      ],
+      "candidateChars": 86
+    },
+    {
+      "id": "2788b940",
+      "question": "How many fitness classes do I attend in a typical week?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I usually take Zumba classes on Tuesdays and Thursdays at 7:00 PM",
+        "I've recently started taking a BodyPump class on Mondays",
+        "attending different classes like Zumba, Hip Hop Abs, yoga, and BodyPump",
+        "I have my yoga class at 6:00 PM",
+        "BodyPump on Mondays at 6:30 PM",
+        "my Saturday morning Hip Hop Abs class with Mike at 10:00 AM",
+        "I attend Hip Hop Abs on Saturdays at 10:00 AM"
+      ],
+      "candidateChars": 369
+    },
+    {
+      "id": "60bf93ed",
+      "question": "How many days did it take for my laptop backpack to arrive after I bought it?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I bought it from Amazon on 1/15",
+        "It arrived on 1/20"
+      ],
+      "candidateChars": 51
+    },
+    {
+      "id": "9d25d4e0",
+      "question": "How many pieces of jewelry did I acquire in the last two months?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I just got a new pair of earrings last weekend at a flea market",
+        "I just got a new silver necklace with a small pendant on the 15th of last month",
+        "I got it a month ago, and it's still a bit too loose",
+        "I got my engagement ring a month ago, and I still need to get it resized"
+      ],
+      "candidateChars": 272
+    },
+    {
+      "id": "129d1232",
+      "question": "How much money did I raise in total through all the charity events I participated in?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "participated in a charity walk and managed to raise $250",
+        "helped organize a charity yoga event that raised $600",
+        "participated in a Bike-a-Thon for Cancer Research and my team managed to raise $5,000"
+      ],
+      "candidateChars": 198
+    },
+    {
+      "id": "60472f9c",
+      "question": "How many projects have I been working on simultaneously, excluding my thesis?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I've been working on my Master's thesis in this area",
+        "I've been using Trello to manage my thesis project",
+        "I've created separate boards for my thesis, Data Mining project, and Database Systems project",
+        "my Data Mining course, which has a group project that's keeping me pretty busy",
+        "I've also been working on a group project for my Database Systems course",
+        "I'm juggling multiple projects at the moment"
+      ],
+      "candidateChars": 399
+    },
+    {
+      "id": "gpt4_194be4b3",
+      "question": "How many musical instruments do I currently own?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "my black Fender Stratocaster electric guitar",
+        "my acoustic guitar, a Yamaha FG800",
+        "my old drum set, a 5-piece Pearl Export",
+        "my piano, a Korg B1",
+        "my niece to practice her violin more",
+        "a new ukulele",
+        "a Cordoba ukulele",
+        "a new overdrive pedal from Guitar Center"
+      ],
+      "candidateChars": 256
+    },
+    {
+      "id": "a9f6b44c",
+      "question": "How many bikes did I service or plan to service in March?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "getting a new tire for my commuter bike",
+        "replace it this month, before April comes",
+        "getting a new bike lock soon",
+        "getting some new bike accessories",
+        "getting a Garmin Edge bike computer",
+        "my road bike has been running great since I cleaned and lubricated the chain on March 2nd",
+        "cleaning and lubricating my bike chain on March 22nd",
+        "getting my road bike serviced at Pedal Power on March 10th",
+        "got my road bike serviced at Pedal Power on March 10th",
+        "got my road bike serviced at Pedal Power on March 10th, they replaced the worn-out brake pads and cables",
+        "got my new water bottle cage on the ride, which I got for my mountain bike a few weeks ago"
+      ],
+      "candidateChars": 643
+    },
+    {
+      "id": "d851d5ba",
+      "question": "How much money did I raise for charity in total?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "we raised $1,000 for the local children's hospital",
+        "helped raise over $1,000 for the local children's hospital",
+        "raised $250 for a local food bank",
+        "managed to raise $500 for the American Cancer Society",
+        "helped raise $2,000 for a local animal shelter",
+        "helped raise over $2,000 for a local animal shelter"
+      ],
+      "candidateChars": 301
+    },
+    {
+      "id": "5a7937c8",
+      "question": "How many days did I spend participating in faith-related activities in December?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "helped out at the church's annual holiday food drive on December 10th",
+        "midnight mass on Christmas Eve at St. Mary's Church, which was on December 24th",
+        "did a Bible study on this same topic at my church a few weeks ago, on December 17th"
+      ],
+      "candidateChars": 235
+    },
+    {
+      "id": "gpt4_ab202e7f",
+      "question": "How many kitchen items did I replace or fix?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I finally fixed the kitchen shelves last weekend",
+        "I finally fixed those kitchen shelves last weekend",
+        "my new kitchen mat in front of the sink - it's from IKEA",
+        "I've been loving my new faucet too",
+        "I just cleaned my kitchen counters",
+        "the new toaster oven I got",
+        "I also replaced the worn-out kitchen mat in front of the sink with a new one from IKEA",
+        "I just got rid of the old toaster and replaced it with a toaster oven",
+        "I got rid of the old toaster and replaced it with a toaster oven",
+        "I just replaced my old kitchen faucet with a new Moen one last Sunday",
+        "I donated my old coffee maker to Goodwill",
+        "I recently got a fancy espresso machine from my sister as a gift",
+        "I've got a fancy new espresso machine that my sister gave me",
+        "I've been decluttering my kitchen countertops and got rid of my old toaster, replacing it with a toaster oven"
+      ],
+      "candidateChars": 836
+    },
+    {
+      "id": "gpt4_e05b82a6",
+      "question": "How many times did I ride rollercoasters across all the events I attended from July to October?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I rode the Revenge of the Mummy rollercoaster three times in a row",
+        "I rode the Xcelerator rollercoaster at Knott's Berry Farm on October 8th",
+        "I rode Space Mountain: Ghost Galaxy three times at Disneyland on September 24th",
+        "I rode the Mako, Kraken, and Manta rollercoasters all in one night at SeaWorld San Diego in July"
+      ],
+      "candidateChars": 319
+    },
+    {
+      "id": "gpt4_731e37d7",
+      "question": "How much total money did I spend on attending workshops in the last four months?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "attended a one-day photography workshop on February 22",
+        "it was a free event",
+        "attended a two-day digital marketing workshop at the city convention center on March 15-16",
+        "attended a three-day entrepreneurship workshop at a coworking space downtown in January",
+        "attended a half-day mindfulness workshop at a yoga studio near my home on December 12",
+        "I paid $20 to attend",
+        "a writing workshop I attended in November at a literary festival",
+        "It was a two-day workshop, and I paid $200 to attend",
+        "I paid $500 to attend, and it was worth it"
+      ],
+      "candidateChars": 529
+    },
+    {
+      "id": "edced276",
+      "question": "How many days did I spend in total traveling in Hawaii and in New York City?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "solo trip to New York City for five days",
+        "island-hopping trip to Hawaii with my family",
+        "plan everything out for the 10-day"
+      ],
+      "candidateChars": 122
+    },
+    {
+      "id": "10d9b85a",
+      "question": "How many days did I spend attending workshops, lectures, and conferences in April?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "attended a lecture on sustainable development at the public library on the 10th of April",
+        "2-day workshop I attended on the 17th and 18th of April"
+      ],
+      "candidateChars": 145
+    },
+    {
+      "id": "e3038f8c",
+      "question": "How many rare items do I have in total?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I have 12 rare figurines in my collection",
+        "my collection of 57 rare records",
+        "a small but valuable collection of 5 books",
+        "I actually have 25 rare coins that I need to store safely"
+      ],
+      "candidateChars": 178
+    },
+    {
+      "id": "2b8f3739",
+      "question": "What is the total amount of money I earned from selling my products at the markets?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "sold 15 jars of my homemade jam at the Homemade and Handmade Market on May 29th, earning $225",
+        "sold 20 potted herb plants at the Summer Solstice Market for $7.5 each",
+        "sold 12 bunches of fresh organic herbs from my backyard garden at the farmers' market on May 15th, earning a total of $120"
+      ],
+      "candidateChars": 289
+    },
+    {
+      "id": "1a8a66a6",
+      "question": "How many magazine subscriptions do I currently have?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "canceled my Forbes magazine subscription in early March",
+        "The New Yorker, which I subscribed to in early February",
+        "I'm also getting Architectural Digest",
+        "buying my last National Geographic issue on my way back from the gym on March 15th",
+        "my subscription to The New Yorker magazine, which I subscribed to in early February",
+        "the last one I got on April 10th"
+      ],
+      "candidateChars": 354
+    },
+    {
+      "id": "c2ac3c61",
+      "question": "How many online courses have I completed in total?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I've already completed some courses on Coursera",
+        "I've completed three courses on Coursera",
+        "I've completed two courses on edX so far"
+      ],
+      "candidateChars": 131
+    },
+    {
+      "id": "bf659f65",
+      "question": "How many music albums or EPs have I purchased or downloaded?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "her new album \"Happier Than Ever\" which I downloaded on Spotify",
+        "buying their EP \"Midnight Sky\" at the festival merchandise booth",
+        "I ended up buying their EP, \"Midnight Sky\", at the festival merchandise booth",
+        "I bought their EP 'Midnight Sky' at the festival merchandise booth",
+        "I recently got my Tame Impala vinyl signed after the show"
+      ],
+      "candidateChars": 335
+    },
+    {
+      "id": "gpt4_372c3eed",
+      "question": "How many years in total did I spend in formal education from high school to the completion of my Bachelor's degree?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "attended Arcadia High School from 2010 to 2014",
+        "earned an Associate's degree in Computer Science from Pasadena City College (PCC) in May 2016",
+        "graduated with a Bachelor's in Computer Science from UCLA in 2020, which took me four years to complete"
+      ],
+      "candidateChars": 246
+    },
+    {
+      "id": "gpt4_2f91af09",
+      "question": "How many total pieces of writing have I completed since I started writing again three weeks ago, including short stories, poems, and pieces for the writing challenge?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I've written 17 poems in the past two weeks",
+        "I've written five short stories so far",
+        "I wrote a piece titled \"The Smell of Old Books\""
+      ],
+      "candidateChars": 132
+    },
+    {
+      "id": "81507db6",
+      "question": "How many graduation ceremonies have I attended in the past three months?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "missing my nephew Jack's eighth grade graduation ceremony last month",
+        "attended my little cousin Emma's preschool graduation about two months ago",
+        "attending her preschool graduation ceremony",
+        "attended my colleague Alex's graduation from a leadership development program",
+        "attended my best friend Rachel's master's degree graduation ceremony a couple of weeks ago"
+      ],
+      "candidateChars": 360
+    },
+    {
+      "id": "d3ab962e",
+      "question": "What is the total distance of the hikes I did on two consecutive weekends?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "just did a 3-mile loop trail at Valley of Fire State Park last weekend",
+        "just got back from an amazing 5-mile hike at Red Rock Canyon two weekends ago"
+      ],
+      "candidateChars": 149
+    },
+    {
+      "id": "2311e44b",
+      "question": "How many pages do I have left to read in 'The Nightingale'?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I'm currently on page 250 of 'The Nightingale'",
+        "it's a long one with 440 pages"
+      ],
+      "candidateChars": 78
+    },
+    {
+      "id": "4f54b7c9",
+      "question": "How many antique items did I inherit or acquire from my family members?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "an antique tea set from my cousin Rachel",
+        "a vintage typewriter that belonged to my dad",
+        "my grandmother's vintage diamond necklace",
+        "an antique music box from my great-aunt",
+        "a set of depression-era glassware from my mom"
+      ],
+      "candidateChars": 217
+    },
+    {
+      "id": "85fa3a3f",
+      "question": "What is the total cost of the new food bowl, measuring cup, dental chews, and flea and tick collar I got for Max?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "new stainless steel food bowl from Amazon for $15",
+        "measuring cup from the pet store down the street for $5",
+        "dental chews are $10 a pack",
+        "flea and tick collar for Max recently, which was $20"
+      ],
+      "candidateChars": 189
+    },
+    {
+      "id": "51c32626",
+      "question": "When did I submit my research paper on sentiment analysis?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I even worked on a research paper on sentiment analysis, which I submitted to ACL",
+        "submitting a research paper on sentiment analysis to EACL",
+        "their submission date was February 1st"
+      ],
+      "candidateChars": 180
+    },
+    {
+      "id": "f35224e0",
+      "question": "What is the total number of episodes I've listened to from 'How I Built This' and 'My Favorite Murder'?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I just finished episode 12 of the \"My Favorite Murder\" podcast",
+        "I've finished around 15 episodes so far"
+      ],
+      "candidateChars": 103
+    },
+    {
+      "id": "6456829e",
+      "question": "How many plants did I initially plant for tomatoes and cucumbers?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I've got 3 plants that are producing a lot of them",
+        "I planted 5 tomato plants initially"
+      ],
+      "candidateChars": 87
+    },
+    {
+      "id": "a4996e51",
+      "question": "How many hours do I work in a typical week during peak campaign seasons?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I usually work 40 hours a week",
+        "some weeks can go up to 45 hours or so",
+        "I increase my work hours by 10 hours weekly",
+        "working up to 50 hours per week",
+        "working extended hours (up to 50 hours/week)",
+        "often working up to 50 hours/week",
+        "working extended hours (up to 50 hours/week) during peak campaign seasons"
+      ],
+      "candidateChars": 304
+    },
+    {
+      "id": "60036106",
+      "question": "What was the total number of people reached by my Facebook ad campaign and Instagram influencer collaboration?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "my previous ad campaign, which ran for five days, reached around 2,000 people",
+        "collaborated with an influencer who promoted my product to her 10,000 followers"
+      ],
+      "candidateChars": 158
+    },
+    {
+      "id": "681a1674",
+      "question": "How many Marvel movies did I re-watch?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I just re-watched Avengers: Endgame yesterday",
+        "I also re-watched Spider-Man: No Way Home",
+        "Doctor Strange already, it was one of the four Marvel movies I watched recently"
+      ],
+      "candidateChars": 169
+    },
+    {
+      "id": "e25c3b8d",
+      "question": "How much did I save on the designer handbag at TK Maxx?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "it was originally $500",
+        "that designer handbag I got for $200"
+      ],
+      "candidateChars": 60
+    },
+    {
+      "id": "4adc0475",
+      "question": "What is the total number of goals and assists I have in the recreational indoor soccer league?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I've scored 3 goals so far",
+        "I've had several goals in the league so far",
+        "I've had two assists in the league so far"
+      ],
+      "candidateChars": 114
+    },
+    {
+      "id": "4bc144e2",
+      "question": "How much did I spend on car wash and parking ticket?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "a car wash on February 3rd that cost $15",
+        "a parking ticket on January 5th near my work for $50"
+      ],
+      "candidateChars": 94
+    },
+    {
+      "id": "ef66a6e5",
+      "question": "How many sports have I played competitively in the past?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I used to swim competitively in college",
+        "I've been playing soccer and tennis lately",
+        "I used to play tennis competitively in high school"
+      ],
+      "candidateChars": 135
+    },
+    {
+      "id": "5025383b",
+      "question": "What are the two hobbies that led me to join online communities?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I've been really into photography lately",
+        "I've been really enjoying editing my photos in Lightroom"
+      ],
+      "candidateChars": 98
+    },
+    {
+      "id": "9ee3ecd6",
+      "question": "How many points do I need to earn to redeem a free skincare product at Sephora?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "redeem a reward from their Rewards Bazaar",
+        "redeem one of these products with your 200 points",
+        "save up for a higher-point reward",
+        "redeeming your free skincare product",
+        "redeeming a free skincare product from Sephora",
+        "redeem those points for rewards like free products"
+      ],
+      "candidateChars": 265
+    },
+    {
+      "id": "3fdac837",
+      "question": "What is the total number of days I spent in Japan and Chicago?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "last 4-day trip to Chicago",
+        "went to Japan before from April 15th to 22nd"
+      ],
+      "candidateChars": 72
+    },
+    {
+      "id": "720133ac",
+      "question": "What is the total cost of Lola's vet visit and flea medication?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "got a discounted consultation fee of $50",
+        "the consultation fee was $50",
+        "got her flea and tick prevention medication, it was $25 for a 3-month supply"
+      ],
+      "candidateChars": 148
+    },
+    {
+      "id": "8979f9ec",
+      "question": "What is the total number of lunch meals I got from the chicken fajitas and lentil soup?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "This is the third meal I got from my chicken fajitas",
+        "a big batch of lentil soup that lasted me for 5 lunches"
+      ],
+      "candidateChars": 109
+    },
+    {
+      "id": "0100672e",
+      "question": "How much did I spend on each coffee mug for my coworkers?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I once spent $60 on some coffee mugs for my coworkers",
+        "$60 on coffee mugs for my coworkers",
+        "I purchased 5 coffee mugs with funny quotes related to our profession"
+      ],
+      "candidateChars": 161
+    },
+    {
+      "id": "a96c20ee",
+      "question": "At which university did I present a poster on my thesis research?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I've been to Harvard University to attednd my first research conference"
+      ],
+      "candidateChars": 71
+    },
+    {
+      "id": "1c549ce4",
+      "question": "What is the total cost of the car cover and detailing spray I purchased?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I recently got a waterproof car cover",
+        "it cost me $120",
+        "the one I got from Amazon for $20"
+      ],
+      "candidateChars": 89
+    },
+    {
+      "id": "6c49646a",
+      "question": "What is the total distance I covered in my four road trips?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "covered a total of 1,800 miles on my recent three road trips",
+        "a solo trip to Durango",
+        "a weekend trip to Breckenridge",
+        "a family trip to Santa Fe",
+        "covered a total of 1,200 miles",
+        "drove around 300 miles on the first day to reach Jackson, Wyoming"
+      ],
+      "candidateChars": 242
+    },
+    {
+      "id": "1192316e",
+      "question": "What is the total time it takes I to get ready and commute to work?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "My daily commute to work takes about 30 minutes",
+        "it takes me about an hour to get ready",
+        "a 20-minute meditation session",
+        "a 30-minute workout",
+        "a quick breakfast"
+      ],
+      "candidateChars": 159
+    },
+    {
+      "id": "67e0d0f2",
+      "question": "What is the total number of online courses I've completed?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I've already built a solid foundation in data analysis through online courses on edX",
+        "I already have a solid foundation in data analysis from my previous 8 edX courses",
+        "I've already taken some courses on Coursera",
+        "I've already completed 12 courses on Coursera"
+      ],
+      "candidateChars": 259
+    },
+    {
+      "id": "bb7c3b45",
+      "question": "How much did I save on the Jimmy Choo heels?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "Jimmy Choo heels that I got at the outlet mall for $200",
+        "Jimmy Choo heels, which I know originally retailed for $500"
+      ],
+      "candidateChars": 116
+    },
+    {
+      "id": "60159905",
+      "question": "How many dinner parties have I attended in the past month?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "the one we had at Mike's place two weeks ago",
+        "the ones we had at Alex's place yesterday",
+        "a BBQ and watched a football game together",
+        "a lovely Italian feast at Sarah's place last week",
+        "we played board games until late into the night after the Italian feast"
+      ],
+      "candidateChars": 255
+    },
+    {
+      "id": "ef9cf60a",
+      "question": "How much did I spend on gifts for my sister?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "a silver necklace with a small pendant from Tiffany's that cost around $200",
+        "a gift card to her favorite spa last time, which was $100"
+      ],
+      "candidateChars": 134
+    },
+    {
+      "id": "73d42213",
+      "question": "What time did I reach the clinic on Monday?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I left home at 7 AM on Monday for my doctor's appointment",
+        "it took me two hours to get to the clinic last time",
+        "I had a doctor's appointment last Monday",
+        "got back to the office around 1:00 PM"
+      ],
+      "candidateChars": 191
+    },
+    {
+      "id": "bc149d6b",
+      "question": "What is the total weight of the new feed I purchased in the past two months?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I got a 50-pound batch",
+        "I also bought 20 pounds of organic scratch grains"
+      ],
+      "candidateChars": 73
+    },
+    {
+      "id": "09ba9854",
+      "question": "How much will I save by taking the train from the airport to my hotel instead of a taxi?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "Cost: ¥3,020 (around $28 USD) one way",
+        "Cost: ¥2,520 (around $23 USD) one way for the Skyliner",
+        "Cost: ¥3,200 (around $29 USD) one way",
+        "Cost: Around ¥20,000-30,000 (around $180-270 USD) one way",
+        "costs around ¥1,000-1,200 (around $9-11 USD) one way",
+        "cost around ¥3,020 (around $28 USD)",
+        "cost around ¥2,520 (around $23 USD) one way",
+        "around ¥1,000-1,200 (around $9-11 USD) one way",
+        "The train fare is around ¥1,000-1,200 (around $9-11 USD) one way",
+        "¥3,000-4,000",
+        "¥2,500-3,000",
+        "¥2,000-3,000",
+        "¥15,000-20,000",
+        "¥500-600",
+        "¥400-600",
+        "¥1,000-2,000",
+        "¥6,000-10,000",
+        "tickets starting from around ¥1,000",
+        "fares starting from around ¥10,000",
+        "around ¥15,000 - ¥20,000 (around $140 - $180 USD)",
+        "around ¥18,000 - ¥25,000 (around $160 - $220 USD)",
+        "around ¥6,000 - ¥10,000 (around $55 - $90 USD)",
+        "around ¥8,000 - ¥14,000 (around $70 - $125 USD)",
+        "cost around $60",
+        "This option would likely cost around $20-$30",
+        "The fare is around $10-$20",
+        "fares starting from around $20-$30",
+        "This option might cost around $40-$50"
+      ],
+      "candidateChars": 986
+    },
+    {
+      "id": "d6062bb9",
+      "question": "What is the total number of views on my most popular videos on YouTube and TikTok?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "my video of Luna chasing a laser pointer has been doing really well - it has 1,456 views",
+        "my tutorial on social media analytics on YouTube has been doing well, with 542 views"
+      ],
+      "candidateChars": 174
+    },
+    {
+      "id": "a3332713",
+      "question": "What is the total amount I spent on gifts for my coworker and brother?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "$100 gift card to his favorite electronics store",
+        "a set of baby clothes and toys from Buy Buy Baby, and it cost around $100"
+      ],
+      "candidateChars": 123
+    },
+    {
+      "id": "55241a1f",
+      "question": "What is the total number of comments on my recent Facebook Live session and my most popular YouTube video?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "my recent Facebook Live session about cooking vegan recipes, which got 12 comments",
+        "My most popular video on social media analytics has quite a few comments",
+        "My most popular video has 21 comments"
+      ],
+      "candidateChars": 195
+    },
+    {
+      "id": "a08a253f",
+      "question": "How many days a week do I attend fitness classes?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "started a yoga class on Wednesdays",
+        "weightlifting class on Saturdays",
+        "Zumba classes on Tuesdays and Thursdays at 6:30 pm",
+        "a weightlifting class on Saturdays at 10 am"
+      ],
+      "candidateChars": 165
+    },
+    {
+      "id": "f0e564bc",
+      "question": "What is the total amount I spent on the designer handbag and high-end skincare products?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I recently treated myself to a Coach handbag, which costed $800",
+        "I've recently invested $500 in some high-end products during the Nordstrom anniversary sale",
+        "I purchased the La Mer Moisturizing Cream, Sunday Riley Power Couple, and Dr. Dennis Gross Skincare Alpha Beta Peel Body & Face",
+        "I recently splurged on some high-end skincare products during the Nordstrom anniversary sale"
+      ],
+      "candidateChars": 379
+    },
+    {
+      "id": "37f165cf",
+      "question": "What was the page count of the two novels I finished in January and March?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I just finished a 416-page novel",
+        "I read \"The Power\" by Naomi Alderman in December, which had 341 pages"
+      ],
+      "candidateChars": 103
+    },
+    {
+      "id": "8e91e7d9",
+      "question": "What is the total number of siblings I have?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I come from a family with 3 sisters",
+        "I have a brother"
+      ],
+      "candidateChars": 53
+    },
+    {
+      "id": "87f22b4a",
+      "question": "How much have I made from selling eggs this month?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "I've sold a total of 40 dozen eggs so far",
+        "I've been selling the eggs to my neighbor for $3 a dozen"
+      ],
+      "candidateChars": 99
+    },
+    {
+      "id": "21d02d0d",
+      "question": "How many fun runs did I miss in March due to work commitments?",
+      "parseOk": true,
+      "overCap": false,
+      "note": "",
+      "items": [
+        "missed a few events, including a 5K fun run on March 26th",
+        "miss the run on March 5th when I had to miss due to work commitments"
+      ],
+      "candidateChars": 127
+    }
+  ]
+}
