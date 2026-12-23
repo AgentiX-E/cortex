@@ -70,7 +70,7 @@ on:
         default: '0'
         type: string
       sut:
-        description: 'System under test to run as one more arm (empty = none; `mem0` and `letta` run their own code, `reference` is the offline floor, `langmem` reads its long-term store through its own search tool). `letta` installs the archived V1 server at tag 0.16.8 rather than `pip install letta`, which now resolves to Letta Code — a different product — see tools/competitor-sut/PROTOCOL.md'
+        description: 'System under test to run as one more arm (empty = none; `mem0` and `letta` run their own code, `reference` is the offline floor, `langmem` reads its long-term store through its own search tool; `memos` reads its GeneralTextMemory Qdrant store). `letta` installs the archived V1 server at tag 0.16.8 rather than `pip install letta`, which now resolves to Letta Code — a different product — see tools/competitor-sut/PROTOCOL.md'
         required: false
         default: ''
         type: string
@@ -182,6 +182,7 @@ jobs:
       MEM0_EMBEDDER: ${{ github.event.inputs.sut_embed_cache || 'openai-cached' }}
       MEM0_EMBED_CACHE_PATH: ${{ github.workspace }}/.cache/competitor-embed/embeddings.sqlite
       LANGMEM_EMBED_CACHE_PATH: ${{ github.workspace }}/.cache/competitor-embed/langmem-embeddings.sqlite
+      MEMOS_EMBED_CACHE_PATH: ${{ github.workspace }}/.cache/competitor-embed/memos-embeddings.sqlite
       # §14.132. Every model call a system under test makes goes to the metering proxy, so "the same LLM" is a base
       # URL rather than a claim, and the token column comes back from the provider's own `usage`. These belong to the
       # job rather than to each step: they were declared per step, and the ingest step was missing the ones the three
@@ -449,6 +450,51 @@ jobs:
           print("langmem manifest ok:", manifest["version"], notes["model"], notes["dims"])
           PY
 
+      # MemOS is installed at an exact version for the same reason LangMem is: the driver was written against
+      # `GeneralTextMemory` in `MemoryOS 2.0.33`, and a moved tree would report a later system under the same name.
+      # `qdrant-client` is pinned alongside it because the plaintext memory's vector backend is imported at
+      # construction; the base wheel's dependencies are enough (no `all` extra, no Neo4j, no torch).
+      - name: Install the system under test (memos, exact version)
+        if: inputs.sut == 'memos'
+        run: |
+          set -o pipefail
+          python3 -m pip install --upgrade pip
+          python3 -m pip install "MemoryOS==2.0.33" "qdrant-client>=1.16,<2.0"
+          python3 - <<'PY'
+          import importlib.metadata as metadata
+          print("MemoryOS", metadata.version("MemoryOS"), "qdrant-client", metadata.version("qdrant-client"))
+          import memos  # noqa: F401
+          from memos.memories.textual.general import GeneralTextMemory  # noqa: F401
+          print("memos and its GeneralTextMemory import")
+          PY
+
+      # The manifest round trip: the imported tree answers before anything else, and the manifest says the arm is
+      # `embedding` build in the registered vector space. The unit suite skips the installed-stack test where the
+      # package is absent, so this step is the workflow's half -- same arrangement as MemCog, Mastra and LangMem.
+      - name: MemOS protocol smoke (manifest only, no model call)
+        if: inputs.sut == 'memos'
+        run: |
+          set -o pipefail
+          mkdir -p "${{ github.workspace }}/.cache/competitor-embed"
+          printf '{"op":"manifest"}\n{"op":"shutdown"}\n' | python3 tools/competitor-sut/memos_driver.py > memos-manifest.json
+          cat memos-manifest.json
+          python3 - <<'PY'
+          import json, sys
+          manifest = [json.loads(line) for line in open("memos-manifest.json", encoding="utf-8") if line.strip()][0]
+          notes = json.loads(manifest.get("notes") or "{}")
+          checks = {
+              "name": manifest.get("name") == "memos",
+              "build": manifest.get("build") == "embedding",
+              "version": str(manifest.get("version", "")) not in ("", "unknown"),
+              "dims": notes.get("dims") == 1024,
+              "model": notes.get("model") == "embedding-3",
+          }
+          bad = [name for name, ok in checks.items() if not ok]
+          if bad:
+              sys.exit("bad manifest fields: " + ", ".join(bad))
+          print("memos manifest ok:", manifest["version"], notes["model"], notes["dims"])
+          PY
+
       # The MemCog round trip, on the interpreter the driver re-execs into. The unit suite covers the driver's
       # protocol layer against a stand-in, but it cannot cover *this* tree on *this* version: the package does not
       # import below 3.12 and the test runner is 3.11, so the end-to-end tests skip there and this step is what
@@ -522,7 +568,7 @@ jobs:
       # per-SUT counter baseline before it starts each competitor arm; with no proxy there is no baseline,
       # and the refusal is deliberate rather than a skipped measurement.
       - name: Start the metering proxy
-        if: inputs.sut == 'memcog' || inputs.sut == 'mastra' || inputs.sut == 'mem0' || inputs.sut == 'letta' || inputs.sut == 'langmem' || inputs.product != ''
+        if: inputs.sut == 'memcog' || inputs.sut == 'mastra' || inputs.sut == 'mem0' || inputs.sut == 'letta' || inputs.sut == 'langmem' || inputs.sut == 'memos' || inputs.product != ''
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
         run: |

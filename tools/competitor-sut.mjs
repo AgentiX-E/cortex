@@ -70,6 +70,9 @@ const DRIVERS = {
   // through the search tool `create_search_memory_tool` returns, with one memory item per turn and no model call at
   // ingest (`build: embedding`); its background manager is model-driven and is not part of this arm.
   langmem: { script: 'langmem_driver.py', name: 'langmem' },
+  // MemOS's plaintext memory (`GeneralTextMemory`) over a local Qdrant collection: one item per turn, no model
+  // call at ingest (`build: embedding`); its scheduler and LLM extraction are not part of this arm.
+  memos: { script: 'memos_driver.py', name: 'memos' },
 };
 
 /** The default patience for one operation. Ingest of a five-hundred-turn haystack is minutes, not seconds. */
