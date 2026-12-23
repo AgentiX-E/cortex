@@ -47,6 +47,9 @@ const PRICE = {
   prompt: Number(flag('price-prompt') ?? 2),
   completion: Number(flag('price-completion') ?? 8),
   date: flag('price-date') ?? '2026-11-22',
+  // Zhipu embedding-3 list price, 2026-12-23: 0.5 yuan per million input tokens. Applied only to the tokens the
+  // embedding endpoint itself reported through the cache's `usage` block, never estimated from text length.
+  embed: Number(flag('price-embed') ?? 0.5),
 };
 
 const readPath = flag('read');
@@ -146,7 +149,8 @@ const ranked = rows
 const pad = (text, width) => String(text).padEnd(width);
 process.stdout.write(
   `cost and accuracy — read from ${readPath}\n` +
-    `prices: ¥${PRICE.prompt}/M prompt, ¥${PRICE.completion}/M completion (list, ${PRICE.date}); cache hits not modelled, so this over-reports\n\n`,
+    `prices: ¥${PRICE.prompt}/M prompt, ¥${PRICE.completion}/M completion (list, ${PRICE.date}); cache hits not modelled, so this over-reports\n` +
+    `embedding price: ¥${PRICE.embed}/M tokens (Zhipu embedding-3 list, 2026-12-23), only for tokens the endpoint reported\n\n`,
 );
 // The shared reader and judge are the one bill no arm's row carries. When the artifact snapshotted the
 // provider-ledger delta (`llmUsage`, written by `competitor-harness.mjs` for reading runs), price it here so a
@@ -167,6 +171,28 @@ if (payload.llmUsage === undefined || payload.llmUsage === null) {
       ` (cache-hit ${String(usage.cacheHitPromptTokens ?? 0)}, unpriced ${String(usage.unpricedCalls ?? 0)})` +
       ` → ¥${yuan.toFixed(4)} at these prices\n\n`,
   );
+}
+// The embedding bill a build-not-model arm carries, read from the cache counters captured at `shutdown`.
+// `not recorded` rather than silence or zero: an artifact written before the counters were captured has no
+// embedding token count, and a zero here would read as a free embedder.
+const embedRows = scores.filter((entry) => entry.embedCache !== undefined && entry.embedCache !== null);
+if (embedRows.length === 0) {
+  process.stdout.write(
+    'embedding usage: not recorded in this artifact (no arm carried an embedCache snapshot); ' +
+      'embedding tokens cannot be read from this file.\n\n',
+  );
+} else {
+  for (const entry of embedRows) {
+    const cache = entry.embedCache;
+    const tokens = Number(cache.promptTokens ?? 0);
+    const embedYuan = (tokens * PRICE.embed) / 1_000_000;
+    process.stdout.write(
+      `embedding usage in the artifact (${String(entry.provider)}): ${String(cache.upstreamCalls ?? 0)} upstream call(s), ` +
+        `${String(tokens)} prompt token(s) (cache-hit ${String(cache.cacheHits ?? 0)} of ${String(cache.served ?? 0)} served, ` +
+        `${String(cache.unpricedCalls ?? 0)} unpriced) → ¥${embedYuan.toFixed(4)} at ¥${PRICE.embed}/M tokens\n`,
+    );
+  }
+  process.stdout.write('\n');
 }
 process.stdout.write(
   `${pad('provider', 20)}${pad('by', 6)}${pad('acc', 9)}${pad('read', 6)}${pad('ctx tok/q', 10)}${pad('own tok/q', 10)}${pad('own ¥/q', 10)}\n`,

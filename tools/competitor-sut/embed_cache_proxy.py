@@ -30,6 +30,15 @@ The population is tens of thousands of turn texts, each ~1 KB in 1024 dimensions
 atomic commit, and gives the cache a *name* that can be copied between runs -- which is the point, since the
 reuse this exists for is across dispatches as much as within one.
 
+## What the cache bills, and why it counts tokens and not texts
+
+The embedding endpoint is paid per input token. The first counters here were hit/miss counts, which say how often
+the cache helped and nothing about the bill it stood in front of. The proxy now reads `usage.prompt_tokens` from
+each upstream response and sums it over the miss calls (a cache hit makes no upstream call and costs nothing); a
+response with no `usage` block increments `unpricedCalls` instead of contributing zero, because "we were not told"
+is a different fact from "it was free". The counters travel in the same `stats()` dict a driver returns on
+`shutdown`, which is the only response that exists after the cache has closed.
+
 ## Why the key is a hash of model and text
 
 `sha256(model + "\\0" + text)`. The NUL is a separator no model id contains, so `("a", "bc")` and `("ab", "c")` cannot
@@ -90,6 +99,11 @@ class VectorCache:
         self._connection.commit()
         self.hits = 0
         self.misses = 0
+        # The bill, as the endpoint itself reported it. `upstreamCalls` counts requests, not texts: a batch of
+        # misses is one call, and pricing it needs the provider's `usage` block rather than a guess from length.
+        self.upstream_calls = 0
+        self.prompt_tokens = 0
+        self.unpriced_calls = 0
 
     def get(self, model: str, text: str, dimensions: int | None = None) -> list[float] | None:
         with self._lock:
@@ -110,6 +124,20 @@ class VectorCache:
             )
             self._connection.commit()
 
+    def record_upstream_usage(self, prompt_tokens: int | None) -> None:
+        """Record one upstream embedding call and the input tokens the endpoint says it billed.
+
+        `None` means the response carried no usable `usage.prompt_tokens`: the call still happened and is counted
+        as `unpriced`, never as zero tokens, for the same reason an absent LLM usage block is an unpriced call
+        rather than a free one. A `bool` is an `int` in Python and is refused as a token count.
+        """
+        with self._lock:
+            self.upstream_calls += 1
+            if prompt_tokens is None or isinstance(prompt_tokens, bool) or not isinstance(prompt_tokens, int):
+                self.unpriced_calls += 1
+                return
+            self.prompt_tokens += prompt_tokens
+
     def size(self) -> int:
         with self._lock:
             return self._connection.execute("SELECT COUNT(*) FROM embeddings").fetchone()[0]
@@ -117,6 +145,31 @@ class VectorCache:
     def close(self) -> None:
         with self._lock:
             self._connection.close()
+
+
+def stats_of(cache: VectorCache) -> dict:
+    """The counters a report reads, in one place.
+
+    The HTTP endpoint and `CachingEmbeddingProxy.stats()` each carried their own copy of this dict, so a counter
+    added to one would be absent from the other and a smoke check reading the endpoint would disagree with a
+    driver reading the method. One builder makes that unrepresentable.
+    """
+    served = cache.hits + cache.misses
+    return {
+        "cacheHits": cache.hits,
+        "embedderCalls": cache.misses,
+        "served": served,
+        # The number 14.130 criterion 4 asks the report to print. Undefined on an empty cache, so it is `null`
+        # rather than `0.0`, which would read as "the cache did nothing".
+        "reuseRate": None if served == 0 else cache.hits / served,
+        "stored": cache.size(),
+        "path": cache.path,
+        # What the endpoint billed for, from its own usage block: upstream requests, billed input tokens, and
+        # the requests whose response carried no token count.
+        "upstreamCalls": cache.upstream_calls,
+        "promptTokens": cache.prompt_tokens,
+        "unpricedCalls": cache.unpriced_calls,
+    }
 
 
 def _post(url: str, api_key: str, payload: dict, timeout: float) -> dict:
@@ -179,6 +232,10 @@ class _Handler(BaseHTTPRequestHandler):
                 forwarded,
                 self.timeout,
             )
+            usage = response.get("usage") if isinstance(response, dict) else None
+            self.cache.record_upstream_usage(
+                usage.get("prompt_tokens") if isinstance(usage, dict) else None
+            )
             for position, index in enumerate(missing):
                 vector = response["data"][position]["embedding"]
                 vectors[index] = vector
@@ -205,19 +262,7 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path.rstrip("/") not in ("/__stats", "/v1/__stats"):
             self.send_error(404)
             return
-        served = self.cache.hits + self.cache.misses
-        body = json.dumps(
-            {
-                "cacheHits": self.cache.hits,
-                "embedderCalls": self.cache.misses,
-                "served": served,
-                # The number §14.130 criterion 4 asks the report to print. Undefined on an empty cache, so it is
-                # `null` rather than `0.0`, which would read as "the cache did nothing".
-                "reuseRate": None if served == 0 else self.cache.hits / served,
-                "stored": self.cache.size(),
-                "path": self.cache.path,
-            }
-        ).encode("utf-8")
+        body = json.dumps(stats_of(self.cache)).encode("utf-8")
         self.send_response(200)
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(body)))
@@ -258,15 +303,7 @@ class CachingEmbeddingProxy:
         return f"http://{host}:{port}/v1"
 
     def stats(self) -> dict:
-        served = self.cache.hits + self.cache.misses
-        return {
-            "cacheHits": self.cache.hits,
-            "embedderCalls": self.cache.misses,
-            "served": served,
-            "reuseRate": None if served == 0 else self.cache.hits / served,
-            "stored": self.cache.size(),
-            "path": self.cache.path,
-        }
+        return stats_of(self.cache)
 
     def stop(self) -> None:
         self._server.shutdown()

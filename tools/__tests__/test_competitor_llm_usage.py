@@ -218,3 +218,37 @@ def test_an_artifact_without_the_snapshot_says_not_measured_not_zero(tmp_path: P
     out = cost_report(tmp_path, {"scores": [score()]})
     assert "process model usage: not recorded in this artifact" in out
     assert "¥0.0000" not in out.split("process model usage")[1].splitlines()[0]
+
+
+def test_the_cost_report_prices_recorded_embedding_usage(tmp_path: Path) -> None:
+    """Embedding tokens come from the endpoint's own usage block, through the cache's shutdown counters.
+
+    The embedding provider is billed per token and the artifact used to carry no token count for it, so a pilot's
+    embedding bill could only be projected. The row now carries `embedCache`; the report prices it at the Zhipu
+    embedding-3 list price (¥0.5/M tokens) and prints the upstream call count and the cache reuse bound beside it.
+    """
+    row = {
+        **score(),
+        "embedCache": {
+            "cacheHits": 7,
+            "embedderCalls": 3,
+            "served": 10,
+            "reuseRate": 0.7,
+            "stored": 3,
+            "upstreamCalls": 3,
+            "promptTokens": 2_000_000,
+            "unpricedCalls": 0,
+        },
+    }
+    out = cost_report(tmp_path, {"scores": [row]})
+    assert (
+        "embedding usage in the artifact (cortex-session): 3 upstream call(s), 2000000 prompt token(s)" in out
+    )
+    assert "cache-hit 7 of 10 served, 0 unpriced" in out
+    # 2M tokens at ¥0.5/M = ¥1.0000.
+    assert "→ ¥1.0000" in out
+
+
+def test_an_artifact_without_embedding_counters_says_not_recorded(tmp_path: Path) -> None:
+    out = cost_report(tmp_path, {"scores": [score()]})
+    assert "embedding usage: not recorded in this artifact" in out

@@ -58,8 +58,9 @@ proxy_module = _load()
 class _Upstream:
     """An OpenAI-compatible endpoint whose vectors are derived from the text, so a mismatch is visible."""
 
-    def __init__(self) -> None:
+    def __init__(self, usage: bool = True) -> None:
         self.requests: list[dict] = []
+        self.emit_usage = usage
         upstream = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -68,6 +69,9 @@ class _Upstream:
                 payload = json.loads(self.rfile.read(length) or b"{}")
                 upstream.requests.append(payload)
                 texts = payload["input"]
+                # Tokens are the characters here: deterministic, and different texts bill different amounts so
+                # the assertions can tell a recorded number from a constant.
+                tokens = sum(len(text) for text in texts)
                 body = json.dumps(
                     {
                         "object": "list",
@@ -85,6 +89,11 @@ class _Upstream:
                             }
                             for index, text in enumerate(texts)
                         ],
+                        **(
+                            {"usage": {"prompt_tokens": tokens, "total_tokens": tokens}}
+                            if upstream.emit_usage
+                            else {}
+                        ),
                     }
                 ).encode("utf-8")
                 self.send_response(200)
@@ -125,8 +134,8 @@ def _get(url: str) -> dict:
 class _Running:
     """Context-free fixture: a fake upstream and a proxy over it, on ephemeral ports."""
 
-    def __init__(self, tmp_path: Path, model: str = "embedding-3") -> None:
-        self.upstream = _Upstream()
+    def __init__(self, tmp_path: Path, model: str = "embedding-3", usage: bool = True) -> None:
+        self.upstream = _Upstream(usage=usage)
         self.upstream.start()
         self.proxy = proxy_module.CachingEmbeddingProxy(
             upstream=self.upstream.url,
@@ -536,5 +545,56 @@ class TestCriterionSixTheDimensionIsPartOfTheVectorIdentity:
             _post(f"{running.url}/embeddings", {"model": "embedding-3", "input": ["same"], "dimensions": 1024})
             assert len(running.upstream.requests) == 1
             assert running.proxy.stats()["cacheHits"] == 1
+        finally:
+            running.stop()
+
+
+class TestEmbeddingBilling:
+    """A cache in front of a billed endpoint has to say what the endpoint charged, not only how often it hit.
+
+    The cache was justified (03 §14.130) on removing repeated network round trips and their bill, and the stats it
+    reported were hit/miss counts only. The embedding provider is paid per token, so a run built on an embedding-only
+    arm could show `embedderCalls` and no token count at all: the bill was real and readable only on the vendor's
+    console. These tests pin the three facts that make a recorded number usable: tokens come from the upstream's
+    own `usage` block, a response without one is `unpriced` rather than free, and the HTTP endpoint and the method
+    report the same counters (they were two separate dict literals and would have drifted).
+    """
+
+    def test_upstream_usage_is_recorded_and_a_hit_adds_nothing(self, tmp_path):
+        running = _Running(tmp_path)
+        try:
+            _post(f"{running.url}/embeddings", {"model": "embedding-3", "input": ["ab", "cde"]})
+            first = running.proxy.stats()
+            assert first["promptTokens"] == 5
+            assert first["upstreamCalls"] == 1
+            assert first["unpricedCalls"] == 0
+            # Only the miss text goes upstream, so it alone is billed.
+            _post(f"{running.url}/embeddings", {"model": "embedding-3", "input": ["ab", "cde", "fg"]})
+            second = running.proxy.stats()
+            assert second["promptTokens"] == 7
+            assert second["upstreamCalls"] == 2
+            assert second["cacheHits"] == 2
+            assert running.upstream.requests[-1]["input"] == ["fg"]
+        finally:
+            running.stop()
+
+    def test_an_upstream_response_without_usage_is_unpriced_not_free(self, tmp_path):
+        running = _Running(tmp_path, usage=False)
+        try:
+            _post(f"{running.url}/embeddings", {"model": "embedding-3", "input": ["ab"]})
+            stats = running.proxy.stats()
+            assert stats["upstreamCalls"] == 1
+            assert stats["promptTokens"] == 0
+            assert stats["unpricedCalls"] == 1
+        finally:
+            running.stop()
+
+    def test_the_http_stats_endpoint_and_the_method_report_the_same_counters(self, tmp_path):
+        running = _Running(tmp_path)
+        try:
+            _post(f"{running.url}/embeddings", {"model": "embedding-3", "input": ["x", "y"]})
+            # The endpoint served the workflow's smoke check and the method serves a driver's shutdown response;
+            # two hand-maintained dicts drifted in other instruments here, so they are compared whole.
+            assert running.proxy.stats() == _get(f"{running.url}/__stats")
         finally:
             running.stop()

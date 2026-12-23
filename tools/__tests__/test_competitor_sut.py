@@ -823,3 +823,64 @@ def test_a_refused_search_still_reports_the_calls_it_spent() -> None:
     # The refusal still carried usage; the parent must attribute those calls, not report a free arm.
     assert result["usage"] is not None, "a refused search that spent calls was priced as free"
     assert result["usage"]["calls"] >= 1
+
+
+def test_the_shutdown_embed_cache_lands_in_the_artifact(tmp_path: Path) -> None:
+    """The cache counters are reported at shutdown, so the parent has to keep that response.
+
+    A driver stops its embedder cache in `shutdown` and returns its counters on that response (a closed cache
+    cannot answer `stats()` afterwards). The parent's `channel.close()` discarded the response, so the counters
+    never reached `competitor-read.json`: the reuse rate 14.130 criterion 4 asks a report to carry, and — once
+    the cache counted them from the endpoint's `usage` block — the tokens the embedding provider billed, were
+    absent from every artifact. This drives a real SUT arm through the harness and reads the file back.
+    """
+    json_out = tmp_path / "competitor-read.json"
+    completed = subprocess.run(
+        [
+            "node",
+            str(REPO / "tools" / "competitor-harness.mjs"),
+            "--sut",
+            "reference",
+            "--limit",
+            "3",
+            "--json-out",
+            str(json_out),
+        ],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env={**os.environ, "STUB_EMBED_CACHE": "1"},
+    )
+    assert completed.returncode == 0, completed.stderr
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    row = next(entry for entry in payload["scores"] if entry["provider"] == "reference/lexical")
+    assert row["embedCache"]["promptTokens"] == 1234
+    assert row["embedCache"]["upstreamCalls"] == 3
+    assert row["embedCache"]["cacheHits"] == 7
+    assert "embed cache: 7 hit(s) of 10 served" in completed.stdout
+
+
+def test_an_arm_without_an_embed_cache_records_none(tmp_path: Path) -> None:
+    json_out = tmp_path / "competitor-read.json"
+    completed = subprocess.run(
+        [
+            "node",
+            str(REPO / "tools" / "competitor-harness.mjs"),
+            "--sut",
+            "reference",
+            "--limit",
+            "3",
+            "--json-out",
+            str(json_out),
+        ],
+        cwd=REPO,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    assert completed.returncode == 0, completed.stderr
+    payload = json.loads(json_out.read_text(encoding="utf-8"))
+    row = next(entry for entry in payload["scores"] if entry["provider"] == "reference/lexical")
+    assert "embedCache" not in row
+    assert "embed cache:" not in completed.stdout

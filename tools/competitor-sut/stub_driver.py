@@ -122,6 +122,21 @@ REFUSE_ANSWERS = os.environ.get("STUB_REFUSE_ANSWERS", "0") not in ("", "0", "fa
 # arm for billed work. This switch reproduces that response shape with no vendor key or bill.
 REFUSE_SEARCH = os.environ.get("STUB_REFUSE_SEARCH", "0") not in ("", "0", "false", "False")
 
+# A driver whose embedder cache reports its counters on `shutdown` (every real embedding driver does): the parent
+# has to keep that response or the reuse rate and the billed embedding tokens never reach the artifact. Fixed
+# numbers so the assertion can be exact and no endpoint is involved.
+EMBED_CACHE = os.environ.get("STUB_EMBED_CACHE", "0") not in ("", "0", "false", "False")
+STUB_EMBED_CACHE = {
+    "cacheHits": 7,
+    "embedderCalls": 3,
+    "served": 10,
+    "reuseRate": 0.7,
+    "stored": 3,
+    "upstreamCalls": 3,
+    "promptTokens": 1234,
+    "unpricedCalls": 0,
+}
+
 
 def handle(store: Store, request: dict[str, Any]) -> dict[str, Any]:
     op = request.get("op")
@@ -175,7 +190,7 @@ def handle(store: Store, request: dict[str, Any]) -> dict[str, Any]:
             "usage": usage,
         }
     if op == "shutdown":
-        return {"ok": True}
+        return {"ok": True, **({"embedCache": dict(STUB_EMBED_CACHE)} if EMBED_CACHE else {})}
     return {"ok": False, "error": f"unknown op {op!r}"}
 
 

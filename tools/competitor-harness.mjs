@@ -415,6 +415,17 @@ const scores = await measureRetrieval(dataset, providers, {
 });
 const runLlmUsage = readAnswers ? usageDelta(usageBefore, llmUsage()) : null;
 
+// The embedder cache reports its counters on the driver's `shutdown` response, so the arm is closed before the
+// payload is assembled: that response is the only place the reuse rate and the billed embedding tokens exist.
+// The provider keeps its counters after close, so the refusals/ingest getters printed below still answer.
+if (sut !== null) {
+  await sut.close();
+  if (sut.embedCache !== null) {
+    const sutScore = scores.find((entry) => entry.provider === sut.name);
+    if (sutScore !== undefined) sutScore.embedCache = sut.embedCache;
+  }
+}
+
 // The reader and judge are named by the model that actually ran, not by "deepseek": `comparability()` compares
 // these strings, so a run whose configuration says `deepseek-chat` and whose calls went to `deepseek-v4-pro`
 // would be graded A against a run it does not match.
@@ -631,5 +642,16 @@ if (sut !== null) {
   for (const skip of sut.ingestSkips.slice(0, 5)) {
     process.stdout.write(`  — ${skip}\n`);
   }
-  await sut.close();
+  if (sut.embedCache !== null) {
+    const cache = sut.embedCache;
+    const rate =
+      cache.reuseRate === null || cache.reuseRate === undefined
+        ? 'n/a'
+        : `${(Number(cache.reuseRate) * 100).toFixed(1)}%`;
+    process.stdout.write(
+      `embed cache: ${String(cache.cacheHits)} hit(s) of ${String(cache.served)} served (reuse rate ${rate}), ` +
+        `${String(cache.upstreamCalls ?? 0)} upstream call(s), ${String(cache.promptTokens ?? 0)} prompt token(s), ` +
+        `${String(cache.unpricedCalls ?? 0)} unpriced.\n`,
+    );
+  }
 }

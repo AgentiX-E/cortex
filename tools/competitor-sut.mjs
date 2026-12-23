@@ -195,8 +195,12 @@ class Channel {
   }
 
   async close() {
+    // The shutdown response is returned rather than dropped: embedding drivers close their cache there and report
+    // its counters on that line (a closed cache cannot answer `stats()` afterwards), so this is the only place the
+    // reuse rate and the billed embedding tokens exist.
+    let response = null;
     try {
-      await this.send({ op: 'shutdown' }, 10_000);
+      response = await this.send({ op: 'shutdown' }, 10_000);
     } catch {
       // A driver that cannot shut down politely still has to die, or the job hangs.
       this.#child.kill('SIGKILL');
@@ -210,6 +214,7 @@ class Channel {
         }, 5_000);
       });
     }
+    return response;
   }
 }
 
@@ -429,6 +434,8 @@ export async function createSutProvider({
    * `readMeteringBaseline`.
    */
   let lastUsage = null;
+  // The embedder-cache counters, captured from the shutdown response so the harness can put them in the artifact.
+  let lastEmbedCache = null;
   const noteUsage = (response) => {
     const reported = response.usage;
     if (reported === null || typeof reported !== 'object') return;
@@ -473,6 +480,14 @@ export async function createSutProvider({
      */
     get usage() {
       return lastUsage;
+    },
+    /**
+     * The embedder-cache counters the driver reported when it shut down, or `null` when it reported none.
+     *
+     * One reading per arm, taken at the end, for the same reason `usage` is last-wins: the counters are cumulative.
+     */
+    get embedCache() {
+      return lastEmbedCache;
     },
     async ingest(sessions) {
       const response = await channel.send({ op: 'ingest', sessions }, Math.max(budget, 1_800_000));
@@ -591,7 +606,10 @@ export async function createSutProvider({
       if (!response.ok) throw new SutFailure(`reset refused: ${String(response.error)}`);
     },
     async close() {
-      await channel.close();
+      const response = await channel.close();
+      if (response !== null && typeof response.embedCache === 'object' && response.embedCache !== null) {
+        lastEmbedCache = response.embedCache;
+      }
     },
   };
 }

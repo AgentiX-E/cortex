@@ -30,7 +30,8 @@ exactly as before, and only the host it talks to differs.
 | key | `sha256(model + "\0" + text)` — the model, the whole text, no normalisation, no truncation |
 | store | SQLite, one table, `INSERT OR REPLACE`, so a warm file is reusable across dispatches |
 | miss handling | the whole miss set in **one** upstream batch, reassembled by index in the request |
-| counters | `embedderCalls`, `cacheHits`, `served`, `reuseRate`, `stored`, `path` |
+| counters | `embedderCalls`, `cacheHits`, `served`, `reuseRate`, `stored`, `path`, `upstreamCalls`, `promptTokens`, `unpricedCalls` |
+| billing | `promptTokens` is the endpoint's own `usage.prompt_tokens` summed over miss calls; a response without a `usage` block is counted in `unpricedCalls`, never as free |
 | switch | `MEM0_EMBEDDER=openai-cached`; `openai` is the same driver with no proxy (the control) |
 
 The vectors are not approximated. Same text and same model is the same vector — a functional fact about the
@@ -74,6 +75,25 @@ would describe a cache that did nothing.
 
 Both files were verified the other way round: removing `MEM0_EMBEDDER` from the job environment turns two
 assertions red, and moving the create step after the reads turns the ordering assertion red.
+
+## 2.2 The bill the cache stands in front of
+
+The cache was justified on removing a repeated bill, and its first counters were hit/miss counts only. The
+embedding provider is billed per token, so an embedding-only arm could report `embedderCalls` and no token count
+at all: the cost was real and existed only on the vendor console. `03` §236.338 closes that:
+
+* the proxy reads `usage.prompt_tokens` from each upstream response and adds it to `promptTokens`; a response
+  without a `usage` block increments `unpricedCalls` (a call happened and its price is unknown), never zero;
+* cache hits add no tokens, because they trigger no upstream call;
+* `shutdown` returns the counters, the parent keeps that response (`competitor-sut.mjs` `embedCache`), the
+  harness writes it onto the arm's score in `competitor-read.json`, and `sut-cost-report.mjs` prices it at the
+  Zhipu `embedding-3` list price (¥0.5/M tokens, 2026-12-23) with `--price-embed`;
+* `stats_of(cache)` is the single builder behind both `/__stats` and `CachingEmbeddingProxy.stats()`: they were
+  two dict literals, so a counter added to one would be missing from the other.
+
+Artifacts written before this change (`langmem`, `MEMOS`, `Hindsight` pilots) carry no token count in their
+`embedCache`; `sut-cost-report.mjs` prints `embedding usage: not recorded in this artifact` for them rather than
+a zero, and their embedding bill remains an estimate, not a measured number.
 
 ## 3. Why this is not a handicap for the competitor
 
