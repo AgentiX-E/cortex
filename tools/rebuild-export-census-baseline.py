@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 RATIONALE = {
+    "layered-memory-api": """The L2 record contract and the zero-cost producer of `DESIGN-LAYERED-MEMORY.md` T2. `extractiveSessionSummary` is the no-model summary §7 asks a paid producer to be paired against: deterministic, provenance-carrying and bounded by a declared character ceiling. `createLazySessionSummaries` is the `(sessionId, promptVersion)` memo the design specifies -- single-flight, failure not memoised, and every returned record checked for key, prompt version, non-empty provenance and a text that is not blank -- with `erase(sessionId)` as the one forgetting hook it owns. `LayerFailure` and the `LayerError` / `LayerErrorKind` / `DerivedRecord` / `SessionSummary` / `MemoryLayer` shapes are what a host names to catch a refusal by `kind` instead of matching a message. Their only in-repo readers are `layers.test.ts` (24 tests, 100/100/100/100) and the public-entry import, because the layer is not wired into the prompt yet: §6 refuses a layer that cannot show an erasure surface and isolation, and that wiring is the next T2 step. Recorded as debt rather than deleted because deleting them would delete the baseline a paired reading needs; the day the partition and erasure surface land, these gain product callers and the group shrinks.""",
     "host-integration-api": (
         "The host integration contract added for issue #8: deterministic corpus snapshots "
         "(`snapshotCorpus`, `snapshotBodyJson`, `snapshotDigest`, `verifyCorpusSnapshot`, "
@@ -292,6 +293,7 @@ GROUP_ORDER = [
     "question-answering-surface",
     "multi-step-citation-quality-api",
     "optin-research-components-api",
+    "layered-memory-api",
     "host-integration-api",
 ]
 
@@ -315,6 +317,7 @@ EVIDENCE_REWARD_PATH = "cortex-core/src/retrieval/evidence-reward.ts"
 HYBRID_SCORING_PATH = "cortex-core/src/retrieval/hybrid-scoring.ts"
 MECHANISM_ABLATION_PATH = "cortex-eval/src/mechanism-ablation.ts"
 DOMAIN_TOOLS_PATH = "cortex-ai/src/agent/domain-tools.ts"
+LAYERS_PATH = "cortex-memory/src/layers.ts"
 OAEI_PATH = "cortex-eval/src/ontology-oaei.ts"
 OAEI_ORACLE_PATH = "cortex-eval/src/ontology-oaei-oracle.ts"
 DISO_PATH = "cortex-eval/src/ontology-diso.ts"
@@ -435,6 +438,11 @@ def category(orphan: str) -> str:
         # fused retriever (semantic + BM25 + entity scores), which this repository does not ship.
         # Its own paragraph so the reason it is debt -- no harness wires it into retrieval yet -- survives.
         return "hybrid-retrieval-scoring-api"
+    if path.endswith(LAYERS_PATH):
+        # Layered-memory T2: the L2 record contract and its zero-cost producer. Its reader is a host
+        # application until the prompt partition and erasure surface wire it; recording it as its own
+        # group keeps that retirement signal visible.
+        return "layered-memory-api"
     if path.endswith(DOMAIN_TOOLS_PATH):
         # The domain tool runtime: one published function (`runDomainTools`) whose caller is a host
         # application and whose in-tree readers are the unit and integration suites plus the manual

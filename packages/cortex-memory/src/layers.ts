@@ -1,0 +1,330 @@
+/**
+ * The L2 record contract, and the first producer that costs nothing to run.
+ *
+ * ## Why this file exists before a paid L2 dispatch exists
+ *
+ * `DESIGN-LAYERED-MEMORY.md` §7 prices a session summary three ways: a blanket pass over every
+ * session at ingest (about 349 CNY at Zhipu `glm-4.6` rates, 150.8 CNY at DeepSeek `deepseek-chat`
+ * rates, paid before any question is read), a lazy pass over only the sessions a retrieval touches
+ * (about 3.16 CNY per touched session at DeepSeek rates, 500 questions), and an extractive summary
+ * that makes no model call. The design refuses the first shape and has no measurement for the
+ * second, so the only producer that can be built now is the third. Building it is not a placeholder:
+ * it fixes the record shape every later producer has to return, and it gives a paired baseline a
+ * model producer can be compared against.
+ *
+ * ## What a record is, and what it refuses
+ *
+ * A derived record is a projection with provenance, never an independent store of truth. It carries
+ * the ids of the L0 turns it was derived from, and a record whose provenance is empty -- or which
+ * cites a turn the caller never supplied -- is refused at construction. The refusals are values
+ * (`LayerFailure` with a `kind`), not message strings, so a caller switches on the kind the way it
+ * switches on a retrieval refusal.
+ *
+ * ## Why the memo is single-flight and why a failure is not memoised
+ *
+ * `(sessionId, promptVersion)` is the key the design states: two prompts cannot share an entry. A
+ * question that reaches a session already in flight joins the in-flight call rather than paying for
+ * a second one -- that is the whole saving of lazy production, and a plain `Map<string, value>` would
+ * lose it on the first concurrent pair. A failed call is removed from the map so a later question
+ * can try the same session again: a failure is not a summary.
+ *
+ * ## What this module deliberately does not do
+ *
+ * It does not wire a layer into the prompt, does not partition it, and does not register an erasure
+ * surface. Those are the rest of T2, and `DESIGN-LAYERED-MEMORY.md` §6 says a layer that cannot
+ * show erasure and isolation is not wired into the prompt. Until then this producer is reachable as
+ * a value a caller can inspect, with `erase(sessionId)` as the only forgetting hook it owns.
+ */
+import { createTokenizer, type Tokenizer } from '@agentix-e/cortex-core';
+
+/** The layers a prompt may draw on; L0 is the admitted turn stream itself. */
+export type MemoryLayer = 'l0' | 'l1' | 'l2' | 'l3';
+
+/** A layer that is derived from L0 rather than being the L0 stream. */
+export type DerivedLayer = Exclude<MemoryLayer, 'l0'>;
+
+/**
+ * One derived record. `key` is the record's identity inside its layer, and `sourceTurnIds` is the
+ * non-empty set of L0 turns it was computed from.
+ */
+export interface DerivedRecord {
+  readonly layer: DerivedLayer;
+  /** Stable key within the layer: a session id for L2, a profile slot for L3. */
+  readonly key: string;
+  readonly text: string;
+  /** L0 turns this was derived from. Empty is refused. */
+  readonly sourceTurnIds: readonly string[];
+  /** Part of the memo key and reported on the artifact; `null` when no prompt produced it. */
+  readonly promptVersion: string | null;
+  readonly tokenizerId: string;
+  readonly tokenizerVersion: string;
+}
+
+/** One session summary, the only L2 record kind. `key` is the session id. */
+export interface SessionSummary extends DerivedRecord {
+  readonly layer: 'l2';
+  /** Which producer wrote the text, so a paired reading cannot mix the two by accident. */
+  readonly producer: 'extractive' | 'model';
+}
+
+/** One L0 turn as the summary producer reads it. */
+export type SessionTurn = {
+  readonly id: string;
+  readonly content: string;
+};
+
+/** The kinds a layer failure can take. A caller switches on this, never on a message. */
+export type LayerErrorKind = 'timeout' | 'budget' | 'provider' | 'refused';
+
+/** The structured refusal shape `DESIGN-LAYERED-MEMORY.md` §3 fixes. */
+export interface LayerError {
+  readonly kind: LayerErrorKind;
+  readonly layer: MemoryLayer;
+  readonly retryable: boolean;
+  readonly detail: string;
+}
+
+/**
+ * A thrown `LayerError`.
+ *
+ * The summary method returns a promise, so a refusal has to travel as a rejection; carrying the
+ * four fields on the error keeps the structured shape available to the `catch` without a second
+ * union around every result.
+ */
+export class LayerFailure extends Error implements LayerError {
+  readonly kind: LayerErrorKind;
+  readonly layer: MemoryLayer;
+  readonly retryable: boolean;
+  readonly detail: string;
+
+  constructor(error: LayerError) {
+    super(`${error.layer} layer ${error.kind}: ${error.detail}`);
+    this.name = 'LayerFailure';
+    this.kind = error.kind;
+    this.layer = error.layer;
+    this.retryable = error.retryable;
+    this.detail = error.detail;
+  }
+}
+
+function refused(detail: string): LayerFailure {
+  return new LayerFailure({ kind: 'refused', layer: 'l2', retryable: false, detail });
+}
+
+function requireNonBlank(value: string, name: string, ErrorType: ErrorConstructor = Error): string {
+  if (value.trim() === '') throw new ErrorType(`${name} must not be blank`);
+  return value;
+}
+
+/** The version a default extractive record reports; changing the selection rule bumps it. */
+const EXTRACTIVE_PROMPT_VERSION = 'extractive-v1';
+
+/** What the extractive producer needs: the session, its turns, and a declared character ceiling. */
+export type ExtractiveSummaryInput = {
+  readonly sessionId: string;
+  readonly turns: readonly SessionTurn[];
+  /** The most characters the summary may print. Required: the product has no default budget. */
+  readonly chars: number;
+  readonly promptVersion?: string;
+  /** Defaults to the package tokenizer; injected so a test can pin the identity it asserts on. */
+  readonly tokenizer?: Tokenizer;
+};
+
+/**
+ * Summarise a session without a model call: first turns in order until the character ceiling is met.
+ *
+ * Deterministic by construction -- same turns, same ceiling, same bytes -- so it is a baseline a
+ * model summary can be paired against, and a fallback a model producer can degrade to. The first
+ * turn that does not fit ends the summary rather than being skipped, because a summary that skips
+ * its middle and keeps the end claims a continuity the session did not have.
+ *
+ * When no non-blank turn fits whole, the first one is clipped to the ceiling, so `text` is never
+ * empty for a session that has any text at all.
+ */
+export function extractiveSessionSummary(input: ExtractiveSummaryInput): SessionSummary {
+  const sessionId = requireNonBlank(input.sessionId, 'sessionId');
+  if (input.turns.length === 0) throw new Error('a session summary needs at least one turn');
+  if (!Number.isInteger(input.chars) || input.chars <= 0) {
+    throw new Error('chars must be a positive integer');
+  }
+
+  const rows: { id: string; text: string }[] = [];
+  for (const turn of input.turns) {
+    const id = requireNonBlank(turn.id, 'turn id');
+    const text = turn.content.replace(/\s+/g, ' ').trim();
+    if (text !== '') rows.push({ id, text });
+  }
+  if (rows.length === 0) throw new Error('a session summary needs at least one non-blank turn');
+
+  const lines: string[] = [];
+  const sourceTurnIds: string[] = [];
+  let used = 0;
+  for (const row of rows) {
+    const extra = (lines.length === 0 ? 0 : 1) + row.text.length;
+    if (used + extra > input.chars) break;
+    lines.push(row.text);
+    sourceTurnIds.push(row.id);
+    used += extra;
+  }
+  if (lines.length === 0) {
+    const first = rows[0]!;
+    lines.push(first.text.slice(0, input.chars));
+    sourceTurnIds.push(first.id);
+  }
+
+  const tokenizer = input.tokenizer ?? createTokenizer();
+  return Object.freeze({
+    layer: 'l2',
+    key: sessionId,
+    text: lines.join('\n'),
+    sourceTurnIds: Object.freeze(sourceTurnIds),
+    promptVersion: input.promptVersion ?? EXTRACTIVE_PROMPT_VERSION,
+    tokenizerId: tokenizer.id,
+    tokenizerVersion: tokenizer.version,
+    producer: 'extractive',
+  });
+}
+
+/** Options for the lazy, memoised producer. */
+export type LazySummaryOptions = {
+  /**
+   * The producer. It receives the request and an abort signal built from the deadline and the
+   * caller's own signal, and returns a summary whose provenance and key are checked before it is
+   * accepted. It may return a value or a promise.
+   */
+  summarize: (
+    request: { readonly sessionId: string; readonly turns: readonly SessionTurn[] },
+    signal: AbortSignal,
+  ) => Promise<SessionSummary> | SessionSummary;
+  /** The prompt version this producer writes; a different version is a different memo entry. */
+  readonly promptVersion: string;
+  /** Optional per-call deadline in milliseconds; absent means only the caller's signal applies. */
+  readonly deadlineMs?: number;
+};
+
+/** The memoised L2 facade a caller holds. */
+export interface LazySessionSummaries {
+  /** Produce or return the memoised summary for one session. */
+  summaryOf(
+    request: { readonly sessionId: string; readonly turns: readonly SessionTurn[] },
+    signal?: AbortSignal,
+  ): Promise<SessionSummary>;
+  /** Number of memo entries currently held, in-flight calls included. */
+  size(): number;
+  /** Forget every memo entry for one session, across prompt versions; returns how many were held. */
+  erase(sessionId: string): number;
+}
+
+function failureOf(error: unknown, signal: AbortSignal): LayerFailure {
+  if (error instanceof LayerFailure) return error;
+  if (signal.aborted) {
+    return new LayerFailure({
+      kind: 'timeout',
+      layer: 'l2',
+      retryable: true,
+      detail: 'summary deadline reached',
+    });
+  }
+  if (error instanceof Error && error.name === 'SpendCapExceededError') {
+    return new LayerFailure({
+      kind: 'budget',
+      layer: 'l2',
+      retryable: false,
+      detail: error.message,
+    });
+  }
+  const detail = error instanceof Error ? error.message : String(error);
+  return new LayerFailure({ kind: 'provider', layer: 'l2', retryable: true, detail });
+}
+
+function checkSummary(
+  value: SessionSummary,
+  sessionId: string,
+  promptVersion: string,
+  turnIds: ReadonlySet<string>,
+): SessionSummary {
+  if (value === null || typeof value !== 'object') throw refused('producer returned no record');
+  if (value.layer !== 'l2') throw refused(`producer returned layer ${String(value.layer)}`);
+  if (value.key !== sessionId)
+    throw refused(`producer returned key ${String(value.key)} for ${sessionId}`);
+  if (value.promptVersion !== promptVersion) {
+    throw refused(
+      `producer returned prompt version ${String(value.promptVersion)}, not ${promptVersion}`,
+    );
+  }
+  if (!Array.isArray(value.sourceTurnIds) || value.sourceTurnIds.length === 0) {
+    throw refused('a summary without provenance is refused');
+  }
+  for (const id of value.sourceTurnIds) {
+    if (!turnIds.has(id)) throw refused(`provenance names unknown turn ${String(id)}`);
+  }
+  if (typeof value.text !== 'string' || value.text.trim() === '') {
+    throw refused('producer returned blank text');
+  }
+  return value;
+}
+
+/**
+ * Wrap an injected producer in the memo and the refusals the design requires.
+ *
+ * Validation of the options happens here rather than at first use, so a misconfigured producer
+ * fails at construction instead of after a session has already been paid for.
+ */
+export function createLazySessionSummaries(options: LazySummaryOptions): LazySessionSummaries {
+  const { summarize, promptVersion, deadlineMs } = options;
+  requireNonBlank(promptVersion, 'promptVersion');
+  if (deadlineMs !== undefined && (!Number.isInteger(deadlineMs) || deadlineMs <= 0)) {
+    throw new Error('deadlineMs must be a positive integer');
+  }
+
+  const held = new Map<string, Promise<SessionSummary>>();
+
+  const run = async (
+    request: { readonly sessionId: string; readonly turns: readonly SessionTurn[] },
+    callerSignal: AbortSignal | undefined,
+  ): Promise<SessionSummary> => {
+    const sessionId = requireNonBlank(request.sessionId, 'sessionId');
+    const turnIds = new Set(request.turns.map((turn) => turn.id));
+    const signals: AbortSignal[] = [];
+    if (deadlineMs !== undefined) signals.push(AbortSignal.timeout(deadlineMs));
+    if (callerSignal !== undefined) signals.push(callerSignal);
+    // One signal for the producer to watch. With neither a deadline nor a caller signal there is
+    // nothing to abort, and a fresh controller's signal is the shape the producer signature asks
+    // for without inventing an expiry it was never given.
+    const signal = signals.length === 0 ? new AbortController().signal : AbortSignal.any(signals);
+
+    let produced: SessionSummary;
+    try {
+      produced = await summarize(request, signal);
+    } catch (error) {
+      throw failureOf(error, signal);
+    }
+    return checkSummary(produced, sessionId, promptVersion, turnIds);
+  };
+
+  return {
+    summaryOf(request, signal) {
+      const key = `${request.sessionId}\u0000${promptVersion}`;
+      const existing = held.get(key);
+      if (existing !== undefined) return existing;
+      const pending = run(request, signal);
+      held.set(key, pending);
+      void pending.catch(() => {
+        if (held.get(key) === pending) held.delete(key);
+      });
+      return pending;
+    },
+    size: () => held.size,
+    erase(sessionId) {
+      const prefix = `${sessionId}\u0000`;
+      let removed = 0;
+      for (const key of [...held.keys()]) {
+        if (key.startsWith(prefix)) {
+          held.delete(key);
+          removed += 1;
+        }
+      }
+      return removed;
+    },
+  };
+}

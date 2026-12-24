@@ -366,6 +366,30 @@ export { candidateValueKey, groupCandidateValues } from './candidate-values.js';
  */
 export { annotateSessionBoundaries } from './turn-clock.js';
 
+// layers
+/**
+ * The L2 record contract and the zero-cost producer that fills it.
+ *
+ * Exported because an arm that builds a paired reading needs to construct both sides of it: the
+ * extractive baseline has to be the same function in the artifact and in the comparison, and the
+ * failure kinds have to be nameable at the boundary where a caller decides whether to retry.
+ */
+export {
+  createLazySessionSummaries,
+  extractiveSessionSummary,
+  LayerFailure,
+  type DerivedLayer,
+  type DerivedRecord,
+  type ExtractiveSummaryInput,
+  type LayerError,
+  type LayerErrorKind,
+  type LazySessionSummaries,
+  type LazySummaryOptions,
+  type MemoryLayer,
+  type SessionSummary,
+  type SessionTurn,
+} from './layers.js';
+
 // timeline
 /**
  * The interval an authorised value held, and the lines a prompt may carry for it.

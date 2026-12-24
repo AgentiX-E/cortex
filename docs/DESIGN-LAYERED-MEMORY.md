@@ -1,7 +1,9 @@
 # Layered memory context: L0-L3 as views, a partitioned prompt, and explicit cache pricing
 
-**Status:** design only, not implemented. T2 of `PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION` (in
-`cortex-docs`). No reading exists for this document, and no dispatch is authorised by it.
+**Status:** partly implemented. The L2 record contract and the zero-cost extractive producer are
+implemented in `packages/cortex-memory/src/layers.ts`; the prompt partition, the model producer and the
+erasure surface are not. T2 of `PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION` (in `cortex-docs`). No reading
+exists for this document, and no dispatch is authorised by it.
 
 ## 1. What this document decides
 
@@ -232,13 +234,41 @@ is authorised:
 | shape                                                                              | cost at these rates                                                                               |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | lazy: summarise only the sessions a question's retrieval touches, `k` per question | 500 × k × 0.01464 ≈ 7.3·k CNY; k=3 is ~22 CNY, k=5 is ~37 CNY before the ~20% duplicate-id saving |
-| all sessions, DeepSeek rates (2 / 3)                                               | 23,867 × 0.00632 ≈ 150.8 CNY                                                                      |
+| all sessions, DeepSeek rates (2 / 3)                                               | 23,867 × 0.00632 ≈ 150.8 CNY (deduplicated by session id: 19,195 × 0.00632 ≈ 121.3 CNY)           |
+| lazy at DeepSeek rates (2 / 3)                                                     | 500 × k × 0.00632 ≈ 3.16·k CNY; k=3 is ~9.5 CNY, k=5 is ~15.8 CNY before the duplicate-id saving   |
 | deterministic extractive L2 (first/last turns or folded L1 atoms)                  | 0 CNY, no model call                                                                              |
 | local model on the host                                                            | 0 CNY in API spend, host CPU time instead                                                         |
+
+The model is not part of the contract: L2 names no provider, the host injects `summarize`, and
+`deepseek-chat`'s published rates (0.2 cache hit / 2 cache miss / 3 output CNY per million, as of
+2026-11-09) change the bill without changing the design. A useful consequence of the arithmetic is
+that **input dominates**: a 2,860-token prompt costs 0.00572 CNY at DeepSeek miss rates while a
+200-token summary costs 0.00060 CNY. Shortening the summary therefore buys almost nothing; feeding
+fewer tokens (first and last turns, folded L1 atoms) or fewer sessions (lazy) is where the money is.
+The full-corpus ingest shape stays refused at either provider: 150.8 or 349.4 CNY paid before a
+question is read, for sessions no question may touch.
 
 So the number is a ceiling on the worst shape, not the price of the design. A dispatch must first
 measure `k` (the touched-session count) and choose a producer — lazy LLM, extractive, or local — then
 have that cap approved; until then nothing here authorises an L2 call.
+
+### 7.3 What is built first, and what stays unspent
+
+The order the arithmetic forces is: the **zero-cost producer first**. `extractiveSessionSummary`
+in `layers.ts` writes a `SessionSummary` with no model call: turns in order until a declared
+character ceiling is met, provenance equal to exactly the printed turns, deterministic bytes. It is
+the baseline any paid producer has to beat in a paired reading, and the fallback a model producer
+can degrade to.
+
+Alongside it, `createLazySessionSummaries` implements the memo the design specifies: keyed by
+`(sessionId, promptVersion)`, single-flight across concurrent questions, a failure never memoised,
+and every returned record refused unless its key, prompt version, non-empty provenance and text
+match the request. `LayerFailure` carries the `LayerError` fields so a caller switches on `kind`.
+
+Nothing here is wired into the prompt yet, and nothing here is a paid dispatch. `P1`'s second
+dispatch (`51498913341`) settled at 201.907181 CNY with four shards aborted by their per-shard caps
+and a refused merge; the reading stands unchanged and **no re-dispatch is planned**. The L2
+producer stays extractive until a paid producer is registered with its own cap and approved.
 
 ## 8. What this document refuses
 
