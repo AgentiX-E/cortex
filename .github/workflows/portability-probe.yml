@@ -54,8 +54,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build the eval package
-        run: pnpm --filter @agentix-e/cortex-eval... build
+      # A filter alone left cortex-eval unable to resolve its sibling packages on an earlier
+      # dispatch; `pnpm build` is what every other workload workflow uses.
+      - name: Build the workspace
+        run: pnpm build
 
       - name: Run the probes under a hard spend cap
         env:
