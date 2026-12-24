@@ -206,6 +206,40 @@ deliberately budgeted at that scale. No dispatch of this design is authorised un
 is measured and its cap approved. The arithmetic above is from the local dataset file and a stated
 token approximation, not from an API call.
 
+### 7.2 Which model, and why that number is what it is
+
+L2 does not name a model. The producer is the `summarize` call the host injects, so the price is
+whatever the host's configured provider charges. The figure in §7.1 uses the V2 schedule's provider,
+Zhipu `glm-4.6`, at **4 CNY per million miss prompt tokens and 16 CNY per million completion tokens**
+(DeepSeek `deepseek-chat`, the C3 schedule, is 2 and 3). The arithmetic behind **350 CNY** is:
+
+| quantity                                                  | value         |
+| --------------------------------------------------------- | ------------- |
+| session instances (500 haystacks)                         | 23,867        |
+| average characters per session                            | 10,251        |
+| prompt tokens per session (2,563 text + ~300 instruction) | ~2,860        |
+| completion tokens per session (200-token summary)         | 200           |
+| cost per session at 4 / 16 CNY per M                      | 0.01464 CNY   |
+| all 23,867 sessions, no cache hits                        | **349.4 CNY** |
+| the same deduplicated by distinct session id (19,195)     | 281.0 CNY     |
+
+Three facts make it that large, and none is a mistake in the arithmetic: every session is paid for
+before any question is read; each session is distinct, so a prompt cache contributes nothing; and at
+16 CNY per million completion tokens a 200-token summary costs 0.0032 CNY on its own. It is a blanket
+ingest-time price, the one shape §1 already refuses. Cheaper shapes, all unmeasured until a dispatch
+is authorised:
+
+| shape                                                                              | cost at these rates                                                                               |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| lazy: summarise only the sessions a question's retrieval touches, `k` per question | 500 × k × 0.01464 ≈ 7.3·k CNY; k=3 is ~22 CNY, k=5 is ~37 CNY before the ~20% duplicate-id saving |
+| all sessions, DeepSeek rates (2 / 3)                                               | 23,867 × 0.00632 ≈ 150.8 CNY                                                                      |
+| deterministic extractive L2 (first/last turns or folded L1 atoms)                  | 0 CNY, no model call                                                                              |
+| local model on the host                                                            | 0 CNY in API spend, host CPU time instead                                                         |
+
+So the number is a ceiling on the worst shape, not the price of the design. A dispatch must first
+measure `k` (the touched-session count) and choose a producer — lazy LLM, extractive, or local — then
+have that cap approved; until then nothing here authorises an L2 call.
+
 ## 8. What this document refuses
 
 | refusal                                                 | reason                                                                                                                    |

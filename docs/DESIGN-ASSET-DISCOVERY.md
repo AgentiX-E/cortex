@@ -1,7 +1,8 @@
 # Asset discovery: a directory over published domains, not a resource entity
 
-**Status:** design only, not implemented. T3 of `PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION` (in
-`cortex-docs`). No reading exists, and no paid dispatch is authorised by this document.
+**Status:** implemented (2026-12-24) as T3 of `PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION` (in
+`cortex-docs`). The projection and its opt-in wiring are tested without a model call; no paid reading
+exists and none is claimed here.
 
 ## 1. What already exists, and the one thing missing
 
@@ -16,26 +17,27 @@ rather than goals:
 - a call to a tool held by a neighbouring domain is refused by `resolve` with the neighbour named and
   becomes an observation, as does a bad argument.
 
-The missing piece is **discovery**: a host holding several published domains has no way to show the
+The missing piece was **discovery**: a host holding several published domains had no way to show the
 model what exists before choosing one, and a model cannot ask for a domain it was never told about.
-Today a caller must name the domain itself.
+A caller had to name the domain itself.
 
 ## 2. The contract: a directory, not an entity
 
 What T3 adds is one pure projection over the surface the process already publishes:
 
 ```ts
-export interface AssetDirectoryEntry {
-  readonly domain: string;
-  readonly description: string;
-  readonly tools: readonly string[];
-}
-
 export interface AssetDirectory {
-  /** Deterministic text, one line per listed domain. */
+  /** Deterministic text, one line per listed domain, never longer than `chars`. */
   readonly text: string;
-  readonly entries: readonly AssetDirectoryEntry[];
+  /** One entry per domain represented in `text`, in printed order. */
+  readonly entries: readonly {
+    readonly domain: string;
+    readonly description: string;
+    readonly tools: readonly string[];
+  }[];
+  /** Domains with no line in `text`: clipped by the ceiling or unreadable from the surface. */
   readonly omittedDomains: number;
+  /** Tools not printed in `text`, across clipped tool lists and omitted domains. */
   readonly omittedTools: number;
 }
 
@@ -43,14 +45,32 @@ export interface AssetDirectoryOptions {
   /** Hard character ceiling for `text`. Required: a directory with no budget is an unbounded prompt. */
   readonly chars: number;
 }
+
+export function planAssetDirectory(
+  surface: AssetDirectorySurface,
+  options: AssetDirectoryOptions,
+): AssetDirectory;
 ```
 
-`planAssetDirectory(surface, options)` reads `surface.domains` (sorted), then `surface.list(domain)`
-for each, and renders `domain: description [tools: name, name, ...]` per line. It makes no model call,
-takes no `llm`, and does not resolve or execute anything. When the next line would exceed `chars`,
-listing stops, `omittedDomains` counts the remaining domains, and within a line the tool list is cut
-with `omittedTools` counting the rest — so truncation is visible in the value rather than inferred
-from a shortened string.
+`AssetDirectorySurface` is structural: `{ domains, list }`. `planAssetDirectory` reads `surface.domains`
+(sorted on a copy, so declaration order is not observable), calls `surface.list(domain)` for each, and
+renders one line per listed domain: `domain: description [tools: name, name, …]`. A domain with an
+empty description prints `domain [tools: …]` without a dangling colon. The projection makes no model
+call, takes no `llm`, and does not resolve or execute anything.
+
+Truncation is reported in the value rather than hidden in a prefix:
+
+- a line is printed whole while it fits under `chars`;
+- the first line that does not fit is clipped to as many tools as the remaining room allows, its text
+  ends with the `…` marker, and the unprinted tools are counted in `omittedTools`; the entry keeps the
+  domain's full tool list so structured consumers still see it;
+- if not even one tool fits, that domain and every later domain are counted in `omittedDomains` and
+  their tools in `omittedTools`, and no further line is printed;
+- `entries` has one element per line in `text`; `text` never exceeds `chars`;
+- a domain that `surface.list` refuses contributes to `omittedDomains` and nothing else, because its
+  tools are unknown.
+
+`chars` must be a non-negative integer; anything else throws before any listing is read.
 
 The directory is deliberately **not** a stored artifact: there is no manifest, no version, no
 permission table, no migration and no UI. Those are the parts of a Skills product whose measured
@@ -60,13 +80,13 @@ model, it calls `planAssetDirectory` for the listing and still runs `runDomainTo
 
 ## 3. Where it lives, and how it stays one enforcement path
 
-| layer         | module                                     | what it owns                                 |
-| ------------- | ------------------------------------------ | -------------------------------------------- |
-| `cortex-core` | `ontology/evolution/allowlist.ts` (exists) | the partition, `list`, `resolve`, `render`   |
-| `cortex-ai`   | `agent/asset-directory.ts` (new)           | the pure directory projection and its budget |
-| `cortex-ai`   | `agent/domain-tools.ts` (exists)           | the only loop that calls a tool              |
+| layer         | module                                     | what it owns                                           |
+| ------------- | ------------------------------------------ | ------------------------------------------------------ |
+| `cortex-core` | `ontology/evolution/allowlist.ts` (exists) | the partition, `list`, `resolve`, `render`             |
+| `cortex-ai`   | `agent/asset-directory.ts` (new)           | the pure directory projection and its budget           |
+| `cortex-ai`   | `agent/domain-tools.ts` (exists)           | the only loop that calls a tool, and the opt-in wiring |
 
-The directory's types are structural, like `ToolListingView` in `tool-types.ts`: it needs
+The directory's input type is structural, like `ToolListingView` in `tool-types.ts`: it needs
 `domains: readonly string[]`, `list(domain)` with `ok`, `description`, `tools`, and nothing else. It
 does not import the ontology layer, so the product path stays free of that dependency, and a test can
 pass a fake surface.
@@ -75,35 +95,52 @@ The enforcement boundary is untouched. A directory line is what the model was to
 call is admitted is decided by `surface.resolve(domain, tool)` inside `runDomainTools`. No code path
 executes a tool named by the directory without that resolution.
 
+The wiring is opt-in through one option, `ToolRunOptions.directoryChars`. Absent, the runtime adds no
+block and no bytes — the prompt is identical to a runtime without discovery. Present, the runtime
+calls `planAssetDirectory` once per run and prints
+
+```
+PUBLISHED DOMAINS:
+<directory text>
+```
+
+between the header and `TASK:`. The block is charged to the same `promptChars` / `budgetChars` ceiling
+as the rest of the prompt, the domain's own rendered tool list is unchanged, and resolution still uses
+the same domain. `directoryChars` requires `surface.domains`; a structural surface that cannot
+enumerate its domains is refused with an error instead of receiving a directory that claims there are
+none.
+
 ## 4. Budgets and the acceptance gates
 
 The existing runtime bounds calls and prompt characters: `maxSteps` bounds calls, `budgetChars`
 bounds the sum of prompt characters, `observationChars` bounds one observation. A directory adds a
-fixed prefix to the first prompt, so when it is passed through `runDomainTools` it is charged to the
-same `budgetChars` ceiling rather than a second budget.
+fixed prefix to each prompt, so when it is passed through `runDomainTools` it is charged to the same
+`budgetChars` ceiling rather than a second budget.
 
 The T3 gates, stated so the implementation is testable without a model:
 
-1. **Unpublished domain refused with zero calls.** Already enforced and tested on `runDomainTools`;
-   the directory cannot list one because it iterates `surface.domains`. A property test asserts every
-   domain in the text is in `surface.domains` and every `domain` outside it appears in no line.
+1. **Unpublished domain refused with zero calls.** Already enforced and tested on `runDomainTools`
+   (with and without `directoryChars`); the directory cannot list one because it iterates
+   `surface.domains`. The property loop asserts every domain line in `text` belongs to
+   `surface.domains`.
 2. **Out-of-domain calls become observations.** Already enforced by `resolve`; the directory test
-   confirms that a tool name rendered from domain A still resolves only in A.
-3. **Token and call bounds.** For every surface and `chars`, `text.length <= chars`, every line is
-   deterministic and sorted, and repeated calls produce identical text. `runDomainTools` keeps its
-   existing `maxSteps` / `budgetChars` bounds with and without a directory.
+   confirms a rendered domain's line still resolves only against that domain.
+3. **Token and call bounds.** For every budget tested, `text.length <= chars`, every line is
+   deterministic and sorted, repeated calls produce identical text, output is frozen, and
+   `printed tools + omittedTools` equals the published tool total. `runDomainTools` keeps its existing
+   `maxSteps` / `budgetChars` bounds with and without a directory.
 
-None of these needs an API call: they are deterministic properties of the projection and the
-existing loop tests. `Z5` (asset-discovery token cost) is a measurement for a later dispatch and is
-not claimed here.
+None of these needs an API call: they are deterministic properties of the projection and the existing
+loop tests. `Z5` (asset-discovery token cost) is a measurement for a later dispatch and is not claimed
+here.
 
 ## 5. What this does not decide
 
 - Whether a model actually chooses the right domain with a directory. That is a behavioural question
   and needs a paired reading; the report's E8 scripted replies test the runtime contract, not model
   choice, and this document repeats that distinction instead of borrowing its 100%.
-- Whether the directory is injected automatically. The default loop is unchanged; wiring is an
-  opt-in option and a prompt-bytes change, so it would need the same byte-identity gate as
-  `DESIGN-EXTRACTION-PATH.md`.
-- Any caching of the directory across calls. If it later matters, it reuses the room planner's
-  accounting rather than a new store.
+- Any default-on injection. The default loop is unchanged; enabling `directoryChars` is a prompt-bytes
+  change an operator opts into with an explicit ceiling.
+- Any caching of the directory across calls. It is rebuilt per run from the same surface, which is a
+  pure function of the surface and the ceiling; if that later costs something measurable, it reuses
+  the room planner's accounting rather than a new store.

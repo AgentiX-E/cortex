@@ -92,10 +92,21 @@ export type ToolRunOptions = {
    * enforcement boundary a call is checked against. All three are projections of one registry.
    */
   readonly surface: {
+    /**
+     * Every published domain, when the surface knows them. Optional because a structural surface
+     * predating discovery can still be passed; `directoryChars` refuses one that omits it.
+     */
+    readonly domains?: readonly string[];
     readonly list: (domain: string) => ToolListingView;
     readonly resolve: (domain: string, tool: string) => ToolCallView;
     readonly render: (domain: string) => string;
   };
+  /**
+   * Character ceiling for a domain directory prepended to the prompt, rendered by
+   * `planAssetDirectory`. Absent makes the prompt byte-identical to a runtime without discovery;
+   * present, the directory block is part of every prompt and is charged to `budgetChars`.
+   */
+  readonly directoryChars?: number;
   readonly llm: LLM;
   /**
    * Run one resolved tool. The runtime validates the name and arguments before calling this, so

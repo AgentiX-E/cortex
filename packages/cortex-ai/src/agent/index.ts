@@ -44,6 +44,12 @@
  * number of model calls, so the bill of a multi-step run is arithmetic over the artifact rather
  * than an estimate. `maxSteps: 0` is the same code path with no call at all.
  */
+export {
+  planAssetDirectory,
+  type AssetDirectory,
+  type AssetDirectoryOptions,
+  type AssetDirectorySurface,
+} from './asset-directory.js';
 export { composeAgentPrompt, carriedIds } from './compose.js';
 export { runDomainTools } from './domain-tools.js';
 export { retrieveStepwise, StepwiseOptionsError } from './loop.js';

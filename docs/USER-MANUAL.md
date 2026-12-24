@@ -2751,6 +2751,67 @@ Six things about it are the contract:
 - **A tool failure is an observation, not a crash.** An executor that throws is recorded as `error` on the
   step and shown to the model as `error: ...`; the loop still stops at its own budget.
 
+### 6.14.3 Listing the published domains before a call
+
+A model that is given one domain's tools cannot know that other domains exist. `planAssetDirectory`
+turns the surface's `domains` and `list` into a deterministic directory under an explicit character
+ceiling, and `runDomainTools` accepts that ceiling as `directoryChars` and prints the result above
+`TASK:`.
+
+```ts
+import type { LLM } from '@agentix-e/cortex-core';
+import { createToolSurface } from '@agentix-e/cortex-memory';
+import { planAssetDirectory, runDomainTools } from '@agentix-e/cortex-ai/agent';
+
+declare const llm: LLM;
+
+const reading = createToolSurface({
+  domains: [
+    {
+      id: 'billing',
+      description: 'money movement',
+      tools: [{ name: 'refund', parameters: [{ name: 'order', type: 'string', required: true }] }],
+    },
+    {
+      id: 'research',
+      description: 'read-only retrieval',
+      tools: [{ name: 'search', parameters: [{ name: 'query', type: 'string', required: true }] }],
+    },
+  ],
+});
+if (!reading.ok) throw new Error(JSON.stringify(reading.problems));
+
+const directory = planAssetDirectory(reading.surface, { chars: 240 });
+console.log(directory.text, directory.omittedDomains, directory.omittedTools);
+
+const trace = await runDomainTools({
+  domain: 'billing',
+  task: 'Refund order 1042 because it arrived damaged.',
+  directoryChars: 240,
+  surface: reading.surface,
+  llm,
+  execute: () => 'refunded 1042',
+});
+console.log(trace.stop, trace.promptChars);
+```
+
+Five things about it are the contract:
+
+- **It is a directory, not an entity.** `planAssetDirectory` is pure: no model call, no store, no
+  permission table, no second path that executes a tool. Whether a name may be called is still decided
+  by `surface.resolve` inside `runDomainTools`.
+- **Order and bytes are deterministic.** Lines are sorted by domain name, so declaration order is not
+  observable, and two calls over the same surface and ceiling return identical text.
+- **The ceiling is hard and truncation is counted.** `text.length <= chars`; a clipped line ends with
+  `…` and the unprinted tools are counted in `omittedTools`; domains with no line at all are counted in
+  `omittedDomains`. `entries` still carries every tool of each listed domain.
+- **The default prompt is unchanged.** Without `directoryChars` no block and no byte is added; with it,
+  the `PUBLISHED DOMAINS:` block sits between the header and `TASK:` and is charged to `promptChars` and
+  `budgetChars`.
+- **It refuses rather than guesses.** `chars` must be a non-negative integer, `directoryChars` must be
+  a positive integer, and a surface without `domains` is refused instead of printing a directory that
+  claims there are none.
+
 ### 6.15 Five mechanisms that used to require building the class by hand
 
 `CortexMemory` has thirty optional fields. `assembleMemory` is the function this page tells you to call, and

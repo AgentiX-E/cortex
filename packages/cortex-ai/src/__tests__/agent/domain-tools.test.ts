@@ -596,3 +596,140 @@ describe('runDomainTools', () => {
     expect(unknownCalls.executed).toEqual([]);
   });
 });
+
+describe('runDomainTools asset discovery', () => {
+  const discovered = () => ({ ...surface(), domains: ['research', 'billing', 'ops'] });
+
+  it('adds no directory block and no bytes when directoryChars is absent', async () => {
+    const plain = new ScriptedLlm(['{"action":"done"}']);
+    const baseline = await runDomainTools({
+      domain: 'research',
+      task: 'find one thing',
+      surface: surface(),
+      llm: plain,
+      execute: () => 'unused',
+    });
+    const stripped = new ScriptedLlm(['{"action":"done"}']);
+    const explicit = await runDomainTools({
+      domain: 'research',
+      task: 'find one thing',
+      surface: discovered(),
+      llm: stripped,
+      execute: () => 'unused',
+    });
+    expect(plain.prompts[0]).not.toContain('PUBLISHED DOMAINS:');
+    expect(stripped.prompts[0]).toBe(plain.prompts[0]);
+    expect(explicit.promptChars).toBe(baseline.promptChars);
+  });
+
+  it('prepends the sorted directory and charges it to the prompt count', async () => {
+    const plain = new ScriptedLlm(['{"action":"done"}']);
+    const baseline = await runDomainTools({
+      domain: 'research',
+      task: 'find one thing',
+      surface: surface(),
+      llm: plain,
+      execute: () => 'unused',
+    });
+    const llm = new ScriptedLlm(['{"action":"done"}']);
+    const trace = await runDomainTools({
+      domain: 'research',
+      task: 'find one thing',
+      directoryChars: 300,
+      surface: discovered(),
+      llm,
+      execute: () => 'unused',
+    });
+    const prompt = llm.prompts[0] ?? '';
+    expect(prompt).toContain('PUBLISHED DOMAINS:');
+    expect(prompt).toContain('billing: money movement [tools: refund]');
+    expect(prompt).toContain('ops: health checks [tools: ping]');
+    expect(prompt).toContain('research: read-only retrieval [tools: inspect, lookup, search]');
+    expect(prompt.indexOf('PUBLISHED DOMAINS:')).toBeLessThan(prompt.indexOf('TASK:'));
+    // Discovery changes the prompt, not which domain's tools the runtime prints or resolves.
+    expect(prompt).not.toContain('refund(');
+    expect(trace.promptChars - baseline.promptChars).toBe(
+      prompt.length - (plain.prompts[0]?.length ?? 0),
+    );
+    expect(trace.stop).toBe('done');
+  });
+
+  it('counts the directory against budgetChars', async () => {
+    const step = '{"action":"call","tool":"search","arguments":{"query":"q"}}';
+    const measured = await runDomainTools({
+      domain: 'research',
+      task: 'two steps',
+      maxSteps: 5,
+      surface: surface(),
+      llm: new ScriptedLlm([step, '{"action":"done"}']),
+      execute: () => 'unused',
+    });
+    expect(measured.stop).toBe('done');
+    expect(measured.calls).toBe(2);
+
+    const baseChars = measured.steps[0]?.promptChars ?? 0;
+    const budgetChars = baseChars + 10;
+    const withoutDirectory = await runDomainTools({
+      domain: 'research',
+      task: 'two steps',
+      maxSteps: 5,
+      budgetChars,
+      surface: surface(),
+      llm: new ScriptedLlm([step, '{"action":"done"}']),
+      execute: () => 'unused',
+    });
+    expect(withoutDirectory.stop).toBe('done');
+
+    const withDirectory = await runDomainTools({
+      domain: 'research',
+      task: 'two steps',
+      maxSteps: 5,
+      budgetChars,
+      directoryChars: 300,
+      surface: discovered(),
+      llm: new ScriptedLlm([step, '{"action":"done"}']),
+      execute: () => 'unused',
+    });
+    expect(withDirectory.stop).toBe('budget');
+    expect(withDirectory.calls).toBe(1);
+  });
+
+  it('refuses discovery options that would make the directory untruthful', async () => {
+    await expect(
+      runDomainTools({
+        domain: 'research',
+        task: 'x',
+        directoryChars: 0,
+        surface: discovered(),
+        llm: new ScriptedLlm([]),
+        execute: () => 'unused',
+      }),
+    ).rejects.toThrow(/directoryChars must be a positive integer/);
+    await expect(
+      runDomainTools({
+        domain: 'research',
+        task: 'x',
+        directoryChars: 100,
+        surface: surface(),
+        llm: new ScriptedLlm([]),
+        execute: () => 'unused',
+      }),
+    ).rejects.toThrow(/directoryChars requires surface\.domains/);
+  });
+
+  it('still refuses an unknown domain with zero calls when a directory is requested', async () => {
+    const llm = new ScriptedLlm([]);
+    const trace = await runDomainTools({
+      domain: 'admin',
+      task: 'x',
+      directoryChars: 100,
+      surface: discovered(),
+      llm,
+      execute: () => 'unused',
+    });
+    expect(trace.stop).toBe('unknown-domain');
+    expect(trace.calls).toBe(0);
+    expect(trace.promptChars).toBe(0);
+    expect(llm.prompts).toEqual([]);
+  });
+});

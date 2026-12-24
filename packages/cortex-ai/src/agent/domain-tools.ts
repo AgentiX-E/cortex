@@ -41,6 +41,12 @@
  */
 import type { CompleteOptions, JsonSchema } from '@agentix-e/cortex-core';
 
+import {
+  planAssetDirectory,
+  type AssetDirectory,
+  type AssetDirectoryOptions,
+  type AssetDirectorySurface,
+} from './asset-directory.js';
 import { parseToolDecision } from './tool-decision.js';
 import type {
   ToolDecision,
@@ -138,6 +144,7 @@ function buildToolPrompt(input: {
   readonly domain: string;
   readonly task: string;
   readonly tools: string;
+  readonly directory: string;
   readonly observations: readonly string[];
   readonly remaining: number;
 }): string {
@@ -149,8 +156,10 @@ function buildToolPrompt(input: {
           'OBSERVATIONS:',
           ...input.observations.map((one, at) => `[${String(at + 1)}] ${one}`),
         ].join('\n');
+  const directory = input.directory === '' ? [] : ['', 'PUBLISHED DOMAINS:', input.directory];
   return [
     `You are working on one task with the tools published by the domain ${JSON.stringify(input.domain)}.`,
+    ...directory,
     '',
     'TASK:',
     input.task,
@@ -167,6 +176,35 @@ function buildToolPrompt(input: {
     'Call only a tool named in the list above and use only its declared parameters.',
     `You may take ${String(input.remaining)} more action(s), this one included.`,
   ].join('\n');
+}
+
+/** No directory, for the default path that must not add a single byte to the prompt. */
+const NO_DIRECTORY: AssetDirectory = Object.freeze({
+  text: '',
+  entries: Object.freeze([]),
+  omittedDomains: 0,
+  omittedTools: 0,
+});
+
+/**
+ * The directory the prompt carries, or none.
+ *
+ * The ceiling is validated before the projection runs so a bad option fails with the option name,
+ * and `domains` is refused rather than guessed: a surface that cannot enumerate its domains cannot
+ * produce a truthful directory, and printing an empty one would claim there are none.
+ */
+function resolveDirectory(
+  surface: ToolRunOptions['surface'],
+  chars: number | undefined,
+): AssetDirectory {
+  if (chars === undefined) return NO_DIRECTORY;
+  const ceiling = positiveInteger('ToolRunOptions.directoryChars', chars);
+  if (surface.domains === undefined) {
+    throw new Error('ToolRunOptions.directoryChars requires surface.domains.');
+  }
+  const declared: AssetDirectorySurface = { domains: surface.domains, list: surface.list };
+  const options: AssetDirectoryOptions = { chars: ceiling };
+  return planAssetDirectory(declared, options);
 }
 
 function positiveInteger(name: string, value: number): number {
@@ -212,6 +250,7 @@ export async function runDomainTools(options: ToolRunOptions): Promise<ToolTrace
     };
   }
 
+  const directory = resolveDirectory(options.surface, options.directoryChars);
   const tools = options.surface.render(domain);
   const steps: ToolStep[] = [];
   const observations: string[] = [];
@@ -224,6 +263,7 @@ export async function runDomainTools(options: ToolRunOptions): Promise<ToolTrace
       domain,
       task: options.task,
       tools,
+      directory: directory.text,
       observations,
       remaining: maxSteps - calls,
     });
