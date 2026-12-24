@@ -109,7 +109,7 @@ describe('probe judges', () => {
 
   it('sample-absent requires the expected token in a temperature-free reply', () => {
     expect(judge('sample-absent', [reply('Cedar')])).toBe(true);
-    expect(judge('sample-absent', [reply('oak')])).toBe(false);
+    expect(judge('sample-absent', [reply('birch')])).toBe(false);
   });
 
   it('latency probes require a timely correct answer', () => {
