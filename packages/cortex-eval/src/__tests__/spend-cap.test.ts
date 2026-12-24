@@ -62,6 +62,11 @@ describe('SpendCap.reserve', () => {
     expect(reserved).toBeCloseTo((100 * 4 + 1000 * 16) / 1_000_000, 12);
   });
 
+  it('treats an omitted max_tokens as zero and still reserves the worst completion', () => {
+    const cap = new SpendCap(OPTIONS);
+    expect(cap.reserve('x'.repeat(200))).toBeCloseTo((100 * 4 + 1000 * 16) / 1_000_000, 12);
+  });
+
   it('uses the declared max_tokens when it exceeds the configured worst case', () => {
     const cap = new SpendCap(OPTIONS);
     const reserved = cap.reserve('abc', 5000);
@@ -113,6 +118,14 @@ describe('SpendCap.settle', () => {
     );
     const expected = (600 * 0.8 + 400 * 4 + 500 * 16) / 1_000_000;
     expect(cap.spentCny).toBeCloseTo(expected, 12);
+
+    const implied = new SpendCap(OPTIONS);
+    const impliedReserved = implied.reserve('x'.repeat(200), 1000);
+    implied.settle(
+      { promptTokens: 1000, completionTokens: 500, cacheHitPromptTokens: 600 },
+      impliedReserved,
+    );
+    expect(implied.spentCny).toBeCloseTo(expected, 12);
   });
 
   it('keeps the reservation when the response carries no usage or an unpriced call', () => {
