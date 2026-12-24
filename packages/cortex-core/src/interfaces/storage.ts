@@ -3,11 +3,18 @@
  * embedded SQLite, a remote PostgreSQL database, or an in-memory/browser store.
  * All Cortex packages depend on this contract only, never on a concrete engine.
  */
+import type { IsolationContext, IsolationFilter } from '../protocol/isolation.js';
+
 export type PutOptions = {
   /** Optional time-to-live in milliseconds. */
   ttlMs?: number;
   /** Optional semantic tags used by query predicates. */
   tags?: string[];
+  /**
+   * The scope this row belongs to. Absent means an unscoped (legacy) row: visible only to queries that
+   * explicitly include legacy rows (`includeLegacy: true`), never silently to a scoped query.
+   */
+  scope?: IsolationContext;
 };
 
 export type QueryPredicate = {
@@ -19,6 +26,10 @@ export type QueryPredicate = {
   limit?: number;
   /** Optional offset for pagination. */
   offset?: number;
+  /** When present, only rows whose scope satisfies this filter are returned. */
+  isolation?: IsolationFilter;
+  /** With `isolation`, admit scope-less legacy rows too. Default false. */
+  includeLegacy?: boolean;
 };
 
 export interface StorageTransaction {

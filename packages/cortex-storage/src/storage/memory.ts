@@ -37,11 +37,15 @@
  * `now` is injectable for the same reason it is everywhere else in this repository: a TTL test that
  * sleeps is a test that fails on a loaded machine. Absent, it is `Date.now`.
  */
-import type {
-  PutOptions,
-  QueryPredicate,
-  Storage,
-  StorageTransaction,
+import {
+  assertIsolation,
+  assertIsolationFilter,
+  rowMatchesIsolation,
+  type IsolationContext,
+  type PutOptions,
+  type QueryPredicate,
+  type Storage,
+  type StorageTransaction,
 } from '@agentix-e/cortex-core';
 
 import { StorageClosedError, TransactionOpenError } from './errors.js';
@@ -51,6 +55,8 @@ type MemoryRow = {
   readonly value: string;
   readonly tags: string[];
   readonly expiresAt: number | null;
+  /** The row's scope, or `null` for a row written before scopes existed. */
+  readonly scope: IsolationContext | null;
 };
 
 export type MemoryStorageOptions = {
@@ -90,14 +96,18 @@ export class MemoryStorage implements Storage {
   async query<T>(table: string, predicate: QueryPredicate = {}): Promise<T[]> {
     this.#assertUsable();
     this.#purge(table);
+    const iso = predicate.isolation;
+    if (iso !== undefined) assertIsolationFilter(iso);
     const bucket = this.#tables.get(table);
     if (bucket === undefined) return [];
     const prefix = predicate.keyPrefix;
     const requested = predicate.tags ?? [];
+    const isoOptions = { includeLegacy: predicate.includeLegacy === true };
     const values: T[] = [];
     for (const [key, row] of bucket) {
       if (prefix !== undefined && prefix !== '' && !key.startsWith(prefix)) continue;
       if (!requested.every((tag) => row.tags.includes(tag))) continue;
+      if (iso !== undefined && !rowMatchesIsolation(row.scope, iso, isoOptions)) continue;
       values.push(JSON.parse(row.value) as T);
     }
     const offset = predicate.offset ?? 0;
@@ -162,6 +172,7 @@ export class MemoryStorage implements Storage {
       value: JSON.stringify(value),
       tags: [...(opts?.tags ?? [])],
       expiresAt: opts?.ttlMs === undefined ? null : this.#clock() + opts.ttlMs,
+      scope: opts?.scope === undefined ? null : assertIsolation(opts.scope),
     };
     let bucket = this.#tables.get(table);
     if (bucket === undefined) {

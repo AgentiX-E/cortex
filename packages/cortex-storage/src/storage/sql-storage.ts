@@ -43,11 +43,13 @@ import {
   KV_PURGE,
   KV_PUT,
   KV_SCHEMA,
+  SCOPE_COLUMNS,
   kvPutParams,
   kvQuery,
   selectPage,
   type KvRow,
   type SqlSession,
+  type SqlRow,
 } from './sql.js';
 import { StorageClosedError, TransactionOpenError } from './errors.js';
 
@@ -55,6 +57,26 @@ import { StorageClosedError, TransactionOpenError } from './errors.js';
 // home. `PgStorage` imports the same two classes; they used to live here, which is why the server
 // backend raised a `pg` message instead of this one.
 export { StorageClosedError, TransactionOpenError } from './errors.js';
+
+/**
+ * Apply the schema and add the isolation columns to a table created before they existed.
+ *
+ * `CREATE TABLE IF NOT EXISTS` does nothing to an existing `kv`, so a stored database from an
+ * earlier version would lack the five scope columns and the first scoped insert would fail with an
+ * unknown-column error. `PRAGMA table_info` is the portable way to ask SQLite what the table has;
+ * missing columns are added one `ALTER TABLE` at a time, which is what both SQLite and the browser
+ * worker accept. The columns are nullable, so old rows read back as legacy (scope `null`) rather
+ * than failing.
+ */
+async function prepareSchema(session: SqlSession): Promise<void> {
+  await session.exec(KV_SCHEMA);
+  const columns = await session.all('PRAGMA table_info(kv)', []);
+  const present = new Set(columns.map((row: SqlRow) => String(row.name)));
+  for (const column of SCOPE_COLUMNS) {
+    if (present.has(column)) continue;
+    await session.exec(`ALTER TABLE kv ADD COLUMN ${column} TEXT`);
+  }
+}
 
 export class SqlStorage implements Storage {
   readonly #session: SqlSession;
@@ -83,7 +105,7 @@ export class SqlStorage implements Storage {
     // synchronous engine settles it before the first call returns; the worker-backed one resolves
     // after the worker has answered. Either way "the table exists" is a precondition of every
     // statement below rather than a race.
-    this.#ready = session.exec(KV_SCHEMA);
+    this.#ready = prepareSchema(session);
   }
 
   async put(table: string, key: string, value: unknown, opts?: PutOptions): Promise<void> {

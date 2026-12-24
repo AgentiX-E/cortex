@@ -576,6 +576,18 @@ Five things to know before you turn `index.embed` on in earnest:
    question asks about it in different words, the embedder is what makes the memory worth having.
    (`S14` in `docs/ACCEPTANCE-MATRIX.md`; evidence in `cortex-docs/evidence/longmemeval/lexical-index.json`.)
 
+### 5.4 Scoping rows to a tenant, user, agent and session
+
+`put` takes an optional `scope`, and `query` takes an optional `isolation` filter. A scoped write stores the
+five dimensions (`teamId`, `userId`, `agentId`, `sessionId`, `taskId`; the middle three are required); a scoped
+read returns only rows whose scope satisfies every named dimension. Rows written without a scope are **legacy**
+and are hidden from scoped reads unless the query passes `includeLegacy: true`, so upgrading a store never
+exposes old rows by default. Filters combine with tags and `keyPrefix` as AND and are applied before
+`limit`/`offset`; SQL backends push the filter into the `WHERE` clause, and every backend applies the same
+verdict as a second gate. The same contract is implemented by `MemoryStorage`, the SQLite/browser-SQL backends,
+`PgStorage` and `IdbStorage`; existing databases get the five scope columns added on open, and old rows read
+back as legacy. See `docs/DESIGN-TENANCY-ISOLATION.md` for the full contract.
+
 ## 6. The composition: `CortexMemory`
 
 ```ts
@@ -1913,6 +1925,18 @@ Three properties, and the first two are why this is a weighting rather than a mo
 
 The order after fusion is still a rank, not a score: with a reranker or a second channel the fused number
 is a position, and `lexicalWeighting` therefore changes _which_ turns arrive, not how they are sorted.
+
+### 6.10.1 Chinese and other CJK text
+
+The lexical signal reads every title through one tokenizer contract: Latin runs keep the original `[a-z0-9]+`
+rule, and CJK ideograph runs are segmented into words with `Intl.Segmenter('zh', { granularity: 'word' })`
+(pure JavaScript, no native dependency). Before that, a Chinese sentence produced **no terms at all** — on a
+120-question Chinese corpus the lexical index scored R@1 0.0083 with every query at zero signal, and the
+evidence-room planner returned `unsignalled` for all 120. With the contract wired in, the same functions score
+R@1 1.000 and the planner loads `capped` for every question; English terms are unchanged (parity is asserted
+against the legacy regex). When the runtime has no `Intl.Segmenter`, the tokenizer falls back to deterministic
+overlapping bigrams and reports `degraded: true`; it never silently returns empty terms. The full contract and
+its limits are in `docs/DESIGN-TOKENIZER-CONTRACT.md`.
 
 ### 6.11 Telling the reader when each conversation happened
 

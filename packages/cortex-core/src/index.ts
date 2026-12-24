@@ -41,6 +41,18 @@ export {
 
 // text: the English analysis shared by the ontology lexical arm and the memory channel's key
 export { analyseEnglish, type AnalyzerName } from './text/english.js';
+// protocol: isolation contract shared by every storage backend (pure validation + SQL predicate)
+export {
+  IsolationError,
+  assertIsolation,
+  assertIsolationFilter,
+  buildIsolationWhere,
+  rowMatchesIsolation,
+  type IsolationContext,
+  type IsolationFilter,
+} from './protocol/isolation.js';
+// text: the tokenizer contract every lexical consumer reads through (legacy Latin + segmented CJK)
+export { createTokenizer, type Tokenizer, type TokenizerToken } from './text/tokenizer.js';
 
 // vector
 export { BruteForceVectorIndex } from './vector/brute-force.js';

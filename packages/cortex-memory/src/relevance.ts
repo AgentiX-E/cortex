@@ -57,7 +57,13 @@
  * whose answers this signal must not encode.
  */
 
-import { analyseEnglish, type AnalyzerName } from '@agentix-e/cortex-core';
+import {
+  analyseEnglish,
+  createTokenizer,
+  type AnalyzerName,
+  type Tokenizer,
+  type TokenizerToken,
+} from '@agentix-e/cortex-core';
 
 /**
  * Words removed before matching.
@@ -182,15 +188,109 @@ function matchKey(analysis: AnalyzerName, term: string): string {
 }
 
 /**
+ * The tokenizer every consumer of this module now reads through.
+ *
+ * Resolved once per process: the identity it reports (`id`, `version`, `degraded`) is the identity of the
+ * tokens that were produced, and resolving per call could let one process split one question two ways if
+ * the runtime were stubbed between calls. Its CJK half is the repair this module's history asks for --
+ * before it, `[a-z0-9]+` returned no term for any Chinese sentence, `SearchIndex`'s lexical arm scored
+ * R@1 1/120 on Chinese questions and `planEvidenceRoom` answered `unsignalled` 120/120.
+ */
+const TOKENIZER: Tokenizer = createTokenizer();
+
+/**
+ * CJK function words removed before matching.
+ *
+ * The counterpart of {@link STOPWORDS} for Chinese: particles, pronouns, copulas, prepositions,
+ * conjunctions and classifiers. Kept as small and literal as the English list for the same reason -- a
+ * list fitted to a corpus encodes that corpus. A single-character CJK term is **not** dropped by length
+ * the way Latin single letters are: `猫` is a word, where `s` is the tail of a contraction.
+ */
+const CJK_STOPWORDS: ReadonlySet<string> = new Set([
+  '的',
+  '了',
+  '在',
+  '是在',
+  '我的',
+  '你的',
+  '他的',
+  '她的',
+  '它的',
+  '我们',
+  '你们',
+  '他们',
+  '她们',
+  '它们',
+  '咱们',
+  '是',
+  '我',
+  '你',
+  '他',
+  '她',
+  '它',
+  '们',
+  '这',
+  '那',
+  '吗',
+  '呢',
+  '吧',
+  '啊',
+  '呀',
+  '哦',
+  '嗯',
+  '和',
+  '与',
+  '及',
+  '或',
+  '而',
+  '但',
+  '把',
+  '被',
+  '让',
+  '给',
+  '从',
+  '向',
+  '对',
+  '于',
+  '为',
+  '以',
+  '之',
+  '其',
+  '所',
+  '者',
+  '就',
+  '也',
+  '都',
+  '不',
+  '没',
+  '有',
+  '去',
+  '来',
+  '到',
+  '得',
+  '着',
+  '过',
+  '个',
+]);
+
+/** Whether a token is a CJK ideograph term, and so follows the Chinese stop list rather than the Latin one. */
+function isCjkToken(token: TokenizerToken): boolean {
+  return /^[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u{20000}-\u{2fa1f}]/u.test(token.term);
+}
+
+/**
  * Split a string into matchable terms, in order.
  *
- * Tokens are maximal runs of `[a-z0-9]` after lowercasing, so `alice's` becomes `alice` and `s`, apostrophes
- * don't join words that were never joined, and hyphenated compounds become their parts. Digits survive: a date,
- * a price and a count are content, and a tokeniser that drops them makes every temporal and counting question
- * look like an empty question.
+ * Latin tokens are maximal runs of `[a-z0-9]` after lowercasing through the shared tokenizer contract, so
+ * `alice's` becomes `alice` and `s`, apostrophes don't join words that were never joined, and hyphenated
+ * compounds become their parts. Digits survive: a date, a price and a count are content, and a tokeniser that
+ * drops them makes every temporal and counting question look like an empty question. This half is unchanged
+ * from the regex it replaces: every archived reading of the signal is a reading of these terms.
  *
- * `length >= 2` drops the single letters the split produces (`s`, `t`, `d`), which carry no meaning and would
- * otherwise inflate coverage for every turn of a contraction-heavy context.
+ * CJK runs are segmented into words by the same tokenizer (`Intl.Segmenter` when the runtime has it, a
+ * deterministic bigram fallback otherwise). `length >= 2` still drops the single letters the Latin split
+ * produces (`s`, `t`, `d`); CJK single-character terms are kept unless they are in `CJK_STOPWORDS`, because
+ * a single CJK character can be a whole word.
  *
  * Returns duplicates. Coverage needs the distinct set and order needs the sequence, and building one from the
  * other would make the two terms read the same input differently.
@@ -218,26 +318,29 @@ export function contentTerms(text: string, analysis: AnalyzerName = 'none'): str
  * "the question mentions this word" -- one for ranking, one for cutting -- and a cut placed by a different rule
  * than the ranking is a cut that can remove the turn the ranking chose.
  *
- * `[a-z0-9]+` over the **original** string rather than a split of the lowercased one, because a split loses the
- * offsets: `text.toLowerCase().split(...)` cannot report where each piece began. The two agree on every input
- * a corpus holds -- both lowercase before comparing, both treat `alice's` as `alice` and `s`, both keep digits --
- * and `contentTerms` is now defined as this function's terms so they cannot drift apart.
+ * Offsets are UTF-16 code-unit indices from the shared tokenizer over the **original** string, because a split
+ * of a lowercased copy loses them: `text.toLowerCase().split(...)` cannot report where each piece began. They
+ * agree with the legacy regex on every Latin input a corpus holds -- both lowercase before comparing, both
+ * treat `alice's` as `alice` and `s`, both keep digits -- and `contentTerms` is defined as this function's
+ * terms so they cannot drift apart.
  */
 export function contentTokens(text: string, analysis: AnalyzerName = 'none'): ContentToken[] {
   const out: ContentToken[] = [];
-  const pattern = /[a-z0-9]+/gi;
-  let match = pattern.exec(text);
-  while (match !== null) {
-    const surface = match[0].toLowerCase();
+  for (const token of TOKENIZER.tokens(text)) {
+    // CJK terms follow the Chinese stop list and are never stemmed: `analyseEnglish` is a Latin stemmer, and
+    // running it over a Chinese word would key a term by rules written for another script.
+    if (isCjkToken(token)) {
+      if (!CJK_STOPWORDS.has(token.term)) out.push({ term: token.term, at: token.at });
+      continue;
+    }
     // The length and stop-word tests read the **surface** word, and the key is derived after them. The list
     // above is a list of surface words, so testing a stem against it would apply it to words it never named --
     // in whichever direction the stemmer happened to move them -- and a stop-word rule that fires on a word
     // nobody wrote is a rule about a different word.
-    if (surface.length >= 2 && !STOPWORDS.has(surface)) {
-      const term = matchKey(analysis, surface);
-      if (term !== '') out.push({ term, at: match.index });
+    if (token.term.length >= 2 && !STOPWORDS.has(token.term)) {
+      const term = matchKey(analysis, token.term);
+      if (term !== '') out.push({ term, at: token.at });
     }
-    match = pattern.exec(text);
   }
   return out;
 }

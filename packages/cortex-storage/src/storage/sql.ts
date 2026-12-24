@@ -20,7 +20,15 @@
  * `selectPage` filters on tags *before* paginating. Both look like style until they are not:
  * see the comments on each.
  */
-import type { PutOptions, QueryPredicate } from '@agentix-e/cortex-core';
+import {
+  buildIsolationWhere,
+  assertIsolation,
+  assertIsolationFilter,
+  rowMatchesIsolation,
+  type IsolationContext,
+  type PutOptions,
+  type QueryPredicate,
+} from '@agentix-e/cortex-core';
 
 /** Everything SQLite can bind as a parameter. Deliberately narrow: no `boolean`, no `Date`. */
 export type SqlValue = string | number | null;
@@ -63,6 +71,11 @@ CREATE TABLE IF NOT EXISTS kv (
   value TEXT NOT NULL,
   tags TEXT NOT NULL DEFAULT '[]',
   expires_at INTEGER,
+  scope_team TEXT,
+  scope_user TEXT,
+  scope_agent TEXT,
+  scope_session TEXT,
+  scope_task TEXT,
   PRIMARY KEY (table_name, key)
 );
 CREATE INDEX IF NOT EXISTS kv_tags ON kv(table_name, tags);
@@ -70,12 +83,20 @@ CREATE INDEX IF NOT EXISTS kv_expiry ON kv(table_name, expires_at);
 `;
 
 /** Upsert. The conflict target must name both columns, or a rewrite of the same key throws. */
-export const KV_PUT = `INSERT INTO kv (table_name, key, value, tags, expires_at)
-VALUES (?, ?, ?, ?, ?)
+export const KV_PUT = `INSERT INTO kv (
+  table_name, key, value, tags, expires_at,
+  scope_team, scope_user, scope_agent, scope_session, scope_task
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(table_name, key) DO UPDATE SET
   value = excluded.value,
   tags = excluded.tags,
-  expires_at = excluded.expires_at`;
+  expires_at = excluded.expires_at,
+  scope_team = excluded.scope_team,
+  scope_user = excluded.scope_user,
+  scope_agent = excluded.scope_agent,
+  scope_session = excluded.scope_session,
+  scope_task = excluded.scope_task`;
 
 export const KV_GET = `SELECT value FROM kv WHERE table_name = ? AND key = ?`;
 
@@ -97,8 +118,16 @@ export const KV_DEL = `DELETE FROM kv WHERE table_name = ? AND key = ?`;
  */
 export const KV_PURGE = `DELETE FROM kv WHERE table_name = ? AND expires_at IS NOT NULL AND expires_at <= ?`;
 
-/** A stored row's payload and tags, as `kv` holds them. */
-export type KvRow = { value: string; tags: string };
+/** A stored row's payload, tags and isolation columns, as `kv` holds them. */
+export type KvRow = {
+  value: string;
+  tags: string;
+  scope_team?: string | null;
+  scope_user?: string | null;
+  scope_agent?: string | null;
+  scope_session?: string | null;
+  scope_task?: string | null;
+};
 
 /**
  * Parameter list for {@link KV_PUT}.
@@ -116,7 +145,53 @@ export function kvPutParams(
 ): SqlValue[] {
   const tags = JSON.stringify(opts?.tags ?? []);
   const expiresAt = opts?.ttlMs !== undefined ? now + opts.ttlMs : null;
-  return [table, key, JSON.stringify(value), tags, expiresAt];
+  const scope = opts?.scope === undefined ? null : assertIsolation(opts.scope);
+  return [
+    table,
+    key,
+    JSON.stringify(value),
+    tags,
+    expiresAt,
+    scope?.teamId ?? null,
+    scope?.userId ?? null,
+    scope?.agentId ?? null,
+    scope?.sessionId ?? null,
+    scope?.taskId ?? null,
+  ];
+}
+
+/** The five isolation columns, in the order every insert and select uses. */
+export const SCOPE_COLUMNS = [
+  'scope_team',
+  'scope_user',
+  'scope_agent',
+  'scope_session',
+  'scope_task',
+] as const;
+
+/** Rebuild the scope a row carries from its five columns; `null` means the row predates scopes. */
+export function scopeOfRow(row: {
+  scope_team?: string | null;
+  scope_user?: string | null;
+  scope_agent?: string | null;
+  scope_session?: string | null;
+  scope_task?: string | null;
+}): IsolationContext | null {
+  if (row.scope_user === null || row.scope_user === undefined) return null;
+  const scope: {
+    teamId?: string;
+    userId: string;
+    agentId: string;
+    sessionId: string;
+    taskId?: string;
+  } = {
+    userId: row.scope_user,
+    agentId: row.scope_agent ?? '',
+    sessionId: row.scope_session ?? '',
+  };
+  if (row.scope_team !== null && row.scope_team !== undefined) scope.teamId = row.scope_team;
+  if (row.scope_task !== null && row.scope_task !== undefined) scope.taskId = row.scope_task;
+  return scope;
 }
 
 /**
@@ -157,7 +232,19 @@ export function kvQuery(
     // so the SQL filter agrees with the `startsWith` definition used by the idb and pg backends.
     params.push([...prefix].length, prefix);
   }
-  return { sql: `SELECT value, tags FROM kv WHERE ${conditions.join(' AND ')}`, params };
+  if (predicate.isolation !== undefined) {
+    const where = buildIsolationWhere(predicate.isolation, {
+      includeLegacy: predicate.includeLegacy === true,
+    });
+    conditions.push(`(${where.clause})`);
+    params.push(...where.params);
+  }
+  return {
+    sql:
+      'SELECT value, tags, scope_team, scope_user, scope_agent, scope_session, scope_task ' +
+      `FROM kv WHERE ${conditions.join(' AND ')}`,
+    params,
+  };
 }
 
 /** True when `tags` contains every requested tag (AND semantics). */
@@ -182,8 +269,16 @@ export function matchesAllTags(
  * review because the happy path (`offset: 0`) agrees.
  */
 export function selectPage<T>(rows: readonly KvRow[], predicate: QueryPredicate): T[] {
+  const iso = predicate.isolation;
+  // Validated once here so an empty result set cannot turn an invalid filter into an empty page
+  // instead of a refusal.
+  if (iso !== undefined) assertIsolationFilter(iso);
+  const isoOptions = { includeLegacy: predicate.includeLegacy === true };
   const values = rows
     .filter((row) => matchesAllTags(parseTags(row.tags), predicate.tags))
+    // The isolation check is a second gate after tag matching, not a replacement: a caller that
+    // forgot to pass the predicate to SQL still gets the filter applied on the rows it read.
+    .filter((row) => iso === undefined || rowMatchesIsolation(scopeOfRow(row), iso, isoOptions))
     .map((row) => JSON.parse(row.value) as T);
 
   const offset = predicate.offset ?? 0;

@@ -24,11 +24,12 @@
  * two different things depending on which tier a user landed on. Mapping records to the same
  * `{ value, tags }` shape is the whole adaptation.
  */
-import type {
-  PutOptions,
-  QueryPredicate,
-  Storage,
-  StorageTransaction,
+import {
+  assertIsolation,
+  type PutOptions,
+  type QueryPredicate,
+  type Storage,
+  type StorageTransaction,
 } from '@agentix-e/cortex-core';
 import { selectPage, type KvRow } from '../storage/sql.js';
 
@@ -43,6 +44,12 @@ type IdbRecord = {
   value: string;
   tags: string;
   expiresAt: number | null;
+  // Absent on records written before isolation existed: those read back as legacy rows.
+  scope_team?: string | null;
+  scope_user?: string | null;
+  scope_agent?: string | null;
+  scope_session?: string | null;
+  scope_task?: string | null;
 };
 
 /** Raised when a caller asks the fallback tier for a real transaction. */
@@ -65,12 +72,18 @@ export class IdbStorage implements Storage {
   async put(table: string, key: string, value: unknown, opts?: PutOptions): Promise<void> {
     this.#assertUsable();
     const expiresAt = opts?.ttlMs !== undefined ? Date.now() + opts.ttlMs : null;
+    const scope = opts?.scope === undefined ? null : assertIsolation(opts.scope);
     const record: IdbRecord = {
       table,
       key,
       value: JSON.stringify(value),
       tags: JSON.stringify(opts?.tags ?? []),
       expiresAt,
+      scope_team: scope?.teamId ?? null,
+      scope_user: scope?.userId ?? null,
+      scope_agent: scope?.agentId ?? null,
+      scope_session: scope?.sessionId ?? null,
+      scope_task: scope?.taskId ?? null,
     };
 
     const tx = this.db.transaction(STORE, 'readwrite');
@@ -114,7 +127,15 @@ export class IdbStorage implements Storage {
         ? records
         : records.filter((record) => record.key.startsWith(prefix));
 
-    const rows: KvRow[] = matching.map((record) => ({ value: record.value, tags: record.tags }));
+    const rows: KvRow[] = matching.map((record) => ({
+      value: record.value,
+      tags: record.tags,
+      scope_team: record.scope_team ?? null,
+      scope_user: record.scope_user ?? null,
+      scope_agent: record.scope_agent ?? null,
+      scope_session: record.scope_session ?? null,
+      scope_task: record.scope_task ?? null,
+    }));
     return selectPage<T>(rows, predicate);
   }
 

@@ -15,14 +15,17 @@
  * PostgreSQL, and the comments in this file no longer treat it as such.
  */
 import type { Pool, PoolClient } from 'pg';
-import { StorageClosedError } from './errors.js';
-import { matchesAllTags } from './sql.js';
-import type {
-  PutOptions,
-  QueryPredicate,
-  Storage,
-  StorageTransaction,
+import {
+  rowMatchesIsolation,
+  assertIsolation,
+  assertIsolationFilter,
+  type PutOptions,
+  type QueryPredicate,
+  type Storage,
+  type StorageTransaction,
 } from '@agentix-e/cortex-core';
+import { StorageClosedError } from './errors.js';
+import { matchesAllTags, scopeOfRow } from './sql.js';
 
 // Re-exported from the `./pg` subpath so a caller can `catch` the same class it would catch from
 // `./sqlite`. Before this, only `pg`'s own message reached the caller.
@@ -46,10 +49,24 @@ type Queryable = {
  * bundle gate noticed the duplication before any test did: `./pg` grew 104 bytes gzip against a
  * budget of 2%.
  */
-const SQL_PUT = `INSERT INTO cortex_kv (table_name, key, value, tags, expires_at)
-  VALUES ($1, $2, $3::jsonb, $4::text[], $5::timestamptz)
+const SQL_PUT = `INSERT INTO cortex_kv (
+    table_name, key, value, tags, expires_at,
+    scope_team, scope_user, scope_agent, scope_session, scope_task
+  )
+  VALUES (
+    $1, $2, $3::jsonb, $4::text[], $5::timestamptz,
+    $6, $7, $8, $9, $10
+  )
   ON CONFLICT (table_name, key)
-  DO UPDATE SET value = EXCLUDED.value, tags = EXCLUDED.tags, expires_at = EXCLUDED.expires_at`;
+  DO UPDATE SET
+    value = EXCLUDED.value,
+    tags = EXCLUDED.tags,
+    expires_at = EXCLUDED.expires_at,
+    scope_team = EXCLUDED.scope_team,
+    scope_user = EXCLUDED.scope_user,
+    scope_agent = EXCLUDED.scope_agent,
+    scope_session = EXCLUDED.scope_session,
+    scope_task = EXCLUDED.scope_task`;
 
 /** Reads outside a transaction filter expiry in SQL, so a single statement needs no purge first. */
 const SQL_GET_LIVE = `SELECT value FROM cortex_kv
@@ -75,9 +92,32 @@ function putValues(
   key: string,
   value: unknown,
   opts: PutOptions | undefined,
-): [string, string, string, string[], string | null] {
+): [
+  string,
+  string,
+  string,
+  string[],
+  string | null,
+  string | null,
+  string | null,
+  string | null,
+  string | null,
+  string | null,
+] {
   const expiresAt = opts?.ttlMs == null ? null : new Date(Date.now() + opts.ttlMs).toISOString();
-  return [table, key, JSON.stringify(value), opts?.tags ?? [], expiresAt];
+  const scope = opts?.scope === undefined ? null : assertIsolation(opts.scope);
+  return [
+    table,
+    key,
+    JSON.stringify(value),
+    opts?.tags ?? [],
+    expiresAt,
+    scope?.teamId ?? null,
+    scope?.userId ?? null,
+    scope?.agentId ?? null,
+    scope?.sessionId ?? null,
+    scope?.taskId ?? null,
+  ];
 }
 
 export class PgStorage implements Storage {
@@ -118,9 +158,22 @@ export class PgStorage implements Storage {
     await this.purgeOn(this.pool, table);
 
     const res = (await this.pool.query(
-      `SELECT key, value, tags FROM cortex_kv WHERE table_name = $1`,
+      `SELECT key, value, tags,
+        scope_team, scope_user, scope_agent, scope_session, scope_task
+      FROM cortex_kv WHERE table_name = $1`,
       [table],
-    )) as { rows: { key: string; value: unknown; tags: string[] }[] };
+    )) as {
+      rows: {
+        key: string;
+        value: unknown;
+        tags: string[];
+        scope_team: string | null;
+        scope_user: string | null;
+        scope_agent: string | null;
+        scope_session: string | null;
+        scope_task: string | null;
+      }[];
+    };
     const rows = res.rows;
 
     // ## Why the prefix is applied here and not in the SQL
@@ -150,9 +203,13 @@ export class PgStorage implements Storage {
     // because doing it means the SQLite path needs a second definition and the two must be tested
     // against each other.
     const prefix = predicate.keyPrefix;
+    const iso = predicate.isolation;
+    if (iso !== undefined) assertIsolationFilter(iso);
+    const isoOptions = { includeLegacy: predicate.includeLegacy === true };
     const filtered = rows
       .filter((row) => prefix === undefined || prefix === '' || row.key.startsWith(prefix))
       .filter((row) => matchesAllTags(row.tags, predicate.tags))
+      .filter((row) => iso === undefined || rowMatchesIsolation(scopeOfRow(row), iso, isoOptions))
       .map((row) => row.value as T);
     const offset = predicate.offset ?? 0;
     const limit = predicate.limit ?? filtered.length;
@@ -253,8 +310,18 @@ export async function ensurePgSchema(pool: Pool): Promise<void> {
       value JSONB NOT NULL,
       tags TEXT[] NOT NULL DEFAULT '{}'::text[],
       expires_at TIMESTAMPTZ,
+      scope_team TEXT,
+      scope_user TEXT,
+      scope_agent TEXT,
+      scope_session TEXT,
+      scope_task TEXT,
       PRIMARY KEY (table_name, key)
     );
     CREATE INDEX IF NOT EXISTS cortex_kv_tags ON cortex_kv USING GIN (tags);
+    ALTER TABLE cortex_kv ADD COLUMN IF NOT EXISTS scope_team TEXT;
+    ALTER TABLE cortex_kv ADD COLUMN IF NOT EXISTS scope_user TEXT;
+    ALTER TABLE cortex_kv ADD COLUMN IF NOT EXISTS scope_agent TEXT;
+    ALTER TABLE cortex_kv ADD COLUMN IF NOT EXISTS scope_session TEXT;
+    ALTER TABLE cortex_kv ADD COLUMN IF NOT EXISTS scope_task TEXT;
   `);
 }
