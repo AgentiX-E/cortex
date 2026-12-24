@@ -69,14 +69,17 @@ jobs:
       - name: Run the 50-session sample
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          SESSIONS: ${{ inputs.sessions }}
+          BUDGET_CNY: ${{ inputs.budget_cny }}
+          MODEL: ${{ inputs.model }}
         run: |
           set -euo pipefail
           node tools/l2-summary-sample.mjs \
             --dataset "${{ github.workspace }}/data/longmemeval_s_cleaned.json" \
             --out "${{ github.workspace }}/data/l2-summary-sample.json" \
-            --sessions "${{ inputs.sessions }}" \
-            --budget-cny "${{ inputs.budget_cny }}" \
-            --model "${{ inputs.model }}"
+            --sessions "$SESSIONS" \
+            --budget-cny "$BUDGET_CNY" \
+            --model "$MODEL"
 
       - name: Upload report
         if: always()
