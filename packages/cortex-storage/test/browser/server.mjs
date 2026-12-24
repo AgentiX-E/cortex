@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PACKAGE = resolve(HERE, '..', '..');
+const CORE = resolve(PACKAGE, '..', 'cortex-core', 'dist');
 const VENDOR = join(PACKAGE, 'node_modules', '@sqlite.org', 'sqlite-wasm', 'dist');
 
 const MIME = {
@@ -59,6 +60,11 @@ export function serveDist(port = 0, extraMounts = [], options = {}) {
         '',
       );
       file = join(mount.dir, name);
+    } else if (url.pathname.startsWith('/core/')) {
+      // The dependency-free `@agentix-e/cortex-core/isolation` subpath, mapped by the page's import
+      // map. `dist/` is TS output with relative imports only, so it is safe to serve as emitted.
+      const name = normalize(url.pathname.slice('/core/'.length)).replace(/^([.][.][/\\])+/, '');
+      file = join(CORE, name);
     } else if (url.pathname.startsWith('/dist/')) {
       file = join(PACKAGE, normalize(url.pathname));
     } else if (url.pathname.startsWith('/vendor/')) {

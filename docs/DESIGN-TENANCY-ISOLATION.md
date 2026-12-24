@@ -94,6 +94,14 @@ columns are nullable, so existing rows read back as legacy. PostgreSQL's `ensure
   opt-in, combination with tags/prefix, rewrite moves scope, invalid scope/filter refusal, transactional write,
   and a pre-isolation SQLite table migrating to legacy rows.
 
+## Packaging
+
+The contract is published as the dependency-free `@agentix-e/cortex-core/isolation` subpath as well as through
+the root barrel. The storage backends import the subpath: the browser suite serves the emitted
+`dist/browser/*.js` as native ES modules, and the root barrel's graph reaches `math/ot.ts` → `ml-matrix`,
+which that page cannot resolve. Adding the subpath fixed a real failure (`the page never became ready` with an
+empty body) rather than a hypothetical one; the root export keeps existing Node consumers unchanged.
+
 ## Limits
 
 - The scope fields are opaque strings: this module answers "which rows belong to this scope", not "may this

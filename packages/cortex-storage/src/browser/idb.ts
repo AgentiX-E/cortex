@@ -24,12 +24,12 @@
  * two different things depending on which tier a user landed on. Mapping records to the same
  * `{ value, tags }` shape is the whole adaptation.
  */
-import {
-  assertIsolation,
-  type PutOptions,
-  type QueryPredicate,
-  type Storage,
-  type StorageTransaction,
+import { assertIsolation } from '@agentix-e/cortex-core/isolation';
+import type {
+  PutOptions,
+  QueryPredicate,
+  Storage,
+  StorageTransaction,
 } from '@agentix-e/cortex-core';
 import { selectPage, type KvRow } from '../storage/sql.js';
 

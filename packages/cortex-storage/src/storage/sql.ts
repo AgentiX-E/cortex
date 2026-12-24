@@ -21,14 +21,12 @@
  * see the comments on each.
  */
 import {
-  buildIsolationWhere,
   assertIsolation,
   assertIsolationFilter,
+  buildIsolationWhere,
   rowMatchesIsolation,
-  type IsolationContext,
-  type PutOptions,
-  type QueryPredicate,
-} from '@agentix-e/cortex-core';
+} from '@agentix-e/cortex-core/isolation';
+import type { IsolationContext, PutOptions, QueryPredicate } from '@agentix-e/cortex-core';
 
 /** Everything SQLite can bind as a parameter. Deliberately narrow: no `boolean`, no `Date`. */
 export type SqlValue = string | number | null;

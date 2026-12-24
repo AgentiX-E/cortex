@@ -28,6 +28,14 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./isolation": {
+      "types": "./dist/protocol/isolation.d.ts",
+      "browser": "./dist/protocol/isolation.js",
+      "worker": "./dist/protocol/isolation.js",
+      "node": "./dist/protocol/isolation.js",
+      "import": "./dist/protocol/isolation.js",
+      "default": "./dist/protocol/isolation.js"
+    },
     "./ontology": {
       "types": "./dist/ontology/index.d.ts",
       "browser": "./dist/ontology/index.js",

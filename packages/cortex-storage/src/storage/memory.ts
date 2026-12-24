@@ -41,11 +41,13 @@ import {
   assertIsolation,
   assertIsolationFilter,
   rowMatchesIsolation,
-  type IsolationContext,
-  type PutOptions,
-  type QueryPredicate,
-  type Storage,
-  type StorageTransaction,
+} from '@agentix-e/cortex-core/isolation';
+import type {
+  IsolationContext,
+  PutOptions,
+  QueryPredicate,
+  Storage,
+  StorageTransaction,
 } from '@agentix-e/cortex-core';
 
 import { StorageClosedError, TransactionOpenError } from './errors.js';

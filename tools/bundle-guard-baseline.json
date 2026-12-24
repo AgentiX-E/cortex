@@ -7,28 +7,28 @@
       "bytes": 0
     },
     "./idb": {
-      "gzip": 1349,
-      "bytes": 3054
+      "gzip": 1953,
+      "bytes": 4791
     },
     "./memory": {
-      "gzip": 999,
-      "bytes": 2171
+      "gzip": 1457,
+      "bytes": 3306
     },
     "./opfs": {
-      "gzip": 5027,
-      "bytes": 13411
+      "gzip": 5968,
+      "bytes": 16363
     },
     "./opfs/worker": {
       "gzip": 1273,
       "bytes": 2833
     },
     "./pg": {
-      "gzip": 1196,
-      "bytes": 2722
+      "gzip": 1947,
+      "bytes": 5102
     },
     "./sqlite": {
-      "gzip": 7115,
-      "bytes": 21576
+      "gzip": 7954,
+      "bytes": 24199
     }
   }
 }

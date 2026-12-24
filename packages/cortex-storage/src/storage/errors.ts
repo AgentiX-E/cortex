@@ -97,4 +97,4 @@ export class StorageUnavailableError extends Error {
 // A scoped write or read can fail validation before it reaches any backend; the error is defined in
 // `cortex-core` beside the rules and re-exported here so a caller catching storage failures finds it
 // next to the closed/open errors.
-export { IsolationError } from '@agentix-e/cortex-core';
+export { IsolationError } from '@agentix-e/cortex-core/isolation';

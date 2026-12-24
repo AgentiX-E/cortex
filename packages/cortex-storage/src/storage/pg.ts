@@ -16,13 +16,15 @@
  */
 import type { Pool, PoolClient } from 'pg';
 import {
-  rowMatchesIsolation,
   assertIsolation,
   assertIsolationFilter,
-  type PutOptions,
-  type QueryPredicate,
-  type Storage,
-  type StorageTransaction,
+  rowMatchesIsolation,
+} from '@agentix-e/cortex-core/isolation';
+import type {
+  PutOptions,
+  QueryPredicate,
+  Storage,
+  StorageTransaction,
 } from '@agentix-e/cortex-core';
 import { StorageClosedError } from './errors.js';
 import { matchesAllTags, scopeOfRow } from './sql.js';

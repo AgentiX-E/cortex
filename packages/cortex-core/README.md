@@ -38,6 +38,9 @@ if (!read.retrieve) {
   text analysis helpers, with no clock, no network and no filesystem.
 - **`@agentix-e/cortex-core/ontology`** — the ontology kernel: a separate entry point for callers that
   align or validate ontologies.
+- **`@agentix-e/cortex-core/isolation`** — the row-level tenancy contract (`assertIsolation`,
+  `rowMatchesIsolation`, `buildIsolationWhere`). It imports nothing, so a browser page can load the
+  emitted module directly; the storage backends import this entry rather than the root barrel.
 
 The package is ESM only and declares Node.js 22 or later as its floor. Every runtime dependency is
 declared in `package.json`, and every published file is inside `dist`.

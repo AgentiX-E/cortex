@@ -84,6 +84,23 @@ const REPO = resolve(HERE, '..');
  * (`packages/cortex-storage/test/browser/quota-run.json`, checks 3-5), so the page cannot tell a full origin
  * from a failing device. The class says that out loud instead of guessing, and the size moved for a message
  * a user can act on rather than for a mechanism.
+ *
+ * ## The third move: T1 tenancy isolation, 2026-12-24
+ *
+ * Every storage backend now applies the shared isolation contract, so the browser and node entries
+ * carry it: `./sqlite` 7,115 -> 7,954 B gzip, `./opfs` 5,027 -> 5,968, `./pg` 1,196 -> 1,947,
+ * `./idb` 1,349 -> 1,953, `./memory` 999 -> 1,457, and the `cortex-core` root barrel 60,457 -> 62,021
+ * because it exports the contract. That is a capability (a scoped write is refused an empty
+ * identity; a read cannot see another tenant's row; legacy rows stay hidden) rather than a
+ * refactor, and it replaces per-backend partial checks with one pure definition.
+ *
+ * One failure this move caused and one repair it needed are both worth recording. The browser
+ * suite's page imports `dist/browser/opfs.js` as native ES modules, and that graph began to reach
+ * the root barrel, whose `math/ot.ts` imports `ml-matrix`; the browser cannot resolve either a
+ * bare specifier or `ml-matrix` on that page, so `window.__ready` never became true and the failure
+ * read "the page never became ready" with an empty body. The repair is the dependency-free
+ * `@agentix-e/cortex-core/isolation` subpath (694 B gzip here) plus an import map in the page that
+ * points it at the emitted module; the root barrel keeps the exports for Node consumers.
  */
 const BASELINE = join(HERE, 'bundle-guard-baseline.json');
 
@@ -127,6 +144,11 @@ const TARGETS = {
   // cortex-core's ontology kernel is loaded by a downstream consumer in the same process as its
   // deterministic evaluation worker; the browser build is what makes that claim checkable.
   './ontology': 'browser',
+  // The isolation contract is a dependency-free module (`protocol/isolation.ts` imports nothing), so
+  // a browser page can load it as native ESM. `cortex-storage`'s browser entry imports this subpath
+  // instead of the root barrel, whose graph reaches `ml-matrix` through `math/ot.ts`; importing the
+  // root would make the raw `dist/` page fail to evaluate and report "the page never became ready".
+  './isolation': 'browser',
 };
 
 /**

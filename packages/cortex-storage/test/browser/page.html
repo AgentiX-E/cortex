@@ -6,6 +6,15 @@
   </head>
   <body>
     <pre id="log"></pre>
+    <!--
+      The page loads the emitted `dist/` files as native ES modules, so the one bare specifier the
+      browser entry carries has to resolve to a real URL. `@agentix-e/cortex-core/isolation` is a
+      dependency-free subpath (it imports nothing), which is why it can be served here as a single
+      module; the core root barrel reaches `ml-matrix` and is left to a bundler.
+    -->
+    <script type="importmap">
+      { "imports": { "@agentix-e/cortex-core/isolation": "/core/protocol/isolation.js" } }
+    </script>
     <script type="module">
       /**
        * The browser suite: the shipped modules, in a real browser, on real OPFS and real IndexedDB.
