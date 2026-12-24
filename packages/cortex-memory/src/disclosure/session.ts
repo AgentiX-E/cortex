@@ -138,6 +138,15 @@ export type DisclosureSessionOptions = {
    * a boundary whose owner never ran the extraction path holds no derived text.
    */
   readonly atoms?: TextEraser | undefined;
+  /**
+   * The L2 summary surface, when the deployment keeps one (`createLayeredSummaryStore`).
+   *
+   * Handed to the queue rather than only held here, so an erasure's record counts what the summary
+   * store lost: a surface the record does not count is a surface the consent prompt under-reports.
+   */
+  readonly summaries?: TextEraser | undefined;
+  /** The L3 profile surface, when the deployment keeps one. */
+  readonly profiles?: TextEraser | undefined;
 };
 
 export type SayResult = {
@@ -180,13 +189,21 @@ export class DisclosureSession {
       ...(options.vectors === undefined ? {} : { vectors: options.vectors }),
       ...(options.turns === undefined ? {} : { turns: options.turns }),
       ...(options.atoms === undefined ? {} : { atoms: options.atoms }),
+      ...(options.summaries === undefined ? {} : { summaries: options.summaries }),
+      ...(options.profiles === undefined ? {} : { profiles: options.profiles }),
     });
     this.assembler = new ReadSideAssembler(federation);
     this.proposer = options.proposer;
     this.table = options.table ?? 'facts';
     this.now = options.now ?? (() => Date.now());
     const erasers: (VectorEraser | TextEraser)[] = [];
-    for (const eraser of [options.vectors, options.turns, options.atoms]) {
+    for (const eraser of [
+      options.vectors,
+      options.turns,
+      options.atoms,
+      options.summaries,
+      options.profiles,
+    ]) {
       if (eraser !== undefined) erasers.push(eraser);
     }
     this.erasers = erasers;
@@ -424,7 +441,8 @@ export class DisclosureSession {
    * `forget()`'s record is the claim the erasure made while it ran; this is the independent reading
    * a person or an auditor takes afterwards. The record answers `state`; the fact rows still stored
    * under the id in either store are counted now; and when `text` is offered, every row of the
-   * declared surfaces (`erasureSurfaces`) and every attached eraser (`vectors`, `turns`, `atoms`)
+   * declared surfaces (`erasureSurfaces`) and every attached eraser (`vectors`, `turns`, `atoms`,
+   * `summaries`, `profiles`)
    * is asked how many copies of that wording it still holds. `clean` is true only when all three
    * agree -- so a correctly closed record beside a cache the boundary was never handed reports a
    * copy, not a clean store.

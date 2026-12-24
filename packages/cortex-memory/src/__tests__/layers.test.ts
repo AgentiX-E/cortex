@@ -20,8 +20,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   LayerFailure,
+  createLayerTrace,
   createLazySessionSummaries,
+  extractiveProfiles,
   extractiveSessionSummary,
+  type ProfileAtom,
   type SessionSummary,
   type SessionTurn,
 } from '../index.js';
@@ -491,5 +494,209 @@ describe('createLazySessionSummaries', () => {
     expect(lazy.erase('s1')).toBe(0);
     await lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
     expect(summarize).toHaveBeenCalledTimes(3);
+  });
+});
+
+const makeSummaryProducer = (overrides: Partial<SessionSummary> = {}) =>
+  vi.fn(
+    async (request: {
+      readonly sessionId: string;
+      readonly turns: readonly SessionTurn[];
+      readonly isolation: IsolationContext;
+    }) => ({
+      ...extractiveSessionSummary({
+        sessionId: request.sessionId,
+        isolation: request.isolation,
+        turns: request.turns,
+        chars: 1000,
+      }),
+      promptVersion: 'v1',
+      ...overrides,
+    }),
+  );
+
+describe('provenance digest on the L2 record', () => {
+  it('reports the digest of the extractive rule, never the text', () => {
+    const summary = extractiveSessionSummary({
+      sessionId: 's1',
+      isolation: SCOPE,
+      turns: TURNS,
+      chars: 100,
+    });
+    expect(summary.promptDigest).toMatch(/^[0-9a-f]{16}$/);
+    expect(summary.promptDigest).toBe(
+      extractiveSessionSummary({ sessionId: 's2', isolation: SCOPE, turns: TURNS, chars: 50 })
+        .promptDigest,
+    );
+  });
+
+  it('refuses a producer record without a prompt digest', async () => {
+    const lazy = createLazySessionSummaries({
+      summarize: makeSummaryProducer({ promptDigest: '' }),
+      promptVersion: 'v1',
+    });
+    await expect(
+      lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE }),
+    ).rejects.toMatchObject({ kind: 'refused', detail: /prompt digest/ });
+  });
+});
+
+describe('extractiveProfiles', () => {
+  const ATOMS: ProfileAtom[] = [
+    { id: 'a1', kind: 'identity', text: '  Lives   in Lisbon. ', sourceTurnIds: ['t1'] },
+    { id: 'a2', kind: 'preference', text: 'Prefers window seats.', sourceTurnIds: ['t2'] },
+    { id: 'a3', kind: 'identity', text: 'Works on compilers.', sourceTurnIds: ['t1', 't3'] },
+    { id: 'a4', kind: 'other', text: 'Ignored kind.', sourceTurnIds: ['t4'] },
+  ];
+
+  it('folds declared kinds in order, deduplicates provenance and records atom ids', () => {
+    const profiles = extractiveProfiles({
+      isolation: SCOPE,
+      atoms: ATOMS,
+      kinds: ['identity', 'preference'],
+      chars: 200,
+    });
+    expect(profiles).toHaveLength(2);
+    expect(profiles[0]).toMatchObject({
+      layer: 'l3',
+      key: 'identity',
+      text: 'Lives in Lisbon.\nWorks on compilers.',
+      sourceTurnIds: ['t1', 't3'],
+      sourceAtomIds: ['a1', 'a3'],
+      promptVersion: 'profile-fold-v1',
+      producer: 'fold',
+    });
+    expect(profiles[1]?.sourceTurnIds).toEqual(['t2']);
+    expect(Object.isFrozen(profiles)).toBe(true);
+    expect(Object.isFrozen(profiles[0])).toBe(true);
+    expect(profiles[0]?.promptDigest).toMatch(/^[0-9a-f]{16}$/);
+    expect(profiles[0]?.isolation).toEqual(SCOPE);
+  });
+
+  it('stops at the ceiling, skips blank atoms and skips kinds with no usable atom', () => {
+    const profiles = extractiveProfiles({
+      isolation: SCOPE,
+      atoms: [
+        { id: 'a1', kind: 'identity', text: 'One.', sourceTurnIds: ['t1'] },
+        { id: 'b', kind: 'identity', text: '   ', sourceTurnIds: ['t2'] },
+        { id: 'a2', kind: 'identity', text: 'Two is longer.', sourceTurnIds: ['t3'] },
+      ],
+      kinds: ['identity', 'missing'],
+      chars: 8,
+    });
+    expect(profiles).toHaveLength(1);
+    expect(profiles[0]?.text).toBe('One.');
+    expect(profiles[0]?.sourceAtomIds).toEqual(['a1']);
+    expect(
+      extractiveProfiles({ isolation: SCOPE, atoms: [], kinds: ['identity'], chars: 10 }),
+    ).toEqual([]);
+  });
+
+  it('reports an injected prompt version and tokenizer identity', () => {
+    const tokenizer = createTokenizer({ segmenter: null });
+    const [profile] = extractiveProfiles({
+      isolation: SCOPE,
+      atoms: ATOMS,
+      kinds: ['identity'],
+      chars: 100,
+      promptVersion: 'profile-fold-v2',
+      tokenizer,
+    });
+    expect(profile?.promptVersion).toBe('profile-fold-v2');
+    expect(profile?.tokenizerId).toBe(tokenizer.id);
+    expect(profile?.tokenizerVersion).toBe(tokenizer.version);
+  });
+
+  it('refuses bad ceilings, declarations, atom ids and provenance', () => {
+    const base = { isolation: SCOPE, atoms: ATOMS, kinds: ['identity'], chars: 100 };
+    expect(() => extractiveProfiles({ ...base, chars: 0 })).toThrow(/positive integer/);
+    expect(() => extractiveProfiles({ ...base, kinds: [] })).toThrow(/at least one atom kind/);
+    expect(() => extractiveProfiles({ ...base, kinds: ['identity', 'identity'] })).toThrow(
+      /declared twice/,
+    );
+    expect(() => extractiveProfiles({ ...base, kinds: [' '] })).toThrow(/kind must not be blank/);
+    expect(() =>
+      extractiveProfiles({
+        ...base,
+        atoms: [{ id: ' ', kind: 'identity', text: 'x', sourceTurnIds: ['t'] }],
+      }),
+    ).toThrow(/atom id must not be blank/);
+    expect(() =>
+      extractiveProfiles({
+        ...base,
+        atoms: [{ id: 'a1', kind: 'identity', text: 'x', sourceTurnIds: [] }],
+      }),
+    ).toThrow(/no provenance/);
+    expect(() => extractiveProfiles({ ...base, isolation: { userId: 'u1' } as never })).toThrow(
+      /isolation agentId/,
+    );
+  });
+});
+
+describe('layer trace wiring in the lazy memo', () => {
+  it('admits against the quota, records a content-free event and reports usage', async () => {
+    const events: unknown[] = [];
+    const trace = createLayerTrace({ onEvent: (event) => events.push(event) });
+    const lazy = createLazySessionSummaries({
+      summarize: makeSummaryProducer(),
+      promptVersion: 'v1',
+      trace,
+    });
+    const summary = await lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
+    expect(trace.usage()).toEqual({
+      calls: 1,
+      chars: TURNS.reduce((total, turn) => total + turn.content.length, 0),
+      costCny: 0,
+    });
+    expect(events).toEqual([
+      {
+        layer: 'l2',
+        producer: 'summary',
+        outcome: 'ok',
+        durationMs: expect.any(Number),
+        chars: summary.text.length,
+        retryable: null,
+      },
+    ]);
+    expect(JSON.stringify(events)).not.toContain('Lisbon');
+  });
+
+  it('refuses a call over the quota before the producer runs', async () => {
+    const summarize = vi.fn(makeSummaryProducer());
+    const trace = createLayerTrace({ quota: { maxCalls: 1 } });
+    const lazy = createLazySessionSummaries({ summarize, promptVersion: 'v1', trace });
+    await lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
+    await expect(
+      lazy.summaryOf({ sessionId: 's2', turns: TURNS, isolation: SCOPE }),
+    ).rejects.toMatchObject({ kind: 'budget', layer: 'l2', retryable: false });
+    expect(summarize).toHaveBeenCalledTimes(1);
+    expect(trace.usage().calls).toBe(1);
+  });
+
+  it('records the failure kind when the producer throws or returns a refused record', async () => {
+    const trace = createLayerTrace();
+    const failing = createLazySessionSummaries({
+      summarize: () => {
+        throw new Error('upstream down');
+      },
+      promptVersion: 'v1',
+      trace,
+    });
+    await expect(
+      failing.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE }),
+    ).rejects.toMatchObject({ kind: 'provider' });
+
+    const refusing = createLazySessionSummaries({
+      summarize: makeSummaryProducer({ text: '' }),
+      promptVersion: 'v1',
+      trace,
+    });
+    await expect(
+      refusing.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE }),
+    ).rejects.toMatchObject({ kind: 'refused' });
+    expect(trace.events().map((event) => [event.outcome, event.retryable])).toEqual([
+      ['provider', true],
+      ['refused', false],
+    ]);
   });
 });

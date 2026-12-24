@@ -210,6 +210,8 @@ describe('what one erasure removes, surface by surface', () => {
       vectors: 0,
       turns: 0,
       atoms: 0,
+      summaries: 0,
+      profiles: 0,
     });
 
     // The tombstone: identity and timeline survive, every copy of the wording does not.
@@ -283,6 +285,8 @@ describe('what one erasure removes, surface by surface', () => {
       vectors: 0,
       turns: 0,
       atoms: 0,
+      summaries: 0,
+      profiles: 0,
     });
 
     const [kept] = await w.writer.releases();
@@ -346,7 +350,16 @@ describe('the record', () => {
       acknowledged: ERASURE_TOKEN,
       requestedAt: START,
       completedAt: START,
-      removed: { facts: 1, cards: 1, releases: 0, vectors: 0, turns: 0, atoms: 0 },
+      removed: {
+        facts: 1,
+        cards: 1,
+        releases: 0,
+        vectors: 0,
+        turns: 0,
+        atoms: 0,
+        summaries: 0,
+        profiles: 0,
+      },
     });
   });
 
@@ -468,6 +481,8 @@ describe('the record', () => {
       vectors: 0,
       turns: 0,
       atoms: 0,
+      summaries: 0,
+      profiles: 0,
     });
     for (const reading of await residue(w, 'Falcon')) expect(reading.hits).toBe(0);
   });

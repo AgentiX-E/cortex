@@ -2871,6 +2871,56 @@ Five things about it are the contract:
   room too small to hold the prefix and separator is refused; an empty isolation filter on `list`/`get`
   throws `IsolationError`.
 
+### 6.14.5 Folding L3 profiles, and tracing layer calls under a quota
+
+L3 profiles fold L1 atoms of declared kinds deterministically: `extractiveProfiles` makes one slot
+per kind, copies the ordered union of the atoms' turn ids as provenance, and records the atom ids it
+printed — no model call. `createLayeredProfileStore` is its isolation-filtered, erasable surface.
+`createLayerTrace` is the quota and event contract for layer calls: `admit` reserves a call against
+`maxCalls`, `maxChars` and `maxCostCny` before the producer runs, and a call over a limit is refused
+with `kind: 'budget'`, `retryable: false`; `complete` records a content-free event.
+
+```ts
+import {
+  createLayerTrace,
+  createLayeredProfileStore,
+  extractiveProfiles,
+} from '@agentix-e/cortex-memory';
+
+const scope = { teamId: 'team-a', userId: 'u1', agentId: 'a1', sessionId: 's-1' };
+const profiles = extractiveProfiles({
+  isolation: scope,
+  atoms: [
+    { id: 'atom-1', kind: 'identity', text: 'Lives in Lisbon.', sourceTurnIds: ['turn-1'] },
+    { id: 'atom-2', kind: 'preference', text: 'Prefers window seats.', sourceTurnIds: ['turn-2'] },
+  ],
+  kinds: ['identity'],
+  chars: 400,
+});
+
+const store = createLayeredProfileStore();
+for (const profile of profiles) store.put(profile);
+console.log(store.get('identity', { teamId: 'team-a' })?.text);
+console.log(store.held(['turn-1']), store.forget(['turn-1']));
+
+const trace = createLayerTrace({ quota: { maxCalls: 1, maxChars: 10_000 } });
+const refused = trace.admit({ layer: 'l2', producer: 'summary', chars: 2_000 });
+trace.complete({ layer: 'l2', producer: 'summary', outcome: 'ok', durationMs: 12, chars: 400 });
+console.log(refused, trace.usage(), trace.events().length);
+```
+
+Four things about it are the contract:
+
+- **The fold reads declared kinds only.** An atom of an undeclared kind is ignored; a declared kind
+  with no non-blank atom produces no slot; the first atom that does not fit ends that slot.
+- **Provenance is the provenance of the atoms.** `sourceTurnIds` is the ordered, de-duplicated union
+  of the included atoms' turn ids and `sourceAtomIds` names the atoms printed, so erasing a turn id
+  reaches the profile through `held`/`forget`.
+- **A quota refuses before the call.** `admit` checks all declared ceilings and leaves usage
+  untouched on refusal; `complete` records a frozen, content-free event and reports `retryable`.
+- **The trace carries no text.** Events describe layer, producer, outcome, duration, characters and
+  retryability only — nothing an erasure would have to chase.
+
 ### 6.15 Five mechanisms that used to require building the class by hand
 
 `CortexMemory` has thirty optional fields. `assembleMemory` is the function this page tells you to call, and

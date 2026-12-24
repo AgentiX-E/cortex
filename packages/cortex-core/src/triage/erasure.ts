@@ -237,6 +237,24 @@ export type ErasureRecord = {
      * cache" rather than as zero. Every record written since carries it.
      */
     readonly atoms: number;
+    /**
+     * L2 session summaries erased, from the layered summary surface
+     * (`DESIGN-LAYERED-MEMORY.md` §6).
+     *
+     * The tenth surface. A summary is derived from turns and carries their ids as provenance, so an
+     * erasure that names one of those turns has to reach the summary as well -- otherwise the turn is
+     * gone while a sentence about it stays readable. Zero when the session was handed no summary
+     * surface, which is truthful for a deployment that never produced one.
+     */
+    readonly summaries: number;
+    /**
+     * L3 profile slots erased, from the layered profile surface.
+     *
+     * The eleventh surface, and separate from `summaries` because an L3 slot folds atoms from several
+     * sessions: folding the two counts would make the record stop saying how much of each kind of
+     * derived text went.
+     */
+    readonly profiles: number;
   };
 };
 
@@ -280,6 +298,8 @@ export function erasureWarning(
     vectors: number;
     turns: number;
     atoms: number;
+    summaries: number;
+    profiles: number;
   },
 ): string {
   return [
@@ -290,6 +310,8 @@ export function erasureWarning(
     `  cached vectors:   ${String(found.vectors)} (a vector cannot be read back as text, but it answers "was this stored?")`,
     `  transcript turns: ${String(found.turns)} (the same wording, anywhere it appears in the corpus)`,
     `  derived atoms:    ${String(found.atoms)} (text the model derived from a turn, which erases with it)`,
+    `  session summaries: ${String(found.summaries)} (L2 text derived from the turn, reachable by provenance)`,
+    `  profile slots:    ${String(found.profiles)} (L3 slots folded from those atoms)`,
     'nothing of the wording is kept -- not a copy, not a hash: a hash of a guessable sentence is an',
     'oracle, not a redaction. The id is burned, so a later admission cannot reuse it.',
     `to proceed, pass acknowledge: ${JSON.stringify(ERASURE_TOKEN)}`,
@@ -342,7 +364,16 @@ export class ErasureLog {
       acknowledged: record.acknowledged,
       requestedAt: record.at,
       completedAt: null,
-      removed: { facts: 0, cards: 0, releases: 0, vectors: 0, turns: 0, atoms: 0 },
+      removed: {
+        facts: 0,
+        cards: 0,
+        releases: 0,
+        vectors: 0,
+        turns: 0,
+        atoms: 0,
+        summaries: 0,
+        profiles: 0,
+      },
     };
     await this.federation.put(`private/${this.table}`, opened.id, opened);
     return opened;

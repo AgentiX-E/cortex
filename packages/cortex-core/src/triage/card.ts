@@ -161,6 +161,16 @@ export type CardQueueOptions = {
    * zero is true.
    */
   atoms?: TextEraser | undefined;
+  /**
+   * L2 session summaries, when the deployment keeps a layered summary surface.
+   *
+   * A fourth eraser rather than a second use of {@link atoms}, for the same reason `turns` and `atoms`
+   * are separate: the counts have to stay separate. A summary is derived from a session's turns, so a
+   * wording that names a turn has to remove the summary that cites it.
+   */
+  summaries?: TextEraser | undefined;
+  /** L3 profile slots, when the deployment keeps a layered profile surface. */
+  profiles?: TextEraser | undefined;
 };
 
 const DEFAULT_DECAY_MS = 180 * 24 * 60 * 60 * 1000;
@@ -211,6 +221,8 @@ export class CardQueue {
   /** The transcript this queue can erase, when the caller supplied one. */
   private readonly turns: TextEraser | undefined;
   private readonly atoms: TextEraser | undefined;
+  private readonly summaries: TextEraser | undefined;
+  private readonly profiles: TextEraser | undefined;
 
   constructor(federation: FederatedStorage, writer: TriageWriter, options: CardQueueOptions = {}) {
     this.federation = federation;
@@ -221,6 +233,8 @@ export class CardQueue {
     this.vectors = options.vectors;
     this.turns = options.turns;
     this.atoms = options.atoms;
+    this.summaries = options.summaries;
+    this.profiles = options.profiles;
     this.eraseLog = new ErasureLog(federation);
   }
 
@@ -577,6 +591,11 @@ export class CardQueue {
     // The ninth surface, beside the transcript and for the same reason: an atom is derived from a turn,
     // so a turn that is gone while its paraphrase is still in a memo is an erasure that left a copy.
     const atoms = (await this.atoms?.forget(plan.texts)) ?? 0;
+    // The tenth and eleventh surfaces: derived summaries and profiles, reachable from the turn by the
+    // provenance the layer records carry. Beside the atoms for the same reason -- an interrupted erasure
+    // must leave a record that says it was interrupted, so the record closes last.
+    const summaries = (await this.summaries?.forget(plan.texts)) ?? 0;
+    const profiles = (await this.profiles?.forget(plan.texts)) ?? 0;
     const record = await this.eraseLog.complete(
       opened,
       {
@@ -586,6 +605,8 @@ export class CardQueue {
         vectors,
         turns,
         atoms,
+        summaries,
+        profiles,
       },
       at,
     );
@@ -607,6 +628,8 @@ export class CardQueue {
     vectors: number;
     turns: number;
     atoms: number;
+    summaries: number;
+    profiles: number;
     texts: readonly string[];
   }> {
     const card = await this.get(id);
@@ -637,6 +660,8 @@ export class CardQueue {
       vectors: this.vectors?.held(texts) ?? 0,
       turns: (await this.turns?.held(texts)) ?? 0,
       atoms: (await this.atoms?.held(texts)) ?? 0,
+      summaries: (await this.summaries?.held(texts)) ?? 0,
+      profiles: (await this.profiles?.held(texts)) ?? 0,
       texts,
     };
   }

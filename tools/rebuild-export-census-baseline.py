@@ -18,7 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 RATIONALE = {
-    "layered-memory-api": """The L2 record contract and the zero-cost producer of `DESIGN-LAYERED-MEMORY.md` T2. `extractiveSessionSummary` is the no-model summary §7 asks a paid producer to be paired against: deterministic, provenance-carrying and bounded by a declared character ceiling. `createLazySessionSummaries` is the `(sessionId, promptVersion)` memo the design specifies -- single-flight, failure not memoised, and every returned record checked for key, prompt version, non-empty provenance and a text that is not blank -- with `erase(sessionId)` as the one forgetting hook it owns. `LayerFailure` and the `LayerError` / `LayerErrorKind` / `DerivedRecord` / `SessionSummary` / `MemoryLayer` shapes are what a host names to catch a refusal by `kind` instead of matching a message. Their only in-repo readers are `layers.test.ts` (24 tests, 100/100/100/100) and the public-entry import, because the layer is not wired into the prompt yet: §6 refuses a layer that cannot show an erasure surface and isolation, and that wiring is the next T2 step. Recorded as debt rather than deleted because deleting them would delete the baseline a paired reading needs; the day the partition and erasure surface land, these gain product callers and the group shrinks.""",
+    "layered-memory-api": "The L2 record contract and the zero-cost producer of `DESIGN-LAYERED-MEMORY.md` T2. `extractiveSessionSummary` is the no-model summary \u00a77 asks a paid producer to be paired against: deterministic, provenance-carrying and bounded by a declared character ceiling. `createLazySessionSummaries` is the `(sessionId, promptVersion)` memo the design specifies -- single-flight, failure not memoised, and every returned record checked for key, prompt version, non-empty provenance and a text that is not blank -- with `erase(sessionId)` as the one forgetting hook it owns. `LayerFailure` and the `LayerError` / `LayerErrorKind` / `DerivedRecord` / `SessionSummary` / `MemoryLayer` shapes are what a host names to catch a refusal by `kind` instead of matching a message. Their only in-repo readers are `layers.test.ts` (24 tests, 100/100/100/100) and the public-entry import, because the layer is not wired into the prompt yet: \u00a76 refuses a layer that cannot show an erasure surface and isolation, and that wiring is the next T2 step. Recorded as debt rather than deleted because deleting them would delete the baseline a paired reading needs; the day the partition and erasure surface land, these gain product callers and the group shrinks. Update (T2 remainder, T4, 2026-12-24): `extractiveProfiles` is the deterministic L3 fold (declared atom kinds only, ordered union of atom provenance as `sourceTurnIds`, printed atom ids in `sourceAtomIds`, no model call); every derived record also reports `promptDigest` (FNV-1a of the producer prompt, never the text); `createLazySessionSummaries` accepts a `createLayerTrace` for pre-call quota admission (`maxCalls`, `maxChars`, `maxCostCny`) and content-free events; `createLayeredSummaryStore` and `createLayeredProfileStore` are isolation-filtered `TextEraser` surfaces and both are registered in `DisclosureSession`'s erasure census (`summaries` and `profiles` on `ErasureRecord`), so the erasure path is a product caller; `partitionedBuildPrompt` can relocate the exact `routeInstructions` bytes into the stable prefix while `buildPrompt` stays byte-identical; readers are `layers.test.ts`, `layer-prompt.test.ts`, `layer-store.test.ts`, `layer-trace.test.ts` (60 tests, 100/100/100/100 across the four files), the erasure suites and the compiled manual sections \u00a76.14.4/\u00a76.14.5.",
+
     "host-integration-api": (
         "The host integration contract added for issue #8: deterministic corpus snapshots "
         "(`snapshotCorpus`, `snapshotBodyJson`, `snapshotDigest`, `verifyCorpusSnapshot`, "
@@ -320,6 +321,7 @@ DOMAIN_TOOLS_PATH = "cortex-ai/src/agent/domain-tools.ts"
 LAYERS_PATH = "cortex-memory/src/layers.ts"
 LAYER_PROMPT_PATH = "cortex-memory/src/layer-prompt.ts"
 LAYER_STORE_PATH = "cortex-memory/src/layer-store.ts"
+LAYER_TRACE_PATH = "cortex-memory/src/layer-trace.ts"
 OAEI_PATH = "cortex-eval/src/ontology-oaei.ts"
 OAEI_ORACLE_PATH = "cortex-eval/src/ontology-oaei-oracle.ts"
 DISO_PATH = "cortex-eval/src/ontology-diso.ts"
@@ -440,7 +442,12 @@ def category(orphan: str) -> str:
         # fused retriever (semantic + BM25 + entity scores), which this repository does not ship.
         # Its own paragraph so the reason it is debt -- no harness wires it into retrieval yet -- survives.
         return "hybrid-retrieval-scoring-api"
-    if path.endswith(LAYERS_PATH) or path.endswith(LAYER_PROMPT_PATH) or path.endswith(LAYER_STORE_PATH):
+    if (
+        path.endswith(LAYERS_PATH)
+        or path.endswith(LAYER_PROMPT_PATH)
+        or path.endswith(LAYER_STORE_PATH)
+        or path.endswith(LAYER_TRACE_PATH)
+    ):
         # Layered-memory T2: the L2 record contract and its zero-cost producer. Its reader is a host
         # application until the prompt partition and erasure surface wire it; recording it as its own
         # group keeps that retirement signal visible.

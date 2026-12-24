@@ -32,6 +32,12 @@ import {
 } from '@agentix-e/cortex-core';
 import { SqliteStorage } from '@agentix-e/cortex-storage/sqlite';
 import { DisclosureSession } from '../disclosure/session.js';
+import {
+  createLayeredProfileStore,
+  createLayeredSummaryStore,
+  extractiveProfiles,
+  extractiveSessionSummary,
+} from '../index.js';
 
 const START = 1_700_000_000_000;
 
@@ -135,6 +141,8 @@ describe('erasing through the session', () => {
       vectors: 0,
       turns: 0,
       atoms: 0,
+      summaries: 0,
+      profiles: 0,
     });
     // `atoms: 0` is the truthful count for a boundary whose owner ran no extraction path: the erasure
     // could not reach a memo, and zero is what it found there.
@@ -145,6 +153,8 @@ describe('erasing through the session', () => {
       vectors: 0,
       turns: 0,
       atoms: 0,
+      summaries: 0,
+      profiles: 0,
     });
 
     // 1. The four read paths a person and a colleague actually use.
@@ -318,5 +328,76 @@ describe('the ninth surface: atoms derived from the erased sentence', () => {
 
     expect(cache.forget([SECRET])).toBe(1);
     expect(cache.held([SECRET])).toBe(0);
+  });
+});
+
+/**
+ * The tenth and eleventh surfaces, through the boundary a deployment constructs.
+ *
+ * `layer-store.test.ts` proves each store erases; only a session proves the boundary was handed it.
+ * A summary and a profile cite the turn id in their provenance, so erasing the card id must reach
+ * both, and the erasure record must count what each surface lost.
+ */
+describe('the tenth and eleventh surfaces: L2 summaries and L3 profiles', () => {
+  it('counts and erases summaries and profiles derived from the erased id', async () => {
+    const parts = stores();
+    const summaries = createLayeredSummaryStore();
+    const profiles = createLayeredProfileStore();
+    const witnessed = new DisclosureSession({
+      private: parts.private,
+      shared: parts.shared,
+      now: () => START,
+      summaries,
+      profiles,
+    });
+
+    await witnessed.say(SECRET, { id: 'm1' });
+    const scope = { userId: 'u1', agentId: 'a1', sessionId: 's1' };
+    summaries.put(
+      extractiveSessionSummary({
+        sessionId: 's1',
+        isolation: scope,
+        turns: [{ id: 'm1', content: SECRET }],
+        chars: 500,
+      }),
+    );
+    for (const profile of extractiveProfiles({
+      isolation: scope,
+      atoms: [{ id: 'atom-1', kind: 'identity', text: 'Code name Falcon.', sourceTurnIds: ['m1'] }],
+      kinds: ['identity'],
+      chars: 500,
+    })) {
+      profiles.put(profile);
+    }
+
+    await expect(
+      witnessed.forget('m1', { acknowledge: 'yes', reason: 'user-request' }),
+    ).rejects.toThrow(/session summaries:\s+1/);
+    await expect(
+      witnessed.forget('m1', { acknowledge: 'yes', reason: 'user-request' }),
+    ).rejects.toThrow(/profile slots:\s+1/);
+
+    const { record } = await witnessed.forget('m1', {
+      acknowledge: ERASURE_TOKEN,
+      reason: 'user-request',
+    });
+    expect(record.removed.summaries).toBe(1);
+    expect(record.removed.profiles).toBe(1);
+    expect(summaries.held(['m1'])).toBe(0);
+    expect(summaries.size()).toBe(0);
+    expect(profiles.held(['m1'])).toBe(0);
+    expect(profiles.size()).toBe(0);
+  });
+
+  it('reports zero for both surfaces when the session was handed neither', async () => {
+    const parts = stores();
+    const plain = session(parts);
+    await plain.say(SECRET, { id: 'z1' });
+    const { record } = await plain.forget('z1', {
+      acknowledge: ERASURE_TOKEN,
+      reason: 'user-request',
+    });
+    expect(record.removed.summaries).toBe(0);
+    expect(record.removed.profiles).toBe(0);
   });
 });

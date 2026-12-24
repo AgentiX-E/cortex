@@ -117,11 +117,74 @@ describe('createTokenizer: CJK text is segmented into words', () => {
   });
 });
 
+describe('createTokenizer: non-CJK non-Latin scripts', () => {
+  it('keeps spaced-script words whole, lowercased and offset, in source order with Latin', () => {
+    const tokenizer = createTokenizer();
+    const text = 'Привет, мир! Hello Ελλάδα 2025';
+    expect(tokenizer.tokens(text)).toEqual([
+      { term: 'привет', at: 0 },
+      { term: 'мир', at: 8 },
+      { term: 'hello', at: 13 },
+      { term: 'ελλάδα', at: 19 },
+      { term: '2025', at: 26 },
+    ]);
+  });
+
+  it('keeps Arabic and Devanagari runs as words, marks included', () => {
+    const text = 'مرحبا بالعالم नमस्ते दुनिया';
+    const tokens = createTokenizer().tokens(text);
+    expect(tokens.map((token) => token.term)).toEqual(['مرحبا', 'بالعالم', 'नमस्ते', 'दुनिया']);
+    for (const token of tokens) {
+      expect(text.slice(token.at, token.at + token.term.length).toLowerCase()).toBe(token.term);
+    }
+  });
+
+  it('uses deterministic code-point bigrams for unspaced scripts in the fallback', () => {
+    const tokenizer = createTokenizer({ segmenter: null });
+    expect(tokenizer.tokens('ไทย')).toEqual([
+      { term: 'ไท', at: 0 },
+      { term: 'ทย', at: 1 },
+    ]);
+    expect(tokenizer.tokens('ภาษาไทย')).toEqual([
+      { term: 'ภา', at: 0 },
+      { term: 'าษ', at: 1 },
+      { term: 'ษา', at: 2 },
+      { term: 'าไ', at: 3 },
+      { term: 'ไท', at: 4 },
+      { term: 'ทย', at: 5 },
+    ]);
+  });
+
+  it('segments unspaced scripts with the injected segmenter', () => {
+    const fake = {
+      *segment(input: string) {
+        for (let index = 0; index < input.length; index += 2) {
+          yield { segment: input.slice(index, index + 2), index, isWordLike: true };
+        }
+      },
+    };
+    const tokenizer = createTokenizer({ segmenter: fake });
+    expect(tokenizer.tokens('カタカナ')).toEqual([
+      { term: 'カタ', at: 0 },
+      { term: 'カナ', at: 2 },
+    ]);
+  });
+
+  it('leaves a CJK sentence byte-identical when a Cyrillic word sits beside it', () => {
+    const text = '偏好TypeScript Привет';
+    expect(createTokenizer().tokens(text)).toEqual([
+      { term: '偏好', at: 0 },
+      { term: 'typescript', at: 2 },
+      { term: 'привет', at: 13 },
+    ]);
+  });
+});
+
 describe('createTokenizer: the deterministic fallback', () => {
   it('uses overlapping code-point bigrams when no segmenter is injected', () => {
     const tokenizer = createTokenizer({ segmenter: null });
     expect(tokenizer.id).toBe('cjk-bigram');
-    expect(tokenizer.version).toBe('v1');
+    expect(tokenizer.version).toBe('v2');
     expect(tokenizer.degraded).toBe(true);
     expect(tokenizer.tokens('五月去日本旅行')).toEqual([
       { term: '五月', at: 0 },

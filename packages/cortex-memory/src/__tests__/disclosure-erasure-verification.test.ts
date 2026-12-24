@@ -55,7 +55,16 @@ const completed: ErasureRecord = {
   acknowledged: ERASURE_TOKEN,
   requestedAt: START,
   completedAt: START,
-  removed: { facts: 1, cards: 1, releases: 0, vectors: 0, turns: 0, atoms: 0 },
+  removed: {
+    facts: 1,
+    cards: 1,
+    releases: 0,
+    vectors: 0,
+    turns: 0,
+    atoms: 0,
+    summaries: 0,
+    profiles: 0,
+  },
 };
 
 const open: { storage: SqliteStorage; dir: string }[] = [];
@@ -245,7 +254,16 @@ describe('verifyErasure through the session', () => {
       acknowledged: ERASURE_TOKEN,
       requestedAt: START,
       completedAt: null,
-      removed: { facts: 0, cards: 0, releases: 0, vectors: 0, turns: 0, atoms: 0 },
+      removed: {
+        facts: 0,
+        cards: 0,
+        releases: 0,
+        vectors: 0,
+        turns: 0,
+        atoms: 0,
+        summaries: 0,
+        profiles: 0,
+      },
     });
     const session = new DisclosureSession({
       private: parts.private,

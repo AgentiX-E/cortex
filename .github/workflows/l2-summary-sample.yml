@@ -1,0 +1,87 @@
+name: L2 summary sample
+
+# One bounded paid reading: 50 sessions summarised by DeepSeek `deepseek-chat`, hard CNY cap,
+# compared against the zero-cost extractive producer on the same sessions.
+#
+# Why dispatch-only: it spends money, and the cap is an input. The script refuses a call that would
+# cross `budget_cny` at the repository's conservative peak rates (2 CNY/M prompt, 8 CNY/M
+# completion), so the cap is a bound on what the run can spend, not a hope.
+on:
+  workflow_dispatch:
+    inputs:
+      sessions:
+        description: 'Sessions to summarise (evenly spaced distinct session ids, sorted)'
+        required: false
+        default: '50'
+        type: string
+      budget_cny:
+        description: 'Hard CNY cap for the whole run (checked before every call)'
+        required: false
+        default: '2'
+        type: string
+      model:
+        description: 'DeepSeek model id'
+        required: false
+        default: 'deepseek-chat'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sample:
+    name: L2 summary sample (DeepSeek, capped)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Download LongMemEval-S
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p "${{ github.workspace }}/data"
+          curl -fL --retry 3 --retry-delay 5 \
+            -H "Authorization: Bearer ${HF_TOKEN}" \
+            -o "${{ github.workspace }}/data/longmemeval_s_cleaned.json" \
+            "https://huggingface.co/datasets/xiaowu0162/longmemeval-cleaned/resolve/main/longmemeval_s_cleaned.json"
+          sha256sum "${{ github.workspace }}/data/longmemeval_s_cleaned.json"
+
+      - name: Run the 50-session sample
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          set -euo pipefail
+          node tools/l2-summary-sample.mjs \
+            --dataset "${{ github.workspace }}/data/longmemeval_s_cleaned.json" \
+            --out "${{ github.workspace }}/data/l2-summary-sample.json" \
+            --sessions "${{ inputs.sessions }}" \
+            --budget-cny "${{ inputs.budget_cny }}" \
+            --model "${{ inputs.model }}"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: l2-summary-sample
+          path: data/l2-summary-sample.json
+          if-no-files-found: warn

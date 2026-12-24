@@ -684,6 +684,16 @@ export type PromptOptions = {
   /** Upper bound on prompt length in UTF-16 code units. */
   maxChars?: number;
   /**
+   * Omit the route instruction block from the prompt body while still reserving its characters.
+   *
+   * Opt-in and only meaningful to `partitionedBuildPrompt` with `relocateInstructions`, which prints
+   * the instruction in the stable prefix and asks the builder for the dynamic body alone. The room
+   * is still spent on it first, so the priority order -- instructions before question before
+   * evidence -- is unchanged; only where the block is printed moves. Absent means the legacy prompt,
+   * byte for byte.
+   */
+  omitRouteInstructions?: boolean;
+  /**
    * Upper bound on the **evidence** this prompt carries, in rendered characters. Absent means the total
    * room is the only bound.
    *
@@ -2674,6 +2684,21 @@ function instructionsFor(
 }
 
 /**
+ * The route instruction block `buildPrompt` would print for this contract and these options.
+ *
+ * Exported for `partitionedBuildPrompt`: relocating the instruction into the stable prefix needs the
+ * exact same bytes the legacy tail would have carried, and a second copy of the selection rules
+ * would be a second definition of what the reader was told.
+ */
+export function routeInstructions(
+  contract: PromptContract,
+  options: { readonly questionDate?: string; readonly ask?: EvidenceAsk } = {},
+): string {
+  const date = contract === 'temporal' ? options.questionDate : undefined;
+  return instructionsFor(contract, date, options.ask);
+}
+
+/**
  * What one turn contributes to the rendering, under an optional per-turn cap.
  *
  * A single predicate with two readers -- the baseline renderer and the sourced one -- so a
@@ -3834,22 +3859,26 @@ export function buildPrompt(
   // reappeared later. Computing it here is what makes that disagreement
   // unrepresentable rather than merely tested for.
   const instruction = instructionsFor(contract, date, options.ask);
+  const omitInstruction = options.omitRouteInstructions === true;
 
   // Absent or empty means the array is the one every archived run produced, byte for byte. The block sits
   // between the evidence and the question because it is *about* the evidence: a reader that met it before
   // the turns would be told which value is current without having seen either.
   const updates = options.knownUpdates ?? [];
-  const prompt = [
+  const body = [
     evidenceBlock,
     '',
     ...(updates.length === 0 ? [] : ['UPDATES:', ...updates, '']),
     `QUESTION: ${question}`,
-    '',
-    instruction,
-  ].join('\n');
+  ];
+  const prompt = (omitInstruction ? body : [...body, '', instruction]).join('\n');
 
+  // When the caller prints the instruction outside this prompt, the character budget still reserves
+  // it: the fast path and `fitToBudget` must spend the same room, or a short body would slip past a
+  // budget that the budget path would have refused.
+  const reserved = omitInstruction ? instruction.length : 0;
   if (
-    prompt.length <= maxChars &&
+    prompt.length + reserved <= maxChars &&
     (options.maxEvidenceChars === undefined || evidence.length <= options.maxEvidenceChars)
   ) {
     // `ordered`, not `turns`: this path carries every admitted turn, so the promoted list is the whole
@@ -3904,6 +3933,7 @@ export function buildPrompt(
     undefined,
     options.maxEvidenceChars,
     options.knownUpdates ?? [],
+    !omitInstruction,
   );
 }
 
@@ -4102,6 +4132,7 @@ function fitToBudget(
    * on, and these lines are owed to the reader whether or not a single turn fits.
    */
   updates: readonly string[] = [],
+  printInstruction = true,
 ): AssembledPrompt {
   const SEPARATOR = '\n\n';
 
@@ -4112,20 +4143,23 @@ function fitToBudget(
   // priorities were already spent, so it can only violate them.
   const instruction = truncateCodePointSafe(instructionText, maxChars);
   if (instruction.length === 0) return { prompt: '', evidenceChars: 0, carried: [] };
+  const printed = printInstruction ? instruction : '';
 
   let remaining = maxChars - instruction.length;
-  if (remaining < SEPARATOR.length) return { prompt: instruction, evidenceChars: 0, carried: [] };
-  remaining -= SEPARATOR.length;
+  if (remaining < SEPARATOR.length) return { prompt: printed, evidenceChars: 0, carried: [] };
+  // The separator after the instruction exists only where the instruction is printed; when the
+  // caller put it in the stable prefix, that gap is already paid outside this room.
+  if (printInstruction) remaining -= SEPARATOR.length;
 
   const questionLine = truncateCodePointSafe(`QUESTION: ${question}`, remaining);
   if (questionLine.length === 0) {
-    return { prompt: instruction, evidenceChars: 0, carried: [] };
+    return { prompt: printed, evidenceChars: 0, carried: [] };
   }
   remaining -= questionLine.length;
 
   if (remaining < SEPARATOR.length) {
     return {
-      prompt: `${instruction}${SEPARATOR}${questionLine}`,
+      prompt: printInstruction ? `${instruction}${SEPARATOR}${questionLine}` : questionLine,
       evidenceChars: 0,
       carried: [],
     };
@@ -4222,7 +4256,11 @@ function fitToBudget(
     if (selected.evidence.length === 0) {
       // Unchanged, including the order: with nothing to carry, this is the prompt the two earlier
       // versions converged on, and the budget sweep pins it.
-      return { prompt: `${instruction}${SEPARATOR}${questionLine}`, evidenceChars: 0, carried: [] };
+      return {
+        prompt: printInstruction ? `${instruction}${SEPARATOR}${questionLine}` : questionLine,
+        evidenceChars: 0,
+        carried: [],
+      };
     }
 
     // The selecting path knows its set, so it hands it over rather than having the
@@ -4254,7 +4292,9 @@ function fitToBudget(
     plan.recount?.(ordered);
 
     return {
-      prompt: assembleSections([...sections, questionLine], instruction, assembly),
+      prompt: printInstruction
+        ? assembleSections([...sections, questionLine], instruction, assembly)
+        : [...sections, questionLine].join(SEPARATOR),
       evidenceChars: evidence.length,
       carried: ordered,
       ...(ordered.length === 0 || plan.tally === undefined

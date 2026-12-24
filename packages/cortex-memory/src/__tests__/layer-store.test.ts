@@ -7,8 +7,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  createLayeredProfileStore,
   createLayeredSummaryStore,
+  extractiveProfiles,
   extractiveSessionSummary,
+  type Profile,
   type SessionSummary,
 } from '../index.js';
 
@@ -115,5 +118,63 @@ describe('createLayeredSummaryStore', () => {
       store.put(summary({ isolation: { userId: 'u1', agentId: '', sessionId: 's-1' } })),
     ).toThrow(/isolation agentId/);
     expect(() => store.list({})).toThrow(/must name at least one dimension/);
+  });
+});
+
+describe('createLayeredProfileStore', () => {
+  function profile(overrides: Partial<Profile> = {}): Profile {
+    const [first] = extractiveProfiles({
+      isolation: A,
+      atoms: [
+        { id: 'atom-1', kind: 'identity', text: 'Lives in Lisbon.', sourceTurnIds: ['turn-1'] },
+      ],
+      kinds: ['identity'],
+      chars: 200,
+    });
+    return { ...(first as Profile), ...overrides };
+  }
+
+  it('stores, filters by isolation and erases by wording, provenance or slot key', () => {
+    const store = createLayeredProfileStore();
+    store.put(profile());
+    expect(store.size()).toBe(1);
+    expect(store.get('identity', { teamId: 'team-a' })?.text).toBe('Lives in Lisbon.');
+    expect(store.get('identity', { teamId: 'team-b' })).toBeUndefined();
+    expect(store.list({ userId: 'u1' })).toHaveLength(1);
+    expect(store.list({ teamId: 'team-b' })).toEqual([]);
+    expect(store.held(['Lisbon'])).toBe(1);
+    expect(store.held(['turn-1'])).toBe(1);
+    expect(store.held(['identity'])).toBe(1);
+    expect(store.forget(['turn-1'])).toBe(1);
+    expect(store.held(['Lisbon'])).toBe(0);
+
+    store.put(profile());
+    store.put(profile({ isolation: B }));
+    expect(store.eraseProfile('identity')).toBe(2);
+    expect(store.size()).toBe(0);
+    expect(store.eraseProfile('identity')).toBe(0);
+  });
+
+  it('refuses a summary record, malformed fields and an empty filter', () => {
+    const store = createLayeredProfileStore();
+    const summary = extractiveSessionSummary({
+      sessionId: 's-1',
+      isolation: A,
+      turns: [{ id: 'turn-1', content: 'Hello.' }],
+      chars: 50,
+    });
+    expect(() => store.put(summary as unknown as Profile)).toThrow(/only l3/);
+    expect(() => store.put(profile({ key: '  ' }))).toThrow(/key must not be blank/);
+    expect(() => store.put(profile({ text: ' ' }))).toThrow(/text must not be blank/);
+    expect(() => store.put(profile({ sourceTurnIds: [] }))).toThrow(/provenance must not be empty/);
+    expect(() => store.list({})).toThrow(/must name at least one dimension/);
+  });
+
+  it('freezes the stored copy', () => {
+    const store = createLayeredProfileStore();
+    store.put(profile());
+    const stored = store.get('identity', { teamId: 'team-a' });
+    expect(Object.isFrozen(stored)).toBe(true);
+    expect(Object.isFrozen(stored?.sourceTurnIds)).toBe(true);
   });
 });

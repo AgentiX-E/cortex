@@ -1,7 +1,8 @@
 # Design: the tokenizer contract
 
-> Status: implemented (T0 of the TencentDB-Agent-Memory adoption plan). Package: `@agentix-e/cortex-core`
-> (`src/text/tokenizer.ts`), consumed by `@agentix-e/cortex-memory` (`src/relevance.ts`).
+> Status: implemented (T0 of the TencentDB-Agent-Memory adoption plan, extended to non-CJK non-Latin
+> scripts). Package: `@agentix-e/cortex-core` (`src/text/tokenizer.ts`), consumed by
+> `@agentix-e/cortex-memory` (`src/relevance.ts`).
 > Tests: `cortex-core/src/__tests__/text-tokenizer.test.ts`, `cortex-memory/src/__tests__/relevance-cjk.test.ts`.
 
 ## The problem this replaces
@@ -27,7 +28,7 @@ export type TokenizerToken = { readonly term: string; readonly at: number };
 
 export interface Tokenizer {
   readonly id: string;          // 'cjk-icu' | 'cjk-bigram'
-  readonly version: string;     // 'icu-<8 hex>' | 'v1'
+  readonly version: string;     // 'icu-<8 hex>' | 'v2'
   readonly degraded: boolean;   // true when the bigram fallback is active
   tokens(text: string): readonly TokenizerToken[];
   terms(text: string): readonly string[];
@@ -53,7 +54,15 @@ can cut the source text without a second tokenizer.
    with `isWordLike !== false` become terms. Segmentation is applied **inside** a maximal CJK run, so it never
    merges a Latin word into a Chinese one.
 
-This is additive: the English path is the old path, and the Chinese path is the new one.
+3. **Other scripts are tokenized too.** A gap between CJK runs is scanned for Unicode letter/mark/number
+   runs (`[\p{L}\p{M}\p{N}]+`). A **spaced script** (Cyrillic, Greek, Arabic, Hebrew, Devanagari, Hangul, ...)
+   keeps a word as one lowercased term at the run's UTF-16 offset. An **unspaced script** (kana, Thai, Lao,
+   Khmer, Myanmar) is segmented like CJK — the runtime's segmenter when available, overlapping code-point
+   bigrams otherwise — so a Japanese kana or Thai query is not one useless term. ASCII sub-runs inside a
+   mixed run are left to the Latin rule, so the legacy term-for-term parity is unchanged.
+
+This is additive: the English path is the old path, the Chinese path is word segmentation, and the other
+scripts are word runs or segmented runs on the same contract.
 
 ## Deterministic fallback and identity
 
@@ -63,9 +72,13 @@ source. Rather than pretend the tokenizer is a constant, every instance reports 
 - `id: 'cjk-icu'`, `version: 'icu-<fingerprint>'`, `degraded: false` — the fingerprint is a 32-bit FNV-1a hash
   of a fixed probe sentence's segmentation, so an artifact recording the identity can tell whether two runs
   tokenized alike;
-- `id: 'cjk-bigram'`, `version: 'v1'`, `degraded: true` — used when the runtime has no `Intl.Segmenter` or
+- `id: 'cjk-bigram'`, `version: 'v2'`, `degraded: true` — used when the runtime has no `Intl.Segmenter` or
   constructing one throws. Segmentation is deterministic overlapping code-point bigrams (a single code point
-  stays a unigram), never a silent return to zero terms.
+  stays a unigram), never a silent return to zero terms. `v2` marks the extension to unspaced non-CJK scripts.
+
+The `id` names stay `cjk-icu` / `cjk-bigram` so an artifact recorded before the extension still compares;
+the probe sentence the fingerprint hashes now includes Cyrillic, Thai and katakana, so a runtime whose
+segmentation of those differs reports a different `version`.
 
 `options.segmenter` injects a segmenter (or `null` to force the fallback) so both paths are testable.
 

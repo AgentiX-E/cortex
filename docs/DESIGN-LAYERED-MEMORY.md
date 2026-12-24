@@ -1,12 +1,13 @@
 # Layered memory context: L0-L3 as views, a partitioned prompt, and explicit cache pricing
 
-**Status:** partly implemented. The L2 record contract and the zero-cost extractive producer are
-implemented in `packages/cortex-memory/src/layers.ts`; the stable-prefix partition is in
-`layer-prompt.ts`; the isolated, provenance-aware summary surface is in `layer-store.ts`. Not yet
-implemented: relocating the route instructions into the stable block, registering the summary surface
-in `DisclosureSession`'s erasure census, the L3 profile, and the model producer. T2 of
-`PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION` (in `cortex-docs`). No reading exists for this document, and
-no dispatch is authorised by it.
+**Status:** implemented at zero cost, with one bounded paid sample registered. The L2 record contract,
+the extractive producer and the deterministic L3 fold are in `packages/cortex-memory/src/layers.ts`; the
+stable-prefix partition with optional instruction relocation is in `layer-prompt.ts`; the isolated,
+provenance-aware summary and profile surfaces are in `layer-store.ts`; the trace/quota contract is in
+`layer-trace.ts`. Both surfaces are registered in `DisclosureSession`'s erasure census (counts
+`summaries` and `profiles` on `ErasureRecord`). The only paid step is the 50-session DeepSeek sample
+(`tools/l2-summary-sample.mjs`, hard cap 2 CNY); no product-level dispatch is authorised by this
+document. T2 of `PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION` (in `cortex-docs`).
 
 ## 1. What this document decides
 
@@ -131,13 +132,14 @@ defined over its own bytes. Two fields travel with every prompt:
 The legacy prompt is not reordered: absent the partition option, `buildPrompt` returns the exact
 bytes it returns today, and that byte identity is the gate.
 
-**Implementation note (first increment).** `partitionedBuildPrompt` in `layer-prompt.ts` spends a
-declared character room on the legacy body (reduced by the stable block and `PARTITION_SEPARATOR`),
-then prints the caller's stable block first and reports `stableDigest` and `promptDigest` over the
-bytes it actually produced. The route instructions remain in the dynamic tail for now: relocating
-them means changing the priority order inside `fitToBudget`, and that change belongs in its own
-increment with its own prompt-digest gate. The stable prefix printed today is therefore persona and
-scene navigation, which are the parts a caller can supply without touching the builder.
+**Implementation note.** `partitionedBuildPrompt` in `layer-prompt.ts` spends a declared character
+room on the legacy body (reduced by the stable block and `PARTITION_SEPARATOR`), then prints the
+caller's stable block first and reports `stableDigest` and `promptDigest` over the bytes it actually
+produced. Passing `relocateInstructions` prints the caller's block followed by the exact route
+instruction bytes (`routeInstructions`) in the stable prefix and asks the builder for the dynamic body
+alone (`omitRouteInstructions`); the builder still reserves the instruction's characters first, so the
+priority order inside `fitToBudget` is unchanged. `buildPrompt` remains byte-identical for every caller
+that does not opt in, and `routeInstructions` is the one definition of what the tail would have said.
 
 ### 4.2 The price of a cache hit is an input
 
@@ -184,14 +186,17 @@ A derived record is reachable from the turn it came from:
 
 Any layer implementation that cannot show these three properties is not wired into the prompt.
 
-**Implementation note (first increment).** `DerivedRecord` carries a validated `IsolationContext`
-(`assertIsolation` on construction, compared field-for-field against the request in the lazy memo,
-whose entries are keyed by scope as well as `(sessionId, promptVersion)`). `createLayeredSummaryStore`
-in `layer-store.ts` is the surface: `put` validates the scope, `get`/`list` go through
-`rowMatchesIsolation`, and it implements `TextEraser` with wording, provenance-id and key matching so
-`held()` reads zero after `forget()`. Registering this surface in `DisclosureSession`'s census (and
-adding the `summaries` count to `ErasureRecord`) is the remaining step before the layer can be wired
-into a prompt.
+**Implementation note.** `DerivedRecord` carries a validated `IsolationContext` (`assertIsolation` on
+construction, compared field-for-field against the request in the lazy memo, whose entries are keyed by
+scope as well as `(sessionId, promptVersion)`). `createLayeredSummaryStore` and
+`createLayeredProfileStore` in `layer-store.ts` are the surfaces: `put` validates the scope,
+`get`/`list` go through `rowMatchesIsolation`, and each implements `TextEraser` with wording,
+provenance-id and key matching so `held()` reads zero after `forget()`. Both are passed to
+`DisclosureSession` (`summaries`, `profiles`) and forwarded to `CardQueue`, so `forget()` removes the
+records and `ErasureRecord.removed` counts `summaries` and `profiles` beside the nine existing surfaces;
+the consent prompt names both counts. A derived record also carries `promptDigest` (FNV-1a of the
+producer prompt, never the text) beside `promptVersion` and the tokenizer identity, per
+`DESIGN-ERASURE-PROVENANCE.md`.
 
 ## 7. What is measured, and what is not claimed
 
@@ -223,9 +228,9 @@ for every session before any question is answered:
 
 That number is larger than the whole P1 dispatch and is paid before a single question is read. The
 consequence is a design constraint rather than a complaint: an L2 producer must either summarise only
-the sessions a retrieval step actually touches (whose touch count is not yet measured) or be
-deliberately budgeted at that scale. No dispatch of this design is authorised until one of those two
-is measured and its cap approved. The arithmetic above is from the local dataset file and a stated
+the sessions a retrieval step actually touches (the touch count `k` is measured in §7.3) or be
+deliberately budgeted at that scale. No dispatch of this design is authorised until its cap is
+approved. The arithmetic above is from the local dataset file and a stated
 token approximation, not from an API call.
 
 ### 7.2 Which model, and why that number is what it is
@@ -248,8 +253,8 @@ Zhipu `glm-4.6`, at **4 CNY per million miss prompt tokens and 16 CNY per millio
 Three facts make it that large, and none is a mistake in the arithmetic: every session is paid for
 before any question is read; each session is distinct, so a prompt cache contributes nothing; and at
 16 CNY per million completion tokens a 200-token summary costs 0.0032 CNY on its own. It is a blanket
-ingest-time price, the one shape §1 already refuses. Cheaper shapes, all unmeasured until a dispatch
-is authorised:
+ingest-time price, the one shape §1 already refuses. Cheaper shapes (the lazy row's `k` is measured in §7.3; no paid
+dispatch is authorised yet):
 
 | shape                                                                              | cost at these rates                                                                               |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
@@ -268,9 +273,9 @@ fewer tokens (first and last turns, folded L1 atoms) or fewer sessions (lazy) is
 The full-corpus ingest shape stays refused at either provider: 150.8 or 349.4 CNY paid before a
 question is read, for sessions no question may touch.
 
-So the number is a ceiling on the worst shape, not the price of the design. A dispatch must first
-measure `k` (the touched-session count) and choose a producer — lazy LLM, extractive, or local — then
-have that cap approved; until then nothing here authorises an L2 call.
+So the number is a ceiling on the worst shape, not the price of the design. `k` is measured in
+§7.3 and the producer is settled by the bounded fidelity sample there; a dispatch still has to have
+its cap approved, and until then nothing here authorises an L2 call.
 
 ### 7.3 What is built first, and what stays unspent
 
@@ -278,17 +283,35 @@ The order the arithmetic forces is: the **zero-cost producer first**. `extractiv
 in `layers.ts` writes a `SessionSummary` with no model call: turns in order until a declared
 character ceiling is met, provenance equal to exactly the printed turns, deterministic bytes. It is
 the baseline any paid producer has to beat in a paired reading, and the fallback a model producer
-can degrade to.
+can degrade to. `extractiveProfiles` is the L3 counterpart: one `Profile` slot per declared atom
+kind folded from L1 atoms, provenance as the ordered union of the included atoms' turn ids, and the
+printed atom ids recorded beside it. It makes no model call and is deterministic and frozen.
 
-Alongside it, `createLazySessionSummaries` implements the memo the design specifies: keyed by
+Alongside them, `createLazySessionSummaries` implements the memo the design specifies: keyed by
 `(sessionId, promptVersion)`, single-flight across concurrent questions, a failure never memoised,
-and every returned record refused unless its key, prompt version, non-empty provenance and text
-match the request. `LayerFailure` carries the `LayerError` fields so a caller switches on `kind`.
+and every returned record refused unless its key, prompt version, non-empty provenance, non-blank
+text, matching scope and a non-blank `promptDigest` match the request. `LayerFailure` carries the
+`LayerError` fields so a caller switches on `kind`. An optional `trace` (`createLayerTrace` in
+`layer-trace.ts`) asks a declared quota before the call and records one content-free event per call.
 
-Nothing here is wired into the prompt yet, and nothing here is a paid dispatch. `P1`'s second
-dispatch (`51498913341`) settled at 201.907181 CNY with four shards aborted by their per-shard caps
-and a refused merge; the reading stands unchanged and **no re-dispatch is planned**. The L2
-producer stays extractive until a paid producer is registered with its own cap and approved.
+`k` is now measured, not assumed. `tools/measure-lazy-reach.mjs` runs the product's lexical
+`SearchIndex` over all 500 haystacks at the registered top-64 width and reports distinct sessions per
+question: mean **23.15**, p50 24, p90 28, max 36; the sessions that fit a 24,000-character room at the
+400-character per-turn cap are mean **23.03**. Across the 500 questions that is 10,316 distinct
+session ids. At the repository's conservative guard rates (2 / 8 CNY per million, 2,860 prompt and
+200 output tokens per summary = 0.00732 CNY) lazy costs **84.74 CNY** with per-question repeats and
+**75.51 CNY** deduplicated; at the published 2 / 3 schedule, 73.17 and 65.20 CNY. A lazy pass is
+therefore real but fivefold cheaper than the 349.4 CNY blanket ingest, and still needs a registered
+cap before any dispatch.
+
+The one paid step taken is the bounded 50-session fidelity sample (`tools/l2-summary-sample.mjs`,
+`l2-summary-sample.yml`): DeepSeek `deepseek-chat`, 50 evenly spaced distinct sessions, hard cap
+2 CNY (worst case 0.3618 CNY at guard rates), comparing term recall and number recall against the
+extractive producer on the same sessions. It is a fidelity measurement about a producer, not a
+benchmark reading, and the L2 producer stays extractive in any product path until a registered
+dispatch says otherwise. `P1`'s second dispatch (`51498913341`) settled at 201.907181 CNY with four
+shards aborted by their per-shard caps and a refused merge; the reading stands unchanged and **no
+re-dispatch is planned**.
 
 ## 8. What this document refuses
 

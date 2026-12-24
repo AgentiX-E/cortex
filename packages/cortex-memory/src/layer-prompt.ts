@@ -11,11 +11,13 @@
  * point instead: `partitionedBuildPrompt` spends the declared room on the legacy body (reduced by
  * the stable block and its separator), then prints the stable block first.
  *
- * That means the stable prefix it prints today is exactly what the caller supplies -- persona and
- * scene navigation -- while the route instructions stay in the dynamic tail until the builder can
- * relocate them without changing `fitToBudget`. The byte-identity gate is therefore trivial and
- * exact: `buildPrompt` is untouched, and a caller that does not call `partitionedBuildPrompt`
- * receives the same bytes it received before.
+ * That means the stable prefix it prints by default is exactly what the caller supplies -- persona and
+ * scene navigation -- while the route instructions stay in the dynamic tail. Passing
+ * `relocateInstructions` prints the caller's block followed by the exact route instruction bytes
+ * (`routeInstructions`) in the stable prefix and asks the builder for the dynamic body alone; the
+ * builder still reserves the instruction's characters first, so the priority order is unchanged.
+ * The byte-identity gate stays exact: `buildPrompt` is untouched, and a caller that does not call
+ * `partitionedBuildPrompt` receives the same bytes it received before.
  *
  * ## Why the separator is a fixed visible line
  *
@@ -25,6 +27,7 @@
 import {
   buildPrompt,
   DEFAULT_MAX_PROMPT_CHARS,
+  routeInstructions,
   type AssembledPrompt,
   type PromptContract,
   type PromptOptions,
@@ -90,20 +93,28 @@ export function partitionedBuildPrompt(
   contract: PromptContract,
   options: PromptOptions,
   stable: string,
+  relocateInstructions = false,
 ): PartitionedAssembledPrompt {
   const prefix = requireBlock(stable, 'stable');
   const declared = options.maxChars ?? DEFAULT_MAX_PROMPT_CHARS;
   if (!Number.isInteger(declared) || declared <= 0) {
     throw new Error('maxChars must be a positive integer');
   }
-  const overhead = prefix.length + PARTITION_SEPARATOR.length;
+  // Relocating the route instructions means the stable block is the caller's prefix plus the exact
+  // bytes the legacy tail would have carried. The builder still reserves the instruction's characters
+  // first, so the priority order is unchanged; only its printed position moves into the prefix.
+  const stableBlock = relocateInstructions
+    ? `${prefix}\n\n${routeInstructions(contract, options)}`
+    : prefix;
+  const overhead = stableBlock.length + PARTITION_SEPARATOR.length;
   if (declared <= overhead) {
     throw new Error('maxChars leaves no room for the dynamic block after the stable prefix');
   }
   const assembled = buildPrompt(question, turns, contract, {
     ...options,
     maxChars: declared - overhead,
+    ...(relocateInstructions ? { omitRouteInstructions: true } : {}),
   });
-  const { prompt, stableDigest, promptDigest } = partitionPrompt(prefix, assembled.prompt);
+  const { prompt, stableDigest, promptDigest } = partitionPrompt(stableBlock, assembled.prompt);
   return { ...assembled, prompt, stableDigest, promptDigest };
 }

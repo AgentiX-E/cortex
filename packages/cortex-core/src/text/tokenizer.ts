@@ -29,8 +29,17 @@
  *
  * - `id: 'cjk-icu'`, `version: 'icu-<fingerprint>'`, where the fingerprint hashes a fixed probe sentence's
  *   segmentation — an artifact that records the identity can tell whether two runs tokenized alike;
- * - `id: 'cjk-bigram'`, `version: 'v1'`, `degraded: true` when no segmenter is available. The fallback is
+ * - `id: 'cjk-bigram'`, `version: 'v2'`, `degraded: true` when no segmenter is available. The fallback is
  *   deterministic overlapping code-point bigrams, never a silent return to zero terms.
+ *
+ * ## Other scripts
+ *
+ * Non-Latin, non-CJK scripts are tokenized too: a spaced script (Cyrillic, Greek, Arabic, Hebrew,
+ * Devanagari, Hangul, ...) keeps a word as one lowercased term at its offset, and an unspaced script
+ * (kana, Thai, Lao, Khmer, Myanmar) is segmented like CJK, with the same bigram fallback. The `id`
+ * names stay `cjk-icu` / `cjk-bigram` for artifact compatibility; the version fingerprint's probe
+ * sentence covers these scripts as well, so a runtime that segments them differently reports a
+ * different version.
  *
  * ## What it refuses to know
  *
@@ -66,8 +75,34 @@ const CJK_RUN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u{20000}-\u{2fa1f}]+/g
 /** The legacy Latin rule, kept byte-for-byte: ASCII letters and digits, case-insensitive, no `u` flag. */
 const LATIN_RUN = /[a-z0-9]+/gi;
 
-/** Fixed sentence whose segmentation fingerprints the runtime's ICU data. */
-const PROBE = '用户五月去日本旅行，偏好TypeScript';
+/**
+ * Runs of letters, combining marks and numbers. Used only to find the non-ASCII words a gap holds;
+ * ASCII runs inside the same match are handed back to the legacy Latin rule.
+ */
+const WORD_RUN = /[\p{L}\p{M}\p{N}]+/gu;
+
+/** A match that is entirely ASCII is already covered by the legacy Latin rule. */
+function isAscii(text: string): boolean {
+  for (let index = 0; index < text.length; index += 1) {
+    if (text.charCodeAt(index) > 0x7f) return false;
+  }
+  return true;
+}
+
+/** The Latin/complementing split inside one `WORD_RUN` match. */
+const ALNUM_SPLIT = /[a-z0-9]+|[^a-z0-9]+/gi;
+
+/**
+ * Scripts written without spaces between words: kana, Thai, Lao, Khmer and Myanmar. A run of one of
+ * these is segmented by the runtime's word segmenter or, when none is available, by code-point
+ * bigrams. Spaced scripts (Cyrillic, Greek, Arabic, Hebrew, Devanagari, Hangul, ...) need neither:
+ * their `WORD_RUN` is already a word.
+ */
+const UNSPACED =
+  /[\u0e00-\u0e7f\u0e80-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]/u;
+
+/** Fixed sentence whose segmentation fingerprints the runtime's ICU data, CJK and other scripts alike. */
+const PROBE = '用户五月去日本旅行，偏好TypeScript Привет мир ภาษาไทย カタカナ';
 
 /**
  * A 32-bit FNV-1a hash, written out rather than imported because `text/` is below the hash module in
@@ -102,6 +137,64 @@ function pushLatin(text: string, offset: number, out: TokenizerToken[]): void {
     out.push({ term: match[0].toLowerCase(), at: offset + match.index });
     match = LATIN_RUN.exec(text);
   }
+}
+
+/**
+ * Emit the tokens of the non-ASCII words in one gap.
+ *
+ * Spaced scripts keep a whole word as one lowercased term at the run's offset. Unspaced scripts go
+ * through the same segmenter/bigram rule as CJK, so a query in Japanese kana or Thai is not a single
+ * useless term. An ASCII sub-run inside a mixed match is skipped: the legacy Latin rule emitted it.
+ */
+function pushOther(
+  text: string,
+  offset: number,
+  segmenter: WordSegmenter | null,
+  out: TokenizerToken[],
+): void {
+  WORD_RUN.lastIndex = 0;
+  let match = WORD_RUN.exec(text);
+  while (match !== null) {
+    const run = match[0];
+    if (!isAscii(run)) {
+      ALNUM_SPLIT.lastIndex = 0;
+      let part = ALNUM_SPLIT.exec(run);
+      while (part !== null) {
+        const piece = part[0];
+        const at = offset + match.index + part.index;
+        if (!isAscii(piece)) {
+          if (UNSPACED.test(piece)) pushCjk(piece, at, segmenter, out);
+          else out.push({ term: piece.toLowerCase(), at });
+        }
+        part = ALNUM_SPLIT.exec(run);
+      }
+    }
+    match = WORD_RUN.exec(text);
+  }
+}
+
+/** Merge two token lists that are each sorted by offset, keeping source order on a tie. */
+function mergeTokens(
+  latin: readonly TokenizerToken[],
+  other: readonly TokenizerToken[],
+): TokenizerToken[] {
+  const merged: TokenizerToken[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < latin.length && j < other.length) {
+    const left = latin[i]!;
+    const right = other[j]!;
+    if (left.at <= right.at) {
+      merged.push(left);
+      i += 1;
+    } else {
+      merged.push(right);
+      j += 1;
+    }
+  }
+  while (i < latin.length) merged.push(latin[i++]!);
+  while (j < other.length) merged.push(other[j++]!);
+  return merged;
 }
 
 /**
@@ -163,12 +256,22 @@ export function createTokenizer(
 ): Tokenizer {
   const segmenter = options.segmenter === undefined ? runtimeSegmenter() : options.segmenter;
 
-  let version = 'v1';
+  let version = 'v2';
   if (segmenter !== null) {
     const probe: TokenizerToken[] = [];
     pushCjk(PROBE, 0, segmenter, probe);
     version = `icu-${fingerprint(probe.map((token) => token.term).join('\u0001'))}`;
   }
+
+  const pushGap = (gap: string, offset: number, out: TokenizerToken[]): void => {
+    const latin: TokenizerToken[] = [];
+    const other: TokenizerToken[] = [];
+    pushLatin(gap, offset, latin);
+    pushOther(gap, offset, segmenter, other);
+    if (other.length === 0) out.push(...latin);
+    else if (latin.length === 0) out.push(...other);
+    else out.push(...mergeTokens(latin, other));
+  };
 
   const tokens = (text: string): TokenizerToken[] => {
     const out: TokenizerToken[] = [];
@@ -177,14 +280,14 @@ export function createTokenizer(
     let match = CJK_RUN.exec(text);
     while (match !== null) {
       if (match.index > consumed) {
-        pushLatin(text.slice(consumed, match.index), consumed, out);
+        pushGap(text.slice(consumed, match.index), consumed, out);
       }
       pushCjk(match[0], match.index, segmenter, out);
       consumed = match.index + match[0].length;
       match = CJK_RUN.exec(text);
     }
     if (consumed < text.length) {
-      pushLatin(text.slice(consumed), consumed, out);
+      pushGap(text.slice(consumed), consumed, out);
     }
     return out;
   };

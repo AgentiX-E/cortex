@@ -37,6 +37,8 @@
  */
 import { createTokenizer, type Tokenizer } from '@agentix-e/cortex-core';
 import { assertIsolation, type IsolationContext } from '@agentix-e/cortex-core/isolation';
+import { digestOfText } from './envelope.js';
+import type { LayerTrace } from './layer-trace.js';
 
 /** The layers a prompt may draw on; L0 is the admitted turn stream itself. */
 export type MemoryLayer = 'l0' | 'l1' | 'l2' | 'l3';
@@ -57,6 +59,11 @@ export interface DerivedRecord {
   readonly sourceTurnIds: readonly string[];
   /** Part of the memo key and reported on the artifact; `null` when no prompt produced it. */
   readonly promptVersion: string | null;
+  /**
+   * FNV-1a over the producer's prompt, so an artifact can tell two producer prompts apart without
+   * keeping a body snapshot (`DESIGN-ERASURE-PROVENANCE.md` §2). Never the text itself.
+   */
+  readonly promptDigest: string;
   /** The write scope every reading of this record must filter on (`DESIGN-TENANCY-ISOLATION.md`). */
   readonly isolation: IsolationContext;
   readonly tokenizerId: string;
@@ -122,6 +129,12 @@ function requireNonBlank(value: string, name: string, ErrorType: ErrorConstructo
 /** The version a default extractive record reports; changing the selection rule bumps it. */
 const EXTRACTIVE_PROMPT_VERSION = 'extractive-v1';
 
+/**
+ * The rule the extractive producer applies, hashed into `promptDigest`. It is a descriptor of the
+ * selection rule rather than a model prompt, and it changes only when the rule changes.
+ */
+const EXTRACTIVE_PROMPT_RULE = 'extractive-v1:turn-order-until-char-ceiling';
+
 /** What the extractive producer needs: the session, its turns, and a declared character ceiling. */
 export type ExtractiveSummaryInput = {
   readonly sessionId: string;
@@ -185,6 +198,7 @@ export function extractiveSessionSummary(input: ExtractiveSummaryInput): Session
     text: lines.join('\n'),
     sourceTurnIds: Object.freeze(sourceTurnIds),
     promptVersion: input.promptVersion ?? EXTRACTIVE_PROMPT_VERSION,
+    promptDigest: digestOfText(EXTRACTIVE_PROMPT_RULE),
     isolation,
     tokenizerId: tokenizer.id,
     tokenizerVersion: tokenizer.version,
@@ -211,6 +225,11 @@ export type LazySummaryOptions = {
   readonly promptVersion: string;
   /** Optional per-call deadline in milliseconds; absent means only the caller's signal applies. */
   readonly deadlineMs?: number;
+  /**
+   * Optional instrumentation: quota admission before a call and one content-free event per call
+   * (`layer-trace.ts`). Absent means no admission check and no event recorded.
+   */
+  readonly trace?: LayerTrace;
 };
 
 /** The memoised L2 facade a caller holds. */
@@ -295,6 +314,9 @@ function checkSummary(
   if (typeof value.text !== 'string' || value.text.trim() === '') {
     throw refused('producer returned blank text');
   }
+  if (typeof value.promptDigest !== 'string' || value.promptDigest.trim() === '') {
+    throw refused('producer returned a record without a prompt digest');
+  }
   return value;
 }
 
@@ -305,7 +327,7 @@ function checkSummary(
  * fails at construction instead of after a session has already been paid for.
  */
 export function createLazySessionSummaries(options: LazySummaryOptions): LazySessionSummaries {
-  const { summarize, promptVersion, deadlineMs } = options;
+  const { summarize, promptVersion, deadlineMs, trace } = options;
   requireNonBlank(promptVersion, 'promptVersion');
   if (deadlineMs !== undefined && (!Number.isInteger(deadlineMs) || deadlineMs <= 0)) {
     throw new Error('deadlineMs must be a positive integer');
@@ -336,13 +358,48 @@ export function createLazySessionSummaries(options: LazySummaryOptions): LazySes
     // for without inventing an expiry it was never given.
     const signal = signals.length === 0 ? new AbortController().signal : AbortSignal.any(signals);
 
+    const admitted = trace?.admit({
+      layer: 'l2',
+      producer: 'summary',
+      chars: request.turns.reduce((total, turn) => total + turn.content.length, 0),
+    });
+    if (admitted !== undefined && admitted !== null) throw new LayerFailure(admitted);
+    const started = Date.now();
     let produced: SessionSummary;
     try {
       produced = await summarize({ sessionId, turns: request.turns, isolation }, signal);
     } catch (error) {
-      throw failureOf(error, signal);
+      const failure = failureOf(error, signal);
+      trace?.complete({
+        layer: 'l2',
+        producer: 'summary',
+        outcome: failure.kind,
+        durationMs: Date.now() - started,
+        chars: 0,
+      });
+      throw failure;
     }
-    return checkSummary(produced, sessionId, promptVersion, turnIds, isolation);
+    let checked: SessionSummary;
+    try {
+      checked = checkSummary(produced, sessionId, promptVersion, turnIds, isolation);
+    } catch (error) {
+      trace?.complete({
+        layer: 'l2',
+        producer: 'summary',
+        outcome: 'refused',
+        durationMs: Date.now() - started,
+        chars: 0,
+      });
+      throw error;
+    }
+    trace?.complete({
+      layer: 'l2',
+      producer: 'summary',
+      outcome: 'ok',
+      durationMs: Date.now() - started,
+      chars: checked.text.length,
+    });
+    return checked;
   };
 
   return {
@@ -377,4 +434,103 @@ export function createLazySessionSummaries(options: LazySummaryOptions): LazySes
       return removed;
     },
   };
+}
+
+/**
+ * One L1 atom as the L3 fold reads it. Atoms are projections with provenance (`DESIGN-EXTRACTION-PATH.md`),
+ * so an atom names the L0 turns it came from and the fold copies that provenance onto the profile slot.
+ */
+export type ProfileAtom = {
+  readonly id: string;
+  readonly kind: string;
+  readonly text: string;
+  readonly sourceTurnIds: readonly string[];
+};
+
+/** One L3 profile slot: a deterministic fold over atoms of one declared kind. */
+export interface Profile extends DerivedRecord {
+  readonly layer: 'l3';
+  readonly producer: 'fold';
+  /** The atom ids the slot printed, in selection order. */
+  readonly sourceAtomIds: readonly string[];
+}
+
+/** What the L3 fold needs: the atoms, the kinds it may read, and a declared character ceiling. */
+export type ExtractiveProfilesInput = {
+  readonly isolation: IsolationContext;
+  readonly atoms: readonly ProfileAtom[];
+  /** Atom kinds this fold may fold; every other kind is ignored rather than rejected. */
+  readonly kinds: readonly string[];
+  readonly chars: number;
+  readonly promptVersion?: string;
+  readonly tokenizer?: Tokenizer;
+};
+
+const EXTRACTIVE_PROFILE_PROMPT_VERSION = 'profile-fold-v1';
+
+/**
+ * Fold L1 atoms into L3 profile slots without a model call.
+ *
+ * One slot per declared kind that has at least one non-blank atom. Atoms keep the order they arrived
+ * in, the first atom that does not fit ends the slot, and the provenance is the ordered union of the
+ * included atoms' turn ids; the slot also records which atom ids it printed. Output order is the
+ * declared kind order, so the same inputs print the same bytes.
+ */
+export function extractiveProfiles(input: ExtractiveProfilesInput): readonly Profile[] {
+  const isolation = assertIsolation(input.isolation);
+  if (!Number.isInteger(input.chars) || input.chars <= 0) {
+    throw new Error('chars must be a positive integer');
+  }
+  if (input.kinds.length === 0) throw new Error('kinds must name at least one atom kind');
+  const seen = new Set<string>();
+  for (const kind of input.kinds) {
+    const name = requireNonBlank(kind, 'kind');
+    if (seen.has(name)) throw new Error(`kind ${name} is declared twice`);
+    seen.add(name);
+  }
+  const tokenizer = input.tokenizer ?? createTokenizer();
+  const promptVersion = input.promptVersion ?? EXTRACTIVE_PROFILE_PROMPT_VERSION;
+  const promptDigest = digestOfText(`${promptVersion}:${input.kinds.join(',')}`);
+
+  const profiles: Profile[] = [];
+  for (const kind of input.kinds) {
+    const lines: string[] = [];
+    const sourceTurnIds: string[] = [];
+    const sourceAtomIds: string[] = [];
+    let used = 0;
+    for (const atom of input.atoms) {
+      if (atom.kind !== kind) continue;
+      const id = requireNonBlank(atom.id, 'atom id');
+      if (!Array.isArray(atom.sourceTurnIds) || atom.sourceTurnIds.length === 0) {
+        throw new Error(`atom ${id} has no provenance`);
+      }
+      const text = atom.text.replace(/\s+/g, ' ').trim();
+      if (text === '') continue;
+      const extra = (lines.length === 0 ? 0 : 1) + text.length;
+      if (used + extra > input.chars) break;
+      lines.push(text);
+      sourceAtomIds.push(id);
+      for (const turnId of atom.sourceTurnIds) {
+        if (!sourceTurnIds.includes(turnId)) sourceTurnIds.push(turnId);
+      }
+      used += extra;
+    }
+    if (lines.length === 0) continue;
+    profiles.push(
+      Object.freeze({
+        layer: 'l3' as const,
+        key: kind,
+        text: lines.join('\n'),
+        sourceTurnIds: Object.freeze(sourceTurnIds),
+        sourceAtomIds: Object.freeze(sourceAtomIds),
+        promptVersion,
+        promptDigest,
+        isolation,
+        tokenizerId: tokenizer.id,
+        tokenizerVersion: tokenizer.version,
+        producer: 'fold' as const,
+      }),
+    );
+  }
+  return Object.freeze(profiles);
 }

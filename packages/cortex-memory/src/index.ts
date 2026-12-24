@@ -245,6 +245,7 @@ export {
   buildCommitPrompt,
   buildEchoPrompt,
   buildPrompt,
+  routeInstructions,
   buildShapePrompt,
   buildSessionPrompt,
   formatEvidence,
@@ -376,6 +377,7 @@ export { annotateSessionBoundaries } from './turn-clock.js';
  */
 export {
   createLazySessionSummaries,
+  extractiveProfiles,
   extractiveSessionSummary,
   LayerFailure,
   type DerivedLayer,
@@ -386,6 +388,9 @@ export {
   type LazySessionSummaries,
   type LazySummaryOptions,
   type MemoryLayer,
+  type Profile,
+  type ProfileAtom,
+  type ExtractiveProfilesInput,
   type SessionSummary,
   type SessionTurn,
 } from './layers.js';
@@ -396,7 +401,22 @@ export {
   type PartitionedAssembledPrompt,
   type PromptPartition,
 } from './layer-prompt.js';
-export { createLayeredSummaryStore, type LayeredSummaryStore } from './layer-store.js';
+export {
+  createLayeredProfileStore,
+  createLayeredSummaryStore,
+  type LayeredProfileStore,
+  type LayeredSummaryStore,
+} from './layer-store.js';
+export {
+  createLayerTrace,
+  type LayerAdmission,
+  type LayerCompletion,
+  type LayerQuotaLimits,
+  type LayerTrace,
+  type LayerTraceEvent,
+  type LayerTraceOptions,
+  type LayerUsage,
+} from './layer-trace.js';
 
 // timeline
 /**
