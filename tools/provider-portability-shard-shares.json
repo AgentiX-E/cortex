@@ -1,0 +1,33 @@
+{
+  "note": "Per-shard shares of the measured bill of the 500 x 4 glm-4.6 pass (run 51354405144, head 2eadadd2), used by provider-portability-shard-caps.py to split a dispatch ceiling into per-shard in-process spend caps. The shares are the measured bills, not an equal split: shard 1 (multi-session and temporal questions) billed 29.06 CNY against shard 2's 18.01 because the reasoning output per question differs by capability mix. The plan job refuses a shard count that differs from the count the shares were measured at.",
+  "sourceRun": 51354405144,
+  "sourceHead": "2eadadd20acade4f181293ee025840fed64a8db5",
+  "model": "zhipu:glm-4.6",
+  "shards": 8,
+  "totalCny": 188.074525,
+  "rates": {
+    "cacheHitCnyPerMillion": 0.8,
+    "cacheMissCnyPerMillion": 4,
+    "outputCnyPerMillion": 16
+  },
+  "billsCny": [
+    19.285206,
+    29.062228,
+    18.006402,
+    21.281025,
+    18.453937,
+    27.748026,
+    28.17295,
+    26.06475
+  ],
+  "shares": [
+    0.102540235,
+    0.154525064,
+    0.095740782,
+    0.113152087,
+    0.098120344,
+    0.147537398,
+    0.149796736,
+    0.138587354
+  ]
+}

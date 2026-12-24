@@ -225,7 +225,14 @@ export function createSpendCappedFetch(
       cap.settle(undefined, reserved, rates);
       throw error;
     }
-    const usage = readUsage(await response.clone().text());
+    // A body that cannot be read is an unpriced call, not an exception out of the wrapper: the
+    // reserve stays booked, and the caller sees the error its own transport layer raises.
+    let usage: SpendUsage | undefined;
+    try {
+      usage = readUsage(await response.clone().text());
+    } catch {
+      usage = undefined;
+    }
     cap.settle(usage, reserved, rates);
     return response;
   };

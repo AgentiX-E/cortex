@@ -105,6 +105,20 @@ class TestProviderPortabilityWorkflow(unittest.TestCase):
             self.assertIn(key, env, f'{key} is missing from the run env')
             self.assertEqual(str(env[key]), expected, f'{key} drifted from the registration')
 
+    def test_each_shard_carries_its_own_share_of_the_ceiling(self) -> None:
+        # Run `51354405144` declared 140 CNY and spent 188.07 because the budget only fed a
+        # pre-flight projection. The ceiling has to reach each shard's process, and it has to be
+        # that shard's share: a cap every shard read as the whole ceiling would be eight ceilings.
+        document = load_document()
+        env = run_step(document)['env']
+        self.assertEqual(env['CORTEX_SPEND_CAP_CNY'], '${{ matrix.cap }}')
+        plan_body = '\n'.join(step.get('run', '') for step in document['jobs']['plan']['steps'])
+        self.assertIn('tools/provider-portability-shard-caps.py', plan_body)
+
+    def test_the_budget_default_covers_the_measured_bill(self) -> None:
+        inputs = load_document()[True]['workflow_dispatch']['inputs']
+        self.assertGreater(float(inputs['budget_cny']['default']), 188.07)
+
     def test_the_reading_is_computed_by_the_tool_that_refuses_a_non_pair(self) -> None:
         document = load_document()
         compare = document['jobs']['compare']

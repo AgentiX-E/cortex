@@ -169,4 +169,25 @@ describe('SpendCap.settle', () => {
     expect(cap.spentCny).toBeGreaterThan(0.02);
     expect(() => cap.reserve('abc', 1000)).toThrow(SpendCapExceededError);
   });
+
+  it('holds in-flight reservations against the cap until they settle', () => {
+    const cap = new SpendCap({ ...OPTIONS, capCny: 0.02 });
+    const first = cap.reserve('abc', 1000);
+    expect(first).toBeCloseTo(0.016008, 9);
+    let error: unknown;
+    try {
+      cap.reserve('abc', 1000);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(SpendCapExceededError);
+    expect((error as SpendCapExceededError).spentCny).toBe(0);
+    // The in-flight reservation plus the one being asked for: both are committed against the cap.
+    expect((error as SpendCapExceededError).reservedCny).toBeCloseTo(0.032016, 9);
+    cap.settle(
+      { promptTokens: 2, completionTokens: 100, cacheHitPromptTokens: 0, unpricedCalls: 0 },
+      first,
+    );
+    expect(cap.reserve('abc', 1000)).toBeCloseTo(0.016008, 9);
+  });
 });

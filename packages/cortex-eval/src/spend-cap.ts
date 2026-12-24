@@ -59,7 +59,7 @@ export class SpendCapExceededError extends Error {
     readonly reservedCny: number,
   ) {
     super(
-      `spend cap reached: spent ${spentCny.toFixed(4)} CNY plus next-call reserve ` +
+      `spend cap reached: spent ${spentCny.toFixed(4)} CNY plus outstanding reservations ` +
         `${reservedCny.toFixed(4)} CNY exceeds the ${capCny.toFixed(4)} CNY cap; no request was sent`,
     );
     this.name = 'SpendCapExceededError';
@@ -101,6 +101,8 @@ export class SpendCap {
   readonly #worstCompletionTokens: number;
   readonly #reasoningFactor: number;
   #spentCny = 0;
+  /** Reservations that have been granted and whose call has not settled yet. */
+  #outstandingCny = 0;
 
   constructor(options: SpendCapOptions) {
     if (!Number.isFinite(options.capCny) || options.capCny <= 0) {
@@ -137,6 +139,11 @@ export class SpendCap {
    * `TextEncoder` bytes rather than string length because a non-ASCII prompt can bill more tokens than
    * its UTF-16 length; dividing bytes by 2 is above the 3.5-characters-per-token BPE ratio on English
    * and above one token per CJK character, so the bound is pessimistic on both scripts.
+   *
+   * Outstanding reservations are part of the comparison. A pool of workers can call this method
+   * several times before the first response settles, and a ceiling that only looked at settled spend
+   * would admit every one of them: the promise is that the sum of what was spent and what is in
+   * flight never crosses the cap.
    */
   reserve(promptText: string, maxTokens?: number, rates?: SpendRates): number {
     const priced = rates === undefined ? this.#rates : validatedRates(rates);
@@ -147,9 +154,14 @@ export class SpendCap {
       (promptTokens * priced.cacheMissCnyPerMillion +
         completionTokens * priced.outputCnyPerMillion) /
       1_000_000;
-    if (this.#spentCny + reserveCny > this.#capCny + EPSILON) {
-      throw new SpendCapExceededError(this.#capCny, this.#spentCny, reserveCny);
+    if (this.#spentCny + this.#outstandingCny + reserveCny > this.#capCny + EPSILON) {
+      throw new SpendCapExceededError(
+        this.#capCny,
+        this.#spentCny,
+        this.#outstandingCny + reserveCny,
+      );
     }
+    this.#outstandingCny += reserveCny;
     return reserveCny;
   }
 
@@ -159,6 +171,7 @@ export class SpendCap {
    */
   settle(usage: SpendUsage | undefined, reservedCny: number, rates?: SpendRates): void {
     const priced = rates === undefined ? this.#rates : validatedRates(rates);
+    this.#outstandingCny = Math.max(0, this.#outstandingCny - reservedCny);
     if (usage === undefined || (usage.unpricedCalls ?? 0) > 0) {
       this.#spentCny += reservedCny;
     } else {

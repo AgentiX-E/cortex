@@ -35,18 +35,29 @@
 # reference comparison is refused on any other count. No `thinking` default different from the
 # registered one. No saving of the embedding cache per shard -- the primary key names the run id,
 # so the first shard to finish writes it and the rest restore from the prefix.
+#
+# ## The ceiling is enforced per shard and in process
+#
+# Run `51354405144` declared `budget_cny=140` and spent 188.07 CNY: the input only fed a pre-flight
+# projection, which priced a 2.10M completion total the provider then billed at 7.48M because
+# reasoning tokens are completion tokens. Each shard now carries its share of `budget_cny` as
+# `CORTEX_SPEND_CAP_CNY`, which `createSpendCappedFetch` enforces before every request leaves the
+# process; the share is the measured per-shard bill of that pass scaled to the ceiling, so the
+# sum of the shard caps is at most the ceiling. A refused request surfaces as
+# `SpendCapExceededError`, which the harness rethrows (it is not a per-question class), so a
+# shard that reaches its cap fails instead of finishing on refusals.
 name: Provider portability (P1)
 
 on:
   workflow_dispatch:
     inputs:
       shards:
-        description: "Jobs the 500-question population is split into. 8 is the first attempt: ~63 questions per shard, 4 repetitions, ~250 reader calls each"
+        description: 'Jobs the 500-question population is split into. 8 is the first attempt: ~63 questions per shard, 4 repetitions, ~250 reader calls each'
         required: false
         default: '8'
         type: string
       limit:
-        description: "Questions to sample before the split. 0 = the full 500-question file, which is the registered population and the only one P1 admits"
+        description: 'Questions to sample before the split. 0 = the full 500-question file, which is the registered population and the only one P1 admits'
         required: false
         default: '0'
         type: string
@@ -66,17 +77,17 @@ on:
         default: 'multi-session+temporal'
         type: string
       workers:
-        description: "Questions in flight inside one shard. 4 is the registered deployment width; questions are independent and the pacer is per process"
+        description: 'Questions in flight inside one shard. 4 is the registered deployment width; questions are independent and the pacer is per process'
         required: false
         default: '4'
         type: string
       budget_cny:
-        description: "Ceiling for the whole dispatch, all shards together, in CNY. 140 covers 104 at list price with no cache credit and 61 if the cache hits at the reference rate"
+        description: "Ceiling for the whole dispatch, all shards together, in CNY. 220 is the measured bill of run 51354405144 (188.07 CNY) plus 17% for the reasoning output's own variance. The plan splits it into per-shard in-process caps by the bill shares that run measured (tools/provider-portability-shard-caps.py); each shard's SpendCap refuses a request before it is sent when the shard's own cap would be crossed."
         required: false
-        default: '140'
+        default: '220'
         type: string
       control_run:
-        description: "Run id of the reference artifact (the registered arm, 500 x 4, deepseek-chat)"
+        description: 'Run id of the reference artifact (the registered arm, 500 x 4, deepseek-chat)'
         required: false
         default: '48098500569'
         type: string
@@ -151,20 +162,11 @@ jobs:
         id: expand
         env:
           SHARDS: ${{ inputs.shards }}
+          BUDGET: ${{ inputs.budget_cny }}
         run: |
           set -euo pipefail
-          python3 - "$SHARDS" <<'PY' >> "$GITHUB_OUTPUT"
-          import json
-          import sys
-
-          raw = sys.argv[1].strip()
-          if not raw.isdigit() or int(raw) < 1:
-              raise SystemExit(
-                  f"CORTEX_SHARDS must be a positive whole number of jobs: got {raw!r}"
-              )
-          count = int(raw)
-          print("matrix=" + json.dumps({"shard": list(range(count)), "shards": [count]}))
-          PY
+          python3 tools/provider-portability-shard-caps.py \
+            --shards "${SHARDS}" --budget "${BUDGET}" >> "$GITHUB_OUTPUT"
           grep -q '^matrix=' "$GITHUB_OUTPUT" || {
             echo "::error::the shard matrix did not expand"
             exit 1
@@ -296,6 +298,13 @@ jobs:
           CORTEX_MEMORY_BUDGET_MINUTES: '340'
           EMBEDDING_BATCH_INTERVAL_MS: ${{ github.event.inputs.embedding_batch_interval_ms || '0' }}
           EMBEDDING_MIN_INTERVAL_MS: ${{ vars.EMBEDDING_MIN_INTERVAL_MS || '' }}
+          # This shard's share of the dispatch ceiling. The reader and the judge share one in-process
+          # SpendCap (spend-guard.ts), every request reserves its worst case before it is sent, and
+          # the shard's first request past the cap is refused rather than sent. The allocation is the
+          # measured bill shares of run 51354405144 scaled to `budget_cny`
+          # (tools/provider-portability-shard-caps.py), so the sum of the shard caps never exceeds
+          # the dispatch ceiling.
+          CORTEX_SPEND_CAP_CNY: ${{ matrix.cap }}
         run: pnpm --filter @agentix-e/cortex-memory bench
 
       - name: Upload the shard report

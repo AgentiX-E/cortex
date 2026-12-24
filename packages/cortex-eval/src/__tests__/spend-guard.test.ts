@@ -263,6 +263,33 @@ describe('createSpendCappedFetch reserve and settle', () => {
     await wrapped('http://provider.invalid', init);
     expect(calls).toBe(2);
   });
+
+  it('releases the reservation when the response body cannot be read', async () => {
+    let calls = 0;
+    const base = (async () => {
+      calls += 1;
+      return {
+        clone: () => ({
+          text: async () => {
+            throw new Error('stream aborted');
+          },
+        }),
+      } as unknown as Response;
+    }) as typeof fetch;
+    const wrapped = createSpendCappedFetch(
+      base,
+      { ...BASE_ENV, CORTEX_SPEND_CAP_CNY: '0.007' },
+      'deepseek',
+      'deepseek-chat',
+    );
+    const init = requestInit({ messages: [], max_tokens: 1000 });
+    await wrapped('http://provider.invalid', init);
+    await wrapped('http://provider.invalid', init);
+    await expect(wrapped('http://provider.invalid', init)).rejects.toBeInstanceOf(
+      SpendCapExceededError,
+    );
+    expect(calls).toBe(2);
+  });
 });
 
 describe('the factories install the cap on the real benchmark path', () => {
