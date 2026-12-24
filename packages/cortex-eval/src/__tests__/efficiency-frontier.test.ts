@@ -213,13 +213,60 @@ describe('compareEfficiency', () => {
   });
 
   it('admits the bill as evidence only when the repetition counts agree', () => {
+    // Both arms cold: two repetitions of one prompt can hit on one, so 51.07% against 52.00% is what
+    // two dispatches of one configuration under the same walk look like.
     const reduced = squeezedArm({ runs: 2, cacheHitShare: 0.5107, promptTokensPerQuestion: 6_077 });
     const verdict = compareEfficiency(
       profileOf(reduced),
-      profileOf(windowArm({ cacheHitShare: 0.9834, runs: 2 })),
+      profileOf(windowArm({ cacheHitShare: 0.52, runs: 2 })),
     );
     expect(verdict.billComparable).toBe(true);
-    expect(verdict.billedTokenRatio).toBeGreaterThan(6);
+    expect(verdict.billedTokenRatio).toBeCloseTo(
+      (6_077 * (0.5107 * CACHE_HIT_PRICE_RATIO + 1 - 0.5107)) /
+        (12_137 * (0.52 * CACHE_HIT_PRICE_RATIO + 1 - 0.52)),
+      6,
+    );
+  });
+
+  it('refuses the bill between two arms when either hit share cannot be its own repetitions', () => {
+    // `48934124252` (registered, four repetitions) read **97.08%** hits half an hour after
+    // `48922111488` sent the same 500 questions, and the cold dispatch of that same arm (`48098500569`)
+    // read **77.26%**. Four repetitions of one prompt hit at most three times, so 97.08% is the cache
+    // of a previous dispatch, and a bill that divides by it measures the dispatch order.
+    const cold = profileOf(windowArm({ cacheHitShare: 0.7726 }));
+    // The pair `C3` reads: 24k at 92.66% hits against the registered arm at 97.08%, both four repetitions.
+    const reduced = profileOf(
+      squeezedArm({ cacheHitShare: 0.9266, promptTokensPerQuestion: 5_722 }),
+    );
+    const registered = profileOf(
+      windowArm({ cacheHitShare: 0.9708, promptTokensPerQuestion: 7_333.6 }),
+    );
+    const verdict = compareEfficiency(reduced, registered);
+    expect(verdict.billComparable).toBe(false);
+    // The arithmetic is still reported -- the ratio is what it is -- and it is not evidence.
+    expect(verdict.billedTokenRatio).toBeCloseTo(1.474, 2);
+    // The context axis is untouched: the reduced room is still read as reading less.
+    expect(verdict.tokenRatio).toBeCloseTo(5_722 / 7_333.6, 6);
+    expect(compareEfficiency(registered, reduced).billComparable).toBe(false);
+    // A cold arm against a warm one is refused too, whichever side the warmth is on.
+    expect(compareEfficiency(cold, reduced).billComparable).toBe(false);
+  });
+
+  it('puts the cold ceiling at the repetitions plus the measured prefix sharing', () => {
+    // `48098500569` read 77.26% hits at four repetitions, 2.26 points above the 75.00% its own
+    // repetitions can produce; the allowance is 4 points, so 79.00% is still explainable and 79.01% is
+    // not. The boundary is asserted on both sides because an off-by-a-tolerance rule would admit
+    // exactly the warm runs this guard exists to refuse.
+    const atCeiling = compareEfficiency(
+      profileOf(squeezedArm({ cacheHitShare: 0.79, promptTokensPerQuestion: 6_077 })),
+      profileOf(windowArm({ cacheHitShare: 0.79 })),
+    );
+    expect(atCeiling.billComparable).toBe(true);
+    const overCeiling = compareEfficiency(
+      profileOf(squeezedArm({ cacheHitShare: 0.7901, promptTokensPerQuestion: 6_077 })),
+      profileOf(windowArm({ cacheHitShare: 0.79 })),
+    );
+    expect(overCeiling.billComparable).toBe(false);
   });
 
   it('refuses a point with no repetition count, because the bill cannot be read without one', () => {

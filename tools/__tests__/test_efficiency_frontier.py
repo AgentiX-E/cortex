@@ -850,6 +850,46 @@ def test_a_census_is_a_measurement_and_not_a_variable(tmp_path: Path) -> None:
     assert abs(payload['summary']['matched']['billedTokenRatio'] - 17_000_000 / 24_274_000) < 1e-9
 
 
+def test_a_warm_cache_pair_cannot_fill_the_bill_row(tmp_path: Path) -> None:
+    """`C3`'s 1.474 was a cache-warmth artifact: four repetitions hit at most three times.
+
+    `48934124252` (registered, four repetitions) read **97.08%** cache hits half an hour after
+    `48922111488` sent the same 500 questions at the same configuration, and the cold dispatch of that
+    arm (`48098500569`) read **77.26%**. The 24k arm the row compared against read 92.66% because it sat
+    between two warm runs of the 48k arm. `billComparable` checked `runs` only, while the comment
+    above it already said equal runs is necessary and not sufficient, so the pair filled the row with
+    1.474 -- a ratio of two cache states rather than of two rooms. The accuracy and read-token axes are
+    untouched; the bill row is `null` with `billComparable: false` beside it.
+    """
+    # Both arms at four repetitions, both above the 0.75 + 0.04 cold ceiling.
+    reference = write(
+        tmp_path,
+        'registered.json',
+        artifact(runs=4, cache_hits=int(24_274_000 * 0.9708)),
+    )
+    reduced = write(
+        tmp_path,
+        'room-24k.json',
+        artifact(
+            name='room-24k',
+            runs=4,
+            prompt_tokens=17_000_000,
+            cache_hits=int(17_000_000 * 0.9266),
+        ),
+    )
+    result = run(tmp_path, '--json', str(reference), str(reduced))
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout)
+    verdict = payload['verdicts'][0]
+    assert verdict['billComparable'] is False
+    assert verdict['billedTokenRatio'] is not None
+    assert payload['summary']['matched']['arm'] == 'room-24k'
+    assert payload['summary']['matched']['billComparable'] is False
+    assert payload['summary']['matched']['billedTokenRatio'] is None
+    # The read axis still reads what it read: a fifth less context.
+    assert abs(verdict['tokenRatio'] - 17_000_000 / 24_274_000) < 1e-9
+
+
 def test_a_pair_on_one_commit_attests_the_build_it_read(tmp_path: Path) -> None:
     """The tool compared configurations and never the code, and it has the field.
 

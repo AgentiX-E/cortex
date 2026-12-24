@@ -178,6 +178,11 @@ export type EfficiencyProfile = {
   /** What the same tokens cost once the cache is priced — a bill, never a context figure. */
   readonly billedPromptTokensPerQuestion: number;
   readonly runs: number;
+  /**
+   * Share of the prompt tokens served from the prefix cache, carried through from the point so a
+   * comparison can tell a cold dispatch from one that inherited the cache of an earlier one.
+   */
+  readonly cacheHitShare: number;
 };
 
 /**
@@ -449,6 +454,7 @@ export function profileOf(point: EfficiencyPoint): EfficiencyProfile {
     promptTokensPerQuestion,
     billedPromptTokensPerQuestion: billed,
     runs: point.runs,
+    cacheHitShare,
   };
 }
 
@@ -473,6 +479,18 @@ function readingFor(profile: EfficiencyProfile, label: ReadingLabel): Efficiency
     throw new Error(`arm ${profile.arm} carries no ${label} reading`);
   }
   return entry;
+}
+
+/**
+ * The share of an arm's cache hits its own repetitions can explain, plus the prefix sharing a cold
+ * dispatch picks up across questions.
+ *
+ * Warm-inherited is not a defect in the arm; it is a fact about the dispatch order that changes what the
+ * bill reads, and no artifact records it. So the ceiling has to come from the run's own `runs`.
+ */
+const CACHE_PREFIX_ALLOWANCE = 0.04;
+function warmInherited(profile: EfficiencyProfile): boolean {
+  return profile.cacheHitShare > 1 - 1 / profile.runs + CACHE_PREFIX_ALLOWANCE;
 }
 
 /**
@@ -608,7 +626,20 @@ export function compareEfficiency(
   }
 
   const tokenRatio = a.promptTokensPerQuestion / b.promptTokensPerQuestion;
-  const billComparable = a.runs === b.runs;
+  // Equal `runs` is necessary for the bill and **not sufficient**, which the paragraph below has said
+  // since it was written while this line still implemented only the first half. A dispatch that follows
+  // an identical one hits the provider's prefix cache on prompts it did not warm: `48934124252` read
+  // **97.08%** hits at the registered configuration half an hour after `48922111488` sent the same 500
+  // questions, and a cold dispatch of the same arm (`48098500569`) read **77.26%**. The hit share is a
+  // property of the dispatch order, so a bill built from two differently warmed artifacts measures that
+  // order, not the variable.
+  //
+  // The line below therefore also refuses a pair in which either arm's hit share cannot be explained by
+  // its own repetitions: `runs` repetitions of one prompt hit at most `(runs - 1) / runs`, and the
+  // remainder measured on the cold run is cross-question prefix sharing, 2.26 points (`77.26 - 75.00`).
+  // `CACHE_PREFIX_ALLOWANCE` covers that with margin while separating every warm run in the archive
+  // (92.66%, 97.08%, 97.21%, 97.27% at four repetitions; 84.53% and 97.21% at two).
+  const billComparable = a.runs === b.runs && !warmInherited(a) && !warmInherited(b);
   const billedTokenRatio = a.billedPromptTokensPerQuestion / b.billedPromptTokensPerQuestion;
   const blocking: ReadingLabel[] = [];
   const leading: ReadingLabel[] = [];
