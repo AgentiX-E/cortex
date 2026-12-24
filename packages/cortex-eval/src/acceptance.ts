@@ -2009,7 +2009,7 @@ export const CRITERIA: readonly Criterion[] = [
       'billed prompt tokens per question at a reduced context budget, as a fraction of the registered configuration',
     dataset:
       'LongMemEval-S, 500 questions, four repetitions, `48934124252` (registered, 2026-12-12) against ' +
-      '`48941029998` (all six routes at 24,000) -- both warm, so the bill is not a comparable reading ', 
+      '`48941029998` (all six routes at 24,000) -- both warm, so the bill is not a comparable reading ',
     comparator: 'at-most',
     threshold: 1.0,
     unit: 'ratio',
