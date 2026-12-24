@@ -366,6 +366,35 @@ describe('createL2SceneNavigation', () => {
     expect(census.failures.budget).toBe(2);
     expect(Number(census.usage.costCny.toFixed(6))).toBe(0.6);
   });
+
+  it('clamps the block to a per-call ceiling and skips a line that no longer fits', async () => {
+    const { lazy } = scripted((_key, call) => (call === 1 ? 'a summary' : 'b summary'));
+    const nav = createSceneNavigation({ summarize: lazy, isolation: ISOLATION });
+    const s0 = session(0, [turn('a', 'first')]);
+    const s1 = session(1, [turn('b', 'second')]);
+    const block = await nav.describe({
+      sessions: [s0, s1],
+      carried: [...s0.turns, ...s1.turns],
+      maxChars: 40,
+    });
+    expect(block.split('\n')).toEqual([SCENE_NAVIGATION_HEADER, 'Session 1: a summary']);
+    expect(nav.census().lines).toBe(1);
+    expect(nav.census().dropped).toBe(1);
+  });
+
+  it('prints nothing and asks nothing when the per-call ceiling cannot hold the header', async () => {
+    const { lazy, calls } = scripted(() => 'never asked');
+    const nav = createSceneNavigation({ summarize: lazy, isolation: ISOLATION });
+    const s0 = session(0, [turn('a', 'first')]);
+    const block = await nav.describe({
+      sessions: [s0],
+      carried: [...s0.turns],
+      maxChars: SCENE_NAVIGATION_HEADER.length - 1,
+    });
+    expect(block).toBe('');
+    expect(calls).toEqual([]);
+    expect(nav.census().questions).toBe(0);
+  });
 });
 
 describe('CortexMemory with l2Summaries', () => {
@@ -377,7 +406,11 @@ describe('CortexMemory with l2Summaries', () => {
   } as const;
   const NOW = 1_759_470_000_000;
 
-  async function promptFor(l2?: ReturnType<typeof createSceneNavigation>): Promise<string> {
+  async function promptFor(
+    l2?: ReturnType<typeof createSceneNavigation>,
+    maxPromptChars?: number,
+    sessions: string[][] = [['I moved to Lisbon in May 2023.'], ['Rent is 900 euro a month.']],
+  ): Promise<string> {
     const seen: string[] = [];
     const llm: LLM = {
       complete: async (prompt: string) => {
@@ -393,12 +426,10 @@ describe('CortexMemory with l2Summaries', () => {
       now: NOW,
       name: 'cortex-memory',
       gate: { ...GATE },
+      ...(maxPromptChars === undefined ? {} : { maxPromptChars }),
       ...(l2 === undefined ? {} : { l2Summaries: l2 }),
     });
-    await memory.answerSessions('Where did the user move?', [
-      ['I moved to Lisbon in May 2023.'],
-      ['Rent is 900 euro a month.'],
-    ]);
+    await memory.answerSessions('Where did the user move?', sessions);
     expect(seen).toHaveLength(1);
     return seen[0]!;
   }
@@ -441,5 +472,51 @@ describe('CortexMemory with l2Summaries', () => {
     });
     expect(await promptFor(failing)).toBe(control);
     expect(failing.census().failures.provider).toBe(2);
+  });
+
+  it('charges the block to the route room so the delivered prompt fits maxPromptChars', async () => {
+    const ROOM = 700;
+    const sessions = [
+      ['I moved to Lisbon in May 2023.'],
+      [`The lease runs for ${'many '.repeat(200)}pages.`],
+    ];
+    const control = await promptFor(undefined, ROOM, sessions);
+    expect(control.length).toBeLessThanOrEqual(ROOM);
+    const nav = createL2SceneNavigation({
+      producer: 'extractive',
+      isolation: ISOLATION,
+      lineChars: 80,
+      blockChars: 120,
+    });
+    const treated = await promptFor(nav, ROOM, sessions);
+    expect(treated.length).toBeLessThanOrEqual(ROOM);
+    expect(treated.startsWith(`${SCENE_NAVIGATION_HEADER}\n`)).toBe(true);
+    const [block, ...rest] = treated.split('\n\n');
+    expect(block).toContain('Session 1: ');
+    // The room the block spent is no longer available to the evidence.
+    expect(rest.join('\n\n').length).toBeLessThan(control.length);
+  });
+
+  it('answers on the control prompt when every summary fails under a room', async () => {
+    const ROOM = 700;
+    const control = await promptFor(undefined, ROOM);
+    const failing = createSceneNavigation({
+      summarize: {
+        summaryOf: async () => {
+          throw new LayerFailure({
+            kind: 'provider',
+            layer: 'l2',
+            retryable: true,
+            detail: 'down',
+          });
+        },
+        size: () => 0,
+        erase: () => 0,
+      },
+      isolation: ISOLATION,
+      blockChars: 120,
+    });
+    expect(await promptFor(failing, ROOM)).toBe(control);
+    expect(failing.census().questions).toBe(1);
   });
 });

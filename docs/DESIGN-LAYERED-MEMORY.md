@@ -269,7 +269,7 @@ dispatch is authorised yet):
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | lazy: summarise only the sessions a question's retrieval touches, `k` per question | 500 × k × 0.01464 ≈ 7.3·k CNY; k=3 is ~22 CNY, k=5 is ~37 CNY before the ~20% duplicate-id saving |
 | all sessions, DeepSeek rates (2 / 3)                                               | 23,867 × 0.00632 ≈ 150.8 CNY (deduplicated by session id: 19,195 × 0.00632 ≈ 121.3 CNY)           |
-| lazy at DeepSeek rates (2 / 3)                                                     | 500 × k × 0.00632 ≈ 3.16·k CNY; k=3 is ~9.5 CNY, k=5 is ~15.8 CNY before the duplicate-id saving   |
+| lazy at DeepSeek rates (2 / 3)                                                     | 500 × k × 0.00632 ≈ 3.16·k CNY; k=3 is ~9.5 CNY, k=5 is ~15.8 CNY before the duplicate-id saving  |
 | deterministic extractive L2 (first/last turns or folded L1 atoms)                  | 0 CNY, no model call                                                                              |
 | local model on the host                                                            | 0 CNY in API spend, host CPU time instead                                                         |
 
@@ -331,8 +331,10 @@ composes a producer, the lazy memo, the trace/quota and that block into one obje
 questions of a run (`producer: 'extractive'` costs nothing; `producer: 'model'` requires an injected
 `LLM` and a model name). The memo key is a content digest of the session's turns (`sessionKeyOf`), so
 the same conversation reached by several questions is summarised once and credited as `reused`. The
-block is additive: `CortexMemory` with no `l2Summaries` prints every archived prompt byte for byte, a
-question whose evidence carries no session prints no block, and failures are counted by
+block is charged to the route's room: `CortexMemory` reserves its `blockChars` ceiling from the
+multi-session room before assembling evidence, and an empty block restores the whole room. `CortexMemory`
+with no `l2Summaries` prints every archived prompt byte for byte, a question whose evidence carries no
+session or whose summaries all failed prints the control prompt, and failures are counted by
 `LayerError.kind` rather than thrown. The census (`questions`, `sessions`, `lines`, `dropped`,
 `reused`, `failures`, `usage`) rides the benchmark artifact as `benchmark-l2-census.json`. Forwarding
 exists on both `CortexMemoryOptions` and `AssembleOptions`, so `assembleMemory({ llm, l2Summaries })`

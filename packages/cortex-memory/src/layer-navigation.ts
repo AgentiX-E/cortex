@@ -8,8 +8,10 @@
  * (`createLazySessionSummaries`), the model producer (`layer-model.ts`) and the trace/quota
  * (`layer-trace.ts`) all exist; what did not exist is the one step that turns a delivered window of
  * sessions into text a reader can read. This module is that step, and it is deliberately the only
- * thing it does: the evidence selection, the prompt budget and the route are untouched, so a run
- * that turns this on differs from its control by the block and nothing else.
+ * thing it does: the block is bounded by `blockChars`, and `CortexMemory` charges that ceiling to the
+ * route's room so the assembled prompt stays within `maxPromptChars` (see `blockChars` on the
+ * returned object). The route and the ranking are untouched; only the room the evidence may spend is
+ * the route room less this block's ceiling.
  *
  * ## Why it is the sessions the evidence actually carries
  *
@@ -140,9 +142,17 @@ export interface SceneNavigation {
   describe(input: {
     readonly sessions: readonly AdmittedSession[];
     readonly carried: readonly AdmittedTurn[];
+    /**
+     * A per-call ceiling clamped to `blockChars`. `CortexMemory` passes the route's room less the
+     * room the evidence needs, so a block can never leave the prompt over `maxPromptChars` even when
+     * the configured ceiling is wider than the route itself.
+     */
+    readonly maxChars?: number | undefined;
   }): Promise<string>;
   /** A copy of the counters so far. */
   census(): SceneNavigationCensus;
+  /** The ceiling the block may spend, header included; `CortexMemory` reserves this from the room. */
+  readonly blockChars: number;
 }
 
 /** The key a session's admitted turns hash to. Deliberately exported: tests and artifacts name it. */
@@ -223,12 +233,20 @@ export function createSceneNavigation(options: SceneNavigationOptions): SceneNav
   };
 
   return {
-    async describe({ sessions: admitted, carried }) {
+    blockChars,
+    async describe({ sessions: admitted, carried, maxChars }) {
+      const ceiling =
+        maxChars === undefined || !Number.isFinite(maxChars)
+          ? blockChars
+          : Math.max(0, Math.min(blockChars, Math.floor(maxChars)));
       const delivered = new Set(carried);
       const rendered = admitted.filter((session) =>
         session.turns.some((turn) => delivered.has(turn)),
       );
-      if (rendered.length === 0) return '';
+      // The header alone may not fit a room that an extreme configuration shrank below its length;
+      // returning early keeps the block inside its ceiling and avoids paying for lines it cannot
+      // print.
+      if (rendered.length === 0 || SCENE_NAVIGATION_HEADER.length > ceiling) return '';
       questions += 1;
       sessions += rendered.length;
 
@@ -269,7 +287,7 @@ export function createSceneNavigation(options: SceneNavigationOptions): SceneNav
         if (summary === null || summary === undefined) continue;
         const line = `Session ${pendingAt.label}: ${clipLine(summary.text, lineChars)}`;
         // One newline separates every line from the previous one, header included.
-        if (used + 1 + line.length > blockChars) {
+        if (used + 1 + line.length > ceiling) {
           dropped += 1;
           continue;
         }

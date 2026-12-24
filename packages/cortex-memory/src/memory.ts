@@ -3624,38 +3624,68 @@ export class CortexMemory implements SessionAwareMemorySystem {
     // the same set `buildSessionPrompt` will spend the room on. Ranking the sessions instead would make
     // the unit of the cut a session while the unit of the budget is a character, and `MR` -- the route
     // this reaches -- is the one whose failure mode is a room too small for the events it needs.
-    const options = this.#promptOptions(
-      'multi-session',
-      this.#widthFor(question, sessionTurns, 'multi-session')?.plan?.evidenceChars,
-      relevance,
-    );
+    // L2 scene navigation is charged to the route's room rather than added on top of it: the assembled
+    // prompt is what `maxPromptChars` bounds (`USER-MANUAL` §6.1, and the audit's `budget` check), so a
+    // block that sits above the evidence must leave room for itself. The evidence therefore sees the
+    // route's room less the block's ceiling and separator; with no navigation object the room is the
+    // route's own and nothing moves.
+    const navigation = this.#options.l2Summaries;
+    const routeRoom = this.#promptCharsFor('multi-session');
+    const blockCeiling =
+      navigation === undefined
+        ? 0
+        : routeRoom === undefined
+          ? navigation.blockChars
+          : Math.max(0, Math.min(navigation.blockChars, routeRoom - 3));
+    const evidenceRoom =
+      navigation === undefined || routeRoom === undefined
+        ? undefined
+        : Math.max(1, routeRoom - blockCeiling - 2);
+    const evidenceChars = this.#widthFor(question, sessionTurns, 'multi-session')?.plan
+      ?.evidenceChars;
+    const options = this.#promptOptions('multi-session', evidenceChars, relevance);
     const superseded = this.#supersededMarks(question, sessionTurns, 'multi-session');
-    const assembled = buildSessionPrompt(
-      question,
-      sessions,
-      // The multi-session route, named here rather than defaulted: this builder is the one
-      // §13.72 measured at +13, so a default would make the measurement's route the one route
-      // whose reach is never written down.
-      //
-      // The superseded mark is the one option composed here rather than read from `#promptOptions`,
-      // because `#promptOptions` is shared with the five flat routes and this is the route the
-      // composition root's `askStored` reaches. A mark computed over the flattened sessions rather than
-      // over what each block will carry is the same set: `buildSessionPrompt` renders every admitted turn
-      // of every session, and the budget's subset is keyed by turn id.
-      superseded === undefined ? options : { ...options, superseded },
-    );
+    const assembleAt = (roomOverride: number | undefined) => {
+      const promptOptions =
+        roomOverride === undefined
+          ? options
+          : this.#promptOptions('multi-session', evidenceChars, relevance, roomOverride);
+      return buildSessionPrompt(
+        question,
+        sessions,
+        // The multi-session route, named here rather than defaulted: this builder is the one
+        // §13.72 measured at +13, so a default would make the measurement's route the one route
+        // whose reach is never written down.
+        //
+        // The superseded mark is the one option composed here rather than read from `#promptOptions`,
+        // because `#promptOptions` is shared with the five flat routes and this is the route the
+        // composition root's `askStored` reaches. A mark computed over the flattened sessions rather than
+        // over what each block will carry is the same set: `buildSessionPrompt` renders every admitted turn
+        // of every session, and the budget's subset is keyed by turn id.
+        superseded === undefined ? promptOptions : { ...promptOptions, superseded },
+      );
+    };
+    let assembled = assembleAt(evidenceRoom);
 
-    // L2 scene navigation (`DESIGN-LAYERED-MEMORY.md` §4.1). The block is additive: the evidence
-    // selection above ran at the declared room exactly as it does without this option, so the
-    // treatment changes the bytes the reader sees and nothing about what was selected to be shown.
-    // It describes the sessions the delivered evidence actually carries, read off `assembled.carried`
-    // rather than the session budget's output, because the room may drop a session the budget kept.
-    // Absent is the shipped configuration and is expressed by not calling: the prompt is then the
-    // object `buildSessionPrompt` returned, byte for byte.
+    // L2 scene navigation (`DESIGN-LAYERED-MEMORY.md` §4.1). The block is bounded by its own ceiling
+    // and the room it reserved above, so the final prompt stays within the route's room. It describes
+    // the sessions the delivered evidence actually carries, read off `assembled.carried` rather than
+    // the session budget's output, because the room may drop a session the budget kept. Absent is the
+    // shipped configuration: the prompt is the object `buildSessionPrompt` returned, byte for byte.
     const scenes =
-      this.#options.l2Summaries === undefined
+      navigation === undefined
         ? ''
-        : await this.#options.l2Summaries.describe({ sessions, carried: assembled.carried });
+        : await navigation.describe({
+            sessions,
+            carried: assembled.carried,
+            ...(routeRoom === undefined ? {} : { maxChars: blockCeiling }),
+          });
+    // An empty block is no block: a question whose summaries all failed (or that delivered no
+    // session) is reassembled at the route's own room, so it sees exactly the evidence its control
+    // sees. The navigation has already asked and counted its producer; nothing is requested twice.
+    if (navigation !== undefined && scenes === '' && evidenceRoom !== undefined) {
+      assembled = assembleAt(undefined);
+    }
 
     // The boundary clock is written onto the assembled prompt rather than into the renderer, and the
     // placement is the mechanism's correctness: the clip path ends inside a turn, so "the turns the budget
@@ -3667,9 +3697,8 @@ export class CortexMemory implements SessionAwareMemorySystem {
       this.#options.sessionClock === true
         ? { ...assembled, prompt: annotateSessionBoundaries(assembled.prompt) }
         : assembled;
-    // The navigation block sits above the evidence so the reader meets the map before the turns. It
-    // extends no room and steals none: the block is additive by contract, and its own ceiling
-    // (`SceneNavigation`'s `blockChars`) is what bounds it.
+    // The navigation block sits above the evidence so the reader meets the map before the turns. Its
+    // ceiling was reserved from the room before assembly, so the total stays within `maxPromptChars`.
     const delivered =
       scenes === '' ? withClock : { ...withClock, prompt: `${scenes}\n\n${withClock.prompt}` };
 
@@ -4427,6 +4456,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     route: TurnCapRoute,
     evidenceChars?: number,
     relevance?: (question: string, turn: string) => number,
+    roomOverride?: number,
   ): PromptOptions {
     // The resolved signal is the parameter when this route resolved one, and the configured override
     // otherwise. Threaded as an argument rather than read from `#options` at each call site because the
@@ -4450,7 +4480,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     // place, for the same reason. §13 requires them to move separately: the ask
     // experiment holds the rendering at whatever the run named.
     const ask = this.#options.ask;
-    const room = this.#promptCharsFor(route);
+    const room = roomOverride ?? this.#promptCharsFor(route);
     return {
       ...(room === undefined ? {} : { maxChars: room }),
       // On by default, and decided here rather than at the six builders: the sentence is a statement about
