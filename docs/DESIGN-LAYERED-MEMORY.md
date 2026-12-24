@@ -4,7 +4,8 @@
 the extractive producer and the deterministic L3 fold are in `packages/cortex-memory/src/layers.ts`; the
 stable-prefix partition with optional instruction relocation is in `layer-prompt.ts`; the isolated,
 provenance-aware summary and profile surfaces are in `layer-store.ts`; the trace/quota contract is in
-`layer-trace.ts`. Both surfaces are registered in `DisclosureSession`'s erasure census (counts
+`layer-trace.ts`; the model-backed L2 producer is in `layer-model.ts` (opt-in; the extractive producer
+stays the default). Both surfaces are registered in `DisclosureSession`'s erasure census (counts
 `summaries` and `profiles` on `ErasureRecord`). The only paid step is the 50-session DeepSeek sample
 (`tools/l2-summary-sample.mjs`, hard cap 2 CNY); no product-level dispatch is authorised by this
 document. T2 of `PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION` (in `cortex-docs`).
@@ -168,6 +169,13 @@ exceeds its deadline contributes no record and returns a `LayerError { kind: 'ti
 reports it next to the prompt it did deliver. A call refused by `SpendCap` is reported as
 `kind: 'budget'` with `retryable: false`, and is not retried.
 
+**Implementation note.** The signal is no longer only a label on the promise: `CompleteOptions` carries
+an optional `signal`, the OpenAI-compatible adapter forwards it to fetch and the retry ladder treats a
+fired caller signal as terminal (one attempt, no retry, exhaustion recorded), and the local and
+platform adapters reject an already-aborted signal without invoking the model and drop an answer that
+arrives after the abort. The model producer therefore stops paying after its deadline instead of
+letting an abandoned request walk the retry budget, and a late reply is refused rather than cached.
+
 The session sees neither exception nor empty success: it sees the delivered prompt and the list of
 layer errors. That is the same contract as a refused tool call becoming an observation.
 
@@ -303,6 +311,18 @@ session ids. At the repository's conservative guard rates (2 / 8 CNY per million
 **75.51 CNY** deduplicated; at the published 2 / 3 schedule, 73.17 and 65.20 CNY. A lazy pass is
 therefore real but fivefold cheaper than the 349.4 CNY blanket ingest, and still needs a registered
 cap before any dispatch.
+
+The model producer is `createModelSessionSummarizer` in `layer-model.ts`: it wraps an injected `LLM`
+and a model name, builds the transcript prompt deterministically (per-turn and transcript ceilings,
+whitespace collapsed, clipped turns marked with an ellipsis), forwards the abort signal to the
+provider, drops an empty reply as `refused`, clips the accepted text to the declared character
+ceiling, records provenance for exactly the turns it printed, and reports a `promptDigest` over the
+prompt version and template. The default memo version names the model (`llm-summary-v1:<model>`), so
+two models cannot share a lazy entry, and the model id travels on the artifact through the version.
+It is opt-in: nothing in the product path calls it, the extractive producer stays the default, and a
+lazy model rollout still needs its own registered cap (the measured lazy pass is 75.5-84.7 CNY at
+guard rates). Composition is the host's: `createLazySessionSummaries({ summarize: producer.summarize,
+promptVersion: producer.promptVersion, deadlineMs, trace })`.
 
 The one paid step taken is the bounded 50-session fidelity sample (`tools/l2-summary-sample.mjs`,
 `l2-summary-sample.yml`): DeepSeek `deepseek-chat`, 50 evenly spaced distinct sessions, hard cap

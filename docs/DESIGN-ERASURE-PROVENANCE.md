@@ -2,7 +2,7 @@
 
 **Status:** implemented (T4 of `PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION` in `cortex-docs`). Packages:
 `@agentix-e/cortex-core` (`triage/erasure.ts`, `triage/card.ts`), `@agentix-e/cortex-memory`
-(`layers.ts`, `layer-store.ts`, `layer-trace.ts`, `disclosure/session.ts`). No paid reading exists
+(`layers.ts`, `layer-model.ts`, `layer-store.ts`, `layer-trace.ts`, `disclosure/session.ts`). No paid reading exists
 for this document.
 
 ## 1. What this contract decides
@@ -36,8 +36,9 @@ export interface DerivedRecord {
 ```
 
 - `promptDigest` hashes the producer prompt or selection rule (`extractive-v1:turn-order-until-char-ceiling`,
-  `${profileVersion}:${kinds.join(',')}` for the fold, or the model system prompt for a model producer).
-  An artifact can tell two producer prompts apart without storing either.
+  `${profileVersion}:${kinds.join(',')}` for the fold, or `${promptVersion}:${systemPrompt}` for the
+  model producer, whose default version names the model). An artifact can tell two producer prompts
+  apart without storing either.
 - `createLazySessionSummaries` refuses a producer record whose `promptDigest` is blank, whose
   `isolation` does not equal the request scope field-for-field, or whose provenance names a turn the
   request did not supply.

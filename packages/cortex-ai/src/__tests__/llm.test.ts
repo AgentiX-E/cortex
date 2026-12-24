@@ -909,3 +909,34 @@ describe('the adapter forwards the backoff ceiling to the retry ladder', () => {
     }
   });
 });
+
+describe('OpenAICompatibleLLM cancellation', () => {
+  it('threads the caller signal to the transport and does not retry an aborted call', async () => {
+    const controller = new AbortController();
+    let calls = 0;
+    let seenSignal: AbortSignal | undefined;
+    const llm = new OpenAICompatibleLLM({
+      baseUrl: 'http://transport.invalid',
+      apiKey: 'test',
+      model: 'm',
+      maxRetries: 3,
+      retryBaseDelayMs: 1,
+      retryBudgetMs: -1,
+      fetchFn: (async (_url: unknown, init?: RequestInit) => {
+        calls += 1;
+        seenSignal = init?.signal ?? undefined;
+        const signal = init?.signal;
+        if (signal?.aborted) throw signal.reason;
+        return await new Promise<Response>((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+        });
+      }) as unknown as typeof fetch,
+    });
+    const pending = llm.complete('hi', { signal: controller.signal });
+    setTimeout(() => controller.abort(new Error('deadline')), 10);
+    await expect(pending).rejects.toThrow('deadline');
+    expect(seenSignal).toBeDefined();
+    expect(seenSignal?.aborted).toBe(true);
+    expect(calls).toBe(1);
+  });
+});

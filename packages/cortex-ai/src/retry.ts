@@ -1055,6 +1055,24 @@ export async function retryableFetchWithStats(
         processRetryStats.recordExhausted(stats);
         throw thrown;
       }
+      // A caller-supplied signal that has fired is a decision, not a transient failure: the caller
+      // abandoned the work (a layer deadline, a cancelled question), and retrying would issue
+      // requests nobody will read and could pay for them. The per-attempt deadline is a separate
+      // signal created inside the ladder and is still retried; only `init.signal` is terminal.
+      if (init.signal?.aborted === true) {
+        processRetryStats.recordExhausted(stats);
+        throw withExhaustion(thrown, {
+          url,
+          attempts: stats.attempts,
+          retried: stats.retried,
+          rateLimited: stats.rateLimited,
+          elapsedMs: Date.now() - sequenceStart,
+          attemptsMs,
+          timeoutMs,
+          retryBudgetMs: budgetEnforced ? retryBudgetMs : null,
+          cause: thrown.message,
+        });
+      }
       // ## Every attempt failed on transport, and the accounting is recorded HERE
       //
       // This block used to fall out of the loop and throw from below it, and the move is a repair

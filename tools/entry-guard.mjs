@@ -118,9 +118,17 @@ const PLAN = {
       // default-path behaviour. They measured **1,435,233 B (1,401 KiB)** in 55 files, 152,420 B over the
       // prior reading (1,282,813 B). The same rule is applied to the new reading: 1,402 x 1.08 = 1,514
       // KiB, recorded as 1,513 so the budget stays under its own arithmetic. The tripwire remains two
-      // orders of magnitude above an ONNX runtime or native driver, and the portable walk still refuses
-      // a `node:` builtin before size is consulted.
-      budget: 1513 * 1024,
+      // orders of magnitude above an ONNX runtime or native driver, and the portable walk still
+      // refuses a `node:` builtin before size is consulted.
+      // The **layered-memory surface** (`layers.ts`, `layer-model.ts`, `layer-store.ts`,
+      // `layer-prompt.ts`, `layer-trace.ts`) is the next addition: L2/L3 records with provenance,
+      // an opt-in model producer, isolation-filtered erasure stores, the stable-prefix partition and
+      // the quota/trace contract. It measured **1,559,640 B (1,523 KiB)**, 10,328 B over the prior
+      // figure. The rule is the same one used three times above: 1,523 x 1.08 = 1,644.8 KiB, recorded
+      // as 1,643 so the number stays under its own arithmetic. The tripwire remains two orders of
+      // magnitude above an ONNX runtime or native driver, and the portable walk still refuses a
+      // `node:` builtin before size is consulted.
+      budget: 1643 * 1024,
     },
   ],
   // The ontology subpath is the third projection of a downstream consumer (NovaDB), which loads it

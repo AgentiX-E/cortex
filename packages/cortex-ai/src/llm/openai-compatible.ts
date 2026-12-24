@@ -135,7 +135,7 @@ export class OpenAICompatibleLLM implements LLM {
       this.options.thinking,
       this.options.reasoningEffort,
     );
-    const res = await this.post('/chat/completions', body);
+    const res = await this.post('/chat/completions', body, opts.signal);
     // A `null` or unparsable body is a legal outcome here, and run `42347151147` is why this
     // signature admits it: the provider answered `200` with the four-character body `null`, so
     // `res.json()` returned `null` and the `json.usage` read below threw a `TypeError` at
@@ -206,7 +206,7 @@ export class OpenAICompatibleLLM implements LLM {
     return parseJson<T>(raw);
   }
 
-  private async post(path: string, body: unknown): Promise<Response> {
+  private async post(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
     const fetchFn = this.options.fetchFn ?? fetch;
     const outcome = await retryableFetchWithStats(
       fetchFn,
@@ -218,6 +218,10 @@ export class OpenAICompatibleLLM implements LLM {
           Authorization: `Bearer ${this.options.apiKey}`,
         },
         body: JSON.stringify(body),
+        // Forwarded so a caller's deadline reaches the transport: the retry ladder combines it with
+        // the per-attempt timeout and treats its abort as terminal, so a cancelled call stops
+        // instead of walking the retry budget on a decision the caller already made.
+        ...(signal === undefined ? {} : { signal }),
       },
       {
         maxRetries: this.options.maxRetries,

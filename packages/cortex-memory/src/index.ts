@@ -417,6 +417,20 @@ export {
   type LayerTraceOptions,
   type LayerUsage,
 } from './layer-trace.js';
+/**
+ * The L2 model producer.
+ *
+ * Exported for the same reason the extractive producer is: a deployment injects its own `LLM` and
+ * names the model, so the composition of the producer with the lazy memo, the deadline and the trace
+ * is the host's to write. It is opt-in -- the extractive producer remains the only one any product
+ * path calls by default.
+ */
+export {
+  createModelSessionSummarizer,
+  type ModelSessionSummarizer,
+  type ModelSummaryOptions,
+  type ModelSummaryRequest,
+} from './layer-model.js';
 
 // timeline
 /**

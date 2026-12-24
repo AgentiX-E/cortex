@@ -2153,3 +2153,38 @@ describe('a paid account that cannot pay is still refused at once', () => {
     }
   });
 });
+
+describe('a caller-aborted signal is terminal', () => {
+  it('stops after one attempt, records an exhaustion, and never retries', async () => {
+    const controller = new AbortController();
+    const started = Date.now();
+    const pending = retryableFetchWithStats(
+      hangingFetch(60_000),
+      'http://example.test/cancelled',
+      { method: 'POST', signal: controller.signal },
+      { maxRetries: 4, baseDelayMs: 5, timeoutMs: 0, retryBudgetMs: -1 },
+    );
+    setTimeout(() => controller.abort(new Error('deadline')), 10);
+    let caught: unknown;
+    try {
+      await pending;
+    } catch (error) {
+      caught = error;
+    }
+    const exhaustion = (caught as { retryExhausted?: RetryExhaustion }).retryExhausted;
+    expect(exhaustion).toMatchObject({ attempts: 1, retried: 0, cause: 'deadline' });
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it('rejects an already-aborted signal without waiting for the attempt', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('already gone'));
+    const outcome = retryableFetchWithStats(
+      hangingFetch(60_000),
+      'http://example.test/cancelled',
+      { method: 'POST', signal: controller.signal },
+      { maxRetries: 2, timeoutMs: 0 },
+    );
+    await expect(outcome).rejects.toThrow('already gone');
+  });
+});

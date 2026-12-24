@@ -434,3 +434,33 @@ describe('PlatformLanguageModelAdapter', () => {
     expect(typeof webEntry.checkAvailability).toBe('function');
   });
 });
+
+describe('platform adapter signal handling', () => {
+  it('creates no session for an already-aborted signal and drops an answer after the abort', async () => {
+    const { platform: fake, calls } = platform();
+    const adapter = new PlatformLanguageModelAdapter({ platform: fake });
+    const pre = new AbortController();
+    pre.abort(new Error('deadline'));
+    await expect(adapter.complete('hi', { signal: pre.signal })).rejects.toThrow('deadline');
+    expect(calls).toHaveLength(0);
+
+    let release: (value: string) => void = () => {};
+    const waiting: PlatformLanguageModel = {
+      availability: async () => 'available',
+      create: async () => ({
+        prompt: () =>
+          new Promise<string>((resolve) => {
+            release = resolve;
+          }),
+        destroy: () => {},
+      }),
+    };
+    const second = new PlatformLanguageModelAdapter({ platform: waiting });
+    const controller = new AbortController();
+    const pending = second.complete('hi', { signal: controller.signal });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    controller.abort(new Error('deadline'));
+    release('late answer');
+    await expect(pending).rejects.toThrow('deadline');
+  });
+});

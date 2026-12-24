@@ -9,6 +9,16 @@ export type CompleteOptions = {
   maxTokens?: number;
   /** Optional JSON schema for structured output. */
   schema?: JsonSchema;
+  /**
+   * Cancellation for one call.
+   *
+   * A caller that holds a deadline passes its signal here so the request stops when the deadline
+   * fires instead of finishing work nobody will read. A signal that is already aborted rejects
+   * without invoking the model; an adapter that can abort its transport (the HTTP client does)
+   * stops waiting on the abort, and one that cannot must still reject as soon as it observes the
+   * abort rather than resolving with an answer the caller has already abandoned.
+   */
+  signal?: AbortSignal;
 };
 
 /** A minimal structural JSON-schema description (subset of JSON Schema). */

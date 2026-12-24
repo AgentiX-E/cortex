@@ -229,3 +229,28 @@ describe('createLocalLLM', () => {
     expect(host).toBe('https://hf-mirror.com');
   });
 });
+
+describe('local signal handling', () => {
+  it('never runs the generator for an already-aborted signal and drops a late reply', async () => {
+    const calls: Call[] = [];
+    const llm = await createLocalLLM({
+      model: 'm',
+      loadModule: load(moduleReturning([{ generated_text: 'late' }], calls)),
+    });
+    const pre = new AbortController();
+    pre.abort(new Error('deadline'));
+    await expect(llm.complete('q', { signal: pre.signal })).rejects.toThrow('deadline');
+    expect(calls).toHaveLength(0);
+
+    const during = new AbortController();
+    const module: TransformersModule = {
+      env: {},
+      pipeline: async () => async () => {
+        during.abort(new Error('deadline'));
+        return [{ generated_text: 'late' }] as TextGenerationOutput;
+      },
+    };
+    const second = await createLocalLLM({ model: 'm', loadModule: load(module) });
+    await expect(second.complete('q', { signal: during.signal })).rejects.toThrow('deadline');
+  });
+});

@@ -2921,6 +2921,55 @@ Four things about it are the contract:
 - **The trace carries no text.** Events describe layer, producer, outcome, duration, characters and
   retryability only — nothing an erasure would have to chase.
 
+### 6.14.6 Summarising sessions with a model, and cancelling it on a deadline
+
+The model-backed L2 producer wraps an injected `LLM`: it builds the transcript prompt deterministically,
+clips each turn and the whole transcript to declared ceilings, clips the accepted summary to its
+character ceiling, records provenance for exactly the turns it printed, and hashes the producer prompt
+into `promptDigest` (never the prompt body). The default memo version names the model
+(`llm-summary-v1:<model>`), so two models cannot share a lazy memo entry. The caller's abort signal is
+forwarded to `LLM.complete`; a fired signal cancels the call, drops a reply that arrives after the
+deadline, and surfaces as `LayerFailure` with `kind: 'timeout'`.
+
+```ts
+import {
+  createLayerTrace,
+  createLazySessionSummaries,
+  createModelSessionSummarizer,
+} from '@agentix-e/cortex-memory';
+import type { LLM } from '@agentix-e/cortex-core';
+
+declare const llm: LLM;
+const scope = { teamId: 'team-a', userId: 'u1', agentId: 'a1', sessionId: 's-1' };
+const summarizer = createModelSessionSummarizer({ llm, model: 'deepseek-chat', chars: 1_200 });
+const lazy = createLazySessionSummaries({
+  summarize: summarizer.summarize,
+  promptVersion: summarizer.promptVersion,
+  deadlineMs: 8_000,
+  trace: createLayerTrace({ quota: { maxCalls: 100, maxChars: 500_000 } }),
+});
+const summary = await lazy.summaryOf({
+  sessionId: 's-1',
+  isolation: scope,
+  turns: [{ id: 'turn-1', content: 'I moved to Lisbon in May 2023.' }],
+});
+console.log(summary.producer, summary.promptVersion, summary.promptDigest);
+void scope;
+```
+
+Four things about it are the contract:
+
+- **The producer is opt-in.** No product path calls a model to summarise a session by default; the
+  extractive producer remains the baseline, and a model rollout is a host decision with its own cap.
+- **Cancellation reaches the transport.** `LLM.complete` now takes an optional `signal`: the
+  HTTP adapter forwards it to fetch and treats a caller abort as terminal (no retry), while the local
+  and platform adapters refuse an already-aborted signal and drop an answer that arrives after it.
+- **The ceilings are declared, not defaulted.** `chars` is required; turn, transcript and completion
+  ceilings default to the values the bounded sample used and can be overridden.
+- **Refusals are structured.** A blank reply or an empty session is `kind: 'refused'`, a spend cap is
+  `kind: 'budget'` with `retryable: false`, a provider failure is `kind: 'provider'` with
+  `retryable: true`, and an abort is `kind: 'timeout'` with `retryable: true`.
+
 ### 6.15 Five mechanisms that used to require building the class by hand
 
 `CortexMemory` has thirty optional fields. `assembleMemory` is the function this page tells you to call, and

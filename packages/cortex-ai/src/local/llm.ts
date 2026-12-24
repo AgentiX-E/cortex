@@ -77,6 +77,14 @@ function textOf(output: TextGenerationOutput): string {
   return typeof last?.content === 'string' ? last.content.trim() : '';
 }
 
+/** Reject with the signal's reason when it has fired; a caller's deadline is not a value to ignore. */
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted !== true) return;
+  // `abort()` without a reason sets `reason` to an `AbortError` DOMException, so a fired signal
+  // always has one to rethrow; the caller's own reason travels unchanged.
+  throw signal.reason;
+}
+
 class LocalLLM implements LLM {
   constructor(
     private readonly generator: TextGenerationPipeline,
@@ -84,6 +92,11 @@ class LocalLLM implements LLM {
   ) {}
 
   async complete(prompt: string, opts: CompleteOptions = {}): Promise<string> {
+    // The pipeline API has no abort hook, so the signal cannot interrupt the generation already
+    // running. It can still decide whether the work happens and whether a finished answer is
+    // delivered: an already-aborted signal never invokes the model, and an abort observed after the
+    // generation rejects instead of handing back text the caller has abandoned.
+    throwIfAborted(opts.signal);
     const temperature = opts.temperature ?? 0;
     const sampled = temperature > 0;
     const input: string | ChatMessage[] = this.defaults.messages
@@ -95,6 +108,7 @@ class LocalLLM implements LLM {
       return_full_text: false,
       ...(sampled ? { temperature } : {}),
     });
+    throwIfAborted(opts.signal);
     return textOf(output);
   }
 

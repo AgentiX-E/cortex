@@ -154,6 +154,14 @@ export async function checkAvailability(
   }
 }
 
+/** Reject with the signal's reason when it has fired; a caller's deadline is not a value to ignore. */
+function throwIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted !== true) return;
+  // `abort()` without a reason sets `reason` to an `AbortError` DOMException, so a fired signal
+  // always has one to rethrow; the caller's own reason travels unchanged.
+  throw signal.reason;
+}
+
 export class PlatformLanguageModelAdapter implements LLM {
   readonly #options: PlatformLanguageModelOptions;
   /** The live lease, or `null` between sessions. Callers hold the object, not the session, so a
@@ -174,10 +182,16 @@ export class PlatformLanguageModelAdapter implements LLM {
   }
 
   async complete(prompt: string, opts: CompleteOptions = {}): Promise<string> {
+    // The platform prompt API exposes no abort hook, so the signal can decide whether the call
+    // starts and whether its finished answer is delivered; it cannot interrupt generation already
+    // running in the device model. An already-aborted signal therefore creates no session.
+    throwIfAborted(opts.signal);
     const lease = await this.#acquire(opts);
     lease.inFlight += 1;
     try {
-      return await lease.session.prompt(prompt);
+      const answer = await lease.session.prompt(prompt);
+      throwIfAborted(opts.signal);
+      return answer;
     } catch (error) {
       // A session that threw may hold partial state, so retire it. But retire *only* this call's
       // lease: a concurrent call with a different sampling config may have replaced it, and
