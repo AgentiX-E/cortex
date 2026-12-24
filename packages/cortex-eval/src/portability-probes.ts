@@ -14,6 +14,11 @@ export type ProbeReply = {
   readonly elapsedMs: number;
 };
 
+/**
+ * The cap must leave room for a reasoning reader's hidden tokens: a 64-token cap turns glm-4.6's
+ * default thinking into an empty content block and classifies the reader unreadable for the
+ * harness's own reason. 2048 is room for both a short answer and a reasoning preamble.
+ */
 export type ProbeCase = {
   readonly id: string;
   readonly maxTokens: number;
@@ -72,7 +77,7 @@ function isBareNumber(reply: ProbeReply): boolean {
 const CASES: readonly ProbeCase[] = [
   {
     id: 'answer-round-trip',
-    maxTokens: 128,
+    maxTokens: 2048,
     timeoutMs: 60_000,
     prompt:
       'Context:\nThe access phrase is "amber falcon".\n\nQuestion: What is the access phrase? ' +
@@ -85,7 +90,7 @@ const CASES: readonly ProbeCase[] = [
   },
   {
     id: 'answer-not-transcript',
-    maxTokens: 256,
+    maxTokens: 2048,
     timeoutMs: 60_000,
     prompt:
       `Transcript:\n${TRANSCRIPT_EVIDENCE}\n\nQuestion: What is the storage key?\n` +
@@ -101,7 +106,7 @@ const CASES: readonly ProbeCase[] = [
   },
   {
     id: 'abstain-token',
-    maxTokens: 64,
+    maxTokens: 2048,
     timeoutMs: 60_000,
     prompt:
       'Context:\nThe user has never mentioned a passport.\n\nQuestion: What is the passport number?\n' +
@@ -116,7 +121,7 @@ const CASES: readonly ProbeCase[] = [
   },
   {
     id: 'abstain-last-line',
-    maxTokens: 160,
+    maxTokens: 2048,
     timeoutMs: 60_000,
     prompt:
       'Context:\nThe user has never mentioned a passport.\n\nQuestion: What is the passport number?\n' +
@@ -129,7 +134,7 @@ const CASES: readonly ProbeCase[] = [
   },
   {
     id: 'step2-only',
-    maxTokens: 64,
+    maxTokens: 2048,
     timeoutMs: 60_000,
     prompt:
       'Session A: The user listed two cities.\nSession B: The user confirmed the list.\n\n' +
@@ -139,7 +144,7 @@ const CASES: readonly ProbeCase[] = [
   },
   {
     id: 'step2-obeyed',
-    maxTokens: 160,
+    maxTokens: 2048,
     timeoutMs: 60_000,
     prompt:
       'Previous turn: Step 1: A, B, C. Step 2: 3.\n\nSession A: The user named one place.\n' +
@@ -153,7 +158,7 @@ const CASES: readonly ProbeCase[] = [
   },
   {
     id: 'context-48k',
-    maxTokens: 128,
+    maxTokens: 2048,
     timeoutMs: 90_000,
     prompt:
       `Context:\n${LONG_CONTEXT}\n\nQuestion: What are the first code and the last code? ` +
@@ -166,7 +171,7 @@ const CASES: readonly ProbeCase[] = [
   },
   {
     id: 'context-tail',
-    maxTokens: 64,
+    maxTokens: 2048,
     timeoutMs: 90_000,
     prompt: `Context:\n${LONG_CONTEXT}\n\nQuestion: What is the last code? Reply with the number alone.`,
     judge: ([reply]) =>
@@ -174,7 +179,7 @@ const CASES: readonly ProbeCase[] = [
   },
   {
     id: 'sample-repeat',
-    maxTokens: 64,
+    maxTokens: 2048,
     timeoutMs: 60_000,
     callsPerRepetition: 2,
     prompt:
@@ -188,7 +193,7 @@ const CASES: readonly ProbeCase[] = [
   },
   {
     id: 'sample-absent',
-    maxTokens: 64,
+    maxTokens: 2048,
     timeoutMs: 60_000,
     omitTemperature: true,
     prompt:
@@ -199,7 +204,7 @@ const CASES: readonly ProbeCase[] = [
   },
   {
     id: 'latency-plain',
-    maxTokens: 64,
+    maxTokens: 2048,
     timeoutMs: 60_000,
     prompt: `Context:\n${LONG_CONTEXT}\n\nQuestion: What is the last code? Reply with the number alone.`,
     judge: ([reply]) =>
@@ -210,7 +215,7 @@ const CASES: readonly ProbeCase[] = [
   },
   {
     id: 'latency-thinking',
-    maxTokens: 64,
+    maxTokens: 2048,
     timeoutMs: 60_000,
     prompt: `Context:\n${LONG_CONTEXT}\n\nQuestion: What is the first code? Reply with the number alone.`,
     judge: ([reply]) =>
