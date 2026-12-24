@@ -54,13 +54,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build the eval package
+        run: pnpm --filter @agentix-e/cortex-eval... build
+
       - name: Run the probes under a hard spend cap
         env:
           BUDGET_CNY: ${{ inputs.budget_cny }}
           PROVIDERS: ${{ inputs.providers }}
         run: |
           set -o pipefail
-          pnpm --filter @agentix-e/cortex-eval probe:portability -- \
+          pnpm --filter @agentix-e/cortex-eval probe:portability \
             --out /tmp/portability-probe.json \
             --budget-cny "$BUDGET_CNY" \
             --providers "$PROVIDERS" 2>&1 | tee /tmp/probe.log
