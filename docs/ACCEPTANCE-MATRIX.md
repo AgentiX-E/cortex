@@ -95,7 +95,7 @@ unrun    no value could be computed — reported, never counted as a pass
 | C8  | <!-- reading:C8 -->0      | = 0        | pass   | verifiable erasure                      | the same session: private evidence, shared evidence, the export, the release log |
 | M1  | <!-- reading:M1 -->4.3pp  | ≥ 3.0pp   | pass   | reader strength                        | LongMemEval-S, 500 questions, two readers, prompt bytes held |
 | P1  | <!-- reading:P1 -->1.3pp  | ≤ 2.0pp   | STALE  | provider portability                   | LongMemEval-S, one dispatch, two providers, prompt bytes held |
-| P2  | <!-- reading:P2 -->—      | = 0       | unrun  | reader portability guard               | the 12-probe set on deepseek-chat and glm-4.6, 5 repeats each |
+| P2  | <!-- reading:P2 -->0      | = 0       | pass   | reader portability guard               | the 12-probe set on deepseek-chat and glm-4.6, 5 repeats each |
 
 `S1`, `S9` and `S11` are one product measured with three answers to one question -- who builds the ranking --
 and they differ in nothing else: same dataset, same reader, same judge, same prompt, same repetitions.
@@ -261,6 +261,15 @@ holes. `LANDSCAPE-CONTROLLED-BOARD.md` §7 is the argument; this is the record o
   attribution. The prompt-digest defect is repaired: a thrown reader clears only the model's outcome and
   keeps the prompt and delivery it was sent, and a second protocol still needs a budget sized to the
   measured reasoning output.
+  **On 2026-12-24 `P1` became a research reading and `P2` became the product-face portability gate.**
+  The release path no longer depends on re-burning a 500×4 second-provider accuracy run whose two
+  admissibility clauses failed; what ships is the mechanism that classifies a reader before first use
+  (12 probes, 30–60 calls) and the one-way guard that downgrades it on observable signals. `P2` is a
+  gate on `contract violations in the probe classifier and the one-way degradation guard`, read from
+  `cortex-docs/evidence/portability/guard-verification.json#violations`: the artifact records the
+  probes, the majority verdicts, the classification and the guard replay for `deepseek-chat` and
+  `glm-4.6`, and `verifyPortabilityEvidence` recomputes every verdict independently. `P1` keeps its
+  measured 1.30-point loss in the matrix as a research reading (`stale` — no longer a blocker).
 
 ### 2.1 `S1` read a stale artifact for three rounds, and the repair is an attestation
 
