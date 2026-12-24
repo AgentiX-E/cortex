@@ -95,6 +95,7 @@ unrun    no value could be computed — reported, never counted as a pass
 | C8  | <!-- reading:C8 -->0      | = 0        | pass   | verifiable erasure                      | the same session: private evidence, shared evidence, the export, the release log |
 | M1  | <!-- reading:M1 -->4.3pp  | ≥ 3.0pp   | pass   | reader strength                        | LongMemEval-S, 500 questions, two readers, prompt bytes held |
 | P1  | <!-- reading:P1 -->1.3pp  | ≤ 2.0pp   | STALE  | provider portability                   | LongMemEval-S, one dispatch, two providers, prompt bytes held |
+| P2  | <!-- reading:P2 -->—      | = 0       | unrun  | reader portability guard               | the 12-probe set on deepseek-chat and glm-4.6, 5 repeats each |
 
 `S1`, `S9` and `S11` are one product measured with three answers to one question -- who builds the ranking --
 and they differ in nothing else: same dataset, same reader, same judge, same prompt, same repetitions.

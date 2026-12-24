@@ -724,6 +724,9 @@ export {
 // path would be a consumer this package does not support.
 export {
   CAPABILITY_PROBES,
+  GUARD_PERSISTENCE,
+  GUARD_TRIGGER,
+  GUARD_WINDOW,
   classifyPortability,
   configFor,
   DegradationGuard,
@@ -739,6 +742,16 @@ export {
   type Probe,
   type ProbeOutcome,
 } from './model-portability.js';
+
+export { PROBE_CASES, type ProbeCase, type ProbeReply } from './portability-probes.js';
+export {
+  verifyPortabilityEvidence,
+  type GuardReplay,
+  type PortabilityEvidence,
+  type ProbeTrial,
+  type ProviderPortabilityEvidence,
+} from './portability-verification.js';
+export { SpendCap, SpendCapExceededError, type SpendRates, type SpendUsage } from './spend-cap.js';
 
 // The two axes read together. Every other row on the acceptance matrix prices one axis at a time, and
 // the reading the field is decided on — more accuracy for fewer tokens — had no row at all: run

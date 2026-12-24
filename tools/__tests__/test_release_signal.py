@@ -28,7 +28,7 @@ SIGNAL = REPO / "tools" / "release-signal.mjs"
 MATRIX = REPO / "tools" / "acceptance-check.mjs"
 DIST = REPO / "packages" / "cortex-eval" / "dist" / "acceptance.js"
 
-PRODUCT_FACE = ["S1", "S3", "S4", "C1", "C2", "B1", "B2", "M1", "P1"]
+PRODUCT_FACE = ["S1", "S3", "S4", "C1", "C2", "B1", "B2", "M1", "P2"]
 
 
 def _node() -> str:
@@ -81,15 +81,25 @@ def test_a_matrix_with_every_clause_met_is_publishable(tmp_path: Path) -> None:
 
 
 def test_an_unrun_product_face_row_blocks_and_is_named(tmp_path: Path) -> None:
-    rows = [r for r in complete_matrix() if r["id"] != "P1"]
-    rows.append(row("P1", "aim", "unrun"))
+    rows = [r for r in complete_matrix() if r["id"] != "P2"]
+    rows.append(row("P2", "gate", "unrun"))
     done = run_matrix(tmp_path, rows)
     assert done.returncode == 1
     signal = json.loads(done.stdout)
     assert signal["publishable"] is False
     assert signal["clauses"]["productRead"]["ok"] is False
-    assert signal["clauses"]["productRead"]["missing"] == ["P1 (unrun)"]
-    assert "P1 (unrun)" in signal["blockers"]
+    assert signal["clauses"]["productRead"]["missing"] == ["P2 (unrun)"]
+    assert "P2 (unrun)" in signal["blockers"]
+
+
+def test_a_stale_research_row_does_not_block_the_release(tmp_path: Path) -> None:
+    # P1 is a reading, not a product-face row: its stale state is reported in the matrix but the
+    # release signal only requires values from the nine rows the whitepaper names.
+    rows = complete_matrix()
+    rows.append(row("P1", "aim", "stale"))
+    done = run_matrix(tmp_path, rows)
+    assert done.returncode == 0, done.stdout
+    assert json.loads(done.stdout)["publishable"] is True
 
 
 def test_a_product_face_row_missing_from_the_matrix_is_not_a_pass(tmp_path: Path) -> None:

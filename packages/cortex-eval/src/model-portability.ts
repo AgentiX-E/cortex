@@ -554,8 +554,8 @@ const SIGNAL_ORDER: readonly DegradationSignal[] = [
  * reader may carry before a typical window trips, which is the statement the constant was written
  * to make. `AUDIT-MODEL-PORTABILITY.md` §9.3 has the arithmetic.
  */
-const GUARD_WINDOW = 20;
-const GUARD_TRIGGER = 3;
+export const GUARD_WINDOW = 20;
+export const GUARD_TRIGGER = 3;
 
 /**
  * How many consecutive firing windows are required before the bucket moves.
@@ -573,7 +573,7 @@ const GUARD_TRIGGER = 3;
  * the arithmetic above, which `tools/guard-window.py --window 20 --stride 20` prints for any
  * archive. `AUDIT-MODEL-PORTABILITY.md` §9.4.
  */
-const GUARD_PERSISTENCE = 2;
+export const GUARD_PERSISTENCE = 2;
 
 /** One downgrade, recorded so a deployment can explain itself afterwards. */
 export type Downgrade = {

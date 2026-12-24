@@ -21,7 +21,7 @@
  *    is `fail`, `unrun`, `stale` or `void` blocks: a gate is a number already reached, and its
  *    absence is not a pass.
  * 2. **The product face has no unrun** — the nine rows §6.18.3 names as the product face
- *    (`S1`/`S3`/`S4`/`C1`/`C2`/`B1`/`B2`/`M1`/`P1`) all carry a computed value. `unrun`, `stale`
+ *    (`S1`/`S3`/`S4`/`C1`/`C2`/`B1`/`B2`/`M1`/`P2`) all carry a computed value. `unrun`, `stale`
  *    and `void` are all missing; a missing id is also missing, so deleting a row cannot turn the
  *    clause green. An aim that is present and below its threshold is a reading, not a hole, and
  *    belongs to clause 3 instead.
@@ -55,7 +55,7 @@ const REPO = resolve(HERE, '..');
  * definition is a product decision (an eval-side instrument like `D1` does not block a release) and
  * an inferred one would move whenever a description was reworded.
  */
-export const PRODUCT_FACE = Object.freeze(['S1', 'S3', 'S4', 'C1', 'C2', 'B1', 'B2', 'M1', 'P1']);
+export const PRODUCT_FACE = Object.freeze(['S1', 'S3', 'S4', 'C1', 'C2', 'B1', 'B2', 'M1', 'P2']);
 
 /** Statuses that mean the criterion has no usable number. `stale` and `void` are missing, not zero. */
 export const MISSING_STATUSES = Object.freeze(new Set(['unrun', 'stale', 'void']));
@@ -71,7 +71,9 @@ const PLACEHOLDER_ACTION = /^(|-|n\/a|none|tbd|todo|pending|unknown)\.?$/i;
  */
 export function evaluateReleaseSignal(rows) {
   if (!Array.isArray(rows)) {
-    throw new Error('release signal expects the JSON array `tools/acceptance-check.mjs --json` prints');
+    throw new Error(
+      'release signal expects the JSON array `tools/acceptance-check.mjs --json` prints',
+    );
   }
   const byId = new Map();
   for (const row of rows) {
@@ -81,7 +83,11 @@ export function evaluateReleaseSignal(rows) {
 
   const gateRows = rows.filter((row) => row.kind === 'gate');
   const failingGates = gateRows.filter((row) => row.status !== 'pass');
-  const gatesPass = { ok: failingGates.length === 0, gates: gateRows.length, failing: failingGates.map((row) => row.id) };
+  const gatesPass = {
+    ok: failingGates.length === 0,
+    gates: gateRows.length,
+    failing: failingGates.map((row) => row.id),
+  };
 
   // A missing id is a blocker rather than a skip: the clause names nine rows and a matrix that does
   // not carry one cannot certify that row.
@@ -93,7 +99,11 @@ export function evaluateReleaseSignal(rows) {
     const row = byId.get(id);
     return row === undefined ? `${id} (absent from the matrix)` : `${id} (${row.status})`;
   });
-  const productRead = { ok: missingProduct.length === 0, missing: missingProduct, rows: PRODUCT_FACE };
+  const productRead = {
+    ok: missingProduct.length === 0,
+    missing: missingProduct,
+    rows: PRODUCT_FACE,
+  };
 
   const aimMisses = rows.filter((row) => row.kind === 'aim' && row.status === 'fail');
   const withoutAction = aimMisses.filter((row) => {
@@ -141,7 +151,9 @@ function readMatrix(argv) {
     rows = JSON.parse(run.stdout ?? '');
   } catch {
     throw new Error(
-      `acceptance-check did not print JSON (exit ${String(run.status)}): ${String(run.stderr ?? '').trim().slice(-400)}`,
+      `acceptance-check did not print JSON (exit ${String(run.status)}): ${String(run.stderr ?? '')
+        .trim()
+        .slice(-400)}`,
     );
   }
   return rows;
@@ -171,14 +183,18 @@ function render(signal) {
 
 function main(argv) {
   if (argv.includes('--help') || argv.includes('-h')) {
-    process.stdout.write('usage: node tools/release-signal.mjs [--json] [--from <acceptance.json>]\n');
+    process.stdout.write(
+      'usage: node tools/release-signal.mjs [--json] [--from <acceptance.json>]\n',
+    );
     return 0;
   }
   let signal;
   try {
     signal = evaluateReleaseSignal(readMatrix(argv));
   } catch (error) {
-    process.stderr.write(`release-signal: ${error instanceof Error ? error.message : String(error)}\n`);
+    process.stderr.write(
+      `release-signal: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
     return 2;
   }
   if (argv.includes('--json')) {

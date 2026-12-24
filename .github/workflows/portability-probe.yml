@@ -1,0 +1,76 @@
+# Reader portability probe: 12 probes x 5 repeats on two readers, under a hard spend cap.
+#
+# The probe set, classifier and one-way guard have shipped as library code since the portability
+# audit, but nothing asked a real reader the twelve questions until this workflow. Each repeat is
+# an odd majority verdict; the classifier turns the twelve verdicts into a bucket, and the guard
+# replays the observed signals over the run. The result is the evidence `P2` reads.
+#
+# The cap is not a pre-flight estimate: `SpendCap` reserves the worst completion of every call
+# before the request is sent and aborts when `spent + reserved` crosses `budget_cny`. A 20 CNY
+# default covers 120 calls by the declared rates with an order of magnitude of headroom.
+name: Reader portability probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      budget_cny:
+        description: 'Hard ceiling for the whole probe, both readers together, in CNY. Enforced before each request (SpendCap), not projected from a prior run'
+        required: false
+        default: '20'
+        type: string
+      providers:
+        description: 'Comma-separated reader ids: deepseek,zhipu (default both). Each reader runs 12 probes x 5 repeats'
+        required: false
+        default: 'deepseek,zhipu'
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+  ZHIPU_API_KEY: ${{ secrets.ZHIPU_API_KEY }}
+
+jobs:
+  probe:
+    name: Reader portability probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run the probes under a hard spend cap
+        env:
+          BUDGET_CNY: ${{ inputs.budget_cny }}
+          PROVIDERS: ${{ inputs.providers }}
+        run: |
+          set -o pipefail
+          pnpm --filter @agentix-e/cortex-eval probe:portability -- \
+            --out /tmp/portability-probe.json \
+            --budget-cny "$BUDGET_CNY" \
+            --providers "$PROVIDERS" 2>&1 | tee /tmp/probe.log
+
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: portability-probe
+          path: |
+            /tmp/portability-probe.json
+            /tmp/probe.log
+          if-no-files-found: warn

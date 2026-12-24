@@ -2155,6 +2155,41 @@ export const CRITERIA: readonly Criterion[] = [
     onMiss:
       'The bar is now calibrated against two published readings rather than against a wish: one provider swap worth \u22120.2 points, and one that failed a 3-point non-inferiority bound on 269 questions. A miss above 2.0 is therefore not "variance" \u2014 it is the larger of the two published outcomes, which says the prompt contract is carrying a provider assumption somewhere. The row exists because "provider-agnostic" is a property of the interface and not of the score, and the gap between those two has been the whole subject of `AUDIT-MODEL-PORTABILITY.md`. Two mechanisms make a miss survivable without making it silent: the 12-probe capability set (no ground truth, 30–60 calls) classifies a new reader before it is used, and the one-way degradation guard downgrades on observable signals and never upgrades. A miss with both in place is a *known* degradation; a miss with neither is a deployment that is worse and cannot say so.',
   },
+  {
+    // P2 is the product-face row for reader portability; P1 above is the research reading behind it.
+    // The split is deliberate: P1 prices a historical 500-question accuracy loss for a second provider
+    // (glm-4.6, 1.30 points against a 2.0 bar) and its own admissibility clauses made that number
+    // `stale` — one prompt digest missing on a refused question and a 188.07 CNY run against a 140
+    // cap. A release cannot depend on re-burning that measurement; what ships is the mechanism that
+    // classifies a reader before first use (12 probes, 30–60 calls) and downgrades it one way when
+    // observable signals cross the guard's threshold. P2 gates that mechanism on the evidence of a
+    // live two-provider probe run and an independent recomputation of every verdict.
+    id: 'P2',
+    capability: 'reader portability guard',
+    metric: 'contract violations in the probe classifier and the one-way degradation guard',
+    dataset:
+      'the 12-probe capability set on deepseek-chat and glm-4.6, 5 repeats per probe, classified and replayed',
+    comparator: 'equals',
+    threshold: 0,
+    unit: 'count',
+    kind: 'gate',
+    source: {
+      kind: 'artifact',
+      path: 'cortex-docs/evidence/portability/guard-verification.json',
+      key: 'violations',
+      attest: [
+        { key: 'probeCount', equals: 12 },
+        { key: 'mustPassCount', equals: 6 },
+        { key: 'providersCount', equals: 2 },
+        { key: 'repeats', equals: 5 },
+        { key: 'guardWindow', equals: 20 },
+        { key: 'guardTrigger', equals: 3 },
+        { key: 'guardPersistence', equals: 2 },
+      ],
+    },
+    onMiss:
+      'A non-zero count is not noise: the artifact has the probe verdicts, the recorded classification and the guard replay, and `verifyPortabilityEvidence` names every disagreement. Repair the classifier or the guard before shipping a classification; re-run the 12-probe set on both readers (60 calls each, ≤20 CNY by declared rates) and keep the artifact as written if the rerun still disagrees. A reader whose classification cannot survive this check is refused, not downgraded by hand.',
+  },
 ];
 
 /** What the checker found for one criterion. Filled in by the runner, never by hand. */

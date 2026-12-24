@@ -45,6 +45,7 @@
     "typecheck": "pnpm build && tsc -p tsconfig.json --noEmit && tsc -p tsconfig.bench.json",
     "bench": "node --import tsx bench/run.ts",
     "probe:cache-credit": "node --import tsx bench/probe-cache-credit.ts",
+    "probe:portability": "node --import tsx bench/portability-probe.ts",
     "clean": "rm -rf dist *.tsbuildinfo coverage"
   },
   "dependencies": {
