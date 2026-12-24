@@ -22,6 +22,7 @@ is `(runs - 1) / runs`: `runs` repetitions of one distinct prompt can hit on at 
 | `48934124252` | 2026-12-12 05:03 | registered | 4 | 14,667,201 | 14,238,292 | **97.08%** | 75.00% | +22.08 pp |
 | `48941029998` | 2026-12-12 06:20 | `room-24k` | 4 | 11,444,714 | 10,604,832 | **92.66%** | 75.00% | +17.66 pp |
 | `48972928794` | 2026-12-12 12:14 | registered | 4 | 14,491,273 | 14,095,260 | **97.27%** | 75.00% | +22.27 pp |
+| `51503006642` | 2026-12-24 03:44 | `room-24k` | 4 | 11,434,837 | 10,343,088 | **90.45%** | 75.00% | +15.45 pp |
 
 Three things are readable off it without a model call:
 
@@ -35,6 +36,12 @@ Three things are readable off it without a model call:
 3. **The 24k arm sat between two warm runs of the 48k configuration** and inherited only the prefixes the
    two share, which is why its share (92.66%) is high but lower than theirs. Nothing about the reduced
    room produced the difference between 92.66% and 97.08%.
+4. **Dispatched cold on 2026-12-24, the same 24k arm read 90.45% anyway.** Five of its six routes are
+   byte-identical to the registered arm -- the registered map already reads 24,000 on them -- and 379 of
+   500 prompts match `48098500569` digest for digest. Those prompts stay cached across dispatches; only
+   the 121 `multi-session` prompts were new, and they read the 75% their own repetitions produce
+   (0.758 × ~0.95 + 0.242 × 0.75 ≈ 0.90). So the cache is keyed on the prompt, not on the dispatch, and
+   the reduced arm's **lower** share is simply the 121 prompts it changed paying their first-time fill.
 
 ## 2. What that does to the bill
 
@@ -129,6 +136,12 @@ two repetitions is not a state a two-repetition dispatch can reach.
 
 The committed evidence file `cortex-docs/evidence/longmemeval/frontier-room-24k.json` was written under the
 old rule. Regenerated under this one its single-variable pair reads `billComparable: false` and
-`billedTokenRatio: null`, so `C3` has **no comparable reading** until the pair is dispatched cold.
-`cortex-docs/docs/PREREGISTRATION-C3-COLD-ROOM24K.md` registers that dispatch: one `room-24k` run, cold,
-paired against `48098500569` -- the only cold registered arm in the archive.
+`billedTokenRatio: null`, so `C3` has **no comparable reading**.
+
+The cold pair was registered (`cortex-docs/docs/PREREGISTRATION-C3-COLD-ROOM24K.md`) and dispatched as
+`51503006642` (500 questions, four repetitions, all six routes at 24,000, 10.651 CNY). Its criterion
+`C3-COLD-b` failed: 90.45% hits against a 0.79 ceiling. The reason is row 4 above -- the prompts a new
+configuration *shares* with the incumbent are warm and stay warm, so the two arms can never be measured
+cold in the same account. `C3` stays `unrun`; what would fill it is a pair at matched cache state (which
+the rule refuses by design, because a warm bill is not the room's) or a bill normalised for cache history.
+The read axis the pair did measure is intact: 5,722 against 7,333.6 tokens per question, 0.780x.

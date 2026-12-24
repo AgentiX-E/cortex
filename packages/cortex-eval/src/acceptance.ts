@@ -1989,26 +1989,27 @@ export const CRITERIA: readonly Criterion[] = [
   // so the arm that reads half as much costs 7.4% more to run. `C2` reads that configuration as a met
   // budget with a named accuracy cost; this row says the money went up, and both sentences are true.
   //
-  // 2026-12-12. The row has a value now, off the first pair that satisfies every condition its `onMiss`
-  // used to list as missing: both arms at four repetitions, one configuration field moved
+  // 2026-12-12. The row had a value for a while, off the first pair that satisfied every condition its
+  // `onMiss` used to list as missing: both arms at four repetitions, one configuration field moved
   // (`multi-session` 48,460 -> 24,000, the other five routes already at 24,000), and two builds whose
-  // difference is confined to the reading tools rather than to the arm. `48934124252` reads **7,334**
-  // context tokens per question and **357** billed; `48941029998` reads **5,722** and **526** -- 0.780x
-  // on the context and **1.474x** on the bill, because the cache share fell from 97.08% to 92.66% and a
-  // hit is charged at 2% of a miss. Cutting the room by 22% raised the money by 47%.
+  // difference is confined to the reading tools rather than to the arm. `48934124252` read **7,334**
+  // context tokens per question and **357** billed; `48941029998` read **5,722** and **526** -- 0.780x
+  // on the context and **1.474x** on the bill, because the cache share fell from 97.08% to 92.66%.
   //
-  // `S15` prices the same pair on the accuracy axis and reads 92.95% -> 91.65%, 0 won / 6 lost on
-  // majority verdicts, exact p = 0.031. So the reduced room is worse on all three axes at once -- reads
-  // less, answers less, costs more -- and the registered configuration is the one that ships. The value
-  // is a **failed** aim rather than an unrun one: what the row asked for was a cheaper way to read, and
-  // what it measures is that this is not one.
+  // 2026-12-24. The 1.474 is withdrawn: both arms were reading inherited cache, not their own
+  // repetitions. Four repetitions hit at most 75%, the cold dispatch of the same registered arm
+  // (`48098500569`) read 77.26%, and `billComparable` checked `runs` only while its own comment said
+  // that was not sufficient. `docs/AUDIT-CACHE-WARMTH.md` records the ledger; the pair is regenerated
+  // with `billComparable: false` and the row is `unrun`. `S15` still prices the accuracy axis at
+  // -1.30 points (0 won / 6 lost, p = 0.031).
   {
     id: 'C3',
     capability: 'cost',
     metric:
       'billed prompt tokens per question at a reduced context budget, as a fraction of the registered configuration',
     dataset:
-      'LongMemEval-S, 500 questions, `48934124252` (registered, 2026-12-12) against `48941029998` (all six routes at 24,000)',
+      'LongMemEval-S, 500 questions, four repetitions, `48934124252` (registered, 2026-12-12) against ' +
+      '`48941029998` (all six routes at 24,000) -- both warm, so the bill is not a comparable reading ', 
     comparator: 'at-most',
     threshold: 1.0,
     unit: 'ratio',
@@ -2027,11 +2028,32 @@ export const CRITERIA: readonly Criterion[] = [
       ],
     },
     onMiss:
-      'The reading is **1.474** and the criterion is 1.0, so what this row reports is a failure rather than a gap in the evidence: the configuration it prices reads 22% less and costs 47% more to run, and `S15` puts the same pair 1.30 points lower on accuracy (0 won / 6 lost, p = 0.031). A cheaper-looking configuration that is dearer and worse is not a trade to be tuned; it is one to be dropped, and the registered room is what ships. ' +
-      'The mechanism is the prefix cache rather than the token count, and that is the finding this row has been accumulating since it was written. `48934124252` bills 357 prompt tokens per question out of 7,334 read (97.08% hits); `48941029998` bills 526 out of 5,722 (92.66%). At the registered normalisation -- a hit charged at **2%** of a miss -- the arm that reads a fifth less pays nearly half again as much, the same shape as the `42373407439` pair that first made this row necessary (0.502x context, 1.074x bill) and four times its size. ' +
-      '**The size of that number is a property of the price ratio, so it is stated at three of them.** 2% is `V4.1-Flash` and is what `CACHE_HIT_PRICE_RATIO` registers; the arms here read with `deepseek-chat` (`V3.2-Exp`), whose published hit and miss prices are $0.028 and $0.28 per million -- a hit at **10%** of a miss -- and at that ratio the same pair reads **1.026**, still over the line but by 2.6% rather than 47%; at a hit priced at a quarter of a miss it reads **0.875** and the aim would pass. The verdict is a failure on the registered parameter and on the price list the arm actually runs against, and the two are three orders of magnitude apart in margin. A row that published only the first of those would be quoting a parameter as if it were a bill. ' +
-      'Two earlier findings stay in the row because they are why its value took a year to arrive. Equal `runs` is necessary and **not sufficient**: `42310779222` and `42355323615` both ran four repetitions over the same 24.2M prompt tokens and read **78.21%** and **98.34%** hits, which prices as a **0.156x bill on a 1.003x context** -- a dominance claim manufactured entirely by the cache, on two dispatches of one system. So the bill keeps its veto and loses its vote: a risen bill can refuse a context saving, and a fallen bill can never be the reason an arm is called better. And the first reduced-budget arm ran **two** repetitions against a control that ran four, which made its 51.07% hit rate a measurement of `runs` wearing the name of a cost; `tools/efficiency-frontier.mjs` refused it (`billComparable: false`) rather than printing a column a reader would quote. ' +
-      'What this row cannot be used for. It is not comparable to a competitor: no vendor publishes a cache-hit share, so `Zep 4.4K` is a context figure and stays on `C1` where it is one. And it prices one variable at one build -- the six commits between the two arms touch only the reading tools, which is the declaration stored in `codeDeclaration` and the licence a later reader audits.',
+      '**This row has no comparable reading.** Both arms of the 2026-12-12 pair were reading inherited ' +
+      'cache: `48934124252` read 97.08% cache hits and `48941029998` 92.66%, while four repetitions of one ' +
+      'prompt can hit at most 75.00% and the cold dispatch of the same registered arm (`48098500569`) read ' +
+      '77.26%. `billComparable` checked `runs` only, so the pair filled this row with **1.474**; that number ' +
+      'is a ratio of two cache states, not of two rooms. `compareEfficiency` now refuses the bill unless ' +
+      'both arms have a cold-explainable hit share (at most (runs - 1) / runs + 0.04), the evidence file is ' +
+      'regenerated under that rule (`billComparable: false`, `billedTokenRatio: null`), and the row is ' +
+      '`unrun` -- it has no value here rather than a failing one. `docs/AUDIT-CACHE-WARMTH.md` records the ' +
+      'ledger and the repair. ' +
+      'The cold re-measurement was registered in `cortex-docs/docs/PREREGISTRATION-C3-COLD-ROOM24K.md` and ' +
+      'dispatched as `51503006642` (500 questions, four repetitions, all six routes at 24,000, 10.651 CNY). ' +
+      'It came back warm too: **90.45%** hits. Five of the six routes -- 379 of 500 prompts -- are ' +
+      'byte-identical to the registered arm, because the registered map already reads 24,000 on them, and ' +
+      'those prompts stay cached across dispatches; only the 121 `multi-session` prompts were new, and they ' +
+      'read the 75% their own repetitions produce. A cold pair is therefore not constructible on an account ' +
+      'whose incumbent prompts are warm: a new configuration pays the cache fill on the prompts it changes ' +
+      'while the incumbent does not. ' +
+      'What survives the correction is the read axis: 5,722 prompt tokens per question against 7,333.6 ' +
+      '(0.780x, 22% less), and `S15` prices the same pair on accuracy at -1.30 points (0 won / 6 lost, ' +
+      'p = 0.031). The 47% bill increase does not survive it: at matched cache states the billed ratio ' +
+      'equals the read ratio, 0.780, and the old 1.474 needed a 4.42-point hit-share gap to exist. The ' +
+      'criterion stays 1.0; what does not exist yet is a pair whose two arms are measured at the same cache ' +
+      'state, or a bill normalised for cache history. ' +
+      'What this row cannot be used for. It is not comparable to a competitor: no vendor publishes a ' +
+      'cache-hit share, so `Zep 4.4K` is a context figure and stays on `C1` where it is one. And it prices ' +
+      'one variable at one build.',
   },
 
   // ---- two rows the product needs and the campaign has never measured ------------------------------
