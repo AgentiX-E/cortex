@@ -64,6 +64,9 @@ export class SpendCapExceededError extends Error {
     );
     this.name = 'SpendCapExceededError';
   }
+
+  /** A ceiling refusal is not retryable: a second attempt is refused by the same arithmetic. */
+  readonly retryable = false;
 }
 
 const EPSILON = 1e-9;
@@ -73,6 +76,17 @@ function requireNonNegative(value: number, name: string): number {
     throw new Error(`${name} must be a non-negative finite number, received ${String(value)}`);
   }
   return value;
+}
+
+function validatedRates(rates: SpendRates): SpendRates {
+  return {
+    cacheHitCnyPerMillion: requireNonNegative(rates.cacheHitCnyPerMillion, 'cacheHitCnyPerMillion'),
+    cacheMissCnyPerMillion: requireNonNegative(
+      rates.cacheMissCnyPerMillion,
+      'cacheMissCnyPerMillion',
+    ),
+    outputCnyPerMillion: requireNonNegative(rates.outputCnyPerMillion, 'outputCnyPerMillion'),
+  };
 }
 
 /**
@@ -95,20 +109,7 @@ export class SpendCap {
       );
     }
     this.#capCny = options.capCny;
-    this.#rates = {
-      cacheHitCnyPerMillion: requireNonNegative(
-        options.rates.cacheHitCnyPerMillion,
-        'cacheHitCnyPerMillion',
-      ),
-      cacheMissCnyPerMillion: requireNonNegative(
-        options.rates.cacheMissCnyPerMillion,
-        'cacheMissCnyPerMillion',
-      ),
-      outputCnyPerMillion: requireNonNegative(
-        options.rates.outputCnyPerMillion,
-        'outputCnyPerMillion',
-      ),
-    };
+    this.#rates = validatedRates(options.rates);
     if (!Number.isInteger(options.worstCompletionTokens) || options.worstCompletionTokens <= 0) {
       throw new Error(
         `worstCompletionTokens must be a positive integer, received ${String(options.worstCompletionTokens)}`,
@@ -137,13 +138,14 @@ export class SpendCap {
    * its UTF-16 length; dividing bytes by 2 is above the 3.5-characters-per-token BPE ratio on English
    * and above one token per CJK character, so the bound is pessimistic on both scripts.
    */
-  reserve(promptText: string, maxTokens?: number): number {
+  reserve(promptText: string, maxTokens?: number, rates?: SpendRates): number {
+    const priced = rates === undefined ? this.#rates : validatedRates(rates);
     const promptTokens = Math.ceil(new TextEncoder().encode(promptText).length / 2);
     const completionTokens =
       Math.max(maxTokens ?? 0, this.#worstCompletionTokens) * this.#reasoningFactor;
     const reserveCny =
-      (promptTokens * this.#rates.cacheMissCnyPerMillion +
-        completionTokens * this.#rates.outputCnyPerMillion) /
+      (promptTokens * priced.cacheMissCnyPerMillion +
+        completionTokens * priced.outputCnyPerMillion) /
       1_000_000;
     if (this.#spentCny + reserveCny > this.#capCny + EPSILON) {
       throw new SpendCapExceededError(this.#capCny, this.#spentCny, reserveCny);
@@ -155,7 +157,8 @@ export class SpendCap {
    * Replace a reservation with what the provider reported, or keep the reservation when it reported
    * nothing. Throws after recording an overrun so no caller can keep sending.
    */
-  settle(usage: SpendUsage | undefined, reservedCny: number): void {
+  settle(usage: SpendUsage | undefined, reservedCny: number, rates?: SpendRates): void {
+    const priced = rates === undefined ? this.#rates : validatedRates(rates);
     if (usage === undefined || (usage.unpricedCalls ?? 0) > 0) {
       this.#spentCny += reservedCny;
     } else {
@@ -166,9 +169,9 @@ export class SpendCap {
       const miss = Math.max(0, usage.promptTokens - hit);
       const completion = Math.max(0, usage.completionTokens);
       this.#spentCny +=
-        (hit * this.#rates.cacheHitCnyPerMillion +
-          miss * this.#rates.cacheMissCnyPerMillion +
-          completion * this.#rates.outputCnyPerMillion) /
+        (hit * priced.cacheHitCnyPerMillion +
+          miss * priced.cacheMissCnyPerMillion +
+          completion * priced.outputCnyPerMillion) /
         1_000_000;
     }
     if (this.#spentCny > this.#capCny + EPSILON) {

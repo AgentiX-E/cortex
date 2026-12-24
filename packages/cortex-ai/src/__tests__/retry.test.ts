@@ -287,6 +287,23 @@ describe('retryableFetch', () => {
       retryableFetch(fetchFn, 'http://x', {}, { maxRetries: 2, baseDelayMs: 1, timeoutMs: 30 }),
     ).rejects.toThrow();
   });
+
+  it('does not retry an error that declares itself non-retryable', async () => {
+    let calls = 0;
+    const terminal = Object.assign(new Error('spend cap reached'), { retryable: false });
+    await expect(
+      retryableFetch(
+        async () => {
+          calls += 1;
+          throw terminal;
+        },
+        'http://127.0.0.1:1/',
+        {},
+        { maxRetries: 5, baseDelayMs: 1 },
+      ),
+    ).rejects.toBe(terminal);
+    expect(calls).toBe(1);
+  });
 });
 
 describe('defaults', () => {

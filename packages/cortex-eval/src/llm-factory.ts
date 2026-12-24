@@ -17,6 +17,7 @@
 import type { LLM } from '@agentix-e/cortex-core';
 import { OpenAICompatibleLLM, type ThinkingMode } from '@agentix-e/cortex-ai';
 import { createDeadlineFetch } from './reader-fetch.js';
+import { createSpendCappedFetch } from './spend-guard.js';
 
 import {
   resolveReaderProvider,
@@ -313,6 +314,7 @@ function buildReader(
   apiKey: string,
   mode: 'enabled' | 'disabled',
   pacing: ReaderPacing,
+  env: LlmEnv,
 ): LLM {
   const thinking: ThinkingMode = { type: mode };
   // Composed rather than assembled here: the deadline, the budget and the interval have a
@@ -323,7 +325,10 @@ function buildReader(
   // The fetch's connection bounds sit above the declared deadline (`reader-fetch.ts` records the
   // run): Node's undici defaults them to 300 s, so a declared 600 s deadline never bound an attempt
   // and the over-deadline request died as `fetch failed` instead of timing out and retrying.
-  const fetchFn = createDeadlineFetch(readerConnectionTimeoutMs(transport.timeoutMs));
+  const baseFetch = createDeadlineFetch(readerConnectionTimeoutMs(transport.timeoutMs));
+  // A no-op outside the seams it wraps when `CORTEX_SPEND_CAP_CNY` is unset: every archived arm
+  // saw the deadline fetch directly, and the identity is what keeps them that way.
+  const fetchFn = createSpendCappedFetch(baseFetch, env, identity.providerId, identity.model);
   // Latched at construction, under the temperature wrapper rather than over it: the latch counts requests,
   // and its own re-probe of a `429` is one of them, so a wrapper above it that re-asked would make the count
   // a property of the wrapper's policy. The closure is process-wide (`llm-latch.ts` states why a reader and
@@ -365,7 +370,7 @@ export function createLlmFromEnv(env: LlmEnv): LLM {
         'second one -- the shape `CortexMemoryOptions.readerByRoute` accepts.',
     );
   }
-  return buildReader(identity, apiKey, identity.thinking, readReaderPacing(env));
+  return buildReader(identity, apiKey, identity.thinking, readReaderPacing(env), env);
 }
 
 /**
@@ -405,7 +410,7 @@ export function createReadersFromEnv(env: LlmEnv): {
   const routes = identity.thinkingRoutes;
   if (routes === undefined) {
     return {
-      llm: buildReader(identity, apiKey, identity.thinking, pacing),
+      llm: buildReader(identity, apiKey, identity.thinking, pacing, env),
       readerByRoute: undefined,
     };
   }
@@ -415,10 +420,10 @@ export function createReadersFromEnv(env: LlmEnv): {
   //
   // `identity.thinking` is the mode the named routes run under -- the parser only ever produces
   // `enabled` alongside a list, because the grammar has no form for the other direction.
-  const scoped = buildReader(identity, apiKey, identity.thinking, pacing);
+  const scoped = buildReader(identity, apiKey, identity.thinking, pacing, env);
   const readerByRoute: Record<string, LLM> = {};
   for (const route of routes) readerByRoute[route] = scoped;
-  return { llm: buildReader(identity, apiKey, 'disabled', pacing), readerByRoute };
+  return { llm: buildReader(identity, apiKey, 'disabled', pacing, env), readerByRoute };
 }
 
 /**
@@ -502,6 +507,9 @@ export function createJudgeFromEnv(env: LlmEnv): LLM {
       // `41546569106` measured for thinking on a reader would be paid 342 times a run for a bit.
       thinking: { type: 'disabled' },
       ...resolveJudgeTransport(readReaderPacing(env)),
+      // The same meter as the reader: a judge and a reader are one bill, and two instances would
+      // each believe they obeyed the ceiling.
+      fetchFn: createSpendCappedFetch(globalThis.fetch, env, identity.providerId, identity.model),
     }),
   );
   return identity.temperature === null ? llm : withTemperature(llm, identity.temperature);

@@ -1048,6 +1048,13 @@ export async function retryableFetchWithStats(
     } catch (err) {
       attemptsMs.push(Date.now() - attemptStart);
       const thrown = err instanceof Error ? err : new Error(String(err));
+      // A caller may declare its error terminal by carrying `retryable: false` (the spend cap does).
+      // Re-asking cannot change the answer and spends the retry budget walking a ladder for a
+      // decision already made, so the error leaves on the first throw with its class intact.
+      if ((thrown as { retryable?: boolean }).retryable === false) {
+        processRetryStats.recordExhausted(stats);
+        throw thrown;
+      }
       // ## Every attempt failed on transport, and the accounting is recorded HERE
       //
       // This block used to fall out of the loop and throw from below it, and the move is a repair

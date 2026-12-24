@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CAPABILITY_PROBES, type Classification } from '../model-portability.js';
+import { controlledGuardReplay } from '../portability-replay.js';
 import {
   verifyPortabilityEvidence,
   type GuardReplay,
@@ -49,6 +50,7 @@ const provider = (
 const evidence = (overrides: Partial<PortabilityEvidence> = {}): PortabilityEvidence => ({
   repeats: 5,
   providers: [provider()],
+  controlledReplay: controlledGuardReplay(),
   ...overrides,
 });
 
@@ -239,5 +241,62 @@ describe('verifyPortabilityEvidence', () => {
       }),
     );
     expect(result.violations).toBe(0);
+  });
+
+  it('recomputes the controlled guard replay and rejects a tampered chain', () => {
+    const base = controlledGuardReplay();
+    const tampered = {
+      ...base,
+      downgrades: base.downgrades.map((downgrade) => ({ ...downgrade, observed: 99 })),
+    };
+    const result = verifyPortabilityEvidence(evidence({ controlledReplay: tampered }));
+    expect(result.violations).toBe(1);
+    expect(result.issues[0]).toMatch(/chain disagrees/);
+  });
+
+  it('rejects a controlled replay that shows no downgrade at all', () => {
+    const base = controlledGuardReplay();
+    const signals = base.signals.map(() => null);
+    const result = verifyPortabilityEvidence(
+      evidence({
+        controlledReplay: {
+          initialBucket: 'as-measured',
+          signals,
+          finalBucket: 'as-measured',
+          downgrades: [],
+          observations: signals.length,
+        },
+      }),
+    );
+    expect(result.issues).toContain('controlled guard replay demonstrates no downgrade');
+  });
+
+  it('rejects a controlled replay with an unknown signal, wrong count or wrong start', () => {
+    const base = controlledGuardReplay();
+    const unknown = verifyPortabilityEvidence(
+      evidence({
+        controlledReplay: {
+          ...base,
+          signals: ['bogus' as never],
+          observations: 1,
+          downgrades: [],
+          finalBucket: 'as-measured',
+        },
+      }),
+    );
+    expect(unknown.issues.some((issue) => issue.includes('unknown signal'))).toBe(true);
+
+    const count = verifyPortabilityEvidence(
+      evidence({ controlledReplay: { ...base, observations: 1 } }),
+    );
+    expect(count.issues.some((issue) => issue.includes('observations'))).toBe(true);
+
+    const start = verifyPortabilityEvidence(
+      evidence({ controlledReplay: { ...base, initialBucket: 'bogus' as never } }),
+    );
+    expect(start.issues.some((issue) => issue.includes('unknown bucket'))).toBe(true);
+
+    const missing = verifyPortabilityEvidence(evidence({ controlledReplay: undefined as never }));
+    expect(missing.issues.some((issue) => issue.includes('is missing'))).toBe(true);
   });
 });

@@ -20,6 +20,7 @@ import {
   SpendCap,
   SpendCapExceededError,
   classifyPortability,
+  controlledGuardReplay,
   verifyPortabilityEvidence,
   type DegradationSignal,
   type GuardReplay,
@@ -307,7 +308,11 @@ async function main(): Promise<number> {
   if (providers.length === 0) throw new Error('no provider selected');
 
   const collected: ProviderPortabilityEvidence[] = [];
-  const evidence: PortabilityEvidence = { repeats, providers: collected };
+  const evidence: PortabilityEvidence = {
+    repeats,
+    providers: collected,
+    controlledReplay: controlledGuardReplay(),
+  };
   let remaining = budget;
   let failure: string | undefined;
   for (const provider of providers) {

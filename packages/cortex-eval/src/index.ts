@@ -744,6 +744,7 @@ export {
 } from './model-portability.js';
 
 export { PROBE_CASES, type ProbeCase, type ProbeReply } from './portability-probes.js';
+export { controlledGuardReplay, type ControlledGuardReplay } from './portability-replay.js';
 export {
   verifyPortabilityEvidence,
   type GuardReplay,

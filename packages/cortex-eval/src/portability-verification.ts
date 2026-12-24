@@ -10,10 +10,13 @@
 
 import {
   CAPABILITY_PROBES,
+  DegradationGuard,
   GUARD_TRIGGER,
   type Classification,
+  type DegradationSignal,
   type PortabilityBucket,
 } from './model-portability.js';
+import type { ControlledGuardReplay } from './portability-replay.js';
 
 export type ProbeTrial = {
   readonly id: string;
@@ -50,12 +53,21 @@ export type ProviderPortabilityEvidence = {
 export type PortabilityEvidence = {
   readonly repeats: number;
   readonly providers: readonly ProviderPortabilityEvidence[];
+  /** The offline replay through the one-way guard; see `portability-replay.ts`. */
+  readonly controlledReplay: ControlledGuardReplay;
 };
 
 type VerificationResult = {
   readonly violations: number;
   readonly issues: readonly string[];
 };
+
+const SIGNALS: ReadonlySet<string> = new Set<DegradationSignal>([
+  'parse-failed',
+  'empty-completion',
+  'abstention-unrecognised',
+  'deadline-exceeded',
+]);
 
 const BUCKET_RANK: Readonly<Record<PortabilityBucket, number>> = {
   'as-measured': 0,
@@ -177,6 +189,51 @@ function verifyProvider(
   }
 }
 
+/**
+ * Replay the controlled guard evidence through the real guard and compare.
+ *
+ * A controlled replay that ends where it started demonstrates no downgrade, which is the property
+ * P2's guard claim actually needs; an edited chain or signal sequence is caught by re-running the
+ * guard rather than trusting the recorded fields.
+ */
+function verifyControlledReplay(replay: ControlledGuardReplay | undefined, issues: string[]): void {
+  if (replay === undefined || !Array.isArray(replay.signals)) {
+    issues.push('controlled guard replay is missing or has no signal sequence');
+    return;
+  }
+  if (!(replay.initialBucket in BUCKET_RANK)) {
+    issues.push(
+      `controlled guard replay starts at an unknown bucket ${String(replay.initialBucket)}`,
+    );
+    return;
+  }
+  const guard = new DegradationGuard(replay.initialBucket);
+  for (const signal of replay.signals) {
+    if (signal !== null && !SIGNALS.has(signal)) {
+      issues.push(`controlled guard replay names an unknown signal ${String(signal)}`);
+      return;
+    }
+    guard.observe(signal ?? undefined);
+  }
+  if (replay.observations !== replay.signals.length) {
+    issues.push(
+      `controlled guard replay claims ${String(replay.observations)} observations for ` +
+        `${replay.signals.length} signals`,
+    );
+  }
+  if (replay.downgrades.length === 0) {
+    issues.push('controlled guard replay demonstrates no downgrade');
+  }
+  if (replay.finalBucket !== guard.bucket) {
+    issues.push(
+      `controlled guard replay ends at ${String(replay.finalBucket)}, not ${guard.bucket}`,
+    );
+  }
+  if (JSON.stringify(replay.downgrades) !== JSON.stringify(guard.downgrades)) {
+    issues.push('controlled guard replay chain disagrees with the guard replayed over its signals');
+  }
+}
+
 /** Recompute every verdict that P2 relies on; `violations` is the criterion's value. */
 export function verifyPortabilityEvidence(evidence: PortabilityEvidence): VerificationResult {
   const issues: string[] = [];
@@ -186,6 +243,7 @@ export function verifyPortabilityEvidence(evidence: PortabilityEvidence): Verifi
   if (evidence.providers.length === 0) {
     issues.push('evidence names no provider');
   }
+  verifyControlledReplay(evidence.controlledReplay, issues);
   const names = new Set<string>();
   for (const provider of evidence.providers) {
     const name = `${provider.provider}/${provider.model}`;

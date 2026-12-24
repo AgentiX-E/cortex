@@ -298,6 +298,15 @@ env:
   # it on every dispatch (`''` deletes it) and declares `judge` when it names one; the two tests in
   # `tools/__tests__/test_workflow_judge_pin.py` hold the ends of that wire to each other.
   CORTEX_JUDGE_MODEL: ${{ vars.CORTEX_JUDGE_MODEL }}
+  # The spend cap on the real LLM path (llm-factory). Unset renders as '' and the wrapper is the
+  # identity, which is the transport every archived arm ran; setting the cap makes every reader and
+  # judge request reserve its worst case first and refuse before leaving the process when the next
+  # call would cross it. `CORTEX_SPEND_RATES` is "cacheHit,cacheMiss,output" CNY per million and
+  # is required only for a model with no shipped rate table.
+  CORTEX_SPEND_CAP_CNY: ${{ vars.CORTEX_SPEND_CAP_CNY }}
+  CORTEX_SPEND_RATES: ${{ vars.CORTEX_SPEND_RATES }}
+  CORTEX_SPEND_WORST_COMPLETION_TOKENS: ${{ vars.CORTEX_SPEND_WORST_COMPLETION_TOKENS }}
+  CORTEX_SPEND_REASONING_FACTOR: ${{ vars.CORTEX_SPEND_REASONING_FACTOR }}
 
 jobs:
   cortex-memory-ablation:
