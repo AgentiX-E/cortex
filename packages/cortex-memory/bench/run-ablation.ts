@@ -221,6 +221,10 @@ import {
   // the product's (16 digest lines of 120 characters, a 16-turn second ranking, 32 output tokens), and a copy
   // in this file would be a second registration the manager of one would not update.
   DEFAULT_READER_SEARCH,
+  // PREREGISTRATION-Z4-LAZY-L2.md §3. The L2 scene navigation, composed once per run so its memo is shared
+  // across questions and workers and its census has one writer rather than one per instance.
+  createL2SceneNavigation,
+  type SceneNavigation,
 } from '../src/index.js';
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
@@ -472,6 +476,14 @@ type ArmTreatment = PairingTreatment & {
    * cannot disagree.
    */
   readonly alongside: boolean;
+  /**
+   * Which L2 producer builds the scene navigation block, or `off` for the shipped prompt.
+   *
+   * A side-level key for the reason `alongside` is one: an artifact that printed `l2Summaries=model` beside a
+   * prompt with no block would describe a treatment nobody administered, and the only place that knows what
+   * the prompt carried is the treatment record the constructor reads.
+   */
+  readonly l2Summaries: 'off' | 'extractive' | 'model';
 };
 
 /**
@@ -1218,6 +1230,10 @@ async function main(): Promise<void> {
     // `atoms-alongside` asks the coverage question as its extractor and prints the body too: the label
     // decides both, so a pipeline built for one rendering can never report the other.
     alongside: armOptions.extraction === 'atoms-alongside',
+    // PREREGISTRATION-Z4-LAZY-L2.md §3's side of the treatment. `readL2Summaries` validated the string at
+    // parse time, so the cast states what is already established; `off` is the shipped state every archived
+    // artifact was produced under.
+    l2Summaries: (armOptions.l2Summaries ?? 'off') as 'off' | 'extractive' | 'model',
   };
 
   // PREREGISTRATION-EXTRACTION.md §2. The pipeline is built ONCE, outside every instance, and that is the cost
@@ -1262,6 +1278,31 @@ async function main(): Promise<void> {
     extractionPipeline === undefined
       ? undefined
       : (): ReturnType<ExtractionPipeline['census']> => extractionPipeline.census();
+
+  // PREREGISTRATION-Z4-LAZY-L2.md §3. Built ONCE, outside every instance, for the reason the extraction
+  // pipeline is: the memo keyed by session digest is the lazy saving across questions and repetitions, and
+  // the census must have one writer rather than one per worker (the `41773546221` defect). The isolation
+  // scope is one constant because a run is one deployment.
+  const sceneNavigation: SceneNavigation | undefined =
+    armTreatment.l2Summaries === 'off'
+      ? undefined
+      : createL2SceneNavigation({
+          producer: armTreatment.l2Summaries,
+          llm: featureLlm,
+          model: resolveReaderIdentity(process.env).model,
+          isolation: {
+            userId: 'longmemeval',
+            agentId: 'cortex-memory',
+            sessionId: 'longmemeval-s',
+          },
+          // The pre-registered dispatch's own quota (PREREGISTRATION-Z4-LAZY-L2.md Z4-E-b: total guard
+          // spend <= 90 CNY). The library's standalone defaults (5,000 calls / 40 CNY) price a scoped
+          // MR-only pass, not the full 500-question roster whose deduplicated touch count is 10,316; this
+          // call ceiling leaves headroom above that count so a ceiling refusal marks a real breach rather
+          // than stopping the last questions of a valid run.
+          maxCalls: 13_000,
+          maxCostCny: 90,
+        });
 
   // The two readers the product asks for. Absent unless the run named it, so a dispatch of any other
   // configuration hands the product nothing it could reorder by.
@@ -1416,6 +1457,12 @@ async function main(): Promise<void> {
       // §3's cost claim.
       ...(treatment.extraction && extractionPipeline !== undefined
         ? { extraction: extractionPipeline }
+        : {}),
+      // PREREGISTRATION-Z4-LAZY-L2.md §3. The scene navigation block, spread conditionally for the reason
+      // every treatment above is: absent is the shipped prompt byte for byte, and `treatment.l2Summaries`
+      // rather than `armOptions` so a paired run cannot put the block on both sides.
+      ...(treatment.l2Summaries !== 'off' && sceneNavigation !== undefined
+        ? { l2Summaries: sceneNavigation }
         : {}),
       // §E6. The semantic layer's carry switch, and the option whose absence is why six rounds recorded
       // "E6 is `unrun`" as though the obstacle were a dispatch: the treatment had no on-switch in any
@@ -2103,6 +2150,37 @@ async function main(): Promise<void> {
     },
   );
   writeFileSync('benchmark-cortex-memory-ablation-report.json', `${written.json}\n`);
+
+  // PREREGISTRATION-Z4-LAZY-L2.md §3's cost record. Written beside the report rather than inside it for the
+  // reason `admission.json` is: the navigation's census belongs to the one object the caller built, and
+  // `benchmark-*.json` is the workflow's upload glob, so the file travels with the report without a second
+  // upload rule. The billed amount is still the report's own `llmUsage` -- every summary call went through
+  // the instrumented reader, so the artifact's bill is the run's bill and this file is the attribution.
+  if (sceneNavigation !== undefined) {
+    const census = sceneNavigation.census();
+    writeFileSync(
+      'benchmark-l2-census.json',
+      `${JSON.stringify(
+        {
+          $comment:
+            'L2 scene navigation census (PREREGISTRATION-Z4-LAZY-L2.md). `sessions` counts delivered ' +
+            'sessions per occurrence, `reused` the occurrences served by the memo an earlier question filled, ' +
+            '`usage.costCny` the guard-rate reservation the quota admitted (not the bill).',
+          ...census,
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    console.log(
+      `L2 scene navigation: producer=${census.producer} questions=${census.questions} ` +
+        `sessions=${census.sessions} lines=${census.lines} dropped=${census.dropped} reused=${census.reused} ` +
+        `calls=${census.usage.calls} refused=` +
+        `${Object.entries(census.failures)
+          .map(([kind, count]) => `${kind}:${count}`)
+          .join(',')}`,
+    );
+  }
 
   // How the provider was asked, written beside the report rather than inside it.
   //

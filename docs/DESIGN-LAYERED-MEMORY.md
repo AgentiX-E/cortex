@@ -5,7 +5,8 @@ the extractive producer and the deterministic L3 fold are in `packages/cortex-me
 stable-prefix partition with optional instruction relocation is in `layer-prompt.ts`; the isolated,
 provenance-aware summary and profile surfaces are in `layer-store.ts`; the trace/quota contract is in
 `layer-trace.ts`; the model-backed L2 producer is in `layer-model.ts` (opt-in; the extractive producer
-stays the default). Both surfaces are registered in `DisclosureSession`'s erasure census (counts
+stays the default); the end-to-end navigation block and its composition factory are in
+`layer-navigation.ts`. Both surfaces are registered in `DisclosureSession`'s erasure census (counts
 `summaries` and `profiles` on `ErasureRecord`). The only paid step is the 50-session DeepSeek sample
 (`tools/l2-summary-sample.mjs`, hard cap 2 CNY); no product-level dispatch is authorised by this
 document. T2 of `PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION` (in `cortex-docs`).
@@ -323,6 +324,21 @@ It is opt-in: nothing in the product path calls it, the extractive producer stay
 lazy model rollout still needs its own registered cap (the measured lazy pass is 75.5-84.7 CNY at
 guard rates). Composition is the host's: `createLazySessionSummaries({ summarize: producer.summarize,
 promptVersion: producer.promptVersion, deadlineMs, trace })`.
+
+The end-to-end rendering path is `layer-navigation.ts`. `createSceneNavigation` turns the sessions the
+delivered evidence touches into one line per session under `SCENE NAVIGATION:`; `createL2SceneNavigation`
+composes a producer, the lazy memo, the trace/quota and that block into one object shared across the
+questions of a run (`producer: 'extractive'` costs nothing; `producer: 'model'` requires an injected
+`LLM` and a model name). The memo key is a content digest of the session's turns (`sessionKeyOf`), so
+the same conversation reached by several questions is summarised once and credited as `reused`. The
+block is additive: `CortexMemory` with no `l2Summaries` prints every archived prompt byte for byte, a
+question whose evidence carries no session prints no block, and failures are counted by
+`LayerError.kind` rather than thrown. The census (`questions`, `sessions`, `lines`, `dropped`,
+`reused`, `failures`, `usage`) rides the benchmark artifact as `benchmark-l2-census.json`. Forwarding
+exists on both `CortexMemoryOptions` and `AssembleOptions`, so `assembleMemory({ llm, l2Summaries })`
+reaches it from the public entry point. The pre-registered end-to-end dispatch (`Z4`, in
+`cortex-docs`) names the paired no-L2 control, the guard-rate hard cap and the isolation/erasure
+contract as its acceptance conditions before any paid run.
 
 The one paid step taken is the bounded 50-session fidelity sample (`tools/l2-summary-sample.mjs`,
 `l2-summary-sample.yml`): DeepSeek `deepseek-chat`, 50 evenly spaced distinct sessions, hard cap

@@ -12,6 +12,7 @@ import type { Corpus } from './corpus.js';
 import type { EvidenceAsk, PromptContract, RelevanceUnits, TurnCutMarker } from './prompt.js';
 import type { ReaderSearchOptions } from './reader-search.js';
 import type { ExtractionPipeline } from './extraction.js';
+import type { SceneNavigation } from './layer-navigation.js';
 import type { SearchIndexOptions } from './retrieval/search-index.js';
 import type { SupersededRendering } from './superseded.js';
 import type { WidthPlanOptions } from './width.js';
@@ -549,6 +550,19 @@ export type CortexMemoryOptions = {
    * prompt is byte-identical to the one every published number was read under.
    */
   extraction?: ExtractionPipeline | undefined;
+
+  /**
+   * L2 scene navigation: one summary line per session the delivered evidence carries.
+   *
+   * The `/packages/cortex-memory/src/layer-navigation.ts` object, built outside the instance because its
+   * memo is shared across every question of a run and its counters are then the run's, not one worker's.
+   * It reaches the multi-session route alone -- the one builder that prints `Session N` labels, which is
+   * what a navigation line joins on -- and it is additive: the evidence selection is untouched, so a run
+   * that names no navigation object reproduces the prompt every archived artifact was produced under.
+   *
+   * Absent means off, byte for byte: no block is built and no summary is requested.
+   */
+  l2Summaries?: SceneNavigation | undefined;
 
   /**
    * The unit the evidence room is spent in. Absent means `'turn'`.

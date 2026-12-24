@@ -482,6 +482,20 @@ describe('createLazySessionSummaries', () => {
     expect(() =>
       createLazySessionSummaries({ summarize: producer(), promptVersion: 'v1', deadlineMs: 0 }),
     ).toThrow(/deadlineMs/);
+    expect(() =>
+      createLazySessionSummaries({
+        summarize: producer(),
+        promptVersion: 'v1',
+        costPerCallCny: -1,
+      }),
+    ).toThrow(/costPerCallCny/);
+    expect(() =>
+      createLazySessionSummaries({
+        summarize: producer(),
+        promptVersion: 'v1',
+        costPerCallCny: Number.NaN,
+      }),
+    ).toThrow(/costPerCallCny/);
   });
 
   it('erases one session across prompt versions and leaves others held', async () => {
@@ -659,6 +673,23 @@ describe('layer trace wiring in the lazy memo', () => {
       },
     ]);
     expect(JSON.stringify(events)).not.toContain('Lisbon');
+  });
+
+  it('charges the declared per-call cost to the trace and refuses past the CNY ceiling', async () => {
+    const trace = createLayerTrace({ quota: { maxCostCny: 1 } });
+    const summarize = vi.fn(makeSummaryProducer());
+    const lazy = createLazySessionSummaries({
+      summarize,
+      promptVersion: 'v1',
+      trace,
+      costPerCallCny: 0.6,
+    });
+    await lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
+    expect(trace.usage().costCny).toBeCloseTo(0.6, 10);
+    await expect(
+      lazy.summaryOf({ sessionId: 's2', turns: TURNS, isolation: SCOPE }),
+    ).rejects.toMatchObject({ kind: 'budget', retryable: false });
+    expect(summarize).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a call over the quota before the producer runs', async () => {

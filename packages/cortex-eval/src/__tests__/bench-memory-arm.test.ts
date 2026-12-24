@@ -1034,6 +1034,7 @@ describe('source trust reaches the artifact', () => {
       lexicalWeighting: 'flat',
       lexicalAnalysis: 'none',
       sessionClock: 'off',
+      l2Summaries: 'off',
       threshold: 0.2,
       retrievalThreshold: 0.25,
       sessionBudget: null,
@@ -1588,6 +1589,7 @@ describe('runCortexMemoryArm', () => {
         lexicalWeighting: 'flat',
         lexicalAnalysis: 'none',
         sessionClock: 'off',
+        l2Summaries: 'off',
         threshold: 0.5,
         retrievalThreshold: 0,
         sessionBudget: 12,
@@ -2054,6 +2056,7 @@ describe('blank values from unfilled dispatch inputs', () => {
       lexicalWeighting: 'flat',
       lexicalAnalysis: 'none',
       sessionClock: 'off',
+      l2Summaries: 'off',
     });
   });
 
@@ -2092,6 +2095,7 @@ describe('blank values from unfilled dispatch inputs', () => {
       lexicalWeighting: 'flat',
       lexicalAnalysis: 'none',
       sessionClock: 'off',
+      l2Summaries: 'off',
       threshold: 0,
       retrievalThreshold: 0,
       sessionBudget: null,
@@ -5369,6 +5373,42 @@ describe('the boundary clock reaches the artifact', () => {
     const options = cortextMemoryArmOptions({ CORTEX_MEMORY_SESSION_CLOCK: 'on' });
     expect(options.enabled).toBe(false);
     expect(toMemoryArmConfig(options).sessionClock).toBe('off');
+  });
+});
+
+describe('the L2 scene navigation reaches the artifact', () => {
+  it('states off on a run that named nothing and projects it', () => {
+    const options = cortextMemoryArmOptions({ CORTEX_MEMORY: '1' });
+    expect(options.l2Summaries).toBe('off');
+    expect(toMemoryArmConfig(options).l2Summaries).toBe('off');
+  });
+
+  it('reads the two producers this arm accepts', () => {
+    expect(
+      cortextMemoryArmOptions({ CORTEX_MEMORY: '1', CORTEX_MEMORY_L2_SUMMARIES: 'extractive' })
+        .l2Summaries,
+    ).toBe('extractive');
+    const model = cortextMemoryArmOptions({
+      CORTEX_MEMORY: '1',
+      CORTEX_MEMORY_L2_SUMMARIES: 'model',
+    });
+    expect(model.l2Summaries).toBe('model');
+    expect(toMemoryArmConfig(model).l2Summaries).toBe('model');
+  });
+
+  it('refuses a value it does not know rather than running the control under its name', () => {
+    expect(() =>
+      cortextMemoryArmOptions({ CORTEX_MEMORY: '1', CORTEX_MEMORY_L2_SUMMARIES: 'lazy' }),
+    ).toThrow(/CORTEX_MEMORY_L2_SUMMARIES must be one of "off", "extractive", "model"/);
+  });
+
+  it('reads whitespace as unset and projects off on a disabled arm', () => {
+    expect(
+      cortextMemoryArmOptions({ CORTEX_MEMORY: '1', CORTEX_MEMORY_L2_SUMMARIES: '  ' }).l2Summaries,
+    ).toBe('off');
+    const disabled = cortextMemoryArmOptions({ CORTEX_MEMORY_L2_SUMMARIES: 'model' });
+    expect(disabled.enabled).toBe(false);
+    expect(toMemoryArmConfig(disabled).l2Summaries).toBe('off');
   });
 });
 

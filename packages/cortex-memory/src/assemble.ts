@@ -96,6 +96,7 @@ import type { EvidenceAsk, PromptContract, RelevanceUnits, TurnCutMarker } from 
 import type { TurnWindow } from './excerpt.js';
 import type { ResolutionMode } from './resolution.js';
 import { readerSearchOptions, type ReaderSearchOptions } from './reader-search.js';
+import type { SceneNavigation } from './layer-navigation.js';
 import type { WidthPlanOptions } from './width.js';
 
 /** How much of the product one call wires up. See the table in the module comment. */
@@ -558,6 +559,14 @@ export type AssembleOptions = {
    */
   readonly sessionClock?: boolean | undefined;
   /**
+   * The L2 scene navigation block printed above the evidence, if any.
+   *
+   * Forwarded rather than defaulted: the object owns a memo shared across questions and a census read
+   * back by the caller, so the composition root cannot construct one on the caller's behalf. Absent
+   * leaves the prompt byte-identical to the archived artifacts.
+   */
+  readonly l2Summaries?: SceneNavigation | undefined;
+  /**
    * State in the prompt that its evidence arrived in order, when no ranking ordered it.
    *
    * On by default, and the default is the product's rather than this file's: `CortexMemory#promptOptions`
@@ -895,6 +904,9 @@ export function assembleMemory(options: AssembleOptions): Installation {
     // the place a mechanism turns itself on. The forwarding is what `turn-clock.test.ts` walks end to
     // end -- a flag that stops at this object is a documented feature a customer cannot reach.
     ...(options.sessionClock === undefined ? {} : { sessionClock: options.sessionClock }),
+    // Forwarded, not defaulted: the navigation object carries the shared memo and the counters the
+    // caller reads back, and `CortexMemory` reads `undefined` as off.
+    ...(options.l2Summaries === undefined ? {} : { l2Summaries: options.l2Summaries }),
     // Forwarded rather than defaulted, for the same reason and with the same result: the default lives on
     // `CortexMemory`, so this line cannot become a second place a prompt's bytes are decided.
     ...(options.arrivalNote === undefined ? {} : { arrivalNote: options.arrivalNote }),

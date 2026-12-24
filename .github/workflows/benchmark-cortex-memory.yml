@@ -767,6 +767,12 @@ jobs:
           # which is what makes a control run reproducible from this commit rather than from whatever the
           # last experiment left behind.
           CORTEX_MEMORY_SESSION_CLOCK: ${{ vars.CORTEX_MEMORY_SESSION_CLOCK || 'off' }}
+          # PREREGISTRATION-Z4-LAZY-L2.md §3. The L2 scene navigation producer, carried the same way and
+          # for the same reason the clock above is: the workflow sits one below GitHub's input ceiling, so
+          # an eighth condition travels as a repository variable. The literal `off` is the fallback because
+          # it is what every archived artifact ran and `readL2Summaries` distinguishes unset from a named
+          # value -- which is what makes a control run reproducible from this commit.
+          CORTEX_MEMORY_L2_SUMMARIES: ${{ vars.CORTEX_MEMORY_L2_SUMMARIES || 'off' }}
           # §14.133.2. A variable rather than a dispatch input: the workflow sits one input below GitHub's
           # ceiling (24 of 25), and this axis rides the width it is a ratio of -- `layered` without
           # `CORTEX_MEMORY_MAX_TURN_CHARS` is refused by the product rather than defaulted, because the

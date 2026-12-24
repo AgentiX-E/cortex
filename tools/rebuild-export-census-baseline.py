@@ -323,6 +323,7 @@ LAYER_PROMPT_PATH = "cortex-memory/src/layer-prompt.ts"
 LAYER_STORE_PATH = "cortex-memory/src/layer-store.ts"
 LAYER_TRACE_PATH = "cortex-memory/src/layer-trace.ts"
 LAYER_MODEL_PATH = "cortex-memory/src/layer-model.ts"
+LAYER_NAVIGATION_PATH = "cortex-memory/src/layer-navigation.ts"
 OAEI_PATH = "cortex-eval/src/ontology-oaei.ts"
 OAEI_ORACLE_PATH = "cortex-eval/src/ontology-oaei-oracle.ts"
 DISO_PATH = "cortex-eval/src/ontology-diso.ts"
@@ -449,6 +450,7 @@ def category(orphan: str) -> str:
         or path.endswith(LAYER_STORE_PATH)
         or path.endswith(LAYER_TRACE_PATH)
         or path.endswith(LAYER_MODEL_PATH)
+        or path.endswith(LAYER_NAVIGATION_PATH)
     ):
         # Layered-memory T2: the L2 record contract and its zero-cost producer. Its reader is a host
         # application until the prompt partition and erasure surface wire it; recording it as its own

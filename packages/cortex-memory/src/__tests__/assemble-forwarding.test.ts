@@ -24,6 +24,7 @@ import type { LLM } from '@agentix-e/cortex-core';
 import { SqliteStorage } from '@agentix-e/cortex-storage/sqlite';
 
 import { assembleMemory } from '../assemble.js';
+import { createL2SceneNavigation } from '../layer-navigation.js';
 
 const NOW = 1_759_470_000_000;
 
@@ -165,6 +166,22 @@ describe('the composition root forwards every remaining option', () => {
     await turn.answerSessions(QUESTION, sessions);
     await unit.answerSessions(QUESTION, sessions);
     expect(unit.lastPromptText()).not.toBe(turn.lastPromptText());
+  });
+
+  it('`l2Summaries` reaches the class: the block prints and the injected census counts it', async () => {
+    const sessions = [EVIDENCE.slice(0, 2), EVIDENCE.slice(2, 4)];
+    const navigation = createL2SceneNavigation({
+      producer: 'extractive',
+      isolation: { userId: 'u1', agentId: 'a1', sessionId: 's1' },
+    });
+    const carrying = build(stub('1300'), { l2Summaries: navigation });
+    await carrying.answerSessions(QUESTION, sessions);
+    expect(carrying.lastPromptText()?.startsWith('SCENE NAVIGATION:\n')).toBe(true);
+    expect(navigation.census().questions).toBe(1);
+
+    const control = build(stub('1300'));
+    await control.answerSessions(QUESTION, sessions);
+    expect(control.lastPromptText()).not.toContain('SCENE NAVIGATION:');
   });
 
   it('`windowOrdering` reaches the prompt: a resolving window reorders, an absent one reproduces the bytes', async () => {

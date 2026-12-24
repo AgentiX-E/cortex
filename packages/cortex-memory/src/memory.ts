@@ -3645,6 +3645,18 @@ export class CortexMemory implements SessionAwareMemorySystem {
       superseded === undefined ? options : { ...options, superseded },
     );
 
+    // L2 scene navigation (`DESIGN-LAYERED-MEMORY.md` §4.1). The block is additive: the evidence
+    // selection above ran at the declared room exactly as it does without this option, so the
+    // treatment changes the bytes the reader sees and nothing about what was selected to be shown.
+    // It describes the sessions the delivered evidence actually carries, read off `assembled.carried`
+    // rather than the session budget's output, because the room may drop a session the budget kept.
+    // Absent is the shipped configuration and is expressed by not calling: the prompt is then the
+    // object `buildSessionPrompt` returned, byte for byte.
+    const scenes =
+      this.#options.l2Summaries === undefined
+        ? ''
+        : await this.#options.l2Summaries.describe({ sessions, carried: assembled.carried });
+
     // The boundary clock is written onto the assembled prompt rather than into the renderer, and the
     // placement is the mechanism's correctness: the clip path ends inside a turn, so "the turns the budget
     // selected" and "the turns the reader receives" are different sets on exactly the route this is for. A
@@ -3655,6 +3667,11 @@ export class CortexMemory implements SessionAwareMemorySystem {
       this.#options.sessionClock === true
         ? { ...assembled, prompt: annotateSessionBoundaries(assembled.prompt) }
         : assembled;
+    // The navigation block sits above the evidence so the reader meets the map before the turns. It
+    // extends no room and steals none: the block is additive by contract, and its own ceiling
+    // (`SceneNavigation`'s `blockChars`) is what bounds it.
+    const delivered =
+      scenes === '' ? withClock : { ...withClock, prompt: `${scenes}\n\n${withClock.prompt}` };
 
     // The order this prompt was cut from. `buildSessionPrompt` shares the selection with `buildPrompt`, so
     // this is the same array the room spent on this route -- which is the route `MR` reads and the one the
@@ -3673,7 +3690,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     const answers: Answer[] = [];
     const raws: string[] = [];
     for (let index = 0; index < samples; index++) {
-      answers.push(await this.#consult(withClock.prompt, 'multi-session'));
+      answers.push(await this.#consult(delivered.prompt, 'multi-session'));
       raws.push(this.#lastRawOutput as string);
     }
     const vote = samples === 1 ? null : voteAnswers(answers);
@@ -3728,7 +3745,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
         // answered with no context.
         this.#recordEvidence(
           sessions.flatMap((session) => session.turns),
-          assembled,
+          delivered,
         );
         return this.#recordOutcome(retried);
       }
@@ -3752,7 +3769,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
         // repair prompt carries `assembled.carried` and no other evidence, so `assembled` is what the reader read.
         this.#recordEvidence(
           sessions.flatMap((session) => session.turns),
-          assembled,
+          delivered,
         );
         return this.#recordOutcome(repaired);
       }
@@ -3784,7 +3801,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
       if (second !== null) this.#bareRetries.answered += 1;
       this.#recordEvidence(
         sessions.flatMap((session) => session.turns),
-        assembled,
+        delivered,
       );
       return this.#recordOutcome(second);
     }
@@ -3827,7 +3844,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
         this.#specRefusals += 1;
         this.#recordEvidence(
           sessions.flatMap((session) => session.turns),
-          assembled,
+          delivered,
         );
         return this.#recordOutcome(first);
       }
@@ -3846,10 +3863,10 @@ export class CortexMemory implements SessionAwareMemorySystem {
       // admitted turns, so what the answer came from and what retrieval delivered are the same evidence --
       // which is a stronger claim than the tally pass can make, and it is why the two are recorded the
       // same way here even though the prompts differ.
-      this.#recordDelivery(assembled);
+      this.#recordDelivery(delivered);
       this.#recordCoverage(
         sessions.flatMap((session) => session.turns),
-        assembled,
+        delivered,
       );
       return this.#recordOutcome(answered);
     }
@@ -3881,7 +3898,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
         // for a question whose gold is 856, with the same confidence as a complete ledger.
         this.#recordEvidence(
           sessions.flatMap((session) => session.turns),
-          assembled,
+          delivered,
         );
         return this.#recordOutcome(first);
       }
@@ -3891,7 +3908,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
       // Delivery from retrieval's prompt and coverage from this one, which is the split §13.262 states:
       // the tally pass re-selects evidence against the room its instruction needs, so what the answer
       // came from is its own prompt while what retrieval delivered is unchanged.
-      this.#recordDelivery(assembled);
+      this.#recordDelivery(delivered);
       this.#recordCoverage(
         sessions.flatMap((session) => session.turns),
         tallyPrompt,
@@ -3911,7 +3928,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
       // unit.
       this.#recordEvidence(
         sessions.flatMap((session) => session.turns),
-        assembled,
+        delivered,
       );
       // The answer the caller receives, recorded once. With a vote this is the majority's answer;
       // with one consultation it is that consultation's. Either way the question contributes one
@@ -3933,7 +3950,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     // from the first pass, because that is the prompt retrieval built -- the audit re-selects evidence
     // against the room its own instruction needs, so taking delivery from it would report a retrieval
     // change on every question a *review* touched.
-    this.#recordDelivery(assembled);
+    this.#recordDelivery(delivered);
     this.#recordCoverage(
       sessions.flatMap((session) => session.turns),
       audit,

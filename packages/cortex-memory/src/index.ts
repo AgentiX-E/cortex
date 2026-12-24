@@ -377,6 +377,7 @@ export { annotateSessionBoundaries } from './turn-clock.js';
  */
 export {
   createLazySessionSummaries,
+  EXTRACTIVE_PROMPT_VERSION,
   extractiveProfiles,
   extractiveSessionSummary,
   LayerFailure,
@@ -431,6 +432,24 @@ export {
   type ModelSummaryOptions,
   type ModelSummaryRequest,
 } from './layer-model.js';
+/**
+ * L2 scene navigation: the block of one line per delivered session, and the census of what it cost.
+ *
+ * The object is built once per run and handed to every `CortexMemory` instance, for the same reason
+ * the extraction pipeline is: its memo is the lazy saving across questions, and its census must have
+ * one writer rather than one per worker.
+ */
+export {
+  createL2SceneNavigation,
+  createSceneNavigation,
+  L2_SUMMARY_GUARD_CNY,
+  SCENE_NAVIGATION_HEADER,
+  sessionKeyOf,
+  type L2SceneOptions,
+  type SceneNavigation,
+  type SceneNavigationCensus,
+  type SceneNavigationOptions,
+} from './layer-navigation.js';
 
 // timeline
 /**

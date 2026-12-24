@@ -127,7 +127,7 @@ function requireNonBlank(value: string, name: string, ErrorType: ErrorConstructo
 }
 
 /** The version a default extractive record reports; changing the selection rule bumps it. */
-const EXTRACTIVE_PROMPT_VERSION = 'extractive-v1';
+export const EXTRACTIVE_PROMPT_VERSION = 'extractive-v1';
 
 /**
  * The rule the extractive producer applies, hashed into `promptDigest`. It is a descriptor of the
@@ -230,6 +230,14 @@ export type LazySummaryOptions = {
    * (`layer-trace.ts`). Absent means no admission check and no event recorded.
    */
   readonly trace?: LayerTrace;
+  /**
+   * Declared cost of one admitted call in CNY, charged to the trace's `costCny` quota before the call.
+   *
+   * A rate is the caller's declaration rather than the product's: this package owns no price list
+   * (`DESIGN-LAYERED-MEMORY.md` §4.2). Absent means the call is admitted at zero cost, which keeps
+   * `maxCostCny` inert unless the caller names one.
+   */
+  readonly costPerCallCny?: number;
 };
 
 /** The memoised L2 facade a caller holds. */
@@ -327,10 +335,13 @@ function checkSummary(
  * fails at construction instead of after a session has already been paid for.
  */
 export function createLazySessionSummaries(options: LazySummaryOptions): LazySessionSummaries {
-  const { summarize, promptVersion, deadlineMs, trace } = options;
+  const { summarize, promptVersion, deadlineMs, trace, costPerCallCny } = options;
   requireNonBlank(promptVersion, 'promptVersion');
   if (deadlineMs !== undefined && (!Number.isInteger(deadlineMs) || deadlineMs <= 0)) {
     throw new Error('deadlineMs must be a positive integer');
+  }
+  if (costPerCallCny !== undefined && (!Number.isFinite(costPerCallCny) || costPerCallCny < 0)) {
+    throw new Error('costPerCallCny must be a non-negative finite number');
   }
 
   type Entry = {
@@ -362,6 +373,7 @@ export function createLazySessionSummaries(options: LazySummaryOptions): LazySes
       layer: 'l2',
       producer: 'summary',
       chars: request.turns.reduce((total, turn) => total + turn.content.length, 0),
+      ...(costPerCallCny === undefined ? {} : { costCny: costPerCallCny }),
     });
     if (admitted !== undefined && admitted !== null) throw new LayerFailure(admitted);
     const started = Date.now();

@@ -542,13 +542,6 @@
         "candidateValueKey",
         "groupCandidateValues"
       ]
-    },
-    {
-      "category": "layered-memory-instrument-boundary",
-      "rationale": "The zero-cost extractive L2 producer is public host API (`@agentix-e/cortex-memory`) and its only in-repo caller outside its tests is the bounded 50-session fidelity sample `tools/l2-summary-sample.mjs`, an instrument that pairs a paid model producer against the same extractive baseline. The sample is not a product path, so the symbol is instrument-only by caller census while its capability is the host's fallback and baseline, not an instrument feature.",
-      "symbols": [
-        "extractiveSessionSummary"
-      ]
     }
   ]
 }

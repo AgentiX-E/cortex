@@ -410,6 +410,15 @@ export type CortexMemoryArmOptions = {
    */
   sessionClock?: string | undefined;
   /**
+   * Which L2 producer supplies the scene navigation block on the multi-session route (`PREREGISTRATION-Z4-LAZY-L2.md`).
+   *
+   * `off` (registered), `extractive` (no model call) or `model` (the injected reader LLM, lazily and
+   * memoised across questions). A string for the reason `sessionClock` is one: the value crosses a process
+   * boundary as text and is parsed by a guard that refuses anything else, so a union here would only
+   * restate that guard.
+   */
+  l2Summaries?: string | undefined;
+  /**
    * Whether the product carries an authorised semantic update into a later window (§E6).
    *
    * ## Why this option had to exist before E6 could be called `unrun`
@@ -1083,6 +1092,22 @@ const SESSION_CLOCKS: readonly string[] = ['off', 'on'];
  * published number was produced under, and `on` has a reading of its own to earn first.
  */
 const DEFAULT_SESSION_CLOCK = 'off';
+
+/**
+ * The L2 scene navigation producer: `off` (registered), `extractive` or `model`.
+ *
+ * Its own variable rather than a value of `CORTEX_MEMORY_EXTRACTION`, because the two name different
+ * layers: extraction is L1 (atoms printed instead of turns) and this is L2 (one navigation line per
+ * session, above untouched evidence). A run that moved both under one key could not say which layer
+ * produced a delta, and the shipped default is `off` because every archived artifact was produced under it.
+ */
+const L2_SUMMARIES_VARIABLE = 'CORTEX_MEMORY_L2_SUMMARIES';
+
+/** The three producers the arm accepts, in the order the refusal message lists them. */
+const L2_SUMMARIES: readonly string[] = ['off', 'extractive', 'model'];
+
+/** What a run that names nothing gets: no block, byte for byte. */
+const DEFAULT_L2_SUMMARIES = 'off';
 const LEXICAL_WEIGHTING_VARIABLE = 'CORTEX_MEMORY_LEXICAL_WEIGHTING';
 
 /** The two weightings the product documents, in the order the message lists them. */
@@ -1563,6 +1588,9 @@ export function cortextMemoryArmOptions(env: CortexMemoryArmEnv): CortexMemoryAr
       // prompt, so the variable reached nothing and no treatment was administered.
       sessionClock: DEFAULT_SESSION_CLOCK,
       // Projected as the registered value for the reason `sessionClock` is: a disabled arm renders no prompt,
+      // so the variable reached nothing and no navigation block was produced.
+      l2Summaries: DEFAULT_L2_SUMMARIES,
+      // Projected as the registered value for the reason `sessionClock` is: a disabled arm renders no prompt,
       // so the variable reached nothing and no treatment was administered. `raw` is the state, not the
       // treatment, which is why it is a value rather than an absence.
       resolution: DEFAULT_RESOLUTION,
@@ -1672,6 +1700,10 @@ export function cortextMemoryArmOptions(env: CortexMemoryArmEnv): CortexMemoryAr
     lexicalWeighting: readLexicalWeighting(env[LEXICAL_WEIGHTING_VARIABLE]),
     lexicalAnalysis: readLexicalAnalysis(env[LEXICAL_ANALYSIS_VARIABLE]),
     sessionClock: readSessionClock(env[SESSION_CLOCK_VARIABLE]),
+    // T4's first producer wired into the prompt. Read through the parser that refuses an unknown name, and
+    // always present for the reason `sessionClock` is: `off` is a state this experiment dispatches as its
+    // control, so a run that spelled nothing and a run that spelled `off` must not be the same bytes.
+    l2Summaries: readL2Summaries(env[L2_SUMMARIES_VARIABLE]),
     // §14.133.2. Always present for the reason `turnCutMarker` is: `raw` is a state this campaign dispatches
     // as its control, so an artifact that spelled nothing would leave "ran the control" and "predates the
     // field" as the same bytes.
@@ -2829,6 +2861,27 @@ function readSessionClock(raw: string | undefined): string {
 }
 
 /**
+ * Read the L2 navigation producer.
+ *
+ * Rejected rather than defaulted on an unrecognised value, for the reason `readSessionClock` gives: a
+ * dispatch that asked for summaries and silently ran the control would publish an unchanged result reading
+ * as evidence that the block does not help, and the artifact would name a mechanism it never administered.
+ */
+function readL2Summaries(raw: string | undefined): string {
+  if (raw === undefined || raw.trim() === '') return DEFAULT_L2_SUMMARIES;
+  const value = raw.trim();
+  if (!L2_SUMMARIES.includes(value)) {
+    throw new Error(
+      `${L2_SUMMARIES_VARIABLE} must be one of ` +
+        `${L2_SUMMARIES.map((k) => JSON.stringify(k)).join(', ')} or unset, got ${JSON.stringify(raw)}. ` +
+        '"model" summarises each delivered session with the reader LLM; "extractive" prints its turns without ' +
+        'a model call; "off" is the registered arm.',
+    );
+  }
+  return value;
+}
+
+/**
  * Read the rendering's form list.
  *
  * Rejected rather than defaulted on an unrecognised value, for the reason every guard in this file gives: a
@@ -3797,6 +3850,9 @@ export function toMemoryArmConfig(
     // §13.386. Always present for the reason `lexicalWeighting` is: `off` is a state a run can be dispatched
     // to, so an artifact that spelled nothing must not read like one that predates the field.
     sessionClock: options.sessionClock ?? DEFAULT_SESSION_CLOCK,
+    // Always present for the reason `sessionClock` is: `off` is a state a run can be dispatched to, so an
+    // artifact that spelled nothing must not read like one that predates the field.
+    l2Summaries: options.l2Summaries ?? DEFAULT_L2_SUMMARIES,
     // §13.101. Always present for the reason `queryExpansion` is: `none` is a state a run can be
     // dispatched to, so an artifact that spelled nothing would leave "ran the control" and
     // "predates the field" as the same bytes.

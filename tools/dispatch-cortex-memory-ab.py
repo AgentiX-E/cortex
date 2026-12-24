@@ -154,6 +154,14 @@ PROJECTION_VARIABLE = "CORTEX_DISPATCH_PROJECTION"
 SESSION_CLOCK_VARIABLE = "CORTEX_MEMORY_SESSION_CLOCK"
 SESSION_CLOCKS = ("off", "on")
 
+# PREREGISTRATION-Z4-LAZY-L2.md §3. Which producer builds the L2 scene navigation block on the
+# multi-session route: `off` (registered), `extractive` (no model call) or `model` (the reader LLM,
+# lazily and memoised). A repository variable for the same reason the clock is one -- the workflow
+# sits one input below GitHub's 25-input ceiling. Written unconditionally on every dispatch so a
+# stale `model` cannot administer a paid block on a run that asked for the control.
+L2_SUMMARIES_VARIABLE = "CORTEX_MEMORY_L2_SUMMARIES"
+L2_SUMMARIES = ("off", "extractive", "model")
+
 # §14.133.2. The rendering's form list, on the same rule as the switch above: its own variable rather than
 # a third name in the width's grammar, because the width says how many characters a turn may spend and this
 # says what the turn becomes. `raw` is the control and the rendering the baseline artifact ran;
@@ -1341,6 +1349,27 @@ def session_clock_switch(environ: dict[str, str] | None = None) -> str:
     )
 
 
+def l2_summaries_switch(environ: dict[str, str] | None = None) -> str:
+    """Which L2 producer this dispatch names: `off`, `extractive` or `model`.
+
+    Strict on the value, for the reason `session_clock_switch` is: a typo that fell back to `off`
+    would publish the control's prompt under a dispatch that asked for the block, and a typo that
+    fell back to `model` would spend money on a run that asked for the control. `off` rather than
+    blank on an absent variable, because it is the value every archived artifact was measured under.
+    """
+    raw = ((environ if environ is not None else os.environ).get(L2_SUMMARIES_VARIABLE) or "").strip()
+    if raw == "":
+        return "off"
+    if raw in L2_SUMMARIES:
+        return raw
+    raise SystemExit(
+        f"{L2_SUMMARIES_VARIABLE} must be one of {L2_SUMMARIES} (or unset): got {raw!r}. An "
+        "unrecognised producer is refused rather than defaulted, because the three differ in what "
+        "the prompt carries and in what the run spends: the artifact would name a treatment the "
+        "prompt never administered."
+    )
+
+
 def adopted_rendering(path: Path | None = None, baseline: Path | None = None) -> str:
     """The rendering the project ships, from the record that holds it.
 
@@ -2164,6 +2193,9 @@ def main(argv: list[str] | None = None) -> int:
     # when the run moves it. `off` is the registered value, so declaring it on a control run would be the
     # "names a field this run did not move" case the gate reports as an intention.
     session_clock = session_clock_switch()
+    # PREREGISTRATION-Z4-LAZY-L2.md §3, on the same rule as the clock above: the artifact's own field
+    # name joins the declaration only when the run moves it, and `off` is the registered value.
+    l2_summaries = l2_summaries_switch()
     # §14.133.2, on the same rule as the seven above: the artifact always carries `resolution`, so the
     # declaration is what tells the gate that a departure from what the project ships is intended rather
     # than left behind by the previous experiment.
@@ -2206,6 +2238,10 @@ def main(argv: list[str] | None = None) -> int:
             *(("lexicalWeighting",) if lexical_weighting != "flat" else ()),
             *(("lexicalAnalysis",) if lexical_analysis != "none" else ()),
             *(("sessionClock",) if session_clock != "off" else ()),
+            # PREREGISTRATION-Z4-LAZY-L2.md §3. Declared only when the block is on, for the reason
+            # `sessionClock` is: `off` is the registered arm and declaring it would name a field this
+            # run did not move.
+            *(("l2Summaries",) if l2_summaries != "off" else ()),
             *(("resolution",) if resolution != adopted_rendering() else ()),
             # The second look's own field, on the same rule a tenth time: `memoryArmConfig.readerSearch` is
             # always present (`false` on every archived artifact), so a run that turned it on and declared
@@ -2274,6 +2310,11 @@ def main(argv: list[str] | None = None) -> int:
     # record a treatment nobody dispatched.
     write_variable(SESSION_CLOCK_VARIABLE, session_clock)
     print(f"{SESSION_CLOCK_VARIABLE} = {session_clock}{' *' if session_clock != 'off' else ''}")
+    # Written unconditionally for the reason the clock is: a stale `model` left behind would spend
+    # L2 calls on the next control dispatch, and the artifact -- which records what the product
+    # applied -- would be accurate about a run nobody dispatched.
+    write_variable(L2_SUMMARIES_VARIABLE, l2_summaries)
+    print(f"{L2_SUMMARIES_VARIABLE} = {l2_summaries}{' *' if l2_summaries != 'off' else ''}")
     # Written unconditionally for the reason the line above is: a stale `layered` from the previous
     # experiment would render a run that asked for the control by form, and the artifact would accurately
     # record a mechanism nobody dispatched.

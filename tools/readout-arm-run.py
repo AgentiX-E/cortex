@@ -5493,6 +5493,12 @@ REGISTERED_CONDITIONS: dict[str, tuple[str, object]] = {
     # leaves the analysis alone departs from nothing; without this seat the first `english` run would
     # be refused after its money was spent, which is the `S14` failure in the other direction.
     'lexicalAnalysis': ('lexicalAnalysis', 'none'),
+    # PREREGISTRATION-Z4-LAZY-L2.md §3. The L2 scene navigation producer is the twelfth condition and the
+    # fourth carried by a repository variable for the input-ceiling reason. `off` is what `toMemoryArmConfig`
+    # writes when the arm did not choose one and what `l2_summaries_switch` reads from an absent variable, so
+    # a run that leaves the block alone departs from nothing; without this seat the first `model` run would
+    # be refused after its money was spent, which is the `S14` failure in the other direction.
+    'l2Summaries': ('l2Summaries', 'off'),
 }
 
 ABSENT = '<-absent->'

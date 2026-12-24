@@ -1005,6 +1005,13 @@ export type MemoryArmConfig = {
    */
   readonly sessionClock?: string | undefined;
   /**
+   * Which L2 producer supplied the scene navigation block (`PREREGISTRATION-Z4-LAZY-L2.md`).
+   *
+   * Always present, `off` included, for the reason {@link MemoryArmConfig.sessionClock} is: a run that
+   * adds a block above the evidence and one that predates the block must not be the same row.
+   */
+  readonly l2Summaries?: string | undefined;
+  /**
    * The multi-session consultation count the run used (§13.101).
    *
    * Always present, `none` included, for the reason {@link MemoryArmConfig.reviewPass} is: an artifact
@@ -2355,6 +2362,9 @@ export function formatAblationReport(report: AblationReport): string {
         // §13.386, on the same line: a reader comparing two runs where one labelled the boundaries and one
         // did not has to be able to see that without opening the JSON.
         `, \`sessionClock=${memoryArm.sessionClock ?? 'off'}\`` +
+        // The L2 navigation producer, on the same line for the same reason: a block above the evidence is
+        // visible in the prompt digest, and a reader comparing two runs has to see whether one carried it.
+        `, \`l2Summaries=${memoryArm.l2Summaries ?? 'off'}\`` +
         // On the same line, and for the same reason: a reader comparing two runs whose gold accounts
         // can answer different questions has to be able to see that without opening the JSON. It is
         // the one field here that describes the *instrument* rather than the arm, which is why the
