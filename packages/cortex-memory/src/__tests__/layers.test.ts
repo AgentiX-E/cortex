@@ -26,6 +26,10 @@ import {
   type SessionTurn,
 } from '../index.js';
 import { createTokenizer } from '@agentix-e/cortex-core';
+import type { IsolationContext } from '@agentix-e/cortex-core/isolation';
+
+const SCOPE = { userId: 'u1', agentId: 'a1', sessionId: 'sess-1' } as const;
+const OTHER = { userId: 'u2', agentId: 'a1', sessionId: 'sess-1' } as const;
 
 const TURNS: SessionTurn[] = [
   { id: 't1', content: '  I moved   to Lisbon on\n2023/05/21.  ' },
@@ -35,7 +39,12 @@ const TURNS: SessionTurn[] = [
 
 describe('extractiveSessionSummary', () => {
   it('joins turns in order until the character ceiling is met', () => {
-    const summary = extractiveSessionSummary({ sessionId: 's1', turns: TURNS, chars: 1000 });
+    const summary = extractiveSessionSummary({
+      sessionId: 's1',
+      isolation: SCOPE,
+      turns: TURNS,
+      chars: 1000,
+    });
     expect(summary.layer).toBe('l2');
     expect(summary.key).toBe('s1');
     expect(summary.producer).toBe('extractive');
@@ -50,14 +59,24 @@ describe('extractiveSessionSummary', () => {
 
   it('stops at the first turn that does not fit and never resumes after it', () => {
     const ceiling = 'I moved to Lisbon on 2023/05/21.\nWe discussed the lease.'.length;
-    const summary = extractiveSessionSummary({ sessionId: 's1', turns: TURNS, chars: ceiling });
+    const summary = extractiveSessionSummary({
+      sessionId: 's1',
+      isolation: SCOPE,
+      turns: TURNS,
+      chars: ceiling,
+    });
     expect(summary.text).toBe('I moved to Lisbon on 2023/05/21.\nWe discussed the lease.');
     expect(summary.sourceTurnIds).toEqual(['t1', 't2']);
     expect(summary.text.length).toBeLessThanOrEqual(ceiling);
   });
 
   it('clips the first turn when no turn fits whole, so the text is never empty', () => {
-    const summary = extractiveSessionSummary({ sessionId: 's1', turns: TURNS, chars: 10 });
+    const summary = extractiveSessionSummary({
+      sessionId: 's1',
+      isolation: SCOPE,
+      turns: TURNS,
+      chars: 10,
+    });
     expect(summary.text).toBe('I moved to');
     expect(summary.sourceTurnIds).toEqual(['t1']);
     expect(summary.text.length).toBe(10);
@@ -68,14 +87,29 @@ describe('extractiveSessionSummary', () => {
       { id: 'blank', content: '   \n\t ' },
       { id: 'kept', content: 'Hello there.' },
     ];
-    const summary = extractiveSessionSummary({ sessionId: 's1', turns, chars: 100 });
+    const summary = extractiveSessionSummary({
+      sessionId: 's1',
+      isolation: SCOPE,
+      turns,
+      chars: 100,
+    });
     expect(summary.text).toBe('Hello there.');
     expect(summary.sourceTurnIds).toEqual(['kept']);
   });
 
   it('is deterministic and frozen', () => {
-    const a = extractiveSessionSummary({ sessionId: 's1', turns: TURNS, chars: 80 });
-    const b = extractiveSessionSummary({ sessionId: 's1', turns: TURNS, chars: 80 });
+    const a = extractiveSessionSummary({
+      sessionId: 's1',
+      isolation: SCOPE,
+      turns: TURNS,
+      chars: 80,
+    });
+    const b = extractiveSessionSummary({
+      sessionId: 's1',
+      isolation: SCOPE,
+      turns: TURNS,
+      chars: 80,
+    });
     expect(a).toEqual(b);
     expect(Object.isFrozen(a)).toBe(true);
     expect(Object.isFrozen(a.sourceTurnIds)).toBe(true);
@@ -85,6 +119,7 @@ describe('extractiveSessionSummary', () => {
     const tokenizer = createTokenizer({ segmenter: null });
     const summary = extractiveSessionSummary({
       sessionId: 's1',
+      isolation: SCOPE,
       turns: TURNS,
       chars: 100,
       promptVersion: 'extractive-v2',
@@ -96,29 +131,46 @@ describe('extractiveSessionSummary', () => {
   });
 
   it('refuses a session with no turns and a blank session id', () => {
-    expect(() => extractiveSessionSummary({ sessionId: 's1', turns: [], chars: 10 })).toThrow(
-      /at least one turn/,
-    );
-    expect(() => extractiveSessionSummary({ sessionId: '  ', turns: TURNS, chars: 10 })).toThrow(
-      /sessionId must not be blank/,
-    );
+    expect(() =>
+      extractiveSessionSummary({ sessionId: 's1', isolation: SCOPE, turns: [], chars: 10 }),
+    ).toThrow(/at least one turn/);
+    expect(() =>
+      extractiveSessionSummary({ sessionId: '  ', isolation: SCOPE, turns: TURNS, chars: 10 }),
+    ).toThrow(/sessionId must not be blank/);
+  });
+
+  it('refuses a record without a full isolation scope', () => {
+    expect(() =>
+      extractiveSessionSummary({
+        sessionId: 's1',
+        turns: TURNS,
+        chars: 10,
+        isolation: { userId: 'u1', agentId: '', sessionId: 's1' },
+      }),
+    ).toThrow(/isolation agentId/);
   });
 
   it('refuses a ceiling that is not a positive integer', () => {
     for (const chars of [0, -1, 1.5, Number.NaN]) {
-      expect(() => extractiveSessionSummary({ sessionId: 's1', turns: TURNS, chars })).toThrow(
-        /positive integer/,
-      );
+      expect(() =>
+        extractiveSessionSummary({ sessionId: 's1', isolation: SCOPE, turns: TURNS, chars }),
+      ).toThrow(/positive integer/);
     }
   });
 
   it('refuses a blank turn id and a session whose turns are all blank', () => {
     expect(() =>
-      extractiveSessionSummary({ sessionId: 's1', turns: [{ id: ' ', content: 'hi' }], chars: 10 }),
+      extractiveSessionSummary({
+        sessionId: 's1',
+        isolation: SCOPE,
+        turns: [{ id: ' ', content: 'hi' }],
+        chars: 10,
+      }),
     ).toThrow(/turn id must not be blank/);
     expect(() =>
       extractiveSessionSummary({
         sessionId: 's1',
+        isolation: SCOPE,
         turns: [{ id: 'a', content: '  ' }],
         chars: 10,
       }),
@@ -129,11 +181,16 @@ describe('extractiveSessionSummary', () => {
 describe('createLazySessionSummaries', () => {
   function producer(overrides: Partial<SessionSummary> = {}, calls?: SessionTurn[][]) {
     return vi.fn(
-      async (request: { readonly sessionId: string; readonly turns: readonly SessionTurn[] }) => {
+      async (request: {
+        readonly sessionId: string;
+        readonly turns: readonly SessionTurn[];
+        readonly isolation: IsolationContext;
+      }) => {
         calls?.push([...request.turns]);
         return {
           ...extractiveSessionSummary({
             sessionId: request.sessionId,
+            isolation: request.isolation,
             turns: request.turns,
             chars: 1000,
           }),
@@ -147,21 +204,21 @@ describe('createLazySessionSummaries', () => {
   it('memoises by session id and prompt version', async () => {
     const summarize = producer();
     const v1 = createLazySessionSummaries({ summarize, promptVersion: 'v1' });
-    const first = await v1.summaryOf({ sessionId: 's1', turns: TURNS });
-    const second = await v1.summaryOf({ sessionId: 's1', turns: TURNS });
+    const first = await v1.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
+    const second = await v1.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
     expect(second).toBe(first);
     expect(summarize).toHaveBeenCalledTimes(1);
     expect(v1.size()).toBe(1);
 
     const v2 = createLazySessionSummaries({ summarize, promptVersion: 'v1' });
-    await v2.summaryOf({ sessionId: 's2', turns: TURNS });
+    await v2.summaryOf({ sessionId: 's2', turns: TURNS, isolation: SCOPE });
     expect(summarize).toHaveBeenCalledTimes(2);
 
     const other = createLazySessionSummaries({
       summarize: producer({ promptVersion: 'v2' }),
       promptVersion: 'v2',
     });
-    await other.summaryOf({ sessionId: 's1', turns: TURNS });
+    await other.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
     expect(summarize).toHaveBeenCalledTimes(2);
     expect(v2.size()).toBe(1);
   });
@@ -172,11 +229,16 @@ describe('createLazySessionSummaries', () => {
       release = resolve;
     });
     const summarize = vi.fn(
-      async (request: { readonly sessionId: string; readonly turns: readonly SessionTurn[] }) => {
+      async (request: {
+        readonly sessionId: string;
+        readonly turns: readonly SessionTurn[];
+        readonly isolation: IsolationContext;
+      }) => {
         await gate;
         return {
           ...extractiveSessionSummary({
             sessionId: request.sessionId,
+            isolation: request.isolation,
             turns: request.turns,
             chars: 100,
           }),
@@ -185,8 +247,8 @@ describe('createLazySessionSummaries', () => {
       },
     );
     const lazy = createLazySessionSummaries({ summarize, promptVersion: 'v1' });
-    const a = lazy.summaryOf({ sessionId: 's1', turns: TURNS });
-    const b = lazy.summaryOf({ sessionId: 's1', turns: TURNS });
+    const a = lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
+    const b = lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
     release();
     const [first, second] = await Promise.all([a, b]);
     expect(summarize).toHaveBeenCalledTimes(1);
@@ -201,9 +263,11 @@ describe('createLazySessionSummaries', () => {
         async (request: {
           readonly sessionId: string;
           readonly turns: readonly SessionTurn[];
+          readonly isolation: IsolationContext;
         }) => ({
           ...extractiveSessionSummary({
             sessionId: request.sessionId,
+            isolation: request.isolation,
             turns: request.turns,
             chars: 100,
           }),
@@ -211,12 +275,14 @@ describe('createLazySessionSummaries', () => {
         }),
       );
     const lazy = createLazySessionSummaries({ summarize, promptVersion: 'v1' });
-    await expect(lazy.summaryOf({ sessionId: 's1', turns: TURNS })).rejects.toMatchObject({
+    await expect(
+      lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE }),
+    ).rejects.toMatchObject({
       kind: 'provider',
       retryable: true,
     });
     expect(lazy.size()).toBe(0);
-    const retried = await lazy.summaryOf({ sessionId: 's1', turns: TURNS });
+    const retried = await lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
     expect(retried.key).toBe('s1');
     expect(summarize).toHaveBeenCalledTimes(2);
   });
@@ -233,7 +299,7 @@ describe('createLazySessionSummaries', () => {
       },
       promptVersion: 'v1',
     });
-    const pending = lazy.summaryOf({ sessionId: 's1', turns: TURNS });
+    const pending = lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
     expect(lazy.erase('s1')).toBe(1);
     release();
     await expect(pending).rejects.toMatchObject({ kind: 'provider' });
@@ -248,7 +314,7 @@ describe('createLazySessionSummaries', () => {
       promptVersion: 'v1',
     });
     const failure = await lazy
-      .summaryOf({ sessionId: 's1', turns: TURNS })
+      .summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE })
       .catch((e: unknown) => e);
     expect(failure).toBeInstanceOf(LayerFailure);
     expect(failure).toMatchObject({ kind: 'budget', layer: 'l2', retryable: false });
@@ -261,7 +327,9 @@ describe('createLazySessionSummaries', () => {
       },
       promptVersion: 'v1',
     });
-    await expect(lazy.summaryOf({ sessionId: 's1', turns: TURNS })).rejects.toMatchObject({
+    await expect(
+      lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE }),
+    ).rejects.toMatchObject({
       kind: 'provider',
       detail: 'boom',
     });
@@ -278,7 +346,9 @@ describe('createLazySessionSummaries', () => {
       summarize: () => Promise.reject(refusedFailure),
       promptVersion: 'v1',
     });
-    await expect(lazy.summaryOf({ sessionId: 's1', turns: TURNS })).rejects.toBe(refusedFailure);
+    await expect(lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE })).rejects.toBe(
+      refusedFailure,
+    );
   });
 
   it('reports a deadline as a retryable timeout', async () => {
@@ -289,7 +359,9 @@ describe('createLazySessionSummaries', () => {
         }),
     );
     const lazy = createLazySessionSummaries({ summarize, promptVersion: 'v1', deadlineMs: 5 });
-    await expect(lazy.summaryOf({ sessionId: 's1', turns: TURNS })).rejects.toMatchObject({
+    await expect(
+      lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE }),
+    ).rejects.toMatchObject({
       kind: 'timeout',
       retryable: true,
     });
@@ -304,7 +376,10 @@ describe('createLazySessionSummaries', () => {
     );
     const lazy = createLazySessionSummaries({ summarize, promptVersion: 'v1', deadlineMs: 60_000 });
     const controller = new AbortController();
-    const pending = lazy.summaryOf({ sessionId: 's1', turns: TURNS }, controller.signal);
+    const pending = lazy.summaryOf(
+      { sessionId: 's1', turns: TURNS, isolation: SCOPE },
+      controller.signal,
+    );
     controller.abort();
     await expect(pending).rejects.toMatchObject({ kind: 'timeout' });
   });
@@ -314,13 +389,18 @@ describe('createLazySessionSummaries', () => {
       { layer: 'l3' as unknown as 'l2' },
       { key: 'other' },
       { promptVersion: 'v0' },
+      { isolation: { ...SCOPE, userId: 'someone-else' } },
+      { isolation: undefined as unknown as typeof SCOPE },
+      { isolation: 'nope' as unknown as typeof SCOPE },
     ];
     for (const override of cases) {
       const lazy = createLazySessionSummaries({
         summarize: producer(override),
         promptVersion: 'v1',
       });
-      await expect(lazy.summaryOf({ sessionId: 's1', turns: TURNS })).rejects.toMatchObject({
+      await expect(
+        lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE }),
+      ).rejects.toMatchObject({
         kind: 'refused',
         layer: 'l2',
       });
@@ -339,7 +419,7 @@ describe('createLazySessionSummaries', () => {
         promptVersion: 'v1',
       });
       const failure = await lazy
-        .summaryOf({ sessionId: 's1', turns: TURNS })
+        .summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE })
         .catch((e: unknown) => e);
       expect(failure).toMatchObject({ kind: 'refused' });
     }
@@ -350,7 +430,9 @@ describe('createLazySessionSummaries', () => {
       summarize: () => null as unknown as SessionSummary,
       promptVersion: 'v1',
     });
-    await expect(lazy.summaryOf({ sessionId: 's1', turns: TURNS })).rejects.toMatchObject({
+    await expect(
+      lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE }),
+    ).rejects.toMatchObject({
       kind: 'refused',
       detail: 'producer returned no record',
     });
@@ -358,9 +440,36 @@ describe('createLazySessionSummaries', () => {
 
   it('refuses a blank session id on the request', async () => {
     const lazy = createLazySessionSummaries({ summarize: producer(), promptVersion: 'v1' });
-    await expect(lazy.summaryOf({ sessionId: ' ', turns: TURNS })).rejects.toThrow(
-      /sessionId must not be blank/,
-    );
+    await expect(
+      lazy.summaryOf({ sessionId: ' ', turns: TURNS, isolation: SCOPE }),
+    ).rejects.toThrow(/sessionId must not be blank/);
+  });
+
+  it('refuses a record without the request scope and isolates memo entries by scope', async () => {
+    const summarize = producer();
+    const lazy = createLazySessionSummaries({ summarize, promptVersion: 'v1' });
+    const first = await lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
+    const second = await lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: OTHER });
+    expect(summarize).toHaveBeenCalledTimes(2);
+    expect(first.isolation).toEqual(SCOPE);
+    expect(second.isolation).toEqual(OTHER);
+    expect(lazy.size()).toBe(2);
+    expect(lazy.erase('s1')).toBe(2);
+
+    await expect(
+      lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: { userId: '' } as never }),
+    ).rejects.toMatchObject({ kind: 'refused', layer: 'l2', retryable: false });
+  });
+
+  it('normalises the scope fields and keeps the record frozen', () => {
+    const summary = extractiveSessionSummary({
+      sessionId: 's1',
+      turns: TURNS,
+      chars: 100,
+      isolation: { ...SCOPE, teamId: '  team-a  ', taskId: 'task-1' },
+    });
+    expect(summary.isolation).toEqual({ ...SCOPE, teamId: 'team-a', taskId: 'task-1' });
+    expect(Object.isFrozen(summary.isolation)).toBe(true);
   });
 
   it('validates its options at construction', () => {
@@ -375,12 +484,12 @@ describe('createLazySessionSummaries', () => {
   it('erases one session across prompt versions and leaves others held', async () => {
     const summarize = producer();
     const lazy = createLazySessionSummaries({ summarize, promptVersion: 'v1' });
-    await lazy.summaryOf({ sessionId: 's1', turns: TURNS });
-    await lazy.summaryOf({ sessionId: 's2', turns: TURNS });
+    await lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
+    await lazy.summaryOf({ sessionId: 's2', turns: TURNS, isolation: SCOPE });
     expect(lazy.erase('s1')).toBe(1);
     expect(lazy.size()).toBe(1);
     expect(lazy.erase('s1')).toBe(0);
-    await lazy.summaryOf({ sessionId: 's1', turns: TURNS });
+    await lazy.summaryOf({ sessionId: 's1', turns: TURNS, isolation: SCOPE });
     expect(summarize).toHaveBeenCalledTimes(3);
   });
 });

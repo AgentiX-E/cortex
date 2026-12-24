@@ -318,6 +318,8 @@ HYBRID_SCORING_PATH = "cortex-core/src/retrieval/hybrid-scoring.ts"
 MECHANISM_ABLATION_PATH = "cortex-eval/src/mechanism-ablation.ts"
 DOMAIN_TOOLS_PATH = "cortex-ai/src/agent/domain-tools.ts"
 LAYERS_PATH = "cortex-memory/src/layers.ts"
+LAYER_PROMPT_PATH = "cortex-memory/src/layer-prompt.ts"
+LAYER_STORE_PATH = "cortex-memory/src/layer-store.ts"
 OAEI_PATH = "cortex-eval/src/ontology-oaei.ts"
 OAEI_ORACLE_PATH = "cortex-eval/src/ontology-oaei-oracle.ts"
 DISO_PATH = "cortex-eval/src/ontology-diso.ts"
@@ -438,7 +440,7 @@ def category(orphan: str) -> str:
         # fused retriever (semantic + BM25 + entity scores), which this repository does not ship.
         # Its own paragraph so the reason it is debt -- no harness wires it into retrieval yet -- survives.
         return "hybrid-retrieval-scoring-api"
-    if path.endswith(LAYERS_PATH):
+    if path.endswith(LAYERS_PATH) or path.endswith(LAYER_PROMPT_PATH) or path.endswith(LAYER_STORE_PATH):
         # Layered-memory T2: the L2 record contract and its zero-cost producer. Its reader is a host
         # application until the prompt partition and erasure surface wire it; recording it as its own
         # group keeps that retirement signal visible.

@@ -389,6 +389,14 @@ export {
   type SessionSummary,
   type SessionTurn,
 } from './layers.js';
+export {
+  PARTITION_SEPARATOR,
+  partitionPrompt,
+  partitionedBuildPrompt,
+  type PartitionedAssembledPrompt,
+  type PromptPartition,
+} from './layer-prompt.js';
+export { createLayeredSummaryStore, type LayeredSummaryStore } from './layer-store.js';
 
 // timeline
 /**

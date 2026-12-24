@@ -36,6 +36,7 @@
  * a value a caller can inspect, with `erase(sessionId)` as the only forgetting hook it owns.
  */
 import { createTokenizer, type Tokenizer } from '@agentix-e/cortex-core';
+import { assertIsolation, type IsolationContext } from '@agentix-e/cortex-core/isolation';
 
 /** The layers a prompt may draw on; L0 is the admitted turn stream itself. */
 export type MemoryLayer = 'l0' | 'l1' | 'l2' | 'l3';
@@ -56,6 +57,8 @@ export interface DerivedRecord {
   readonly sourceTurnIds: readonly string[];
   /** Part of the memo key and reported on the artifact; `null` when no prompt produced it. */
   readonly promptVersion: string | null;
+  /** The write scope every reading of this record must filter on (`DESIGN-TENANCY-ISOLATION.md`). */
+  readonly isolation: IsolationContext;
   readonly tokenizerId: string;
   readonly tokenizerVersion: string;
 }
@@ -122,6 +125,8 @@ const EXTRACTIVE_PROMPT_VERSION = 'extractive-v1';
 /** What the extractive producer needs: the session, its turns, and a declared character ceiling. */
 export type ExtractiveSummaryInput = {
   readonly sessionId: string;
+  /** A full write scope; a record without one cannot pass `assertIsolation`. */
+  readonly isolation: IsolationContext;
   readonly turns: readonly SessionTurn[];
   /** The most characters the summary may print. Required: the product has no default budget. */
   readonly chars: number;
@@ -143,6 +148,7 @@ export type ExtractiveSummaryInput = {
  */
 export function extractiveSessionSummary(input: ExtractiveSummaryInput): SessionSummary {
   const sessionId = requireNonBlank(input.sessionId, 'sessionId');
+  const isolation = assertIsolation(input.isolation);
   if (input.turns.length === 0) throw new Error('a session summary needs at least one turn');
   if (!Number.isInteger(input.chars) || input.chars <= 0) {
     throw new Error('chars must be a positive integer');
@@ -179,6 +185,7 @@ export function extractiveSessionSummary(input: ExtractiveSummaryInput): Session
     text: lines.join('\n'),
     sourceTurnIds: Object.freeze(sourceTurnIds),
     promptVersion: input.promptVersion ?? EXTRACTIVE_PROMPT_VERSION,
+    isolation,
     tokenizerId: tokenizer.id,
     tokenizerVersion: tokenizer.version,
     producer: 'extractive',
@@ -193,7 +200,11 @@ export type LazySummaryOptions = {
    * accepted. It may return a value or a promise.
    */
   summarize: (
-    request: { readonly sessionId: string; readonly turns: readonly SessionTurn[] },
+    request: {
+      readonly sessionId: string;
+      readonly turns: readonly SessionTurn[];
+      readonly isolation: IsolationContext;
+    },
     signal: AbortSignal,
   ) => Promise<SessionSummary> | SessionSummary;
   /** The prompt version this producer writes; a different version is a different memo entry. */
@@ -206,7 +217,11 @@ export type LazySummaryOptions = {
 export interface LazySessionSummaries {
   /** Produce or return the memoised summary for one session. */
   summaryOf(
-    request: { readonly sessionId: string; readonly turns: readonly SessionTurn[] },
+    request: {
+      readonly sessionId: string;
+      readonly turns: readonly SessionTurn[];
+      readonly isolation: IsolationContext;
+    },
     signal?: AbortSignal,
   ): Promise<SessionSummary>;
   /** Number of memo entries currently held, in-flight calls included. */
@@ -237,11 +252,22 @@ function failureOf(error: unknown, signal: AbortSignal): LayerFailure {
   return new LayerFailure({ kind: 'provider', layer: 'l2', retryable: true, detail });
 }
 
+const SCOPE_FIELDS = ['teamId', 'userId', 'agentId', 'sessionId', 'taskId'] as const;
+
+function sameIsolation(a: IsolationContext, b: IsolationContext): boolean {
+  return SCOPE_FIELDS.every((field) => (a[field] ?? null) === (b[field] ?? null));
+}
+
+function scopeKey(scope: IsolationContext): string {
+  return SCOPE_FIELDS.map((field) => scope[field] ?? '').join('\u0001');
+}
+
 function checkSummary(
   value: SessionSummary,
   sessionId: string,
   promptVersion: string,
   turnIds: ReadonlySet<string>,
+  isolation: IsolationContext,
 ): SessionSummary {
   if (value === null || typeof value !== 'object') throw refused('producer returned no record');
   if (value.layer !== 'l2') throw refused(`producer returned layer ${String(value.layer)}`);
@@ -251,6 +277,14 @@ function checkSummary(
     throw refused(
       `producer returned prompt version ${String(value.promptVersion)}, not ${promptVersion}`,
     );
+  }
+  if (
+    value.isolation === undefined ||
+    value.isolation === null ||
+    typeof value.isolation !== 'object' ||
+    !sameIsolation(value.isolation, isolation)
+  ) {
+    throw refused('producer returned a record without the request isolation scope');
   }
   if (!Array.isArray(value.sourceTurnIds) || value.sourceTurnIds.length === 0) {
     throw refused('a summary without provenance is refused');
@@ -277,10 +311,19 @@ export function createLazySessionSummaries(options: LazySummaryOptions): LazySes
     throw new Error('deadlineMs must be a positive integer');
   }
 
-  const held = new Map<string, Promise<SessionSummary>>();
+  type Entry = {
+    readonly promise: Promise<SessionSummary>;
+    readonly sessionId: string;
+  };
+  const held = new Map<string, Entry>();
 
   const run = async (
-    request: { readonly sessionId: string; readonly turns: readonly SessionTurn[] },
+    request: {
+      readonly sessionId: string;
+      readonly turns: readonly SessionTurn[];
+      readonly isolation: IsolationContext;
+    },
+    isolation: IsolationContext,
     callerSignal: AbortSignal | undefined,
   ): Promise<SessionSummary> => {
     const sessionId = requireNonBlank(request.sessionId, 'sessionId');
@@ -295,31 +338,38 @@ export function createLazySessionSummaries(options: LazySummaryOptions): LazySes
 
     let produced: SessionSummary;
     try {
-      produced = await summarize(request, signal);
+      produced = await summarize({ sessionId, turns: request.turns, isolation }, signal);
     } catch (error) {
       throw failureOf(error, signal);
     }
-    return checkSummary(produced, sessionId, promptVersion, turnIds);
+    return checkSummary(produced, sessionId, promptVersion, turnIds, isolation);
   };
 
   return {
     summaryOf(request, signal) {
-      const key = `${request.sessionId}\u0000${promptVersion}`;
+      // Validate the scope before the memo lookup: a blank or partial scope must never share an
+      // entry with another request, and a key built over "undefined" would do exactly that.
+      let scope: IsolationContext;
+      try {
+        scope = assertIsolation(request.isolation);
+      } catch (error) {
+        return Promise.reject(refused(String(error)));
+      }
+      const key = `${scopeKey(scope)}\u0002${request.sessionId}\u0000${promptVersion}`;
       const existing = held.get(key);
-      if (existing !== undefined) return existing;
-      const pending = run(request, signal);
-      held.set(key, pending);
-      void pending.catch(() => {
-        if (held.get(key) === pending) held.delete(key);
+      if (existing !== undefined) return existing.promise;
+      const promise = run(request, scope, signal);
+      held.set(key, { promise, sessionId: request.sessionId });
+      void promise.catch(() => {
+        if (held.get(key)?.promise === promise) held.delete(key);
       });
-      return pending;
+      return promise;
     },
     size: () => held.size,
     erase(sessionId) {
-      const prefix = `${sessionId}\u0000`;
       let removed = 0;
-      for (const key of [...held.keys()]) {
-        if (key.startsWith(prefix)) {
+      for (const [key, entry] of [...held.entries()]) {
+        if (entry.sessionId === sessionId) {
           held.delete(key);
           removed += 1;
         }

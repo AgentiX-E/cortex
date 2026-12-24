@@ -2812,6 +2812,65 @@ Five things about it are the contract:
   a positive integer, and a surface without `domains` is refused instead of printing a directory that
   claims there are none.
 
+### 6.14.4 L2 session summaries behind an isolation scope, and a stable prefix
+
+A session summary is a derived record: it names the turns it was built from, carries the tokenizer
+identity that selected its width, and can only be stored or read inside an isolation scope.
+`extractiveSessionSummary` builds one with no model call; `createLayeredSummaryStore` holds them,
+filters reads through the same `rowMatchesIsolation` the storage backends use, and erases by wording,
+by provenance turn id or by session key. `partitionedBuildPrompt` prints a caller-supplied stable
+block before the legacy prompt body and reports the digest of each, so a cache-hit claim can be
+checked against the bytes that were actually shared.
+
+```ts
+import { createMemory } from '@agentix-e/cortex-core';
+import type { AdmittedTurn } from '@agentix-e/cortex-memory';
+import {
+  createLayeredSummaryStore,
+  extractiveSessionSummary,
+  partitionedBuildPrompt,
+} from '@agentix-e/cortex-memory';
+
+const scope = { teamId: 'team-a', userId: 'u1', agentId: 'a1', sessionId: 's-1' };
+const summary = extractiveSessionSummary({
+  sessionId: 's-1',
+  isolation: scope,
+  turns: [
+    { id: 'turn-1', content: 'I moved to Lisbon in May.' },
+    { id: 'turn-2', content: 'The lease runs two years.' },
+  ],
+  chars: 160,
+});
+
+const store = createLayeredSummaryStore();
+store.put(summary);
+console.log(store.get('s-1', { teamId: 'team-a' })?.text);
+console.log(store.get('s-1', { teamId: 'team-b' })); // undefined: other scope
+console.log(store.held(['turn-2']), store.forget(['turn-2']));
+
+const turns: AdmittedTurn[] = [
+  { ...createMemory({ content: 'I moved to Lisbon in May.' }), ordinal: 0 },
+];
+const prompt = partitionedBuildPrompt('When did I move?', turns, 'extractive', { maxChars: 4000 }, 'Scene: moving house.');
+console.log(prompt.stableDigest, prompt.promptDigest, prompt.prompt.startsWith('Scene: moving house.'));
+```
+
+Five things about it are the contract:
+
+- **No model call.** The extractive producer prints turns in order up to the declared ceiling and
+  stops at the first turn that does not fit; its provenance is exactly the turns it printed.
+- **Isolation is required, not filtered later.** `extractiveSessionSummary` refuses a scope missing
+  `userId`, `agentId` or `sessionId`; the lazy memo keys entries by scope, so two tenants sharing a
+  session id never share a summary.
+- **Erasure is by provenance as well as wording.** `held` and `forget` match the summary text, the
+  ids in `sourceTurnIds` and the session key, so offering a turn id removes the summary derived from it.
+- **The legacy builder is untouched.** `partitionedBuildPrompt` reduces the legacy room by the prefix
+  and separator, prints the prefix first, and reports `stableDigest` (prefix only) and `promptDigest`
+  (whole prompt). Calling `buildPrompt` directly returns the same bytes as before.
+- **It refuses rather than guesses.** A blank prefix, a non-positive or fractional `maxChars`, or a
+  room too small to hold the prefix and separator is refused; an empty isolation filter on `list`/`get`
+  throws `IsolationError`.
+
 ### 6.15 Five mechanisms that used to require building the class by hand
 
 `CortexMemory` has thirty optional fields. `assembleMemory` is the function this page tells you to call, and

@@ -193,4 +193,4 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
     assert 'manual:check ok -- 9 page(s)' in result.stdout
     # 78 before the ontology subpath recipe in the manual and its README example, 80 after;
     # 81 with the asset-directory recipe in section 6.14.3.
-    assert '81 example(s) compiled' in result.stdout
+    assert '82 example(s) compiled' in result.stdout

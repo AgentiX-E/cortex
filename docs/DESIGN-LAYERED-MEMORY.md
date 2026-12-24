@@ -1,9 +1,12 @@
 # Layered memory context: L0-L3 as views, a partitioned prompt, and explicit cache pricing
 
 **Status:** partly implemented. The L2 record contract and the zero-cost extractive producer are
-implemented in `packages/cortex-memory/src/layers.ts`; the prompt partition, the model producer and the
-erasure surface are not. T2 of `PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION` (in `cortex-docs`). No reading
-exists for this document, and no dispatch is authorised by it.
+implemented in `packages/cortex-memory/src/layers.ts`; the stable-prefix partition is in
+`layer-prompt.ts`; the isolated, provenance-aware summary surface is in `layer-store.ts`. Not yet
+implemented: relocating the route instructions into the stable block, registering the summary surface
+in `DisclosureSession`'s erasure census, the L3 profile, and the model producer. T2 of
+`PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION` (in `cortex-docs`). No reading exists for this document, and
+no dispatch is authorised by it.
 
 ## 1. What this document decides
 
@@ -128,6 +131,14 @@ defined over its own bytes. Two fields travel with every prompt:
 The legacy prompt is not reordered: absent the partition option, `buildPrompt` returns the exact
 bytes it returns today, and that byte identity is the gate.
 
+**Implementation note (first increment).** `partitionedBuildPrompt` in `layer-prompt.ts` spends a
+declared character room on the legacy body (reduced by the stable block and `PARTITION_SEPARATOR`),
+then prints the caller's stable block first and reports `stableDigest` and `promptDigest` over the
+bytes it actually produced. The route instructions remain in the dynamic tail for now: relocating
+them means changing the priority order inside `fitToBudget`, and that change belongs in its own
+increment with its own prompt-digest gate. The stable prefix printed today is therefore persona and
+scene navigation, which are the parts a caller can supply without touching the builder.
+
 ### 4.2 The price of a cache hit is an input
 
 The bill of a partitioned prompt is `hits * cacheHitCnyPerMillion + misses * cacheMissCnyPerMillion
@@ -172,6 +183,15 @@ A derived record is reachable from the turn it came from:
    turns it read.
 
 Any layer implementation that cannot show these three properties is not wired into the prompt.
+
+**Implementation note (first increment).** `DerivedRecord` carries a validated `IsolationContext`
+(`assertIsolation` on construction, compared field-for-field against the request in the lazy memo,
+whose entries are keyed by scope as well as `(sessionId, promptVersion)`). `createLayeredSummaryStore`
+in `layer-store.ts` is the surface: `put` validates the scope, `get`/`list` go through
+`rowMatchesIsolation`, and it implements `TextEraser` with wording, provenance-id and key matching so
+`held()` reads zero after `forget()`. Registering this surface in `DisclosureSession`'s census (and
+adding the `summaries` count to `ErasureRecord`) is the remaining step before the layer can be wired
+into a prompt.
 
 ## 7. What is measured, and what is not claimed
 
