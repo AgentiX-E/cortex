@@ -1,0 +1,217 @@
+# Layered memory context: L0-L3 as views, a partitioned prompt, and explicit cache pricing
+
+**Status:** design only, not implemented. T2 of `PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION` (in
+`cortex-docs`). No reading exists for this document, and no dispatch is authorised by it.
+
+## 1. What this document decides
+
+The adoption plan names four things to take from TencentDB-Agent-Memory's data contract and one
+boundary to keep. This document covers the layering and prompt partition:
+
+1. **L0-L3 are views over records this repository already has or already knows how to produce**, not
+   a second corpus abstraction. L0 is the admitted turns; L1 is the atom the extraction path already
+   derives (`DESIGN-EXTRACTION-PATH.md`); L2 is one summary per session; L3 is a long-lived profile
+   derived from L1 records of declared kinds. L2 and L3 are the only new record kinds.
+2. **The prompt is split into a stable prefix and a dynamic suffix**, in that order, so a provider's
+   prefix cache has something to hit. The current prompt order (`EVIDENCE`, then `QUESTION`, then the
+   instructions) is unchanged by default; the partition is an opt-in option and the legacy prompt is
+   byte-identical without it.
+3. **Cache credit is a parameter, not an assumption.** The cost of a partitioned prompt is computed
+   from `SpendRates` (`cacheHitCnyPerMillion` / `cacheMissCnyPerMillion` / `outputCnyPerMillion`)
+   supplied by the caller. No default rate is baked into the product.
+4. **Every derived record is erasable and isolated by the same contracts as the turn it came from**:
+   `DisclosureSession` for erasure, `IsolationContext` for tenancy. A layer that cannot be forgotten
+   through the turn is not allowed to exist.
+5. **Deadlines and refusals are data.** A recall that runs out of time or budget returns a structured
+   `LayerError`, the same shape as a refused retrieval, instead of throwing into a session.
+
+## 2. What the layers are, and what they are not
+
+| layer | existing record or producer                                        | what changes in T2                                                                                                | what does not change                                                                                                   |
+| ----- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| L0    | `AdmittedTurn` (`admission.ts`), verbatim, `buildPrompt`           | nothing; it remains the ground truth every derived record cites                                                   | the registered arm still answers from L0                                                                               |
+| L1    | `Atom` from `triage/proposer.ts`, produced by `ExtractionPipeline` | nothing in the producer                                                                                           | the atoms are already opt-in (`extraction`), memoised by wording and prompt version, and counted in the erasure census |
+| L2    | none yet                                                           | a `SessionSummary` produced per session by an injected `summarize` call, memoised by `(sessionId, promptVersion)` | no session summary exists in the prompt today                                                                          |
+| L3    | none yet                                                           | a `Profile` folded from L1 atoms whose `kind` is declared as a profile kind                                       | no profile exists in the prompt today                                                                                  |
+
+The distinction that keeps this from becoming a second memory: **a layer record is a projection with
+provenance, never an independent store of truth.** Each record carries the ids of the L0 turns it was
+derived from. A record whose provenance is empty is refused at construction, for the same reason an
+atom without a span is refused: an uncitable projection cannot be checked and cannot be erased.
+
+### 2.1 Why L2 and L3 are not produced at ingest either
+
+`DESIGN-EXTRACTION-PATH.md` §8 records the correction that moved L1 from ingest to render time and
+made it a measurement about the text a reader actually prints. L2 and L3 would be worse at ingest:
+a long-conversation haystack holds hundreds of sessions, most of which no question reads. The
+producer is therefore lazy and memoised, keyed by `(record key, promptVersion)` exactly like the
+atom cache, and the key carries the prompt version so two prompts cannot share entries.
+
+### 2.2 What L3 is allowed to fold
+
+L3 reads L1 atoms, not turns. A fold over atoms is deterministic and costs no model call; an L3 that
+needed its own synthesis model would be a third extraction prompt with its own fidelity reading,
+which this design does not authorise. If a later arm needs synthesis, it is a new registration, not
+a parameter of this one. In the same way L2 is one call per session and carries its own prompt
+version, model id and source turn ids in the artifact.
+
+## 3. The contracts
+
+These are the shapes the implementation must hold to; names are proposals.
+
+```ts
+export type MemoryLayer = 'l0' | 'l1' | 'l2' | 'l3';
+
+export interface DerivedRecord {
+  readonly layer: Exclude<MemoryLayer, 'l0'>;
+  /** Stable key within the layer: an atom key, a session id, or a profile slot. */
+  readonly key: string;
+  readonly text: string;
+  /** L0 turns this was derived from. Empty is refused. */
+  readonly sourceTurnIds: readonly string[];
+  /** Part of the cache key and reported on the artifact. */
+  readonly promptVersion: string | null;
+  readonly tokenizerId: string;
+  readonly tokenizerVersion: string;
+}
+
+export interface LayerBudget {
+  /** Per-layer character ceilings for the delivered prompt, declared by the arm. */
+  readonly chars: Partial<Record<MemoryLayer, number>>;
+  /** Characters the partition may spend on the stable prefix. */
+  readonly stableChars: number;
+}
+
+export interface LayerDeadline {
+  /** Milliseconds a recall may spend in each layer before it is refused as a timeout. */
+  readonly ms: Partial<Record<MemoryLayer, number>>;
+  readonly signal?: AbortSignal;
+}
+
+export type LayerError = {
+  readonly kind: 'timeout' | 'budget' | 'provider' | 'refused';
+  readonly layer: MemoryLayer;
+  readonly retryable: boolean;
+  readonly detail: string;
+};
+```
+
+A consumer switches on `LayerError.kind`, as it does on the existing refusal reasons. There is no
+string matching on messages.
+
+## 4. The prompt partition and the cache as an explicit price
+
+### 4.1 Why the order matters more than the label
+
+`buildPrompt` currently assembles `EVIDENCE`, then `QUESTION`, then the route's instructions. The
+instructions are the only block that is constant across the questions of one route in the legacy
+prompt, and they sit **after** the text that changes with every question — so no provider prefix
+cache can hit on them. A block called "stable" that is printed second is not stable for the cache;
+the partition therefore changes the order for the partitioned arm only:
+
+```
+[stable]   persona (L3), scene navigation (L2 titles), instructions
+[separator]
+[dynamic]  evidence (L1 atoms or L0 turns), question
+```
+
+The separator is a fixed line so the boundary is visible to a reader and the stable block's digest is
+defined over its own bytes. Two fields travel with every prompt:
+
+- `stableDigest` — FNV-1a over the stable block, so a hit-rate claim can be checked against whether
+  two requests actually shared a prefix;
+- `promptDigest` — the existing whole-prompt digest, unchanged, so a partitioned arm and a legacy arm
+  are distinguishable in a reading.
+
+The legacy prompt is not reordered: absent the partition option, `buildPrompt` returns the exact
+bytes it returns today, and that byte identity is the gate.
+
+### 4.2 The price of a cache hit is an input
+
+The bill of a partitioned prompt is `hits * cacheHitCnyPerMillion + misses * cacheMissCnyPerMillion
+
+- output * outputCnyPerMillion`, with the hit/miss split measured by usage (`cacheHitPromptTokens`),
+not assumed from the layout. `SpendCap` already prices those two rates separately; the partition adds
+  no rate constant. A claim such as "the stable block saves 30%" is therefore only meaningful beside
+  the rates it assumed, and the artifact records the rates.
+
+### 4.3 Budgets and decisions are calibrated, not constant
+
+- Evidence width remains `planEvidenceRoom` (`width.ts`) with the registered arm's options; the
+  partition does not invent a second width rule.
+- Abstention and retrieval decisions remain the existing route-level gates; where a host has labels,
+  the threshold is the one `fitAbstentionCalibrator` / `decideRetrievalCalibrated` fits. No layer
+  introduces a literal score threshold.
+- `LayerBudget` is declared by the arm and reported in the artifact. The product has no default
+  budget that silently replaces a measurement.
+
+## 5. Deadlines and structured refusals
+
+Each layer's producer receives an abort signal built from `LayerDeadline` via `AbortSignal.timeout`,
+combined with any caller signal the same way `retry.ts` builds a per-attempt signal. A layer that
+exceeds its deadline contributes no record and returns a `LayerError { kind: 'timeout' }`; the recall
+reports it next to the prompt it did deliver. A call refused by `SpendCap` is reported as
+`kind: 'budget'` with `retryable: false`, and is not retried.
+
+The session sees neither exception nor empty success: it sees the delivered prompt and the list of
+layer errors. That is the same contract as a refused tool call becoming an observation.
+
+## 6. Erasure and isolation
+
+A derived record is reachable from the turn it came from:
+
+1. `ErasureCensus` gains one surface for L2 session summaries and one for L3 profiles, in addition to
+   the extraction memo's existing surface. `DisclosureSession.forget` removes a turn, every atom whose
+   provenance names it, every summary whose provenance names it, and every profile slot recomputed
+   from at least one of those atoms. `held()` must read `0` after `forget()` for each surface.
+2. Every record is keyed by its `IsolationContext` like any stored row (`DESIGN-TENANCY-ISOLATION.md`);
+   a session summary or profile without a full scope is refused by `assertIsolation`.
+3. Provenance ids are stored; source text is not. A summary or profile does not keep a copy of the
+   turns it read.
+
+Any layer implementation that cannot show these three properties is not wired into the prompt.
+
+## 7. What is measured, and what is not claimed
+
+The adoption plan registers `Z4` (layered delivery and cost) and `Z5` (asset discovery token cost).
+This design supplies the mechanism for `Z4` only; it creates no reading. Before any paid dispatch,
+the registration fixes the arm, the population, the paired comparison, the cost ceiling and the
+per-shard caps. Until then the only executable evidence is:
+
+- byte identity of the legacy prompt when the partition is absent;
+- a delivery-rate computation over a fixed transcript fixture (no model calls);
+- the cost arithmetic over a simulated usage vector with declared rates.
+
+The TencentDB report's E2 numbers (delivery 0.927, 211.9 tokens, 95% hit rate) come from its own
+synthetic harness and are not a baseline this repository has measured; they are a hypothesis `Z4`
+tests.
+
+### 7.1 The arithmetic a dispatch has to face first
+
+The LongMemEval-S population that every `S*` row is read on holds **23,867 session instances** across
+the 500 question haystacks (19,195 distinct session ids), 246,750 turns and 244.6 million characters;
+one session averages 10,251 characters and one turn 991. That shape prices an L2 summary produced
+for every session before any question is answered:
+
+- 10,251 characters is roughly 2,560 prompt tokens at four characters per token, plus a few hundred
+  tokens of summarisation instruction; a 200-token summary adds 200 completion tokens.
+- At the V2 schedule's rates (4 CNY per million miss prompt tokens, 16 CNY per million completion
+  tokens) one session summary is about **0.0146 CNY**; 23,867 of them are about **350 CNY**, with no
+  cache hit because every session is distinct.
+
+That number is larger than the whole P1 dispatch and is paid before a single question is read. The
+consequence is a design constraint rather than a complaint: an L2 producer must either summarise only
+the sessions a retrieval step actually touches (whose touch count is not yet measured) or be
+deliberately budgeted at that scale. No dispatch of this design is authorised until one of those two
+is measured and its cap approved. The arithmetic above is from the local dataset file and a stated
+token approximation, not from an API call.
+
+## 8. What this document refuses
+
+| refusal                                                 | reason                                                                                                                    |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| a second corpus or store for layers                     | L0/L1 already exist; a second store would need a second erasure surface and a second isolation path with no measured gain |
+| reordering the legacy prompt by default                 | every archived prompt digest describes the current order                                                                  |
+| a default cache-hit rate or a hardcoded score threshold | both are host properties; the first is a `SpendRates` field, the second comes from a fitted calibrator                    |
+| ingest-time generation of L2/L3                         | pays for sessions no question reads, and the extraction path already measured why lazy wins                               |
+| an L3 synthesis model in this step                      | it would be a new extraction prompt needing its own fidelity reading                                                      |
