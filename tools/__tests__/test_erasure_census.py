@@ -109,9 +109,12 @@ class TestCleanRun:
             'releases': 0,
             'vectors': 1,
             'turns': 1,
-            # The ninth surface. Zero because this run assembles without the extraction path; the key is
-            # asserted rather than absent so that a surface added to the record shows up here as a diff.
+            # Surfaces 9-11. Zero because this run assembles without the extraction path or the layered
+            # stores; the keys are asserted rather than absent so that a surface added to the record
+            # shows up here as a diff.
             'atoms': 0,
+            'summaries': 0,
+            'profiles': 0,
         }
         assert census['removed']['released'] == {
             'facts': 1,
@@ -120,6 +123,8 @@ class TestCleanRun:
             'vectors': 1,
             'turns': 1,
             'atoms': 0,
+            'summaries': 0,
+            'profiles': 0,
         }
         assert census['removed']['total'] == 4
         # The seventh surface, counted separately from the rows because it is not one: one cached vector
