@@ -359,12 +359,15 @@ export function scoreCoverage(dataset, gold, candidatesById) {
 }
 
 /**
- * The reading over one dataset object and one annotated gold file, for the deterministic extractor.
+ * The deterministic candidate list per question id, over the gold sessions of every enumeration
+ * question.
  *
- * Split out of `main` so a test can drive the arithmetic on a miniature dataset without the real
- * corpus or the real annotation file.
+ * Split out of `readItemCoverage` so a second gate can build its list from this function rather than
+ * from a copy of the extraction loop (`tools/i8-union-coverage.mjs` unions these candidates with the
+ * model-side ones). A copy is how two gates come to disagree about what the deterministic extractor
+ * returned.
  */
-export function readItemCoverage(dataset, gold) {
+export function itemCandidatesByQuestion(dataset) {
   const enumeration = dataset.filter(
     (entry) =>
       entry.question_type === 'multi-session' &&
@@ -389,7 +392,17 @@ export function readItemCoverage(dataset, gold) {
       groupCandidateValues(occurrences).map((group) => group.value),
     );
   }
-  return scoreCoverage(dataset, gold, candidatesById);
+  return candidatesById;
+}
+
+/**
+ * The reading over one dataset object and one annotated gold file, for the deterministic extractor.
+ *
+ * Split out of `main` so a test can drive the arithmetic on a miniature dataset without the real
+ * corpus or the real annotation file.
+ */
+export function readItemCoverage(dataset, gold) {
+  return scoreCoverage(dataset, gold, itemCandidatesByQuestion(dataset));
 }
 
 function parseArgs(argv) {

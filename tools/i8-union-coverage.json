@@ -1,0 +1,55 @@
+{
+  "what": "I8 stage one, third gate: the union of the deterministic and model-side candidate lists",
+  "tool": "tools/i8-union-coverage.mjs",
+  "gold": "i8-item-gold.json",
+  "model": "i8-model-candidates-v2.json",
+  "thresholds": {
+    "coverage": 0.9,
+    "medianCandidates": 32,
+    "medianCandidateChars": 1000
+  },
+  "rows": [
+    {
+      "name": "deterministic",
+      "covered": 39,
+      "questions": 94,
+      "coverage": 0.4148936170212766,
+      "items": 269,
+      "itemCovered": 152,
+      "itemCoverage": 0.5650557620817844,
+      "medianCandidates": 1077,
+      "medianCandidateChars": 19289,
+      "coverageGate": false,
+      "budgetGate": false,
+      "gate": false
+    },
+    {
+      "name": "model",
+      "covered": 74,
+      "questions": 94,
+      "coverage": 0.7872340425531915,
+      "items": 269,
+      "itemCovered": 230,
+      "itemCoverage": 0.8550185873605948,
+      "medianCandidates": 4,
+      "medianCandidateChars": 188.5,
+      "coverageGate": false,
+      "budgetGate": true,
+      "gate": false
+    },
+    {
+      "name": "union",
+      "covered": 85,
+      "questions": 94,
+      "coverage": 0.9042553191489362,
+      "items": 269,
+      "itemCovered": 247,
+      "itemCoverage": 0.9182156133828996,
+      "medianCandidates": 1082.5,
+      "medianCandidateChars": 19384.5,
+      "coverageGate": true,
+      "budgetGate": false,
+      "gate": false
+    }
+  ]
+}
