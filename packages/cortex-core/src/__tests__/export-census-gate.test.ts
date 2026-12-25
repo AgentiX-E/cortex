@@ -705,11 +705,11 @@ describe('the census CLI survives output that is larger than a pipe buffer', () 
       );
       const result = spawnSync(
         'bash',
-        // The script by absolute path, because the pipe test's working directory is the
-        // fixture tree and `tools/export-census.mjs` does not exist there -- the tool that
-        // measures a tree is not part of the tree it measures.
-        ['-c', 'node "$1" --check 2>&1 | cat; exit ${PIPESTATUS[0]}', 'bash', SCRIPT],
-        { cwd: tree, encoding: 'utf8', env: { ...process.env, EXPORT_CENSUS_ROOT: tree } },
+        // Run from the repository root, where the script lives, and point the census at
+        // the fixture tree through its root override: the tool that measures a tree is
+        // not part of the tree it measures.
+        ['-c', 'node tools/export-census.mjs --check 2>&1 | cat; exit ${PIPESTATUS[0]}'],
+        { cwd: REPO_ROOT, encoding: 'utf8', env: { ...process.env, EXPORT_CENSUS_ROOT: tree } },
       );
       // `${PIPESTATUS[0]}` is the CLI's status, not `cat`'s: the point is that the
       // gate keeps its non-zero exit through a pipeline, which is how CI runs it.

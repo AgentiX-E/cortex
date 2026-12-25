@@ -1868,6 +1868,24 @@ describe('parseAggregationAnswer', () => {
     expect(parseAggregationAnswer('item one\nitem two\nFinal answer: 2')).toBe('2');
   });
 
+  it('reads a label with leading whitespace and whitespace around the colon', () => {
+    expect(parseAggregationAnswer('  Final answer : 7')).toBe('7');
+    expect(parseAggregationAnswer('\tAnswer\t:\t8')).toBe('8');
+  });
+
+  it('continues past a label that lacks its colon and reads the next one', () => {
+    expect(parseAggregationAnswer('Answerable: no\nAnswer: yes')).toBe('yes');
+  });
+
+  it('reads the value from a later line when the label ends the line', () => {
+    expect(parseAggregationAnswer('Answer:\n\n42')).toBe('42');
+  });
+
+  it('lets a bare label fall through to the narration path rather than answer with the label', () => {
+    expect(parseAggregationAnswer('Answer:')).toBe('Answer:');
+    expect(parseQaAnswer('Answer:\n')).toBe('Answer:');
+  });
+
   it('ignores an intermediate Count line in favour of the final Answer', () => {
     const raw = 'Count: 5 distinct projects led or currently leading.\n\nAnswer: 5';
     expect(parseAggregationAnswer(raw)).toBe('5');

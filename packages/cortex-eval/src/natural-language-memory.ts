@@ -3156,6 +3156,57 @@ export function expandLexicalVariants(question: string): string[] {
 }
 
 /**
+ * The answer label a model writes ahead of its value: `answer: ...` or
+ * `final answer: ...`, case-insensitively, on a line of its own. Scanned by hand
+ * rather than matched with a regular expression: a flexible run of spaces around
+ * the label is what a backtracking engine turns quadratic on a line that repeats
+ * `answer:` or tabs.
+ */
+function labelledAnswer(text: string): string | undefined {
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i += 1) {
+    let value = afterAnswerLabel(lines[i]!);
+    if (value === undefined) {
+      continue;
+    }
+    while (value.trim() === '' && i + 1 < lines.length) {
+      i += 1;
+      value = lines[i]!;
+    }
+    const candidate = value.trim();
+    if (candidate !== '') {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+/** The text after an `answer:` / `final answer:` label, or undefined when the line has none. */
+function afterAnswerLabel(line: string): string | undefined {
+  let cursor = 0;
+  while (cursor < line.length && (line[cursor] === ' ' || line[cursor] === '\t')) {
+    cursor += 1;
+  }
+  const folded = line.slice(cursor, cursor + 12).toLowerCase();
+  let labelLength: number;
+  if (folded.startsWith('final answer')) {
+    labelLength = 12;
+  } else if (folded.startsWith('answer')) {
+    labelLength = 6;
+  } else {
+    return undefined;
+  }
+  cursor += labelLength;
+  while (cursor < line.length && (line[cursor] === ' ' || line[cursor] === '\t')) {
+    cursor += 1;
+  }
+  if (line[cursor] !== ':') {
+    return undefined;
+  }
+  return line.slice(cursor + 1);
+}
+
+/**
  * Parse the LLM response; returns null when it abstains or returns empty.
  *
  * The single-session prompts now carry a chain-of-note instruction, so the model
@@ -3178,8 +3229,8 @@ export function parseQaAnswer(
   if (trimmed === '' || isAbstentionValue(trimmed, abstainToken)) {
     return null;
   }
-  const labelled = trimmed.match(/^[ \t]*(?:answer|final answer)[ \t]*:[ \t\r\n]*([^\r\n]+)$/im);
-  const candidate = labelled ? labelled[1]!.trim() : trimNarration(trimmed, maxUnlabelledChars);
+  const labelled = labelledAnswer(trimmed);
+  const candidate = labelled !== undefined ? labelled : trimNarration(trimmed, maxUnlabelledChars);
   if (candidate === '' || isAbstentionValue(candidate, abstainToken)) {
     return null;
   }
@@ -3306,8 +3357,8 @@ export function parseAggregationAnswer(
   if (trimmed === '' || isAbstentionValue(trimmed, abstainToken)) {
     return null;
   }
-  const labelled = trimmed.match(/^[ \t]*(?:answer|final answer)[ \t]*:[ \t\r\n]*([^\r\n]+)$/im);
-  const candidate = labelled ? labelled[1]!.trim() : lastNonEmptyLine(trimmed);
+  const labelled = labelledAnswer(trimmed);
+  const candidate = labelled !== undefined ? labelled : lastNonEmptyLine(trimmed);
   if (candidate === '' || isAbstentionValue(candidate, abstainToken)) {
     return null;
   }
