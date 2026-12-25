@@ -63,3 +63,26 @@ now has a `--mode select` branch (`buildSelectionPrompt`, `SELECTION_RULES`, `un
 list and asks for at most 32 candidates copied from it — the same cap, JSON shape and parser as the extractor.
 The gate over the selected lists is the same `scoreCoverage` and the same budget thresholds; the registration
 is `cortex-docs/docs/PREREGISTRATION-I8-SELECTION.md` (S1–S5).
+
+### Reading (round 162)
+
+Run `51767278241` (head `9c3a205c`, `deepseek-chat`, T=0, 94 calls, ¥0.974722, tokens 461,337 prompt /
+6,506 completion; `complete`, 0 failed, 0 stopped, 0 parse failures, 0 overCap). Artifact
+`tools/i8-select-candidates.json`; reading `tools/model-candidate-coverage-select-reading.json`.
+
+| gate | threshold | reading | verdict |
+| --- | --- | ---: | --- |
+| S1 parse | 94 records, `parseOk ≥ 95%` | 94/94 = 100.0% | pass |
+| S2 cap | `overCap ≤ 5%` | 0/94 = 0.0% | pass |
+| S3 question coverage | ≥ 90% (≥ 85/94) | **57/94 = 60.6%** (items 186/269 = 69.1%) | **fail** |
+| S4 block budget | median ≤ 32 and ≤ 1,000 chars | median **5** candidates / **147** chars | pass |
+| S5 completion | complete, failed 0, stopped 0, spent ≤ 5 | all hold, ¥0.9747 | pass |
+
+**The gate stays closed and the candidate-list family is now exhausted.** The selector chose a median of
+5 candidates (not 32) and covered 60.6% of questions — below the model-side extractor's 78.7% (v2) and far
+below the 90% bar. Three candidate generators have now been measured against the same annotation with the
+same containment rule: deterministic 41.5% at 1,077 candidates, model-side extraction 78.7% at 4, union
+90.4% at 1,082 (coverage passes, budget fails), model-side selection 60.6% at 5 (budget passes, coverage
+fails). No list in this family clears coverage **and** budget together, so I8 stage two (the verdict
+prompt) stays unregistered; per the pre-registration's falsifier this family is closed rather than
+re-prompted.

@@ -1,0 +1,412 @@
+{
+  "what": "Model-side candidate coverage against the annotated gold item names on the 94 enumeration questions of LongMemEval-S (MR, non-abstention)",
+  "tool": "tools/model-candidate-coverage.mjs",
+  "goldRun": "51094769414",
+  "candidatesRun": "51767278241",
+  "model": "deepseek-chat",
+  "questions": 94,
+  "covered": 57,
+  "coverage": 0.6063829787234043,
+  "items": 269,
+  "itemCovered": 186,
+  "itemCoverage": 0.6914498141263941,
+  "medianCandidates": 5,
+  "medianTurns": 24,
+  "compression": 0.20833333333333334,
+  "gate": false,
+  "misses": [
+    {
+      "id": "e831120c",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "all 22 Marvel Cinematic Universe movies in two weeks",
+        "all the main films in a week and a half"
+      ]
+    },
+    {
+      "id": "gpt4_d84a3211",
+      "relation": "sum",
+      "items": 3,
+      "missing": 3,
+      "missingItems": [
+        "replace the chain",
+        "new set of bike lights",
+        "Bell Zephyr helmet"
+      ]
+    },
+    {
+      "id": "aae3761f",
+      "relation": "sum",
+      "items": 3,
+      "missing": 3,
+      "missingItems": [
+        "four hours to drive there",
+        "drove for five hours",
+        "drove for six hours"
+      ]
+    },
+    {
+      "id": "36b9f61e",
+      "relation": "sum",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "leather boots from a high-end Italian designer"
+      ]
+    },
+    {
+      "id": "28dc39ac",
+      "relation": "sum",
+      "items": 5,
+      "missing": 5,
+      "missingItems": [
+        "70 hours playing Assassin's Creed Odyssey",
+        "5 hours to finish",
+        "30 hours to finish",
+        "10 hours to complete",
+        "25 hours to complete"
+      ]
+    },
+    {
+      "id": "gpt4_2f8be40d",
+      "relation": "count",
+      "items": 0,
+      "missing": 0,
+      "missingItems": []
+    },
+    {
+      "id": "88432d0a",
+      "relation": "count",
+      "items": 4,
+      "missing": 1,
+      "missingItems": [
+        "batch of cookies"
+      ]
+    },
+    {
+      "id": "d23cf73b",
+      "relation": "count",
+      "items": 4,
+      "missing": 1,
+      "missingItems": [
+        "Ethiopian restaurant"
+      ]
+    },
+    {
+      "id": "gpt4_7fce9456",
+      "relation": "count",
+      "items": 4,
+      "missing": 1,
+      "missingItems": [
+        "property in Cedar Creek"
+      ]
+    },
+    {
+      "id": "gpt4_5501fe77",
+      "relation": "argmax",
+      "items": 3,
+      "missing": 2,
+      "missingItems": [
+        "Twitter follower count",
+        "Facebook follower count"
+      ]
+    },
+    {
+      "id": "2ce6a0f2",
+      "relation": "count",
+      "items": 3,
+      "missing": 1,
+      "missingItems": [
+        "'Women in Art' exhibition"
+      ]
+    },
+    {
+      "id": "00ca467f",
+      "relation": "count",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "follow-up appointment with my orthopedic surgeon"
+      ]
+    },
+    {
+      "id": "b3c15d39",
+      "relation": "other",
+      "items": 4,
+      "missing": 4,
+      "missingItems": [
+        "new remote shutter release",
+        "ordered a new one online",
+        "ordered a new remote shutter release",
+        "arrived on February 10th"
+      ]
+    },
+    {
+      "id": "eeda8a6d",
+      "relation": "sum",
+      "items": 4,
+      "missing": 1,
+      "missingItems": [
+        "betta fish, Bubbles"
+      ]
+    },
+    {
+      "id": "2788b940",
+      "relation": "count",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "Zumba classes on Tuesdays",
+        "BodyPump class on Mondays"
+      ]
+    },
+    {
+      "id": "9d25d4e0",
+      "relation": "count",
+      "items": 3,
+      "missing": 1,
+      "missingItems": [
+        "silver necklace with pendant"
+      ]
+    },
+    {
+      "id": "129d1232",
+      "relation": "sum",
+      "items": 3,
+      "missing": 1,
+      "missingItems": [
+        "$250 through sponsors"
+      ]
+    },
+    {
+      "id": "gpt4_194be4b3",
+      "relation": "count",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "5-piece Pearl Export drum set"
+      ]
+    },
+    {
+      "id": "5a7937c8",
+      "relation": "count",
+      "items": 3,
+      "missing": 3,
+      "missingItems": [
+        "church's annual holiday food drive",
+        "midnight mass on Christmas Eve",
+        "Bible study on this same topic"
+      ]
+    },
+    {
+      "id": "gpt4_731e37d7",
+      "relation": "sum",
+      "items": 3,
+      "missing": 3,
+      "missingItems": [
+        "paid $20 to attend",
+        "paid $200 to attend",
+        "paid $500 to attend"
+      ]
+    },
+    {
+      "id": "edced276",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "solo trip to New York City for five days",
+        "10-day so far in advance"
+      ]
+    },
+    {
+      "id": "2b8f3739",
+      "relation": "sum",
+      "items": 3,
+      "missing": 2,
+      "missingItems": [
+        "15 jars of my homemade jam",
+        "12 bunches of fresh organic herbs"
+      ]
+    },
+    {
+      "id": "gpt4_372c3eed",
+      "relation": "sum",
+      "items": 3,
+      "missing": 3,
+      "missingItems": [
+        "Arcadia High School from 2010 to 2014",
+        "four years to complete",
+        "Associate's degree in Computer Science"
+      ]
+    },
+    {
+      "id": "gpt4_2f91af09",
+      "relation": "sum",
+      "items": 3,
+      "missing": 1,
+      "missingItems": [
+        "piece titled \"The Smell of Old Books\""
+      ]
+    },
+    {
+      "id": "2311e44b",
+      "relation": "other",
+      "items": 3,
+      "missing": 1,
+      "missingItems": [
+        "The Nightingale"
+      ]
+    },
+    {
+      "id": "60036106",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "reached around 2,000 people",
+        "her 10,000 followers"
+      ]
+    },
+    {
+      "id": "e25c3b8d",
+      "relation": "other",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "TK Maxx"
+      ]
+    },
+    {
+      "id": "ef66a6e5",
+      "relation": "count",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "swim competitively in college",
+        "playing soccer and tennis"
+      ]
+    },
+    {
+      "id": "3fdac837",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "last 4-day trip to Chicago",
+        "April 15th to 22nd"
+      ]
+    },
+    {
+      "id": "8979f9ec",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "third meal I got from my chicken fajitas",
+        "lentil soup that lasted me for 5 lunches"
+      ]
+    },
+    {
+      "id": "67e0d0f2",
+      "relation": "count",
+      "items": 20,
+      "missing": 17,
+      "missingItems": [
+        "Machine Learning course",
+        "Data Visualization with Python",
+        "Data Visualization with Matplotlib",
+        "Matplotlib for Data Visualization",
+        "Data Visualization with Seaborn",
+        "Seaborn for Data Visualization",
+        "Visualizing Data with Seaborn",
+        "Data Visualization with Python: Matplotlib and Seaborn",
+        "Python Data Visualization: Matplotlib, Seaborn, and Plotly",
+        "Interactive Data Visualization with Bokeh",
+        "Data Visualization with Plotly",
+        "Introduction to Data Visualization with Python",
+        "DataCamp's Introduction to R",
+        "DataCamp's Data Science with Python and R",
+        "Data Visualization by University of California, Berkeley",
+        "Big Data Specialization",
+        "NoSQL Databases"
+      ]
+    },
+    {
+      "id": "73d42213",
+      "relation": "other",
+      "items": 1,
+      "missing": 1,
+      "missingItems": [
+        "9:00 AM"
+      ]
+    },
+    {
+      "id": "09ba9854",
+      "relation": "other",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "taxi from the airport",
+        "train from the airport"
+      ]
+    },
+    {
+      "id": "a3332713",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "coworker's baby shower gift",
+        "brother's graduation gift"
+      ]
+    },
+    {
+      "id": "37f165cf",
+      "relation": "sum",
+      "items": 2,
+      "missing": 2,
+      "missingItems": [
+        "The Nightingale",
+        "416-page novel"
+      ]
+    },
+    {
+      "id": "8e91e7d9",
+      "relation": "count",
+      "items": 4,
+      "missing": 3,
+      "missingItems": [
+        "a brother",
+        "10 females",
+        "4 males"
+      ]
+    },
+    {
+      "id": "21d02d0d",
+      "relation": "count",
+      "items": 2,
+      "missing": 1,
+      "missingItems": [
+        "5K fun run on March 26th"
+      ]
+    }
+  ],
+  "parsed": 94,
+  "parseRate": 1,
+  "overCap": 0,
+  "overCapRate": 0,
+  "medianCandidateChars": 147,
+  "criteria": {
+    "M1": true,
+    "M2": true,
+    "M3": false,
+    "M4": true,
+    "M5": true
+  },
+  "dataset": "longmemeval_s_cleaned.json",
+  "gold": "i8-item-gold.json",
+  "candidates": "i8-select-candidates.json"
+}
