@@ -72,9 +72,9 @@ on:
         default: 'zhipu:glm-4.6'
         type: string
       thinking:
-        description: "Thinking mode, the registered 'multi-session+temporal'"
+        description: "Thinking mode, the registered 'multi-session+temporal+knowledge-update'"
         required: false
-        default: 'multi-session+temporal'
+        default: 'multi-session+temporal+knowledge-update'
         type: string
       workers:
         description: 'Questions in flight inside one shard. 4 is the registered deployment width; questions are independent and the pacer is per process'

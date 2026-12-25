@@ -141,9 +141,9 @@ on:
         default: 'deepseek-chat'
         type: string
       thinking:
-        description: "Thinking mode: 'disabled', 'enabled', or a '+'-separated route list. Defaults to the registered `multi-session+temporal`. It used to default to `disabled` on the argument that a cheaper reader sharpens a two-sided comparison — that argument is about the *reader*, but the value is not free: the 87.00% reading this file published was taken with thinking off, `temporal` at 48,000 and `retrieval-anchored`, three departures from the registration that no gate could see because no gate read a workflow"
+        description: "Thinking mode: 'disabled', 'enabled', or a '+'-separated route list. Defaults to the registered `multi-session+temporal+knowledge-update`. It used to default to `disabled` on the argument that a cheaper reader sharpens a two-sided comparison — that argument is about the *reader*, but the value is not free: the 87.00% reading this file published was taken with thinking off, `temporal` at 48,000 and `retrieval-anchored`, three departures from the registration that no gate could see because no gate read a workflow"
         required: false
-        default: 'multi-session+temporal'
+        default: 'multi-session+temporal+knowledge-update'
         type: string
       workers:
         description: 'Questions in flight **inside one shard**. A corpus is answered by one instance at any width (Question.corpus), so this moves the wall clock and not the treatment -- but it does not move it much, because the cost is CPU rather than waiting. Sized for a shard: 8 on 16 shards, 24-32 for a single-job dispatch'

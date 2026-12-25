@@ -24,7 +24,7 @@
     "cortex_memory_source_trust": "0.5",
     "model": "deepseek-chat",
     "temperature": "0",
-    "thinking": "multi-session+temporal"
+    "thinking": "multi-session+temporal+knowledge-update"
   },
   "generatedAt": "2026-12-25T17:10:32.531Z",
   "memoryArmConfig": {
@@ -178,5 +178,6 @@
   "readingSource": "cortex-docs/evidence/longmemeval/categories.json#pooled.mean (0.9325, the repetition mean of this run's four passes) and docs/ACCEPTANCE-MATRIX.md C1 (5,939 reader prompt tokens per question). The number the manual prints for the profile this record describes is these two.",
   "run": "51813616563",
   "runs": 4,
-  "why": "\u00a713.385: 51813616563 is the registered arm with the multi-session room at 35,000 characters, 500 questions x 4 passes at 93.25% and 5,939 prompt tokens per question, paired against 51794300574 at head 06330e61; it is the dispatch whose adoption moved maxPromptCharsByRoute.multi-session and the first record that carries the trimmed room."
+  "why": "\u00a713.385: 51813616563 is the registered arm with the multi-session room at 35,000 characters, 500 questions x 4 passes at 93.25% and 5,939 prompt tokens per question, paired against 51794300574 at head 06330e61; it is the dispatch whose adoption moved maxPromptCharsByRoute.multi-session and the first record that carries the trimmed room.",
+  "note": "The thinking reach moved to `multi-session+temporal+knowledge-update` after the artifact below was produced (adopted by PREREGISTRATION 13.386 from run 51830920525, the 72-question `KU` pair). `memoryArmConfig` still describes run 51813616563, which was produced at `multi-session+temporal`; the full 500 x 4 confirmation at the adopted reach is the next dispatch and replaces both halves at once."
 }

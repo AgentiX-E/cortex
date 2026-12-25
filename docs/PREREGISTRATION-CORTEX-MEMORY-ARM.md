@@ -792,8 +792,19 @@ because the evidence does not contain the answer, reply exactly INSUFFICIENT_EVI
   about dispatch inputs rather than about anything either artifact carries. It is written down here rather
   than only in the table because a value this arm's largest measured effect depends on is not an experiment's
   private business.
-- `readerThinking: multi-session+temporal` — **re-registered by §13.347, fourth value on this line,
-  and the second time the value returns to what it was.** §13.345 moved it to `temporal` alone on one
+- `readerThinking: multi-session+temporal+knowledge-update` — **re-registered by §13.386, fifth value on
+  this line.** The registration `PREREGISTRATION-KU-THINKING.md` was written before the dispatch; the
+  pair `51830920525` against `51813616563` (72 `KU` questions × 4, same reader and judge, judge pinned)
+  reads `KU` pooled **64.25 -> 70.75 / 72** (89.24% -> 98.26%, per pass 70/71/71/71) with 72 of 72
+  prompts byte-identical, five of the six stable stale-value failures converted in at least three of
+  four passes, and the pair cost **1.68 CNY** (list, both sides); `K1`–`K5` all hold. `KU` was the only
+  route the reach did not name, and the six stable failures were all stale-value selections (the
+  later statement was in the window and the reader answered from the earlier one). Under the
+  registration's adoption rule the dispatch default moves to the three-route list here; `S1`–`S5` and
+  the evidence files do **not** move until the full 500 × 4 confirmation at the same configuration lands,
+  and `arm-config-baseline.json` records that split in its `note`. The text below is §13.347's history
+  of the earlier values. **§13.347 had reverted to the two-route form:** §13.345 moved it to
+  `temporal` alone on one
   200-question sample (184/200 against 181, 1.180 CNY against 2.021) claiming **cost without a
   measured accuracy cost**; §13.347 reads the 500-question confirmation run and **reverts**: 90.15%
   against 91.20%, MR 95/121 against 101/121, and MR's abstentions **7 against 1**. The saving is
@@ -41302,3 +41313,45 @@ readings keep the 48,460 table they measured: `lexical-recall.yml` already carri
 from the treatment artifact. `C1`'s 6,000 aim is met by this reading; the aim row is kept as the
 criterion it was, with its reading now on the satisfied side.
 
+
+### 13.386 Adopting reader thinking on the `knowledge-update` route from the 72-question `KU` pair
+
+**`reader.thinkingRoutes` moves from `multi-session+temporal` to `multi-session+temporal+knowledge-update`.**
+The registration is `PREREGISTRATION-KU-THINKING.md`; the pair is control `51813616563` (the registered arm,
+`KU` 72 of its 500 questions) and treatment `51830920525` (head `1e5649e5`, `capability=KU`,
+`thinking=multi-session+temporal+knowledge-update`, 72 questions × 4 repetitions, judge pinned, the same
+`deepseek-chat` reader).
+
+| criterion | threshold | reading | verdict |
+| --- | --- | ---: | --- |
+| `K1` mechanism | 72/72 `promptDigest` equal; the route list names `knowledge-update`; the departure is declared | **72/72 equal**; `["multi-session", "temporal", "knowledge-update"]`; declared `capability`, `judge`, `thinking` | pass |
+| `K2` accuracy | pooled `KU` delta ≥ +3.0 questions | **64.25 -> 70.75 / 72** (+26 questions, +9.03 points; 89.24% -> 98.26%) | pass |
+| `K3` stability | ≥ 3 of the 6 stable failures convert in ≥ 3 of 4 passes | **5 of 6** (`6a1eabeb`, `852ce960`, `69fee5aa`, `ba61f0b9` 4/4; `a2f3aa27` 3/4; `07741c45` 0/4) | pass |
+| `K4` cost | prompt tokens per `KU` question-pass ≤ 1.05x the control's; completion ≤ +1,200; feature side ≤ 15 CNY | 5,040.3 prompt tokens (equal bytes); 540.6 completion tokens; feature side **1.479 CNY**, sides 1.675 + judge 0.057 = **1.732 CNY** | pass |
+| `K5` population | 72 questions, four runs, `capability=KU` only | 72, 4, `KU` only | pass |
+
+Per-pass correct is `70 / 71 / 71 / 71` against the control's `64 / 64 / 65 / 64`. The question majority moves
+`63 -> 71` on eight conversions and zero regressions (McNemar exact p = 0.0078). Eight questions change carrier:
+`6a1eabeb` 0 -> 4, `852ce960` 0 -> 4, `69fee5aa` 0 -> 4, `ba61f0b9` 0 -> 4, `a2f3aa27` 0 -> 3, `89941a93` 1 -> 4,
+`ce6d2d27` 2 -> 4, `f685340e` 2 -> 4; no question loses a pass. The two that remain wrong are `a2f3aa27` (3/4; the
+first pass still answered `1,250` because the later "close to 1,300" states no exact number) and `07741c45` (0/4;
+the reader reads the shoe-rack sentence as a future plan). Every one of the six control-stable failures was a
+stale-value selection — the later statement was in the delivered window and the reader replied with the earlier
+one — and the `KU` prompt contract already carried the rule, so the reading prices the decoder and not the prompt.
+
+**The prompt bytes are the mechanism check.** All 72 `promptDigest` values equal the control's and mean
+`promptChars` is identical to the tenth (22,020.0 both), so the prompt tokens are the same tokens. The only
+`memoryArmConfig` difference besides the census counters (`admission`, `selfIndex`, both functions of the
+72-question panel) is `reader.thinkingRoutes`; both heads pass the six-route room map explicitly
+(`multi-session: 35,000`, the other five `24,000`), so the §13.385 adoption between the two heads leaves the
+effective arm unchanged. The registration predicted `KU` 67.25–69.25 (point 68.25) and `~+750` completion tokens
+per question-pass; the readings are **70.75** and **540.6** completion tokens per question-pass (below the
+control's whole-roster mean of 745.1). The pair cost 1.68 CNY against a ceiling of 15.
+
+**What moved in this change:** `thinking` in `tools/dispatch-cortex-memory-ab.py`'s `INPUTS` (and its fallback),
+the `.github/workflows/benchmark-cortex-memory.yml` default and description, the `readerThinking` bullet in §10.3
+above, and the `dispatch.thinking` field of `tools/arm-config-baseline.json`, whose `note` records that
+`memoryArmConfig` still describes run `51813616563` at the two-route reach. Under the registration's adoption
+rule `S1`–`S5` and the evidence files **do not move** on a 72-question subset: the next dispatch is the full
+500 × 4 confirmation at this configuration, and it replaces both halves of the baseline at once. `S1` stays
+93.25% and `C1` stays 5,939 until that pass lands.

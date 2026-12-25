@@ -766,7 +766,15 @@ INPUTS = {
     # costs prefix-cache warmth (97.8% -> 91.6% on the feature side). A point of accuracy is not
     # worth two yuan of a ten-yuan run, so the axis closes at the earlier value and the reasoning
     # question is answered: it earns its money on `MR`.
-    "thinking": "multi-session+temporal",
+    #
+    # §13.386 adds the third route on the 72-question `KU` pair: `51830920525` against
+    # `51813616563` reads `KU` pooled **64.25 -> 70.75 / 72** (89.24% -> 98.26%, per pass
+    # 70/71/71/71), 72 of 72 prompts byte-identical, five of the six stable stale-value
+    # failures converted in at least three of four passes, and the pair cost 1.68 CNY
+    # (list, both sides). `KU` was the only route the reach did not name. The default moves
+    # here under the registration's adoption rule; `S1`-`S5` and the evidence files do not
+    # move until the full 500 x 4 confirmation lands.
+    "thinking": "multi-session+temporal+knowledge-update",
     # §13.345's population selector. `all` is the identity and is written down rather than omitted
     # because a dispatch value that is never sent is a value the artifact cannot be checked against
     # (§13.192.6) -- and because the registered configuration has to be readable as one object.
@@ -2027,7 +2035,10 @@ def projected_spend(inputs: dict[str, str], budget: float | None, named: bool = 
         "--runs",
         str(inputs.get("ablation_runs", "1")),
         "--thinking",
-        os.environ.get("CORTEX_THINKING", inputs.get("thinking", "multi-session+temporal")),
+        os.environ.get(
+            "CORTEX_THINKING",
+            inputs.get("thinking", "multi-session+temporal+knowledge-update"),
+        ),
         "--rendering",
         rendering,
     ]

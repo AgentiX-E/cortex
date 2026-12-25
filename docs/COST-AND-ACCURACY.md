@@ -1032,3 +1032,27 @@ The adoption moved `renderings`-independent things only: `C1` 6,619 -> 5,939, `S
 against a median of 23,149). `T1` is met, so the refutation clause ("T1 fails -> do not dispatch a
 second cell") does not fire and no further room trim is registered.
 
+
+## 23. Reader thinking on the `knowledge-update` route: 1.73 CNY for +9.03 `KU` points on the 72-question pair
+
+`PREREGISTRATION-KU-THINKING.md` was dispatched as run **`51830920525`** (head `1e5649e5`, 72 `KU`
+questions x 4 repetitions, `capability=KU`, `thinking=multi-session+temporal+knowledge-update`, judge
+pinned); the control is the registered arm `51813616563` restricted to the same 72 questions. One
+variable, the route list; the prompts are byte-identical on all 72 (`promptDigest` equal).
+
+| | control (`51813616563`, `KU` 72) | treatment (`51830920525`) | delta |
+| --- | ---: | ---: | ---: |
+| pooled accuracy, `KU` | 89.24% (64/64/65/64, 64.25 / 72) | **98.26%** (70/71/71/71, 70.75 / 72) | **+9.03 points** (+26 questions) |
+| question majority | 63 / 72 | **71 / 72** | +8 (up 8 / down 0, p = 0.0078) |
+| feature prompt tokens per question-pass | 5,040.3 (same bytes) | 5,040.3 | 0 |
+| feature completion tokens per question-pass | — (whole roster 745.1) | **540.6** | below the roster mean |
+| list-price spend, feature side | — | **1.4790 CNY** | |
+| list-price spend, both sides + judge | — | **1.6752 + 0.0569 = 1.7321 CNY** | ceiling 15 |
+
+The treatment's feature side read 1,451,600 prompt tokens (1,050,722 cached) and 155,692 completion
+tokens over 288 question-passes (292 calls); the baseline side 200,150 / 5,995 (387 calls) and the
+judge 205 calls. Completion across the whole arm is **below** the registered 500-question roster's mean
+per question-pass, so `K4`'s `+1,200` bound needed no estimate of the control's `KU` completion
+column. The five of six stable stale-value failures converted in at least three of four passes and
+`K1`-`K5` all hold; the adoption is §13.386. `S1` 93.25% and `C1` 5,939 still name the two-route
+configuration until the full 500 x 4 confirmation at this default lands.

@@ -172,6 +172,9 @@ jobs:
           # arm-config: DEEPSEEK_MODEL departs — there is no reader in this dispatch. The name is a
           # sentinel the artifact records so a recall curve cannot be mistaken for an accuracy run.
           DEEPSEEK_MODEL: 'offline-instrument'
+          # arm-config: DEEPSEEK_THINKING departs — this workflow replays S14, the archived
+          # reading and calibration reference, which were taken at the two-route reach; thinking
+          # is not the axis this instrument moves.
           DEEPSEEK_THINKING: 'multi-session+temporal'
           TEMPERATURE: '0'
           CORTEX_MEMORY: '1'

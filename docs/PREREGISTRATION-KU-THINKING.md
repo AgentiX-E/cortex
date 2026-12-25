@@ -1,8 +1,8 @@
 # Registration: reader thinking on the `knowledge-update` route (`KU`)
 
-**Status:** pending — registered before dispatch (round 166, 2026-12-25). One variable:
-`thinking` `multi-session+temporal` -> `multi-session+temporal+knowledge-update`, capability-scoped
-pair on the 72 `KU` questions x 4 repetitions; control is the archived registered arm
+**Status:** decided — run `51830920525` (round 166, 2026-12-25); the registration was written before the
+dispatch. One variable: `thinking` `multi-session+temporal` -> `multi-session+temporal+knowledge-update`,
+capability-scoped pair on the 72 `KU` questions x 4 repetitions; control is the archived registered arm
 `51813616563`. The Chinese working copy is `cortex-docs/docs/PREREGISTRATION-KU-THINKING.md`.
 
 ## 1. One sentence
@@ -103,3 +103,36 @@ documentation). The archived artifact is downloaded once and re-read offline at 
   the same dispatch.
 - **`reviewPass: 'supersede'`.** It is gated/off and its family is closed; the +4.75 `KU` subgroup
   in `50624272704` is cited in the tracking report and not re-opened here.
+
+## 8. Outcome
+
+Run `51830920525` completed `success` at head `1e5649e5` (72 questions x 4 repetitions,
+`capability=KU`, `thinking=multi-session+temporal+knowledge-update`, judge pinned
+`deepseek-chat`; the dispatcher declared `capability`, `judge` and `thinking` as departures).
+The pair cost **1.675 CNY** (list, both sides) plus 0.057 CNY judge = **1.732 CNY**, against a
+ceiling of 15. **K1–K5 all hold; the adoption rule fires.**
+
+| # | criterion | threshold | reading | verdict |
+| --- | --- | --- | --- | --- |
+| **K1** mechanism | 72/72 `promptDigest` equal; route list names `knowledge-update`; departure declared | **72/72 equal** (mean `promptChars` 22,020.0 both); `["multi-session", "temporal", "knowledge-update"]`; declared | pass |
+| **K2** accuracy | pooled `KU` delta ≥ +3.0 questions | **64.25 -> 70.75 / 72** (+26 questions, +9.03 points; 89.24% -> 98.26%) | pass |
+| **K3** stability | ≥ 3 of the 6 stable failures convert in ≥ 3 of 4 passes | **5 of 6** (`6a1eabeb`, `852ce960`, `69fee5aa`, `ba61f0b9` 4/4; `a2f3aa27` 3/4; `07741c45` 0/4) | pass |
+| **K4** cost | prompt ≤ 1.05x; completion ≤ +1,200 per question-pass; feature side ≤ 15 CNY | 5,040.3 prompt tokens; 540.6 completion tokens; feature side **1.479 CNY** | pass |
+| **K5** population | 72 questions, four runs, `KU` only | 72, 4, `KU` only | pass |
+
+- **Per pass:** treatment `70 / 71 / 71 / 71` against the control's `64 / 64 / 65 / 64`. Question
+  majority `63 -> 71`: eight conversions, zero regressions (McNemar exact p = 0.0078). Converted:
+  `6a1eabeb` 0 -> 4, `852ce960` 0 -> 4, `69fee5aa` 0 -> 4, `ba61f0b9` 0 -> 4, `a2f3aa27` 0 -> 3,
+  `89941a93` 1 -> 4, `ce6d2d27` 2 -> 4, `f685340e` 2 -> 4. Still wrong: `a2f3aa27` (3/4; the first
+  pass answered `1,250` because the later "close to 1,300" states no exact figure) and `07741c45`
+  (0/4; the shoe-rack sentence is read as a plan).
+- **Mechanism:** the config comparison against `51813616563` differs only in `reader.thinkingRoutes`
+  and in the two census counters (`admission`, `selfIndex`, both functions of the 72-question panel);
+  the prompts are byte-identical. Both heads pass the six-route room map explicitly
+  (`multi-session: 35,000`, the others `24,000`), so the §13.385 adoption between the heads does not
+  move the effective arm.
+- **Adoption:** §13.386 in `docs/PREREGISTRATION-CORTEX-MEMORY-ARM.md` — `INPUTS["thinking"]`,
+  the workflow default and the §10.3 `readerThinking` bullet move to the three-route list, and
+  `tools/arm-config-baseline.json`'s `dispatch.thinking` moves with a `note` that `memoryArmConfig`
+  still describes `51813616563` at the two-route reach. `S1`–`S5` and the evidence files stay at
+  `93.25%` / `5,939` until the full 500 x 4 confirmation at this configuration lands.

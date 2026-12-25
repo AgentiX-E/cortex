@@ -126,7 +126,7 @@ INPUTS: dict[str, str] = {
     # file once published was taken with thinking off. The script kept sending `disabled` anyway:
     # a default that lives in two places moves in one of them. A screening dispatch that wants the
     # cheap reader says `--set thinking=disabled`, and then the log says so.
-    "thinking": "multi-session+temporal",
+    "thinking": "multi-session+temporal+knowledge-update",
     # Mirrors the workflow's own default, which moved from 32 to 8 when the split made it a
     # per-shard number: 32 instances in one job each build a relevance index over ~493 K characters
     # of their own corpus, and a shard owns about 63 questions, so 8 in flight is the whole shard

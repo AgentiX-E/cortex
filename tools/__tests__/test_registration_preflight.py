@@ -209,10 +209,11 @@ class PreflightTest(unittest.TestCase):
         self.assertEqual(code, 1)
         # The count is a property of the registered table's size and of what this fixture omits, so it
         # moves whenever the registration does -- 15 before §13.345 added `capability`, 16 with it, 17
-        # while §13.345's `temporal` reach made this incident's two-route value a departure as well, and
+        # while §13.345's `temporal` reach made this incident's two-route value a departure as well,
         # back to 16 when §13.347 reverted the reach and the two-route value became the registered one
-        # again. The assertions that carry the incident are the named fields below, not the total.
-        self.assertIn("16 departed", out)
+        # again, and 17 once more when §13.386 added `knowledge-update` to the reach. The assertions
+        # that carry the incident are the named fields below, not the total.
+        self.assertIn("17 departed", out)
         for name in (
             "cortex_memory_ask",
             "cortex_memory_relevance",
