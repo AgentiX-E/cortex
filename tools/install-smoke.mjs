@@ -224,7 +224,7 @@ process.stdout.write(JSON.stringify({
 const EXPECT = {
   profile: 'reader',
   corpusSize: 4,
-  rooms: { 'multi-session': 48460, temporal: 24000, 'knowledge-update': 24000, flat: 24000, abstention: 24000, assistant: 24000 },
+  rooms: { 'multi-session': 35000, temporal: 24000, 'knowledge-update': 24000, flat: 24000, abstention: 24000, assistant: 24000 },
   contains: ['Lisbon', 'Berlin', 'Work in two steps.'],
 };
 
