@@ -819,3 +819,53 @@ as a registered reading rather than as a second dispatch.
 
 Until then the default stays `flat`, for the reason this file has retracted two claims over: a mechanism
 argued from a shape rather than measured on the population it ships to.
+
+## 17. A correction to §9 of `MEASURE-COST-LEVER.md`, the two readings that replace two projections, and the C1 path they imply
+
+Two paragraphs in this repository were written against a state that has since moved. Neither is edited —
+a section that names a run is a record of that run — but a reader who stops there will be reading the
+wrong configuration, so this section states what changed and what it costs.
+
+### 17.1 `S14` is no longer 85.75%, and the default-weighting question is no longer the one §16.9 poses
+
+On 2026-12-25 the lexical-only index was given a `bm25` default: a same-generation `flat` control on `TR`
+(run `51721379633`) read 87.01% and agreed with `bm25` on 111 of 111 paired questions, so the 85.75% that
+`S14` carried was a code-generation difference rather than a weighting one. `S14`'s registered reading is now
+run `51709656128` at **91.30%** against a threshold of 88.0 — the row is a **pass**, not an aim — and what a
+call site with no embedder gets is `bm25`, with `flat` kept only where a vector channel is active. §16.9's
+"two questions short" and §16.10's ordering therefore describe the previous default, not this one.
+
+### 17.2 §9 of `MEASURE-COST-LEVER.md` priced the presentation too low, and a dispatch had already measured it
+
+That section computed the per-turn label at **8.45%** of delivered characters and concluded that removing it
+was lossy because the date is the `TR` answer. The lossless form of the same lever was already measured two
+weeks earlier and is not: **`stamp-on-change`** (`[date (day) time]` printed only when it differs from the
+previous delivered turn) is **8.42%** of the block, uniform-role omission another **3.05%**, and the
+`evidence-blocks-compact` contract built from both was dispatched on `MR` (121 × 4): run `47740312256`
+control against `47734149557` treatment, **prompt tokens 7,430,699 → 6,686,873, −10.0%**, delivered turns
+**+21.94**, correct answers **+4.75 inside a 5.22 band** (pre-registered `E1` 88% missed, so the contract is
+recorded as a cost lever and not adopted). So the presentation is not a closed lever worth 3–5% of
+characters: it is a measured **10% of prompt tokens on `MR`**, at zero measured accuracy cost, and the only
+reason it is not the default is a bar it did not clear rather than a loss it caused.
+
+### 17.3 The path to `C1` that follows, computed from readings and not from a new one
+
+§15 established the ceiling of the rendering family alone: removing **every** header character leaves
+6,752 tokens against a target of 6,000, so at least 752 tokens have to come out of the evidence. §17.2 adds
+that the realistic share of that ceiling a deployable contract reaches is **−10.0% on `MR`** and the
+date-only share of the other routes is 0.9–1.2% of their characters, so adopting it across the file lands
+near **6,900–7,030** tokens per question. From there the room coefficient this file already carries
+(`tokens = 4,284.7 + 0.242 · room / 3.856`, i.e. 0.0628 tokens per `multi-session` character) prices the
+remainder:
+
+| path | `multi-session` room | tokens/question | accuracy at the measured rate (§15: 0.835 points per 1,000 tokens) |
+| --- | ---: | ---: | ---: |
+| registered | 48,460 | 7,326 | 93.05% |
+| room trim alone | 27,330 | 6,000 | −1.11 points → 91.9% (§6's interpolation reads 91.8%) |
+| compact rendering, then room trim | 33,000 | ≈5,980 | −0.79 points → 92.3% |
+
+The second row is §6's trade restated; the third is the same trade bought about **0.3 points cheaper** by a
+contract that is already implemented, already measured at 121 × 4, and unadopted only because it landed
+inside its noise band. **Nobody has dispatched the pair** — the row is arithmetic over two readings, not a
+reading, and adopting the contract would move `S1` off `48098500569` and every fingerprint-pinned evidence
+file with it. It is recorded as the price of the next attempt, which is what §15 said this file owes.
