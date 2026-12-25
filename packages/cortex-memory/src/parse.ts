@@ -373,7 +373,7 @@ export function stripDecoration(text: string): string {
 
 /** Trim only the outer edges; interior newlines are part of a multi-line answer. */
 function collapseWhitespaceEdges(text: string): string {
-  return text.replace(/^[ \t]+/, '').replace(/[ \t\n]+$/, '');
+  return text.replace(/^[ \t]+/, '').trimEnd();
 }
 
 /** A symmetric pair of quotes around the whole answer is delivery, not content. */

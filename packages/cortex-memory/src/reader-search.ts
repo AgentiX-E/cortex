@@ -258,7 +258,7 @@ export function parseSecondLookQuery(
   let text = line.replace(/^(?:(?:[-*>]|\d+[.)])\s+)+/, '').trim();
   const label = LABELS.find((candidate) => text.toLowerCase().startsWith(candidate));
   if (label !== undefined) text = text.slice(label.length).trim();
-  text = text.replace(/^["'`\u201c\u2018]+|["'`\u201d\u2019]+$/g, '').trim();
+  text = trimQuoteRuns(text).trim();
 
   if (text === '') return { kind: 'empty' };
   const lower = text.toLowerCase();
@@ -294,9 +294,23 @@ export function parseSecondLookQuery(
  * spellings of one word embed differently, so they are different queries.
  */
 function normalise(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .replace(/[\s?!.]+$/g, '')
-    .trim();
+  const collapsed = text.toLowerCase().replace(/\s+/g, ' ');
+  let end = collapsed.length;
+  while (end > 0) {
+    const character = collapsed[end - 1] as string;
+    if (character !== ' ' && character !== '?' && character !== '!' && character !== '.') break;
+    end -= 1;
+  }
+  return collapsed.slice(0, end).trim();
+}
+
+/** Strip runs of wrapping quotation marks from both ends. */
+function trimQuoteRuns(text: string): string {
+  const opening = `"'\`\u201c\u2018`;
+  const closing = `"'\`\u201d\u2019`;
+  let start = 0;
+  while (start < text.length && opening.includes(text[start] as string)) start += 1;
+  let end = text.length;
+  while (end > start && closing.includes(text[end - 1] as string)) end -= 1;
+  return text.slice(start, end);
 }

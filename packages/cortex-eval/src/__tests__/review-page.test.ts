@@ -161,7 +161,7 @@ describe('the rendered page', () => {
     // the truncation lands inside a string. This catches the other half: any client script that got
     // through the compiler still has to parse.
     const html = page();
-    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map((match) => match[1]);
     expect(scripts.length).toBe(1);
     expect(() => new Function(scripts[0] as string)).not.toThrow();
   });

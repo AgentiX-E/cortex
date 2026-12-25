@@ -922,6 +922,31 @@ def _looks_like_a_command_string(body: str) -> bool:
     return True
 
 
+def _write_call_literals(pattern: re.Pattern[str], line: str):
+    """Yield the literal bodies passed to a writer call on one source line.
+
+    Manual escape scanning instead of the previous `(?:\.|(?!).)*` regular expression: that
+    form backtracks polynomially on a line with many escaped characters, and the tool is run on
+    every Python source file in the tree.
+    """
+    for match in pattern.finditer(line):
+        quote = match.group(1)
+        index = match.end()
+        body: list[str] = []
+        while index < len(line):
+            character = line[index]
+            if character == '\\' and index + 1 < len(line):
+                body.append(character)
+                body.append(line[index + 1])
+                index += 2
+                continue
+            if character == quote:
+                yield ''.join(body)
+                break
+            body.append(character)
+            index += 1
+
+
 def scan_test_sources(root: Path) -> list[str]:
     """Find a shell hazard stored as a *string literal* in a Python file.
 
@@ -958,9 +983,7 @@ def scan_test_sources(root: Path) -> list[str]:
     # A string literal that is an argument to a writer. Double- and single-quoted,
     # non-greedy, on one line: multi-line program bodies are caught by `scan` when
     # they are shell, and the hazard here is about a literal that survives a copy.
-    literal = re.compile(
-        r"""(?:write_text|\.write|writelines)\s*\(\s*(?P<q>["'])(?P<body>(?:\\.|(?!\1).)*)\1"""
-    )
+    writer_call = re.compile(r"""(?:write_text|\.write|writelines)\s*\(\s*(["'])""")
     for path in sorted(root.rglob('*.py')):
         if '__pycache__' in path.parts:
             continue
@@ -971,8 +994,8 @@ def scan_test_sources(root: Path) -> list[str]:
             # documented. Only executable literals are checked.
             if stripped.startswith('#'):
                 continue
-            for m in literal.finditer(line):
-                if hazard in m.group('body'):
+            for body in _write_call_literals(writer_call, line):
+                if hazard in body:
                     violations.append(
                         f'{path}:{lineno}: a literal written to a file contains a shell '
                         f'hazard; build it from chr(36) + chr(123) so an edit to this '

@@ -280,11 +280,31 @@ function isValueShaped(span: string): boolean {
   return key.split(' ').length <= 3;
 }
 
+/** Strip the wrapping quotes and punctuation a copied span arrives dressed in. */
+function trimDecoration(text: string): string {
+  const opening = `"'\`\u201c\u2018([`;
+  const closing = `"'\`\u201d\u2019)],.;!?`;
+  let start = 0;
+  while (start < text.length && opening.includes(text[start] as string)) start += 1;
+  let end = text.length;
+  while (end > start && closing.includes(text[end - 1] as string)) end -= 1;
+  return text.slice(start, end);
+}
+
+/** Strip every leading and trailing character that is not an ASCII lowercase letter. */
+function trimNonLetters(text: string): string {
+  let start = 0;
+  while (start < text.length && !(text[start]! >= 'a' && text[start]! <= 'z')) start += 1;
+  let end = text.length;
+  while (end > start && !(text[end - 1]! >= 'a' && text[end - 1]! <= 'z')) end -= 1;
+  return text.slice(start, end);
+}
+
 /** The unit a numeral carries, when the token after it names one. */
 function unitAfter(tokens: readonly string[], index: number): string | null {
   const next = tokens[index + 1];
   if (next === undefined) return null;
-  const cleaned = next.replace(/^["'`“‘([]+/, '').replace(/["'`”’)\],.;!?]+$/, '');
+  const cleaned = trimDecoration(next);
   if (!/^[A-Za-z][A-Za-z.%-]{0,11}$/.test(cleaned)) return null;
   return NOT_A_UNIT.has(cleaned.toLowerCase()) ? null : cleaned;
 }
@@ -342,7 +362,7 @@ const TRANSITION_WORDS = new Set([
 function marksTransition(tokens: readonly string[]): boolean {
   return tokens.some((token) => {
     if (token === '->' || token === '→') return true;
-    return TRANSITION_WORDS.has(token.toLowerCase().replace(/^[^a-z]+|[^a-z]+$/g, ''));
+    return TRANSITION_WORDS.has(trimNonLetters(token.toLowerCase()));
   });
 }
 
@@ -520,13 +540,7 @@ function evidenceRecords(evidence: string): readonly EvidenceRecord[] {
  * key that dropped either would authorise a substitution the evidence does not contain.
  */
 function comparisonKey(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/^["'`“‘([]+/, '')
-    .replace(/["'`”’)\],.;!?]+$/, '')
-    .trim();
+  return trimDecoration(text.toLowerCase().replace(/\s+/g, ' ').trim()).trim();
 }
 
 /**

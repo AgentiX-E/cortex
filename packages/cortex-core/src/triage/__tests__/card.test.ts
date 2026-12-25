@@ -487,6 +487,14 @@ describe('export', () => {
     expect(markdown.split('\n').filter((line) => line.startsWith('| `piped`'))).toHaveLength(1);
   });
 
+  it('escapes a backslash before escaping the pipe that follows it', async () => {
+    const w = world();
+    await openDeferral(w, 'slashed', 'See C:\\notes\\tea | coffee for the list.');
+    const markdown = await w.queue.toMarkdown();
+    expect(markdown).toContain('See C:\\\\notes\\\\tea \\| coffee');
+    expect(markdown.split('\n').filter((line) => line.startsWith('| `slashed`'))).toHaveLength(1);
+  });
+
   it('imposes its own order on a store that returns rows in another one', async () => {
     // The queue's contract is that `list()` is ordered, not that the store happens to be. This is
     // also the only test that drives both arms of the tie-break: a store that sorts has already

@@ -83,6 +83,25 @@ describe('parseMissingCohortMembers', () => {
     ).toEqual([]);
   });
 
+  it('does not treat a word ending in present as the guard marker', () => {
+    expect(
+      parseMissingCohortMembers('cohort is incomplete: represent, missing a_abs. Done.'),
+    ).toEqual([]);
+  });
+
+  it('accepts the marker with no whitespace after the comma and rejects a different word', () => {
+    expect(parseMissingCohortMembers('5/7 present,missing a_abs. Done.')).toEqual(['a_abs']);
+    expect(parseMissingCohortMembers('5/7 present, mistyped a_abs. Done.')).toEqual([]);
+  });
+
+  it('accepts the guard marker at the very start of the message', () => {
+    expect(parseMissingCohortMembers('present, missing a_abs. Done.')).toEqual(['a_abs']);
+  });
+
+  it('requires whitespace after missing', () => {
+    expect(parseMissingCohortMembers('5/7 present, missing')).toEqual([]);
+  });
+
   it('requires the terminating period so truncated messages do not over-capture', () => {
     expect(
       parseMissingCohortMembers(

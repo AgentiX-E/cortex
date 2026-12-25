@@ -193,6 +193,7 @@ def end_to_end_ok(host: str, address: str, timeout: float = 8.0) -> bool:
     """
     try:
         context = ssl.create_default_context()
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         with socket.create_connection((address, 443), timeout=timeout) as raw:
             with context.wrap_socket(raw, server_hostname=host) as tls:
                 tls.sendall(f"GET / HTTP/1.0\r\nHost: {host}\r\n\r\n".encode())

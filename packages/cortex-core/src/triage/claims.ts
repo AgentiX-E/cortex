@@ -139,22 +139,43 @@ export function splitSentences(text: string): string[] {
 
   const sentences: string[] = [];
   let start = 0;
-  const boundary = /[.!?]+(?=\s|$)/g;
-  let match = boundary.exec(flat);
-  while (match !== null) {
-    const end = match.index + match[0].length;
-    const before = flat.slice(start, match.index);
-    const tail = /([A-Za-z.]+)$/.exec(before)?.[1] ?? '';
-    const word = tail.replace(/\.$/, '');
-    const isInitial = /^[A-Z]$/.test(word);
-    if (!isInitial && !ABBREVIATIONS.has(word.toLowerCase())) {
-      sentences.push(flat.slice(start, end).trim());
-      start = end;
+  let index = 0;
+  while (index < flat.length) {
+    if (!isSentencePunctuation(flat[index])) {
+      index += 1;
+      continue;
     }
-    match = boundary.exec(flat);
+    let end = index + 1;
+    while (end < flat.length && isSentencePunctuation(flat[end])) end += 1;
+    if (end === flat.length || flat[end] === ' ') {
+      const before = flat.slice(start, index);
+      const word = trailingWord(before);
+      const isInitial = /^[A-Z]$/.test(word);
+      if (!isInitial && !ABBREVIATIONS.has(word.toLowerCase())) {
+        sentences.push(flat.slice(start, end).trim());
+        start = end;
+      }
+    }
+    index = end;
   }
   if (start < flat.length) sentences.push(flat.slice(start).trim());
   return sentences.filter((sentence) => sentence.length > 0);
+}
+
+function isSentencePunctuation(character: string | undefined): boolean {
+  return character === '.' || character === '!' || character === '?';
+}
+
+/** The trailing run of letters and periods before a boundary, read without a backtracking regex. */
+function trailingWord(text: string): string {
+  let start = text.length;
+  while (start > 0) {
+    const character = text[start - 1] as string;
+    const letter = (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z');
+    if (!letter && character !== '.') break;
+    start -= 1;
+  }
+  return text.slice(start);
 }
 
 /**
@@ -169,8 +190,14 @@ export function isClaim(sentence: string): boolean {
   // The terminal punctuation is a cluster, not one character. `?!` and `!?` are emphatic questions;
   // checking only `endsWith('?')` let them through as claims and published a question to colleagues.
   // A plain `!` cluster has no `?` and stays an assertion.
-  const terminal = /[!?]+$/.exec(trimmed)?.[0] ?? '';
-  if (terminal.includes('?')) return false;
+  let terminalStart = trimmed.length;
+  while (
+    terminalStart > 0 &&
+    (trimmed[terminalStart - 1] === '!' || trimmed[terminalStart - 1] === '?')
+  ) {
+    terminalStart -= 1;
+  }
+  if (trimmed.slice(terminalStart).includes('?')) return false;
   return !REQUEST_OPENERS.test(trimmed);
 }
 

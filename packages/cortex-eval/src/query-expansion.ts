@@ -163,11 +163,10 @@ function cleanPhrase(item: string): string | null {
 
 /** Case-, whitespace- and punctuation-insensitive form, for equality against the question. */
 function comparable(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .replace(/[?.!,;:]+$/g, '')
-    .trim();
+  const collapsed = text.toLowerCase().replace(/\s+/g, ' ');
+  let end = collapsed.length;
+  while (end > 0 && '?.!,;:'.includes(collapsed[end - 1] as string)) end -= 1;
+  return collapsed.slice(0, end).trim();
 }
 
 /**

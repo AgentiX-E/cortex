@@ -129,8 +129,25 @@ export const CITATION_INSTRUCTION = [
   'Never cite text that does not occur verbatim in an evidence item, and never cite an item you did not use.',
 ].join('\n');
 
-/** The one marker shape: `[[<spanRef|>quote]]`, non-greedy, anywhere in the reply. */
-const INLINE_CITATION = /\[\[([\s\S]*?)\]\]/g;
+/**
+ * Citation marker bounds: `[[<spanRef|>quote]]`. Scanned with `indexOf` rather than a lazy
+ * quantifier, so a reply with many unclosed `[[` opens stays linear.
+ */
+function citationSpans(
+  raw: string,
+): { readonly start: number; readonly end: number; readonly body: string }[] {
+  const spans: { readonly start: number; readonly end: number; readonly body: string }[] = [];
+  let cursor = 0;
+  while (cursor < raw.length) {
+    const open = raw.indexOf('[[', cursor);
+    if (open < 0) break;
+    const close = raw.indexOf(']]', open + 2);
+    if (close < 0) break;
+    spans.push({ start: open, end: close + 2, body: raw.slice(open + 2, close) });
+    cursor = close + 2;
+  }
+  return spans;
+}
 
 /**
  * Parse inline citation markers out of a reader reply.
@@ -143,11 +160,10 @@ export function extractInlineCitations(raw: string): ExtractedAnswer {
   const citations: InlineCitation[] = [];
   let text = '';
   let cursor = 0;
-  INLINE_CITATION.lastIndex = 0;
-  for (let match = INLINE_CITATION.exec(raw); match !== null; match = INLINE_CITATION.exec(raw)) {
-    text += raw.slice(cursor, match.index);
-    cursor = match.index + match[0].length;
-    const body = match[1] as string;
+  for (const span of citationSpans(raw)) {
+    text += raw.slice(cursor, span.start);
+    cursor = span.end;
+    const body = span.body;
     const bar = body.indexOf('|');
     if (bar < 0) {
       citations.push(Object.freeze({ spanRef: null, quote: body }));

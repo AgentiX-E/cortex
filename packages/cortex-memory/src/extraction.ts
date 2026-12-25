@@ -474,12 +474,7 @@ function namesIn(text: string): Set<string> {
       // No emptiness test, because a token that reached this line carries a digit and the two strips only
       // remove characters that are not one -- a guard here would be a branch nothing can take, and an
       // unreachable branch is a claim coverage cannot check.
-      names.add(
-        token
-          .replace(/^[^\d]+/, '')
-          .replace(/[^\d,.]*$/, '')
-          .toLowerCase(),
-      );
+      names.add(trimNonNumericSuffix(token.replace(/^[^\d]+/, '')).toLowerCase());
       continue;
     }
     if (!/^[A-Z]/.test(token)) continue;
@@ -502,10 +497,29 @@ function tokensOf(text: string): Set<string> {
   return out;
 }
 
+/** Drop everything after the last digit, comma or period without a trailing backtracking regex. */
+function trimNonNumericSuffix(token: string): string {
+  let end = token.length;
+  while (end > 0) {
+    const character = token[end - 1] as string;
+    const digit = character >= '0' && character <= '9';
+    if (digit || character === ',' || character === '.') break;
+    end -= 1;
+  }
+  return token.slice(0, end);
+}
+
+/** Drop trailing punctuation that is not a letter, digit, apostrophe or dash. */
+function trimNonNameSuffix(token: string): string {
+  let end = token.length;
+  while (end > 0 && !/^[\p{L}\p{N}'’-]$/u.test(token[end - 1] as string)) end -= 1;
+  return token.slice(0, end);
+}
+
 /** A token as the key it is counted under, or `undefined` when it is not a name at all. */
 function fold(token: string): string | undefined {
   // Trailing punctuation belongs to the sentence, and a possessive belongs to its noun.
-  const bare = token.replace(/['’]s$/i, '').replace(/[^\p{L}\p{N}'’-]+$/u, '');
+  const bare = trimNonNameSuffix(token.replace(/['’]s$/i, ''));
   if (bare.length < 2) return undefined;
   const word = bare.toLowerCase();
   return FUNCTION_WORDS.has(word) ? undefined : word;

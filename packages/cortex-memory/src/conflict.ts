@@ -226,6 +226,16 @@ const STOPWORDS = new Set([
 /** Length at which a token is long enough to be about something. */
 const MIN_TERM_CHARS = 3;
 
+/** Trim a token's wrapping quote/hyphen runs and its possessive ending. */
+function trimTokenEdges(raw: string): string {
+  let start = 0;
+  while (start < raw.length && (raw[start] === "'" || raw[start] === '-')) start += 1;
+  let end = raw.length;
+  while (end > start && (raw[end - 1] === "'" || raw[end - 1] === '-')) end -= 1;
+  const trimmed = raw.slice(start, end);
+  return trimmed.endsWith("'s") ? trimmed.slice(0, -2) : trimmed;
+}
+
 /**
  * The words of a string, folded to the form two occurrences of one idea share.
  *
@@ -238,7 +248,7 @@ const MIN_TERM_CHARS = 3;
 export function contentTerms(text: string): string[] {
   const out: string[] = [];
   for (const raw of text.toLowerCase().match(/[a-z0-9][a-z0-9:'-]*/g) ?? []) {
-    const token = raw.replace(/^['-]+|['-]+$/g, '').replace(/'s$/, '');
+    const token = trimTokenEdges(raw);
     if (token.length < MIN_TERM_CHARS) continue;
     if (STOPWORDS.has(token)) continue;
     out.push(foldPlural(token));
@@ -279,7 +289,7 @@ function timestampOf(content: string): string | undefined {
  * newlines separate ideas rather than sentences.
  */
 function sentencesOf(content: string): string[] {
-  const body = content.replace(/^\[[^\]]*\]\s*[A-Za-z ]*:\s*/, '');
+  const body = content.replace(/^\[[^\]]*\]\s*(?:[A-Za-z][A-Za-z ]*)?:\s*/, '');
   return body
     .split(/(?<=[.!?])\s+|\n+/)
     .map((part) => part.trim())

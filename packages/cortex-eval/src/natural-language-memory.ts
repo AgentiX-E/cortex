@@ -3178,7 +3178,7 @@ export function parseQaAnswer(
   if (trimmed === '' || isAbstentionValue(trimmed, abstainToken)) {
     return null;
   }
-  const labelled = trimmed.match(/(?:^|\n)\s*(?:answer|final answer)\s*:\s*(.+?)\s*$/im);
+  const labelled = trimmed.match(/^[ \t]*(?:answer|final answer)[ \t]*:[ \t\r\n]*([^\r\n]+)$/im);
   const candidate = labelled ? labelled[1]!.trim() : trimNarration(trimmed, maxUnlabelledChars);
   if (candidate === '' || isAbstentionValue(candidate, abstainToken)) {
     return null;
@@ -3306,7 +3306,7 @@ export function parseAggregationAnswer(
   if (trimmed === '' || isAbstentionValue(trimmed, abstainToken)) {
     return null;
   }
-  const labelled = trimmed.match(/(?:^|\n)\s*(?:answer|final answer)\s*:\s*(.+?)\s*$/im);
+  const labelled = trimmed.match(/^[ \t]*(?:answer|final answer)[ \t]*:[ \t\r\n]*([^\r\n]+)$/im);
   const candidate = labelled ? labelled[1]!.trim() : lastNonEmptyLine(trimmed);
   if (candidate === '' || isAbstentionValue(candidate, abstainToken)) {
     return null;
@@ -3387,7 +3387,11 @@ function lastNonEmptyLine(text: string): string {
 
 /** Remove one layer of surrounding single/double quotes. */
 function stripWrappingQuotes(s: string): string {
-  return s.replace(/^["']+|["']+$/g, '');
+  let start = 0;
+  while (start < s.length && (s[start] === '"' || s[start] === "'")) start += 1;
+  let end = s.length;
+  while (end > start && (s[end - 1] === '"' || s[end - 1] === "'")) end -= 1;
+  return s.slice(start, end);
 }
 
 /**

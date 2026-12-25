@@ -99,8 +99,32 @@ export type OutputScanRequest = {
   minEchoChars?: number;
 };
 
-/** How a citation is written. Deliberately unlikely to occur in prose. */
-const CITATION = /\[\[([^\]]+)\]\]/g;
+/**
+ * How a citation is written. Deliberately unlikely to occur in prose.
+ *
+ * Read with `indexOf` rather than a regex: the lazy `[^]]+` form backtracks quadratically on a
+ * draft containing long runs of `[[`, and this scanner is linear on every input.
+ */
+function citationsIn(
+  draft: string,
+): { readonly index: number; readonly length: number; readonly id: string }[] {
+  const found: { readonly index: number; readonly length: number; readonly id: string }[] = [];
+  let cursor = 0;
+  while (cursor < draft.length) {
+    const open = draft.indexOf('[[', cursor);
+    if (open < 0) break;
+    const close = draft.indexOf(']]', open + 2);
+    if (close < 0) break;
+    const id = draft.slice(open + 2, close);
+    if (id.length > 0 && !id.includes(']')) {
+      found.push({ index: open, length: close + 2 - open, id });
+      cursor = close + 2;
+    } else {
+      cursor = open + 2;
+    }
+  }
+  return found;
+}
 
 /** How much of a match is quoted back. Enough to recognise, short enough to read. */
 const EXCERPT_LIMIT = 120;
@@ -297,14 +321,8 @@ export class OutputGuard {
         .filter((key): key is string => key !== undefined),
     );
 
-    for (const match of draft.matchAll(CITATION)) {
-      // `matchAll` always sets `index`; the type says it may be absent because `RegExp` and
-      // `String.match` share the shape. Casting here keeps the dead `?? 0` arm out of the report
-      // rather than leaving a branch nobody can execute.
-      const at = match.index as number;
-      // Group 1 always participates when the pattern matches (it requires one character); the
-      // optional type is an artefact of the shared `RegExpMatchArray` shape.
-      const id = (match[1] as string).trim();
+    for (const match of citationsIn(draft)) {
+      const id = match.id.trim();
       cited.add(id);
       if (known.has(id)) continue;
       findings.push({
@@ -312,7 +330,7 @@ export class OutputGuard {
         rule: null,
         policy: null,
         excerpt: id.slice(0, EXCERPT_LIMIT),
-        span: [at, at + match[0].length],
+        span: [match.index, match.index + match.length],
       });
     }
 

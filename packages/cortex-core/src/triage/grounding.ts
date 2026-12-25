@@ -264,8 +264,22 @@ function numbersIn(text: string): string[] {
 /** Letters only: what a word test should compare, without punctuation or possessives attached. */
 function wordsIn(text: string): string[] {
   return (text.match(/[A-Za-z][A-Za-z'’-]*/g) ?? []).map((word) =>
-    word.replace(/['’]s$/, '').replace(/['’-]+$/, ''),
+    trimTrailingRun(stripPossessive(word), "'’-"),
   );
+}
+
+/** Remove an English possessive ending; fixed-length, so a direct check rather than a regex. */
+function stripPossessive(word: string): string {
+  const lower = word.toLowerCase();
+  if (lower.endsWith("'s") || lower.endsWith('’s')) return word.slice(0, -2);
+  return word;
+}
+
+/** Strip a trailing run of characters without the quadratic backtracking of `[class]+$`. */
+function trimTrailingRun(text: string, characters: string): string {
+  let end = text.length;
+  while (end > 0 && characters.includes(text[end - 1] as string)) end -= 1;
+  return text.slice(0, end);
 }
 
 function lower(value: string): string {
@@ -383,7 +397,7 @@ export function contentGroundedIn(
 
   const atomWords = wordsIn(atom);
   for (const [index, word] of atomWords.entries()) {
-    const bare = word.replace(/['’-]+$/, '');
+    const bare = trimTrailingRun(word, "'’-");
     const folded = lower(bare);
 
     // A capitalised token is a name unless it opens the atom: a summary may start a sentence with any
@@ -472,10 +486,7 @@ function foldForRun(value: string): string {
   for (const [contraction, expansion] of CONTRACTIONS) {
     folded = folded.split(contraction).join(expansion);
   }
-  return folded
-    .replace(/\s+/g, ' ')
-    .replace(/[.!?,;:]+$/, '')
-    .trim();
+  return trimTrailingRun(folded.replace(/\s+/g, ' '), '.!?,;:').trim();
 }
 
 /**

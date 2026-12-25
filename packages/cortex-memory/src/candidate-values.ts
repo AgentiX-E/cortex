@@ -76,12 +76,27 @@ export function candidateValueKey(value: string): string {
   // Punctuation is stripped before and after the quote pass: a reply writes `"Spitfire".`, where the
   // period sits outside the closing quote, and a quote pass that only looked at the last character
   // would leave the quote in place.
-  const bare = collapsed.replace(/[.,;:!?]+$/g, '').trim();
-  const unquoted = bare.replace(/^["'\u2018\u201c]+|["'\u2019\u201d]+$/g, '').trim();
-  return unquoted
-    .replace(/[.,;:!?]+$/g, '')
-    .trim()
-    .toLowerCase();
+  const bare = trimTrailingRun(collapsed, '.,;:!?').trim();
+  const unquoted = trimSurroundingQuoteRuns(bare).trim();
+  return trimTrailingRun(unquoted, '.,;:!?').trim().toLowerCase();
+}
+
+/** Trim a trailing run without the quadratic backtracking of `[class]+$`. */
+function trimTrailingRun(text: string, characters: string): string {
+  let end = text.length;
+  while (end > 0 && characters.includes(text[end - 1] as string)) end -= 1;
+  return text.slice(0, end);
+}
+
+/** Remove leading and trailing runs of opening/closing quotation marks. */
+function trimSurroundingQuoteRuns(text: string): string {
+  const opening = `"'\u2018\u201c`;
+  const closing = `"'\u2019\u201d`;
+  let start = 0;
+  while (start < text.length && opening.includes(text[start] as string)) start += 1;
+  let end = text.length;
+  while (end > start && closing.includes(text[end - 1] as string)) end -= 1;
+  return text.slice(start, end);
 }
 
 /**

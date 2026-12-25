@@ -24,6 +24,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 # The repo is derived from `origin`, not written down here.
@@ -48,11 +49,20 @@ def _origin() -> tuple[str, str]:
         )
     for line in listed.splitlines():
         url = line.strip()
-        if "github.com" in url:
-            path = url.split("github.com", 1)[1].lstrip(":/").removesuffix(".git")
-            owner, _, name = path.partition("/")
-            if owner and name:
-                return f"{owner}/{name}", "master"
+        if not url:
+            continue
+        if url.startswith("git@github.com:"):
+            path = url[len("git@github.com:") :]
+        else:
+            parsed = urllib.parse.urlparse(url)
+            host = (parsed.hostname or "").lower()
+            if parsed.scheme not in ("https", "http", "ssh", "git") or host != "github.com":
+                continue
+            path = parsed.path.lstrip("/")
+        path = path.removesuffix(".git")
+        owner, _, name = path.partition("/")
+        if owner and name and "/" not in name:
+            return f"{owner}/{name}", "master"
     sys.exit("origin is not a github.com remote; refusing to guess a repository")
 
 

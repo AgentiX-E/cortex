@@ -166,7 +166,7 @@ export function hasSecondEventReference(
  * (e.g. `[2023/03/04 (Sat) 22:43]`). Returns `''` when no date is present.
  */
 export function normalizeDate(raw: string): string {
-  const match = raw.trim().match(/^\s*\[?\s*(\d{4})\/(\d{2})\/(\d{2})/);
+  const match = raw.trim().match(/^\[?\s*(\d{4})\/(\d{2})\/(\d{2})/);
   return match ? `${match[1]}/${match[2]}/${match[3]}` : '';
 }
 

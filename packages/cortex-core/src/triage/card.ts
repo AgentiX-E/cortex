@@ -816,7 +816,9 @@ export class CardQueue {
 
 /** A table cell cannot carry a pipe or a newline; the text is the user's, so both are possible. */
 function escapeCell(text: string): string {
-  return text.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
+  // Backslashes first: escaping a pipe into `\|` after an existing backslash would make `\\|`,
+  // which a Markdown table reads as a literal backslash followed by an unescaped cell separator.
+  return text.replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');
 }
 
 /**

@@ -322,6 +322,13 @@ describe('O2: attribution', () => {
     // does not satisfy the requirement either, so the draft is still unattributed.
     const empty = guard.scan('Roadmap [[]].', { task: 'shared', window });
     expect(kinds(empty)).toEqual(['unattributed']);
+
+    // A marker that never closes, and one whose body carries a stray `]`, are both ignored rather
+    // than treated as unknown citations: there is no resolvable id to report.
+    const unclosed = guard.scan('Roadmap [[ never closes.', { task: 'shared', window });
+    expect(kinds(unclosed)).toEqual(['unattributed']);
+    const malformed = guard.scan('Roadmap [[a]b]].', { task: 'shared', window });
+    expect(kinds(malformed)).toEqual(['unattributed']);
   });
 });
 

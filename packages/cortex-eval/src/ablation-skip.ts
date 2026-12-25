@@ -58,20 +58,49 @@ export type AblationSkipRecord = {
  * failure that is not a coverage shortfall.
  */
 export function parseMissingCohortMembers(message: string): string[] {
-  const match = /\bpresent,\s*missing\s+([^.]*)\./.exec(message);
-  if (match === null) {
+  const named = missingCohortText(message);
+  if (named === null) {
     return [];
   }
-  // The capture group is mandatory in this pattern and cannot be absent when
-  // `match` is non-null, so no `?? ''` fallback is needed: an optional chain
-  // here would be unreachable defensive code, and an unreachable branch in a
-  // parser is worse than none because it hides a pattern change that dropped
-  // the group.
-  const named = match[1] as string;
   return named
     .split(',')
     .map((id) => id.trim())
     .filter((id) => id.length > 0);
+}
+
+/**
+ * The captured text between `present, missing ` and its sentence period, scanned in linear time.
+ * The previous regex carried both `\s*` and `\s+` around the fixed word `missing` and let the
+ * static analyser flag it as a polynomial backtracking shape; the word-by-word scan cannot split
+ * whitespace between alternatives.
+ */
+function missingCohortText(message: string): string | null {
+  const marker = 'present,';
+  let from = 0;
+  for (;;) {
+    const at = message.indexOf(marker, from);
+    if (at < 0) return null;
+    const previous = at > 0 ? (message[at - 1] as string) : '';
+    const boundary = previous === '' || !/[A-Za-z0-9_]/.test(previous);
+    if (boundary) {
+      let cursor = at + marker.length;
+      while (cursor < message.length && isWhitespace(message[cursor] as string)) cursor += 1;
+      if (message.startsWith('missing', cursor)) {
+        cursor += 'missing'.length;
+        const whitespaceStart = cursor;
+        while (cursor < message.length && isWhitespace(message[cursor] as string)) cursor += 1;
+        if (cursor > whitespaceStart) {
+          const period = message.indexOf('.', cursor);
+          if (period >= 0) return message.slice(cursor, period);
+        }
+      }
+    }
+    from = at + 1;
+  }
+}
+
+function isWhitespace(character: string): boolean {
+  return /\s/.test(character);
 }
 
 /**
