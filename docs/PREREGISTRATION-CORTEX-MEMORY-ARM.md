@@ -41291,7 +41291,8 @@ rather than the room; `MR` moves −0.21 points (121 × 4), the only capability 
 `INPUTS`; the re-recorded `tools/arm-config-baseline.json` (`run 51813616563`, `accuracy` 0.9325 and
 `promptTokensPerQuestion` 5,939); `REGISTERED_ROOMS['multi-session']` in
 `packages/cortex-memory/src/rooms.ts`; and the retirement of the room row in `tools/arm-adoptions.json`
-with `retiredBy: 51813616563`. `REGISTERED_ARM.maxPromptCharsByRoute` reads the constant, so the product's
+with `retiredBy: 51813616563`; that row also records the withdrawn objection (the 24,000 cell's −6.20
+`MR` points priced a 47% cut, while this cell cuts 13,460 characters and loses −0.21). `REGISTERED_ARM.maxPromptCharsByRoute` reads the constant, so the product's
 default table follows the adoption without a second edit. The three workflows that reproduce older
 readings keep the 48,460 table they measured: `lexical-recall.yml` already carried a departure and
 `semantic-carry.yml` now carries one; `provider-portability.yml` follows the shipped table.
