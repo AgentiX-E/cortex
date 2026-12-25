@@ -145,3 +145,33 @@ lever and not a candidate mechanism. No default changed: the contract stays sele
 confirmation with the fingerprint re-read is the registered next step, not this round's dispatch. Evidence:
 `cortex-docs/evidence/longmemeval/compact-rendering-retest.json`; pre-registration:
 `cortex-docs/docs/PREREGISTRATION-COMPACT-RENDERING-RETEST.md`.
+
+## Full 500 x 4 confirmation (round 162)
+
+The registered next step was taken: two arms at one head (`43ac6dc4`), all six routes, 500 questions x 4
+repetitions, control `evidence-blocks-unsourced` (run `51760367627`) against treatment `evidence-blocks-compact`
+(run `51767211533`).
+
+| reading | control | treatment | difference |
+| --- | ---: | ---: | ---: |
+| pooled accuracy (2,000 judgments) | 1,871/2,000 = **93.55%** | 1,875/2,000 = **93.75%** | **+0.20 points** |
+| majority verdict (500 questions) | 473 | 472 | -1 (up 4 / down 5, McNemar p = 1.0) |
+| prompt tokens (feature side) | 14,610,188 | 13,238,107 | **-9.39%** |
+| prompt tokens per question per run (`C1`) | 7,305.1 | **6,619.1** | -9.39% |
+| delivered turns, mean | 85.3 | 94.2 | **+10.4%** |
+| delivered characters, median | 23,811.5 | 23,810.5 | the room is full |
+
+**Same mechanism, smaller share.** On `MR` alone the saving was -14.22%; across the file it is -9.39%,
+because the label share of the five other routes is 2.8-3.1% against `MR`'s 10.51%. The freed characters are
+again bought back as turns (+10.4%) inside the same character room. Per capability: IE 95.33 -> 96.00,
+MR 90.91 -> 89.26, KU 90.28 -> 90.28, TR 94.49 -> 95.28, ABS 100 -> 100; every gate threshold holds.
+
+**The bill again moves the other way.** Control 10.20 CNY against treatment 13.23 on list prices, because the
+control prompts hit the provider prefix cache at 93.9% and the treatment's are new text at 82.2%. The
+mechanism measure is prompt tokens.
+
+**What this licenses.** All five criteria (F1-F5) pass, so adopting the contract as the registered
+`promptContract` is authorised; the adoption itself is deferred to the next round because re-recording the
+baseline from this artifact would also move `judge.source` (`reader -> pinned`) and refresh schema fields
+that the reading did not move. Evidence: `cortex-docs/evidence/longmemeval/compact-full-confirmation.json`;
+pre-registration: `cortex-docs/docs/PREREGISTRATION-COMPACT-FULL-CONFIRMATION.md`.

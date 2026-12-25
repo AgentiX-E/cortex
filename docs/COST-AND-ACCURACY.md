@@ -869,3 +869,19 @@ contract that is already implemented, already measured at 121 × 4, and unadopte
 inside its noise band. **Nobody has dispatched the pair** — the row is arithmetic over two readings, not a
 reading, and adopting the contract would move `S1` off `48098500569` and every fingerprint-pinned evidence
 file with it. It is recorded as the price of the next attempt, which is what §15 said this file owes.
+
+## 18. The full-file compact saving, and what is left of `C1`
+
+Section 17.3 priced `C1` from projections. The full 500 x 4 confirmation (round 162: runs `51760367627`
+control and `51767211533` treatment, head `43ac6dc4`) replaces the projection with a reading: the compact
+rendering cuts **prompt tokens per question per run from 7,305.1 to 6,619.1 (-9.39%)** at **93.55% -> 93.75%**
+(pooled; majority 473 -> 472, McNemar p = 1.0). The `MR` share was -14.22%; across the file the saving is
+smaller because five of the six routes carry only 2.8-3.1% label characters.
+
+The `C1` target is 6,000, so **619 tokens** remain. On section 17.3's coefficients
+(`tokens = 4,284.7 + 0.242 * room / 3.856`, i.e. 0.0628 tokens per `multi-session` character) that is about
+9,860 characters of `multi-session` room: **48,460 -> ~38,600**, which section 15's measured exchange rate
+(0.835 points per 1,000 tokens) prices at about **-0.52 points** — 93.75% -> ~93.2%, still above the 91.0
+gate. Adopting the contract is authorised and deferred (see section 17.3 and the pre-registration
+`cortex-docs/docs/PREREGISTRATION-COMPACT-FULL-CONFIRMATION.md`); the row still reads 7,326 until the
+adoption lands, because `cost.json` is pinned to the registered run.
