@@ -1609,6 +1609,11 @@ export const CRITERIA: readonly Criterion[] = [
     threshold: 0.88,
     unit: 'ratio',
     kind: 'aim',
+    // Accepted with the delivery change its own on-miss names. The reading -- 39.55% against 88.0% -- is a
+    // pass/fail miss either way, because the bare construction stays the conformance profile the manual
+    // labels with that number; closing it as `accept` records the decision that the row is priced and the
+    // Quick Start now passes `index` (round 166) rather than asking the arm to be green.
+    accepted: true,
     // No competitor rows, deliberately. Every other benchmark row places this arm against a system built by
     // someone else; this one places it against the other two arms of the same product, and a peer figure would
     // invite a gap that is not a gap -- the difference between bare and ranked is not a difference in readers,
@@ -1627,7 +1632,9 @@ export const CRITERIA: readonly Criterion[] = [
       'against a ceiling of 92.1%. At or above the threshold the conclusion inverts and is worth more than the ' +
       'row: it would mean the room itself carries the answer on enough questions that ranking cannot be shown ' +
       'to matter, which is a statement about the budget rather than about the ranker and has to be read beside ' +
-      '`C1` and `S10`.',
+      '`C1` and `S10`. The delivery change is in place (round 166): `USER-MANUAL.md` §6 passes `index` in its ' +
+      'minimal example -- lexical, so no embedder is required -- and §6.6 labels the bare profile `39.55%`. The ' +
+      'reading and the threshold are unchanged; only the consequence is now applied.',
   },
 
   // ---- the second absent-mechanism row, registered after the first one was priced (§27) -----------

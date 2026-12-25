@@ -592,6 +592,7 @@ const memory = new CortexMemory({
   llm,
   now: Date.UTC(2026, 0, 1),
   gate: { threshold: 0, retrievalThreshold: 0, sessionBudget: 64 },
+  index: { k: 64 }, // lexical ranking; add `embed` for the vector channel
 });
 
 const answer = await memory.answerSessions('How many cities did I live in?', [
@@ -608,6 +609,8 @@ Three fields are required and each is required for a reason:
   two runs of one fixture disagree.
 - **`gate`** is explicit because a memory layer with an implicit threshold is a layer whose behaviour
   cannot be reproduced from its configuration.
+
+`index` is the fourth field an answering deployment passes. Without it (and without a `relevanceFor`), `CortexMemory` ranks nothing and spends the arrival-order prefix — the `S11` arm reads **39.55%** on LongMemEval-S against 93.25% for the registered arm, so the bare construction is a conformance check rather than a shippable configuration. The index is lexical by default and needs no embedder; add `embed` for a vector channel, or let `assembleMemory({ profile: 'reader' })` build it for you (§6.6).
 
 ### 6.1 `CortexMemoryOptions`
 

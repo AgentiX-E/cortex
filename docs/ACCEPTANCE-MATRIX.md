@@ -42,8 +42,10 @@ unrun    no value could be computed — reported, never counted as a pass
 - **`aim`** — a number not yet reached. Missing it is the work; it is printed and does not block, because a
   build that cannot be green while the project is honest teaches people to delete rows.
 - **`accepted`** — a known miss the project decided not to fix, with the reason in `onMiss`. Printed as
-  `accept`, never blocking, never deleted. There is currently one: `R1`, the abstention-recovery pass that
-  measured net **−1**.
+  `accept`, never blocking, never deleted. There are two. `R1` is the abstention-recovery pass that measured
+  net **−1**. `S11` is the unranked bare construction, **39.6%** against 88.0%: its on-miss delivery change
+  landed in round 166 -- the Quick Start passes `index` -- so the row now prices the conformance profile the
+  manual labels with that number rather than staying an open aim.
 
 ## 3. The matrix
 
@@ -77,7 +79,7 @@ unrun    no value could be computed — reported, never counted as a pass
 | S17 | <!-- reading:S17 -->1.75   | ≥ +5      | aim    | query expansion on the product’s ranking | LongMemEval-S, the `MR` cell, 121 questions, `queryExpansion: llm` as the one departure from the registered table, paired against a control dispatched at the same sha, **and** a bill ≤ 1.15× that control’s, **and** `selfIndex.queries > selfIndex.indexes` |
 | S19 | <!-- reading:S19 -->7 | ≥ 5 | pass | single-session preference | LongMemEval-S `IE`, the 30 questions whose gold states a preference, run 45297492685 paired by question against the archived `S16` on the same 150, same reader, same judge, the evidence byte-identical on 26 of the 30 |
 | S10 | <!-- reading:S10 -->3      | ≥ -5      | pass   | turn window                            | LongMemEval-S, 500 questions, two dispatches paired, same cap |
-| S11 | <!-- reading:S11 -->39.6%   | ≥ 88.0%   | aim    | end-to-end memory, no ranking configured | LongMemEval-S, 500 questions, `relevanceSignal: none`, the arm default |
+| S11 | <!-- reading:S11 -->39.6%   | ≥ 88.0%   | accept | end-to-end memory, no ranking configured | LongMemEval-S, 500 questions, `relevanceSignal: none`, the arm default |
 | S12 | <!-- reading:S12 -->-2    | ≥ -5      | pass   | semantic layer, paired                 | LongMemEval-S, 500 corpora asked twice over one store, four repetitions, carry on against off, paired on the second window |
 | S13 | <!-- reading:S13 -->27    | ≥ 1       | pass   | semantic layer, reach                  | the `semanticCarry: true` arm of S12, prompts whose window still carried the authorised record, summed over every worker instance |
 | S14 | <!-- reading:S14 -->91.3% | ≥ 88.0%   | pass   | index channel, no vector channel       | LongMemEval-S, 500 questions, `CORTEX_MEMORY_INDEX_EMBEDDING=none` and the `bm25` weighting a lexical-only index defaults to (run `51709656128`), the same reader, judge and prompt as S1 and S9 |
@@ -102,7 +104,7 @@ and they differ in nothing else: same dataset, same reader, same judge, same pro
 
 | row | `relevanceSignal` | who ranks | reading |
 | --- | --- | --- | --- |
-| `S11` | `none`, the arm **default** | nobody: the budget spends the arrival-order prefix | `unrun` |
+| `S11` | `none`, the arm **default** | nobody: the budget spends the arrival-order prefix | **39.6%** (run `51813616563`) |
 | `S9`  | `self-index` | the product -- `SearchIndex`, 560 lines: postings, optional vector channel, RRF, optional rerank | `unrun` (a 200 x 2 screening pair reads **-1.50 questions, p = 1.0**) |
 | `S1`  | `retrieval-anchored` | the harness -- `cortex-eval`'s relevance index | **91.1%**, gate |
 
