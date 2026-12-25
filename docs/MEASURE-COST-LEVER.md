@@ -271,3 +271,52 @@ headroom, not only the cost.
 The consequence is that `C1` and `S3` cannot both be satisfied here, which no row in this repository said before:
 `S3` needs `MR` at a room it already has and does not reach 85% in, and that room alone exceeds `C1`. What the
 same document prices is the exit — 3,703 tokens per question for a window sized to its own evidence.
+
+## 9. Addendum (round 159): what the presentation can and cannot buy
+
+`C1` asks for 6,000 prompt tokens per question at the registered accuracy, i.e. a cut of 1,326 tokens
+(18%) from the registered **7,326**. Section 2 priced the room as the lever that moves accuracy; this
+section prices the other candidate the matrix had never quantified: the **characters the renderer spends
+without carrying an answer**.
+
+**The measurement.** On the `S14` lexical-arm artifact (500 questions, four repetitions, `relevanceSignal:
+self-index`, `indexEmbedding: none`) the delivered turns hold **19,699,263 characters**, of which
+**1,664,813 (8.45%)** are the per-turn label the layout prints before the first word —
+`[YYYY/MM/DD (Day) HH:MM] user: ` or its assistant form. By capability:
+
+| capability | delivered chars | label share | weekday share of label |
+| --- | ---: | ---: | ---: |
+| `MR` | 6,818,271 | **10.51%** | 3.23% |
+| `TR` | 7,307,209 | **10.69%** | 3.23% |
+| `IE` | 3,316,867 | 3.11% | 2.97% |
+| `KU` | 1,593,625 | 2.81% | 2.96% |
+| `ABS` | 663,291 | 2.87% | 2.96% |
+
+The two routes that spend the most turns (`MR`, `TR`) spend the largest share on the label, and the label
+is not free text: the weekday name alone is **53,268 characters (3.20% of every label, 0.27% of all
+turns)** and appears nowhere any answer can read it.
+
+**The ceiling.** `tools/token-basis.json` records that the registered arm's prompt is **97.2% evidence**
+(8,941 of 9,201 tokens on run `42533236864`; the published 7,326 has the same 2.8% overhead). A label is
+inside the evidence share, so the whole of the presentation is worth at most its character share:
+
+- stripping every per-turn label would save at most **~8% of prompt tokens** — and would delete the dates
+  that `TR` answers are made of, so it is not a candidate;
+- removing only the weekday (the lossless part) is 0.27% of turns, about **20 tokens per question**;
+- rewriting the label to a shorter stamped form (`MM/DD HH:MM u:`) is the largest lossless option and
+  still only **3-5% of characters**, i.e. roughly **220-370 tokens per question** against the 1,326 the
+  row asks for.
+
+**What follows.** A `C1` that needs 6,000 cannot be reached by rendering the same evidence more tightly:
+at least 13 of the 18 points would still have to come out of the evidence itself, which is the room, and
+`S15`/`S16` priced that exchange at about **1.0 accuracy point per 1,000 tokens**. The presentation is
+therefore recorded as a **closed lever** rather than an untested one, and no dispatch is made for it: a
+format change would also move every `promptDigest` on record, so its price includes re-reading every
+500-question row, not only a run.
+
+**The ledger arithmetic.** `C1` thus joins `S3` (see §8) in a class the matrix has said out loud since
+`MEASURE-COST-FLOOR.md`: the row is a frontier trade rather than a defect. The two ways to change what it
+prints are (a) adopt a narrower room map — the trade priced at ~-1.2 points for ~5,830 tokens, which
+would move `S1` off `48098500569` and requires re-reading every fingerprint-pinned evidence file — or
+(b) leave the row as the measured miss it is and record the trade. Neither is taken in this round; both
+are decisions for the owner of the frontier, not editing choices.
