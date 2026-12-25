@@ -197,9 +197,9 @@ class TestTheRenderingIsPriced:
 
     def test_the_resolution_pairing_is_priced_from_the_layered_shape(self, dispatch, capsys):
         # The pairing whose instrument *is* the rendering: 500 questions x 4 passes at `layered`
-        # is 9.99 CNY at the compact contract's bill, against 14.26 at the raw control. Pricing it
-        # at the control is the pair's own defect -- a delta of one rendering form measured against
-        # a price of the other.
+        # is 13.23 CNY at the compact contract's first pass, against 14.26 at the raw control.
+        # Pricing it at the control is the pair's own defect -- a delta of one rendering form
+        # measured against a price of the other.
         inputs = dict(dispatch.INPUTS)
         inputs["pairing"] = "resolution"
         inputs["capability"] = "all"
@@ -209,7 +209,7 @@ class TestTheRenderingIsPriced:
         assert dispatch.projected_spend(inputs, 1000.0) is None
         printed = capsys.readouterr().out
         assert "rendering: layered" in printed
-        assert "9.99" in printed
+        assert "13.23" in printed
 
     def test_the_carry_pairing_is_priced_from_the_control_shape(self, dispatch, capsys):
         inputs = dict(dispatch.INPUTS)

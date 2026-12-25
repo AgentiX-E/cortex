@@ -116,34 +116,35 @@ class TestTheBaselineBillsEveryRendering:
         assert raw["source"] == baseline["runId"]
 
     def test_the_layered_shape_is_the_four_pass_arm_that_billed_it(self):
-        """The five numbers the compact contract billed, pinned so a refresh is a decision.
+        """The five numbers of the compact contract's first full pass, pinned so a refresh is a decision.
 
         They are not a sample: 500 questions x 4 passes, both arms and the judge, which is what the
         dispatch priced. The shape was `48098500569` (17,642,247 / 13,566,241 / 2,097,265) until the
-        `evidence-blocks-compact` adoption superseded the contract it billed; its replacement is
-        `51794300574`, the registered contract's full pass, whose bill is section 20 of
-        `COST-AND-ACCURACY.md`. If this block is refreshed again, the section that records the new
-        bill is the one that has to change this test -- in the same commit, with the balance delta
-        beside it (27.26 before the dispatch, 16.83 after).
+        `evidence-blocks-compact` adoption superseded the contract it billed. It was first refreshed
+        to the same contract's *repeat* pass `51794300574` (16,336,356 / 15,265,957 / 1,600,328,
+        9.99 CNY, 93.4% hit); that warm shape let the round-164 room-trim dispatch through and it
+        died 402 at call 4018, because a changed prompt pays the cold fill. The shape is now that
+        contract's **first** pass, `51767211533` (13.23 CNY, 82.2% hit), whose arithmetic the pair
+        evidence already carries. Section 21 of `COST-AND-ACCURACY.md` is the record.
         """
         layered = _shapes()["layered"]
-        assert layered["source"] == "51794300574"
+        assert layered["source"] == "51767211533"
         assert layered["questions"] == 500
         assert layered["runs"] == 4
-        assert layered["promptTokens"] == 16_336_356
-        assert layered["cacheHitPromptTokens"] == 15_265_957
-        assert layered["completionTokens"] == 1_600_328
+        assert layered["promptTokens"] == 16_382_777
+        assert layered["cacheHitPromptTokens"] == 13_459_180
+        assert layered["completionTokens"] == 1_562_964
 
     def test_the_two_shapes_are_not_proportional(self):
         """The reason the shape is not derived from the file average.
 
         Under the pre-compact contract `layered` spent **less** prompt and was billed **more**
         (17.16 against 14.26): the uncached share costs 2 CNY/M and it went from 1.08M to 4.08M
-        while the total fell. Under the compact contract the totals fell in every column, so the
-        direction of the bill reversed -- 9.99 against 14.26 -- and the ratios still do not agree:
-        `layered` is 0.60x of `raw`'s prompt, 0.70x of its completion, and its uncached **share**
-        (6.6%) is 1.7x `raw`'s (4.0%). No single factor converts one shape into the other, which is
-        what a test comparing prompt totals alone would have certified.
+        while the total fell. Under the compact contract at its first pass the totals fell in every
+        column -- 13.23 against 14.26 -- and the ratios still do not agree: `layered` is 0.60x of
+        `raw`'s prompt, 0.68x of its completion, and its uncached **share** (17.8%) is 4.5x `raw`'s
+        (4.0%). No single factor converts one shape into the other, which is what a test comparing
+        prompt totals alone would have certified.
         """
         raw, layered = _shapes()["raw"], _shapes()["layered"]
         assert layered["promptTokens"] < raw["promptTokens"]
@@ -161,8 +162,8 @@ class TestTheProjectionUsesTheShapeItWasAskedFor:
     def test_a_layered_cli_dispatch_is_priced_from_the_layered_shape(self):
         result = _cli("--report", str(BASELINE), "--rendering", "layered", "--limit", "500", "--runs", "4")
         assert result.returncode == 0, result.stderr
-        assert "9.99" in result.stdout, result.stdout
-        assert "51794300574" in result.stdout, 'the log has to name the bill it priced'
+        assert "13.23" in result.stdout, result.stdout
+        assert "51767211533" in result.stdout, 'the log has to name the bill it priced'
         assert "14.26" not in result.stdout
 
     def test_a_raw_cli_dispatch_is_priced_from_the_raw_shape(self):
@@ -177,9 +178,10 @@ class TestTheProjectionUsesTheShapeItWasAskedFor:
         assert raw.returncode == 0 and layered.returncode == 0
         raw_total = float(re.search(r"TOTAL\s+([\d.]+) CNY", raw.stdout).group(1))
         layered_total = float(re.search(r"TOTAL\s+([\d.]+) CNY", layered.stdout).group(1))
-        # The compact contract reversed the sign of the gap (layered is the cheaper rendering now);
-        # the property this holds is that the two prices are not the same number read twice.
-        assert abs(layered_total - raw_total) > 2.0
+        # The compact contract's first pass is 1.03 CNY under the raw shape (13.23 against 14.26):
+        # the gap narrowed and changed sign, and the property this holds is that the two prices are
+        # not the same number read twice.
+        assert abs(layered_total - raw_total) > 1.0
 
     def test_a_projection_that_does_not_say_which_rendering_is_refused(self):
         """Not defaulted to `raw`, and not defaulted to the registered rendering either.
@@ -285,7 +287,7 @@ class TestTheLogNamesTheShape:
         result = _cli("--report", str(BASELINE), "--rendering", "layered", "--limit", "500", "--runs", "4")
         assert result.returncode == 0, result.stderr
         assert "rendering: layered" in result.stdout
-        assert "51794300574" in result.stdout
+        assert "51767211533" in result.stdout
 
     def test_an_artifact_projection_says_which_rendering_it_read(self):
         artifact = REPO / "tools" / "__tests__" / "fixtures" / "spend-projection-42467.json"

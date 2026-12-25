@@ -12,7 +12,7 @@
   "cacheHitPromptTokens": 26154285
  },
  "renderings": {
-  "note": "One billed shape per rendering the product can run, because the bill is not proportional to the prompt. Section 236.150 measured it: the four-pass `layered` arm spends fewer prompt tokens than `42467` and was billed more under the contract before `evidence-blocks-compact`, because a cached input token is priced at 0.2 CNY/M against 2 for an uncached one and `layered` prints each question's room by form, cutting the common prefix between questions into pieces (at `48098500569`: cache hit 96.0% -> 76.9%, uncached prompt 1.09M -> 4.08M). `spend-projection.mjs` therefore prices a dispatch only from the shape of the rendering that dispatch will run, and refuses a file-scaled projection that does not name one. `raw` is `42467` and must stay byte-equal to `llmUsage` above -- one bill, one copy, asserted by `test_spend_rendering.py`. `layered` is `51794300574`: 500 questions x 4 passes, both arms and the judge, 16,336,356 prompt / 15,265,957 cached / 1,600,328 completion tokens, 9.99 CNY at list price (the account read 27.26 CNY before the dispatch and 16.83 after it). It was refreshed from `48098500569` (17,642,247 / 13,566,241 / 2,097,265, 17.16 CNY at list price) after the `evidence-blocks-compact` adoption superseded the contract the old shape priced: the stale shape projected 17.16 CNY against a 16.83 balance and refused a dispatch the account could pay for. Cache temperature is a property of the prompt history and not of the contract -- the same compact contract billed 13.23 CNY at list price on its first full pass (`51767211533`, 82.2% hit) and 9.99 on this one (93.4% hit). Section 20 of COST-AND-ACCURACY.md is the record.",
+  "note": "One billed shape per rendering the product can run, because the bill is not proportional to the prompt. Section 236.150 measured it: the four-pass `layered` arm spends fewer prompt tokens than `42467` and was billed more under the contract before `evidence-blocks-compact`, because a cached input token is priced at 0.2 CNY/M against 2 for an uncached one and `layered` prints each question's room by form, cutting the common prefix between questions into pieces (at `48098500569`: cache hit 96.0% -> 76.9%, uncached prompt 1.09M -> 4.08M). `spend-projection.mjs` therefore prices a dispatch only from the shape of the rendering that dispatch will run, and refuses a file-scaled projection that does not name one. `raw` is `42467` and must stay byte-equal to `llmUsage` above -- one bill, one copy, asserted by `test_spend_rendering.py`. `layered` is `51767211533`, the registered compact contract's first full pass: 500 questions x 4 passes, both arms and the judge, 16,382,777 prompt / 13,459,180 cached / 1,562,964 completion tokens, 13.23 CNY at list price (the pair evidence carries the same arithmetic, `compact-full-confirmation.json`). It is the first pass rather than the warm repeat because the cache is keyed on the prompt: the same contract's second full pass (`51794300574`, 93.4% hit) billed 9.99 CNY, and a dispatch that changes prompt text pays the first-time fill -- the round-164 room-trim run (`51803596155`) was projected at 9.99 from that warm pass, died 402 at call 4018, and its partial extrapolates to 13.19 CNY. Section 21 of COST-AND-ACCURACY.md is the record; the shape prices a cold arm, which is every arm that is not a rerun of the registered text.",
   "shapes": {
    "raw": {
     "source": "42467",
@@ -23,12 +23,12 @@
     "completionTokens": 2291325
    },
    "layered": {
-    "source": "51794300574",
+    "source": "51767211533",
     "questions": 500,
     "runs": 4,
-    "promptTokens": 16336356,
-    "cacheHitPromptTokens": 15265957,
-    "completionTokens": 1600328
+    "promptTokens": 16382777,
+    "cacheHitPromptTokens": 13459180,
+    "completionTokens": 1562964
    }
   }
  },

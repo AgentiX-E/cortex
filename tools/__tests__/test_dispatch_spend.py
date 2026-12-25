@@ -10,10 +10,10 @@ repair: a dispatch is billed when it starts, and a run whose configuration was w
 produces an artifact that says so.
 
 The archive makes the size of that gap a number rather than an argument. One full pass of the
-cortex-memory A/B -- the configuration `INPUTS` carries -- costs 9.99 CNY at the registered
-`layered` rendering, and the screening configuration that answers the same question about a change
-costs 2.00 CNY. Both are one line of input, both print the same "dispatching" banner, and nothing
-in the log distinguished them.
+cortex-memory A/B -- the configuration `INPUTS` carries -- costs 13.23 CNY at the registered
+`layered` rendering (its first pass, the price of a cold arm), and the screening configuration that
+answers the same question about a change costs 2.65 CNY. Both are one line of input, both print the
+same "dispatching" banner, and nothing in the log distinguished them.
 
 ## Why the gate is on the projection and not on the inputs
 
@@ -114,13 +114,13 @@ class TestProjectedSpend:
         inputs = dict(dispatch.INPUTS)
         inputs["limit"] = "200"
         inputs["ablation_runs"] = "2"
-        # Returns rather than raises: 2.00 CNY at the registered rendering is under the 4.00 ceiling,
+        # Returns rather than raises: 2.65 CNY at the registered rendering is under the 4.00 ceiling,
         # which is what that ceiling is for -- the screening run has to pass *without* a typed budget,
         # or every cheap dispatch would need one and the gate would stop being a default.
         assert dispatch.projected_spend(inputs, dispatch.DEFAULT_BUDGET_CNY) is not None
         printed = capsys.readouterr().out
         assert "rendering: layered" in printed
-        assert "2.00" in printed
+        assert "2.65" in printed
 
     def test_the_full_pass_passes_when_the_budget_says_so(self, dispatch):
         inputs = dict(dispatch.INPUTS)

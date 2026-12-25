@@ -918,7 +918,7 @@ Three things moved that are worth naming where the bill is read:
 What is left of `C1` is section 18's 619 tokens (~9,860 characters of `multi-session` room, ~−0.52 points
 at section 15's exchange rate), still a separate registration and not part of this adoption.
 
-## 20. The layered shape refreshed to the compact contract, after the stale one refused a payable dispatch
+## 20. The layered shape refreshed to the compact contract
 
 Round 163 adopted `evidence-blocks-compact` and moved `C1` from 7,326 to 6,619, but
 `renderings.shapes.layered` stayed on `48098500569`, the pre-compact bill. When the round-164 treatment
@@ -928,37 +928,74 @@ was dispatched at head `06330e61`, the balance gate refused it before any call:
 balance 16.83 CNY is below the 17.16 CNY this dispatch is projected to spend (short by 0.33 CNY)
 ```
 
-The account could afford the run. A compact full pass is **9.99 CNY**, and 16.83 covers it by 6.84;
-the gate was reading a contract the repository no longer runs. Refresh, then, not a top-up.
+The account could afford the run. A compact full pass bills **9.99 CNY** on a warm cache and 16.83
+covered it by 6.84; the gate was reading a contract the repository no longer runs. The shape was
+refreshed to `51794300574`, the round-164 control: 500 questions x 4 passes, both arms and the judge,
+head `06330e61`, `memoryArmConfig` equal to the registered record up to the census fields.
 
 | | before (`48098500569`) | after (`51794300574`) |
 | --- | ---: | ---: |
 | contract | `evidence-blocks-unsourced` | `evidence-blocks-compact` |
-| prompt tokens | 17,642,247 | **16,336,356** |
-| prefix-cache hits | 13,566,241 (76.9%) | **15,265,957 (93.4%)** |
-| completion tokens | 2,097,265 | **1,600,328** |
-| CNY at the 2026-11-09 list price | 17.16 | **9.99** |
-| account across the run | — | 27.26 → 16.83 (10.43) |
+| prompt tokens | 17,642,247 | 16,336,356 |
+| prefix-cache hits | 13,566,241 (76.9%) | 15,265,957 (93.4%) |
+| completion tokens | 2,097,265 | 1,600,328 |
+| CNY at the 2026-11-09 list price | 17.16 | 9.99 |
+| account across the run | — | 27.26 -> 16.83 |
 
-**What the new shape is.** `51794300574` is the round-164 control: 500 questions x 4 passes, both arms
-and the judge, head `06330e61`, `memoryArmConfig` equal to the registered record up to the census
-fields — the same count the `raw` shape has always claimed (`42467`, unchanged, 14.26 CNY). The `raw`
-projection is still 14.26, so the two renderings now differ by **4.27 CNY in the other direction**: the
-compact rendering spends 40% fewer prompt tokens and is billed 30% less than the old `raw` bill.
+The `raw` shape (`42467`, 14.26 CNY) and the capability bills are unchanged. Three test files moved
+with the shape: `test_spend_rendering.py` pinned the new five numbers, `test_dispatch_spend.py` moved the
+screening price 3.43 -> 2.00 CNY, `test_semantic_carry_spend.py` moved the resolution pair 17.16 -> 9.99.
+The dispatch it admitted was run `51803596155`, and the account could not pay for that one either --
+section 21 is what happened, and why `51794300574` was not the right source after all.
 
-**What the number is not.** Cache temperature is a property of the prompt history, not of the contract
-(`AUDIT-CACHE-WARMTH.md`: the cache is keyed on the prompt). The same compact contract billed **13.23
-CNY** on its first full pass (`51767211533`, 82.2% hit) and **9.99** on this one (93.4% hit), because
-the second pass found the prefixes the first had sent. A dispatch whose evidence text changes pays
-that first-time fill on the changed questions, so 13.23 is the nearer bound for a cold arm and 9.99 for
-the registered one. The shape records the registered contract's most recent full pass; the gate is an
-affordability check against the balance and not a promise about the bill. The pair's own arms are
-compared on prompt tokens, which do not move with cache state, not on this line.
+## 21. The 402 at call 4018: a warm shape does not price an arm that changes prompts
 
-Three test files moved with the shape, in the same commit: `test_spend_rendering.py` pins the five
-numbers above and the reversed direction of the two projections (it asserts the shapes are not
-proportional, by prompt-to-completion ratio and by uncached share, rather than a fixed sign);
-`test_dispatch_spend.py` moves the screening price from 3.43 to **2.00** CNY at the default 4.00
-ceiling; `test_semantic_carry_spend.py` moves the resolution pairing's layered price from 17.16 to
-**9.99**. The `48098500569` measurement in section 12 and §236.150 is unchanged and remains the record
-of why the split exists.
+Run `51803596155` (head `06330e61`, the pair of `51794300574`, `multi-session` room 48,460 -> 35,000)
+started at 15:02:49Z with the balance gate reading
+
+```console
+balance 13.34 CNY covers the 10.00 CNY this dispatch is projected to spend
+```
+
+-- 10.00 because the default `--min-cny` floor was larger than the 9.99 projection. It placed 4,015
+calls, died at **15:36:59Z on call 4018 with `402 Payment Required -- Insufficient Balance`** on
+repetition 3 of 4 (`run=2 q=224/500`), and uploaded a 59 KB partial with no verdicts. The account read
+**-0.06 CNY, `is_available: false`** when probed afterwards (`probe-quota.yml`, run `51808618013`).
+The balance had read 16.83 CNY at 14:38 and 13.34 at 15:02 with no dispatch between the two readings,
+so the 3.49 CNY is billing that settled in the interval or another consumer of the same key; the
+account is shared and the balance endpoint is a snapshot, which is why the gate carries headroom.
+
+The partial gives the mechanism as a number, not a guess:
+
+| | `51794300574` (warm repeat) | `51767211533` (first pass) | `51803596155` partial (2.44 passes) | partial x 4 / 2.44 |
+| --- | ---: | ---: | ---: | ---: |
+| prompt tokens | 16,336,356 | 16,382,777 | 10,167,667 | ~16.7M |
+| cache hit share | 93.4% | 82.2% | **83.7%** | -- |
+| completion tokens | 1,600,328 | 1,562,964 | 1,007,091 | ~1.65M |
+| CNY at list price | 9.99 | 13.23 | 8.05 | **13.19** |
+
+The warm shape was 9.99 because its prompts were the text the previous passes had already sent; this
+arm changes the 121 `multi-session` prompts, and the provider's prefix cache is keyed on the prompt
+(`AUDIT-CACHE-WARMTH.md`). The partial's cache-hit share (83.7%) lands on the first-pass figure
+(82.2%), and the extrapolated bill (13.19) reproduces the first-pass bill (13.23) within 0.3%. The
+projection priced the wrong pass by **32%**, the gate compared the default floor instead of the
+projection, and the run died mid-pass exactly as section 14's `48447192991` did. `--budget 20` was
+not the binding constraint; the account was.
+
+**The rule this leaves.** A gate must price the cache state a dispatch will meet, and any arm that
+departs from the registered prompt text meets a cold one. `renderings.shapes.layered` is therefore
+**the compact contract's first full pass, `51767211533`** (16,382,777 / 13,459,180 / 1,562,964 ->
+**13.23 CNY** at list price, 82.2% hit), not its warm repeat; the arithmetic is the same one the pair
+evidence already carries in `compact-full-confirmation.json`. The warm repeat stays recorded here and
+in the adoption evidence as what a rerun of the registered text bills -- after this shape the full pass
+is 13.23 CNY and the screening configuration is **2.65 CNY** (`test_dispatch_spend.py`), and the
+resolution pair in `test_semantic_carry_spend.py` is 13.23 against the raw control's 14.26. A gate
+that is right about the registered text and wrong about every experiment is not a gate.
+
+**What this costs the round.** Run `51803596155` took the account from 13.34 to -0.06 CNY for no
+reading: the
+registration `PREREGISTRATION-ROOM-TRIM-C1` stays `pending` (an aborted attempt is recorded there and
+is not a verdict), the control `51794300574` stays usable at head `06330e61` if the arm is re-dispatched
+from that head after a top-up, and no adoption or refutation may be read from the partial. A re-dispatch
+needs a balance above 13.23 with headroom for the 4% gross-up between the list arithmetic and the
+debits this account actually sees (section 14); **20 CNY** is the operating figure.

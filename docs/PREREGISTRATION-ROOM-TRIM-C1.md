@@ -88,3 +88,34 @@ T4 fails → void. One dispatch per arm, no partial products, no third dispatch.
 - Treatment: `--set cortex_memory_max_prompt_chars=abstention:24000,assistant:24000,flat:24000,knowledge-update:24000,multi-session:35000,temporal:24000 --budget 20 --pair-with <control>`.
 - Expected ¥8–13 per arm (the compact pair paid ¥10.20 / ¥13.23, both sides and judge); hard ceiling
   ¥40 for the pair. Offline re-reads cost 0 CNY.
+
+## 6. Aborted dispatch (2026-12-25), no verdict
+
+Control run **`51794300574`** completed at head `06330e61` (`capability=all`, 500 x 4): pooled 1,871/2,000
+= **93.55%** (per pass 467 / 465 / 471 / 468), question majority 467, **6,621.5** prompt tokens per
+question per run, `MR` 89.67, list-price spend **9.99 CNY**. It is a faithful repeat of the registered
+compact contract and is the pair's control.
+
+Treatment run **`51803596155`** was dispatched for the same head `06330e61` (the spend-shape commit had
+moved `master`, so the dispatcher paired across a brief rewind of `master` to the control's commit and
+the run's `revision.sha` is `06330e61`). It died at **15:36:59Z on call 4018 with
+`402 Payment Required -- Insufficient Balance`**, on repetition 3 of 4 (`run=2 q=224/500`), after
+4,015 calls: 10,167,667 prompt tokens (8,505,399 from the prefix cache, **83.7%**), 1,007,091 completion
+tokens -- **8.05 CNY** at list price for ~2.44 of 4 passes. The uploaded partial is 59 KB, carries
+answers and no verdicts. A quota probe after the failure read the account at **-0.06 CNY,
+`is_available: false`**.
+
+The cause is the projection, not the provider's price: the gate priced the warm repeat `51794300574`
+(9.99 CNY, 93.4% cache hit) while this arm changes the 121 `multi-session` prompts, and the cache is
+keyed on the prompt. The partial extrapolates to **13.19 CNY** for a full pass, which is the compact
+contract's first-pass bill (`51767211533`, 13.23 CNY, 82.2% hit) within 0.3%. `COST-AND-ACCURACY.md`
+section 21 records the incident and the repair: `renderings.shapes.layered` now prices the first pass
+(13.23 CNY), so the gate would have compared 13.23 -- and the balance at dispatch was 13.34, 0.11 CNY
+above it. The account is now exhausted and no paid dispatch can run until it is topped up.
+
+**No clause was read.** T1-T5 are not evaluated: a partial with no verdicts is not a reading, and the
+counting rule ("one dispatch per arm, no partial products") is not consumed by an abort that produced
+nothing. The registration stays `pending`; the control `51794300574` remains the pair's control at head
+`06330e61`. The intended continuation after a top-up of at least **20 CNY** (13.23 plus headroom for the
+gross-up the account actually sees) is one treatment dispatch at head `06330e61` with the same `--set`
+and `--pair-with 51794300574`; this section is updated with the run id before any reading is written.

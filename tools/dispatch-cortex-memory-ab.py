@@ -1694,9 +1694,9 @@ def declare_departures(names: list[str]) -> str:
 # wrong. `42467` is the archived full pass the `raw` shape projects from -- 500 questions, 4
 # repetitions, 27.23M prompt and 2.29M completion tokens, 14.26 CNY at the published 2026-11-09
 # prices. Since §236.151 the tool takes the shape of the rendering the dispatch will run, so this
-# number is the **control's**; the registered `layered` rendering's full pass is 9.99 CNY from
-# `51794300574` (the compact contract's bill, COST-AND-ACCURACY.md section 20), and the difference
-# is the rendering's token mix and cache history rather than the model (§236.150).
+# number is the **control's**; the registered `layered` rendering's first full pass is 13.23 CNY
+# from `51767211533` (the compact contract's cold bill, COST-AND-ACCURACY.md section 21), and the
+# difference is the rendering's token mix and cache history rather than the model (§236.150).
 SPEND_TOOL = Path(__file__).resolve().parent / "spend-projection.mjs"
 SPEND_BASELINE = Path(__file__).resolve().parent / "spend-baseline.json"
 
@@ -1708,14 +1708,15 @@ TOTAL_LINE = re.compile(r"TOTAL\s+([0-9]+(?:\.[0-9]+)?)\s+CNY")
 # What a dispatch may cost without anyone saying so.
 #
 # Four CNY is the screening configuration's own price at the **registered** rendering (200 questions x
-# 2 repetitions = 2.00 layered at the compact contract's bill, 2.85 raw), so this is the line between
-# "a run that answers a question about a change" and "a run that publishes a point estimate". It
-# moved from 3.00 when the arm's rendering did: at 3.00 the default stopped admitting the screening
-# run it was chosen to admit, and a gate that refuses the cheap configuration while the expensive one
-# needs a typed ceiling is the failure this constant exists to avoid. The second kind is legitimate
-# and is what the pre-registration is written for; it is also 9.99 CNY at the registered rendering,
-# and it should be a decision someone typed rather than a default that was never revisited.
-# `--budget N` states a different ceiling; `--no-budget` disables the gate and says so in the log.
+# 2 repetitions = 2.65 layered at the compact contract's first-pass bill, 2.85 raw), so this is the
+# line between "a run that answers a question about a change" and "a run that publishes a point
+# estimate". It moved from 3.00 when the arm's rendering did: at 3.00 the default stopped admitting
+# the screening run it was chosen to admit, and a gate that refuses the cheap configuration while the
+# expensive one needs a typed ceiling is the failure this constant exists to avoid. The second kind
+# is legitimate and is what the pre-registration is written for; it is also 13.23 CNY at the
+# registered rendering, and it should be a decision someone typed rather than a default that was
+# never revisited. `--budget N` states a different ceiling; `--no-budget` disables the gate and says
+# so in the log.
 DEFAULT_BUDGET_CNY = 4.0
 
 
