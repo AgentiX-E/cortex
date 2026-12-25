@@ -515,7 +515,14 @@ INPUTS = {
     #
     # §13.279 stays in the record as the order experiment, and its reading was negative; this is
     # not a second dispatch of it, because the order is held at the value that experiment adopted.
-    "cortex_memory_prompt_contract": "evidence-blocks-unsourced",
+    # §13.384 replaces `evidence-blocks-unsourced` with `evidence-blocks-compact` -- the density axis:
+    # the same instruction block and the same order, with a turn's label printed only when it changes
+    # and the date stamp withheld on a repeated session. One variable, read on the full 500 x 4 pair
+    # (`51760367627` control / `51767211533` treatment, head `43ac6dc4`): pooled 93.55% -> 93.75%,
+    # prompt tokens per question per repetition 7,305.1 -> 6,619.1 (-9.39%), delivered turns +10.4%
+    # in the same character room, five capability gates all pass. The previous value stays
+    # expressible as `--set cortex_memory_prompt_contract=evidence-blocks-unsourced`.
+    "cortex_memory_prompt_contract": "evidence-blocks-compact",
     # §13.34: `computed` plus the two-step enumeration contract on multi-session alone.
     #
     # §13.203 replaced the value with `operands+operand-gap`. Two facts made that a registration

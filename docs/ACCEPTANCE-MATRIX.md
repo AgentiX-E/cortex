@@ -63,10 +63,10 @@ unrun    no value could be computed — reported, never counted as a pass
 | T4  | <!-- reading:T4 -->100.0% | = 100.0%  | pass   | settled fact versus plan               | controlled set, `−lapse`                                    |
 | D1  | <!-- reading:D1 -->7.1%   | ≤ 45.0%   | pass   | extraction fidelity                    | LongMemEval-S `IE`, 150 questions × 4, dispatch `48704774588` |
 | R1  | <!-- reading:R1 -->-1     | ≥ 1       | accept | abstention recovery                    | LongMemEval-S, 500 questions                                |
-| S1  | <!-- reading:S1 -->93.0%  | ≥ 91.0%   | pass   | end-to-end memory, `cortex-memory` arm | LongMemEval-S, 500 questions, `benchmark-cortex-memory.yml` |
-| S2  | <!-- reading:S2 -->90.6%  | ≥ 85.0%   | pass   | knowledge update                       | LongMemEval-S, 72 of the 78 published                     |
-| S3  | <!-- reading:S3 -->89.5%  | ≥ 85.0%   | pass   | multi-session reasoning                | LongMemEval-S, 121 of the 133 published                   |
-| S4  | <!-- reading:S4 -->94.5%  | ≥ 94.0%   | pass   | temporal reasoning                     | LongMemEval-S, 127 of the 133 published                   |
+| S1  | <!-- reading:S1 -->93.8%  | ≥ 91.0%   | pass   | end-to-end memory, `cortex-memory` arm | LongMemEval-S, 500 questions, `benchmark-cortex-memory.yml` |
+| S2  | <!-- reading:S2 -->89.9%  | ≥ 85.0%   | pass   | knowledge update                       | LongMemEval-S, 72 of the 78 published                     |
+| S3  | <!-- reading:S3 -->91.1%  | ≥ 85.0%   | pass   | multi-session reasoning                | LongMemEval-S, 121 of the 133 published                   |
+| S4  | <!-- reading:S4 -->95.3%  | ≥ 94.0%   | pass   | temporal reasoning                     | LongMemEval-S, 127 of the 133 published                   |
 | S5  | <!-- reading:S5 -->100.0% | ≥ 80.0%   | pass   | abstention                             | LongMemEval-S, 30 questions                               |
 | S6  | <!-- reading:S6 -->0      | ≤ 0       | pass   | reranking                              | LongMemEval-S, 500 questions, one rerank call each          |
 | S7  | <!-- reading:S7 -->0.50   | ≥ 3       | aim    | reranking                              | LongMemEval-S, 121 multi-session questions, paired; a fresh confirmation read +3.00 exactly, so the two draws average +1.75 |
@@ -81,7 +81,7 @@ unrun    no value could be computed — reported, never counted as a pass
 | S12 | <!-- reading:S12 -->-2    | ≥ -5      | pass   | semantic layer, paired                 | LongMemEval-S, 500 corpora asked twice over one store, four repetitions, carry on against off, paired on the second window |
 | S13 | <!-- reading:S13 -->27    | ≥ 1       | pass   | semantic layer, reach                  | the `semanticCarry: true` arm of S12, prompts whose window still carried the authorised record, summed over every worker instance |
 | S14 | <!-- reading:S14 -->91.3% | ≥ 88.0%   | pass   | index channel, no vector channel       | LongMemEval-S, 500 questions, `CORTEX_MEMORY_INDEX_EMBEDDING=none` and the `bm25` weighting a lexical-only index defaults to (run `51709656128`), the same reader, judge and prompt as S1 and S9 |
-| C1  | <!-- reading:C1 -->7326   | ≤ 6,000   | aim    | cost                                   | LongMemEval-S, 500 questions, prompt tokens per question, feature side of `48098500569` |
+| C1  | <!-- reading:C1 -->6619   | ≤ 6,000   | aim    | cost                                   | LongMemEval-S, 500 questions, prompt tokens per question, feature side of `51767211533` |
 | B1  | <!-- reading:B1 -->0      | = 0       | pass   | browser persistence                    | committed Chromium reading, 24 checks over 2,000 rows        |
 | B2  | <!-- reading:B2 -->0      | = 0       | pass   | browser persistence                    | committed Firefox reading, the same suite                    |
 | B3  | <!-- reading:B3 -->0      | = 0       | pass   | browser composition                    | committed corpus reading, 11 checks: the `full` profile over OPFS, across a restart, prompt digest against `node:sqlite` |
@@ -730,7 +730,7 @@ from independent runs by **18–24 points**. So every competitor figure carries 
 | oracle context, GPT-4o           | 82.4%                    | B     | one oracle configuration — **not a ceiling**, see consequence 3                                                                    |
 | **Raw-RAG (naive, GPT-4o-mini)** | **87.5%**                | B     | timestamps, chunking, dense retrieval, reranking over raw turns — no extraction, no rewriting                                      |
 | StateMem (DeepSeek reader)       | 65.6%                    | B     | state-tracking memory; the only published DeepSeek-reader figure on this benchmark                                                 |
-| **Cortex** (`cortex-memory` arm) | <!-- reading:S1 -->93.0% | —     | DeepSeek reader, official judge prompts, four runs, six-route room map / `relevanceTopK=256`                                        |
+| **Cortex** (`cortex-memory` arm) | <!-- reading:S1 -->93.8% | —     | DeepSeek reader, official judge prompts, four runs, six-route room map / `relevanceTopK=256`                                        |
 | Mastra OM, GPT-4o                | 84.2%                    | B     | vendor research page, observational memory, GPT-4o reader and judge                                                                |
 | Mem0 OSS, reproduced             | 32.4%                    | B     | benchd.ai, six systems on 500 questions — a reproduction of a vendor 94.4% that configures LLM extraction this run does not        |
 | no-memory baseline               | 57.6%                    | B     | benchd.ai: the whole history in the window, no memory system                                                                       |
@@ -769,8 +769,8 @@ Four consequences, and the last two are uncomfortable:
    the benchmark's own either way.
 
 The category split is where the deficit was, and as of §236.152 there is no category under its threshold.
-Knowledge update is at <!-- reading:S2 -->90.6%, multi-session at <!-- reading:S3 -->89.5% and temporal
-reasoning at <!-- reading:S4 -->94.5% — all three above, and the one that held the whole deficit for a dozen
+Knowledge update is at <!-- reading:S2 -->89.9%, multi-session at <!-- reading:S3 -->91.1% and temporal
+reasoning at <!-- reading:S4 -->95.3% — all three above, and the one that held the whole deficit for a dozen
 rounds (multi-session, 83.7% at `raw`) is now 5.8 points above its threshold. **That is a rendering, not a
 mechanism**: `48098500569` and `44017278305` are the same arm printed two ways, and the adoption that priced
 the second way (`45543010618`) read `MR +6.20` on the pair. The four capability deltas sum to the overall one

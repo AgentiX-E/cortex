@@ -885,3 +885,31 @@ The `C1` target is 6,000, so **619 tokens** remain. On section 17.3's coefficien
 gate. Adopting the contract is authorised and deferred (see section 17.3 and the pre-registration
 `cortex-docs/docs/PREREGISTRATION-COMPACT-FULL-CONFIRMATION.md`); the row still reads 7,326 until the
 adoption lands, because `cost.json` is pinned to the registered run.
+
+## 19. The adoption landed: `C1` reads 6,619 and the fingerprint moved with it
+
+Section 18's adoption was executed in round 163, as §13.384 of
+`PREREGISTRATION-CORTEX-MEMORY-ARM.md` records. The reading the row now prints is the treatment arm's:
+**6,619 prompt tokens per question per run** (`51767211533`, 500 x 4), against **93.75%** pooled
+accuracy; `S2`–`S5` moved with the same artifact (89.9 / 91.1 / 95.3 / 100.0). The previous registration
+(`48098500569`, `evidence-blocks-unsourced`) read 93.05% at 7,326 and stays in the record as the arm
+that priced the room table.
+
+Three things moved that are worth naming where the bill is read:
+
+- **The fingerprint.** `arm-config-baseline.json` is re-recorded from the treatment artifact, so the
+  configuration fingerprint the pinned evidence files carry is
+  `sha256:0a290b54…` (it was `sha256:f823a493…`). `categories.json`, `cost.json` and
+  `evidence-budget.json` were re-written through their own tools from that artifact — the tools refuse
+  `--write` for an artifact of another configuration, which is the check §13.336 left behind.
+- **What the re-record carries that did not change.** `judge.source` reads `pinned` because the workflow
+  pins `CORTEX_JUDGE_MODEL=deepseek-chat`; the judge model is `deepseek-chat` on both records. Four
+  `identity`-class fields (`edgeTimeline`, `extraction`, `l2Summaries`, `lexicalAnalysis`) enter the
+  record for the first time because the workflow's artifact now spells them. Neither is a dispatch input.
+- **The bill the pair paid.** The treatment arm's run cost more (¥13.23 against ¥10.20) because the
+  control's prompt text hit the cache at 93.9% and the new text at 82.2%. The mechanism quantity is
+  prompt tokens, which fell 9.39%; the run bill is cache temperature and is recorded as such in the
+  confirmation evidence.
+
+What is left of `C1` is section 18's 619 tokens (~9,860 characters of `multi-session` room, ~−0.52 points
+at section 15's exchange rate), still a separate registration and not part of this adoption.

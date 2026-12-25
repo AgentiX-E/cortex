@@ -100,6 +100,8 @@ describe('the manual’s `reader` row', () => {
     // A reader who sees `resolution: 'raw'` documented as the class default (§6.12) will otherwise assume
     // the number belongs to that rendering, which is exactly the confusion this file was written for.
     expect(baseline().memoryArmConfig.resolution).toBe('layered');
-    expect(readerRow()).toContain('93.05%');
+    // Derived from the record rather than written twice: the row has to contain the shipped reading by
+    // value, not merely contain some percentage that happened to belong to an earlier record.
+    expect(readerRow()).toContain(`${(100 * (baseline().accuracy as number)).toFixed(2)}%`);
   });
 });

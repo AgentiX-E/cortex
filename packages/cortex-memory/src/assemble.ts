@@ -219,7 +219,8 @@ export type AssembleOptions = {
   readonly profile?: AssemblyProfile | undefined;
   /**
    * Which rendering the evidence is printed in. Absent means the registered arm's
-   * `evidence-blocks-unsourced` ({@link REGISTERED_ARM}).
+   * `evidence-blocks-compact` ({@link REGISTERED_ARM}, §13.384); `evidence-blocks-unsourced` is
+   * §12.5's rendering and stays expressible by name.
    *
    * ## Why this field exists at the composition root, and why its default is not `abstention`
    *

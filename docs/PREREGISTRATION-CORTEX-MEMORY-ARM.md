@@ -860,8 +860,8 @@ because the evidence does not contain the answer, reply exactly INSUFFICIENT_EVI
   where it reads `limit` rather than against a config field. §13.342.8 is why it exists: the sampler
   gives `MR` 29 questions at `limit=200`, where a four-point effect is 1.2 questions, and two
   capability-scoped arms had to move their bars to `limit=400` to be readable at all.
-- `promptContract: evidence-blocks-unsourced` — **registered by §13.283, replacing
-  `evidence-blocks-instruction-first`.** The contract names the same instruction block and the same
+- `promptContract: evidence-blocks-compact` — **amended from `evidence-blocks-unsourced` by §13.384**,
+  which §13.283 had registered, replacing `evidence-blocks-instruction-first`. The contract names the same instruction block and the same
   `instruction-first` assembly, and withholds the per-turn source id: the rendering is `numbered`
   rather than `sourced`. One variable, held by delegation in two places -- the instruction is the
   control's function returned by reference, and `ASSEMBLY_BY_CONTRACT` carries the control's order --
@@ -41213,3 +41213,42 @@ mechanism rather than about which population was sampled.
 `E2'` will still be reported and it will still read `fail`, because a criterion that was written down before
 the run does not get to change after it. The reading carries both numbers and the sentence that explains
 which one answers the question the arm was dispatched to ask.
+
+### 13.384 Adopting `evidence-blocks-compact` from the full 500 x 4 pair
+
+**`promptContract` moves from `evidence-blocks-unsourced` to `evidence-blocks-compact`.** The
+registration (`PREREGISTRATION-COMPACT-CONFIRMATION.md`) was written before the dispatch and numbers its
+clauses `F1`–`F5`; the pair is control `51760367627` / treatment `51767211533` at head `43ac6dc4`,
+500 questions x 4 repetitions each.
+
+| clause | threshold | reading | verdict |
+| --- | --- | ---: | --- |
+| `F1` non-inferiority | pooled accuracy within −1.0 point | **+0.20** (93.55% → 93.75%) | pass |
+| `F2` cost | `promptTokens/question/pass` ≤ 0.95x | **0.9061** (7,305.1 → 6,619.1) | pass |
+| `F3` mechanism | same head, one declarative field, all digests differ | exact | pass |
+| `F4` budget | ≤ 20 CNY per arm | 10.20 / 13.23 | pass |
+| `F5` capability gates | S1–S5 all at threshold | 93.75 / 90.28 / 89.26 / 95.28 / 100 | pass |
+
+The mechanism is the density axis measured in `AUDIT-EVIDENCE-DENSITY.md`: a turn's label is printed
+only when it changes and the date stamp is withheld on a repeated session. On `MR` (121 x 4) the same
+contract bought −14.22% tokens; at full population the saving is −9.39%, because the other five routes
+carry a 2.8–3.1% label share. Delivered turns rise 10.4% inside the same character room, and `MR`
+moves −1.65 points (110 → 108 of 121), which is 0.4 standard errors on that population and inside
+`F1`; it is recorded as the retraction ground the default would answer to if a later dispatch repeated
+it.
+
+**What moved in this change:** the value in §10.3 above and in `tools/dispatch-cortex-memory-ab.py`'s
+`INPUTS`; the re-recorded `tools/arm-config-baseline.json` (`run 51767211533`, an re-recorded
+`accuracy` of 0.9375 and `promptTokensPerQuestion` of 6,619); `REGISTERED_ARM.promptContract` in
+`packages/cortex-memory/src/registered-arm.ts`; and the retirement of the adoption row in
+`tools/arm-adoptions.json` with `retiredBy: 51767211533`. Two things the re-record carries are not
+changes: `judge.source` reads `pinned` because the workflow sets `CORTEX_JUDGE_MODEL=deepseek-chat`
+(the judge model is `deepseek-chat` in both records), and four `census`-class fields
+(`edgeTimeline`, `extraction`, `l2Summaries`, `lexicalAnalysis`) are counted after the run and are
+dropped from the fingerprint by `canonical()`.
+
+**Evidence re-read:** `cortex-docs/evidence/longmemeval/categories.json` (`S1`–`S5`),
+`cost.json` (`C1` 7,326 → 6,619) and `evidence-budget.json`, all from the treatment artifact. The
+`extraction-ie.json` and `provider-portability.json` readings keep their own registered runs and their
+`48098500569` reference: they are readings of other experiments, no acceptance row reads them as the
+shipped level, and the reference artifact has expired so they cannot be re-read offline.

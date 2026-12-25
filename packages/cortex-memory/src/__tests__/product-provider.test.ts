@@ -352,7 +352,12 @@ describe('CortexProductProvider: the assembled product as a provider', () => {
   /** The terms the delivered evidence opens with, in delivery order. */
   function deliveredTerms(prompt: string): string {
     const tail = prompt.slice(prompt.indexOf('EVIDENCE:'));
-    return [...tail.matchAll(/user: (travel|albatross)/g)].map((match) => match[1]).join(',');
+    // The head is `[stamp] user: ` under the unsourced rendering and `[stamp] ` under the compact one
+    // (§13.384, the shipped default), which withholds a uniform role label -- so the term is read after
+    // either separator rather than after the label the standard renderer prints.
+    return [...tail.matchAll(/(?:user: |\] )(travel|albatross)/g)]
+      .map((match) => match[1])
+      .join(',');
   }
 
   it('carries the caller’s retrieval knobs, so a term-weighted index reaches an installed arm', async () => {

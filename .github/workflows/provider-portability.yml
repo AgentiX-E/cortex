@@ -246,7 +246,7 @@ jobs:
           CORTEX_MEMORY: '1'
           CORTEX_MEMORY_RETRIEVAL_THRESHOLD: '0'
           CORTEX_MEMORY_SOURCE_TRUST: '0.5'
-          CORTEX_MEMORY_PROMPT_CONTRACT: evidence-blocks-unsourced
+          CORTEX_MEMORY_PROMPT_CONTRACT: evidence-blocks-compact
           CORTEX_MEMORY_ASK: verbatim-acts
           CORTEX_MEMORY_RELEVANCE: self-index
           CORTEX_MEMORY_RELEVANCE_TOP_K: '256'

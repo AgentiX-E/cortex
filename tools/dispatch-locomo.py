@@ -45,7 +45,7 @@ INPUTS = {
     # sides; `enumerated` and `abstention-evidence-blocks` are the main board's. Without these keys a
     # payload naming either would be dropped by the dispatch API.
     "ask": "verbatim-acts",
-    "prompt_contract": "evidence-blocks-unsourced",
+    "prompt_contract": "evidence-blocks-compact",
 }
 
 _TOKEN: str | None = None

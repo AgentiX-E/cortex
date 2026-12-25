@@ -180,6 +180,33 @@ const REGISTERED_ARM_ELSEWHERE: Readonly<
     class: 'identity',
     why: 'a dispatch-time repository variable; absent is `flat`, the ranking the registered arm scored',
   },
+  // §13.384. The four fields the baseline carried for the first time when it was re-recorded onto
+  // `51767211533`: each is a dispatch-time variable or a workflow-derived switch, absent in every older
+  // artifact, and none is a value `assembleMemory` sets. They are `identity` in `arm-config-record.py`
+  // because the product is handed an arm and does not choose the lexical analysis, the L2 summary pass,
+  // the extraction path or the edge-interval rendering.
+  lexicalAnalysis: {
+    class: 'identity',
+    why:
+      'a dispatch-time repository variable; absent is `none`, and `questions[].goldOverlap` is the reading ' +
+      'that can contradict what the artifact records',
+  },
+  l2Summaries: {
+    class: 'identity',
+    why: 'a dispatch-time switch for the L2 summary pass; absent is `off`, and no product default selects it',
+  },
+  extraction: {
+    class: 'identity',
+    why:
+      'derived from the pairing (`atoms` only on an extraction pair); absent is `none`, the path the ' +
+      'registered arm renders verbatim turns with',
+  },
+  edgeTimeline: {
+    class: 'identity',
+    why:
+      'an input of `semantic-carry.yml` rather than of the arm workflow; absent is `false`, and the ' +
+      'carry census is the reading that says whether it rendered anything',
+  },
   readerSearch: {
     class: 'identity',
     why:

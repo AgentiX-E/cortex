@@ -32,10 +32,58 @@
           "ABS": 0
         }
       },
-      "withdrawnObjection": "The cache-weighted price (1.55x) was raised after the reading and is withdrawn as evidence: the same artifact credits 96.4% of prompts whose bytes permit 1.4% of reuse (docs/AUDIT-CACHE-CREDIT.md \u00a72), and probe 45574814660 measured a byte-identical repeat at 82.7%, so the credit tracks when a call arrived rather than what the prompt contains.",
+      "withdrawnObjection": "The cache-weighted price (1.55x) was raised after the reading and is withdrawn as evidence: the same artifact credits 96.4% of prompts whose bytes permit 1.4% of reuse (docs/AUDIT-CACHE-CREDIT.md §2), and probe 45574814660 measured a byte-identical repeat at 82.7%, so the credit tracks when a call arrived rather than what the prompt contains.",
       "caveat": "KU moved -1.39 on 72 questions, the one route this mechanism was not aimed at. Inside the noise and still the next candidate: the KU conflict block is off in this arm.",
-      "recordedIn": "cortex-docs docs/04-execution-tracking-report.md \u00a7192",
-      "retiredBy": "48098500569"
+      "recordedIn": "cortex-docs docs/04-execution-tracking-report.md §192 (retiredBy re-dated to 51767211533 when §13.384 re-recorded the baseline; first absorbed by 48098500569)",
+      "retiredBy": "51767211533"
+    },
+    {
+      "field": "promptContract",
+      "baseline": "evidence-blocks-unsourced",
+      "to": "evidence-blocks-compact",
+      "dispatch": "51767211533",
+      "population": "longmemeval-500, 4 repetitions, pairing=promptContract (control 51760367627)",
+      "criteria": {
+        "F1": "pass",
+        "F2": "pass",
+        "F3": "pass",
+        "F4": "pass",
+        "F5": "pass",
+        "R4": "fired"
+      },
+      "criterionSource": "cortex/docs/PREREGISTRATION-COMPACT-CONFIRMATION.md",
+      "readings": {
+        "controlRun": "51760367627",
+        "treatmentRun": "51767211533",
+        "controlPooled": 0.9355,
+        "treatmentPooled": 0.9375,
+        "deltaPoints": 0.2,
+        "controlMajority": 0.946,
+        "treatmentMajority": 0.944,
+        "majorityUp": 4,
+        "majorityDown": 5,
+        "majorityP": 1.0,
+        "promptTokensPerQuestion": {
+          "control": 7305.1,
+          "treatment": 6619.1,
+          "ratio": 0.9061
+        },
+        "deliveredTurnsMean": {
+          "control": 85.3,
+          "treatment": 94.2
+        },
+        "byCapability": {
+          "IE": 0.67,
+          "MR": -1.65,
+          "KU": 0.0,
+          "TR": 0.79,
+          "ABS": 0.0
+        }
+      },
+      "withdrawnObjection": "The treatment arm's bill on this pair was higher (13.23 against 10.20 CNY). That is cache temperature -- the control's prompt text hit the cache at 93.9%, the new text at 82.2% -- and the mechanism quantity is prompt tokens per question per pass, which fell 9.39%. The same objection was withdrawn as evidence for the resolution pair (docs/AUDIT-CACHE-CREDIT.md), and it is withdrawn here for the same reason.",
+      "caveat": "MR fell 1.65 points (110 -> 108 of 121) and question-level majority lost one question (up 4 / down 5, McNemar p = 1.0) while pooled accuracy rose 0.20 points. On 121 x 4 that is 0.4 standard errors and inside the registered F1 bound; if a later dispatch shows MR falling again on this default, the retraction ground is recorded and the undo is --set cortex_memory_prompt_contract=evidence-blocks-unsourced.",
+      "recordedIn": "cortex-docs docs/04-execution-tracking-report.md §236.363",
+      "retiredBy": "51767211533"
     }
   ]
 }

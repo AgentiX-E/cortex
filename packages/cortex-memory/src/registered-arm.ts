@@ -169,8 +169,14 @@ export const REGISTERED_ARM = {
    * mechanism registered to address that route.
    */
   resolution: 'layered' as ResolutionMode,
-  /** §12.5's rendering. Every reading from `S9` onwards was taken with it. */
-  promptContract: 'evidence-blocks-unsourced' as PromptContract,
+  /**
+   * §13.384's density contract, adopted from the full 500 x 4 pair (control `51760367627` / treatment
+   * `51767211533`): pooled 93.55% -> 93.75%, prompt tokens per question per pass 7,305.1 -> 6,619.1
+   * (-9.39%), delivered turns +10.4% in the same character room, five capability gates all pass.
+   * §12.5's `evidence-blocks-unsourced` held every reading from `S9` to that pair and stays
+   * expressible as an explicit `promptContract`.
+   */
+  promptContract: 'evidence-blocks-compact' as PromptContract,
   /** No query expansion in the registered arm; §13.68 measured the widening and did not adopt it. */
   queryExpansion: 'none',
   /** The width the product's own index scores per question (§13.27). */

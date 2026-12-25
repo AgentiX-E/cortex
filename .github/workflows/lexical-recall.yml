@@ -204,6 +204,7 @@ jobs:
           CORTEX_MEMORY_EVIDENCE_ROLES: 'user'
           CORTEX_MEMORY_EVIDENCE_ROLES_ROUTES: 'multi-session,temporal'
           CORTEX_MEMORY_ASK: 'verbatim-acts'
+          # arm-config: CORTEX_MEMORY_PROMPT_CONTRACT departs — this instrument replays S14, whose archived reading and calibration reference were taken on the unsourced contract
           CORTEX_MEMORY_PROMPT_CONTRACT: 'evidence-blocks-unsourced'
           CORTEX_MEMORY_REVIEW_PASS: 'bare'
           CORTEX_MEMORY_REPLY_REPAIR: 'off'

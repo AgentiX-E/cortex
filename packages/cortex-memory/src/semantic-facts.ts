@@ -173,7 +173,11 @@ const ANSWER_PREDICATE = 'answer';
 function splitRecord(
   recordText: string,
 ): { readonly source: string; readonly body: string } | null {
-  const match = /^\s*(?:#\d+\s|\d+\.\s)?([^\n]*?\]\s*[^\s:]+\s*:)\s*([\s\S]*)$/.exec(recordText);
+  // The role label is optional: `evidence-blocks-compact` (§13.384) withholds `user:` from a block whose
+  // turns share one role, and the label is not what this function reads -- the date bracket is. Without the
+  // optional group a record in the adopted rendering split as `null`, so every authorised substitution on it
+  // became an update that was never absorbed: the inert-option failure, at the product's default rendering.
+  const match = /^\s*(?:#\d+\s|\d+\.\s)?([^\n]*?\]\s*(?:[a-z]+\s*:)?)\s*([\s\S]*)$/.exec(recordText);
   if (match === null) return null;
   // The second capture group is `[\s\S]*`, so it always matches — possibly with nothing in it — and `split`
   // always yields at least one element. Both assertions are facts about the two patterns rather than hopes, and

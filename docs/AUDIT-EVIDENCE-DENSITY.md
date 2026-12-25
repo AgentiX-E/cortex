@@ -175,3 +175,20 @@ mechanism measure is prompt tokens.
 baseline from this artifact would also move `judge.source` (`reader -> pinned`) and refresh schema fields
 that the reading did not move. Evidence: `cortex-docs/evidence/longmemeval/compact-full-confirmation.json`;
 pre-registration: `cortex-docs/docs/PREREGISTRATION-COMPACT-FULL-CONFIRMATION.md`.
+
+## Adopted (round 163)
+
+The adoption the previous section authorised was executed as §13.384. `evidence-blocks-compact` is now the
+registered `promptContract`: `arm-config-baseline.json` is re-recorded from the treatment run `51767211533`
+(93.75%, 6,619 prompt tokens per question), the dispatch table and §10.3 name the same value,
+`REGISTERED_ARM.promptContract` moved in `packages/cortex-memory/src/registered-arm.ts`, and the evidence
+files were re-read through their own tools (`categories.json` `S1`–`S5`, `cost.json` `C1`, `evidence-budget.json`).
+`C1` therefore reads 6,619, which is the −9.39% this document priced against the 7,326 previous registration;
+what is left of the 6,000 aim is 619 tokens of the `multi-session` room (`COST-AND-ACCURACY.md` §19).
+
+One product interaction had to be repaired for the default to be safe. The compact rendering withholds the
+`user:` label on a block whose turns share one role, and `semantic-facts.ts`'s record splitter required a
+speaker before the date bracket — so every authorised substitution on a `reviewPass: supersede` arm became an
+update that `semanticUpdateFrom` refused, and the carry/timeline tests failed on the composed product. The
+splitter now reads the date bracket with the role label optional, and the regression is pinned in
+`semantic-facts.test.ts` with a role-less record.

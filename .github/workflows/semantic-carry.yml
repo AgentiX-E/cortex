@@ -457,6 +457,7 @@ jobs:
           CORTEX_MEMORY_SESSION_BUDGET: ''
           CORTEX_MEMORY_SOURCE_TRUST: '0.5'
           CORTEX_MEMORY_CONFIDENCE: none
+          # arm-config: CORTEX_MEMORY_PROMPT_CONTRACT departs — the carry readings this workflow reproduces were taken on the unsourced contract, which is the control the semantic-layer rows are read against
           CORTEX_MEMORY_PROMPT_CONTRACT: evidence-blocks-unsourced
           CORTEX_MEMORY_ASK: ${{ inputs.ask }}
           # The input's default is the registered `bare`, so the exemption that stood here is gone: an

@@ -151,6 +151,27 @@ describe('what an authorised substitution becomes', () => {
     expect(build()!.anchor).toBe('I am at 30 dozen at the moment.');
     expect(build()!.source).not.toContain(build()!.anchor);
   });
+
+  it('reads a record whose role label the compact rendering withheld', () => {
+    // §13.384 adopted `evidence-blocks-compact`, which withholds `user:` on a block whose turns share one
+    // role -- so the registered rendering, on a knowledge-update window, produces records with a date
+    // bracket and no speaker. The splitter required a speaker and returned `null`, which made every
+    // authorised substitution unabsorbable on the default arm; this is the shape `assemble-options.test.ts`
+    // caught on the composed product, pinned here at the unit that decides it.
+    const compact = (record: string): string => record.replace(' user:', '');
+    const evidence = `${compact(EARLY_RECORD)}\n\n${compact(LATE_RECORD)}`;
+    const verdict = replace({
+      authorised: {
+        later: { text: compact(LATE_RECORD), date: '2023/03/12 (Sun) 11:40', at: LATE_AT },
+        earlier: { text: compact(EARLY_RECORD), date: '2023/01/15 (Sun) 09:10', at: EARLY_AT },
+      },
+    });
+    const update = build({ evidence, verdict });
+    expect(update).not.toBeNull();
+    expect(update!.source).toBe('[2023/03/12 (Sun) 11:40]');
+    expect(update!.anchor).toBe('I am at 30 dozen at the moment.');
+    expect(update!.unit.frame.text).toBe(evidence);
+  });
 });
 
 describe('the four pairs that are not an update', () => {

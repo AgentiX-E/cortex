@@ -67,9 +67,9 @@ on:
         default: 'verbatim-acts'
         type: string
       prompt_contract:
-        description: 'CORTEX_MEMORY_PROMPT_CONTRACT: how the evidence is rendered. The default is the registration value (evidence-blocks-unsourced); every LoCoMo artifact before this input existed was read at the product default `abstention`, so leaving this alone is a new baseline.'
+        description: 'CORTEX_MEMORY_PROMPT_CONTRACT: how the evidence is rendered. The default is the registration value (evidence-blocks-compact since §13.384; evidence-blocks-unsourced before it); every LoCoMo artifact before this input existed was read at the product default `abstention`, so leaving this alone is a new baseline.'
         required: false
-        default: 'evidence-blocks-unsourced'
+        default: 'evidence-blocks-compact'
         type: string
 
 permissions:
