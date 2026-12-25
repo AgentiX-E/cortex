@@ -374,6 +374,21 @@ that score, so a stem that merges two unrelated words manufactures a match, not 
 McNemar p = 0.134 — not significant — with `IE` +3.50 and `KU` −1.04, so the pre-registered adoption
 criterion failed and `none` remains the default. The artifact still names whichever value a run chose.
 
+**The weighting is a second axis, and it now has three names.** `SearchIndexOptions.lexicalWeighting`
+administers `'flat'` (the default: every matched content term earns full credit, i.e. coverage),
+`'idf'` (each term priced by `ln(1 + (N - df + 0.5) / (df + 0.5))` over the turns the index holds) and
+`'bm25'` (saturating term frequency by turn length, `k1 = 1.2`, `b = 0.75`, times the same smoothed
+idf; query terms summed with their repetition). `bm25` was added for the shape the zero-recall analysis
+named — generic words outranking the gold turn — and the 500-question lexical arm
+(`CORTEX_MEMORY_INDEX_EMBEDDING=none`, `relevanceSignal=self-index`, run `51709656128`, head `bdbb8594`)
+reads **91.30% on the four-run mean** against the archived arm's 85.75% (`IE` 95.67%, `KU` 88.89%,
+`MR` 89.67%, `ABS` 100%, `TR` 87.01%). `TR` is 2.75 points below the archived arm, which the
+pre-registered no-harm line (2.0 points) did not accept, so the default stays `flat` and `bm25` is a
+measured option. The same `TR` shortfall appears on the contemporary `idf` run (`51216071431`, `TR`
+87.20%), so the next question is a same-head `flat` against `bm25` pair on `TR` rather than a re-dispatch
+of this one. The registration and the full criteria table live in the docs repository
+(`PREREGISTRATION-S14-LEXICAL-BM25.md`).
+
 ## 13. The three defects the anchored command found: self-hit, gain convention, negative grade
 
 The anchor is `Pyserini`'s `--bm25 --remove-query` scored by `ndcg_cut.10`. Re-reading our scoring path

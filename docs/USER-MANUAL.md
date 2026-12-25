@@ -1581,7 +1581,7 @@ A row that moves either one is a different row, and the artifact records which, 
 `'none'` is the default and matches surface words, which is what every archived reading used; `'english'` compares
 Porter stems from the same module the BEIR arm uses, so `bikes` reaches `bike`. The channel moves as one unit —
 postings, candidate set and score all read the index's analysis — and an unknown name throws at construction rather
-than falling back to surface matching, for the reason `lexicalWeighting` throws on `'bm25'`. The transfer from the
+than falling back to surface matching, for the reason `lexicalWeighting` throws on `'tf-idf'`. The transfer from the
 BEIR measurement to this channel is what the 500-question run decides; see `docs/MEASURE-LEXICAL-FLOOR.md` §12.
 
 ### 6.7 Marking the statement a later turn replaces
@@ -1911,6 +1911,16 @@ assembleMemory({
   embed,
   index: { lexicalWeighting: 'flat' },
 });
+
+// The third name: saturating term frequency by turn length (k1 = 1.2, b = 0.75) times the same idf. Measured
+// at 91.30% on the lexical arm, with TR 2.75 points below the archived arm, so it is an option and not the default.
+assembleMemory({
+  llm,
+  now: Date.now(),
+  storage: new SqliteStorage(),
+  embed,
+  index: { lexicalWeighting: 'bm25' },
+});
 ```
 
 Three properties, and the first two are why this is a weighting rather than a model:
@@ -1921,11 +1931,18 @@ Three properties, and the first two are why this is a weighting rather than a mo
   — and there is no constant here chosen from an answer key. A weight fitted to a benchmark's term
   distribution would be the benchmark, encoded.
 - **It is refused when it is not a name this index administers, at the call you can read.**
-  `lexicalWeighting: 'bm25'` throws instead of falling back to `flat`, because a run that meant to price
+  `lexicalWeighting: 'tf-idf'` throws instead of falling back to `flat`, because a run that meant to price
   term specificity, ranked flat, and reported "no difference" is a result about the wrong experiment — and
   every other field of its artifact would be truthful. The refusal belongs to `assembleMemory` as well as to
   the index: the index is built per question, so a check that lived only there would fire after the first
   `remember()`, on a store that may already hold your data, while the typo is in the call in front of you.
+
+`bm25` is the third name, and it is the one the two paragraphs above predict: a turn scores by its saturating
+term frequency, normalised by its length (`k1 = 1.2`, `b = 0.75`, the constants `cortex-core` already ships) and
+multiplied by the same smoothed inverse document frequency `idf` uses. On the five-hundred-question lexical arm
+it lifted the four-run mean from 85.75% to **91.30%** (`+5.55` points; `IE +14.34`, `KU +6.95`, `MR +5.37`,
+`ABS` level) while `TR` fell 2.75 points against the archived arm, which the pre-registered no-harm line did not
+accept — so the default stays `flat` and `bm25` is a measured option rather than the registered reading.
 
 The order after fusion is still a rank, not a score: with a reranker or a second channel the fused number
 is a position, and `lexicalWeighting` therefore changes _which_ turns arrive, not how they are sorted.
