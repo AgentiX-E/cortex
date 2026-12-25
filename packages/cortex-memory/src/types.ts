@@ -11,7 +11,7 @@ import type { LLM, ValueFunction } from '@agentix-e/cortex-core';
 import type { Corpus } from './corpus.js';
 import type { EvidenceAsk, PromptContract, RelevanceUnits, TurnCutMarker } from './prompt.js';
 import type { ReaderSearchOptions } from './reader-search.js';
-import type { ExtractionPipeline } from './extraction.js';
+import type { ExtractionOptions, ExtractionPipeline } from './extraction.js';
 import type { SceneNavigation } from './layer-navigation.js';
 import type { SearchIndexOptions } from './retrieval/search-index.js';
 import type { SupersededRendering } from './superseded.js';
@@ -545,11 +545,17 @@ export type CortexMemoryOptions = {
   /**
    * The extraction path: print atoms instead of the turns they were derived from.
    *
-   * The **pipeline** and not its options, because the renderer asks it per turn and the erasure reaches it
-   * by wording; both need the same memo, and two constructions of one would be two memos. Absent means the
-   * prompt is byte-identical to the one every published number was read under.
+   * Accepts either an already-built **pipeline** (the shape an arm shares across workers) or its
+   * **options**, which the constructor turns into one pipeline via `prepareExtraction`. The options form
+   * closes the product-reachability gap: the capability is reachable from `CortexMemory` without the
+   * caller importing a factory from the instrument path, while `assembleMemory` still does not offer it
+   * (measured at 80.00% against 95.00% on `IE`, withdrawn by PREREGISTRATION-EXTRACTION.md §4).
+   *
+   * A pipeline rather than an options bag had been required so two constructions could not make two memos
+   * for one render; passing options here builds exactly one, and passing a pipeline keeps that identity.
+   * Absent means the prompt is byte-identical to the one every published number was read under.
    */
-  extraction?: ExtractionPipeline | undefined;
+  extraction?: ExtractionPipeline | ExtractionOptions | undefined;
 
   /**
    * L2 scene navigation: one summary line per session the delivered evidence carries.

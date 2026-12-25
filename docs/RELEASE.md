@@ -40,7 +40,7 @@ them -- a scoped first publish landing in a paid private scope -- succeeds while
 ## The publishability signal, which has a reader now
 
 `cortex-docs/docs/01-product-whitepaper.md` §6.18.3 defines "publishable" in three clauses: every gate passes, no
-product-face criterion (`S1`/`S3`/`S4`/`C1`/`C2`/`B1`/`B2`/`M1`/`P1`) is `unrun`, and every missed aim
+product-face criterion (`S1`/`S3`/`S4`/`C1`/`C2`/`B1`/`B2`/`M1`/`P2`) is `unrun`, and every missed aim
 names an action. That verdict used to be typed into a report by hand, and the copy drifted: one update
 listed `C2`/`M1`/`P1` as unrun while the matrix printed `C2` 48.7% pass and `M1` 4.3pp pass.
 
@@ -49,18 +49,20 @@ exits 0 only when all three clauses hold. It prints each clause separately and n
 `no` is actionable:
 
 ```
-release signal — publishable: NO
-  clause 1  every gate passes                 PASS  27/27 gate(s) pass
-  clause 2  product-face criteria have values FAIL  missing: P1 (unrun)
-  clause 3  every aim miss carries an action  PASS  8 aim miss(es), 0 without an on-miss sentence
-blocked by: P1 (unrun)
+release signal — publishable: YES
+  clause 1  every gate passes                 PASS  29/29 gate(s) pass
+  clause 2  product-face criteria have values PASS  9/9 product-face row(s) carry a value
+  clause 3  every aim miss carries an action  PASS  7 aim miss(es), 0 without an on-miss sentence
 ```
 
 This is a precondition for a real publish, not a substitute for one: `release.yml` still requires
 `NPM_TOKEN` and a version, and the signal refuses on a stale or void product-face row rather than
-treating it as zero. Today it reads `NO` solely because `P1` is blocked (the second provider's LLM is
-not enabled; Zhipu serves `embedding-3` only), which is the honest state rather than a publish blocker
-that can be waived in prose.
+treating it as zero. Today it reads `YES`. `P1` (provider portability) was revised on 2026-12-25 to a
+contract-level gate — two LLM providers execute the 12-probe classifier and the one-way guard replay
+with independent recomputation and zero violations — and reads `pass` from the verified two-provider
+artifact (`deepseek-chat`, `glm-4.6`); a second 500-question dispatch is not required. The remaining
+release action is the one this repository cannot take alone: set `NPM_TOKEN` and dispatch
+`release.yml` with the chosen version.
 
 `pnpm typecheck` must leave `dist` as `pnpm build` wrote it. `cortex-eval`'s `typecheck` runs its own
 `pnpm build` first -- a clean `tsconfig.build.json` emit, so the bench project never resolves a stale

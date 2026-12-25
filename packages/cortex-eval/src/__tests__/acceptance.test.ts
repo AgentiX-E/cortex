@@ -382,11 +382,12 @@ describe('the table is well formed', () => {
     // called it, the checker filters on `verdict.status` because a source can now be `stale` as well, and an
     // export whose only caller is a test is an orphan export by this project's own census rule.
     //
-    // The exact list used to hold P1, which had a design and no run. It left in round 238: dispatch
-    // `51354405144` produced `cortex-docs/evidence/longmemeval/provider-portability.json`, and P1 now
-    // reads `lossPoints` from it. The row is `stale` rather than `pass` because its attestation fails
-    // on purpose -- the missing prompt digest on one refused question (P1-a) -- and P1-d records
-    // spend over its declared ceiling; that is a reading that is not adopted, not a row without one.
+    // The exact list used to hold P1, which had a design and no run. P1 moved through the historical
+    // 500-question reading (`51354405144`, `provider-portability.json`, `stale` on P1-a/P1-d) and on
+    // 2026-12-25 was redefined by owner instruction as a contract-level gate: two LLM providers must
+    // execute the provider contract (12-probe classification plus controlled guard replay, verified
+    // with zero violations) on `guard-verification.json`. It reads `providersCount = 2` from that
+    // artifact and passes; a full benchmark is explicitly not required.
     // D1 left this list in round 237: it read 7.1% on `48704774588`, the extraction registration's own
     // dispatch (150 `IE` questions, four repetitions, `pairing=extraction`). The reading is archived in
     // `cortex-docs/evidence/longmemeval/extraction-ie.json`, and it is a pass on a mechanism that lost 22.5

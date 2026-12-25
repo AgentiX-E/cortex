@@ -20,13 +20,20 @@ gate.fingerprint;
 ## Install
 
 ```bash
-pnpm add @agentix-e/cortex-memory @agentix-e/cortex-core
+pnpm add @agentix-e/cortex-memory @agentix-e/cortex-core @agentix-e/cortex-storage
 ```
 
 ## Usage
 
+`assembleMemory` is the shipped entry point: it resolves the default `reader` profile, the registered
+per-route rooms and rendering, and builds the product's own `self-index` ranking (lexical alone, plus a
+vector channel when an embedder is supplied). A bare `new CortexMemory(...)` with no `index` or
+`relevanceFor` ranks nothing and spends its budget in arrival order — 39.55% on LongMemEval-S — so use
+it only for a minimal conformance check.
+
 ```ts
-import { CortexMemory } from '@agentix-e/cortex-memory';
+import { assembleMemory } from '@agentix-e/cortex-memory';
+import { MemoryStorage } from '@agentix-e/cortex-storage/memory';
 import type { CompleteOptions, JsonSchema, LLM } from '@agentix-e/cortex-core';
 
 const llm: LLM = {
@@ -36,22 +43,22 @@ const llm: LLM = {
   },
 };
 
-const memory = new CortexMemory({
+const installed = assembleMemory({
   llm,
   now: Date.UTC(2026, 0, 1),
-  gate: { threshold: 0, retrievalThreshold: 0, sessionBudget: 64 },
+  storage: new MemoryStorage(),
 });
-
-const answer = await memory.answerSessions('How many cities did I live in?', [
-  ['I moved to Berlin in 2024.', 'Then Lisbon in 2025.'],
+await installed.corpus.append([
+  { sessionId: 's1', ordinal: 0, text: 'user: I moved to Berlin in 2024.' },
+  { sessionId: 's1', ordinal: 1, text: 'user: Then Lisbon in 2025.' },
 ]);
+const answer = await installed.memory.askStored('How many cities did I live in?');
 console.log(answer); // string, or null for a decline
 ```
 
-`llm`, `now` and `gate` are required on purpose: the model is injected rather than constructed, the
-clock is fixed per instance so a fixture is reproducible, and the gates are explicit so two runs of one
-configuration can be compared. `assembleMemory` is the higher-level entry point that resolves the
-default profile, rooms and rendering for an installed deployment.
+`assembleMemory` resolves the default profile, rooms and rendering for an installed deployment; the
+`storage` port is yours to pick, and `@agentix-e/cortex-storage` ships `memory`, `sqlite`, `pg`, `opfs`
+and `idb` subpaths. A deployment that needs a fourth profile composes `CortexMemory` directly.
 
 ## Documentation
 

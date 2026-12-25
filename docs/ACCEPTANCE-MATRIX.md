@@ -94,7 +94,7 @@ unrun    no value could be computed — reported, never counted as a pass
 | C7  | <!-- reading:C7 -->0      | = 0        | pass   | verifiable erasure                      | synthetic 2 sentences + 1 survivor, 8 surfaces, 3 stores, 1 vector cache: occurrences of an erased sentence anywhere, including the transcript, the cache key list and the cache entries |
 | C8  | <!-- reading:C8 -->0      | = 0        | pass   | verifiable erasure                      | the same session: private evidence, shared evidence, the export, the release log |
 | M1  | <!-- reading:M1 -->4.3pp  | ≥ 3.0pp   | pass   | reader strength                        | LongMemEval-S, 500 questions, two readers, prompt bytes held |
-| P1  | <!-- reading:P1 -->1.3pp  | ≤ 2.0pp   | STALE  | provider portability                   | LongMemEval-S, one dispatch, two providers, prompt bytes held |
+| P1  | <!-- reading:P1 -->2      | ≥ 2        | pass   | provider portability (contract-level)  | two LLM providers executing the 12-probe classifier and one-way guard replay |
 | P2  | <!-- reading:P2 -->0      | = 0       | pass   | reader portability guard               | the 12-probe set on deepseek-chat and glm-4.6, 5 repeats each |
 
 `S1`, `S9` and `S11` are one product measured with three answers to one question -- who builds the ranking --
@@ -270,6 +270,15 @@ holes. `LANDSCAPE-CONTROLLED-BOARD.md` §7 is the argument; this is the record o
   probes, the majority verdicts, the classification and the guard replay for `deepseek-chat` and
   `glm-4.6`, and `verifyPortabilityEvidence` recomputes every verdict independently. `P1` keeps its
   measured 1.30-point loss in the matrix as a research reading (`stale` — no longer a blocker).
+  **On 2026-12-25 the owner revised `P1` back to the closure bar the requirement actually asks for: the
+  provider contract must admit more than one LLM provider and both must be executable, with no full
+  benchmark required.** `P1` is therefore a contract-level gate on
+  `guard-verification.json#providersCount >= 2`, attested by `probeCount = 12`, `mustPassCount = 6`,
+  `repeats = 5` and `violations = 0`: run `51475524183` executes `deepseek-chat` and `glm-4.6` through
+  the 12-probe classifier, the five-repeat majority and the controlled one-way guard replay
+  (`as-measured -> guarded -> minimal`) with zero violations. The historical 500-question pair
+  (`51354405144`, 1.30 points, 499/500 prompt digests identical) remains corroboration, not a
+  requirement. `P1` now reads **2 >= 2 pass**.
 
 ### 2.1 `S1` read a stale artifact for three rounds, and the repair is an attestation
 

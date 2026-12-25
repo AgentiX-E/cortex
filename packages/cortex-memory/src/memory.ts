@@ -95,7 +95,7 @@ import {
   planAbstentionRecovery,
 } from './abstention-recovery.js';
 import { planReplyRepair } from './reply-repair.js';
-import type { ExtractionCensus, ExtractionPipeline } from './extraction.js';
+import { prepareExtraction, type ExtractionCensus, type ExtractionPipeline } from './extraction.js';
 import {
   buildSecondLookPrompt,
   digestOf,
@@ -1161,7 +1161,16 @@ export class CortexMemory implements SessionAwareMemorySystem {
     // absent, which is the first pass alone.
     this.#secondLookOptions =
       options.readerSearch === undefined ? undefined : readerSearchOptions(options.readerSearch);
-    this.#extraction = options.extraction;
+    // The options form builds exactly one pipeline here, so the memo identity the class documents is
+    // preserved; a pre-built pipeline passes through untouched. `assembleMemory` still withholds the
+    // key (PREREGISTRATION-EXTRACTION.md §4 removed it after the 80.00% vs 95.00% reading).
+    const extraction = options.extraction;
+    this.#extraction =
+      extraction === undefined
+        ? undefined
+        : 'propose' in extraction
+          ? prepareExtraction(extraction)
+          : extraction;
     this.#corpus = options.corpus;
 
     // The retrieval stack is resolved once, here, rather than per question, because one of the two things

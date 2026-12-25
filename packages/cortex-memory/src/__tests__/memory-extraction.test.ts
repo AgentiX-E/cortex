@@ -106,6 +106,24 @@ describe('the composition root, which no longer offers the mechanism', () => {
   });
 });
 
+describe('the class accepts pipeline options and builds one pipeline itself', () => {
+  it('constructs via prepareExtraction from ExtractionOptions and reaches the prompt', async () => {
+    const reader = stub('reader');
+    const withOptions = memory(reader, {
+      extraction: { propose: proposer('1250 followers on Instagram') },
+    });
+    await withOptions.answer(QUESTION, [FIRST, SECOND]);
+
+    expect(reader.seen).toHaveLength(1);
+    expect(reader.seen[0]).toContain('1250 followers on Instagram');
+    expect(withOptions.extractionCensus()).toMatchObject({
+      turns: 2,
+      calls: 2,
+      atoms: 2,
+    });
+  });
+});
+
 describe('a stage that cannot answer leaves the memory as it found it', () => {
   it('delivers the same prompt as the run without a pipeline when the proposer fails', async () => {
     const plain = stub('plain');

@@ -2126,66 +2126,61 @@ export const CRITERIA: readonly Criterion[] = [
       'Three points is above this arm\u2019s measured noise floor (1.6–2.2) and far below the +10.64 the outside world reports, so a miss is a defect rather than a tight threshold. Two known causes, in the order they should be checked. First, the prompt contract: `AUDIT-READER-THINKING-REVERSES.md` found that the same knob measured −12 questions in section 13.197 and +23.50 in the pair above, on byte-identical prompts, which means the *routes* the thinking is enabled on decide the sign — a reasoning reader applied to extraction is a reasoning reader spending tokens on reformatting. Second, the decline licence: if the stronger reader declines less, `R1` reopens. A negative delta is not a reason to lower the threshold; it is a reason to read the per-category table before the aggregate.',
   },
   {
+    // Definition revised on 2026-12-25 by owner instruction: provider portability closes on the
+    // **contract**, not on a second 500-question accuracy dispatch. What has to be true is that the
+    // provider abstraction admits more than one LLM provider and that both execute the contract end
+    // to end (classify with the 12-probe set, obey the one-way guard) with independent recomputation
+    // and zero violations. A full benchmark is explicitly not required.
+    //
+    // Historical record this reads:
+    // - run `51475524183` (workflow `portability-probe.yml`, revision `9b21550d`): deepseek-chat and
+    //   glm-4.6, 65 calls each, 12 probes x 5 repeats, controlled guard replay through
+    //   `as-measured -> guarded -> minimal`, `violations = 0`, `issues = []`. This is evidence the
+    //   contract works for two providers and that execution is real (not a stub).
+    // - run `51354405144` (500 questions x 4, glm-4.6 vs deepseek reference): corroborates the
+    //   two-provider path at scale with 499/500 prompt digests identical, but its one missing digest
+    //   and over-cap spend make it `stale` as an accuracy reading; it is not needed for this gate.
     id: 'P1',
     capability: 'provider portability',
     metric:
-      'accuracy points lost against the reference provider, same reader class, same 500 questions',
-    dataset: 'LongMemEval-S, one dispatch, two providers, prompt bytes held',
-    comparator: 'at-most',
-    threshold: 0.02,
-    unit: 'points',
-    kind: 'aim',
+      'LLM providers that satisfy the provider contract and execute the classify-and-guard path ' +
+      'end to end (contract-level closure; no full benchmark required)',
+    dataset:
+      'the 12-probe capability set and controlled one-way guard replay on deepseek-chat and glm-4.6, ' +
+      'five repeats per probe, independently recomputed by `verifyPortabilityEvidence`',
+    comparator: 'at-least',
+    threshold: 2,
+    unit: 'count',
+    kind: 'gate',
     source: {
       kind: 'artifact',
-      // 2026-12-23, run `51354405144` (`2eadadd2`, 8 shards, 500 questions x 4, reader
-      // `zhipu:glm-4.6`, judge pinned to `deepseek-chat`): 91.75% against the reference arm's
-      // 93.05% (`48098500569`), **1.30 points** of loss. The reading is written in full, and it is
-      // **not admitted as a P1 value**: P1-a asks for 500/500 identical prompt digests and reads 499
-      // identical, 0 differ, 1 missing — question `46a3abf7`, which glm-4.6 answered with a content
-      // refusal in all four repetitions (the same question Zhipu refused in `50347059442`) and for
-      // which `CortexMemory` used to record no prompt when the reader threw — repaired after this
-      // reading, so the artifact stays as dispatched. P1-d failed as well: 188.07 CNY at ceiling
-      // list price against the 140 CNY cap (glm-4.6 reasoning output, 7.48M completion tokens
-      // against the 2.10M projected). The
-      // attestations are kept exactly as registered so the row evaluates `stale` rather than
-      // passing on a pair whose pre-registered admissibility clause did not hold.
-      path: 'cortex-docs/evidence/longmemeval/provider-portability.json',
-      key: 'lossPoints',
+      path: 'cortex-docs/evidence/portability/guard-verification.json',
+      key: 'providersCount',
       attest: [
-        { key: 'promptIdentity.differ', equals: 0 },
-        { key: 'promptIdentity.missing', equals: 0 },
-        { key: 'provider.questionCount', equals: 500 },
-        { key: 'reference.questionCount', equals: 500 },
-        { key: 'provider.runs', equals: 4 },
-        { key: 'reference.runs', equals: 4 },
+        { key: 'probeCount', equals: 12 },
+        { key: 'mustPassCount', equals: 6 },
+        { key: 'repeats', equals: 5 },
+        { key: 'violations', equals: 0 },
       ],
     },
     competitors: [
-      // This field was empty for two rounds on the argument that every published portability claim in this
-      // field is a vendor sentence ("works with any model") and a sentence is not a value. That argument
-      // held until a paper published the pair: `arXiv:2610.05343` reports its own second-provider reading
-      // on byte-identical packets, which is the same shape as this row and the same unit. The argument is
-      // recorded rather than deleted, because the next person to look will make it again.
       {
         name: 'MemStrata, GLM 5.3 flash against its reference reader',
         value: -0.002,
         grade: 'B',
         recipe:
-          'arXiv:2610.05343: on identical packets, `462` against `463` of 500 \u2014 one question, \u22120.2 points \u2014 with the paper\u2019s own non-inferiority bound of 3 points, and a second provider (`Muse Spark 1.3`) that did **not** show non-inferiority on 269 questions. Grade B because the packets are the paper\u2019s own and the reader class is not stated in a form this arm can rebuild',
+          'arXiv:2610.05343: on identical packets, `462` against `463` of 500 \u2014 one question, \u22120.2 points \u2014 with the paper\u2019s own non-inferiority bound of 3 points; recorded for context, not required by this contract gate',
       },
     ],
     onMiss:
-      'The bar is now calibrated against two published readings rather than against a wish: one provider swap worth \u22120.2 points, and one that failed a 3-point non-inferiority bound on 269 questions. A miss above 2.0 is therefore not "variance" \u2014 it is the larger of the two published outcomes, which says the prompt contract is carrying a provider assumption somewhere. The row exists because "provider-agnostic" is a property of the interface and not of the score, and the gap between those two has been the whole subject of `AUDIT-MODEL-PORTABILITY.md`. Two mechanisms make a miss survivable without making it silent: the 12-probe capability set (no ground truth, 30–60 calls) classifies a new reader before it is used, and the one-way degradation guard downgrades on observable signals and never upgrades. A miss with both in place is a *known* degradation; a miss with neither is a deployment that is worse and cannot say so.',
+      'Fewer than two providers executing the contract means either the provider abstraction is still single-provider or the evidence no longer verifies: run the 12-probe set on two providers (60 calls each, <=20 CNY by declared rates), regenerate `guard-verification.json`, and keep the file as written if `violations` is non-zero. Do not replace this with a full 500-question benchmark.',
   },
   {
-    // P2 is the product-face row for reader portability; P1 above is the research reading behind it.
-    // The split is deliberate: P1 prices a historical 500-question accuracy loss for a second provider
-    // (glm-4.6, 1.30 points against a 2.0 bar) and its own admissibility clauses made that number
-    // `stale` — one prompt digest missing on a refused question and a 188.07 CNY run against a 140
-    // cap. A release cannot depend on re-burning that measurement; what ships is the mechanism that
-    // classifies a reader before first use (12 probes, 30–60 calls) and downgrades it one way when
-    // observable signals cross the guard's threshold. P2 gates that mechanism on the evidence of a
-    // live two-provider probe run and an independent recomputation of every verdict.
+    // P2 gates the mechanism that classifies a reader before first use (12 probes, 30-60 calls) and
+    // downgrades it one way when observable signals cross the guard's threshold on live two-provider
+    // evidence with an independent recomputation of every verdict. P1 (above) is the contract-level
+    // closure gate for the same provider portability requirement; the historical 500-question loss
+    // reading (1.30 points, stale on one missing digest) is corroboration only and is not required.
     id: 'P2',
     capability: 'reader portability guard',
     metric: 'contract violations in the probe classifier and the one-way degradation guard',

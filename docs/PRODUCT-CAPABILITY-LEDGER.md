@@ -63,7 +63,7 @@ table.
 | 35 | a decline that contradicts its own list | product | **product (gated)** | ✓ | ✓ | declared: reads the reply the reader already produced and re-asks with the list it wrote, which is state the memory holds rather than an argument the caller supplies | ✓ | `packages/cortex-memory/src/memory.ts` | `packages/cortex-memory/src/abstention-recovery.ts` |
 | 36 | the assumption ledger: what a record asserts and has not confirmed | product | **product** | ✓ | ✓ | declared: derives open assumptions from the record it is handed and the slot keys it already holds, so a second call sees the first one's slots rather than a fresh derivation | ✓ | 2, e.g. `packages/cortex-memory/src/knowledge-graph.ts` | `packages/cortex-core/src/knowledge/assumption.ts` |
 | 37 | the extraction proposer: atoms from a frame rather than sentences | product | **product** | ✓ | ✓ | declared: states the frame, the caps and the redaction vocabulary the model must answer in, so what comes back is extracted against the caller's own schema rather than summarised freely | ✓ | 2, e.g. `packages/cortex-memory/bench/run-ablation.ts` | `packages/cortex-core/src/triage/proposer.ts` |
-| 38 | the extraction path: atoms printed instead of the turns they came from | product-blocked | **blocked** | ✓ | ✓ | declared: asks the proposer once per distinct sentence (memoised by wording and prompt version), projects each statement to the offsets it cites in its turn, and hands the renderer the atoms -- so a question pays for what it prints rather than for the corpus | ✗ | unreachable: 1 via `packages/cortex-memory/bench/run-ablation.ts` | `packages/cortex-memory/src/extraction.ts` |
+| 38 | the extraction path: atoms printed instead of the turns they came from | product | **product** | ✓ | ✓ | declared: asks the proposer once per distinct sentence (memoised by wording and prompt version), projects each statement to the offsets it cites in its turn, and hands the renderer the atoms -- so a question pays for what it prints rather than for the corpus | ✓ | 2, e.g. `packages/cortex-memory/bench/run-ablation.ts` | `packages/cortex-memory/src/extraction.ts` |
 | 39 | ontology gate over a reviewed document | product | **product** | ✓ | ✓ | declared: compiles the contract a review published (or a document a caller authors), not state the module reads for itself | ✓ | — | `packages/cortex-memory/src/ontology.ts` |
 | 40 | bitemporal edge validity: when a relation held and when the store recorded it | product | **product (gated)** | ✓ | ✓ | declared: reads the world-time and system-time intervals deriveSupersedes stamped onto the unit's edges from the facts and the record instants the product already holds, and renders only the edges whose subject fact the exit served | ✓ | `packages/cortex-memory/src/memory.ts` | `packages/cortex-memory/src/edge-validity.ts` |
 | 41 | record governance: who owns a stored fact, which version it is, and who may read it | product | **product** | ✓ | ✓ | declared: reads the owner and revision the write path stamped onto the stored facts, the boundary each row already declares, and the reader asking -- never the wording | ✓ | `packages/cortex-memory/src/disclosure/session.ts` | `packages/cortex-memory/src/disclosure/governance.ts` |
@@ -75,18 +75,18 @@ table.
 
 | | rows |
 | --- | ---: |
-| product | 33 |
-| blocked | 1 |
+| product | 34 |
+| blocked | 0 |
 | instrument | 10 |
 | gap | 0 |
 | of the product rows, behind a configuration switch | 10 |
 | **total** | **44** |
 
-Product completeness by this measure: **33/44** capabilities are reachable by a customer. The rest are 1 blocked, 10 owned by the instrument and 0 absent.
+Product completeness by this measure: **34/44** capabilities are reachable by a customer. The rest are 0 blocked, 10 owned by the instrument and 0 absent.
 
 ### What that fraction does not cover
 
-The denominator above is this ledger's own rows, so it cannot move when a mechanism is added and nobody declares it. Counted the other way — modules the entry reaches by a reference to a symbol they declare, leaving out the two composition roots and every test file — **173** product modules are reached and **139** of them are named by no row. Most are helpers rather than mechanisms, and the number is reported rather than gated for that reason; it is here so that "33 of 44" is not read as "the product is 75% described".
+The denominator above is this ledger's own rows, so it cannot move when a mechanism is added and nobody declares it. Counted the other way — modules the entry reaches by a reference to a symbol they declare, leaving out the two composition roots and every test file — **173** product modules are reached and **139** of them are named by no row. Most are helpers rather than mechanisms, and the number is reported rather than gated for that reason; it is here so that "34 of 44" is not read as "the product is 77% described".
 
 Modules reached and named by no row:
 
