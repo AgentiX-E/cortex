@@ -1073,7 +1073,7 @@ const RELEVANCE_UNITS_VARIABLE = 'CORTEX_MEMORY_RELEVANCE_UNITS';
 const RELEVANCE_TOP_K_VARIABLE = 'CORTEX_MEMORY_RELEVANCE_TOP_K';
 
 /**
- * How the product's lexical channel values a query term: `flat` (registered) or `idf`.
+ * How the product's lexical channel values a query term: `flat` (registered), `idf`, or `bm25`.
  *
  * Its own variable rather than a value of `CORTEX_MEMORY_RELEVANCE`, because `self-index` names **who**
  * ranks and this names **what a term is worth**: a run that changed only the weighting would otherwise
@@ -1111,7 +1111,7 @@ const DEFAULT_L2_SUMMARIES = 'off';
 const LEXICAL_WEIGHTING_VARIABLE = 'CORTEX_MEMORY_LEXICAL_WEIGHTING';
 
 /** The two weightings the product documents, in the order the message lists them. */
-const LEXICAL_WEIGHTINGS: readonly string[] = ['flat', 'idf'];
+const LEXICAL_WEIGHTINGS: readonly string[] = ['flat', 'idf', 'bm25'];
 
 /** The registered weighting: every content term worth one, which is what every archived artifact used. */
 const DEFAULT_LEXICAL_WEIGHTING = 'flat';
@@ -2812,7 +2812,8 @@ function readLexicalWeighting(raw: string | undefined): string {
       `${LEXICAL_WEIGHTING_VARIABLE} must be one of ` +
         `${LEXICAL_WEIGHTINGS.map((k) => JSON.stringify(k)).join(', ')} or unset, got ` +
         `${JSON.stringify(raw)}. "flat" counts every content term as one; "idf" weights it by how rare it ` +
-        'is in the corpus the index holds.',
+        'is in the corpus the index holds; "bm25" scores a turn with saturated term frequency and ' +
+        'length normalisation at k1=1.2, b=0.75.',
     );
   }
   return value;

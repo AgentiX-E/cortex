@@ -163,8 +163,8 @@ describe('SearchIndex.lexicalWeighting: the product ranks with the corpus it hol
     // Refused rather than defaulted for the reason `channels` refuses an unknown name: a misspelt weighting is
     // a line that reads as a treatment and ranks flat, so a candidate comparison would compare a configuration
     // with itself and publish the result as evidence that the treatment does nothing.
-    expect(() => new SearchIndex({ lexicalWeighting: 'bm25' as 'idf' })).toThrow(
-      /lexicalWeighting may only be "flat" or "idf", got "bm25"/,
+    expect(() => new SearchIndex({ lexicalWeighting: 'tf-idf' as 'idf' })).toThrow(
+      /lexicalWeighting may only be "flat", "idf" or "bm25", got "tf-idf"/,
     );
   });
 
@@ -184,6 +184,73 @@ describe('SearchIndex.lexicalWeighting: the product ranks with the corpus it hol
       atOnce.search(QUESTION, CORPUS.length),
     ]);
     expect(stepwise).toEqual(together);
+  });
+});
+
+describe('SearchIndex.lexicalWeighting bm25: saturation, length and query repetition', () => {
+  it('ranks the gold turn first, as idf does on the same corpus', async () => {
+    const index = new SearchIndex({ channels: ['lexical'], lexicalWeighting: 'bm25' });
+    index.add(CORPUS);
+
+    const hits = await index.search(QUESTION, CORPUS.length);
+    expect(hits[0]?.turn).toBe(GOLD);
+  });
+
+  it('saturates repeated occurrences instead of counting each one', async () => {
+    const one = new SearchIndex({ channels: ['lexical'], lexicalWeighting: 'bm25' });
+    one.add(['the commute was long']);
+    const many = new SearchIndex({ channels: ['lexical'], lexicalWeighting: 'bm25' });
+    many.add(['the commute the commute the commute was long']);
+
+    const [single, repeated] = await Promise.all([
+      one.search('commute', 1),
+      many.search('commute', 1),
+    ]);
+    expect(repeated[0]!.score).toBeGreaterThan(single[0]!.score);
+    expect(repeated[0]!.score).toBeLessThan(single[0]!.score * 3);
+  });
+
+  it('normalises by turn length, so a short match outranks a long one with the same term count', async () => {
+    const index = new SearchIndex({ channels: ['lexical'], lexicalWeighting: 'bm25' });
+    index.add([
+      'the commute was long',
+      'the commute was long and the traffic was heavy and the weather was cold and the roads were wet',
+    ]);
+
+    const hits = await index.search('commute', 2);
+    expect(hits[0]?.turn).toBe(0);
+    expect(hits[0]!.score).toBeGreaterThan(hits[1]!.score);
+  });
+
+  it('counts a query term once per occurrence, as the shared BM25 reading does', async () => {
+    const index = new SearchIndex({ channels: ['lexical'], lexicalWeighting: 'bm25' });
+    index.add(['the commute was long', 'a distant turn with nothing shared']);
+
+    const [once, twice] = await Promise.all([
+      index.search('commute', 1),
+      index.search('commute commute', 1),
+    ]);
+    expect(twice[0]!.score).toBeGreaterThan(once[0]!.score);
+  });
+
+  it('skips a query term the turn does not carry and still reports a finite score', async () => {
+    const index = new SearchIndex({ channels: ['lexical'], lexicalWeighting: 'bm25' });
+    index.add(CORPUS);
+
+    const hits = await index.search('How many sailboats do I own?', CORPUS.length);
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.every((hit) => Number.isFinite(hit.score))).toBe(true);
+    expect(CORPUS[hits[0]!.turn]).toContain('own');
+  });
+
+  it('reports the bm25 score that produced the order, never the coverage one', async () => {
+    const index = new SearchIndex({ channels: ['lexical'], lexicalWeighting: 'bm25' });
+    index.add(CORPUS);
+
+    const hits = await index.search(QUESTION, CORPUS.length);
+    const scores = hits.map((hit) => hit.score);
+    expect(scores).toEqual([...scores].sort((a, b) => b - a));
+    expect(scores[0]).toBeGreaterThan(1);
   });
 });
 

@@ -121,7 +121,7 @@ INDEX_EMBEDDINGS = ("injected", "none")
 # reader honoured the variable and nothing could set it, so the treatment was unreachable from the only
 # harness that produces an accuracy number.
 LEXICAL_WEIGHTING_VARIABLE = "CORTEX_MEMORY_LEXICAL_WEIGHTING"
-LEXICAL_WEIGHTINGS = ("flat", "idf")
+LEXICAL_WEIGHTINGS = ("flat", "idf", "bm25")
 
 # §236.219. What two words are compared as in the lexical channel. Carried exactly like the weighting:
 # the workflow sits one input below GitHub's ceiling of 25, so a ninth condition travels as a repository
@@ -1275,7 +1275,7 @@ def superseded_switch(environ: dict[str, str] | None = None) -> str:
 
 
 def lexical_weighting_switch(environ: dict[str, str] | None = None) -> str:
-    """The term weighting this dispatch asks for: `flat` or `idf`.
+    """The term weighting this dispatch asks for: `flat`, `idf` or `bm25`.
 
     Read from the dispatcher's environment for the reason `index_embedding_switch` is: `--set` is checked
     against the registered table, and this is deliberately not a workflow input. Strict on the value,

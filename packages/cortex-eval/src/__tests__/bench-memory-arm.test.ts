@@ -5431,12 +5431,23 @@ describe('the lexical weighting reaches the artifact', () => {
     expect(toMemoryArmConfig(options).lexicalWeighting).toBe('idf');
   });
 
+  it('reads bm25, the saturating scorer the offline instrument priced', () => {
+    const options = cortextMemoryArmOptions({
+      CORTEX_MEMORY: '1',
+      CORTEX_MEMORY_LEXICAL_WEIGHTING: 'bm25',
+    });
+    expect(options.lexicalWeighting).toBe('bm25');
+    expect(toMemoryArmConfig(options).lexicalWeighting).toBe('bm25');
+  });
+
   it('refuses a weighting the product does not administer, rather than ranking flat', () => {
     // The failure this prevents is silent and expensive: a dispatch that meant to test term specificity, ran
     // flat, and published "no difference" as its result.
     expect(() =>
-      cortextMemoryArmOptions({ CORTEX_MEMORY: '1', CORTEX_MEMORY_LEXICAL_WEIGHTING: 'bm25' }),
-    ).toThrow(/CORTEX_MEMORY_LEXICAL_WEIGHTING must be one of "flat", "idf" or unset, got "bm25"/);
+      cortextMemoryArmOptions({ CORTEX_MEMORY: '1', CORTEX_MEMORY_LEXICAL_WEIGHTING: 'tf-idf' }),
+    ).toThrow(
+      /CORTEX_MEMORY_LEXICAL_WEIGHTING must be one of "flat", "idf", "bm25" or unset, got "tf-idf"/,
+    );
   });
 
   it('reads whitespace as unset, so an empty dispatch input is the registered weighting', () => {

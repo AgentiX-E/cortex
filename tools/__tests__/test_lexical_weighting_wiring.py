@@ -131,7 +131,7 @@ def test_the_dispatcher_refuses_a_weighting_the_arm_cannot_administer() -> None:
     are asserted beside it -- including the absent one, which is the registration.
     """
     module = load(DISPATCH, 'dispatch_cortex_memory_ab')
-    for bad in ('tf-idf', 'FLAT', 'bm25', 'none', 'true', '0', ' '):
+    for bad in ('tf-idf', 'FLAT', 'porter', 'none', 'true', '0', ' '):
         if bad == ' ':
             # Whitespace only: an unset variable as GitHub writes it, which is the registered arm.
             assert module.lexical_weighting_switch({VARIABLE: bad}) == 'flat'
@@ -140,6 +140,7 @@ def test_the_dispatcher_refuses_a_weighting_the_arm_cannot_administer() -> None:
             module.lexical_weighting_switch({VARIABLE: bad})
     assert module.lexical_weighting_switch({}) == 'flat'
     assert module.lexical_weighting_switch({VARIABLE: ' idf '}) == 'idf'
+    assert module.lexical_weighting_switch({VARIABLE: ' bm25 '}) == 'bm25'
     assert module.lexical_weighting_switch({VARIABLE: 'flat'}) == 'flat'
 
 

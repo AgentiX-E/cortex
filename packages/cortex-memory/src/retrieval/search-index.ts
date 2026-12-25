@@ -76,22 +76,32 @@ import { lexicalRelevance, contentTerms, type TermWeight } from '../relevance.js
 /** How many hits a search returns unless the caller says otherwise. */
 const DEFAULT_K = 64;
 
+/**
+ * BM25's saturation and length-normalisation constants.
+ *
+ * The pair every BM25 reading in this repository is taken at (`BM25_DEFAULTS` in `cortex-core`), so a
+ * score produced here and a score produced there are on one scale. Kept local rather than imported because
+ * the shared lexical module lives behind the ontology façade, which the product path may not depend on.
+ */
+const BM25_K1 = 1.2;
+const BM25_B = 0.75;
+
 // DEFAULT_RRF_K is imported from cortex-core: the harness and the product fuse with one constant.
 
 /**
  * How the lexical channel values a query term.
  *
- * Two names, and they are the two configurations this repository has measured: `flat` counts every content
- * term as one, and `idf` weights it by how rare it is in the corpus being searched. `flat` is the default
- * because it is the definition every archived artifact was produced under -- `S14`, the vector arm, and the
- * `relevanceFor = lexicalRelevance` path -- and a default that changed a published number would make two
- * artifacts incomparable without saying so.
+ * Three names: `flat` counts every content term as one, `idf` weights it by how rare it is in the corpus
+ * being searched, and `bm25` replaces coverage with BM25's saturating term frequency and length
+ * normalisation over the corpus. `flat` is the default because it is the definition every archived artifact
+ * was produced under -- `S14`, the vector arm, and the `relevanceFor = lexicalRelevance` path -- and a
+ * default that changed a published number would make two artifacts incomparable without saying so.
  *
  * Not exported: it is `SearchIndexOptions.lexicalWeighting`'s type and nothing names it on its own -- a caller
  * writing `lexicalWeighting: 'idf'` needs the option, not the name. `tools/export-census.mjs` reported it as an
  * orphan when it was exported, which is the gate doing its job (the same ruling `WidthPlanReason` is under).
  */
-type LexicalWeighting = 'flat' | 'idf';
+type LexicalWeighting = 'flat' | 'idf' | 'bm25';
 
 /**
  * A channel that ranks turns.
@@ -799,11 +809,20 @@ export function assertSearchCandidates(
 }
 
 export function assertLexicalWeighting(weighting: string | undefined): void {
-  if (weighting === undefined || weighting === 'flat' || weighting === 'idf') return;
+  if (
+    weighting === undefined ||
+    weighting === 'flat' ||
+    weighting === 'idf' ||
+    weighting === 'bm25'
+  ) {
+    return;
+  }
   throw new Error(
-    `SearchIndexOptions.lexicalWeighting may only be "flat" or "idf", got ` +
+    `SearchIndexOptions.lexicalWeighting may only be "flat", "idf" or "bm25", got ` +
       `${JSON.stringify(String(weighting))}. "flat" counts every content term as one; "idf" weights it ` +
-      'by ln(1 + (N - df + 0.5) / (df + 0.5)) over the turns this index holds.',
+      'by ln(1 + (N - df + 0.5) / (df + 0.5)) over the turns this index holds; "bm25" scores a turn with ' +
+      'saturated term frequency and length normalisation at k1=1.2, b=0.75, the constants every BM25 ' +
+      'reading in this repository uses.',
   );
 }
 
@@ -830,6 +849,15 @@ export class SearchIndex implements VectorEraser {
   readonly #turns: string[] = [];
   /** Term to the positions of the turns containing it, one entry per turn. */
   readonly #postings = new Map<string, number[]>();
+  /**
+   * Per-turn term frequencies and lengths, populated only when the weighting is `bm25`.
+   *
+   * A postings list knows which turns contain a term and not how often, and BM25's saturation is a
+   * function of that count against the turn's length. Storing them beside the postings keeps a search
+   * from re-tokenising the corpus per question; an index with any other weighting pays neither memory.
+   */
+  readonly #termCounts: Map<string, number>[] = [];
+  readonly #turnLengths: number[] = [];
   /**
    * The embedder as this index sees it.
    *
@@ -894,6 +922,8 @@ export class SearchIndex implements VectorEraser {
    * from the same expression the guard reads.
    */
   readonly #analysis: AnalyzerName;
+  /** Whether the lexical channel ranks by BM25 instead of coverage. See `lexicalWeighting`. */
+  readonly #bm25: boolean;
   /** How many queries the most recent search issued. See {@link SearchCensus.queries}. */
   #lastQueries = 0;
   /**
@@ -954,6 +984,7 @@ export class SearchIndex implements VectorEraser {
     assertLexicalAnalysis(options.lexicalAnalysis);
     this.#analysis = options.lexicalAnalysis ?? 'none';
     const weighting = options.lexicalWeighting ?? 'flat';
+    this.#bm25 = weighting === 'bm25';
     // Bound to the corpus this index holds, and read at search time rather than frozen at construction:
     // `add()` fills the postings and the turn count before `prime()`, so a weight captured in the
     // constructor would price every term against an empty corpus.
@@ -1009,10 +1040,17 @@ export class SearchIndex implements VectorEraser {
       // them otherwise: one entry per (term, turn) over the whole corpus is the dominant memory term on a
       // large haystack. `census().terms` reads `0` for such a run and `channels` says why.
       if (!this.#lexical) continue;
-      for (const term of new Set(contentTerms(turn, this.#analysis))) {
+      const terms = contentTerms(turn, this.#analysis);
+      for (const term of new Set(terms)) {
         const posting = this.#postings.get(term);
         if (posting === undefined) this.#postings.set(term, [position]);
         else posting.push(position);
+      }
+      if (this.#bm25) {
+        const counts = new Map<string, number>();
+        for (const term of terms) counts.set(term, (counts.get(term) ?? 0) + 1);
+        this.#termCounts.push(counts);
+        this.#turnLengths.push(terms.length);
       }
     }
   }
@@ -1153,6 +1191,14 @@ export class SearchIndex implements VectorEraser {
     // `relevanceFor = lexicalRelevance` report different numbers for the same order. Sliced to `k`
     // because the channel ranked `candidates` of them, which is wider when the option says so.
     if (vectors.length === 0 && this.#options.rerank === undefined) {
+      if (this.#bm25) {
+        const terms = contentTerms(query, this.#analysis);
+        const average = this.#averageTurnLength();
+        return lexical.slice(0, k).map((turn) => ({
+          turn,
+          score: this.#bm25Score(terms, turn, average),
+        }));
+      }
       return lexical.slice(0, k).map((turn) => ({
         turn,
         score: lexicalRelevance(query, this.#turns[turn]!, this.#termWeight, this.#analysis),
@@ -1369,13 +1415,43 @@ export class SearchIndex implements VectorEraser {
       for (const position of this.#postings.get(term) ?? []) candidates.add(position);
     }
 
+    const average = this.#bm25 ? this.#averageTurnLength() : 0;
     return [...candidates]
       .map((position) => ({
         position,
-        score: lexicalRelevance(question, this.#turns[position]!, this.#termWeight, this.#analysis),
+        score: this.#bm25
+          ? this.#bm25Score(asked, position, average)
+          : lexicalRelevance(question, this.#turns[position]!, this.#termWeight, this.#analysis),
       }))
       .sort((a, b) => b.score - a.score || a.position - b.position)
       .map((entry) => entry.position);
+  }
+
+  /** Mean content-term count over the indexed turns. Non-zero whenever a lexical candidate exists. */
+  #averageTurnLength(): number {
+    let total = 0;
+    for (const length of this.#turnLengths) total += length;
+    return total / this.#turnLengths.length;
+  }
+
+  /**
+   * The BM25 score of one turn, over the query's terms **with** their repetitions.
+   *
+   * Repetition is the model rather than an oversight, the same reading `cortex-core`'s `rankByBm25`
+   * carries: a term repeated in a query contributes its document score once per occurrence.
+   */
+  #bm25Score(terms: readonly string[], position: number, average: number): number {
+    const counts = this.#termCounts[position]!;
+    const length = this.#turnLengths[position]!;
+    const ratio = length / average;
+    let score = 0;
+    for (const term of terms) {
+      const tf = counts.get(term) ?? 0;
+      if (tf === 0) continue;
+      const idf = this.#termWeight(term);
+      score += (idf * (tf * (BM25_K1 + 1))) / (tf + BM25_K1 * (1 - BM25_B + BM25_B * ratio));
+    }
+    return score;
   }
 
   /**

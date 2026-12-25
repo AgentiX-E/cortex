@@ -1091,7 +1091,10 @@ async function main(): Promise<void> {
         // the only line where term specificity can enter a measurement at all. `flat` is passed explicitly
         // rather than omitted: the option's default is the same value, and an artifact whose configuration
         // line says `lexicalWeighting=flat` cannot be mistaken for one that predates the field.
-        lexicalWeighting: armOptions.lexicalWeighting === 'idf' ? 'idf' : 'flat',
+        lexicalWeighting:
+          armOptions.lexicalWeighting === 'idf' || armOptions.lexicalWeighting === 'bm25'
+            ? armOptions.lexicalWeighting
+            : 'flat',
         // `§236.216`. The other half of what this channel does with a term: the weighting prices it and the
         // analysis says what it is. Passed explicitly rather than omitted for the reason above -- an artifact
         // whose configuration line says `lexicalAnalysis=none` cannot be mistaken for one that predates the field.
@@ -1120,7 +1123,13 @@ async function main(): Promise<void> {
     console.log(
       `Self index: the product ranks its own turns at k=${selfIndexOptions.k ?? 'default'}` +
         `${productIndexEmbedded ? ' over its lexical and vector channels' : ' over its lexical channel alone'}` +
-        `, valuing a query term ${selfIndexOptions.lexicalWeighting === 'idf' ? 'by its inverse document frequency' : 'flat'}` +
+        `, valuing a query term ${
+          selfIndexOptions.lexicalWeighting === 'bm25'
+            ? 'by BM25 at k1=1.2, b=0.75'
+            : selfIndexOptions.lexicalWeighting === 'idf'
+              ? 'by its inverse document frequency'
+              : 'flat'
+        }` +
         `, matching on ${selfIndexOptions.lexicalAnalysis === 'english' ? 'Porter stems' : 'surface words'}` +
         `${rerank === undefined ? '' : ', with the cross-encoder inside the product'}`,
     );
