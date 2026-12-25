@@ -407,6 +407,10 @@ Projected spend for 500 questions x 4 runs (scale 1.000 of the observed run)
   TOTAL           17.16 CNY   (cache hit 76.9% of input)
 ```
 
+That console block is the `48098500569` bill, which is what the section is about. The shape was refreshed
+to the compact contract afterwards, and the current command prints `51794300574` and `9.99 CNY`; section
+20 records the refresh, the balance delta, and why the old shape refused a payable dispatch.
+
 Three properties make that a measurement rather than a second opinion:
 
 1. **`raw` is the file's own bill.** `renderings.shapes.raw` is asserted byte-equal to the top-level
@@ -913,3 +917,48 @@ Three things moved that are worth naming where the bill is read:
 
 What is left of `C1` is section 18's 619 tokens (~9,860 characters of `multi-session` room, ~−0.52 points
 at section 15's exchange rate), still a separate registration and not part of this adoption.
+
+## 20. The layered shape refreshed to the compact contract, after the stale one refused a payable dispatch
+
+Round 163 adopted `evidence-blocks-compact` and moved `C1` from 7,326 to 6,619, but
+`renderings.shapes.layered` stayed on `48098500569`, the pre-compact bill. When the round-164 treatment
+was dispatched at head `06330e61`, the balance gate refused it before any call:
+
+```console
+balance 16.83 CNY is below the 17.16 CNY this dispatch is projected to spend (short by 0.33 CNY)
+```
+
+The account could afford the run. A compact full pass is **9.99 CNY**, and 16.83 covers it by 6.84;
+the gate was reading a contract the repository no longer runs. Refresh, then, not a top-up.
+
+| | before (`48098500569`) | after (`51794300574`) |
+| --- | ---: | ---: |
+| contract | `evidence-blocks-unsourced` | `evidence-blocks-compact` |
+| prompt tokens | 17,642,247 | **16,336,356** |
+| prefix-cache hits | 13,566,241 (76.9%) | **15,265,957 (93.4%)** |
+| completion tokens | 2,097,265 | **1,600,328** |
+| CNY at the 2026-11-09 list price | 17.16 | **9.99** |
+| account across the run | — | 27.26 → 16.83 (10.43) |
+
+**What the new shape is.** `51794300574` is the round-164 control: 500 questions x 4 passes, both arms
+and the judge, head `06330e61`, `memoryArmConfig` equal to the registered record up to the census
+fields — the same count the `raw` shape has always claimed (`42467`, unchanged, 14.26 CNY). The `raw`
+projection is still 14.26, so the two renderings now differ by **4.27 CNY in the other direction**: the
+compact rendering spends 40% fewer prompt tokens and is billed 30% less than the old `raw` bill.
+
+**What the number is not.** Cache temperature is a property of the prompt history, not of the contract
+(`AUDIT-CACHE-WARMTH.md`: the cache is keyed on the prompt). The same compact contract billed **13.23
+CNY** on its first full pass (`51767211533`, 82.2% hit) and **9.99** on this one (93.4% hit), because
+the second pass found the prefixes the first had sent. A dispatch whose evidence text changes pays
+that first-time fill on the changed questions, so 13.23 is the nearer bound for a cold arm and 9.99 for
+the registered one. The shape records the registered contract's most recent full pass; the gate is an
+affordability check against the balance and not a promise about the bill. The pair's own arms are
+compared on prompt tokens, which do not move with cache state, not on this line.
+
+Three test files moved with the shape, in the same commit: `test_spend_rendering.py` pins the five
+numbers above and the reversed direction of the two projections (it asserts the shapes are not
+proportional, by prompt-to-completion ratio and by uncached share, rather than a fixed sign);
+`test_dispatch_spend.py` moves the screening price from 3.43 to **2.00** CNY at the default 4.00
+ceiling; `test_semantic_carry_spend.py` moves the resolution pairing's layered price from 17.16 to
+**9.99**. The `48098500569` measurement in section 12 and §236.150 is unchanged and remains the record
+of why the split exists.
