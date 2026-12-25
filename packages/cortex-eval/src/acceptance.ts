@@ -283,7 +283,9 @@ export const CONFIGURATION_COUNTERFACTUAL: readonly {
   {
     path: 'cortex-docs/evidence/longmemeval/lexical-index.json',
     key: 'configurationFingerprint',
-    departs: 'reader: the offline lexical instrument, which has no reader to configure',
+    departs:
+      'indexEmbedding=none, lexicalWeighting=bm25: the lexical-only deployment, which is the shipping arm ' +
+      'for a caller with no embedder (91.30%)',
   },
 ];
 
@@ -1639,6 +1641,14 @@ export const CRITERIA: readonly Criterion[] = [
   // It is registered exactly as `S11` is: same instrument, same population, same tolerance, same producer
   // (`tools/arm-reading-ledger.py --row S14`). The two rows are one question asked twice -- *what does one
   // absent mechanism cost?* -- and the project may not answer it with two different thresholds.
+  //
+  // The lexical-only arm now reads 91.30% (run `51709656128`), because a lexical-only index defaults to the
+  // `bm25` weighting: on the five-hundred-question arm that lifted the mean from the flat arm's 85.75% by
+  // `IE +14.34`, `KU +6.95`, `MR +5.37` with `ABS` level. The one apparent harm was `TR` (87.01% against the
+  // archived flat arm's 89.76%); the same-head flat control dispatched for it (run `51721379633`, 127 `TR`
+  // questions, four repetitions) read 87.01% with all 111 per-question majority verdicts identical, so the
+  // archived gap was the code generation's. An index with a vector channel keeps `flat`, the configuration
+  // every other registered reading was taken under.
   {
     id: 'S14',
     capability: 'index channel: the retrieval index without a vector channel',
@@ -1647,8 +1657,8 @@ export const CRITERIA: readonly Criterion[] = [
       'alone, read against the registered instrument and paired by question with the `injected` arm',
     dataset:
       'LongMemEval-S, 500 questions, one dispatch, four repetitions, `relevanceSignal: self-index` with ' +
-      '`CORTEX_MEMORY_INDEX_EMBEDDING=none`, the same reader, judge and prompt as S1 and S9, paired ' +
-      'question by question against run `43778036604`',
+      '`CORTEX_MEMORY_INDEX_EMBEDDING=none` and the `bm25` weighting a lexical-only index defaults to ' +
+      '(run `51709656128`), the same reader, judge and prompt as S1 and S9',
     comparator: 'at-least',
     // `S1`'s threshold less the same 3.0 points `S9` registered and `S11` inherited -- `s1.threshold -
     // |s9.threshold| / 500` -- rather than a second number. A mechanism whose absence costs less than the

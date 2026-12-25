@@ -553,27 +553,13 @@ Five things to know before you turn `index.embed` on in earnest:
 4. **Do not set `reuse: false` unless your embedder is non-deterministic.** The option exists for that
    case and for reproducing a pre-store run; it is not a safety switch, and the census records which
    claim a run was produced under.
-5. **A lexical-only index costs no model calls — and 5.6 points.** `index` with no `embed` calls no
+5. **A lexical-only index costs no model calls — and 1.75 points.** `index` with no `embed` calls no
    embedding model at all: 2,000 indexes over 742,080 turns with `embedCalls: 0`, which is the
-   configuration to reach for when there is no key, no budget, or no network. What it does not give you
-   is the accuracy. Measured on the same 500 questions, four repetitions, same reader and judge, the
-   lexical index scores **85.75%** against **91.40%** with a vector channel — paired, **−28 questions**,
-   exact McNemar **p = 2.5e-5**. The loss is not spread evenly and that is what makes it a design
-   decision rather than a caveat:
-
-   | capability                     | questions | lexical | with vectors | delta      |
-   | ------------------------------ | --------- | ------- | ------------ | ---------- |
-   | integration of evidence (`IE`) | 150       | 81.33%  | 92.00%       | **−10.67** |
-   | knowledge update (`KU`)        | 72        | 81.94%  | 93.06%       | **−11.11** |
-   | temporal reasoning (`TR`)      | 127       | 89.76%  | 94.49%       | −4.72      |
-   | multi-session reasoning (`MR`) | 121       | 84.30%  | 82.64%       | **+1.65**  |
-   | abstention (`ABS`)             | 30        | 100.00% | 100.00%      | 0.00       |
-
-   The two populations that lose are the ones where the question's wording does not appear in the
-   evidence — the vector channel buys **recall**, not reasoning. `MR`, which reasons over turns the
-   window already holds, does not move. So: if your corpus is searched by wording you expect to recur,
-   the lexical index is a real deployment; if it is a hundred thousand turns of someone's life and the
-   question asks about it in different words, the embedder is what makes the memory worth having.
+   configuration to reach for when there is no key, no budget, or no network. A lexical-only index defaults
+   to the `bm25` weighting (§6.10): measured on the same 500 questions, four repetitions, same reader and
+   judge, it scores **91.30%** (`IE` 95.67%, `KU` 88.89%, `TR` 87.01%, `MR` 89.67%, `ABS` 100.00%)
+   against the registered **93.05%** with a vector channel. What is left of the gap is the population whose
+   question wording does not appear in the evidence — the vector channel buys **recall**, not reasoning.
    (`S14` in `docs/ACCEPTANCE-MATRIX.md`; evidence in `cortex-docs/evidence/longmemeval/lexical-index.json`.)
 
 ### 5.4 Scoping rows to a tenant, user, agent and session
@@ -1208,7 +1194,7 @@ and no worked example of which combination runs. `assembleMemory` is that exampl
 | profile   | what it adds over the one before                                                 | what it is for                                                                                    | measured (LongMemEval-S, 500 × 4)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `minimal` | nothing: an identity gate and no index                                           | the smallest conformant memory. Answers from the turns it is given, in the order it is given them | **39.55%** — the `relevanceSignal=none` arm                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `reader`  | the retrieval index — lexical, plus a vector channel when you supply an embedder | the ranking a knowledge-update or count-bearing question needs                                    | **93.05%** with a vector channel at the registered room, **7,326** reader prompt tokens per question (`48098500569`, four repetitions; a second four-pass draw read **92.95%**, inside the population's own 3.2-point resolution). The three legacy cells are the same room table at the **archived** rendering (§6.12) and are named as such: **91.25%** at 7,448 tokens, **89.40%** when every route's room is cut to 24,000 characters (`S15`; at the shipped rendering that same cut reads **91.65%** at **5,722**, paired −1.30 points), **85.75%** lexical-only (`S14`, paired −28 questions, p = 2.5e-5). Paired against the harness's own index at −1.5 questions (p = 1.0) |
+| `reader`  | the retrieval index — lexical, plus a vector channel when you supply an embedder | the ranking a knowledge-update or count-bearing question needs                                    | **93.05%** with a vector channel at the registered room, **7,326** reader prompt tokens per question (`48098500569`, four repetitions; a second four-pass draw read **92.95%**, inside the population's own 3.2-point resolution). The three legacy cells are the same room table at the **archived** rendering (§6.12) and are named as such: **91.25%** at 7,448 tokens, **89.40%** when every route's room is cut to 24,000 characters (`S15`; at the shipped rendering that same cut reads **91.65%** at **5,722**, paired −1.30 points), **91.30%** lexical-only (`S14`, the `bm25` default, run `51709656128`, four repetitions). Paired against the harness's own index at −1.5 questions (p = 1.0) |
 | `full`    | the disclosure boundary: cards, releases, and erasure over all eight surfaces    | a deployment where a person says something and can later withdraw it                              | the same ranking; the boundary is not an accuracy mechanism                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 `reader` is the default. It was `minimal` until the ranking was priced: without a relevance signal the prompt
@@ -1223,9 +1209,10 @@ The default is the strongest profile that needs **no** extra input. `full` is st
 because it needs a second store: a default that throws when you name nothing is not a default.
 
 The vector channel is the one input the default cannot supply, and it now has a price rather than a
-description: `reader` with `embed` scores **91.40%**, `reader` without it **85.75%** (`S14`). Both are real
-deployments and the manual says which is which — a caller with no provider gets lexical ranking and no model
-calls, and is told the 5.6 points before writing the integration rather than after.
+description: `reader` with `embed` scores **93.05%**, `reader` without it **91.30%** (`S14`, run
+`51709656128`, the lexical-only `bm25` default). Both are real deployments and the manual says which is
+which — a caller with no provider gets lexical ranking and no model calls, and is told the 1.75 points before
+writing the integration rather than after.
 
 **The room is part of the configuration, so every accuracy here carries its bill.** `maxPromptCharsByRoute`
 is how many characters of evidence a route may spend, and it is the single largest term in what a question
@@ -1291,7 +1278,7 @@ reachable as a default any more; state it per route if you want to reproduce an 
 | `now`                   | `number`                                                                             | — (required)                                                  | Epoch milliseconds for every time-stamped decision.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `storage`               | `Storage`                                                                            | — (required)                                                  | Where the transcript goes, and for `full` the private side of the boundary. Any backend: SQLite, PostgreSQL, OPFS, IndexedDB.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `profile`               | `'minimal' \| 'reader' \| 'full'`                                                    | `'reader'`                                                    | How much of the product to wire up. See the table above for what each one scores.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `embed`                 | `EmbedFn`                                                                            | absent                                                        | The vector channel, as a batch function over texts. Absent leaves lexical retrieval: the same index, the same ranking, **5.6 points** less accuracy (`S14`, paired −28 of 500 questions, p = 2.5e-5), concentrated in the two populations whose questions are worded differently from their evidence — see §3.5 item 5. Costs no model calls either way when absent.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `embed`                 | `EmbedFn`                                                                            | absent                                                        | The vector channel, as a batch function over texts. Absent leaves lexical retrieval: the same index, the same ranking, **1.75 points** less accuracy (`S14`, run `51709656128`: 91.30% lexical-only against 93.05% with vectors), concentrated in the populations whose questions are worded differently from their evidence — see §3.5 item 5. Costs no model calls either way when absent.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `embeddingStore`        | `EmbeddingCacheStore`                                                                | absent (a process-lifetime map)                               | Where the vectors live between assemblies. Supply `await StorageEmbeddingCache.open(storage)` to keep them across a restart, and flush it after the work. Refused on `minimal` and refused without `embed`, because neither would read or write it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `maxPromptChars`        | `number`                                                                             | the registered table, per route                               | One room, in characters, for every route that names none of its own. Stating a number replaces the table on all six routes — you are choosing a shape, not filling a gap. No default here for one release, on the argument that a constant in this file would be a second arm; the argument was sound and its conclusion was inverted, because a call that declined to name the registered arm inherited the class's flat 48,000 instead, which is no cell the campaign priced.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `promptContract`        | `'abstention' \| 'evidence-blocks-unsourced' \| …`                                   | `'evidence-blocks-unsourced'` (the registered rendering)      | The instruction block and the evidence layout, on every route. The default is the rendering §12.5 adopted and every 500-question reading since `S9` was taken with; `'abstention'` is the reference block a reading before `S9` used, and naming it is how you reproduce one. Until this field existed the option lived only on `CortexMemory`, so the one call this page documents assembled the pre-§12.5 arm while the published number described the adopted one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -1870,11 +1857,11 @@ actually moved anything.
 ### 6.10 What a query term is worth
 
 `channels` decides which rankings pay; `lexicalWeighting` decides what the lexical one charges for a word.
-The default, `flat`, counts every content term as one, so coverage is the share of the question's words a
-turn contains. That is a defensible reading of "this turn mentions what was asked", and it has a measured
-failure: three matched _generic_ words outrank one matched _noun_. On a five-hundred-question corpus, of the
-twenty-one questions whose evidence contained no gold turn at all, twenty had a gold turn that scored above
-zero and lost to a turn repeating the question's common words:
+With a vector channel active the default is `flat`, which counts every content term as one, so coverage is the
+share of the question's words a turn contains. That is a defensible reading of "this turn mentions what was
+asked", and it has a measured failure: three matched _generic_ words outrank one matched _noun_. On a
+five-hundred-question corpus, of the twenty-one questions whose evidence contained no gold turn at all, twenty
+had a gold turn that scored above zero and lost to a turn repeating the question's common words:
 
 ```
 Q: "How many bikes do I own?"             gold 0.425  matched bikes, how
@@ -1903,7 +1890,7 @@ assembleMemory({
   index: { lexicalWeighting: 'idf' },
 });
 
-// The default, stated: what every reading in this repository was measured under.
+// The default with a vector channel open: what every archived registered reading was measured under.
 assembleMemory({
   llm,
   now: Date.now(),
@@ -1912,14 +1899,14 @@ assembleMemory({
   index: { lexicalWeighting: 'flat' },
 });
 
-// The third name: saturating term frequency by turn length (k1 = 1.2, b = 0.75) times the same idf. Measured
-// at 91.30% on the lexical arm, with TR 2.75 points below the archived arm, so it is an option and not the default.
+// The default for an index with no vector channel, stated explicitly: saturating term frequency by turn length
+// (k1 = 1.2, b = 0.75) times the same idf. Measured at 91.30% on the lexical arm against flat's 85.75%.
 assembleMemory({
   llm,
   now: Date.now(),
   storage: new SqliteStorage(),
   embed,
-  index: { lexicalWeighting: 'bm25' },
+  index: { channels: ['lexical'], lexicalWeighting: 'bm25' },
 });
 ```
 
@@ -1941,8 +1928,11 @@ Three properties, and the first two are why this is a weighting rather than a mo
 term frequency, normalised by its length (`k1 = 1.2`, `b = 0.75`, the constants `cortex-core` already ships) and
 multiplied by the same smoothed inverse document frequency `idf` uses. On the five-hundred-question lexical arm
 it lifted the four-run mean from 85.75% to **91.30%** (`+5.55` points; `IE +14.34`, `KU +6.95`, `MR +5.37`,
-`ABS` level) while `TR` fell 2.75 points against the archived arm, which the pre-registered no-harm line did not
-accept — so the default stays `flat` and `bm25` is a measured option rather than the registered reading.
+`ABS` level). The one capability that looked harmed was `TR` (87.01% against the archived arm's 89.76%); a
+same-head `flat` control dispatched for that question read **87.01%** as well, with all 111 per-question
+majority verdicts identical, so the gap was the code generation's and not the weighting's. **A lexical-only
+index therefore defaults to `bm25`** — there is no vector channel for `flat` to fuse with — and an index with a
+vector channel keeps `flat`, the fusion every archived registered reading was measured under.
 
 The order after fusion is still a rank, not a score: with a reranker or a second channel the fused number
 is a position, and `lexicalWeighting` therefore changes _which_ turns arrive, not how they are sorted.

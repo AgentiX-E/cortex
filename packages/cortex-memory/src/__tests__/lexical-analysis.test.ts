@@ -137,7 +137,11 @@ describe('the index matches on the key it ranks by', () => {
   });
 
   it('finds it and ranks it first when the analysis names the merge', async () => {
-    const index = new SearchIndex({ channels: ['lexical'], lexicalAnalysis: 'english' });
+    const index = new SearchIndex({
+      channels: ['lexical'],
+      lexicalWeighting: 'flat',
+      lexicalAnalysis: 'english',
+    });
     index.add(CORPUS);
 
     const hits = await index.search(QUESTION, CORPUS.length);

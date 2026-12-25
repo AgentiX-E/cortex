@@ -99,7 +99,7 @@ describe('lexicalRelevance with a weight: the same signal, priced by a corpus', 
 
 describe('SearchIndex.lexicalWeighting: the product ranks with the corpus it holds', () => {
   it('ranks the distractor first under flat, which is the defect reproduced', async () => {
-    const index = new SearchIndex({ channels: ['lexical'] });
+    const index = new SearchIndex({ channels: ['lexical'], lexicalWeighting: 'flat' });
     index.add(CORPUS);
 
     // Not a specific index: nine turns carry the same three words, so which of them wins is a tie broken by
@@ -251,6 +251,55 @@ describe('SearchIndex.lexicalWeighting bm25: saturation, length and query repeti
     const scores = hits.map((hit) => hit.score);
     expect(scores).toEqual([...scores].sort((a, b) => b - a));
     expect(scores[0]).toBeGreaterThan(1);
+  });
+});
+
+describe('the default weighting follows the channel the index actually ranks on', () => {
+  it('defaults a lexical-only index to bm25, the measured shape of a deployment with no embedder', async () => {
+    const implicit = new SearchIndex({ channels: ['lexical'] });
+    const explicit = new SearchIndex({ channels: ['lexical'], lexicalWeighting: 'bm25' });
+    implicit.add(CORPUS);
+    explicit.add(CORPUS);
+
+    const [a, b] = await Promise.all([
+      implicit.search(QUESTION, CORPUS.length),
+      explicit.search(QUESTION, CORPUS.length),
+    ]);
+    expect(a).toEqual(b);
+    expect(a[0]?.turn).toBe(GOLD);
+  });
+
+  it('keeps flat for an index with an active vector channel, which is the fusion the registered arm measured', async () => {
+    const embed = (texts: readonly string[]): Promise<readonly Float64Array[]> =>
+      Promise.resolve(texts.map(() => Float64Array.from([1, 0, 0, 0])));
+    const hybrid = new SearchIndex({ embed });
+    const flat = new SearchIndex({ embed, lexicalWeighting: 'flat' });
+    hybrid.add(CORPUS);
+    flat.add(CORPUS);
+    await Promise.all([hybrid.prime(), flat.prime()]);
+
+    const [a, b] = await Promise.all([
+      hybrid.search(QUESTION, CORPUS.length),
+      flat.search(QUESTION, CORPUS.length),
+    ]);
+    expect(a).toEqual(b);
+  });
+
+  it('treats a withheld vector channel as lexical-only even when an embedder is configured', async () => {
+    const embed = (texts: readonly string[]): Promise<readonly Float64Array[]> =>
+      Promise.resolve(texts.map(() => Float64Array.from([1, 0, 0, 0])));
+    const withheld = new SearchIndex({ embed, channels: ['lexical'] });
+    const plain = new SearchIndex();
+    withheld.add(CORPUS);
+    plain.add(CORPUS);
+    await Promise.all([withheld.prime(), plain.prime()]);
+
+    const [a, b] = await Promise.all([
+      withheld.search(QUESTION, CORPUS.length),
+      plain.search(QUESTION, CORPUS.length),
+    ]);
+    expect(a).toEqual(b);
+    expect(a[0]?.turn).toBe(GOLD);
   });
 });
 

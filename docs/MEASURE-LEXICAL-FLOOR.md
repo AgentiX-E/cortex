@@ -375,19 +375,21 @@ McNemar p = 0.134 — not significant — with `IE` +3.50 and `KU` −1.04, so t
 criterion failed and `none` remains the default. The artifact still names whichever value a run chose.
 
 **The weighting is a second axis, and it now has three names.** `SearchIndexOptions.lexicalWeighting`
-administers `'flat'` (the default: every matched content term earns full credit, i.e. coverage),
-`'idf'` (each term priced by `ln(1 + (N - df + 0.5) / (df + 0.5))` over the turns the index holds) and
-`'bm25'` (saturating term frequency by turn length, `k1 = 1.2`, `b = 0.75`, times the same smoothed
-idf; query terms summed with their repetition). `bm25` was added for the shape the zero-recall analysis
-named — generic words outranking the gold turn — and the 500-question lexical arm
-(`CORTEX_MEMORY_INDEX_EMBEDDING=none`, `relevanceSignal=self-index`, run `51709656128`, head `bdbb8594`)
-reads **91.30% on the four-run mean** against the archived arm's 85.75% (`IE` 95.67%, `KU` 88.89%,
-`MR` 89.67%, `ABS` 100%, `TR` 87.01%). `TR` is 2.75 points below the archived arm, which the
-pre-registered no-harm line (2.0 points) did not accept, so the default stays `flat` and `bm25` is a
-measured option. The same `TR` shortfall appears on the contemporary `idf` run (`51216071431`, `TR`
-87.20%), so the next question is a same-head `flat` against `bm25` pair on `TR` rather than a re-dispatch
-of this one. The registration and the full criteria table live in the docs repository
-(`PREREGISTRATION-S14-LEXICAL-BM25.md`).
+administers `'flat'` (every matched content term earns full credit, i.e. coverage — the default when a
+vector channel is active), `'idf'` (each term priced by `ln(1 + (N - df + 0.5) / (df + 0.5))` over the turns
+the index holds) and `'bm25'` (saturating term frequency by turn length, `k1 = 1.2`, `b = 0.75`, times the
+same smoothed idf; query terms summed with their repetition — the default when the index ranks on the
+lexical channel alone). `bm25` was added for the shape the zero-recall analysis named — generic words
+outranking the gold turn — and the 500-question lexical arm (`CORTEX_MEMORY_INDEX_EMBEDDING=none`,
+`relevanceSignal=self-index`, run `51709656128`, head `bdbb8594`) reads **91.30% on the four-run mean**
+against the archived arm's 85.75% (`IE` 95.67%, `KU` 88.89%, `MR` 89.67%, `ABS` 100%, `TR` 87.01%).
+`TR` is 2.75 points below the archived arm, which the pre-registered no-harm line (2.0 points) did not
+accept at the time; the same-head `flat` control dispatched for that question (run `51721379633`, 127 `TR`
+questions x 4, `bdbb8594`/`f6ab9948`) read **87.01%** with all 111 per-question majority verdicts identical
+to `bm25`, so the gap was the code generation's and the weighting now carries the lexical-only default.
+An index with a vector channel keeps `flat`, the fusion every archived registered reading was measured
+under. The registration and the full criteria tables live in the docs repository
+(`PREREGISTRATION-S14-LEXICAL-BM25.md`, `PREREGISTRATION-S14-TR-FLAT-CONTROL.md`).
 
 ## 13. The three defects the anchored command found: self-hit, gain convention, negative grade
 

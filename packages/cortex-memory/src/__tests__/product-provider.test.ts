@@ -374,8 +374,13 @@ describe('CortexProductProvider: the assembled product as a provider', () => {
     // vector score is identical for turns of identical length and the term weighting is diluted to
     // invisibility. That is not a limitation of the test — it is the finding, and it is why `idf` is a
     // lever for a deployment without an embedder rather than for the registered arm.
-    expect(await delivered({ channels: ['lexical'] })).toBe('travel');
+    expect(await delivered({ channels: ['lexical'], lexicalWeighting: 'flat' })).toBe('travel');
     expect(await delivered({ channels: ['lexical'], lexicalWeighting: 'idf' })).toBe('albatross');
+    // The shipped default for an index with no vector channel is `bm25`: the same option absent resolves
+    // to it, so the two spellings produce the same delivery.
+    expect(await delivered({ channels: ['lexical'] })).toBe(
+      await delivered({ channels: ['lexical'], lexicalWeighting: 'bm25' }),
+    );
   });
 
   it('delivers the same prompt `assembleMemory` does when it carries those knobs', async () => {

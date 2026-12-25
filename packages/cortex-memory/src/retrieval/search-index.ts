@@ -263,7 +263,9 @@ export type SearchIndexOptions = {
       }
     | undefined;
   /**
-   * How the lexical channel values one query term. Defaults to `flat`.
+   * How the lexical channel values one query term. Defaults to `bm25` when the index ranks on the
+   * lexical channel alone, and to `flat` when a vector channel is active (`channels` and `embed` both
+   * present).
    *
    * ## Why a corpus is allowed to say what a term is worth
    *
@@ -281,13 +283,20 @@ export type SearchIndexOptions = {
    * repository's own numbers: at a corpus of ten turns it separates a rare term from a common one by 2.4x,
    * which is not enough to overcome three matched common terms, while the form below separates them by 13x.
    *
-   * ## Why the default is `flat`
+   * ## Which default, and why it follows the channel
    *
-   * Because `flat` is what every number in this repository was measured under, and because the honest order
-   * is measure-then-adopt: the instrument prices either weighting at zero, so a default can be changed on
-   * evidence rather than on the argument above. A run that selects `idf` states it in
-   * `memoryArmConfig.lexicalWeighting`, which is what keeps two artifacts from being compared as if they
-   * ranked the same way.
+   * A lexical-only index defaults to `bm25`: the sparse ranking is the whole ranking there, and on the
+   * five-hundred-question lexical arm it reads **91.30%** against the flat arm's **85.75%** (`IE +14.34`,
+   * `KU +6.95`, `MR +5.37`, `ABS` level). The one capability that looked harmed was `TR` (87.01% against the
+   * archived arm's 89.76%); a same-head flat control dispatched for that question read **87.01%** too, with
+   * **111 of 111** per-question majority verdicts identical, so the gap belonged to the code generation and
+   * not to the weighting. A lexical-only deployment has no vector channel for `flat` to fuse with, so the
+   * measured winner is the default there.
+   *
+   * An index with an active vector channel defaults to `flat`, which is the configuration every archived
+   * registered reading was taken under (the fusion priced by the RRF arm). Changing that default is a
+   * different measurement and has not been taken. A caller who names a weighting always gets it: the default
+   * is only what an omitted option resolves to, and `idf` stays available for comparison.
    *
    * Ignored by the vector channel, which ranks by cosine and never consults a term.
    */
@@ -983,7 +992,9 @@ export class SearchIndex implements VectorEraser {
     assertLexicalWeighting(options.lexicalWeighting);
     assertLexicalAnalysis(options.lexicalAnalysis);
     this.#analysis = options.lexicalAnalysis ?? 'none';
-    const weighting = options.lexicalWeighting ?? 'flat';
+    const vectorActive = options.embed !== undefined && channels.vector;
+    const lexicalOnly = channels.lexical && !vectorActive;
+    const weighting = options.lexicalWeighting ?? (lexicalOnly ? 'bm25' : 'flat');
     this.#bm25 = weighting === 'bm25';
     // Bound to the corpus this index holds, and read at search time rather than frozen at construction:
     // `add()` fills the postings and the turn count before `prime()`, so a weight captured in the

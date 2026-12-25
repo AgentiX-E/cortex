@@ -64,7 +64,7 @@ describe('SearchIndex lexical channel', () => {
       'the car needed new tyres in the autumn',
       'we talked about the weather for a while',
     ];
-    const index = new SearchIndex();
+    const index = new SearchIndex({ lexicalWeighting: 'flat' });
     index.add(turns);
     const hits = await index.search('how much did the car cost', 3);
     const expected = turns
