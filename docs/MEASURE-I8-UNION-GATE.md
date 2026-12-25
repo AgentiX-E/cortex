@@ -54,3 +54,12 @@ The reading is `tools/i8-union-coverage.json`; the tests are
 `tools/__tests__/test_i8_union_coverage.py` (five cases: either half covers a question the other
 misses, the union is the concatenation and not de-duplicated, coverage alone does not pass while
 the block is over budget, and the block characters are the comma-joined list).
+
+## The selector this gate asked for (round 162)
+
+The paragraph above names the missing piece: "a candidate generator that selects". `tools/i8-model-candidates.mjs`
+now has a `--mode select` branch (`buildSelectionPrompt`, `SELECTION_RULES`, `unionCandidateMap`; workflow
+`i8-model-candidates.yml` input `mode=select`) that gives the reader the question and the de-duplicated union
+list and asks for at most 32 candidates copied from it — the same cap, JSON shape and parser as the extractor.
+The gate over the selected lists is the same `scoreCoverage` and the same budget thresholds; the registration
+is `cortex-docs/docs/PREREGISTRATION-I8-SELECTION.md` (S1–S5).

@@ -27,6 +27,11 @@ on:
         required: false
         default: ''
         type: string
+      mode:
+        description: 'extract = the model reads the sessions; select = the model chooses from the union candidate list (deterministic + model v2, de-duplicated)'
+        required: false
+        default: 'extract'
+        type: string
 
 permissions:
   contents: read
@@ -82,6 +87,7 @@ jobs:
         env:
           BUDGET_CNY: ${{ github.event.inputs.budget_cny }}
           MODEL: ${{ github.event.inputs.model }}
+          MODE: ${{ github.event.inputs.mode }}
         run: |
           set -euo pipefail
           node tools/i8-model-candidates.mjs \
@@ -89,6 +95,7 @@ jobs:
             --out "${{ github.workspace }}/i8-model-candidates.json" \
             --budget-cny "${BUDGET_CNY:-5}" \
             --model "${MODEL:-deepseek-chat}" \
+            --mode "${MODE:-extract}" \
             --run-id "${{ github.run_id }}"
 
       - name: Write the step summary

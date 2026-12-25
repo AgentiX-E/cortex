@@ -353,3 +353,59 @@ def test_the_candidate_rules_ask_for_item_grain_and_the_whole_mentioning_phrase(
     assert '1 to 15 words' in text
     assert 'at most 32' in text
     assert rules['cap'] == 32
+
+
+def test_selection_prompt_carries_the_question_the_candidate_list_and_the_selection_rules() -> None:
+    """`--mode select`: the reader chooses from the list, so the list has to be the prompt's body.
+
+    The union covers 90.4% at 1,082 candidates a question; a selection interface is what the union
+    reading named as the missing piece. What the test pins is that the prompt carries the question and
+    the candidates and does not silently fall back to the extraction prompt (which shows the sessions
+    and asks for phrases the model has to invent).
+    """
+    script = """
+    import { buildSelectionPrompt, SELECTION_RULES } from './tools/i8-model-candidates.mjs';
+    const prompt = buildSelectionPrompt(
+      { question_id: 'q1', question: 'How many musical instruments do I own?' },
+      ['Fender Stratocaster electric guitar', 'boots', 'kitchen table'],
+    );
+    console.log(JSON.stringify({ user: prompt.user, rules: SELECTION_RULES, system: prompt.system, text: prompt.text }));
+    """
+    out = export(script)
+    user = out['user']
+    assert 'How many musical instruments do I own?' in user
+    assert 'Fender Stratocaster electric guitar, boots, kitchen table' in user
+    assert '3 spans' in user
+    assert 'Reference sessions' not in user
+    assert 'at most 32' in user
+    assert 'copied verbatim from the candidate list' in user
+    assert '{"items"' in user
+    assert out['system'] in out['text']
+
+
+def test_union_candidate_map_is_the_deduplicated_concatenation_in_order() -> None:
+    script = """
+    import { unionCandidateMap } from './tools/i8-model-candidates.mjs';
+    const dataset = [{
+      question_id: 'q1',
+      question_type: 'multi-session',
+      question: 'How many items of clothing do I need to pick up?',
+      question_date: '2023/05/30 (Tue) 23:40',
+      answer: '2',
+      answer_session_ids: ['s-gold'],
+      haystack_session_ids: ['s-gold'],
+      haystack_dates: ['2023/05/20 (Sat) 02:21'],
+      haystack_sessions: [[{ role: 'user', content: 'I need to pick up my navy blue blazer from the cleaner and my boots.' }]],
+    }];
+    const model = { questions: [{ id: 'q1', items: ['navy blue blazer', 'wool coat'] }] };
+    const map = unionCandidateMap(dataset, model);
+    const list = map.get('q1');
+    console.log(JSON.stringify({ list, unique: new Set(list).size }));
+    """
+    out = export(script)
+    values = out['list']
+    assert 'navy blue blazer' in values
+    assert 'boots' in values
+    assert 'wool coat' in values
+    assert out['unique'] == len(values), 'the union list is de-duplicated by value'
+    assert values.index('wool coat') > max(i for i, value in enumerate(values) if value == 'boots')

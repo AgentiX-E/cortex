@@ -46,6 +46,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { classifyQuestionShape } from '../packages/cortex-memory/dist/index.js';
 import { goldEvidence, selectEnumeration } from './i8-item-gold.mjs';
+import { itemCandidatesByQuestion } from './item-coverage.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(HERE, '..');
@@ -98,6 +99,67 @@ export function buildPrompt(entry) {
     CANDIDATE_RULES,
   ].join('\n');
   return { system: SYSTEM_PROMPT, user, text: `${SYSTEM_PROMPT}\n\n${user}` };
+}
+
+/**
+ * The selection rules, for `--mode select` (docs/PREREGISTRATION-I8-SELECTION.md).
+ *
+ * The union of the deterministic and model-side lists covers 90.4% of the questions at 1,082
+ * candidates a question, and the union reading named the missing piece: a rule that keeps the
+ * candidates that cover and drops the rest. This interface asks the reader to be that rule: the same
+ * cap and the same JSON shape as the extractor, but the model chooses from a list instead of reading
+ * the sessions.
+ */
+export const SELECTION_RULES = [
+  'Rules for the JSON object:',
+  `- "items" is a list of at most ${CANDIDATE_CAP} candidates chosen from the list above.`,
+  '- Each item is copied verbatim from the candidate list; a shorter contiguous sub-phrase of a',
+  '  listed candidate is allowed when the sub-phrase alone is the item. Do not invent candidates.',
+  '- Choose every candidate that could be an item the question asks about: for a count, every',
+  '  distinct thing that could be counted; for a total, every entry that could be added up; for a',
+  '  largest/most/best question, every competing candidate; otherwise the thing the question is about.',
+  '- When unsure whether a candidate belongs, include it; a later pass decides what counts.',
+  '- Do not include candidates unrelated to the question.',
+  'Return only: {"items": ["...", "..."]}',
+].join('\n');
+
+/** The prompt for one question in `--mode select`: question, candidate list, selection rules. */
+export function buildSelectionPrompt(entry, candidates) {
+  const user = [
+    `Question: ${String(entry.question)}`,
+    '',
+    `Candidate list (${candidates.length} spans, verbatim from the sessions of the conversation):`,
+    candidates.join(', '),
+    '',
+    SELECTION_RULES,
+  ].join('\n');
+  return { system: SYSTEM_PROMPT, user, text: `${SYSTEM_PROMPT}\n\n${user}` };
+}
+
+/**
+ * The union candidate list for every enumeration question: deterministic spans plus the model-side v2
+ * list, de-duplicated by value in that order. De-duplication changes no containment and shortens the
+ * prompt; the union reading (`docs/MEASURE-I8-UNION-GATE.md`) kept the duplicates only because a union
+ * is not a selection rule.
+ */
+export function unionCandidateMap(dataset, modelCandidates) {
+  const deterministic = itemCandidatesByQuestion(dataset);
+  const model = new Map(
+    (modelCandidates?.questions ?? []).map((question) => [String(question.id), question.items ?? []]),
+  );
+  const union = new Map();
+  for (const id of deterministic.keys()) {
+    const seen = new Set();
+    const list = [];
+    for (const value of [...(deterministic.get(id) ?? []), ...(model.get(String(id)) ?? [])]) {
+      const text = String(value);
+      if (seen.has(text)) continue;
+      seen.add(text);
+      list.push(text);
+    }
+    union.set(String(id), list);
+  }
+  return union;
 }
 
 /**
@@ -193,6 +255,8 @@ function parseArgs(argv) {
     maxTokens: 1024,
     runId: null,
     dryRun: false,
+    mode: 'extract',
+    modelCandidates: join(HERE, 'i8-model-candidates-v2.json'),
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -203,6 +267,8 @@ function parseArgs(argv) {
     else if (arg === '--max-tokens') options.maxTokens = Number(argv[++index]);
     else if (arg === '--run-id') options.runId = argv[++index];
     else if (arg === '--dry-run') options.dryRun = true;
+    else if (arg === '--mode') options.mode = argv[++index];
+    else if (arg === '--model-candidates') options.modelCandidates = argv[++index];
     else throw new Error(`unknown argument ${JSON.stringify(arg)}`);
   }
   if (!Number.isFinite(options.budgetCny) || options.budgetCny < 0) {
@@ -210,6 +276,9 @@ function parseArgs(argv) {
   }
   if (!Number.isFinite(options.maxTokens) || options.maxTokens <= 0) {
     throw new Error('--max-tokens must be a positive number');
+  }
+  if (options.mode !== 'extract' && options.mode !== 'select') {
+    throw new Error('--mode must be extract or select');
   }
   return options;
 }
@@ -228,10 +297,19 @@ export async function main(argv = process.argv.slice(2)) {
   const dataset = JSON.parse(readFileSync(options.dataset, 'utf8'));
   if (!Array.isArray(dataset)) throw new Error(`${options.dataset} is not a JSON array`);
   const entries = selectEnumeration(dataset);
+  const selecting = options.mode === 'select';
+  const union = selecting
+    ? unionCandidateMap(dataset, JSON.parse(readFileSync(options.modelCandidates, 'utf8')))
+    : null;
 
-  const prompts = entries.map((entry) => buildPrompt(entry));
+  const prompts = entries.map((entry) =>
+    selecting
+      ? buildSelectionPrompt(entry, union.get(String(entry.question_id)) ?? [])
+      : buildPrompt(entry),
+  );
   const meta = {
-    arm: 'i8-model-candidates',
+    arm: selecting ? 'i8-select' : 'i8-model-candidates',
+    ...(selecting ? { mode: 'select', candidateSource: 'deterministic+model-v2 union (de-duplicated)' } : {}),
     model: options.model,
     temperature: 0,
     maxCompletionTokens: options.maxTokens,
@@ -250,12 +328,23 @@ export async function main(argv = process.argv.slice(2)) {
     complete: false,
     errors: [],
   };
+  if (selecting) {
+    const sizes = [...union.values()].map((list) => list.length).sort((a, b) => a - b);
+    meta.candidateCounts = {
+      min: sizes[0] ?? 0,
+      median: sizes.length === 0 ? 0 : sizes[Math.floor(sizes.length / 2)],
+      max: sizes[sizes.length - 1] ?? 0,
+    };
+  }
 
+  const what = selecting
+    ? 'Model-side selection from the union candidate list for the 94 enumeration questions of LongMemEval-S (MR, non-abstention)'
+    : 'Model-side candidate items for the 94 enumeration questions of LongMemEval-S (MR, non-abstention)';
   if (options.dryRun) {
     meta.complete = false;
     meta.note = 'dry run: prompts were built and no call was made';
     const output = {
-      what: 'Model-side candidate items for the 94 enumeration questions of LongMemEval-S (MR, non-abstention)',
+      what,
       tool: 'tools/i8-model-candidates.mjs',
       dataset: path.basename(options.dataset),
       ...(options.runId === null ? {} : { runId: options.runId }),
@@ -328,7 +417,7 @@ export async function main(argv = process.argv.slice(2)) {
   meta.complete = !stopped && meta.failedCalls === 0 && records.length === entries.length;
   const summary = summarize(records);
   const output = {
-    what: 'Model-side candidate items for the 94 enumeration questions of LongMemEval-S (MR, non-abstention)',
+    what,
     tool: 'tools/i8-model-candidates.mjs',
     dataset: path.basename(options.dataset),
     ...(options.runId === null ? {} : { runId: options.runId }),
