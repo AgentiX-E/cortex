@@ -112,3 +112,36 @@ registration says so.
 admitted turns are cut, and the gold string sits in a removed tail on **0 of 21** failures against
 **11 of 100** successes. The window is not what the failures lost, so widening it is not the next
 experiment even though it is the same shape of question.
+
+## Re-tested on the registered generation (round 161)
+
+The December 7 readout was taken on a code generation whose `MR` read 82.64%; the registered arm now reads
+89.88% on the same 121 questions. A same-head two-arm pair was dispatched to re-measure the contract at that
+level: control `evidence-blocks-unsourced` (run `51745679962`) against treatment `evidence-blocks-compact`
+(run `51751496834`), both head `cdd89b83`, 121 questions x 4 repetitions, the contract the only field the two
+readouts differ in.
+
+| reading | control | treatment | difference |
+| --- | ---: | ---: | ---: |
+| pooled accuracy (484 judgments) | 435/484 = **89.88%** | 434/484 = **89.67%** | **-0.25 questions** (per-question mean) |
+| per-run correct | 108 / 107 / 110 / 110 | 109 / 107 / 107 / 111 | +1 on the majority vote (109 vs 108) |
+| prompt tokens (feature side) | 6,212,406 | 5,329,252 | **-14.22%** |
+| delivered turns, mean | 194.3 | 214.4 | **+10.3%** |
+| delivered characters, median | 48,344 | 48,307 | -0.08% (the room is full) |
+
+**The contract is non-inferior and cheaper.** The accuracy difference is a quarter of a question on 121 x 4
+(strict-majority 110 against 108, up 4 / down 2) and the token saving is larger than the December 7 readout's
+10.0%: the characters the labels freed are bought back as turns, `+20.1` of them inside the same 48,460-character
+room. That is the same mechanism the earlier round saw (+21.94 turns) at a higher accuracy level, and it is the
+first time the saving is reported as a percentage of *prompt tokens* rather than of block characters.
+
+**The bill does not show the saving, and the reason is not the contract.** The treatment was billed 6.86 CNY
+against the control's 4.91: the control's prompts are byte-identical to earlier archived `MR` runs, so their
+prefix cache was warm (96.5% hit), while the treatment's prompts are new text (76.7% hit, i.e. only the
+repetitions inside the run). Prompt tokens is the mechanism measure; the paired bill is priced by cache warmth.
+
+**What it does not do.** No accuracy gain (the criterion that asked for `+3.0` failed), so this is a cost
+lever and not a candidate mechanism. No default changed: the contract stays selectable, and a full 500 x 4
+confirmation with the fingerprint re-read is the registered next step, not this round's dispatch. Evidence:
+`cortex-docs/evidence/longmemeval/compact-rendering-retest.json`; pre-registration:
+`cortex-docs/docs/PREREGISTRATION-COMPACT-RENDERING-RETEST.md`.
