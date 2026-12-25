@@ -1,7 +1,8 @@
 # Registration: trimming the `multi-session` room to 35,000 characters for `C1`
 
-**Status:** pending — registered before dispatch (round 164, 2026-12-25); one variable:
-`cortex_memory_max_prompt_chars` `multi-session` 48,460 -> 35,000, 500 x 4 pair.
+**Status:** decided — adopted (round 165, 2026-12-25); one variable:
+`cortex_memory_max_prompt_chars` `multi-session` 48,460 -> 35,000, 500 x 4 pair; runs
+`51794300574` (control) / `51813616563` (treatment).
 
 This file is the English registration whose Chinese working copy is
 `cortex-docs/docs/PREREGISTRATION-ROOM-TRIM-C1.md`. The population, the single variable, the criteria,
@@ -119,3 +120,47 @@ nothing. The registration stays `pending`; the control `51794300574` remains the
 `06330e61`. The intended continuation after a top-up of at least **20 CNY** (13.23 plus headroom for the
 gross-up the account actually sees) is one treatment dispatch at head `06330e61` with the same `--set`
 and `--pair-with 51794300574`; this section is updated with the run id before any reading is written.
+
+## 7. Result (2026-12-25): T1-T5 all hold, adopted
+
+**Status:** decided — control `51794300574` / treatment `51813616563`, head `06330e61`, 500 questions x 4
+repetitions each. The treatment was re-dispatched after the account top-up (balance **199.93 CNY** at
+16:16Z, probe `51813088533`) at the same head as the control; `master` was briefly rewound to `06330e61`
+for the `--pair-with` check and restored immediately after the dispatcher returned.
+
+| | control `51794300574` | treatment `51813616563` | delta |
+| --- | ---: | ---: | ---: |
+| pooled accuracy | 1,871/2,000 = **93.55%** | 1,865/2,000 = **93.25%** | −0.30 points |
+| per-pass correct | 467 / 465 / 471 / 468 | 463 / 465 / 470 / 467 | — |
+| question majority | 467 | 463 | **−4** (up 5 / down 9, McNemar p = 0.424) |
+| `promptTokens/question/run` | 6,621.5 | **5,939.1** | −682.4 (−10.3%) |
+| `S1`–`S5` (pooled / KU / MR / TR / ABS) | 93.55 / 90.28 / 89.67 / 95.08 / 100.00 | 93.25 / 89.24 / 89.46 / 94.29 / 100.00 | −0.30 / −1.04 / −0.21 / −0.79 / 0.00 |
+| delivered chars, 121 `multi-session` | 47,935.3 (min 42,345) | 34,894.4 (max 34,999) | −13,040.9 |
+| turns mean | 94.2 | 77.9 | −16.3 |
+| cache hit share (all calls) | 94.51% | 93.95% | — |
+| list-price spend, both arms and judge | 9.6193 CNY | 9.3008 CNY | 18.9201 CNY pair |
+
+(capability rows are repetition means; `S1` is the pooled per-pass accuracy, `S2`–`S5` the same
+capability means the acceptance matrix carries.)
+
+| # | criterion | threshold | reading | verdict |
+| --- | --- | --- | --- | --- |
+| `T1` | `promptTokens/question/run` | ≤ 6,000 | **5,939.1** | pass |
+| `T2` | `S1` ≥ 91.0, `S2` ≥ 85.0, `S3` ≥ 85.0, `S4` ≥ 94.0, `S5` ≥ 80.0 | all pass | 93.25 / 89.24 / 89.46 / 94.29 / 100.00 | pass |
+| `T3` | pooled ≥ −1.5 points and majority net ≥ −8 questions | both hold | −0.30; −4 (up 5 / down 9, p = 0.424) | pass |
+| `T4` | same head, 500 x 4; room map differs in `multi-session` only; 379 non-MS digests identical; 121 MS digests differ; MS mean delivered chars 35,000 ± 1% | exact | head `06330e61` both; only `multi-session` 48,460 -> 35,000; 379/379 identical; 121/121 differ; 34,894.4 | pass |
+| `T5` | ≤ 20 CNY per arm | both ≤ 20 | 9.62 / 9.30 | pass |
+
+**Prediction against reading.** The registration predicted `C1` **5,899** and `S1` **93.06%** from the
+0.230 tokens-per-character slope on the 121 `multi-session` questions (0.0557 averaged over 500). The
+readings are **5,939.1** and **93.25%**: the cost prediction was low by 40 tokens (0.7%), and the accuracy
+loss (−0.30) was two thirds of the 0.84-point extrapolation and well inside `T3`. The mechanism is exact
+on `T4`: the 379 prompts that do not run the trimmed route are byte-identical, so the `TR` (95.08 → 94.29)
+and `KU` (90.28 → 89.24) movement on unchanged prompts is the repetition draw; `MR`, the only capability
+whose prompts changed, moved −0.21 points.
+
+**Adoption executed** per §4: `tools/arm-config-baseline.json` re-recorded from `51813616563` (`accuracy`
+0.9325, `promptTokensPerQuestion` 5,939, fingerprint `sha256:7506a2c3...`); `cortex-docs/evidence/longmemeval/
+{categories,cost,evidence-budget}.json` re-read from the treatment artifact (`S1`–`S5` 93.25 / 89.24 / 89.46 /
+94.29 / 100.00, `C1` **5,939** and now at its 6,000 aim, `evidence-budget.maxRoom` 35,000); `REGISTERED_ROOMS
+['multi-session']` moved to `35_000`; §10.3, the `USER-MANUAL` room table and §13.385 record the change.

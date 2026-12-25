@@ -716,7 +716,7 @@ because the evidence does not contain the answer, reply exactly INSUFFICIENT_EVI
   expressible at all, and it dropped MR's never-surfaced gold from 28.1% to **5.0%** while `beyond the pool`
   fell to zero. §13.54's refutation of this width was measured under a 26-turn room and is narrowed, not
   overturned: a wide pool is useless when the room is narrow, and necessary when it is not.
-- `maxPromptCharsByRoute: abstention:24000,assistant:24000,flat:24000,knowledge-update:24000,multi-session:48460,temporal:24000`
+- `maxPromptCharsByRoute: abstention:24000,assistant:24000,flat:24000,knowledge-update:24000,multi-session:35000,temporal:24000`
   — **the evidence budget, adopted by §13.82 as one flat room and re-registered as a route map by §13.295 and
   §13.318.3, then redistributed by §13.336.** §13.81 registered 24,000 and §13.82 raised it to
   48,000, because §13.80 showed the room cannot be bought by truncating: at a 200-character cap the room reached
@@ -745,6 +745,15 @@ because the evidence does not contain the answer, reply exactly INSUFFICIENT_EVI
   characters it did not spend. `S16`'s route split is the evidence rather than the aggregate — `temporal`
   delivered 23,877 characters against 47,852 and lost one question, while `multi-session` delivered 48,322
   against 48,318 and gained one.
+  **§13.385 cuts `multi-session` from 48,460 to 35,000.** The registration is `PREREGISTRATION-ROOM-TRIM-C1.md`
+  and its criteria are `T1`–`T5`; the pair is control `51794300574` / treatment `51813616563` at head
+  `06330e61`, 500 questions × 4 repetitions. `C1` read 6,619 at the 48,460 room, 619 above its 6,000 aim,
+  and the rendering family was already closed by arithmetic (`COST-AND-ACCURACY.md` §15); the room was
+  the remaining instrument. At 35,000 `C1` reads **5,939.1** (`S1` 93.25%, `C1`'s aim met), the 121
+  `multi-session` prompts change on all 121 and the other 379 stay byte-identical, `MR` 89.67 → 89.46,
+  `KU` 90.28 → 89.24, `TR` 95.08 → 94.29 (identical prompts, repetition draw), `IE` 95.67 → 96.00,
+  `ABS` 100.00. The paired loss is −0.30 pooled points and −4 majority questions (up 5 / down 9,
+  McNemar p = 0.424), inside `T3`'s −1.5 points and −8 questions.
   **A scalar is still expressible and still means one room for every route** — `maxPromptChars` survives in the
   artifact for that shape, and the parser decides between them on whether the input contains a colon rather than
   on a heuristic. The registration names the map because a scalar here would describe a run this arm is not
@@ -41252,3 +41261,43 @@ dropped from the fingerprint by `canonical()`.
 `extraction-ie.json` and `provider-portability.json` readings keep their own registered runs and their
 `48098500569` reference: they are readings of other experiments, no acceptance row reads them as the
 shipped level, and the reference artifact has expired so they cannot be re-read offline.
+
+### 13.385 Adopting the `multi-session` room at 35,000 characters from the full 500 x 4 pair
+
+**`maxPromptCharsByRoute.multi-session` moves from 48,460 to 35,000; the other five routes stay at
+24,000.** The registration (`PREREGISTRATION-ROOM-TRIM-C1.md`) was written before the dispatch and numbers
+its criteria `T1`–`T5`; the pair is control `51794300574` / treatment `51813616563` at head `06330e61`,
+500 questions × 4 repetitions each.
+
+| criterion | threshold | reading | verdict |
+| --- | --- | ---: | --- |
+| `T1` cost aim | `promptTokens/question/run` ≤ 6,000 | **5,939.1** (6,621.5 → 5,939.1, 0.897x) | pass |
+| `T2` capability gates | S1 ≥ 91.0, S2 ≥ 85.0, S3 ≥ 85.0, S4 ≥ 94.0, S5 ≥ 80.0 | 93.25 / 89.24 / 89.46 / 94.29 / 100.0 | pass |
+| `T3` paired loss | pooled ≥ −1.5 points and majority net ≥ −8 questions | **−0.30** (93.55 → 93.25), net **−4** (up 5 / down 9, McNemar p = 0.424) | pass |
+| `T4` mechanism | same head, room map differs in `multi-session` only, 379 non-`multi-session` digests identical, 121 `multi-session` digests differ, mean delivered chars on those 121 within 35,000 ± 1% | exact (34,894.4) | pass |
+| `T5` budget | ≤ 20 CNY per arm | 9.62 / 9.30 (list price, both arms and judge) | pass |
+
+The mechanism is the room itself: the 121 `multi-session` prompts delivered a mean of 47,935 characters
+under the compact contract (minimum 42,345), so a 35,000 room binds on all 121 by the full difference and
+cuts 12,935 characters per question. The prediction in the registration was `C1` 5,899 and `S1` 93.06%;
+the readings are 5,939.1 and 93.25%, i.e. the per-character slope (0.230 tokens per `multi-session`
+character, 0.0557 averaged over 500) was accurate to 0.7% on the cost and the accuracy loss was inside
+its bound. Per-pass correct counts are 463 / 465 / 470 / 467 against the control's 467 / 465 / 471 / 468,
+and the question majority is 463 against 467. Because `T4` shows the 379 non-`multi-session` prompts
+byte-identical, the movement on `TR` (95.08 → 94.29) and `KU` (90.28 → 89.24) is the repetition draw
+rather than the room; `MR` moves −0.21 points (121 × 4), the only capability whose prompts changed.
+
+**What moved in this change:** the value in §10.3 above and in `tools/dispatch-cortex-memory-ab.py`'s
+`INPUTS`; the re-recorded `tools/arm-config-baseline.json` (`run 51813616563`, `accuracy` 0.9325 and
+`promptTokensPerQuestion` 5,939); `REGISTERED_ROOMS['multi-session']` in
+`packages/cortex-memory/src/rooms.ts`; and the retirement of the room row in `tools/arm-adoptions.json`
+with `retiredBy: 51813616563`. `REGISTERED_ARM.maxPromptCharsByRoute` reads the constant, so the product's
+default table follows the adoption without a second edit. The three workflows that reproduce older
+readings keep the 48,460 table they measured: `lexical-recall.yml` already carried a departure and
+`semantic-carry.yml` now carries one; `provider-portability.yml` follows the shipped table.
+
+**Evidence re-read:** `cortex-docs/evidence/longmemeval/categories.json` (`S1`–`S5`), `cost.json`
+(`C1` 6,619 → 5,939) and `evidence-budget.json` (the room table and the utilisation against it), all
+from the treatment artifact. `C1`'s 6,000 aim is met by this reading; the aim row is kept as the
+criterion it was, with its reading now on the satisfied side.
+

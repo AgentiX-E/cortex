@@ -3,9 +3,14 @@
  *
  * ## What these six numbers are
  *
- * `multi-session` keeps 48,460 characters and the other five get 24,000. That is the table `S16`
- * (run `44017278305`, 500 questions × 4 repetitions) priced: **91.25%** at **7,448** prompt tokens per
- * question, paired against the wider table it replaced at **−1 question** (exact McNemar p = 1.0).
+ * `multi-session` keeps 35,000 characters and the other five get 24,000. §13.385 adopted that table from
+ * the full 500 × 4 pair (control `51794300574` / treatment `51813616563`, head `06330e61`): pooled
+ * **93.25%** at **5,939.1** prompt tokens per question per run, against 93.55% at 6,621.5 for the
+ * 48,460-character table it replaces — pooled −0.30 points, question majority −4 (up 5 / down 9,
+ * McNemar p = 0.424), `C1` 6,619 → **5,939** and under its 6,000 aim, all five capability gates held.
+ * The table before it was `S16` (run `44017278305`, 500 questions × 4 repetitions), which priced 48,460
+ * at **91.25%** under the archived rendering (`S16`'s 48,460 was the value this table carried until
+ * §13.385; the 35,000 is the one the arm is registered at now).
  *
  * The shape is what the two neighbours established rather than an average of them. Cutting all six to
  * 24,000 (`S15`) cost **13 questions** — 9 of them on `multi-session`, where an aggregation question is a
@@ -50,6 +55,6 @@ export const REGISTERED_ROOMS: Readonly<Record<TurnCapRoute, number>> = {
   assistant: 24_000,
   flat: 24_000,
   'knowledge-update': 24_000,
-  'multi-session': 48_460,
+  'multi-session': 35_000,
   temporal: 24_000,
 } as const satisfies Record<TurnCapRoute, number>;

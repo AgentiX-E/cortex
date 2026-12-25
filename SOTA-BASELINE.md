@@ -138,7 +138,7 @@ content, and the probe that repeated one call byte for byte read 82.7% — so a 
 
 | system | score | what decides whether it compares |
 | --- | ---: | --- |
-| **cortex** (`51767211533`) | **93.75** | public prompt, official judge, 500 questions, **4 repetitions** (`468 / 469 / 469 / 469`), reproducible |
+| **cortex** (`51813616563`) | **93.25** | public prompt, official judge, 500 questions, **4 repetitions** (`463 / 465 / 470 / 467`), reproducible |
 | Recallium | 98.4 | Claude Opus 5.5 reader, self-reported; the same harness reads 90.2 with the official GPT-4o reader |
 | agentmemory V4 | 96.2 | single deterministic run, Claude Opus 4.6 reader |
 | Maximem Synap | 95.6 | self-reported, 2026-10-28 |
@@ -157,11 +157,13 @@ resolves `layered`. `§0` says so in as many words; this table kept the control 
 for one more round, which is the same defect one iteration later and the worse one, because this is the
 table a reader compares against competitors and it understated the arm by **2.2 points**.
 
-The row is now `51767211533` at **93.75%** — the registration's own record under §13.384's
-`evidence-blocks-compact` contract, four repetitions (`468 / 469 / 469 / 469`), **6,619** prompt tokens
-per question — which is the same number `S1` and the acceptance matrix carry, so one figure and two
-documents now agree. `48098500569` at **93.05%** / **7,326** is the previous registration (the same room
-under `evidence-blocks-unsourced`) and stays in the record as the arm that priced the room table. `91.20` is not deleted: it
+The row is now `51813616563` at **93.25%** — the registration's own record under §13.385's room table
+(`multi-session` 35,000) and §13.384's `evidence-blocks-compact` contract, four repetitions
+(`463 / 465 / 470 / 467`), **5,939** prompt tokens per question — which is the same number `S1` and the
+acceptance matrix carry, so one figure and two documents now agree. `51767211533` at **93.75%** / **6,619**
+is the same contract at the 48,460 room (the registration before §13.385) and stays in the record as the
+arm that priced the room trim. `48098500569` at **93.05%** / **7,326** is the previous contract
+(`evidence-blocks-unsourced`) and stays as the arm that priced the room table. `91.20` is not deleted: it
 is a reading of the control, and it is the number that prices the rendering (`raw` 91.20 against `layered`
 93.05 is the 2.2 points `45543010618` bought).
 

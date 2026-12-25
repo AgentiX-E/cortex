@@ -674,8 +674,16 @@ INPUTS = {
     # The pairs are sorted, because `arm-config-record.py`'s `route_rooms` renderer sorts them and
     # the comparison is string equality: an unsorted map here would report a configuration
     # difference on every run while sending the same rooms.
+    #
+    # §13.385 cuts `multi-session` from 48,460 to 35,000, one declarative field, from the full
+    # 500 x 4 pair (control `51794300574` / treatment `51813616563`, head `06330e61`): pooled
+    # 93.55% -> 93.25% (-0.30 points, majority -4, up 5 / down 9), prompt tokens per question per
+    # run 6,621.5 -> 5,939.1 (-10.3%), C1 6,619 -> 5,939 and under its 6,000 aim, the five
+    # capability gates all held, mechanism exact (379 non-`multi-session` digests identical, 121
+    # `multi-session` digests differ, mean delivered characters 34,894). The 48,460 value stays
+    # expressible as `--set cortex_memory_max_prompt_chars=...multi-session:48460...`.
     "cortex_memory_max_prompt_chars": (
-        "abstention:24000,assistant:24000,flat:24000,knowledge-update:24000,multi-session:48460,temporal:24000"
+        "abstention:24000,assistant:24000,flat:24000,knowledge-update:24000,multi-session:35000,temporal:24000"
     ),
     # §13.84's adopted filter. `all` was the state every run before it was in; `39298662801` took
     # MR from 83 to 90 and TR from 93 to 98 with no capability regressed, so these two lines move

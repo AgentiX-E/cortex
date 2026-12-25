@@ -999,3 +999,36 @@ is not a verdict), the control `51794300574` stays usable at head `06330e61` if 
 from that head after a top-up, and no adoption or refutation may be read from the partial. A re-dispatch
 needs a balance above 13.23 with headroom for the 4% gross-up between the list arithmetic and the
 debits this account actually sees (section 14); **20 CNY** is the operating figure.
+
+## 22. The room trim landed: `C1` reads 5,939 and its 6,000 aim is met
+
+After the top-up (balance **199.93 CNY**, probe `51813088533`) the treatment of
+`PREREGISTRATION-ROOM-TRIM-C1` was re-dispatched at head `06330e61` as run **`51813616563`**, paired with
+the control `51794300574` (same head, 500 x 4 each). One variable: `multi-session` 48,460 -> 35,000; the
+other five routes 24,000. All five criteria hold and the adoption is §13.385.
+
+| | control `51794300574` | treatment `51813616563` | delta |
+| --- | ---: | ---: | ---: |
+| pooled accuracy | 93.55% (467/465/471/468) | 93.25% (463/465/470/467) | -0.30 points |
+| question majority | 467 | 463 | -4 (up 5 / down 9, p = 0.424) |
+| `C1` tokens per question per run | 6,621.5 | **5,939.1** | -682.4 (-10.3%) |
+| delivered chars, 121 `multi-session` | 47,935.3 | 34,894.4 | -13,040.9 |
+| list-price spend (both arms + judge) | 9.6193 CNY | 9.3008 CNY | 18.9201 CNY pair |
+
+`C1` is now **5,939** against the 6,000 aim, **0.99x** the threshold and 1.35x Zep's published 4.4K. The
+registration predicted 5,899 from the 0.230 tokens-per-character slope on the 121 `multi-session`
+questions; the reading is 40 tokens above that (0.7%). The accuracy cost is -0.30 pooled points and -4
+majority questions, inside the -1.5 points / -8 questions bound priced in §15. The 379 prompts that do
+not run the trimmed route are byte-identical across arms (`T4`), so the `TR` (95.08 -> 94.29) and `KU`
+(90.28 -> 89.24) movement is the repetition draw; `MR`, whose 121 prompts changed, moved -0.21 points.
+The shape is the cold first pass (13.23 CNY projection); the arm actually paid 9.30 on a 93.95% hit rate
+because the account's earlier dispatches had warmed most prefixes. The dispatch's own projection was
+the 13.23 CNY cold shape (bill `51767211533`, `CORTEX_DISPATCH_PROJECTION=13.23`), which the 199.93
+balance covered comfortably.
+
+The adoption moved `renderings`-independent things only: `C1` 6,619 -> 5,939, `S1` 93.75% -> 93.25%,
+`S2` 90.28% -> 89.24%, `S3` 89.26% -> 89.46%, `S4` 95.28% -> 94.29%, `S5` 100.00% unchanged, and the
+`evidence-budget` room table to `multi-session` 35,000 (median utilisation 99.19%, 208 characters unspent
+against a median of 23,149). `T1` is met, so the refutation clause ("T1 fails -> do not dispatch a
+second cell") does not fire and no further room trim is registered.
+

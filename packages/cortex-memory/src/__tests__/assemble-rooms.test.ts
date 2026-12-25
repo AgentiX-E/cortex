@@ -154,11 +154,12 @@ describe('the room a bare call gets is the one the registration measured', () =>
   it('keeps `multi-session` wide under the same bare call, so the table is per route', async () => {
     const bare = await harness().multiSession();
     const narrow = await harness().flat();
-    // 48,460 against 24,000 on one assembly: a single global room cannot produce both, which is what makes
-    // this a statement about the table rather than about a number.
+    // 35,000 against 24,000 on one assembly: a single global room cannot produce both, which is what makes
+    // this a statement about the table rather than about a number (§13.385 moved this route's room from
+    // 48,460 to 35,000 from the full 500 x 4 pair).
     expect(bare.length).toBeGreaterThan(narrow.length);
     expect(bare.length).toBeGreaterThan(24_000);
-    expect(bare.length).toBeLessThanOrEqual(48_460 + 2_000);
+    expect(bare.length).toBeLessThanOrEqual(35_000 + 2_000);
     expect(bare).toBe(await harness({ table: { ...REGISTERED_ROOMS } }).multiSession());
   });
 

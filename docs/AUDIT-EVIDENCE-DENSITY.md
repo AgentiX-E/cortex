@@ -192,3 +192,13 @@ speaker before the date bracket — so every authorised substitution on a `revie
 update that `semanticUpdateFrom` refused, and the carry/timeline tests failed on the composed product. The
 splitter now reads the date bracket with the role label optional, and the regression is pinned in
 `semantic-facts.test.ts` with a role-less record.
+
+## Updated (round 165): the room moved, the density did not
+
+§13.385 cut the `multi-session` room from 48,460 to 35,000 characters on the full 500 x 4 pair
+(`51794300574` / `51813616563`): `C1` 6,619 -> **5,939** and the 6,000 aim is met, pooled 93.75% -> 93.25%
+(-0.30 points), question majority -4 (p = 0.424), all capability gates held
+(`COST-AND-ACCURACY.md` §22). The density contract this document measured is unchanged: the same compact
+rendering runs, and the 121 `multi-session` prompts deliver 34,894 mean characters instead of 47,935. The
+6,619 reading above is the §13.384 registration at the 48,460 room and stays as the record it is.
+
