@@ -122,5 +122,6 @@ export { htmlAdapter, visibleText } from './adapters/text/html.js';
 export { xmlAdapter } from './adapters/structured/xml.js';
 export { emlAdapter } from './adapters/structured/eml.js';
 export { docxAdapter } from './adapters/structured/docx.js';
+export { xlsxAdapter } from './adapters/structured/xlsx.js';
 export { markdownAdapter } from './adapters/text/markdown.js';
 export { transcriptAdapter } from './adapters/text/transcript.js';

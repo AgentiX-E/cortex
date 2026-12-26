@@ -205,4 +205,4 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
     # example in the cortex-playground README (round 178); 99 with the docx example in the
     # cortex-ingestion README and the memory card / dual-store sync example in the
     # cortex-playground README (round 179).
-    assert '99 example(s) compiled' in result.stdout
+    assert '101 example(s) compiled' in result.stdout

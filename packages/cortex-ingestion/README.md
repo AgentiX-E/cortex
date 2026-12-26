@@ -341,6 +341,7 @@ if (bound.ok) {
 | `xml`        | one leaf element (raw inner text)         | —                                        | `tag` and element `path` labels; one root, matched and terminated markup enforced |
 | `eml`        | header block + one per text part          | —                                        | folded headers as `role: headers`; `text/plain` / `text/html` parts as `role: body`; other encodings or parts refused |
 | `docx`       | one per non-blank paragraph               | —                                        | `role: paragraph`; spans address the paragraphs joined by LF; stored or deflate parts, 1,024-entry/16 MiB ceilings, no macros or styles |
+| `xlsx`       | one per non-empty row of sheet 1          | column letters (`A`, `B`, …)            | `role: row`, `sheet: sheet1`; shared strings, inline strings, booleans and cached `<v>` values; first worksheet only, no styles or formulas |
 
 `html` chunks keep the raw inner markup their span names, so the evidence can be re-read; the words
 a reader sees come from `visibleText`:
@@ -397,6 +398,29 @@ const report = docxAdapter.decoder?.decode(
 );
 const role = report?.chunks[0]?.labels?.['role'];
 void role;
+```
+
+`xlsx` reads the first worksheet (`xl/worksheets/sheet1.xml`) and `xl/sharedStrings.xml` out of the
+same bounded zip reader: every non-empty row becomes one `row` chunk whose cells are keyed by their
+column letters (sorted by column number, so `AA` follows `Z`) and whose text is the cell values
+joined by tabs; the decoded projection is those lines joined by LF, which is what the spans
+address. Rich shared strings concatenate their runs, inline strings are read from `<is>`, booleans
+print as `true`/`false`, dates stay their serial numbers (number formats are not read) and other
+worksheets, styles and formulas are not interpreted — a formula cell contributes its cached value.
+Malformed archives, a missing worksheet part, unterminated elements, out-of-range shared-string
+indices and cell references that are not A1-style are refused by name:
+
+```ts
+import { xlsxAdapter } from '@agentix-e/cortex-ingestion';
+
+declare const xlsxBytes: Uint8Array;
+
+const book = xlsxAdapter.decoder?.decode(
+  { ref: { uri: 'table.xlsx', tenant: 'T', workspace: 'W' }, bytes: xlsxBytes },
+  { sourceHash: 'h', graph: 'g' },
+);
+const firstRow = book?.chunks[0]?.cells?.['A'];
+void firstRow;
 ```
 
 ## Adapters as a contract

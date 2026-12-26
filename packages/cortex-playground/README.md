@@ -2,9 +2,10 @@
 
 The portal over `cortex-ingestion` and the kernel: a closed component catalogue, the capability map,
 idempotent human approvals, the AG-UI run surface that carries an approval pause and its resume,
-memory cards whose two replicas merge deterministically, and — on the `./node` subpath — a file
-backed approval queue and card store plus an HTTP/SSE server that serves the capability map, upload
-readings, the memory-card replica and the two approval routes.
+memory cards whose two replicas merge deterministically, an extractive knowledge question over the
+passages a person extracted, and — on the `./node` subpath — a file backed approval queue and card
+store plus an HTTP/SSE server that serves the capability map, upload readings, the memory-card
+replica, knowledge questions and the two approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
 certificate. This package is the human-facing side of that pipeline. It does not judge anything: it
@@ -274,3 +275,25 @@ Over HTTP the card routes are `GET /cards` (escaped page), `GET /api/cards`, `PO
 snapshot, merges it into the server's persisted replica (`openCardFile` in the `./node` subpath) and
 answers both converged snapshots with the report of applied ids and conflicts. Without a card store
 the routes do not exist and answer 404.
+
+## Knowledge questions
+
+`askKnowledge(question, passages)` answers a question from passages that were already extracted: it
+drops stop words and one-character tokens, ranks passages by how often the question's terms occur
+in them (ties keep passage order), cites the top three ids and returns the sentence of the best
+passage that carries the most term occurrences. The answer is always a substring of a cited
+passage — there is no model call — so the same question over the same passages always returns the
+same answer. `qaComponent` is the closed summary of an answer (term, hit and citation counts plus
+an outcome badge) and `renderQaPage` prints the question, the answer and the hits escaped outside
+the tree; `POST /api/qa` takes `{question, passages}` and answers `{answer}`:
+
+```ts
+import { askKnowledge, renderQaPage } from '@agentix-e/cortex-playground';
+
+const answer = askKnowledge('cache eviction', [
+  { id: 'note-1', text: 'Cache eviction removes the oldest note. It runs nightly.' },
+  { id: 'note-2', text: 'Deployment steps for the service.' },
+]);
+const outcome = answer.outcome; // 'answered'
+void renderQaPage(answer);
+```

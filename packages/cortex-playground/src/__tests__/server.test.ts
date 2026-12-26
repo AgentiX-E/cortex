@@ -12,6 +12,7 @@ import {
   serialiseCardReplica,
   type AguiEvent,
   type CapabilityTile,
+  type QaAnswer,
   type CardReplica,
 } from '../index.js';
 import {
@@ -601,3 +602,71 @@ describe('memory card routes', () => {
 function parseJson(text: string): unknown {
   return JSON.parse(text) as unknown;
 }
+
+describe('knowledge question route', () => {
+  function askQa(base: string, body: unknown): Promise<Response> {
+    return fetch(`${base}/api/qa`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it('answers a question over the posted passages', async () => {
+    const { server } = await serve();
+    const response = await askQa(server.url, {
+      question: 'cache eviction',
+      passages: [
+        { id: 'note-1', text: 'Cache eviction removes the oldest note. It runs nightly.' },
+        { id: 'note-2', text: 'Deployment steps for the service.' },
+      ],
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { answer: QaAnswer };
+    expect(body.answer.outcome).toBe('answered');
+    expect(body.answer.citations).toEqual(['note-1']);
+    expect(body.answer.answer).toBe('Cache eviction removes the oldest note.');
+    expect(body.answer.hits).toEqual([{ id: 'note-1', score: 2, matched: ['cache', 'eviction'] }]);
+  });
+
+  it('accepts a question with no matching passage as an outcome', async () => {
+    const { server } = await serve();
+    const response = await askQa(server.url, {
+      question: 'unrelated words',
+      passages: [{ id: 'p', text: 'nothing here' }],
+    });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { answer: QaAnswer };
+    expect(body.answer).toMatchObject({ outcome: 'no-match', answer: null, citations: [] });
+  });
+
+  it('refuses a malformed question body by name', async () => {
+    const { server } = await serve();
+    for (const [body, text] of [
+      [['not', 'a', 'record'], 'a question must be a JSON object'],
+      [{ question: 7, passages: [] }, 'question must be a string'],
+      [{ question: 'q', passages: 'none' }, 'passages must be an array'],
+      [
+        { question: 'q', passages: [{ id: 'p' }] },
+        'each passage needs a non-blank id and a string text',
+      ],
+      [
+        { question: 'q', passages: [{ id: ' ', text: 't' }] },
+        'each passage needs a non-blank id and a string text',
+      ],
+      [
+        { question: 'q', passages: [{ id: 1, text: 't' }] },
+        'each passage needs a non-blank id and a string text',
+      ],
+      [
+        { question: 'q', passages: [{ id: 'p', text: 2 }] },
+        'each passage needs a non-blank id and a string text',
+      ],
+      [{ question: 'q', passages: ['raw'] }, 'each passage needs a non-blank id and a string text'],
+    ] as [unknown, string][]) {
+      const response = await askQa(server.url, body);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: text });
+    }
+  });
+});

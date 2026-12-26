@@ -4,8 +4,9 @@
  * The pure surfaces, all validated by name: the closed component catalogue that refuses anything a
  * generated view is not allowed to draw, the capability map that copies each capability ledger row
  * into one tile, the approval token whose replay is idempotent, the AG-UI run surface whose fold
- * and resume check an approval card end to end, the upload reading, the durable approval queue and
- * the memory-card replica whose merge is symmetric and remove-wins on a concurrent forget.
+ * and resume check an approval card end to end, the upload reading, the durable approval queue,
+ * the memory-card replica whose merge is symmetric and remove-wins on a concurrent forget, and the
+ * extractive knowledge question that ranks passages and cites the sentence it returns.
  */
 
 export {
@@ -58,7 +59,13 @@ export type {
   ApprovalVerification,
 } from './approval.js';
 
-export { PORTAL_STYLE, renderCardsPage, renderPortalPage, renderUploadPage } from './portal.js';
+export {
+  PORTAL_STYLE,
+  renderCardsPage,
+  renderPortalPage,
+  renderQaPage,
+  renderUploadPage,
+} from './portal.js';
 export type { PortalPage } from './portal.js';
 
 export {
@@ -86,6 +93,10 @@ export type {
   SyncReport,
 } from './cards.js';
 export { cardsComponent } from './cards-view.js';
+
+export { QA_MAX_CITATIONS, QA_MAX_HITS, QA_MIN_TERM_LENGTH, askKnowledge } from './qa.js';
+export type { Passage, QaAnswer, QaHit, QaOutcome } from './qa.js';
+export { qaComponent } from './qa-view.js';
 
 export { readUpload, uploadComponent } from './upload.js';
 export type {

@@ -42,6 +42,8 @@ import { forgetCard, mergeCardReplicas, parseCardReplica, putCard } from '../car
 import type { CardReplica } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
 import { renderCardsPage, renderPortalPage } from '../portal.js';
+import { askKnowledge } from '../qa.js';
+import type { Passage } from '../qa.js';
 import { readUpload } from '../upload.js';
 import { enqueueApproval, resolveApproval } from '../queue.js';
 import type { CardStore } from './card-store.js';
@@ -200,6 +202,32 @@ export function createPlaygroundHandler(
       const bytes = new Uint8Array(await readBody(req));
       const reading = await readUpload(name, bytes);
       sendJson(res, 200, { reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/qa') {
+      const body = await readJson(req);
+      if (!isRecord(body)) throw new HttpProblem(400, 'a question must be a JSON object');
+      const question = body['question'];
+      if (typeof question !== 'string') {
+        throw new HttpProblem(400, 'question must be a string');
+      }
+      const offered = body['passages'];
+      if (!Array.isArray(offered)) {
+        throw new HttpProblem(400, 'passages must be an array');
+      }
+      const passages: Passage[] = [];
+      for (const item of offered) {
+        if (
+          !isRecord(item) ||
+          typeof item['id'] !== 'string' ||
+          item['id'].trim() === '' ||
+          typeof item['text'] !== 'string'
+        ) {
+          throw new HttpProblem(400, 'each passage needs a non-blank id and a string text');
+        }
+        passages.push({ id: item['id'], text: item['text'] });
+      }
+      sendJson(res, 200, { answer: askKnowledge(question, passages) });
       return;
     }
     if (cards !== undefined) {

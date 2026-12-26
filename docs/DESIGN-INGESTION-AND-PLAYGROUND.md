@@ -1,6 +1,6 @@
 # Ingestion and playground: extraction as a carrier, judgement in the kernel, a portal over both
 
-**Status:** nine slices landed through round 179. Round 169: `@agentix-e/cortex-ingestion` exists as
+**Status:** ten slices landed through round 180. Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -17,6 +17,8 @@ whose script is pinned by its SHA-256 digest in the Content Security Policy (§7
 durable approval queue and its HTTP/SSE server land on the `./node` subpath (§7.4), and `xml` / `eml`
 join the built-in decoders (§4). Round 179: `docx` joins the decoders over a pure zip/inflate layer
 (§4), and memory cards with their dual-store merge protocol and card routes land in the portal (§7.5).
+Round 180: the extractive knowledge question lands in the portal (§7.6) and `xlsx` joins the built-in
+decoders (§4).
 The Chinese plan and its progress table are in `cortex-docs` (`docs/PLAN-INGESTION-PLAYGROUND.md`).
 
 ## 1. What this document decides
@@ -98,6 +100,7 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `xml`        | one leaf element; raw inner text kept, `tag` and `path` labels | —                                            | text outside the root, more than one root, unclosed/mismatched/unterminated markup (by tag or code point) |
 | `eml`        | folded header block + one block per `text/plain` or `text/html` part | —                                    | malformed header line, non-identity transfer encoding, non-text part, malformed multipart boundary (by part/line) |
 | `docx`       | one block per non-blank paragraph of `word/document.xml`   | —                                                | non-zip, missing part, corrupt stream, unsupported method, unterminated paragraph or run (named) |
+| `xlsx`       | one row per non-empty row of sheet 1                       | column letters (`A`, `B`, …)                     | non-zip, missing worksheet, corrupt part, unterminated row/cell/value, out-of-range shared-string index, non-A1 reference (named) |
 
 `csv` and `tsv` are one implementation (`createDelimitedAdapter`): the format is a declaration of
 name, delimiter and extensions. `html` keeps the raw inner markup as the chunk's text because the
@@ -122,6 +125,18 @@ character references (unknown ones stay as written), and emits each non-blank pa
 labelled `role: paragraph`, with spans over the paragraphs joined by LF. Headers, footers, comments,
 tracked deletions, styles, numbering and table structure are not read; the archive and inflate
 layers take bytes and return values, so no `node:zlib` or I/O enters the package.
+
+`xlsx` reuses both layers and the same tag-end rule: it reads `xl/worksheets/sheet1.xml` and, when
+present, `xl/sharedStrings.xml`, and emits one `row` chunk per non-empty row with cells keyed by
+column letters sorted by column number (`AA` after `Z`) and text equal to the values joined by tabs,
+so the decoded projection is the row lines joined by LF and every span addresses it. Shared strings
+concatenate their `<t>` runs, inline strings come from `<is>`, booleans print as `true` / `false`,
+other cells contribute their cached `<v>` (a formula contributes its cached value and is not
+evaluated), dates stay their serial numbers because number formats are not read, and only the first
+worksheet is decoded — other sheets, styles, merged cells and the relationship map are not read.
+Malformed archives, a missing worksheet, unterminated row/cell/value elements, out-of-range
+shared-string indices and cell references that are not A1-style are named `decode-failed` refusals;
+a sheet with no cell values is `empty`.
 
 Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
 `span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
@@ -670,6 +685,47 @@ than a general text CRDT: notes synchronise whole-card.
 responsibility this round), no card-to-memory linking (`cortex-memory` records), no server auth; the
 snapshot format is not shared with `cortex-storage` rows.
 
+### 7.6 Knowledge questions, as wired in round 180
+
+**What it does.** `src/qa.ts` answers a question from passages a person already extracted.
+Tokens are lowercase alphanumeric runs; question tokens shorter than `QA_MIN_TERM_LENGTH` (2) or in
+a closed stop-word list are dropped and the rest deduplicated in first-appearance order. A
+passage's score is the sum over the question's terms of how often each occurs in the passage;
+zero-score passages are not hits; hits sort by score descending and keep passage order on a tie, so
+the order is total and independent of sort stability. At most `QA_MAX_HITS` (5) hits are returned
+and the first `QA_MAX_CITATIONS` (3) are cited. The answer is the sentence of the top passage with
+the most term occurrences (sentences split after `.`, `!`, `?` or on newlines), so the answer is
+always a substring of a cited passage and the same question over the same passages always returns
+the same answer. `empty-question`, `no-terms`, `no-passages` and `no-match` are named outcomes with
+a null answer; a malformed call (a non-string question, a passage without a non-blank id or string
+text) throws, which the HTTP layer maps to 400.
+
+**What this is and is not.** It is extractive retrieval with a sentence-selection step — the
+classic closed-domain question-answering floor (term-frequency ranking plus answer extraction, cf.
+the TREC QA track's answer-extraction task and BM25-style term scoring). It makes no model call, so
+the LLM proposer path stays unwired; when it lands, the citation discipline here is the shape it
+must keep. It does not search the web, does not store passages (the caller supplies them from an
+extraction), and does not reason over an ontology.
+
+**View and page.** `qaComponent` is a closed panel with the term, hit and citation counts and an
+outcome badge (`answered` in the product tone, otherwise the outcome name in the gap tone) and
+never carries the question or answer text; `renderQaPage` prints the escaped question, the escaped
+answer (or "No passage matched the question.") and the ranked hits with escaped ids, scores and
+matched terms. `POST /api/qa` takes `{ question, passages: [{ id, text }] }` and answers
+`{ answer }`, refusing a non-object body, a non-string question, a non-array passages field and any
+passage without a non-blank id and string text with 400 and a named message.
+
+**External references (frame, not benchmark).** Extractive question answering and answer
+sentence selection (TREC QA track; Hirschman et al., *Natural Language Question Answering: The View
+from Here*); term-frequency retrieval scoring (BM25 family); the AG-UI binding for the transport
+shape already recorded in §7.4.
+
+**What this is still not.** No generative answer, no paraphrase or synonym handling (an inflected
+form is a different token), no ontology reasoning view, no cross-passage synthesis, no ranking
+learned from feedback, no server-side passage store: the caller posts the passages with each
+question.
+
+
 ## 8. What we deliberately do not replicate
 
 1. Product shells of competitors (four subsystems, nine client adapters, deployment orchestration).
@@ -692,6 +748,7 @@ snapshot format is not shared with `cortex-storage` rows.
 | E6 playground       | injected component refused; a capacity-map tile equals the ledger row; approval token replay is idempotent                                                 |
 | E7 transport        | every approval route answers with AG-UI SSE frames that fold into a paused or successful run; a pending ask and its decision survive a process restart; a replayed decision leaves the applied state unchanged |
 | E8 memory cards     | two replicas converge symmetrically; a concurrent edit is reported as a conflict; a concurrent forget wins and scrubs text; a card survives a sync and a server restart; the page escapes markup |
+| E9 knowledge question | a question ranks the passages that carry its terms, cites at most three ids, answers with a substring of the top passage, and reports empty, termless and unmatched questions as named outcomes; the page escapes markup and the route answers 200 or 400 by shape |
 
 R169 closes E1–E3 for the four built-in formats; round 174 closes E4 (six gates wired, every
 refusal stage observed by a test that breaks the gate) and E5 (mutated, missing and wrong-key
@@ -708,29 +765,40 @@ over a real socket, drives expiry, conflict and replay, and restarts the store o
 179 adds and closes E8: `cards.test.ts` checks symmetric convergence, every conflict resolution and
 tombstone scrubbing, `cards-view.test.ts` the escaped page, `card-store.test.ts` atomic persistence,
 `server.test.ts` the card routes and sync, and `test_playground_server.py` a browser replica synced
-across a server restart. The remaining portal surfaces (Q&A, ontology reasoning, browser-side
-storage binding) stay open.
+across a server restart. Round 180 adds and closes E9: `qa.test.ts` checks the ranking, the tie
+order, the hit and citation caps, the sentence choice, every outcome and the argument errors,
+`qa-view.test.ts` the closed summary and the escaped page, and `server.test.ts` the `POST /api/qa`
+route with its 200 answers and 400 shapes. The remaining portal surfaces (ontology reasoning,
+browser-side storage binding, server authentication) stay open; the extractive question is the
+portal's floor until the LLM proposer path is wired.
 
-## 10. Status after round 179
+## 10. Status after round 180
 
-- Packages: `packages/cortex-ingestion` — 196 tests / 22 files, 100% on every executable file
-  (nine built-in decoders; the pure archive layer `archive/inflate.ts` and `archive/zip.ts` and the
-  `docx` decoder added this round, `inflate.test.ts` 13, `zip.test.ts` 13 and `docx.test.ts` 8);
-  `cortex-core` — 114 files / 2,731 tests, kernel manifest 73 guaranteed exports and 124 capability
-  rows. `packages/cortex-playground` — 147 tests / 12 files (`cards.test.ts` 20, `cards-view.test.ts`
-  4, `card-store.test.ts` 5 new, `server.test.ts` 13 → 17; `queue.test.ts` 24, `store.test.ts` 5,
-  `upload.test.ts` 13, `agui.test.ts` 16, `approval.test.ts` 16, `capability-map.test.ts` 6,
-  `components.test.ts` 18, `portal.test.ts` 3), 100% on statements, branches, functions and lines for
-  all thirteen executable modules; the two barrels `index.ts` and `src/node/index.ts` are recorded as
-  nothing-to-execute.
+- Packages: `packages/cortex-ingestion` — 210 tests / 23 files, 100% on every executable file
+  (ten built-in decoders; the `xlsx` decoder added this round, `xlsx.test.ts` 14); `cortex-core` —
+  114 files / 2,731 tests, kernel manifest 73 guaranteed exports and 124 capability rows.
+  `packages/cortex-playground` — 164 tests / 14 files (`qa.test.ts` 9 and `qa-view.test.ts` 5 new,
+  `server.test.ts` 17 → 20; `cards.test.ts` 20, `cards-view.test.ts` 4, `card-store.test.ts` 5,
+  `queue.test.ts` 24, `store.test.ts` 5, `upload.test.ts` 13, `agui.test.ts` 16, `approval.test.ts`
+  16, `capability-map.test.ts` 6, `components.test.ts` 18, `portal.test.ts` 3), 100% on statements,
+  branches, functions and lines for all fifteen executable modules; the two barrels `index.ts` and
+  `src/node/index.ts` are recorded as nothing-to-execute.
 - Transport: `@agentix-e/cortex-playground/node` (a Node-only subpath, guarded as a control entry by
   `entry-guard.mjs`; the root entry stays portable) exposes `openQueueFile`, `openCardFile`,
   `createPlaygroundHandler` and `startPlaygroundServer`. The HTTP routes are `GET /`,
-  `GET /api/capabilities`, `POST /api/upload?name=`, `GET /api/approvals`, `POST /api/approvals`
-  (pause, SSE), `POST /api/approvals/:id/decisions` (resume, SSE) and, when a card store is wired,
-  `GET /cards`, `GET /api/cards`, `POST /api/cards`, `POST /api/cards/forget` and
-  `POST /api/cards/sync`; bodies cap at 1 MiB; approval and card files are written through
+  `GET /api/capabilities`, `POST /api/upload?name=`, `POST /api/qa`, `GET /api/approvals`,
+  `POST /api/approvals` (pause, SSE), `POST /api/approvals/:id/decisions` (resume, SSE) and, when a
+  card store is wired, `GET /cards`, `GET /api/cards`, `POST /api/cards`, `POST /api/cards/forget`
+  and `POST /api/cards/sync`; bodies cap at 1 MiB; approval and card files are written through
   `<file>.tmp` + rename (`node/io.ts`) and parsed back with named errors.
+- Knowledge questions: `qa.ts` ranks the passages a person extracted by how often each question
+  term occurs (stop words and one-character tokens dropped, terms deduplicated in first-appearance
+  order, ties keep passage order), caps hits at 5 and citations at 3, and answers with the sentence
+  of the top passage that carries the most term occurrences — always a substring of a cited
+  passage, with `empty-question`, `no-terms`, `no-passages` and `no-match` as named outcomes.
+  `qaComponent` is the closed summary (counts and an outcome badge) and `renderQaPage` prints the
+  escaped question, answer and hits; `POST /api/qa` maps a malformed body to 400 and answers 200
+  otherwise.
 - Memory cards: `cards.ts` is a state-based CRDT over `{ version: 1, replica, cards }` snapshots —
   each card carries a `(counter, replica)` stamp and a `seen` version vector; `mergeCardReplicas`
   joins identical content, lets a strictly dominating vector win, and settles concurrent conflicts by
@@ -748,21 +816,21 @@ storage binding) stay open.
   replica sync that survives a restart in `test_playground_server.py`.
 - Conformance readings: W3C SHACL 1.0 core 98/98 partial and full, SHACL 1.2 core 173/173 partial
   and full, blocked 0; gate 6 has no external suite and is measured by `certificate.test.ts`.
-  The portal has no external UI benchmark; its measure is the E6, E7 and E8 tests plus the 147-test
+  The portal has no external UI or QA benchmark; its measure is the E6–E9 tests plus the 164-test
   suite, and the external references (AG-UI 1.0 HTTP+SSE binding, durable HITL interrupts, A2UI
   v0.9.1, OpenUI Lang, MCP Apps SEP-1865, CSP hash sources, File API, state-based CRDTs and version
-  vectors, local-first sync, RFC 1951 and ECMA-376) are cited in §7.1–§7.5 as the frame, not as a
-  conformance claim. The DOCX decoder is exercised against a real package built by Python's
-  `zipfile` in `test_docx_interop.py`.
+  vectors, local-first sync, RFC 1951 and ECMA-376, the TREC QA track) are cited in §7.1–§7.6 as the
+  frame, not as a conformance claim. `test_docx_interop.py` and `test_xlsx_interop.py` exercise the
+  two OOXML decoders against real packages built by Python's `zipfile`.
 - Export census: the published playground and ingestion names are the `playground-surface` and
-  `ingestion-*` debt groups; the totals are 1,282 orphans in 33 groups; every new runtime export has
-  a caller in the suite, a package README example or a tool.
-- Gates: `manual:check` 11 pages / 99 examples; `install-smoke` 7 packages / 1,218 files / 5,293 KiB
-  (ingestion 96 files 144 KiB, playground 48 files 101 KiB); coverage gate 372 files on four
+  `ingestion-*` debt groups; the totals are 1,288 orphans in 33 groups; every new runtime export has
+  a caller in the suite, a package README example, a tool, or its recorded rationale.
+- Gates: `manual:check` 11 pages / 101 examples; `install-smoke` 7 packages / 1,227 files / 5,313 KiB
+  (ingestion 99 files 154 KiB, playground 54 files 111 KiB); coverage gate 375 files on four
   dimensions (27 exempt, 0 ratcheted); capability ledger 44 rows, 0 gap; `pnpm check` exit 0.
-- Not yet: knowledge Q&A, ontology reasoning views, browser persistence (OPFS/IndexedDB) for the
-  card replica and linking cards to `cortex-memory` records, and dual-store sync against a
-  `cortex-storage` backend; authentication or multi-tenant isolation on the server; resumable
-  streams (a dropped SSE stream is re-run under a new run id, per AG-UI); the LLM proposer path;
-  decoders beyond the nine built-in formats (PDF, XLSX, Parquet, SQL DDL, DSN, Wiki, CodeGraph,
-  plan traces) and non-identity transfer encodings in `eml`.
+- Not yet: ontology reasoning views, browser persistence (OPFS/IndexedDB) for the card replica and
+  linking cards to `cortex-memory` records, and dual-store sync against a `cortex-storage` backend;
+  authentication or multi-tenant isolation on the server; resumable streams (a dropped SSE stream is
+  re-run under a new run id, per AG-UI); the LLM proposer path and generative answers; decoders
+  beyond the ten built-in formats (PDF, Parquet, SQL DDL, DSN, Wiki, CodeGraph, plan traces) and
+  non-identity transfer encodings in `eml`; stemming and cross-passage synthesis for questions.

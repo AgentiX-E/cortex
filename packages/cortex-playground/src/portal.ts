@@ -13,6 +13,8 @@ import type { CapabilityTile } from './capability-map.js';
 import type { CardReplica } from './cards.js';
 import { cardsComponent } from './cards-view.js';
 import { escapeHtml, renderComponent } from './components.js';
+import { qaComponent } from './qa-view.js';
+import type { QaAnswer } from './qa.js';
 import { uploadComponent } from './upload.js';
 import type { UploadReading } from './upload.js';
 
@@ -39,7 +41,10 @@ export const PORTAL_STYLE =
   '.pg-cards{list-style:none;padding:0}' +
   '.pg-card{border:1px solid #d0d7de;border-radius:8px;padding:.5rem .75rem;margin:.4rem 0}' +
   '.pg-card-forgotten{color:#57606a}' +
-  '.pg-tag{color:#57606a;margin-left:.35rem}';
+  '.pg-tag{color:#57606a;margin-left:.35rem}' +
+  '.pg-answer{border-left:3px solid #1a7f37;padding-left:.75rem}' +
+  '.pg-hits{color:#57606a}' +
+  '.pg-hit{margin:.25rem 0}';
 
 function documentOf(title: string, body: string): string {
   return (
@@ -131,4 +136,36 @@ export function renderCardsPage(replica: CardReplica): string {
       : `<ul class="pg-cards">${items}</ul>`;
   const body = `<main class="pg-portal"><h1>Memory cards</h1>${view.html}${list}</main>`;
   return documentOf('Cortex playground — memory cards', body);
+}
+
+/**
+ * Render one knowledge answer to HTML: the summary panel, then the question, the extractive answer
+ * and the ranked hits. Question, answer and passages are escaped as text; only counts go through
+ * the component tree.
+ */
+export function renderQaPage(answer: QaAnswer): string {
+  const view = renderComponent(qaComponent(answer));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the question view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const question = `<p class="pg-question">${escapeHtml(answer.question)}</p>`;
+  const verdict =
+    answer.answer === null
+      ? `<p class="pg-empty">No passage matched the question.</p>`
+      : `<p class="pg-answer">${escapeHtml(answer.answer)}</p>`;
+  const hits =
+    answer.hits.length === 0
+      ? ''
+      : `<ol class="pg-hits">${answer.hits
+          .map(
+            (hit) =>
+              `<li class="pg-hit"><code>${escapeHtml(hit.id)}</code> ` +
+              `<span class="pg-score">score ${String(hit.score)}</span> ` +
+              `<span class="pg-terms">${hit.matched.map((term) => escapeHtml(term)).join(', ')}</span></li>`,
+          )
+          .join('')}</ol>`;
+  const body = `<main class="pg-portal"><h1>Knowledge question</h1>${view.html}${question}${verdict}${hits}</main>`;
+  return documentOf('Cortex playground — knowledge question', body);
 }
