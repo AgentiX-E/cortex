@@ -1,15 +1,20 @@
 # Layered memory context: L0-L3 as views, a partitioned prompt, and explicit cache pricing
 
-**Status:** implemented at zero cost, with one bounded paid sample registered. The L2 record contract,
+**Status:** implemented at zero cost, with two paid steps read. The L2 record contract,
 the extractive producer and the deterministic L3 fold are in `packages/cortex-memory/src/layers.ts`; the
 stable-prefix partition with optional instruction relocation is in `layer-prompt.ts`; the isolated,
 provenance-aware summary and profile surfaces are in `layer-store.ts`; the trace/quota contract is in
 `layer-trace.ts`; the model-backed L2 producer is in `layer-model.ts` (opt-in; the extractive producer
 stays the default); the end-to-end navigation block and its composition factory are in
 `layer-navigation.ts`. Both surfaces are registered in `DisclosureSession`'s erasure census (counts
-`summaries` and `profiles` on `ErasureRecord`). The only paid step is the 50-session DeepSeek sample
-(`tools/l2-summary-sample.mjs`, hard cap 2 CNY); no product-level dispatch is authorised by this
-document. T2 of `PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION` (in `cortex-docs`).
+`summaries` and `profiles` on `ErasureRecord`). The paid steps are the 50-session DeepSeek sample
+(`tools/l2-summary-sample.mjs`, hard cap 2 CNY) and the registered end-to-end re-dispatch `Z4B`
+(`cortex-docs/docs/PREREGISTRATION-Z4B-LAZY-L2.md`, run `51877707958`): the model producer read
+**94.60%** against the registered arm's 94.55% (pooled 1,892/2,000 against 1,891/2,000; question-level
+McNemar p = 0.8506; `MR` 90.50% against 89.05%, p = 0.5811) at 6,976 prompt tokens per question against
+5,947 and 15.1448 CNY published against 10.0718, so it is **not adopted** -- the default remains
+`l2Summaries: off` and the model producer stays opt-in. T2 of `PLAN-TENCENTDB-AGENT-MEMORY-ADOPTION`
+(in `cortex-docs`).
 
 ## 1. What this document decides
 
@@ -338,9 +343,13 @@ session or whose summaries all failed prints the control prompt, and failures ar
 `LayerError.kind` rather than thrown. The census (`questions`, `sessions`, `lines`, `dropped`,
 `reused`, `failures`, `usage`) rides the benchmark artifact as `benchmark-l2-census.json`. Forwarding
 exists on both `CortexMemoryOptions` and `AssembleOptions`, so `assembleMemory({ llm, l2Summaries })`
-reaches it from the public entry point. The pre-registered end-to-end dispatch (`Z4`, in
-`cortex-docs`) names the paired no-L2 control, the guard-rate hard cap and the isolation/erasure
-contract as its acceptance conditions before any paid run.
+reaches it from the public entry point. The registered end-to-end dispatches (`Z4` and its re-dispatch
+`Z4B`, in `cortex-docs`) name the paired no-L2 control, the guard-rate hard cap and the isolation/erasure
+contract as their acceptance conditions. `Z4` failed its `budget` audit before the room charge above
+existed; `Z4B` (run `51877707958`, 500 x 4 against the registered arm `51833999963`) passed validity and
+non-inferiority but not adoption: pooled 94.60% against 94.55% (question-level McNemar p = 0.8506), `MR`
+90.50% against 89.05% (p = 0.5811), `C1` 6,976 against 5,947 and 15.1448 CNY published against 10.0718, so
+the default stays `off`.
 
 The one paid step taken is the bounded 50-session fidelity sample (`tools/l2-summary-sample.mjs`,
 `l2-summary-sample.yml`): DeepSeek `deepseek-chat`, 50 evenly spaced distinct sessions, hard cap
