@@ -18,6 +18,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 RATIONALE = {
+    "ingestion-spi-surface": (
+        "The SPI of `@agentix-e/cortex-ingestion`, the extraction package landed in round 169. Its "
+        "15 types are the contract a host names to implement an adapter (or to receive a bundle): "
+        "`SourceRef`, `SourceBlob`, `SourceHint`, `SourceConnector`, `DecodeContext`, "
+        "`NormalisedChunkKind`, `PhysicalAnchor` parameters, `KernelBinding`, `KnowledgeCategory`, "
+        "`Capability`, `AdapterCapabilityRow`, `RegistryOutcome`, `TelemetrySink`, `IngestionBundle`, "
+        "`IngestionOutcome` and the catalogue's `ColumnKind` / `ColumnProfile` / `ValueCount`. The "
+        "census counts lexical references from non-test, non-barrel source files, so a type that "
+        "appears only in its own signatures and in the public barrel has no caller to count -- the "
+        "same position `efficiency-frontier-public-api` and `embedding-space-public-api` occupy. The "
+        "runtime exports all have callers: `ingest` is called by `tools/cortex-ingest.mjs`, the "
+        "decoders by `registry/builtin.ts`, `anchorFor`/`checkSpanText`/`sourceHash` by `ingest.ts`, "
+        "`profileTable` by `ingest.ts`, and `createRegistry` by `registry/builtin.ts`. In-tree "
+        "readers of the types are the 62-test suite (`src/__tests__/`) and the package README; "
+        "recorded as debt rather than deleted because removing `export` from a type that appears in "
+        "a published signature would make the signature unnameable, and the day a host wires an "
+        "adapter or a playground path through this surface, the group shrinks."
+    ),
     "layered-memory-api": "The L2 record contract and the zero-cost producer of `DESIGN-LAYERED-MEMORY.md` T2. `extractiveSessionSummary` is the no-model summary \u00a77 asks a paid producer to be paired against: deterministic, provenance-carrying and bounded by a declared character ceiling. `createLazySessionSummaries` is the `(sessionId, promptVersion)` memo the design specifies -- single-flight, failure not memoised, and every returned record checked for key, prompt version, non-empty provenance and a text that is not blank -- with `erase(sessionId)` as the one forgetting hook it owns. `LayerFailure` and the `LayerError` / `LayerErrorKind` / `DerivedRecord` / `SessionSummary` / `MemoryLayer` shapes are what a host names to catch a refusal by `kind` instead of matching a message. Their only in-repo readers are `layers.test.ts` (24 tests, 100/100/100/100) and the public-entry import, because the layer is not wired into the prompt yet: \u00a76 refuses a layer that cannot show an erasure surface and isolation, and that wiring is the next T2 step. Recorded as debt rather than deleted because deleting them would delete the baseline a paired reading needs; the day the partition and erasure surface land, these gain product callers and the group shrinks. Update (T2 remainder, T4, 2026-12-24): `extractiveProfiles` is the deterministic L3 fold (declared atom kinds only, ordered union of atom provenance as `sourceTurnIds`, printed atom ids in `sourceAtomIds`, no model call); every derived record also reports `promptDigest` (FNV-1a of the producer prompt, never the text); `createLazySessionSummaries` accepts a `createLayerTrace` for pre-call quota admission (`maxCalls`, `maxChars`, `maxCostCny`) and content-free events; `createLayeredSummaryStore` and `createLayeredProfileStore` are isolation-filtered `TextEraser` surfaces and both are registered in `DisclosureSession`'s erasure census (`summaries` and `profiles` on `ErasureRecord`), so the erasure path is a product caller; `partitionedBuildPrompt` can relocate the exact `routeInstructions` bytes into the stable prefix while `buildPrompt` stays byte-identical; readers are `layers.test.ts`, `layer-prompt.test.ts`, `layer-store.test.ts`, `layer-trace.test.ts` (62 tests, 100/100/100/100 across the four files), the erasure suites and the compiled manual sections \u00a76.14.4/\u00a76.14.5. Update (model producer, 2026-12-24): `createModelSessionSummarizer` is the opt-in L2 model producer (`llm-summary-v1:<model>` default memo version, `promptDigest` over version and template, provenance for printed turns, refusals as `LayerFailure`, signal forwarded to `LLM.complete` which now cancels the transport); its readers are `layer-model.test.ts` (13 tests, 100/100/100/100), the public-entry import and manual section 6.14.6, and the product default remains the extractive producer until a lazy rollout cap is registered.",
 
     "host-integration-api": (
@@ -296,6 +314,7 @@ GROUP_ORDER = [
     "optin-research-components-api",
     "layered-memory-api",
     "host-integration-api",
+    "ingestion-spi-surface",
 ]
 
 # The three single-file groups, matched by suffix so a package rename does not silently
@@ -373,6 +392,8 @@ def category(orphan: str) -> str:
     _, rest = orphan.split(": ", 1)
     symbol = rest.split(" (", 1)[0]
     path = rest.split("(")[1].split(":")[0]
+    if "cortex-ingestion/" in path:
+        return "ingestion-spi-surface"
     # Issue #8's host integration surface: the corpus snapshot contract and the reference in-memory
     # adapter. Both are host-facing APIs whose caller is a deployment rather than this repository, so
     # the census counts them as orphans exactly as it counts `PgStorage` and the manual's compiled

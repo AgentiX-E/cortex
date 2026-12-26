@@ -651,7 +651,11 @@ describe('the census CLI survives output that is larger than a pipe buffer', () 
    * the clock cannot make a truncation pass; the byte-count equality below is
    * what fails when the pipe drops output.
    */
-  it('emits the whole --json payload when the reader is a pipe', { timeout: 60_000 }, () => {
+  // Round 169: four runs of the CLI on the machine this was re-measured on take about 20 s each
+  // (20.3 s wall for one `--json` run against 1,585,868 bytes), so the 60 s budget was crossed by
+  // the clock and not by a truncation. The budget is raised again, with every assertion unchanged:
+  // the byte-count equality is still what fails when a pipe drops output.
+  it('emits the whole --json payload when the reader is a pipe', { timeout: 300_000 }, () => {
     // `maxBuffer` is raised here for the same reason it is raised in `census()`: the report crossed
     // 1 MiB when the tree grew (measured 1,127,342 B), and the default cut it at the buffer instead of
     // at the CLI. The harness must not be the thing that truncates the payload it is asserting about,

@@ -1,0 +1,176 @@
+# Ingestion and playground: extraction as a carrier, judgement in the kernel, a portal over both
+
+**Status:** first slice landed in round 169. `@agentix-e/cortex-ingestion` exists as a package:
+the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), four built-in decoders
+(`csv`, `jsonl`, `markdown`, `transcript`), physical anchors (`src/anchors/anchor.ts`), the physical
+catalogue (`src/catalog/catalog.ts`) and `ingest` (`src/ingest.ts`), with 62 tests and 100% measured
+coverage on every executable file. `cortex-playground` is designed here and **not implemented**;
+its first slice is the next step. The Chinese plan and its progress table are in `cortex-docs`
+(`docs/PLAN-INGESTION-PLAYGROUND.md`).
+
+## 1. What this document decides
+
+Cortex already owns a dense set of **pure judgement functions**: ontology learning and compilation
+under `@agentix-e/cortex-core/ontology`, and knowledge / memory semantics under
+`@agentix-e/cortex-core` (facts, edges, assumptions, revision, contradiction, bitemporal queries,
+consolidation). What it did not own was the part between a source and those functions: turning
+bytes of an arbitrary format into declared input, with anchors a reader can re-check.
+
+Five decisions, taken from the reference plan and recorded here in the repository they govern:
+
+1. **A new package, `cortex-ingestion`, is the execution carrier.** Format decoding, anchor binding,
+   candidate pipeline assembly, cross-source orchestration and gated assembly live there. The judgement
+   functions themselves stay in `cortex-core`; ingestion imports them and does not reimplement them.
+2. **Every candidate carries a physical anchor or it is not a candidate.** A term, fact, mapping,
+   metric or constraint without a source digest and a span into the source cannot reach `verified`.
+3. **Ingestion never decides semantics.** It may decode, anchor, profile and assemble; it may not
+   license a type, resolve a contradiction or approve a change. An LLM may propose inside ingestion
+   only as marked `draft`, never as a gate.
+4. **`cortex-playground` is a portal, not a second judge.** Every button calls a read-only service or
+   an approval API; nothing in the browser is a release gate.
+5. **We replicate a competitor's breadth and exceed it in depth.** Replication covers the carrier;
+   the depth is what the kernel + certificate chain already provide (replayable certificates, paired
+   statistical gates, non-leaking extrapolation, bitemporal and revision-driven erasable memory).
+
+**When this work is not warranted.** If a deployment serves one stable source and never meets
+conflicting schemas, wrong joins or definition disagreements, a light semantic manifest is enough. The
+full chain exists for multi-source, heterogeneous, evolving knowledge.
+
+## 2. Where the boundary sits
+
+| Layer | Owns | Does not own |
+| --- | --- | --- |
+| `cortex-ingestion` | decode bytes → normalised chunks with spans; bind anchors; profile columns; assemble candidates; run gates 1–2 plumbing; orchestrate | semantic verdicts; storage of record; prompts; network |
+| `cortex-core` (`/ontology`) | candidates, typing, edges, admission, grounding, catalogue compilation, model, metrics, firewall, RL materialisation, SHACL report, approval, certificate | decoding, I/O, clocks |
+| `cortex-core` (root) | knowledge & memory kernels: atoms, units, facts, edges, assumptions, bitemporal, contradiction, consolidation, triage, credit | anything format-specific |
+| `cortex-playground` | uploads, run status, evidence-first Q&A, reasoning views, memory timeline, card approval, capability map | any judgement; any number not produced by the scorer or a certificate |
+
+The one-way dependency rule: `playground → (read-only services of) ingestion → core`. Nothing below
+imports anything above it.
+
+## 3. The SPI, as implemented
+
+`packages/cortex-ingestion/src/spi/contracts.ts` holds the whole surface. Five primitives:
+
+| Primitive | Shape in code | Rule |
+| --- | --- | --- |
+| `SourceRef` / `SourceConnector` | `{ uri, kind, tenant, workspace, corpus, collection, cursor }`; `open(ref, cursor)` | the only I/O is injected: `IngestionPorts.readSource`; connectors are optional paging, not a second read path |
+| `FormatDetector` | `probe(bytes, hint) → ProbeResult` | refuses by name (`empty`, `signature-mismatch`); a probe is pure over bytes and hint |
+| `Decoder` | `decode(blob, ctx) → DecodeOutcome { chunks, refusals }` | emits only spans, blocks, rows, turns, cells and labels — never a semantic verdict |
+| `KernelBinding` | `{ category, assembly, functions }` | a manifest naming which kernel judges the category; the registry stores it and reports it in `capabilities()` |
+| `TelemetrySink` | `record(TelemetryEvent)` | `probe` / `decode` / `refusal` events; no text, no payload |
+
+**Registry verbs.** `register` refuses a key that already exists (`duplicate-format`); `override`
+replaces a named key and refuses when there is nothing to replace (`unknown-format`); `resolve` without
+a version refuses an ambiguous format (`ambiguous-format`) rather than guessing the newest;
+`detectors()` and `capabilities()` are sorted deterministically. A host adapter and a built-in go
+through identical validation.
+
+**Refusal vocabulary** (closed): `empty`, `no-detector`, `signature-mismatch`, `invalid-entry`,
+`duplicate-format`, `ambiguous-format`, `unknown-format`, `decode-failed`, `duplicate-chunk-id`,
+`span-text-mismatch`, `read-failed`. Data problems never throw.
+
+**Detection.** Every detector probes; the highest confidence wins; ties go to the earlier
+registration (which `capabilities()` order makes readable). This is why a two-line
+`user: …` transcript is a transcript at 0.75 rather than a two-column CSV at 0.7.
+
+## 4. Built-in decoders
+
+| Format | Chunk unit | Cells | Refuses |
+| --- | --- | --- | --- |
+| `markdown` | heading-delimited section; leading text kept as `preamble` | — | blank document (`empty`) |
+| `csv` | header block + one row per data line | header → value | unclosed quote; row whose field count differs from the header (never padded) |
+| `jsonl` | one chunk per object line | scalars; nested values as JSON text; null → `''` | invalid JSON line; non-object line, by line number |
+| `transcript` | one turn per line | — | a line outside the closed role vocabulary (`user`, `assistant`, `system`, `tool`) |
+
+Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
+`span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
+chunk that breaks it (`span-text-mismatch`).
+
+## 5. Anchors and the physical catalogue
+
+- **Source digest.** `sourceHash(bytes) = sha256Hex(hexOf(bytes))`: hex is injective, so this is a
+  content digest of the bytes and needs no new export on `cortex-core`'s gated barrel.
+- **Anchor.** `{ sourceHash, graph, file?, span? }`, with `span` serialised `start:end` so the anchor
+  is a plain JSON value that survives a ledger or a download.
+- **Physical catalogue only.** `profileTable` reports per column: kind (`empty` / `numeric` /
+  `boolean` / `date` / `text`), nulls, distinct count, order statistics where they exist, and the top
+  three values. A column mixing kinds falls back to `text`; nothing about meaning is inferred.
+
+## 6. Gates and certification (next steps, mapped to kernel functions)
+
+The six gates are assembly, not new logic: each one calls kernel functions and records
+`produced` / `refused`.
+
+| Gate | Calls | State |
+| --- | --- | --- |
+| 1 parse | `declareDocuments`, `compileOntology`, `foldNamedGraphs` | partial: decode + span check exist; document declaration not wired |
+| 2 consistency | `checkFact`, `checkEdge`, `buildKnowledgeUnit`, `licensedEdgeTypes` | pending |
+| 3 closure | `materializeRl`, `diffDocuments`, `fingerprintQuads` | pending |
+| 4 shapes | `validateShapes` (+ W3C SHACL core suite as the conformance measure) | pending |
+| 5 query | `compileMetric`, `chooseTier`, `planAnswer`, `admitOperation` | pending |
+| 6 certificate | `createProposal`, `signEvidence`, `admitPairedGate`, `verifyLedger` | pending |
+
+The four-level certification ladder (`draft → verified → certified → deprecated`) and the approval
+state machines (`createProposal`/`decide`, `startPublish`/`applyPublishDecision`) already exist in
+the kernel; wiring them through an ingestion release path is the acceptance target for the next
+slice.
+
+## 7. `cortex-playground`: portal over ingestion and the kernel
+
+**Position.** A human-facing workbench with four responsibilities: extraction portal (upload, task
+status, named refusals), knowledge Q&A (sentence-level evidence, explicit abstention), ontology
+reasoning (closure, SHACL, hierarchy, bridges, four-layer diff), and visualisation / HITL (concept
+graph, timeline, plan board, approval queue).
+
+**Contract.**
+
+- Every displayed number equals the scorer's or the certificate's field. No client-side recomputation.
+- Generative UI is restricted to a controlled component catalogue validated with `ajv` on the server;
+  injected components are refused; CSP and iframe permissions are locked.
+- Interaction uses AG-UI events (streaming, interrupts, shared state), payloads use OpenUI Lang /
+  A2UI shapes; MCP exposes the twelve read-only tools; writes go through a separate scope with an
+  idempotency key, a two-step confirmation and a signed approval token
+  (`signEvidence` over `{changeSetHash, actor, at, reason, decision}`).
+- Local-first: the browser holds private rows (OPFS/IndexedDB), shared rows are promoted explicitly;
+  a second tab either refuses (`BrowserStorageBusy`) or degrades visibly.
+- Refusals are a feature: a user can create a wrong input (unanchored fact, out-of-scope action,
+  duplicated id) and must see the named refusal, not a silent fallback.
+
+**Non-goals** (recorded so the boundary is not eroded): the portal never certifies, never computes a
+score, and never hides a blocked or gap capability behind animation.
+
+## 8. What we deliberately do not replicate
+
+1. Product shells of competitors (four subsystems, nine client adapters, deployment orchestration).
+2. `Skill` as a governed entity — the boundary is a predicate, not an object.
+3. TrustGraph's ontology JSON as internal truth: internal model stays RDF/SHACL/bitemporal; their
+   format appears only at an exchange boundary.
+4. A general SQL / `list_tables` tool face for agents.
+5. An LLM relevance score as a gate.
+6. One-shot full RAG of all three kinds: extraction first, retrieval routes wired by workload.
+
+## 9. Acceptance gates for the next slices
+
+| Gate | Criterion |
+| --- | --- |
+| E1 SPI conformance | built-in and host adapter go through the same `resolve → probe → decode → anchor` path; a refusal is named for each malformed input |
+| E2 anchor invariant | every emitted chunk satisfies `span.end - span.start === codePointLength(text)`; source digest is equal for equal bytes and different for one flipped byte |
+| E3 boundary | `cortex-ingestion` imports no clock, no socket and no `node:*` built-in; `node tools/entry-guard.mjs` stays green |
+| E4 gates | six gates independently runnable; each refusal reason observed at least once by a test that breaks the gate on purpose |
+| E5 certificate | a mutated certificate is refused by the independent checker; nine scope bindings checked |
+| E6 playground | injected component refused; a capacity-map tile equals the ledger row; approval token replay is idempotent |
+
+R169 closes E1–E3 for the four built-in formats and records the remaining gates as the plan.
+
+## 10. Round-169 status
+
+- Package: `packages/cortex-ingestion` — 62 tests, 100% statements/branches/functions/lines on every
+  executable file; `contracts.ts` and `index.ts` are recorded as nothing-to-execute.
+- CLI: `node tools/cortex-ingest.mjs <uri> --tenant T --workspace W [--format hint]` prints the bundle
+  summary; the tool is the host that supplies `readSource`, so `src/` stays free of `node:*`.
+- Export census: the 15 SPI types are recorded as the `ingestion-spi-surface` debt group; every
+  runtime export has a caller (`ingest` → the CLI tool, decoders → the built-in registry, anchors and
+  catalogue → `ingest.ts`).
+- Not yet: `cortex-playground`, gates 2–6, kernel bindings in `KernelBinding` (declared and stored,
+  not yet executed), and the LLM proposer path.

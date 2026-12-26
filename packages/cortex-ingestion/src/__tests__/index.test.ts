@@ -1,0 +1,22 @@
+/**
+ * The barrel: importing it is what proves every entry surface resolves.
+ */
+import { describe, expect, it } from 'vitest';
+import * as barrel from '../index.js';
+
+describe('package barrel', () => {
+  it('resolves the runtime surface', () => {
+    expect(typeof barrel.ingest).toBe('function');
+    expect(typeof barrel.createRegistry).toBe('function');
+    expect(typeof barrel.createBuiltinRegistry).toBe('function');
+    expect(typeof barrel.sourceHash).toBe('function');
+    expect(typeof barrel.anchorFor).toBe('function');
+    expect(typeof barrel.checkSpanText).toBe('function');
+    expect(typeof barrel.profileTable).toBe('function');
+    expect(typeof barrel.splitLines).toBe('function');
+    expect(barrel.csvAdapter.decoder).toBeDefined();
+    expect(barrel.jsonlAdapter.decoder).toBeDefined();
+    expect(barrel.markdownAdapter.decoder).toBeDefined();
+    expect(barrel.transcriptAdapter.decoder).toBeDefined();
+  });
+});

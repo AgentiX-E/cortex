@@ -190,8 +190,9 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
         timeout=300,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert 'manual:check ok -- 9 page(s)' in result.stdout
+    assert 'manual:check ok -- 10 page(s)' in result.stdout
     # 78 before the ontology subpath recipe in the manual and its README example, 80 after;
     # 81 with the asset-directory recipe in section 6.14.3; 85 with the four opt-in layer recipes
-    # (session summaries, L3 trace, model summariser and the L2 scene navigation).
-    assert '85 example(s) compiled' in result.stdout
+    # (session summaries, L3 trace, model summariser and the L2 scene navigation); 86 with the
+    # cortex-ingestion README example, which is also the tenth page the compiler walks (round 169).
+    assert '86 example(s) compiled' in result.stdout

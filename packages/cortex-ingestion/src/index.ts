@@ -1,0 +1,51 @@
+/**
+ * `@agentix-e/cortex-ingestion` — the extraction layer that hands `cortex-core`'s pure kernels
+ * declared, anchored input.
+ *
+ * Nothing exported here judges semantics: decoders produce spans and cells, the registry resolves
+ * and validates adapters by name, anchors bind a chunk to its source digest, and `ingest` orders
+ * the steps. Every semantic verdict belongs to `@agentix-e/cortex-core`.
+ */
+
+export type {
+  AdapterCapabilityRow,
+  AdapterEntry,
+  AdapterRegistryLike,
+  Capability,
+  DecodeContext,
+  DecodeOutcome,
+  Decoder,
+  FormatDetector,
+  FormatId,
+  IngestionPorts,
+  KernelBinding,
+  KnowledgeCategory,
+  NormalisedChunk,
+  NormalisedChunkKind,
+  PhysicalAnchor,
+  ProbeResult,
+  Refusal,
+  RefusalReason,
+  RegistryOutcome,
+  ResolvedAdapter,
+  SourceBlob,
+  SourceConnector,
+  SourceHint,
+  SourceRef,
+  Span,
+  TelemetryEvent,
+  TelemetrySink,
+} from './spi/contracts.js';
+
+export { anchorFor, checkSpanText, sourceHash } from './anchors/anchor.js';
+export { codePointLength, sliceCodePoints, splitLines, utf8Text } from './text/codepoints.js';
+export { createRegistry } from './registry/registry.js';
+export { createBuiltinRegistry } from './registry/builtin.js';
+export type { ColumnKind, ColumnProfile, TableCatalog, ValueCount } from './catalog/catalog.js';
+export { profileTable } from './catalog/catalog.js';
+export { ingest } from './ingest.js';
+export type { IngestionBundle, IngestionOutcome } from './ingest.js';
+export { csvAdapter } from './adapters/structured/csv.js';
+export { jsonlAdapter } from './adapters/structured/jsonl.js';
+export { markdownAdapter } from './adapters/text/markdown.js';
+export { transcriptAdapter } from './adapters/text/transcript.js';

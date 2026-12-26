@@ -398,10 +398,14 @@ describe('the coverage-ignore annotation set is pinned', () => {
     // not a nuisance. A derived list would let a new package's annotations go
     // unscanned while every assertion above still passed.
     const packages = new Set(sourceFiles().map(packageOf));
+    // `cortex-ingestion` was added when it landed in round 169: six packages, no ignore
+    // annotations to scan yet, and the list is still a deliberate edit so a seventh cannot
+    // arrive unscanned.
     expect([...packages].sort()).toEqual([
       'cortex-ai',
       'cortex-core',
       'cortex-eval',
+      'cortex-ingestion',
       'cortex-memory',
       'cortex-storage',
     ]);

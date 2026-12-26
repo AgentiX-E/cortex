@@ -101,6 +101,14 @@
     "cortex-memory/src/induction/index.ts": {
       "kind": "nothing-to-execute",
       "reason": "The induction barrel, and it is `export ... from` only. A re-export produces no counter under the v8 provider, so the file reports 0/0 while every module it names (`graph.ts`, `clusters.ts`, `engine.ts`) is measured on its own entry at 100% on all four dimensions."
+    },
+    "cortex-ingestion/src/index.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "The package entry point: `export ... from` only. A re-export produces no counter under the v8 provider, so the file reports 0/0 while every module it names is measured on its own entry. Round 169."
+    },
+    "cortex-ingestion/src/spi/contracts.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "The SPI contract file: type declarations only (`SourceRef`, `NormalisedChunk`, `Decoder`, `FormatDetector`, `IngestionPorts` and the rest) plus a closed refusal-reason union, all erased at compile time. It emits no runtime code; the behaviour that uses these shapes is measured in `ingest.ts`, `registry.ts` and `anchors`. Round 169."
     }
   },
   "files": {
