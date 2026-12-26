@@ -1485,6 +1485,36 @@ const ROWS: readonly Row[] = [
     'a negative fact (distinct or not-instance-of) is entailed only when a consistent premise plus its asserted negation clashes in the same 78-rule chase; an inconsistent premise never reaches the lane; a consistent extension reports not-established, never false; budget exhaustion is undecided',
     'shipped',
   ],
+  [
+    'O-122',
+    'Four-level certification ladder',
+    'approval',
+    'core/ontology/certification.ts: CERTIFICATION_TRANSITIONS',
+    ['ontology-certification'],
+    ['CONTRACT'],
+    'draft, verified, certified and deprecated form an exhaustive table with no undefined transition standing in for a forbidden one; every attempt, refused or not, appends a decision; certified cannot re-verify and deprecated has no outgoing edge',
+    'shipped',
+  ],
+  [
+    'O-123',
+    'Anchor before verification',
+    'approval',
+    'core/ontology/certification.ts: applyCertification (verify)',
+    ['ontology-certification'],
+    ['CONTRACT'],
+    'verify refuses a record with no anchor (missing-anchor) or with an anchor that is not a 64-hex digest and a non-empty start:end span (malformed-anchor); a clean set is stored on the record',
+    'shipped',
+  ],
+  [
+    'O-124',
+    'Signed attestation before certification',
+    'approval',
+    'core/ontology/certification.ts: applyCertification (certify)',
+    ['ontology-certification'],
+    ['CONTRACT'],
+    'certify refuses while any declared gate is open, without a signature, without a key, or with a signature that does not verify over the domain-tagged payload of id, fingerprint, anchors and gates; deprecate requires a reason',
+    'shipped',
+  ],
 ];
 
 export const ONTOLOGY_CAPABILITIES: readonly Capability[] = ROWS.map((row) => {

@@ -91,6 +91,30 @@ export {
   compileDeclaredMetric,
 } from './assembly/query.js';
 export type { AnswerPlanInput } from './assembly/query.js';
+export {
+  CERTIFICATE_BINDINGS,
+  assemblePairedGate,
+  assembleProposal,
+  certificateBindingsOf,
+  decideDeclaredProposal,
+  sealCertificate,
+  verifyCertificate,
+} from './assembly/certificate.js';
+export type {
+  Certificate,
+  CertificateBindingName,
+  CertificateBindings,
+  CertificateBindingsOutcome,
+  CertificateEvidence,
+  CertificateProblem,
+  CertificateRefusal,
+  CertificateVerdict,
+  PairedGateOptions,
+  PairedGateOutcome,
+  ProposalAssembly,
+  ProposalInput,
+  ProposalPolicy,
+} from './assembly/certificate.js';
 export { csvAdapter } from './adapters/structured/csv.js';
 export { jsonlAdapter } from './adapters/structured/jsonl.js';
 export { markdownAdapter } from './adapters/text/markdown.js';

@@ -17,7 +17,7 @@
  *    reading this repository.
  * 2. **The manifest is the guaranteed symbol set.** `ONTOLOGY_KERNEL_MANIFEST.exports` names each
  *    guaranteed symbol with its `kind` and `arity` (`Function.length`); the guaranteed set equals
- *    the 69 symbols consumers load, each exists on the built entry with the stated `typeof` and
+ *    the 73 symbols consumers load, each exists on the built entry with the stated `typeof` and
  *    `Function.length`. A rename, a dropped export, or a changed parameter count fails by name.
  * 3. **The built closure is portable.** Starting from `dist/ontology/index.js`, every import or
  *    export specifier reachable in the built `.js` modules is relative and stays inside `dist/`; no
@@ -123,6 +123,10 @@ const REQUIRED = [
   'passAtK',
   'extendAlignmentZone',
   'proposePropertyAlignments',
+  'startCertification',
+  'applyCertification',
+  'attestCertification',
+  'certificationPayload',
 ];
 
 const SHA256_ABC = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad';

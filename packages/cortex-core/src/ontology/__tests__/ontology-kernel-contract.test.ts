@@ -53,10 +53,10 @@ function modelOfFactory(): ReturnType<typeof compileModel> {
 }
 
 describe('the manifest is the guaranteed surface', () => {
-  it('names 69 unique exports, each present on the subpath with its stated typeof and arity', async () => {
+  it('names 73 unique exports, each present on the subpath with its stated typeof and arity', async () => {
     const rows = ONTOLOGY_KERNEL_MANIFEST.exports;
-    expect(rows).toHaveLength(69);
-    expect(new Set(rows.map((row) => row.name)).size).toBe(69);
+    expect(rows).toHaveLength(73);
+    expect(new Set(rows.map((row) => row.name)).size).toBe(73);
     const namespace = (await import('../index.js')) as unknown as Record<string, unknown>;
     for (const row of rows) {
       const value = namespace[row.name];

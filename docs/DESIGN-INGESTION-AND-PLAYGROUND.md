@@ -45,12 +45,12 @@ full chain exists for multi-source, heterogeneous, evolving knowledge.
 
 ## 2. Where the boundary sits
 
-| Layer | Owns | Does not own |
-| --- | --- | --- |
-| `cortex-ingestion` | decode bytes → normalised chunks with spans; bind anchors; profile columns; assemble candidates; run gates 1–2 plumbing; orchestrate | semantic verdicts; storage of record; prompts; network |
-| `cortex-core` (`/ontology`) | candidates, typing, edges, admission, grounding, catalogue compilation, model, metrics, firewall, RL materialisation, SHACL report, approval, certificate | decoding, I/O, clocks |
-| `cortex-core` (root) | knowledge & memory kernels: atoms, units, facts, edges, assumptions, bitemporal, contradiction, consolidation, triage, credit | anything format-specific |
-| `cortex-playground` | uploads, run status, evidence-first Q&A, reasoning views, memory timeline, card approval, capability map | any judgement; any number not produced by the scorer or a certificate |
+| Layer                       | Owns                                                                                                                                                      | Does not own                                                          |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `cortex-ingestion`          | decode bytes → normalised chunks with spans; bind anchors; profile columns; assemble candidates; run gates 1–2 plumbing; orchestrate                      | semantic verdicts; storage of record; prompts; network                |
+| `cortex-core` (`/ontology`) | candidates, typing, edges, admission, grounding, catalogue compilation, model, metrics, firewall, RL materialisation, SHACL report, approval, certificate | decoding, I/O, clocks                                                 |
+| `cortex-core` (root)        | knowledge & memory kernels: atoms, units, facts, edges, assumptions, bitemporal, contradiction, consolidation, triage, credit                             | anything format-specific                                              |
+| `cortex-playground`         | uploads, run status, evidence-first Q&A, reasoning views, memory timeline, card approval, capability map                                                  | any judgement; any number not produced by the scorer or a certificate |
 
 The one-way dependency rule: `playground → (read-only services of) ingestion → core`. Nothing below
 imports anything above it.
@@ -59,13 +59,13 @@ imports anything above it.
 
 `packages/cortex-ingestion/src/spi/contracts.ts` holds the whole surface. Five primitives:
 
-| Primitive | Shape in code | Rule |
-| --- | --- | --- |
+| Primitive                       | Shape in code                                                                       | Rule                                                                                                          |
+| ------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | `SourceRef` / `SourceConnector` | `{ uri, kind, tenant, workspace, corpus, collection, cursor }`; `open(ref, cursor)` | the only I/O is injected: `IngestionPorts.readSource`; connectors are optional paging, not a second read path |
-| `FormatDetector` | `probe(bytes, hint) → ProbeResult` | refuses by name (`empty`, `signature-mismatch`); a probe is pure over bytes and hint |
-| `Decoder` | `decode(blob, ctx) → DecodeOutcome { chunks, refusals }` | emits only spans, blocks, rows, turns, cells and labels — never a semantic verdict |
-| `KernelBinding` | `{ category, assembly, functions }` | a manifest naming which kernel judges the category; the registry stores it and reports it in `capabilities()` |
-| `TelemetrySink` | `record(TelemetryEvent)` | `probe` / `decode` / `refusal` events; no text, no payload |
+| `FormatDetector`                | `probe(bytes, hint) → ProbeResult`                                                  | refuses by name (`empty`, `signature-mismatch`); a probe is pure over bytes and hint                          |
+| `Decoder`                       | `decode(blob, ctx) → DecodeOutcome { chunks, refusals }`                            | emits only spans, blocks, rows, turns, cells and labels — never a semantic verdict                            |
+| `KernelBinding`                 | `{ category, assembly, functions }`                                                 | a manifest naming which kernel judges the category; the registry stores it and reports it in `capabilities()` |
+| `TelemetrySink`                 | `record(TelemetryEvent)`                                                            | `probe` / `decode` / `refusal` events; no text, no payload                                                    |
 
 **Registry verbs.** `register` refuses a key that already exists (`duplicate-format`); `override`
 replaces a named key and refuses when there is nothing to replace (`unknown-format`); `resolve` without
@@ -83,12 +83,12 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 
 ## 4. Built-in decoders
 
-| Format | Chunk unit | Cells | Refuses |
-| --- | --- | --- | --- |
-| `markdown` | heading-delimited section; leading text kept as `preamble` | — | blank document (`empty`) |
-| `csv` | header block + one row per data line | header → value | unclosed quote; row whose field count differs from the header (never padded) |
-| `jsonl` | one chunk per object line | scalars; nested values as JSON text; null → `''` | invalid JSON line; non-object line, by line number |
-| `transcript` | one turn per line | — | a line outside the closed role vocabulary (`user`, `assistant`, `system`, `tool`) |
+| Format       | Chunk unit                                                 | Cells                                            | Refuses                                                                           |
+| ------------ | ---------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `markdown`   | heading-delimited section; leading text kept as `preamble` | —                                                | blank document (`empty`)                                                          |
+| `csv`        | header block + one row per data line                       | header → value                                   | unclosed quote; row whose field count differs from the header (never padded)      |
+| `jsonl`      | one chunk per object line                                  | scalars; nested values as JSON text; null → `''` | invalid JSON line; non-object line, by line number                                |
+| `transcript` | one turn per line                                          | —                                                | a line outside the closed role vocabulary (`user`, `assistant`, `system`, `tool`) |
 
 Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
 `span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
@@ -109,33 +109,34 @@ chunk that breaks it (`span-text-mismatch`).
 The six gates are assembly, not new logic: each one calls kernel functions and records
 `produced` / `refused`.
 
-| Gate | Calls | State |
-| --- | --- | --- |
-| 1 parse | `declareDocuments`, `compileOntology`, `foldNamedGraphs` | wired: decode, span check and `declareDocuments` (`declareChunkDocuments`); `compileOntology` (`compileDeclaredOntology`); `foldNamedGraphs` (`foldDeclaredQuads`, policy required) |
-| 2 consistency | `checkFact`, `checkEdge`, `buildKnowledgeUnit`, `licensedEdgeTypes` | wired: `assembleConsistency` (per-element findings first, unit reading on a clean set; policy required; `licensedEdgeTypes` reached through `checkEdge`) |
-| 3 closure | `materializeRl`, `diffDocuments`, `fingerprintQuads` | wired: `materializeDeclaredClosure` (guarded, `onTruncated` required, seed + closure fingerprints); `diffDeclaredDocuments` (both compiled fingerprints) |
-| 4 shapes | `validateShapes` (+ W3C SHACL core suite as the conformance measure) | wired: `assembleShapeCheck` (`readShapesGraph` then `validateShapes`, `onUnreadShapes` required, focus census kept, `conformanceDisallows` passed through) |
-| 5 query | `compileMetric`, `chooseTier`, `planAnswer`, `admitOperation` | wired: `compileDeclaredMetric`, `chooseDeclaredTier`, `admitDeclaredOperation` and `assembleAnswerPlan` (kernel values returned verbatim; the escalation rule stays in `planAnswer`) |
-| 6 certificate | `createProposal`, `signEvidence`, `admitPairedGate`, `verifyLedger` | pending |
+| Gate          | Calls                                                                                                               | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 parse       | `declareDocuments`, `compileOntology`, `foldNamedGraphs`                                                            | wired: decode, span check and `declareDocuments` (`declareChunkDocuments`); `compileOntology` (`compileDeclaredOntology`); `foldNamedGraphs` (`foldDeclaredQuads`, policy required)                                                                                                                                                                                                                                                                                  |
+| 2 consistency | `checkFact`, `checkEdge`, `buildKnowledgeUnit`, `licensedEdgeTypes`                                                 | wired: `assembleConsistency` (per-element findings first, unit reading on a clean set; policy required; `licensedEdgeTypes` reached through `checkEdge`)                                                                                                                                                                                                                                                                                                             |
+| 3 closure     | `materializeRl`, `diffDocuments`, `fingerprintQuads`                                                                | wired: `materializeDeclaredClosure` (guarded, `onTruncated` required, seed + closure fingerprints); `diffDeclaredDocuments` (both compiled fingerprints)                                                                                                                                                                                                                                                                                                             |
+| 4 shapes      | `validateShapes` (+ W3C SHACL core suite as the conformance measure)                                                | wired: `assembleShapeCheck` (`readShapesGraph` then `validateShapes`, `onUnreadShapes` required, focus census kept, `conformanceDisallows` passed through)                                                                                                                                                                                                                                                                                                           |
+| 5 query       | `compileMetric`, `chooseTier`, `planAnswer`, `admitOperation`                                                       | wired: `compileDeclaredMetric`, `chooseDeclaredTier`, `admitDeclaredOperation` and `assembleAnswerPlan` (kernel values returned verbatim; the escalation rule stays in `planAnswer`)                                                                                                                                                                                                                                                                                 |
+| 6 certificate | `createProposal`, `decide`, `signEvidence`, `verifyEvidence`, `admitPairedGate`, `verifyLedger`, `certification.ts` | wired (round 174): `assemblePairedGate` (`readPairs` then `admitPairedGate`); `assembleProposal` / `decideDeclaredProposal` (`createProposal` / `decide`, `quorum` required as a non-negative integer); `certificateBindingsOf` / `sealCertificate` / `verifyCertificate` (nine scope bindings, `signEvidence` over canonical JSON); kernel `startCertification` / `applyCertification` / `attestCertification` / `certificationPayload` carry the four-level ladder |
 
-The four-level certification ladder (`draft → verified → certified → deprecated`) and the approval
-state machines (`createProposal`/`decide`, `startPublish`/`applyPublishDecision`) already exist in
-the kernel; wiring them through an ingestion release path is the acceptance target for the next
-slice.
+The four-level certification ladder (`draft → verified → certified → deprecated`) was added to the
+kernel in round 174 as `ontology/certification.ts`; the approval state machines
+(`createProposal`/`decide`, `startPublish`/`applyPublishDecision`) were already there. Round 174
+wired both through the ingestion release path — the ladder as a pure kernel state machine, the
+certificate as nine fail-closed scope bindings sealed with HMAC-SHA256 (see §6.5).
 
 ### 6.1 The learning chain, as wired in round 170
 
 `assembleLearning(bundle, config)` runs the ontology learning arm in reading order and stops at the
 first stage that refuses, naming the stage:
 
-| Stage | Kernel call | Refusal carries |
-| --- | --- | --- |
-| `documents` | `declareDocuments` over `bundle.chunks` (`id`, `text`) | `DocumentProblem[]` |
-| `candidates` | `extractCandidates` with the caller's `CandidateOptions` | `CandidateRefusal` + detail |
-| `types` | `declareTypeSpace` over the caller's declaration | `TypeProblem[]` |
-| `typing` | `typeClaims` (cues alone; keys only) | — (held per term) |
-| `rules` | `discoverEdges` over typed subjects and the caller's `EdgeRule[]` | `EdgeProblem[]` |
-| `admission` | `cueProposal` (zero-token arm) or the caller's `proposal`, then `admitLearning` | `'not-a-proposal'` + detail |
+| Stage        | Kernel call                                                                     | Refusal carries             |
+| ------------ | ------------------------------------------------------------------------------- | --------------------------- |
+| `documents`  | `declareDocuments` over `bundle.chunks` (`id`, `text`)                          | `DocumentProblem[]`         |
+| `candidates` | `extractCandidates` with the caller's `CandidateOptions`                        | `CandidateRefusal` + detail |
+| `types`      | `declareTypeSpace` over the caller's declaration                                | `TypeProblem[]`             |
+| `typing`     | `typeClaims` (cues alone; keys only)                                            | — (held per term)           |
+| `rules`      | `discoverEdges` over typed subjects and the caller's `EdgeRule[]`               | `EdgeProblem[]`             |
+| `admission`  | `cueProposal` (zero-token arm) or the caller's `proposal`, then `admitLearning` | `'not-a-proposal'` + detail |
 
 Every declaration is data the caller writes: stopwords, type cues and edge rules have no default
 here, and `admitLearning` re-reads every span from the declared chunks — a claim whose span does not
@@ -244,10 +245,10 @@ names its reading, as it does for truncation in gate 3. The report is the kernel
 The conformance measure is the committed W3C SHACL snapshots, run by `node
 tools/shacl-conformance.mjs --check` (and `--suite core12 --check`):
 
-| Suite | Fixture | Cases | Runnable | Partial | Full | Blocked |
-| --- | --- | --- | --- | --- | --- | --- |
-| W3C SHACL 1.0 core | 121 files | 98 | 98 | 98/98 | 98/98 | 0 |
-| W3C SHACL 1.2 core | 197 files | 173 | 173 | 173/173 | 173/173 | 0 |
+| Suite              | Fixture   | Cases | Runnable | Partial | Full    | Blocked |
+| ------------------ | --------- | ----- | -------- | ------- | ------- | ------- |
+| W3C SHACL 1.0 core | 121 files | 98    | 98       | 98/98   | 98/98   | 0       |
+| W3C SHACL 1.2 core | 197 files | 173   | 173      | 173/173 | 173/173 | 0       |
 
 The official implementation report's 121 tests include SHACL-SPARQL cases that this build does not
 implement (`UNREAD_FAMILIES` names `sh:sparql`); those are refused under `refuse` and listed as
@@ -289,6 +290,77 @@ decision and the plan. Both are gate readings placed in the summary, so a refusa
 exit 0; usage errors (`--on-unread-shapes` without `--shapes`, an unknown reading, a missing path)
 exit 2.
 
+### 6.5 Gate 6 certificate and the four-level ladder, as wired in round 174
+
+**The ladder is a kernel state machine, not an ingestion convention.** `ontology/certification.ts`
+defines `draft → verified → certified → deprecated` as an exhaustive frozen transition table
+(`CERTIFICATION_TRANSITIONS`; `draft` can `verify`, `verified` can `certify` or `deprecate`,
+`certified` can only `deprecate`, `deprecated` is terminal). Every function is pure: there is no
+clock, the time is carried by the event (`at`), and every attempt — including a refusal — is
+appended to the record's `history`, so a rejected `certify` stays visible and does not erase the
+anchors or gates already recorded. `verify` requires at least one valid physical anchor (a 64-hex
+lowercase `sourceHash` and a `span` of the form `start:end` with `end > start`; malformed, missing
+and leaky anchors are named `malformed-anchor` / `missing-anchor`); `certify` requires at least one
+named gate, all of them passing, and a valid signature, with each gap refused by name
+(`gates-open`, `unsigned`, `no-key`, `signature-invalid`); `deprecate` requires a non-blank
+`reason`. The signed attestation is domain-separated — `{kind:'certification', id, fingerprint,
+anchors, gates}` — so a certification signature can never be replayed as an approval token.
+
+**The certificate binds nine things, and refuses in order when any is unsatisfied.**
+`CERTIFICATE_BINDINGS = ['tenant', 'workspace', 'source', 'document', 'closure', 'consistency',
+'shapes', 'gate', 'ledger']` (`assembly/certificate.ts`). `certificateBindingsOf` is fail-closed
+and staged: `scope` (non-blank tenant/workspace, valid source digest), then `consistency` (the
+kernel outcome accepted), `shapes` (accepted, nothing unread, `conforms` true), `gate` (paired gate
+accepted), `ledger` (`verifyLedger` holds). Each refusal carries its stage and detail, never a
+default. Passing bindings are the digest of the thing it names: `document` is the gate 1 compiled
+fingerprint, `closure` is `fingerprintQuads(closureSeed)`, `consistency` / `shapes` / `gate` are
+`sha256Hex(canonicalJson(outcome))`, and `ledger` is the ledger head — nine independent witnesses,
+not a copy of the report.
+
+**Sealing and checking are separate calls.** `sealCertificate(bindings, key)` signs
+`{version: 1, bindings}` through `signEvidence` (HMAC-SHA256 over `canonicalJson`, constant-time
+compare) and returns a frozen `Certificate`; `verifyCertificate(certificate, key, expected?)` is an
+independent checker that re-derives nothing from shared state and reports problems from a closed
+set: `malformed`, `unsupported-version`, `missing-binding`, `signature-mismatch`,
+`binding-mismatch` (with the expected and found value). A mutated binding, a missing binding, a
+wrong key and an unsupported version are each refused by name, and `expected` lets a caller pin any
+subset of the nine bindings at verification time.
+
+**Pairing and approval sit beside the certificate.** `assemblePairedGate(input, options)` is one
+exit for `readPairs` then `admitPairedGate` (exact McNemar plus paired bootstrap; the verdict or
+its problems travel verbatim). `assembleProposal(input)` compiles the declared ontology and uses
+its fingerprint for `createProposal`; `decideDeclaredProposal(proposal, event, policy)` wraps
+`decide`, and requires `policy.quorum` to be a non-negative integer instead of inheriting the
+kernel's zero default — an unguarded publish path is a refusal here.
+
+**Key discipline in the CLI.** `--certification steps.json --key-env VAR`,
+`--certify evidence.json --key-env VAR` and
+`--check-certificate certificate.json --key-env VAR [--expect bindings.json]` read the signing key
+only from the named environment variable at the moment of use; the key is never printed, echoed or
+written. A gate reading without `--key-env`, a `--key-env` with no gate 6 reading, and `--expect`
+without `--check-certificate` are usage errors (exit 2); a missing environment variable is exit 1;
+gate readings — including a named refusal — exit 0. `--certify` assembles the evidence from
+`unit`, `shapes`, `pairs` and `ledger` (or `ledgerEntries`), seals the certificate and verifies it
+immediately before printing both.
+
+**External frame.** The receipt vocabulary comes from IETF SCITT (Signed Statements of
+Authenticity and Transparency; CBOR `COSE_Sign1` receipts, Merkle inclusion proofs, append-only
+transparency logs) and from RFC 9334 (RATS, the remote-attestation architecture of attester,
+verifier and relying party). Microsoft Azure Confidential Ledger is the production example of a
+signed, append-only transparency ledger. RATS is also the reason `at` is carried by the event:
+the architecture separates attestation evidence from freshness, and a verifier that does not check
+freshness accepts a replay — this build makes that boundary explicit (the evidence is the ledger
+head and the signed bindings; freshness must be supplied by the caller's expected bindings, not
+assumed from a timestamp). In knowledge-graph construction, SSKG Hub (The Web Conference 2025)
+extracts triples from GRI/SASB/TCFD PDFs provenance-first (document id, page, sentence fingerprint)
+and routes them through Expert and Meta-Expert review to a final Certified verdict; in its IFRS S2
+case 73 raw triples lost 32.88% in expert review and 49 remained in the Certified KG. That
+human-audit attrition is the same shape as the deterministic gate refusal here: the certificate is
+only as good as the provenance it binds, and an auditable refusal is preferable to a silent merge.
+Two recent patent filings (CN121981286A, agent content provenance with a ZK inference proof;
+CN122550202B, knowledge-graph WORM tamper-evidence) describe the same product direction but are
+not benchmarks and are recorded only as landscape, not as evidence.
+
 ## 7. `cortex-playground`: portal over ingestion and the kernel
 
 **Position.** A human-facing workbench with four responsibilities: extraction portal (upload, task
@@ -325,39 +397,59 @@ score, and never hides a blocked or gap capability behind animation.
 
 ## 9. Acceptance gates for the next slices
 
-| Gate | Criterion |
-| --- | --- |
-| E1 SPI conformance | built-in and host adapter go through the same `resolve → probe → decode → anchor` path; a refusal is named for each malformed input |
+| Gate                | Criterion                                                                                                                                                  |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| E1 SPI conformance  | built-in and host adapter go through the same `resolve → probe → decode → anchor` path; a refusal is named for each malformed input                        |
 | E2 anchor invariant | every emitted chunk satisfies `span.end - span.start === codePointLength(text)`; source digest is equal for equal bytes and different for one flipped byte |
-| E3 boundary | `cortex-ingestion` imports no clock, no socket and no `node:*` built-in; `node tools/entry-guard.mjs` stays green |
-| E4 gates | six gates independently runnable; each refusal reason observed at least once by a test that breaks the gate on purpose |
-| E5 certificate | a mutated certificate is refused by the independent checker; nine scope bindings checked |
-| E6 playground | injected component refused; a capacity-map tile equals the ledger row; approval token replay is idempotent |
+| E3 boundary         | `cortex-ingestion` imports no clock, no socket and no `node:*` built-in; `node tools/entry-guard.mjs` stays green                                          |
+| E4 gates            | six gates independently runnable; each refusal reason observed at least once by a test that breaks the gate on purpose                                     |
+| E5 certificate      | a mutated certificate is refused by the independent checker; nine scope bindings checked                                                                   |
+| E6 playground       | injected component refused; a capacity-map tile equals the ledger row; approval token replay is idempotent                                                 |
 
-R169 closes E1–E3 for the four built-in formats and records the remaining gates as the plan.
+R169 closes E1–E3 for the four built-in formats; round 174 closes E4 (six gates wired, every
+refusal stage observed by a test that breaks the gate) and E5 (mutated, missing and wrong-key
+certificates refused by the independent checker; nine scope bindings checked). E6 remains open
+with `cortex-playground`.
 
-## 10. Status after round 173
+## 10. Status after round 174
 
-- Package: `packages/cortex-ingestion` — 116 tests / 14 files, 100% statements/branches/functions/lines
+- Package: `packages/cortex-ingestion` — 139 tests / 15 files, 100% statements/branches/functions/lines
   on every executable file; `contracts.ts` and `index.ts` are recorded as nothing-to-execute.
-  Round 173 added `src/assembly/shapes.ts` (5 tests) and `src/assembly/query.ts` (11 tests).
+  Round 174 added `src/assembly/certificate.ts` (23 tests). `cortex-core` added
+  `src/ontology/certification.ts` (17 tests, 100% on all four measures); the kernel manifest is
+  now 73 guaranteed exports and `ONTOLOGY_CAPABILITIES` 124 rows (O-122 four-level ladder, O-123
+  anchor before verification, O-124 signed attestation before certification).
 - CLI: `node tools/cortex-ingest.mjs <uri> --tenant T --workspace W [--format hint]
-  [--ontology document.json] [--fold quads.json [--policy default-graph|refuse]]
-  [--learn config.json [--ground ids.json]] [--unit unit.json]
-  [--closure quads.json [--on-truncated report|refuse]] [--diff from.json to.json]
-  [--shapes data.json shapes.json [--on-unread-shapes report|refuse]] [--query query.json]`; the
+[--ontology document.json] [--fold quads.json [--policy default-graph|refuse]]
+[--learn config.json [--ground ids.json]] [--unit unit.json]
+[--closure quads.json [--on-truncated report|refuse]] [--diff from.json to.json]
+[--shapes data.json shapes.json [--on-unread-shapes report|refuse]] [--query query.json]
+[--proposal proposal.json] [--paired-gate pairs.json]
+[--certification steps.json --key-env VAR] [--certify evidence.json --key-env VAR]
+[--check-certificate certificate.json --key-env VAR [--expect bindings.json]]`; the
   tool is the host that supplies `readSource` and reads every declaration file, so `src/` stays
   free of `node:*`. Gate readings (`--ontology`, `--fold`, `--unit`, `--closure`, `--diff`,
-  `--shapes`, `--query`) are reported in the summary, including when the gate refuses.
+  `--shapes`, `--query`, `--proposal`, `--paired-gate`, `--certification`, `--certify`,
+  `--check-certificate`) are reported in the summary, including when the gate refuses. Gate 6
+  readings take their key only from the environment variable named by `--key-env`; missing key
+  configuration is exit 1 and a usage error (for example `--expect` without
+  `--check-certificate`) is exit 2.
 - Conformance readings: W3C SHACL 1.0 core 121 files / 98 cases, 98/98 partial and full, blocked 0;
   W3C SHACL 1.2 core 197 files / 173 cases, 173/173 partial and full, blocked 0. SHACL-SPARQL is
-  out of scope and refused by name (`sh:sparql` in `unread`), not counted as a pass.
-- Export census: the 23 assembly types are recorded as the `ingestion-assembly-surface` debt group
-  and the 14 SPI types as `ingestion-spi-surface`; every runtime export has a caller
-  (`assembleShapeCheck`, `compileDeclaredMetric`, `chooseDeclaredTier`, `admitDeclaredOperation`
-  and `assembleAnswerPlan` → the CLI tool). Gate 4 and gate 5 gave the shape and compilation
-  callers their callers: `ontology-public-surface` 249 → 248 (`ValidationReport` left); totals
-  1,163 → 1,167 orphans in 32 groups (+5 new ingestion types, −1 core symbol).
-- Not yet: `cortex-playground`, gate 6 (`createProposal`/`signEvidence`/`admitPairedGate`/
-  `verifyLedger`), the four-level certification wiring, and the LLM proposer path (an external
-  draft can already be passed as `proposal`).
+  out of scope and refused by name (`sh:sparql` in `unread`), not counted as a pass. Gate 6 has no
+  external conformance suite; its measure is `certificate.test.ts`, which breaks each of the five
+  refusal stages and mutates a sealed certificate in every named way (wrong key, changed binding,
+  missing binding, unsupported version, malformed value).
+- Export census: the 35 assembly types are recorded as the `ingestion-assembly-surface` debt group
+  (23 → 35, the 14 new gate 6 names offset by 2 existing assembly types gaining their caller) and
+  the 14 SPI types as `ingestion-spi-surface`; every runtime export has a caller (gate 6:
+  `assemblePairedGate`, `assembleProposal`, `decideDeclaredProposal`, `certificateBindingsOf`,
+  `sealCertificate`, `verifyCertificate` → the CLI tool; kernel certification's four runtime
+  functions likewise). `ontology-public-surface` 248 → 258 (the certification record types) and
+  the totals 1,167 → 1,189 orphans in 32 groups (`exports` 2,733 → 2,770, `withCaller`
+  1,566 → 1,581).
+- Bundle: the `./ontology` subpath grew 77,285 → 78,915 B gzip (+1,630 B, +2.1%) and the root
+  62,021 → 62,788 B gzip (+767 B) with `certification.ts`; `tools/bundle-guard-core-baseline.json`
+  was re-derived so the 2% allowance sits on the new base.
+- Not yet: `cortex-playground`, the LLM proposer path (an external draft can already be passed as
+  `proposal`), and decoders beyond the four built-in formats.

@@ -542,6 +542,15 @@
         "candidateValueKey",
         "groupCandidateValues"
       ]
+    },
+    {
+      "category": "ontology-certification-ladder-reached-by-the-release-cli",
+      "rationale": "The four-level certification ladder (O-122 to O-124) lives in `cortex-core/ontology/certification.ts`; its only caller today is the gate-6 release reading in `tools/cortex-ingest.mjs` (`--certification` replays verify/certify/deprecate steps and `--certify` signs an attestation), while the product path that seals and checks certificates is `assembly/certificate.ts`. The three transition functions are therefore recorded as a boundary group until a product surface other than the CLI drives the ladder.",
+      "symbols": [
+        "applyCertification",
+        "attestCertification",
+        "startCertification"
+      ]
     }
   ]
 }

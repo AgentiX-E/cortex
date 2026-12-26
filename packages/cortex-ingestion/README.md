@@ -254,6 +254,80 @@ const plan = assembleAnswerPlan({ question, capability, snapshot, policy, actor 
 // plan.ok ? tier plus artefact / relations / unresolved : named refusal (denied, metric-uncompilable, no-tier)
 ```
 
+## Sealing a certificate and checking it
+
+Gate 6 closes the chain. `assembleProposal({ id, document })` creates the kernel proposal whose
+fingerprint is the **compiled** fingerprint of the declared document (so an approval cannot close
+over bytes nobody compiled), and `decideDeclaredProposal` applies one event under a policy whose
+`quorum` is required — zero must be written down rather than inherited from a default.
+`assemblePairedGate` parses a declared pair list with `readPairs` and asks the kernel's paired gate
+for the verdict in one answer. `certificateBindingsOf(evidence)` refuses any reading that did not
+pass (consistency findings, an unread or non-conforming shapes graph, a paired verdict that did
+not accept, a ledger whose chain does not verify) and otherwise derives the **nine scope bindings**
+— tenant, workspace, source, document, closure, consistency, shapes, gate, ledger — each a digest
+or content address. `sealCertificate(bindings, key)` signs `{version, bindings}` with
+`signEvidence`; `verifyCertificate(certificate, key, expected?)` is the independent checker: it
+takes `unknown`, checks all nine bindings, reports every missing binding, verifies the signature
+and compares any expected bindings by name.
+
+```ts
+import {
+  assemblePairedGate,
+  assembleProposal,
+  certificateBindingsOf,
+  decideDeclaredProposal,
+  sealCertificate,
+  verifyCertificate,
+} from '@agentix-e/cortex-ingestion';
+import type {
+  CertificateEvidence,
+  ConsistencyOutcome,
+  ShapeCheckOutcome,
+} from '@agentix-e/cortex-ingestion';
+import type {
+  AuditLedger,
+  OntologyDocument,
+  PairedVerdict,
+  Quad,
+} from '@agentix-e/cortex-core/ontology';
+
+declare const document: OntologyDocument;
+const proposal = assembleProposal({ id: 'p-1', document }); // proposal.fingerprint = compiled fingerprint
+const submitted = decideDeclaredProposal(
+  proposal.proposal,
+  { action: 'submit', actor: 'ada', at: '2026-12-26T18:00:00+08:00' },
+  { quorum: 1 },
+);
+
+declare const pairs: unknown;
+const gate = assemblePairedGate(pairs); // gate.ok ? gate.verdict : gate.problems
+
+declare const consistency: ConsistencyOutcome;
+declare const shapes: ShapeCheckOutcome;
+declare const verdict: PairedVerdict;
+declare const ledger: AuditLedger;
+declare const seed: readonly Quad[];
+const evidence: CertificateEvidence = {
+  tenant: 'acme',
+  workspace: 'insights',
+  sourceHash: '0'.repeat(64),
+  document,
+  closureSeed: seed,
+  consistency,
+  shapes,
+  gate: verdict,
+  ledger,
+};
+const bound = certificateBindingsOf(evidence);
+if (bound.ok) {
+  const certificate = sealCertificate(bound.bindings, 'host-key');
+  const checked = verifyCertificate(certificate, 'host-key', { tenant: 'acme' });
+  // checked.ok ? checked.bindings : checked.problems
+  void submitted;
+  void gate;
+}
+```
+
 ## Built-in formats
 
 | format       | chunk unit                                | cells                                    | notes                                                   |

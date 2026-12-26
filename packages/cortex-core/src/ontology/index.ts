@@ -281,6 +281,26 @@ export {
 } from './candidate.js';
 
 export {
+  CERTIFICATION_ACTIONS,
+  CERTIFICATION_LEVELS,
+  CERTIFICATION_REFUSAL_MEANING,
+  CERTIFICATION_TRANSITIONS,
+  applyCertification,
+  attestCertification,
+  certificationPayload,
+  startCertification,
+  type CertificationAction,
+  type CertificationAnchor,
+  type CertificationDecision,
+  type CertificationGate,
+  type CertificationLevel,
+  type CertificationOutcome,
+  type CertificationRecord,
+  type CertificationRefusal,
+  type CertificationRequest,
+} from './certification.js';
+
+export {
   ACTION_CONTRACTS,
   CONTRACT_REASONS,
   EMPTY_LEDGER,

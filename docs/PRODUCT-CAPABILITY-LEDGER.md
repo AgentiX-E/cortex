@@ -109,7 +109,7 @@ So the column records the claim and says what it was based on. Where the claim i
 work — the rows the audit grouped as "the instrument ranks, the product does not" — the
 evidence is the `state` column, which is derived.
 
-## The boundary (66 product exports)
+## The boundary (69 product exports)
 
 Product exports whose only callers are the instrument. This is the audit's §3.3 argument as a
 set of names rather than a paragraph, and `pnpm ledger:check` fails on a new member: a
@@ -187,4 +187,10 @@ The arithmetic cores of the three replicated SOTA mechanisms (SF-AMS survival, H
 The value-preserving candidate dedupe (I8 stage one) lives in the product package because the offline coverage instrument has to measure against the same key the product would apply; its only caller today is `tools/candidate-coverage.mjs`. The capability it serves is the candidate-set verdict prompt, which stays behind the 90% coverage gate until a dispatch is registered.
 
 `candidateValueKey`, `groupCandidateValues`
+
+### ontology-certification-ladder-reached-by-the-release-cli (3)
+
+The four-level certification ladder (O-122 to O-124) lives in `cortex-core/ontology/certification.ts`; its only caller today is the gate-6 release reading in `tools/cortex-ingest.mjs` (`--certification` replays verify/certify/deprecate steps and `--certify` signs an attestation), while the product path that seals and checks certificates is `assembly/certificate.ts`. The three transition functions are therefore recorded as a boundary group until a product surface other than the CLI drives the ladder.
+
+`applyCertification`, `attestCertification`, `startCertification`
 

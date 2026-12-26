@@ -18,6 +18,11 @@
  *                                   [--diff from.json to.json]
  *                                   [--shapes data.json shapes.json [--on-unread-shapes P]]
  *                                   [--query query.json]
+ *                                   [--proposal proposal.json] [--paired-gate pairs.json]
+ *                                   [--certification steps.json --key-env VAR]
+ *                                   [--certify evidence.json --key-env VAR]
+ *                                   [--check-certificate certificate.json --key-env VAR
+ *                                     [--expect bindings.json]]
  *
  * - `--ontology` compiles a declared `OntologyDocument` (gate 1) and reports the shape count and
  *   fingerprint. `--fold` folds a JSON list of graph quads under `--policy` (`default-graph` or
@@ -43,13 +48,25 @@
  *   is reported or refused. `--query` runs gate 5 over a declaration carrying `catalog`, `vocabulary`,
  *   `metrics`, `policy`, `actor`, `question` and optionally `operation`, and prints the tier choice,
  *   the operation decision and the answer plan.
+ * - `--proposal` runs gate 6's proposal step: it compiles the declared document, creates the
+ *   proposal with the compiled fingerprint, and replays any declared `events` under the declared
+ *   `quorum` (zero must be written down; a missing quorum beside events is refused). `--paired-gate`
+ *   reads a declared pair list and prints the paired gate verdict or the reader's problems.
+ * - `--certification` replays a four-level certification ladder (`verify`, `certify`, `deprecate`)
+ *   over a record, attesting a `certify` step with the key read from `--key-env` when the step
+ *   carries no signature of its own. `--certify` runs gates 2, 4 and the paired gate over the
+ *   declared readings, derives the nine certificate bindings, seals the certificate and verifies
+ *   it with the independent checker; `--check-certificate` runs that checker over a certificate
+ *   file, optionally against `--expect` bindings. The signing key is read from the named
+ *   environment variable and is never printed or written here.
  *
  * Every declaration file is read here, at the host, because the package keeps file access out of
  * `src/`. Exit status is 0 when the requested work produced its summary — a gate reading that
  * refused is still its summary — and 1 when the bundle, the learning chain or the grounding chain
  * refused, or a declaration file could not be read; usage errors (a missing uri, `--ground` without
  * `--learn`, an unknown `--policy`, `--on-truncated` or `--on-unread-shapes`, `--diff` or `--shapes`
- * without both paths) exit 2.
+ * without both paths, a gate 6 reading without `--key-env`, `--key-env` without such a reading,
+ * `--expect` without `--check-certificate`) exit 2.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -60,17 +77,31 @@ import {
   assembleConsistency,
   assembleGrounding,
   assembleLearning,
+  assemblePairedGate,
+  assembleProposal,
   assembleShapeCheck,
+  certificateBindingsOf,
   chooseDeclaredTier,
   compileDeclaredMetric,
   compileDeclaredOntology,
+  decideDeclaredProposal,
   diffDeclaredDocuments,
   foldDeclaredQuads,
   ingest,
   materializeDeclaredClosure,
+  sealCertificate,
   termMentions,
+  verifyCertificate,
 } from '../packages/cortex-ingestion/dist/index.js';
-import { compileModel, declareCatalog } from '../packages/cortex-core/dist/ontology/index.js';
+import {
+  EMPTY_LEDGER,
+  append,
+  applyCertification,
+  attestCertification,
+  compileModel,
+  declareCatalog,
+  startCertification,
+} from '../packages/cortex-core/dist/ontology/index.js';
 
 const POLICIES = ['default-graph', 'refuse'];
 const TRUNCATIONS = ['report', 'refuse'];
@@ -83,7 +114,10 @@ const USAGE =
   '[--ontology document.json] [--fold quads.json [--policy default-graph|refuse]] ' +
   '[--learn config.json [--ground ids.json]] [--unit unit.json] ' +
   '[--closure quads.json [--on-truncated report|refuse]] [--diff from.json to.json] ' +
-  '[--shapes data.json shapes.json [--on-unread-shapes report|refuse]] [--query query.json]';
+  '[--shapes data.json shapes.json [--on-unread-shapes report|refuse]] [--query query.json] ' +
+  '[--proposal proposal.json] [--paired-gate pairs.json] ' +
+  '[--certification steps.json --key-env VAR] [--certify evidence.json --key-env VAR] ' +
+  '[--check-certificate certificate.json --key-env VAR [--expect bindings.json]]';
 
 function parseArgs(argv) {
   const positional = [];
@@ -103,6 +137,13 @@ function parseArgs(argv) {
     shapes: undefined,
     onUnreadShapes: undefined,
     query: undefined,
+    proposal: undefined,
+    pairedGate: undefined,
+    certification: undefined,
+    certify: undefined,
+    checkCertificate: undefined,
+    expectBindings: undefined,
+    keyEnv: undefined,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -127,6 +168,13 @@ function parseArgs(argv) {
       options.shapes = { data, shapes };
     } else if (arg === '--on-unread-shapes') options.onUnreadShapes = argv[++index];
     else if (arg === '--query') options.query = argv[++index];
+    else if (arg === '--proposal') options.proposal = argv[++index];
+    else if (arg === '--paired-gate') options.pairedGate = argv[++index];
+    else if (arg === '--certification') options.certification = argv[++index];
+    else if (arg === '--certify') options.certify = argv[++index];
+    else if (arg === '--check-certificate') options.checkCertificate = argv[++index];
+    else if (arg === '--expect') options.expectBindings = argv[++index];
+    else if (arg === '--key-env') options.keyEnv = argv[++index];
     else positional.push(arg);
   }
   return { uri: positional[0], options };
@@ -182,6 +230,45 @@ if (
   );
   console.error(USAGE);
   process.exit(2);
+}
+
+const KEY_READINGS = ['certification', 'certify', 'checkCertificate'];
+const needsKey = KEY_READINGS.some((name) => options[name] !== undefined);
+if (needsKey && (options.keyEnv === undefined || options.keyEnv.trim() === '')) {
+  console.error('--certification, --certify and --check-certificate need --key-env VAR');
+  console.error(USAGE);
+  process.exit(2);
+}
+if (!needsKey && options.keyEnv !== undefined) {
+  console.error(
+    '--key-env names the signing key for a gate 6 reading; no such reading was asked for',
+  );
+  console.error(USAGE);
+  process.exit(2);
+}
+if (options.expectBindings !== undefined && options.checkCertificate === undefined) {
+  console.error('--expect needs --check-certificate');
+  console.error(USAGE);
+  process.exit(2);
+}
+
+/** Read the signing key from the named environment variable at the host; never printed. */
+function readKey() {
+  const value = process.env[options.keyEnv];
+  if (value === undefined || value.trim() === '') {
+    console.log(
+      JSON.stringify(
+        {
+          ok: false,
+          error: `environment variable ${options.keyEnv} is not set; refusing to sign or check without a key`,
+        },
+        null,
+        2,
+      ),
+    );
+    process.exit(1);
+  }
+  return value;
 }
 
 /** Read one caller declaration file at the host; a host failure is reported, never guessed around. */
@@ -389,6 +476,184 @@ async function gateDeclarations() {
   if (options.query !== undefined) {
     const declaration = await readDeclaration(options.query, 'query declaration');
     summary.query = orExit(() => queryReading(declaration), `plan query ${options.query}`);
+  }
+  if (options.proposal !== undefined) {
+    const declaration = await readDeclaration(options.proposal, 'proposal declaration');
+    summary.proposal = orExit(() => {
+      const assembled = assembleProposal({ id: declaration.id, document: declaration.document });
+      const events = Array.isArray(declaration.events) ? declaration.events : [];
+      let proposal = assembled.proposal;
+      let quorum = null;
+      const history = [];
+      if (events.length > 0) {
+        if (!Number.isInteger(declaration.quorum) || declaration.quorum < 0) {
+          throw new Error('events need a declared quorum (a non-negative integer), even zero');
+        }
+        quorum = declaration.quorum;
+        for (const event of events) {
+          const outcome = decideDeclaredProposal(proposal, event, {
+            quorum,
+            lease: declaration.lease ?? null,
+          });
+          proposal = outcome.proposal;
+          history.push({
+            action: outcome.decision.action,
+            from: outcome.decision.from,
+            to: outcome.decision.to,
+            reason: outcome.decision.reason,
+            accepted: outcome.accepted,
+          });
+        }
+      }
+      return {
+        ok: true,
+        id: proposal.id,
+        fingerprint: assembled.fingerprint,
+        state: proposal.state,
+        approvals: proposal.approvals,
+        quorum,
+        history,
+      };
+    }, `assemble proposal ${options.proposal}`);
+  }
+  if (options.pairedGate !== undefined) {
+    const declaration = await readDeclaration(options.pairedGate, 'paired gate pairs');
+    const outcome = orExit(
+      () => assemblePairedGate(declaration),
+      `run paired gate ${options.pairedGate}`,
+    );
+    summary.pairedGate = outcome.ok
+      ? {
+          ok: true,
+          verdict: {
+            accepted: outcome.verdict.accepted,
+            reason: outcome.verdict.reason,
+            pValue: outcome.verdict.pValue,
+            delta: outcome.verdict.delta,
+            interval: outcome.verdict.interval,
+            discordant: outcome.verdict.discordant,
+            pairs: outcome.verdict.pairs,
+            alpha: outcome.verdict.alpha,
+          },
+        }
+      : { ok: false, problems: outcome.problems };
+  }
+  if (options.certification !== undefined) {
+    const declaration = await readDeclaration(options.certification, 'certification steps');
+    const key = readKey();
+    const run = orExit(() => {
+      let current = startCertification({
+        id: declaration.id,
+        fingerprint: declaration.fingerprint,
+      });
+      const steps = Array.isArray(declaration.steps) ? declaration.steps : [];
+      const history = [];
+      for (const step of steps) {
+        let request = step;
+        if (
+          step.action === 'certify' &&
+          step.signature === undefined &&
+          Array.isArray(step.gates)
+        ) {
+          request = { ...step, signature: attestCertification(current, step.gates, key) };
+        }
+        const outcome = applyCertification(current, request, { key });
+        current = outcome.record;
+        history.push({
+          action: outcome.decision.action,
+          from: outcome.decision.from,
+          to: outcome.decision.to,
+          reason: outcome.decision.reason,
+          accepted: outcome.accepted,
+        });
+      }
+      return { current, history };
+    }, `run certification ${options.certification}`);
+    summary.certification = {
+      ok: true,
+      level: run.current.level,
+      anchors: run.current.anchors.length,
+      gates: run.current.gates,
+      history: run.history,
+    };
+  }
+  if (options.certify !== undefined) {
+    const declaration = await readDeclaration(options.certify, 'certificate evidence');
+    const key = readKey();
+    const reading = orExit(() => {
+      if (declaration === null || typeof declaration !== 'object' || Array.isArray(declaration)) {
+        throw new Error('the evidence declaration must be an object');
+      }
+      const unit = declaration.unit;
+      if (unit === null || typeof unit !== 'object' || !UNIT_POLICIES.includes(unit.policy)) {
+        throw new Error(`unit must declare policy ${UNIT_POLICIES.join(' or ')}`);
+      }
+      const consistency = assembleConsistency(unit);
+      const shapeDeclaration = declaration.shapes;
+      if (shapeDeclaration === null || typeof shapeDeclaration !== 'object') {
+        throw new Error('shapes must declare data and shapes quad lists');
+      }
+      const onUnreadShapes = shapeDeclaration.onUnreadShapes ?? 'report';
+      if (!UNREAD_SHAPES.includes(onUnreadShapes)) {
+        throw new Error(`onUnreadShapes must be one of ${UNREAD_SHAPES.join(', ')}`);
+      }
+      const shapes = assembleShapeCheck(shapeDeclaration.data, shapeDeclaration.shapes, {
+        onUnreadShapes,
+      });
+      const gateOutcome = assemblePairedGate(declaration.pairs);
+      if (!gateOutcome.ok) throw new Error('pairs could not be read');
+      let ledger = declaration.ledger;
+      if (ledger === undefined) {
+        ledger = EMPTY_LEDGER;
+        const entries = Array.isArray(declaration.ledgerEntries) ? declaration.ledgerEntries : [];
+        for (const entry of entries) {
+          ledger = append(ledger, {
+            action: entry.action,
+            actor: entry.actor,
+            at: entry.at,
+            violations: entry.violations ?? [],
+          });
+        }
+      }
+      return certificateBindingsOf({
+        tenant: declaration.tenant,
+        workspace: declaration.workspace,
+        sourceHash: declaration.sourceHash,
+        document: declaration.document,
+        closureSeed: declaration.closureSeed ?? [],
+        consistency,
+        shapes,
+        gate: gateOutcome.verdict,
+        ledger,
+      });
+    }, `certify ${options.certify}`);
+    if (!reading.ok) {
+      summary.certificate = { ok: false, refusal: reading.refusal };
+    } else {
+      const certificate = orExit(
+        () => sealCertificate(reading.bindings, key),
+        `seal certificate ${options.certify}`,
+      );
+      const checked = verifyCertificate(certificate, key, reading.bindings);
+      summary.certificate = {
+        ok: true,
+        bindings: reading.bindings,
+        certificate,
+        verified: checked.ok,
+      };
+    }
+  }
+  if (options.checkCertificate !== undefined) {
+    const certificate = await readDeclaration(options.checkCertificate, 'certificate');
+    const key = readKey();
+    const expected =
+      options.expectBindings === undefined
+        ? undefined
+        : await readDeclaration(options.expectBindings, 'expected bindings');
+    summary.certificate = orExit(
+      () => verifyCertificate(certificate, key, expected),
+      `check certificate ${options.checkCertificate}`,
+    );
   }
   return summary;
 }

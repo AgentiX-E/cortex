@@ -112,6 +112,10 @@ const EXPORTS: readonly KernelExport[] = Object.freeze([
   { name: 'passAtK', kind: 'function', arity: 2 },
   { name: 'extendAlignmentZone', kind: 'function', arity: 4 },
   { name: 'proposePropertyAlignments', kind: 'function', arity: 3 },
+  { name: 'startCertification', kind: 'function', arity: 1 },
+  { name: 'applyCertification', kind: 'function', arity: 2 },
+  { name: 'attestCertification', kind: 'function', arity: 3 },
+  { name: 'certificationPayload', kind: 'function', arity: 2 },
 ]);
 
 export const ONTOLOGY_KERNEL_MANIFEST: KernelManifest = Object.freeze({

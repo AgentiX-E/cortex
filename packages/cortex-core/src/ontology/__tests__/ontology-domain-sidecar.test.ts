@@ -67,8 +67,8 @@ describe('declareBenchmarkDomain', () => {
   it('leaves the kernel inventory and capability ledger unchanged', () => {
     declareBenchmarkDomain(ENTRIES);
     expect(Object.keys(BENCHMARKS)).toHaveLength(19);
-    expect(ONTOLOGY_CAPABILITIES).toHaveLength(121);
+    expect(ONTOLOGY_CAPABILITIES).toHaveLength(124);
     expect(validateCapabilities()).toEqual([]);
-    expect(capabilityCensus()).toMatchObject({ total: 121, shipped: 121, specified: 0 });
+    expect(capabilityCensus()).toMatchObject({ total: 124, shipped: 124, specified: 0 });
   });
 });
