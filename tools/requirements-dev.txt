@@ -18,8 +18,15 @@ pytest>=8,<10
 # the subprocess harness captures stderr without printing it. The tool works
 # locally only because the development environment already had `requests`.
 #
-# Every other tool in this directory uses the standard library alone, so this is
-# the complete set.
+# The remaining tools use the standard library alone.
+
+# PDF fixture writer for `tools/__tests__/test_pdf_interop.py`: that test builds a real two-page
+# reportlab document (ASCII85 + Flate content streams and a ToUnicode CMap) and runs the CLI
+# decoder over it, so a clean runner needs the writer to generate the bytes. Its absence is why
+# the first CI run of `pnpm check` in round 181 failed at pytest collection with
+# `ModuleNotFoundError: No module named 'reportlab'` -- the same omission class the paragraphs
+# above record, fixed the same way: declare it here rather than skipping the test when missing.
+reportlab>=4,<6
 requests>=2.31,<3
 
 # Added with `test_workflow_yaml.py`, and it is the same class of omission the
