@@ -1,18 +1,17 @@
 # Ingestion and playground: extraction as a carrier, judgement in the kernel, a portal over both
 
-**Status:** three slices landed. Round 169: `@agentix-e/cortex-ingestion` exists as a package — the
-SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), four built-in decoders
-(`csv`, `jsonl`, `markdown`, `transcript`), physical anchors (`src/anchors/anchor.ts`), the physical
-catalogue (`src/catalog/catalog.ts`) and `ingest` (`src/ingest.ts`). Round 170: the assembly layer
-(`src/assembly/`) wires the ontology learning chain to the kernel — `declareChunkDocuments`
-(gate 1's `declareDocuments`) and `assembleLearning` (`extractCandidates` → `declareTypeSpace` /
-`typeClaims` → `discoverEdges` → `cueProposal` → `admitLearning`) — with declarations supplied by
-the caller and surfaced refusals per stage. Round 171: gate 1 is complete in the seam —
-`compileDeclaredOntology` (`compileOntology`) and `foldDeclaredQuads` (`foldNamedGraphs`, policy
-required) — and the grounding chain lands as `assembleGrounding` (`declareIds` → `groundMentions`)
-with `termMentions` reading a learning report's admitted terms as surfaces. 87 tests, 100% measured
-coverage on every executable file. `cortex-playground` is designed here and **not implemented**;
-its first slice is the next step. The Chinese plan and its progress table are in `cortex-docs`
+**Status:** six slices landed through round 176. Round 169: `@agentix-e/cortex-ingestion` exists as
+a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
+built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
+(`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
+(`src/ingest.ts`). Rounds 170–174: the assembly layer (`src/assembly/`) wires the six gates to the
+kernel — learning, grounding, declared ontology, consistency, closure, shapes, query and the gate 6
+certificate with the four-level ladder (§6.1–§6.5). Round 175: `@agentix-e/cortex-playground` lands
+its first slice — closed component catalogue, ledger capability map, idempotent approval tokens and
+a standalone portal page (§7.1), closing E6. Round 176: `tsv` and `html` join the built-in decoders
+(§4, six formats through one `createDelimitedAdapter` for the tabular pair) and the AG-UI run
+surface lands in `cortex-playground` — event fold, atomic JSON Patch state, approval interrupt and
+resume check (§7.2). The Chinese plan and its progress table are in `cortex-docs`
 (`docs/PLAN-INGESTION-PLAYGROUND.md`).
 
 ## 1. What this document decides
@@ -87,8 +86,15 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | ------------ | ---------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------- |
 | `markdown`   | heading-delimited section; leading text kept as `preamble` | —                                                | blank document (`empty`)                                                          |
 | `csv`        | header block + one row per data line                       | header → value                                   | unclosed quote; row whose field count differs from the header (never padded)      |
+| `tsv`        | header block + one row per data line                       | header → value                                   | same rules as `csv`, tab delimiter                                                |
 | `jsonl`      | one chunk per object line                                  | scalars; nested values as JSON text; null → `''` | invalid JSON line; non-object line, by line number                                |
 | `transcript` | one turn per line                                          | —                                                | a line outside the closed role vocabulary (`user`, `assistant`, `system`, `tool`) |
+| `html`       | one innermost block element; inner markup kept as text     | —                                                | unclosed/mismatched element, unterminated tag/comment/script (by tag)             |
+
+`csv` and `tsv` are one implementation (`createDelimitedAdapter`): the format is a declaration of
+name, delimiter and extensions. `html` keeps the raw inner markup as the chunk's text because the
+span must address it; `visibleText` is the separate step that removes tags and decodes entities for
+a reader, so the anchored evidence and the words shown are not confused.
 
 Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
 `span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
@@ -434,6 +440,44 @@ over `postMessage`. This slice implements the server-side catalogue, the ledger-
 idempotent approval state; the AG-UI transport, upload portal, Q&A and reasoning surfaces remain
 the next slices.
 
+### 7.2 The portal's run surface, as wired in round 176
+
+`packages/cortex-playground/src/agui.ts` is the AG-UI 1.0 half of the earlier slice, still pure and
+key-free. It covers four things and leaves transport to the host.
+
+**Event fold.** `foldRun` checks the stream the specification defines: `RUN_STARTED` first with a
+`threadId` and `runId`; `STEP_STARTED`/`STEP_FINISHED` paired one at a time; `STATE_SNAPSHOT`
+replaces the state wholesale and `MESSAGES_SNAPSHOT` replaces messages (never merged);
+`STATE_DELTA` is applied atomically through `applyJsonPatch` (RFC 6902 `add`, `replace`, `remove`
+with strict array indices, `-` append, `~0`/`~1` pointer escapes and a copy-on-write input); exactly
+one terminal `RUN_FINISHED`/`RUN_ERROR` last, naming the run that started. An interrupt outcome
+needs a non-empty `interrupts` array with non-blank unique ids and a `STATE_SNAPSHOT` earlier in the
+run, which is the specification's "snapshot the state the resume needs before finishing" rule. A
+violation is one named kind with its event index (`not-an-array`, `empty-run`, `bad-event`,
+`run-order`, `step-order`, `bad-patch`, `bad-interrupt`, `after-terminal`).
+
+**Approval interrupt.** `approvalInterrupt({id, changeSetHash, reason})` builds an interrupt with
+reason `cortex:approval` (the `<framework>:<name>` form), a message naming the first 12 hex of the
+change set, `metadata.changeSetHash`, and the `{type: object, properties: {approved: boolean},
+required: [approved]}` response schema. Optional `expiresAt` is ISO-8601. `pauseForApproval` emits
+`RUN_STARTED`, `STATE_SNAPSHOT` and the interrupting `RUN_FINISHED`, so the stream is exactly what
+`foldRun` accepts as a paused run.
+
+**Resume check.** `validateResume(input, paused, nowIso)` enforces the contract's rules before any
+decision is acted on: same thread, a non-empty `resume` array, each entry with a known interrupt id
+once, `resolved`/`cancelled` status, no payload on `cancelled`, `{approved: boolean}` on a resolved
+approval, and expiry enforced at or after `expiresAt` (an unparseable expiry is treated as stale).
+Every open interrupt must be answered. Refusals are named (`not-an-input`, `not-paused`,
+`wrong-thread`, `missing-resume`, `bad-entry`, `unknown-interrupt`, `duplicate-interrupt`,
+`unexpected-payload`, `bad-payload`, `expired`, `uncovered-interrupt`). `resumeDecision` maps
+`approved` to `approve`/`deny` and a cancelled answer to `undefined`; the caller that holds the key
+then seals the token with `signApproval` and applies it with `applyApproval`. Signing keys never
+enter the protocol module.
+
+**What this is not.** No transport, no renderer, no storage. The HTTP/SSE binding, the approval card
+and the upload portal stay open; the external reference is the AG-UI 1.0 event and interrupt
+specification cited in §7.1, not a benchmark result.
+
 ## 8. What we deliberately do not replicate
 
 1. Product shells of competitors (four subsystems, nine client adapters, deployment orchestration).
@@ -460,34 +504,34 @@ refusal stage observed by a test that breaks the gate) and E5 (mutated, missing 
 certificates refused by the independent checker; nine scope bindings checked). Round 175 closes E6
 for the portal's first slice: an injected component is refused by `components.test.ts`, a
 capacity-map tile equals its ledger row by `capability-map.test.ts`, and an approval replay returns
-the same state object by `approval.test.ts`. The remaining portal surfaces (upload portal, Q&A,
-ontology reasoning, memory cards, dual-store sync) are not part of E6 and stay open.
+the same state object by `approval.test.ts`. Round 176 does not add a gate: it widens §4 to six
+built-in formats (`tsv`, `html`) and wires the §7.2 run surface, measured by `html.test.ts`,
+`tsv.test.ts` and `agui.test.ts`. The remaining portal surfaces (upload portal, Q&A, ontology
+reasoning, memory cards, dual-store sync, AG-UI transport) are not part of E6 and stay open.
 
-## 10. Status after round 175
+## 10. Status after round 176
 
-- Packages: `packages/cortex-ingestion` — 139 tests / 15 files, 100% on every executable file;
+- Packages: `packages/cortex-ingestion` — 149 tests / 17 files, 100% on every executable file (round
+  176 adds `html.test.ts` 7 and `tsv.test.ts` 3, plus `delimited.ts` as the shared csv/tsv loop);
   `cortex-core` — 114 files / 2,731 tests, kernel manifest 73 guaranteed exports and 124 capability
-  rows. Round 175 adds `packages/cortex-playground` — 43 tests / 4 files (`components.test.ts` 18,
-  `capability-map.test.ts` 6, `approval.test.ts` 16, `portal.test.ts` 3), 100% on statements,
-  branches, functions and lines for all four executable modules; `index.ts` is recorded as
+  rows. `packages/cortex-playground` — 59 tests / 5 files (`agui.test.ts` 16, `approval.test.ts` 16,
+  `capability-map.test.ts` 6, `components.test.ts` 18, `portal.test.ts` 3), 100% on statements,
+  branches, functions and lines for all five executable modules; `index.ts` is recorded as
   nothing-to-execute. `tools/playground-page.mjs` renders the capability-map page from the ledger
   (44 tiles), covered by `tools/__tests__/test_playground_page.py`.
 - Tool: `node tools/playground-page.mjs [--out FILE]` prints (or writes) the standalone capability
   map page; usage error (a missing `--out` value) exits 2.
 - Conformance readings: W3C SHACL 1.0 core 98/98 partial and full, SHACL 1.2 core 173/173 partial
   and full, blocked 0; gate 6 has no external suite and is measured by `certificate.test.ts`.
-  The portal slice has no external UI benchmark; its measure is the three E6 tests plus the
-  43-test suite, and the external protocol references (AG-UI 1.0, A2UI v0.9.1, OpenUI Lang,
-  MCP Apps SEP-1865) are cited in §7.1 as the frame, not as a conformance claim.
-- Export census: the 34 published playground names are the `playground-surface` debt group; the
-  totals are 1,222 orphans in 33 groups (`exports` 2,811, `withCaller` 1,589,
-  `referencedLocally` 1,019, `unreferenced` 203); every runtime export has a caller
-  (`renderPortalPage` and `capabilityTiles` → `tools/playground-page.mjs`; the rest → the suite
-  and the README example).
-- Gates: `manual:check` 11 pages / 92 examples (the eleventh page is this package's README, at
-  19 known specifiers); `install-smoke` 7 packages / 1,161 files / 5,166 KiB (playground 18 files
-  24 KiB); coverage gate 354 files on four dimensions (26 exempt, 0 ratcheted); capability ledger
-  44 rows, 0 gap.
+  The portal slice has no external UI benchmark; its measure is the E6 tests plus the 59-test suite,
+  and the external protocol references (AG-UI 1.0, A2UI v0.9.1, OpenUI Lang, MCP Apps SEP-1865) are
+  cited in §7.1–§7.2 as the frame, not as a conformance claim.
+- Export census: the published playground and ingestion names are the `playground-surface` and
+  `ingestion-*` debt groups; the totals are 1,256 orphans in 33 groups; every new runtime export
+  has a caller in the suite or a package README example.
+- Gates: `manual:check` 11 pages / 94 examples; `install-smoke` 7 packages / 1,173 files / 5,198 KiB;
+  coverage gate 358 files on four dimensions (26 exempt, 0 ratcheted); capability ledger 44 rows,
+  0 gap.
 - Not yet: the AG-UI event transport and the upload portal, knowledge Q&A, ontology reasoning,
   memory cards and dual-store sync for `cortex-playground`; the LLM proposer path; decoders beyond
-  the four built-in formats.
+  the six built-in formats (PDF, DOCX, XLSX, Parquet, SQL DDL, DSN, Wiki, CodeGraph, plan traces).

@@ -199,5 +199,6 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
     # gate-1 declaration example added in round 171; 89 with the gate-2 consistency and gate-3
     # closure example added in round 172; 90 with the gate-4 shape check and gate-5 answer plan
     # example added in round 173; 91 with the gate-6 certificate example added in round 174;
-    # 92 with the cortex-playground README example, which is also the eleventh page (round 175).
-    assert '92 example(s) compiled' in result.stdout
+    # 94 with the cortex-playground README examples (the eleventh page, round 175) and the html visibleText
+    # example in the cortex-ingestion README (round 176).
+    assert '94 example(s) compiled' in result.stdout

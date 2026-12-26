@@ -1,9 +1,10 @@
 /**
  * cortex-playground — the portal over cortex ingestion and the kernel.
  *
- * Three surfaces, all pure and all validated by name: the closed component catalogue that refuses
+ * Four surfaces, all pure and all validated by name: the closed component catalogue that refuses
  * anything a generated view is not allowed to draw, the capability map that copies each capability
- * ledger row into one tile, and the approval token whose replay is idempotent.
+ * ledger row into one tile, the approval token whose replay is idempotent, and the AG-UI run
+ * surface whose fold and resume check an approval card end to end.
  */
 
 export {
@@ -58,3 +59,39 @@ export type {
 
 export { renderPortalPage } from './portal.js';
 export type { PortalPage } from './portal.js';
+
+export {
+  APPROVAL_INTERRUPT_REASON,
+  APPROVAL_RESPONSE_SCHEMA,
+  applyJsonPatch,
+  approvalInterrupt,
+  foldRun,
+  interruptsOf,
+  pauseForApproval,
+  resumeDecision,
+  validateResume,
+} from './agui.js';
+export type {
+  AguiEvent,
+  AguiProblem,
+  AguiProblemKind,
+  ApprovalPrompt,
+  FoldOutcome,
+  FoldedRun,
+  Interrupt,
+  JsonPatchOperation,
+  JsonPatchOutcome,
+  JsonPatchProblem,
+  JsonPatchProblemKind,
+  JsonValue,
+  PausedRun,
+  ResolvedResume,
+  ResumeEntry,
+  ResumeInput,
+  ResumeOutcome,
+  ResumeProblem,
+  ResumeProblemKind,
+  ResumeStatus,
+  RunEnd,
+  RunOutcome,
+} from './agui.js';

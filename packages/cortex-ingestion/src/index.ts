@@ -117,5 +117,7 @@ export type {
 } from './assembly/certificate.js';
 export { csvAdapter } from './adapters/structured/csv.js';
 export { jsonlAdapter } from './adapters/structured/jsonl.js';
+export { tsvAdapter } from './adapters/structured/tsv.js';
+export { htmlAdapter, visibleText } from './adapters/text/html.js';
 export { markdownAdapter } from './adapters/text/markdown.js';
 export { transcriptAdapter } from './adapters/text/transcript.js';

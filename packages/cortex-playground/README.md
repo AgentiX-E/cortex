@@ -1,12 +1,13 @@
 # @agentix-e/cortex-playground
 
-The portal over `cortex-ingestion` and the kernel: a closed component catalogue, the capability map
-and idempotent human approvals.
+The portal over `cortex-ingestion` and the kernel: a closed component catalogue, the capability map,
+idempotent human approvals and the AG-UI run surface that carries an approval pause and its resume.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
 certificate. This package is the human-facing side of that pipeline. It does not judge anything: it
 validates what a generated view is allowed to draw, copies each capability ledger row into one
-tile, and records a human approval exactly once.
+tile, records a human approval exactly once, and folds a run's AG-UI events into the state a
+client may trust.
 
 ## What it does not do
 
@@ -96,3 +97,47 @@ are the four tick cells and `site` is the row's site. `capabilityMapComponent` t
 JSON); `verifyApprovalToken` checks shape, kind and signature with named problems; `applyApproval`
 returns a new frozen state and treats an identical re-application as `replay: true` with the same
 state object, while a second payload under an already-recorded id is refused as `conflict`.
+
+## The AG-UI run surface
+
+A pause for a human is an AG-UI run that ends with an interrupt, followed by a new run whose
+`resume` array answers every open interrupt. `pauseForApproval` emits the first half (start,
+`STATE_SNAPSHOT`, then `RUN_FINISHED` with the interrupt); `foldRun` checks event order and applies
+`STATE_DELTA` as an atomic RFC 6902 patch; `validateResume` enforces the resume contract (same
+thread, linked ids, every open interrupt covered, `{ approved: boolean }` payload, expiry).
+
+```ts
+import {
+  foldRun,
+  interruptsOf,
+  pauseForApproval,
+  resumeDecision,
+  validateResume,
+} from '@agentix-e/cortex-playground';
+
+const paused = foldRun(
+  pauseForApproval({
+    threadId: 'thread-1',
+    runId: 'run-1',
+    state: { approvals: [] },
+    prompt: { id: 'approval-1', changeSetHash: 'a'.repeat(64), reason: 'merge the rule change' },
+  }),
+);
+const pending = interruptsOf(paused);
+const answer = validateResume(
+  {
+    threadId: 'thread-1',
+    resume: [
+      { interruptId: 'approval-1', status: 'resolved', payload: { approved: true } },
+    ],
+  },
+  { threadId: 'thread-1', interrupts: pending },
+  '2026-12-26T12:00:00Z',
+);
+const decision = answer.ok ? resumeDecision(answer.entries[0]!) : undefined;
+void decision;
+```
+
+`resumeDecision` maps a resolved answer to `approve`/`deny` and a cancelled one to `undefined`; the
+caller that holds the key then seals the approval token with `signApproval` and applies it with
+`applyApproval`. The protocol layer never holds a signing key and never sends events.

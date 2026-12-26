@@ -334,8 +334,28 @@ if (bound.ok) {
 | ------------ | ----------------------------------------- | ---------------------------------------- | ------------------------------------------------------- |
 | `markdown`   | heading-delimited section (preamble kept) | —                                        | heading and level are labels                            |
 | `csv`        | header + one per row                      | header → value                           | a row with the wrong field count is refused, not padded |
+| `tsv`        | header + one per row                      | header → value                           | tab-delimited; same row rules as `csv`                  |
 | `jsonl`      | one per object line                       | flat scalars; nested values as JSON text | an invalid line is refused by line number               |
 | `transcript` | one per `role: text` turn                 | —                                        | role from the closed vocabulary is a label              |
+| `html`       | one innermost block element               | —                                        | raw inner markup; `tag` (and `level` for headings) labels, `visibleText` for words |
+
+`html` chunks keep the raw inner markup their span names, so the evidence can be re-read; the words
+a reader sees come from `visibleText`:
+
+```ts
+import { htmlAdapter, visibleText } from '@agentix-e/cortex-ingestion';
+
+const chunk = {
+  id: 'p-1',
+  kind: 'block' as const,
+  span: { start: 3, end: 26 },
+  text: 'Hello <em>world</em>',
+  labels: { tag: 'p' },
+};
+const words = visibleText(chunk.text);
+void htmlAdapter;
+void words;
+```
 
 ## Adapters as a contract
 
