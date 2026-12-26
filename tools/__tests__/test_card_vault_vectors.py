@@ -196,5 +196,6 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
     # (session summaries, L3 trace, model summariser and the L2 scene navigation); 86 with the
     # cortex-ingestion README example, which is also the tenth page the compiler walks (round 169);
     # 87 with the cortex-ingestion assembly example added in round 170; 88 with the grounding and
-    # gate-1 declaration example added in round 171.
-    assert '88 example(s) compiled' in result.stdout
+    # gate-1 declaration example added in round 171; 89 with the gate-2 consistency and gate-3
+    # closure example added in round 172.
+    assert '89 example(s) compiled' in result.stdout

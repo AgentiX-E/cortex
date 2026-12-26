@@ -14,6 +14,8 @@
  *     node tools/cortex-ingest.mjs <uri> [--tenant T] [--workspace W] [--format hint]
  *                                   [--ontology document.json] [--fold quads.json [--policy P]]
  *                                   [--learn config.json [--ground ids.json]]
+ *                                   [--unit unit.json] [--closure quads.json [--on-truncated P]]
+ *                                   [--diff from.json to.json]
  *
  * - `--ontology` compiles a declared `OntologyDocument` (gate 1) and reports the shape count and
  *   fingerprint. `--fold` folds a JSON list of graph quads under `--policy` (`default-graph` or
@@ -24,30 +26,46 @@
  * - `--ground` runs the grounding chain over the learned terms: the JSON file declares the closed
  *   identifier set, and the surfaces are the admitted terms' own spellings. It needs `--learn`,
  *   because a mention is only evidence once a term has been admitted.
+ * - `--unit` runs gate 2 over a declared knowledge unit (`frame`, `facts`, `edges`, optional
+ *   `context`, and a required `policy` of `strict` or `record`) and prints the whole-unit reading or
+ *   every fact and edge finding. The policy is refused unless it is one of the two names: the
+ *   kernel reads any other value as the migration reading, and a typo must not fail open.
+ * - `--closure` runs gate 3 over a declared list of RDF quads (`{s, p, o}` term objects) and prints
+ *   the seed and closure fingerprints, the derived count, the fixpoint flag and the datatype-pair
+ *   census; `--on-truncated` (`report` or `refuse`, default `report`) chooses whether a truncated
+ *   datatype pair rule is reported or refused. `--diff <from.json> <to.json>` diffs two declared
+ *   ontology documents and prints both compiled fingerprints and the ordered change list.
  *
  * Every declaration file is read here, at the host, because the package keeps file access out of
- * `src/`. Exit status is 0 when the requested work produced its summary and 1 when the bundle, the
- * learning chain or the grounding chain refused, or a declaration file could not be read; usage
- * errors (a missing uri, `--ground` without `--learn`, an unknown `--policy`) exit 2.
+ * `src/`. Exit status is 0 when the requested work produced its summary — a gate reading that
+ * refused is still its summary — and 1 when the bundle, the learning chain or the grounding chain
+ * refused, or a declaration file could not be read; usage errors (a missing uri, `--ground` without
+ * `--learn`, an unknown `--policy` or `--on-truncated`, `--diff` without both paths) exit 2.
  */
 
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import {
+  assembleConsistency,
   assembleGrounding,
   assembleLearning,
   compileDeclaredOntology,
+  diffDeclaredDocuments,
   foldDeclaredQuads,
   ingest,
+  materializeDeclaredClosure,
   termMentions,
 } from '../packages/cortex-ingestion/dist/index.js';
 
 const POLICIES = ['default-graph', 'refuse'];
+const TRUNCATIONS = ['report', 'refuse'];
+const UNIT_POLICIES = ['strict', 'record'];
 
 const USAGE =
   'usage: node tools/cortex-ingest.mjs <uri> [--tenant T] [--workspace W] [--format hint] ' +
   '[--ontology document.json] [--fold quads.json [--policy default-graph|refuse]] ' +
-  '[--learn config.json [--ground ids.json]]';
+  '[--learn config.json [--ground ids.json]] [--unit unit.json] ' +
+  '[--closure quads.json [--on-truncated report|refuse]] [--diff from.json to.json]';
 
 function parseArgs(argv) {
   const positional = [];
@@ -60,6 +78,10 @@ function parseArgs(argv) {
     policy: undefined,
     learn: undefined,
     ground: undefined,
+    unit: undefined,
+    closure: undefined,
+    onTruncated: undefined,
+    diff: undefined,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -71,7 +93,14 @@ function parseArgs(argv) {
     else if (arg === '--policy') options.policy = argv[++index];
     else if (arg === '--learn') options.learn = argv[++index];
     else if (arg === '--ground') options.ground = argv[++index];
-    else positional.push(arg);
+    else if (arg === '--unit') options.unit = argv[++index];
+    else if (arg === '--closure') options.closure = argv[++index];
+    else if (arg === '--on-truncated') options.onTruncated = argv[++index];
+    else if (arg === '--diff') {
+      const from = argv[++index];
+      const to = argv[++index];
+      options.diff = { from, to };
+    } else positional.push(arg);
   }
   return { uri: positional[0], options };
 }
@@ -86,12 +115,23 @@ if (options.ground !== undefined && options.learn === undefined) {
   console.error(USAGE);
   process.exit(2);
 }
-if (
-  options.policy !== undefined &&
-  options.fold !== undefined &&
-  !POLICIES.includes(options.policy)
-) {
+if (options.policy !== undefined && !POLICIES.includes(options.policy)) {
   console.error(`--policy must be one of ${POLICIES.join(', ')}, found ${options.policy}`);
+  console.error(USAGE);
+  process.exit(2);
+}
+if (
+  options.onTruncated !== undefined &&
+  (options.closure === undefined || !TRUNCATIONS.includes(options.onTruncated))
+) {
+  console.error(
+    `--on-truncated needs --closure and must be one of ${TRUNCATIONS.join(', ')}, found ${options.onTruncated}`,
+  );
+  console.error(USAGE);
+  process.exit(2);
+}
+if (options.diff !== undefined && (options.diff.from === undefined || options.diff.to === undefined)) {
+  console.error('--diff needs two declaration paths: --diff from.json to.json');
   console.error(USAGE);
   process.exit(2);
 }
@@ -159,6 +199,70 @@ async function gateDeclarations() {
           triples: reading.triples.length,
           fingerprint: reading.provenance.fingerprint,
         };
+  }
+  if (options.unit !== undefined) {
+    const declaration = await readDeclaration(options.unit, 'knowledge unit declaration');
+    if (
+      declaration === null ||
+      typeof declaration !== 'object' ||
+      !UNIT_POLICIES.includes(declaration.policy)
+    ) {
+      console.log(
+        JSON.stringify(
+          {
+            ok: false,
+            error: `unit declaration ${options.unit} must declare policy ${UNIT_POLICIES.map((name) => JSON.stringify(name)).join(' or ')}`,
+          },
+          null,
+          2,
+        ),
+      );
+      process.exit(1);
+    }
+    const outcome = orExit(
+      () => assembleConsistency(declaration),
+      `check unit ${options.unit}`,
+    );
+    summary.unit = outcome.ok
+      ? {
+          ok: true,
+          policy: declaration.policy,
+          facts: outcome.unit.facts.length,
+          edges: outcome.unit.edges.length,
+          unresolved: outcome.unit.unresolved.map((marker) => marker.token),
+        }
+      : { ok: false, refusal: outcome.refusal };
+  }
+  if (options.closure !== undefined) {
+    const quads = await readDeclaration(options.closure, 'closure quads');
+    const outcome = orExit(
+      () =>
+        materializeDeclaredClosure(quads, { onTruncated: options.onTruncated ?? 'report' }),
+      `close quads ${options.closure}`,
+    );
+    summary.closure = outcome.ok
+      ? {
+          ok: true,
+          seedFingerprint: outcome.assembly.seedFingerprint,
+          fingerprint: outcome.assembly.closure.fingerprint,
+          iterations: outcome.assembly.closure.iterations,
+          reachedFixpoint: outcome.assembly.closure.reachedFixpoint,
+          quads: outcome.assembly.closure.quads.length,
+          derived: outcome.assembly.closure.derived.length,
+          inconsistencies: outcome.assembly.closure.inconsistencies.map(
+            (witness) => witness.ruleId,
+          ),
+          datatypePairs: outcome.assembly.closure.datatypePairs,
+        }
+      : { ok: false, reason: outcome.reason };
+  }
+  if (options.diff !== undefined) {
+    const from = await readDeclaration(options.diff.from, 'diff base ontology');
+    const to = await readDeclaration(options.diff.to, 'diff candidate ontology');
+    summary.diff = orExit(
+      () => diffDeclaredDocuments(from, to),
+      `diff ontologies ${options.diff.from} ${options.diff.to}`,
+    );
   }
   return summary;
 }

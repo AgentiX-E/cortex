@@ -112,8 +112,8 @@ The six gates are assembly, not new logic: each one calls kernel functions and r
 | Gate | Calls | State |
 | --- | --- | --- |
 | 1 parse | `declareDocuments`, `compileOntology`, `foldNamedGraphs` | wired: decode, span check and `declareDocuments` (`declareChunkDocuments`); `compileOntology` (`compileDeclaredOntology`); `foldNamedGraphs` (`foldDeclaredQuads`, policy required) |
-| 2 consistency | `checkFact`, `checkEdge`, `buildKnowledgeUnit`, `licensedEdgeTypes` | pending |
-| 3 closure | `materializeRl`, `diffDocuments`, `fingerprintQuads` | pending |
+| 2 consistency | `checkFact`, `checkEdge`, `buildKnowledgeUnit`, `licensedEdgeTypes` | wired: `assembleConsistency` (per-element findings first, unit reading on a clean set; policy required; `licensedEdgeTypes` reached through `checkEdge`) |
+| 3 closure | `materializeRl`, `diffDocuments`, `fingerprintQuads` | wired: `materializeDeclaredClosure` (guarded, `onTruncated` required, seed + closure fingerprints); `diffDeclaredDocuments` (both compiled fingerprints) |
 | 4 shapes | `validateShapes` (+ W3C SHACL core suite as the conformance measure) | pending |
 | 5 query | `compileMetric`, `chooseTier`, `planAnswer`, `admitOperation` | pending |
 | 6 certificate | `createProposal`, `signEvidence`, `admitPairedGate`, `verifyLedger` | pending |
@@ -184,6 +184,51 @@ The CLI's declared flags: `--ontology document.json`, `--fold quads.json [--poli
 admitted). A refused grounding stage exits 1 with the named refusal; an unreadable declaration file
 or a document the kernel cannot iterate exits 1 with a host error; usage errors exit 2.
 
+### 6.3 Gate 2 consistency and gate 3 closure, as wired in round 172
+
+**Gate 2 is one assembly over a declared knowledge unit.** `assembleConsistency(input)` asks the
+kernel about every element first — `checkFact` per fact, `checkEdge` per edge against the frame and
+the fact map — and returns every finding with the element id attached, the kernel's own
+`FactProblem` or `EdgeProblem` inside. Only when both lists are empty does `buildKnowledgeUnit`
+run: it is the authority on what no single element can know — two facts under one id, a fact whose
+words are not grounded in the frame, a borrowing that was not recorded, and a sentence marker that
+neither a fact scoped nor an edge licensed — and keeping it on the clean path preserves its own
+precedence (duplicates before facts before edges) instead of re-deriving one here. Reporting every
+element finding rather than the first is what makes the gate a reviewer's tool: a twelve-fact card
+fails once, not twelve times, and the refusal lists name the fact or edge a person can point at.
+
+`policy` is a required argument: `strict` refuses an unrepresented marker, `record` keeps it in
+`unresolved` as the migration reading. A report that does not name its reading cannot be compared
+against another report. A host reading JSON must refuse any third value, because the kernel tests
+`policy === 'strict'` and any other string would behave like `record` — a typo must not fail open;
+the CLI rejects a declaration whose `policy` is neither. `licensedEdgeTypes` is reached through
+`checkEdge`, whose `unlicensed-type` detail already spells the connective and the types that class
+licenses; a wrapper here would be a second spelling of the same table.
+
+**Gate 3 is two seams.** `materializeDeclaredClosure(quads, options)` runs `materializeRlGuarded`
+with `onTruncated` required: `report` keeps a closure whose quadratic `dt-diff` rule compared only
+a prefix of the pairs (visible in `datatypePairs.truncated`), `refuse` returns the kernel's named
+reason (`datatypePairLimit reached before all pairs were compared`) rather than a complete-looking
+closure. The outcome carries the seed fingerprint (`fingerprintQuads(quads)`) beside
+`closure.fingerprint`, so "asserted different" and "entailed different" stay separable in a later
+diff. `diffDeclaredDocuments(from, to)` returns `diffDocuments`' fixed-order change list with both
+compiled fingerprints from `compileDeclaredOntology`, so a diff names the same versions a compiled
+model does.
+
+**External frame.** On the closure side the conformance measure is the W3C OWL 2 material: the test
+archive (`all.rdf`, 2009-11-18) holds 489 cases, and the working group's results summary lists 355
+approved plus 19 extra-credit cases with 70 approved in the RL species
+(<https://www.w3.org/2007/OWL/wiki/Test_results>); Schneider and Mainzer's OWL 2 RL/RDF conformance
+suite is the larger corpus at more than 700 cases (2009). On the consistency side the literature is
+a warning about model judges rather than an endorsement: Regino and Dos Reis (2025) evaluate LLMs
+on four RDF triple validation tasks — class and property alignment, URI standardisation, semantic
+consistency and syntactic correctness — and report domain generalisation and semantic drift as open
+problems needing human-in-the-loop intervention; Kim et al. (2026) note that judge-style triple
+deletion buys precision at the cost of coverage; Kumar et al. (2025) read LLM-generated triples on
+three axes (semantic plausibility, ontology-grounded type compatibility, structural importance).
+The deterministic gate is the cheapest of those readings and the only one whose verdict reproduces
+byte for byte.
+
 ## 7. `cortex-playground`: portal over ingestion and the kernel
 
 **Position.** A human-facing workbench with four responsibilities: extraction portal (upload, task
@@ -231,20 +276,25 @@ score, and never hides a blocked or gap capability behind animation.
 
 R169 closes E1–E3 for the four built-in formats and records the remaining gates as the plan.
 
-## 10. Status after round 171
+## 10. Status after round 172
 
-- Package: `packages/cortex-ingestion` — 87 tests / 10 files, 100% statements/branches/functions/lines
+- Package: `packages/cortex-ingestion` — 100 tests / 12 files, 100% statements/branches/functions/lines
   on every executable file; `contracts.ts` and `index.ts` are recorded as nothing-to-execute.
-  Round 171 added `src/assembly/ontology.ts` and `src/assembly/grounding.ts` (6 + 8 tests).
+  Round 172 added `src/assembly/consistency.ts` (6 tests) and `src/assembly/closure.ts` (7 tests).
 - CLI: `node tools/cortex-ingest.mjs <uri> --tenant T --workspace W [--format hint]
   [--ontology document.json] [--fold quads.json [--policy default-graph|refuse]]
-  [--learn config.json [--ground ids.json]]`; the tool is the host that supplies `readSource` and
-  reads every declaration file, so `src/` stays free of `node:*`.
-- Export census: the 15 SPI types are recorded as the `ingestion-spi-surface` debt group and the 9
-  assembly types as `ingestion-assembly-surface`; every runtime export has a caller (`ingest`,
-  `assembleLearning`, `compileDeclaredOntology`, `foldDeclaredQuads`, `assembleGrounding` and
-  `termMentions` → the CLI tool, `declareChunkDocuments` → `learning.ts`, decoders → the built-in
-  registry, anchors and catalogue → `ingest.ts`). The fold types (`FoldPolicy`, `FoldReading`,
-  `GraphQuad`, `foldNamedGraphs`) left `ontology-public-surface` because they now have a caller.
-- Not yet: `cortex-playground`, gates 2–6, the four-level certification wiring, and the LLM
+  [--learn config.json [--ground ids.json]] [--unit unit.json]
+  [--closure quads.json [--on-truncated report|refuse]] [--diff from.json to.json]`; the tool is
+  the host that supplies `readSource` and reads every declaration file, so `src/` stays free of
+  `node:*`. Gate readings (`--ontology`, `--fold`, `--unit`, `--closure`, `--diff`) are reported in
+  the summary, including when the gate refuses; an unknown `--policy` is now rejected even without
+  `--fold`, which the round-171 parser silently ignored.
+- Export census: the 18 assembly types are recorded as the `ingestion-assembly-surface` debt group
+  and the 14 SPI types as `ingestion-spi-surface`; every runtime export has a caller
+  (`assembleConsistency`, `materializeDeclaredClosure` and `diffDeclaredDocuments` → the CLI tool).
+  Gate 2 and gate 3 gave `materializeRlGuarded`, `MarkerPolicy`, `UnitProblem` and `RlGuardOptions`
+  their first callers: `ontology-public-surface` 251 → 249, `core-llm-node-surface` 198 → 196;
+  totals 1,158 → 1,163 orphans in 32 groups (+9 new ingestion types, −4 core symbols).
+- Not yet: `cortex-playground`, gates 4–6 (`validateShapes`, `compileMetric`/`chooseTier`/
+  `planAnswer`/`admitOperation`, certificate), the four-level certification wiring, and the LLM
   proposer path (an external draft can already be passed as `proposal`).

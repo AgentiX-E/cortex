@@ -138,6 +138,62 @@ if (grounded.ok) {
 const folded = foldDeclaredQuads([], 'refuse'); // reading.refused ? reading.reason : reading.provenance
 ```
 
+## Checking a unit and closing quads
+
+Gate 2 and gate 3 are seams here too, and both hand every verdict to the kernel.
+
+`assembleConsistency(input)` checks a declared `KnowledgeFrame` with its facts and edges fact by
+fact (`checkFact`), edge by edge (`checkEdge`), and then as one unit (`buildKnowledgeUnit`). The
+element pass reports **every** finding in one answer — the kernel's own problem attached to the id
+of the element that produced it — so a reviewer fixes a twelve-fact card once instead of twelve
+times. The unit reading runs only when both element lists are empty; it is the authority on what
+no single element can know: duplicate ids, a fact not grounded in its frame, an unrecorded
+borrowing, and a marker the sentence stated that neither a fact scoped nor an edge licensed.
+`policy` is a required argument (`strict` refuses a lost marker, `record` returns it in
+`unresolved`): a report that does not name its reading cannot be compared. `checkEdge` reads the
+kernel's licence table itself, so `licensedEdgeTypes` is reached through it rather than wrapped.
+
+`materializeDeclaredClosure(quads, options)` materialises the OWL 2 RL fixpoint and keeps the seed
+fingerprint beside the closure fingerprint, so "asserted different" and "entailed different" are
+two separate readings. `onTruncated` is required: `report` keeps a closure whose quadratic datatype
+rule compared only a prefix of the pairs (visible in `datatypePairs.truncated`), `refuse` returns
+the kernel's named reason instead. `diffDeclaredDocuments(from, to)` diffs two declared
+`OntologyDocument`s in the kernel's fixed order and reports both compiled fingerprints, computed
+through `compileDeclaredOntology` so a diff names the same versions a compiled model does.
+
+```ts
+import {
+  assembleConsistency,
+  diffDeclaredDocuments,
+  materializeDeclaredClosure,
+} from '@agentix-e/cortex-ingestion';
+import type { KnowledgeEdge, KnowledgeFact, KnowledgeFrame } from '@agentix-e/cortex-core';
+import type { OntologyDocument, Quad } from '@agentix-e/cortex-core/ontology';
+
+declare const frame: KnowledgeFrame;
+declare const facts: readonly KnowledgeFact[];
+declare const edges: readonly KnowledgeEdge[];
+
+const checked = assembleConsistency({ frame, facts, edges, policy: 'strict' });
+if (checked.ok) {
+  // checked.unit.facts / .edges / .unresolved (empty under strict)
+} else {
+  console.error(checked.refusal.facts, checked.refusal.edges, checked.refusal.unit);
+}
+
+declare const quads: readonly Quad[];
+const closed = materializeDeclaredClosure(quads, { onTruncated: 'refuse' });
+if (closed.ok) {
+  // closed.assembly.seedFingerprint and closed.assembly.closure.fingerprint
+} else {
+  console.error(closed.reason); // named truncation refusal, never a silent partial closure
+}
+
+declare const before: OntologyDocument;
+declare const after: OntologyDocument;
+const diff = diffDeclaredDocuments(before, after); // diff.from, diff.to, diff.changes
+```
+
 ## Built-in formats
 
 | format       | chunk unit                                | cells                                    | notes                                                   |

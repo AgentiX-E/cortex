@@ -62,6 +62,21 @@ export type {
   LearningRefusal,
   LearningStage,
 } from './assembly/learning.js';
+export { assembleConsistency } from './assembly/consistency.js';
+export type {
+  ConsistencyInput,
+  ConsistencyOutcome,
+  ConsistencyRefusal,
+  EdgeFinding,
+  FactFinding,
+} from './assembly/consistency.js';
+export { diffDeclaredDocuments, materializeDeclaredClosure } from './assembly/closure.js';
+export type {
+  ClosureAssembly,
+  ClosureOptions,
+  ClosureOutcome,
+  DocumentDiff,
+} from './assembly/closure.js';
 export { csvAdapter } from './adapters/structured/csv.js';
 export { jsonlAdapter } from './adapters/structured/jsonl.js';
 export { markdownAdapter } from './adapters/text/markdown.js';
