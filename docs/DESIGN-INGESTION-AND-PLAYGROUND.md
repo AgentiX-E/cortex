@@ -1,11 +1,15 @@
 # Ingestion and playground: extraction as a carrier, judgement in the kernel, a portal over both
 
-**Status:** first slice landed in round 169. `@agentix-e/cortex-ingestion` exists as a package:
-the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), four built-in decoders
+**Status:** two slices landed. Round 169: `@agentix-e/cortex-ingestion` exists as a package — the
+SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), four built-in decoders
 (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors (`src/anchors/anchor.ts`), the physical
-catalogue (`src/catalog/catalog.ts`) and `ingest` (`src/ingest.ts`), with 62 tests and 100% measured
-coverage on every executable file. `cortex-playground` is designed here and **not implemented**;
-its first slice is the next step. The Chinese plan and its progress table are in `cortex-docs`
+catalogue (`src/catalog/catalog.ts`) and `ingest` (`src/ingest.ts`). Round 170: the assembly layer
+(`src/assembly/`) wires the ontology learning chain to the kernel — `declareChunkDocuments`
+(gate 1's `declareDocuments`) and `assembleLearning` (`extractCandidates` → `declareTypeSpace` /
+`typeClaims` → `discoverEdges` → `cueProposal` → `admitLearning`) — with declarations supplied by
+the caller and surfaced refusals per stage. 73 tests, 100% measured coverage on every executable
+file. `cortex-playground` is designed here and **not implemented**; its first slice is the next
+step. The Chinese plan and its progress table are in `cortex-docs`
 (`docs/PLAN-INGESTION-PLAYGROUND.md`).
 
 ## 1. What this document decides
@@ -104,7 +108,7 @@ The six gates are assembly, not new logic: each one calls kernel functions and r
 
 | Gate | Calls | State |
 | --- | --- | --- |
-| 1 parse | `declareDocuments`, `compileOntology`, `foldNamedGraphs` | partial: decode + span check exist; document declaration not wired |
+| 1 parse | `declareDocuments`, `compileOntology`, `foldNamedGraphs` | partial: decode, span check and `declareDocuments` wired (`declareChunkDocuments`); `compileOntology` / `foldNamedGraphs` pending |
 | 2 consistency | `checkFact`, `checkEdge`, `buildKnowledgeUnit`, `licensedEdgeTypes` | pending |
 | 3 closure | `materializeRl`, `diffDocuments`, `fingerprintQuads` | pending |
 | 4 shapes | `validateShapes` (+ W3C SHACL core suite as the conformance measure) | pending |
@@ -115,6 +119,36 @@ The four-level certification ladder (`draft → verified → certified → depre
 state machines (`createProposal`/`decide`, `startPublish`/`applyPublishDecision`) already exist in
 the kernel; wiring them through an ingestion release path is the acceptance target for the next
 slice.
+
+### 6.1 The learning chain, as wired in round 170
+
+`assembleLearning(bundle, config)` runs the ontology learning arm in reading order and stops at the
+first stage that refuses, naming the stage:
+
+| Stage | Kernel call | Refusal carries |
+| --- | --- | --- |
+| `documents` | `declareDocuments` over `bundle.chunks` (`id`, `text`) | `DocumentProblem[]` |
+| `candidates` | `extractCandidates` with the caller's `CandidateOptions` | `CandidateRefusal` + detail |
+| `types` | `declareTypeSpace` over the caller's declaration | `TypeProblem[]` |
+| `typing` | `typeClaims` (cues alone; keys only) | — (held per term) |
+| `rules` | `discoverEdges` over typed subjects and the caller's `EdgeRule[]` | `EdgeProblem[]` |
+| `admission` | `cueProposal` (zero-token arm) or the caller's `proposal`, then `admitLearning` | `'not-a-proposal'` + detail |
+
+Every declaration is data the caller writes: stopwords, type cues and edge rules have no default
+here, and `admitLearning` re-reads every span from the declared chunks — a claim whose span does not
+reproduce its key is held with `span-does-not-reproduce-key`, which the assembly suite demonstrates
+by passing an external proposal that points at the wrong offset.
+
+One trap the suite records: the caller's stopword list decides whether a multi-word candidate can
+consume a cue phrase. With `of` and `kind` left out, `kind of protease` becomes a typed key ending in
+`ase`; the mention reader then matches that three-word run instead of `protease`, the words between
+two mentions are no longer `is a kind of`, and the `kinase → protease` edge silently disappears.
+The kernel is right in both readings — the declaration was the difference — so the assembly test
+declares `['is', 'a', 'kind', 'of']` and states why.
+
+The CLI runs the same chain: `node tools/cortex-ingest.mjs <uri> --learn config.json`, where the
+JSON file is `{ candidates, types, rules, proposal? }`. Nothing is defaulted by the tool; a missing
+file or a refused stage exits 1 with the named reason.
 
 ## 7. `cortex-playground`: portal over ingestion and the kernel
 
@@ -163,14 +197,17 @@ score, and never hides a blocked or gap capability behind animation.
 
 R169 closes E1–E3 for the four built-in formats and records the remaining gates as the plan.
 
-## 10. Round-169 status
+## 10. Status after round 170
 
-- Package: `packages/cortex-ingestion` — 62 tests, 100% statements/branches/functions/lines on every
-  executable file; `contracts.ts` and `index.ts` are recorded as nothing-to-execute.
-- CLI: `node tools/cortex-ingest.mjs <uri> --tenant T --workspace W [--format hint]` prints the bundle
-  summary; the tool is the host that supplies `readSource`, so `src/` stays free of `node:*`.
-- Export census: the 15 SPI types are recorded as the `ingestion-spi-surface` debt group; every
-  runtime export has a caller (`ingest` → the CLI tool, decoders → the built-in registry, anchors and
-  catalogue → `ingest.ts`).
-- Not yet: `cortex-playground`, gates 2–6, kernel bindings in `KernelBinding` (declared and stored,
-  not yet executed), and the LLM proposer path.
+- Package: `packages/cortex-ingestion` — 73 tests, 100% statements/branches/functions/lines on every
+  executable file; `contracts.ts` and `index.ts` are recorded as nothing-to-execute. Round 170 added
+  `src/assembly/documents.ts` and `src/assembly/learning.ts` (11 tests).
+- CLI: `node tools/cortex-ingest.mjs <uri> --tenant T --workspace W [--format hint] [--learn config.json]`
+  prints the bundle summary and, with `--learn`, the learning report; the tool is the host that
+  supplies `readSource` and reads the declaration file, so `src/` stays free of `node:*`.
+- Export census: the 15 SPI types are recorded as the `ingestion-spi-surface` debt group and the 5
+  assembly types as `ingestion-assembly-surface`; every runtime export has a caller (`ingest` and
+  `assembleLearning` → the CLI tool, `declareChunkDocuments` → `learning.ts`, decoders → the
+  built-in registry, anchors and catalogue → `ingest.ts`).
+- Not yet: `cortex-playground`, gates 2–6, grounding (`declareIds` / `groundMentions`), and the LLM
+  proposer path (an external draft can already be passed as `proposal`).

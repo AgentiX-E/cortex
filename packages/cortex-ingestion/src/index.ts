@@ -45,6 +45,15 @@ export type { ColumnKind, ColumnProfile, TableCatalog, ValueCount } from './cata
 export { profileTable } from './catalog/catalog.js';
 export { ingest } from './ingest.js';
 export type { IngestionBundle, IngestionOutcome } from './ingest.js';
+export { declareChunkDocuments } from './assembly/documents.js';
+export { assembleLearning } from './assembly/learning.js';
+export type {
+  LearningAssembly,
+  LearningConfig,
+  LearningOutcome,
+  LearningRefusal,
+  LearningStage,
+} from './assembly/learning.js';
 export { csvAdapter } from './adapters/structured/csv.js';
 export { jsonlAdapter } from './adapters/structured/jsonl.js';
 export { markdownAdapter } from './adapters/text/markdown.js';
