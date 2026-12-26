@@ -1056,3 +1056,33 @@ per question-pass, so `K4`'s `+1,200` bound needed no estimate of the control's 
 column. The five of six stable stale-value failures converted in at least three of four passes and
 `K1`-`K5` all hold; the adoption is §13.386. `S1` 93.25% and `C1` 5,939 still name the two-route
 configuration until the full 500 x 4 confirmation at this default lands.
+
+## 24. The three-route thinking reach confirmed at 500 x 4: +1.30 points for +0.44 CNY (+5.5%)
+
+Run `51833999963` (head `bf9a48fc`, 500 questions × 4 repetitions, judge pinned `deepseek-chat`) is the
+full-roster confirmation §13.387 records; the control is the registered arm `51813616563` at the
+two-route reach. The same audit gives the same reading as in §23, now with the whole roster in the
+denominator: the prompts are byte-identical on 500 of 500 (`promptDigest` equal, mean `promptChars`
+24,912.6 both), so the whole delta sits on the decoder's `KU` calls.
+
+| | control (`51813616563`) | treatment (`51833999963`) | delta |
+| --- | ---: | ---: | ---: |
+| pooled accuracy | 93.25% (1,865 / 2,000) | **94.55%** (1,891 / 2,000) | **+1.30 points** (+26 questions) |
+| `KU` (72 questions × 4) | 89.24% (257 / 288) | 97.92% (282 / 288) | +8.68 (+25) |
+| feature prompt tokens per question-pass | 5,939.1 | 5,946.7 | +7.6 (+0.13%) |
+| → cache-hit prompt tokens | 5,743.0 | 5,752.7 | +9.7 |
+| feature completion tokens per question-pass | 745.1 | **814.0** | +68.9 (+9.2%) |
+| feature calls | 2,022 (1.011 / question-pass) | 2,024 (1.012) | +2 |
+| list-price spend, feature side | 7.5521 CNY | **7.9611 CNY** | +0.4090 |
+| list-price spend, judge | 0.3701 CNY | 0.4006 CNY | +0.0305 |
+| feature + judge | 7.9222 CNY | **8.3617 CNY** | +0.4395 (+5.5%) |
+| prompt tokens per correct answer | 6,369.0 | **6,289.5** | −79.5 (−1.2%) |
+
+The whole run (both arms plus the judge) billed **10.0718 CNY** against the 20 CNY ceiling of the
+dispatch (`--budget 20`, projection 13.23). The prompt side moves 0.13% because the bytes are unchanged
+— `tools/cost-ledger.py` reads `C1` **5,947**, still 0.99x the 6,000 aim — and completion moves 9.2%
+because the 72 `KU` questions now think on all four repetitions. The 1.30 points are not spread across
+the roster: `KU` moves 8 questions up / 1 down (McNemar p = 0.039) and the four capabilities whose
+reader call did not change move 11 up / 9 down among themselves (p = 0.82, the repetition draw). Per
+correct answer the prompt bill falls 1.2%, so the adoption is cheaper per solved question than the arm
+it replaced as well as 1.30 points stronger.

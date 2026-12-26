@@ -138,7 +138,7 @@ content, and the probe that repeated one call byte for byte read 82.7% — so a 
 
 | system | score | what decides whether it compares |
 | --- | ---: | --- |
-| **cortex** (`51813616563`) | **93.25** | public prompt, official judge, 500 questions, **4 repetitions** (`463 / 465 / 470 / 467`), reproducible |
+| **cortex** (`51833999963`) | **94.55** | public prompt, official judge, 500 questions, **4 repetitions** (`472 / 476 / 471 / 472`), reproducible |
 | Recallium | 98.4 | Claude Opus 5.5 reader, self-reported; the same harness reads 90.2 with the official GPT-4o reader |
 | agentmemory V4 | 96.2 | single deterministic run, Claude Opus 4.6 reader |
 | Maximem Synap | 95.6 | self-reported, 2026-10-28 |
@@ -157,10 +157,13 @@ resolves `layered`. `§0` says so in as many words; this table kept the control 
 for one more round, which is the same defect one iteration later and the worse one, because this is the
 table a reader compares against competitors and it understated the arm by **2.2 points**.
 
-The row is now `51813616563` at **93.25%** — the registration's own record under §13.385's room table
+The row is now `51833999963` at **94.55%** — the registration's own record under §13.387's confirmation of
+§13.386's three-route `thinking` reach, §13.385's room table
 (`multi-session` 35,000) and §13.384's `evidence-blocks-compact` contract, four repetitions
-(`463 / 465 / 470 / 467`), **5,939** prompt tokens per question — which is the same number `S1` and the
-acceptance matrix carry, so one figure and two documents now agree. `51767211533` at **93.75%** / **6,619**
+(`472 / 476 / 471 / 472`), **5,947** prompt tokens per question — which is the same number `S1` and the
+acceptance matrix carry, so one figure and two documents now agree. `51813616563` at **93.25%** / **5,939**
+is the same contract and room before the thinking reach moved (§13.386's adoption, confirmed here); the
+reader's `KU` cell moved 89.24% → 97.92% and no other prompt byte changed. `51767211533` at **93.75%** / **6,619**
 is the same contract at the 48,460 room (the registration before §13.385) and stays in the record as the
 arm that priced the room trim. `48098500569` at **93.05%** / **7,326** is the previous contract
 (`evidence-blocks-unsourced`) and stays as the arm that priced the room table. `91.20` is not deleted: it

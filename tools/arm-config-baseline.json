@@ -1,7 +1,7 @@
 {
-  "accuracy": 0.9325,
-  "adoptedBy": "13.385",
-  "commit": "06330e61",
+  "accuracy": 0.9455,
+  "adoptedBy": "13.387",
+  "commit": "bf9a48fc",
   "dataset": "longmemeval",
   "datasetFingerprint": "sha256:d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442",
   "dispatch": {
@@ -26,7 +26,7 @@
     "temperature": "0",
     "thinking": "multi-session+temporal+knowledge-update"
   },
-  "generatedAt": "2026-12-25T17:10:32.531Z",
+  "generatedAt": "2026-12-25T20:00:18.249Z",
   "memoryArmConfig": {
     "admission": {
       "admitted": 987000,
@@ -118,7 +118,8 @@
       "thinking": "enabled",
       "thinkingRoutes": [
         "multi-session",
-        "temporal"
+        "temporal",
+        "knowledge-update"
       ]
     },
     "readerSearch": false,
@@ -143,11 +144,11 @@
     "reviewPass": "bare",
     "selfConsistency": "none",
     "selfIndex": {
-      "embedCalls": 9750,
+      "embedCalls": 9864,
       "embedDegraded": 0,
-      "embedTexts": 500130,
+      "embedTexts": 505918,
       "indexes": 2000,
-      "memoHits": 241346,
+      "memoHits": 235558,
       "queries": 2000,
       "rerankCalls": 0,
       "rerankChanged": 0,
@@ -167,17 +168,16 @@
     "threshold": 0,
     "turnCutMarker": "none"
   },
-  "memoryArmConfigFingerprint": "sha256:7506a2c37f25d0cedc9805dcaf145fab6f0fce6a7c26abd0b2f428b177476931",
+  "memoryArmConfigFingerprint": "sha256:8eacc6b20bcb2e9f48f1fdc6254f5393304c2e3b34c5911da5b9f247bb19df11",
   "passShape": {
     "minIntervalMs": null,
     "retryBudgetMs": 1200000,
     "workers": 4
   },
-  "promptTokensPerQuestion": 5939,
+  "promptTokensPerQuestion": 5947,
   "questionCount": 500,
-  "readingSource": "cortex-docs/evidence/longmemeval/categories.json#pooled.mean (0.9325, the repetition mean of this run's four passes) and docs/ACCEPTANCE-MATRIX.md C1 (5,939 reader prompt tokens per question). The number the manual prints for the profile this record describes is these two.",
-  "run": "51813616563",
+  "readingSource": "cortex-docs/evidence/longmemeval/categories.json#pooled.mean (0.9455, the repetition mean of this run's four passes) and docs/ACCEPTANCE-MATRIX.md C1 (5,947 reader prompt tokens per question). The number the manual prints for the profile this record describes is these two.",
+  "run": "51833999963",
   "runs": 4,
-  "why": "\u00a713.385: 51813616563 is the registered arm with the multi-session room at 35,000 characters, 500 questions x 4 passes at 93.25% and 5,939 prompt tokens per question, paired against 51794300574 at head 06330e61; it is the dispatch whose adoption moved maxPromptCharsByRoute.multi-session and the first record that carries the trimmed room.",
-  "note": "The thinking reach moved to `multi-session+temporal+knowledge-update` after the artifact below was produced (adopted by PREREGISTRATION 13.386 from run 51830920525, the 72-question `KU` pair). `memoryArmConfig` still describes run 51813616563, which was produced at `multi-session+temporal`; the full 500 x 4 confirmation at the adopted reach is the next dispatch and replaces both halves at once."
+  "why": "\u00a713.387: 51833999963 is the registered arm at the three-route thinking reach (multi-session+temporal+knowledge-update), 500 questions x 4 passes at 94.55% and 5,947 prompt tokens per question, confirming \u00a713.386's adoption against 51813616563 at 93.25% / 5,939."
 }

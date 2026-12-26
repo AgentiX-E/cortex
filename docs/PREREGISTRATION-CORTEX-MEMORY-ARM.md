@@ -801,8 +801,10 @@ because the evidence does not contain the answer, reply exactly INSUFFICIENT_EVI
   route the reach did not name, and the six stable failures were all stale-value selections (the
   later statement was in the window and the reader answered from the earlier one). Under the
   registration's adoption rule the dispatch default moves to the three-route list here; `S1`–`S5` and
-  the evidence files do **not** move until the full 500 × 4 confirmation at the same configuration lands,
-  and `arm-config-baseline.json` records that split in its `note`. The text below is §13.347's history
+  the evidence files did **not** move at that adoption, and `arm-config-baseline.json` recorded the split
+  in its `note`. **The confirmation landed in §13.387** (run `51833999963`, 500 × 4): `S1` **94.55%**,
+  `C1` **5,947**, `KU` 97.92%, and the baseline now records that run at the three-route reach. The text
+  below is §13.347's history
   of the earlier values. **§13.347 had reverted to the two-route form:** §13.345 moved it to
   `temporal` alone on one
   200-question sample (184/200 against 181, 1.180 CNY against 2.021) claiming **cost without a
@@ -41355,3 +41357,65 @@ above, and the `dispatch.thinking` field of `tools/arm-config-baseline.json`, wh
 rule `S1`–`S5` and the evidence files **do not move** on a 72-question subset: the next dispatch is the full
 500 × 4 confirmation at this configuration, and it replaces both halves of the baseline at once. `S1` stays
 93.25% and `C1` stays 5,939 until that pass lands.
+
+### 13.387 Confirming the three-route thinking reach at 500 x 4: `S1` 94.55%, `C1` 5,947
+
+**The confirmation §13.386 named landed.** Run `51833999963` (head `bf9a48fc`, 500 questions × 4 repetitions,
+judge pinned `deepseek-chat`, `--budget 20`, whole run billed **10.07 CNY**) is the registered arm's own roster
+at `multi-session+temporal+knowledge-update`, paired against control `51813616563` at
+`multi-session+temporal`. The reading is **94.55%** (1,891/2,000; per pass `472 / 476 / 471 / 472`) against the
+control's **93.25%** (1,865/2,000; `463 / 465 / 470 / 467`), **+1.30 points** and **+26** pooled correct.
+
+| criterion | threshold | reading | verdict |
+| --- | --- | ---: | --- |
+| `S1` pooled accuracy | ≥ 91.0% | **94.55%** (1,891/2,000) | pass |
+| `S2` `KU` | ≥ 85.0% | **97.92%** (282/288, was 89.24%) | pass |
+| `S3` `MR` | ≥ 85.0% | **89.05%** (431/484, was 89.46%) | pass |
+| `S4` `TR` | ≥ 94.0% | **94.88%** (482/508, was 94.29%) | pass |
+| `S5` `ABS` | ≥ 80.0% | **100.00%** (120/120) | pass |
+| `C1` prompt tokens / question / run | ≤ 6,000 | **5,946.7** (was 5,939.1, +0.13%) | pass |
+
+| quantity | control `51813616563` | treatment `51833999963` | delta |
+| --- | ---: | ---: | ---: |
+| pooled accuracy | 93.25% (1,865/2,000) | **94.55%** (1,891/2,000) | **+1.30 points (+26)** |
+| question majority (≥ 3/4) | 472 | 477 | +5 |
+| `KU` | 89.24% (257/288) | 97.92% (282/288) | +8.68 (+25) |
+| `MR` | 89.46% (433/484) | 89.05% (431/484) | −0.41 (−2) |
+| `TR` | 94.29% (479/508) | 94.88% (482/508) | +0.59 (+3) |
+| `IE` | 96.00% (576/600) | 96.00% (576/600) | 0 |
+| `ABS` | 100.00% (120/120) | 100.00% (120/120) | 0 |
+| prompt tokens / question / run | 5,939.1 | 5,946.7 | +7.6 (+0.13%) |
+| cache-hit prompt tokens / question / run | 5,743.0 | 5,752.7 | +9.7 |
+| completion tokens / question / run | 745.1 | 814.0 | +68.9 (+9.2%) |
+| feature side, CNY | 7.5521 | 7.9611 | +0.4090 |
+| judge, CNY | 0.3701 | 0.4006 | +0.0305 |
+| feature + judge, CNY | 7.9222 | 8.3617 | +0.4395 (+5.5%) |
+| prompt tokens per correct answer | 6,369.0 | 6,289.5 | −79.5 (−1.2%) |
+
+**The prompt bytes are still the mechanism check.** All 500 `promptDigest` values equal the control's and mean
+`promptChars` is identical (24,912.6 both). The only `memoryArmConfig` differences besides the `selfIndex`
+census counters (`embedCalls` 9,750 → 9,864, `embedTexts` 500,130 → 505,918, `memoHits` 241,346 → 235,558) is
+`reader.thinkingRoutes` (`["multi-session","temporal"]` → `["multi-session","temporal","knowledge-update"]`).
+So the prompts are the same bytes and the whole of the delta is the reader's reach.
+
+**The delta is the `KU` cell, and the rest is the repetition draw.** Question-level moves on the pooled 500 are
+19 up / 10 down (McNemar exact p = 0.136), because the four capabilities whose reader call did not change move
+11 up / 9 down among themselves — `IE` 4/4, `MR` 3/4, `TR` 4/1, `ABS` 0/0, p = 0.82 — which is the draw the
+temperature-zero endpoint repeats. The one cell that changed is `KU`: **8 up / 1 down, p = 0.039**, majority
+65 → 71. The single loss is `41698283` (4 → 3), and the six stable stale-value failures the anatomy named stay
+converted (`6a1eabeb`, `852ce960`, `69fee5aa`, `ba61f0b9` 4/4; `a2f3aa27` 4/4 here; `07741c45` 0/4 still).
+The prediction in §13.386 was `KU` 98.26%; the full roster reads 97.92% — the pair's +9.03 on 72 questions
+holds at +8.68 on the same 72 inside the 500.
+
+**The cost is 0.44 CNY for the point.** Feature side and judge rise 7.92 → 8.36 CNY (+5.5%), prompt tokens
++0.13% because the bytes are unchanged, completion +9.2% because every `KU` call now thinks; per correct
+answer the prompt bill **falls** 1.2% (6,369.0 → 6,289.5). The whole run billed 10.07 CNY against the 20 CNY
+ceiling (projection 13.23).
+
+**What moved in this change:** `tools/arm-config-baseline.json` re-recorded from `51833999963` (run, commit
+`bf9a48fc`, `accuracy` 0.9455, `promptTokensPerQuestion` 5,947, and the `memoryArmConfig` at the three-route
+reach; the transitional `note` is removed); `S1`–`S5` and `C1` in `docs/ACCEPTANCE-MATRIX.md`; the three
+evidence files `cortex-docs/evidence/longmemeval/{categories,cost,evidence-budget}.json` re-read from the
+treatment artifact; `SOTA-BASELINE.md`, `docs/USER-MANUAL.md` and `docs/COST-AND-ACCURACY.md` (§24) carry the
+new registered figures. Nothing in the dispatch table changes — the three-route default was already adopted
+by §13.386 and this run is its confirmation, not a new axis.

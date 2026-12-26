@@ -34,8 +34,8 @@
       },
       "withdrawnObjection": "The cache-weighted price (1.55x) was raised after the reading and is withdrawn as evidence: the same artifact credits 96.4% of prompts whose bytes permit 1.4% of reuse (docs/AUDIT-CACHE-CREDIT.md §2), and probe 45574814660 measured a byte-identical repeat at 82.7%, so the credit tracks when a call arrived rather than what the prompt contains.",
       "caveat": "KU moved -1.39 on 72 questions, the one route this mechanism was not aimed at. Inside the noise and still the next candidate: the KU conflict block is off in this arm.",
-      "recordedIn": "cortex-docs docs/04-execution-tracking-report.md §192 (retiredBy re-dated to 51813616563 when §13.385 re-recorded the baseline; previously 51767211533, first absorbed by 48098500569)",
-      "retiredBy": "51813616563"
+      "recordedIn": "cortex-docs docs/04-execution-tracking-report.md §192 (retiredBy re-dated to 51833999963 when §13.387 re-recorded the baseline; previously 51813616563, 51767211533, first absorbed by 48098500569)",
+      "retiredBy": "51833999963"
     },
     {
       "field": "promptContract",
@@ -82,8 +82,8 @@
       },
       "withdrawnObjection": "The treatment arm's bill on this pair was higher (13.23 against 10.20 CNY). That is cache temperature -- the control's prompt text hit the cache at 93.9%, the new text at 82.2% -- and the mechanism quantity is prompt tokens per question per pass, which fell 9.39%. The same objection was withdrawn as evidence for the resolution pair (docs/AUDIT-CACHE-CREDIT.md), and it is withdrawn here for the same reason.",
       "caveat": "MR fell 1.65 points (110 -> 108 of 121) and question-level majority lost one question (up 4 / down 5, McNemar p = 1.0) while pooled accuracy rose 0.20 points. On 121 x 4 that is 0.4 standard errors and inside the registered F1 bound; if a later dispatch shows MR falling again on this default, the retraction ground is recorded and the undo is --set cortex_memory_prompt_contract=evidence-blocks-unsourced.",
-      "recordedIn": "cortex-docs docs/04-execution-tracking-report.md §236.363 (retiredBy re-dated to 51813616563 when §13.385 re-recorded the baseline; first absorbed by 51767211533)",
-      "retiredBy": "51813616563"
+      "recordedIn": "cortex-docs docs/04-execution-tracking-report.md §236.363 (retiredBy re-dated to 51833999963 when §13.387 re-recorded the baseline; previously 51813616563, first absorbed by 51767211533)",
+      "retiredBy": "51833999963"
     },
     {
       "field": "maxPromptCharsByRoute",
@@ -137,8 +137,8 @@
         }
       },
       "caveat": "The loss is a paired -0.30 pooled points and -4 majority questions (up 5 / down 9, McNemar p = 0.424) on 121 x 4 changed prompts; the 379 unchanged prompts show the TR/KU movement is the repetition draw. The undo is --set cortex_memory_max_prompt_chars=abstention:24000,assistant:24000,flat:24000,knowledge-update:24000,multi-session:48460,temporal:24000.",
-      "recordedIn": "cortex-docs docs/04-execution-tracking-report.md §236.365",
-      "retiredBy": "51813616563"
+      "recordedIn": "cortex-docs docs/04-execution-tracking-report.md §236.365 (retiredBy re-dated to 51833999963 when §13.387 re-recorded the baseline; previously 51813616563)",
+      "retiredBy": "51833999963"
     }
   ]
 }

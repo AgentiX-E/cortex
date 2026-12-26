@@ -1,7 +1,7 @@
 # Registration: reader thinking on the `knowledge-update` route (`KU`)
 
-**Status:** decided — run `51830920525` (round 166, 2026-12-25); the registration was written before the
-dispatch. One variable: `thinking` `multi-session+temporal` -> `multi-session+temporal+knowledge-update`,
+**Status:** decided — run `51830920525` (round 166, 2026-12-25); confirmed at 500 × 4 by run `51833999963`
+(round 167, §9). The registration was written before the dispatch. One variable: `thinking` `multi-session+temporal` -> `multi-session+temporal+knowledge-update`,
 capability-scoped pair on the 72 `KU` questions x 4 repetitions; control is the archived registered arm
 `51813616563`. The Chinese working copy is `cortex-docs/docs/PREREGISTRATION-KU-THINKING.md`.
 
@@ -136,3 +136,29 @@ ceiling of 15. **K1–K5 all hold; the adoption rule fires.**
   `tools/arm-config-baseline.json`'s `dispatch.thinking` moves with a `note` that `memoryArmConfig`
   still describes `51813616563` at the two-route reach. `S1`–`S5` and the evidence files stay at
   `93.25%` / `5,939` until the full 500 x 4 confirmation at this configuration lands.
+
+## 9. Confirmation at 500 x 4
+
+The full-roster confirmation named in §8 landed in run `51833999963` (head `bf9a48fc`, 500 questions ×
+4 repetitions, judge pinned `deepseek-chat`, `--budget 20`), paired against the same control
+`51813616563`. It holds every criterion the registration set, on the whole 500 rather than on the 72:
+
+| criterion | threshold | reading | verdict |
+| --- | --- | ---: | --- |
+| `S1` pooled | ≥ 91.0% | **94.55%** (1,891/2,000; `472 / 476 / 471 / 472` against 93.25% / `463 / 465 / 470 / 467`) | pass |
+| `K2` on the 72 `KU` questions inside the 500 | pooled `KU` delta ≥ +3.0 | **257 -> 282 / 288** (89.24% -> 97.92%, +8.68 points, +25) | pass |
+| `K3` stability | ≥ 3 of the 6 stable failures convert | five stay converted (`6a1eabeb`, `852ce960`, `69fee5aa`, `ba61f0b9` 4/4; `a2f3aa27` 4/4; `07741c45` 0/4) | pass |
+| `K4` cost | prompt ≤ 1.05x; completion ≤ +1,200; feature side ≤ 15 CNY | **5,946.7** prompt tokens (5,939.1, +0.13%); **814.0** completion (745.1, +68.9); feature+judge **8.36 CNY** (7.92, +0.44) | pass |
+| `K5` population | 500 × 4, all capabilities | 500, 4, `IE`/`MR`/`KU`/`TR`/`ABS` | pass |
+
+- **Mechanism at full scale:** 500 of 500 `promptDigest` equal and mean `promptChars` identical
+  (24,912.6 both); the only `memoryArmConfig` differences are `reader.thinkingRoutes` and the
+  `selfIndex` census counters.
+- **Where the delta is:** the question-level moves on the pooled 500 are 19 up / 10 down
+  (McNemar p = 0.136); the four capabilities whose reader call did not change move 11 up / 9 down
+  (p = 0.82, the repetition draw), and `KU` alone moves **8 up / 1 down, p = 0.039** (majority
+  65 -> 71). The one loss is `41698283` (4 -> 3).
+- **What it replaced in the matrix:** `S1` 93.25% -> 94.55%, `S2` (`KU`) 89.24% -> 97.92%,
+  `S3` (`MR`) 89.46% -> 89.05%, `S4` (`TR`) 94.29% -> 94.88%, `S5` unchanged at 100%,
+  `C1` 5,939 -> 5,947; the three evidence files and `tools/arm-config-baseline.json` are re-read
+  from `51833999963` (§13.387).
