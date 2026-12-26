@@ -1,7 +1,9 @@
 # @agentix-e/cortex-playground
 
 The portal over `cortex-ingestion` and the kernel: a closed component catalogue, the capability map,
-idempotent human approvals and the AG-UI run surface that carries an approval pause and its resume.
+idempotent human approvals, the AG-UI run surface that carries an approval pause and its resume,
+and — on the `./node` subpath — a durable approval queue and an HTTP/SSE server that serves the
+capability map, upload readings and the two approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
 certificate. This package is the human-facing side of that pipeline. It does not judge anything: it
@@ -166,6 +168,61 @@ const verdict = validateComponent(view);
 void view;
 void verdict;
 ```
+
+## The durable queue and the Node server
+
+`emptyQueue`, `enqueueApproval`, `resolveApproval`, `parseQueue` and `serialiseQueue` are pure
+transitions over a frozen `ApprovalQueue`: entries in admission order beside the applied
+`ApprovalState`, with `enqueueApproval` refusing a missing field, a hash that is not 64 lowercase
+hex, an unparseable `expiresAt` or a duplicate interrupt id. `resolveApproval` seals the decision
+through `signApproval`, applies it through `applyApproval`, resolves the entry and returns
+`replay: true` with the same queue object when the same decision is repeated; the opposite decision
+is a `decision-conflict`. `parseQueue` names the first violation by entry or record index rather
+than reading a damaged file as an empty queue.
+
+The `./node` subpath adds `openQueueFile(path)` — a missing file is the empty queue, a write goes
+through `<file>.tmp` plus a rename — and the HTTP server. `createPlaygroundHandler(options)` returns
+the request handler; `startPlaygroundServer(options)` listens (port 0 by default) and returns
+`{ url, port, close }`. Routes: `GET /` capability-map page, `GET /api/capabilities` tiles,
+`POST /api/upload?name=FILE` reading, `GET /api/approvals` entries, `POST /api/approvals` pause run
+streamed as AG-UI SSE, and `POST /api/approvals/:id/decisions` resumed run streamed after
+`validateResume` and `resolveApproval`. The root entry stays portable: it reaches no `node:` builtin.
+
+```ts
+import { emptyQueue, enqueueApproval, resolveApproval } from '@agentix-e/cortex-playground';
+import { openQueueFile, startPlaygroundServer } from '@agentix-e/cortex-playground/node';
+
+const asked = enqueueApproval(emptyQueue(), {
+  interruptId: 'approval-1',
+  threadId: 'thread-1',
+  runId: 'run-1',
+  changeSetHash: 'a'.repeat(64),
+  reason: 'merge the rule change',
+  openedAt: '2026-12-26T00:00:00Z',
+});
+if (asked.ok) {
+  const resolved = resolveApproval(
+    asked.queue,
+    {
+      interruptId: 'approval-1',
+      decision: 'approve',
+      actor: 'reviewer@example.com',
+      reason: 'checked the change set',
+      at: '2026-12-26T01:00:00Z',
+    },
+    'host-held-key',
+  );
+  void resolved;
+}
+const store = openQueueFile('/tmp/cortex-playground-queue.json');
+const server = await startPlaygroundServer({ tiles: [], approvalKey: 'host-held-key', store });
+await server.close();
+```
+
+`node tools/playground-server.mjs [--port N] [--queue FILE]` starts the same server over the
+committed capability ledger: it prints the listening URL, reads `CORTEX_APPROVAL_KEY` (falling back
+to a demo key named in the banner), stores the queue at `.cortex-playground/queue.json` unless
+`--queue` is given, and closes on SIGINT/SIGTERM.
 
 `node tools/playground-app.mjs [--out FILE]` builds the interactive single-file app: the capability
 map drawn from the ledger, an upload card that runs the decoders in the tab, and an approval card

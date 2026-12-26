@@ -184,6 +184,15 @@ const PLAN = {
       forbidFiles: ['src/retry.ts', 'src/llm/openai-compatible.ts'],
     },
   ],
+  // The portal's root entry is portable: the component catalogue, the approval token and the queue
+  // transitions are what a browser imports, so a `node:` builtin reached from the root would turn
+  // a browser bundle into a build error in somebody else's bundler. The control is the `./node`
+  // entry, which is expected to reach `node:http` -- a clean report there would mean the walk
+  // stopped following the relative imports.
+  'packages/cortex-playground': [
+    { entry: 'src/index.ts', portable: true },
+    { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
+  ],
   'packages/cortex-storage': [
     { entry: 'src/index.ts', portable: true },
     // The browser entries are guarded as well, and more strictly than by name: they must not reach

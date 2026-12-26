@@ -338,6 +338,8 @@ if (bound.ok) {
 | `jsonl`      | one per object line                       | flat scalars; nested values as JSON text | an invalid line is refused by line number               |
 | `transcript` | one per `role: text` turn                 | —                                        | role from the closed vocabulary is a label              |
 | `html`       | one innermost block element               | —                                        | raw inner markup; `tag` (and `level` for headings) labels, `visibleText` for words |
+| `xml`        | one leaf element (raw inner text)         | —                                        | `tag` and element `path` labels; one root, matched and terminated markup enforced |
+| `eml`        | header block + one per text part          | —                                        | folded headers as `role: headers`; `text/plain` / `text/html` parts as `role: body`; other encodings or parts refused |
 
 `html` chunks keep the raw inner markup their span names, so the evidence can be re-read; the words
 a reader sees come from `visibleText`:
@@ -355,6 +357,24 @@ const chunk = {
 const words = visibleText(chunk.text);
 void htmlAdapter;
 void words;
+```
+
+`xml` reports each innermost element as a chunk with `tag` and `path` labels (`catalog/book/title`),
+and `eml` reports the folded header block plus every `text/plain` or `text/html` part, with the part
+number for multipart messages; both keep the raw slice their span addresses and refuse malformed
+markup, a non-identity transfer encoding or a non-text part by name:
+
+```ts
+import { emlAdapter, xmlAdapter } from '@agentix-e/cortex-ingestion';
+
+const bytes = new TextEncoder().encode('<catalog><book><title>Atlas</title></book></catalog>');
+const xml = xmlAdapter.decoder?.decode(
+  { ref: { uri: 'catalog.xml', tenant: 'T', workspace: 'W' }, bytes },
+  { sourceHash: 'h', graph: 'g' },
+);
+const path = xml?.chunks[0]?.labels?.['path'];
+void path;
+void emlAdapter;
 ```
 
 ## Adapters as a contract

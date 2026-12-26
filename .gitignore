@@ -75,3 +75,6 @@ tools/competitor-sut/.vendor/
 # Python coverage database (tools/*.py are measured by a driver, not committed)
 .coverage
 .coverage.*
+
+# Local playground approval queue written by tools/playground-server.mjs when --queue is omitted.
+.cortex-playground/

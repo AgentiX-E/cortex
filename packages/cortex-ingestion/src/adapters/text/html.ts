@@ -37,6 +37,7 @@ import type {
   Refusal,
 } from '../../spi/contracts.js';
 import { sliceCodePoints, utf8Text } from '../../text/codepoints.js';
+import { codePointIndex, findTagEnd } from '../../text/markup.js';
 import { accept, emptyProbe, hintSays, mismatch, refuse } from '../shared.js';
 
 const FORMAT_ID = 'html';
@@ -101,34 +102,6 @@ const NAMED: Readonly<Record<string, string>> = Object.freeze({
   apos: "'",
   nbsp: '\u00a0',
 });
-
-/** The code-point index of every UTF-16 index of `text`, plus one past the end. */
-function codePointIndex(text: string): number[] {
-  const map: number[] = [];
-  let cp = 0;
-  for (const character of text) {
-    for (let unit = 0; unit < character.length; unit += 1) map.push(cp);
-    cp += 1;
-  }
-  map.push(cp);
-  return map;
-}
-
-/** The index of the `>` that ends the tag starting at `lt`, honouring quoted attribute values. */
-function findTagEnd(text: string, lt: number): number {
-  let quote: string | undefined;
-  for (let index = lt + 1; index < text.length; index += 1) {
-    const character = text.charAt(index);
-    if (quote !== undefined) {
-      if (character === quote) quote = undefined;
-    } else if (character === '"' || character === "'") {
-      quote = character;
-    } else if (character === '>') {
-      return index;
-    }
-  }
-  return -1;
-}
 
 /** Content sniff: a document that opens with an HTML doctype or `<html>` tag. */
 function looksLikeHtml(text: string): boolean {

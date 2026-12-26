@@ -1,0 +1,350 @@
+/**
+ * The portal's HTTP surface: the capability map and upload API, plus the two approval routes that
+ * carry AG-UI run events over the HTTP + Server-Sent Events binding.
+ *
+ * ## What is carried, and what is not
+ *
+ * The AG-UI HTTP + SSE binding says the run input is a POST, the response is `text/event-stream`,
+ * each SSE `data` payload is exactly one protocol event as JSON, frames end in LF, and the response
+ * closes after the terminal event; input rejected before a run starts is an HTTP error status with
+ * no stream. This module follows that binding for the event half: both approval routes answer with
+ * `data: <event>\n\n` frames and nothing else, so a consumer ignores the fields this producer does
+ * not send. The input half is the portal's own domain objects (`{interruptId, …}` and
+ * `{decision, actor, reason}`) rather than a full `RunAgentInput`: the portal runs no model, so
+ * `messages` and `tools` have nothing to say here. The AG-UI semantics that matter for a human
+ * decision are all present: the pause run snapshots state and finishes with an interrupt, and a
+ * decision is checked through `validateResume` before an approval token is sealed and recorded.
+ *
+ * ## Why the queue is on disk before the response
+ *
+ * A run that paused is only resumable if the ask outlives the process. `POST /api/approvals` writes
+ * the pending entry before it streams the pause events, and a decision writes the resolved queue
+ * before it streams the resumed run. A crash between write and response leaves a queue that is
+ * further ahead than the caller saw — a retry of the same decision is a replay, never a second
+ * record. The reverse order would let a client hold a token the server never stored.
+ *
+ * ## Why errors are status codes here
+ *
+ * A refusal before the run starts (bad JSON, missing field, an unknown id, an expired ask, a
+ * conflicting decision) is an HTTP status with a JSON body: there is no run to carry a `RUN_ERROR`.
+ * Errors after a stream opens never occur because every frame is written in one response.
+ */
+
+import { createServer } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+import { approvalInterrupt, pauseForApproval, validateResume } from '../agui.js';
+import type { AguiEvent, ResumeInput } from '../agui.js';
+import type { ApprovalDecision } from '../approval.js';
+import type { CapabilityTile } from '../capability-map.js';
+import { renderPortalPage } from '../portal.js';
+import { readUpload } from '../upload.js';
+import { enqueueApproval, resolveApproval } from '../queue.js';
+import type { QueueStore } from './store.js';
+
+/** What a portal server needs: the ledger tiles, the signing key, the queue store and a clock. */
+export type PlaygroundServerOptions = {
+  readonly tiles: readonly CapabilityTile[];
+  readonly approvalKey: string;
+  readonly store: QueueStore;
+  /** Returns the current instant as an ISO-8601 string; defaults to the system clock. */
+  readonly now?: () => string;
+};
+
+/** The options that choose where the server listens, on top of the portal's own. */
+export type PlaygroundListenOptions = PlaygroundServerOptions & {
+  /** TCP port; 0 asks the OS for an ephemeral port. */
+  readonly port?: number;
+  /** Interface to bind; defaults to the loopback address. */
+  readonly host?: string;
+};
+
+/** A listening portal server. */
+export type RunningPlayground = {
+  readonly url: string;
+  readonly port: number;
+  close(): Promise<void>;
+};
+
+/** The largest request body the server reads; larger bodies are refused before decoding. */
+export const MAX_BODY_BYTES = 1024 * 1024;
+
+const DECISION_ROUTE = /^\/api\/approvals\/([^/]+)\/decisions$/;
+
+/** A refusal with the HTTP status it maps to. Anything else that escapes is a 500. */
+class HttpProblem extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function sendJson(res: ServerResponse, status: number, value: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(value));
+}
+
+function sendHtml(res: ServerResponse, html: string): void {
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.end(html);
+}
+
+/** Stream one run's events as AG-UI SSE frames: one `data:` line per event, LF only, closed after. */
+function sendEvents(res: ServerResponse, events: readonly AguiEvent[]): void {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-cache',
+  });
+  let body = '';
+  for (const event of events) body += `data: ${JSON.stringify(event)}\n\n`;
+  res.end(body);
+}
+
+async function readBody(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  let tooLarge = false;
+  for await (const chunk of req) {
+    const buffer = chunk as Buffer;
+    size += buffer.length;
+    if (size > MAX_BODY_BYTES) {
+      tooLarge = true;
+      chunks.length = 0;
+      continue;
+    }
+    chunks.push(buffer);
+  }
+  if (tooLarge) throw new HttpProblem(413, `request body exceeds ${MAX_BODY_BYTES} bytes`);
+  return Buffer.concat(chunks);
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const body = await readBody(req);
+  try {
+    return JSON.parse(body.toString('utf8'));
+  } catch {
+    throw new HttpProblem(400, 'request body is not valid JSON');
+  }
+}
+
+function problemText(
+  problems: readonly { readonly kind: string; readonly detail: string }[],
+): string {
+  return problems.map((one) => `${one.kind}: ${one.detail}`).join('; ');
+}
+
+/**
+ * The HTTP status for a `validateResume` refusal reached through the decision route.
+ *
+ * An expired ask is `410 Gone`: the resource existed and is no longer answerable. Every other
+ * refusal kind the resume contract can name is a malformed request (`400`). The mapping is exported
+ * so a host mounting these routes in its own server answers with the same statuses.
+ */
+export function resumeRefusalStatus(kind: string): number {
+  return kind === 'expired' ? 410 : 400;
+}
+
+/**
+ * Build the request handler for one portal.
+ *
+ * The handler is returned separately from listening so a host can mount it in its own HTTP server
+ * or test it over a real socket with `startPlaygroundServer`.
+ */
+export function createPlaygroundHandler(
+  options: PlaygroundServerOptions,
+): (req: IncomingMessage, res: ServerResponse) => void {
+  const { tiles, approvalKey, store } = options;
+  const now = options.now ?? (() => new Date().toISOString());
+  const page = renderPortalPage({
+    title: 'Cortex playground',
+    tiles,
+    notes: [
+      'Local portal for cortex-playground: the capability map, upload readings and durable human approvals.',
+    ],
+  });
+
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const method = req.method as string;
+    const url = new URL(req.url as string, 'http://127.0.0.1');
+    const path = url.pathname;
+
+    if (method === 'GET' && path === '/') {
+      sendHtml(res, page);
+      return;
+    }
+    if (method === 'GET' && path === '/api/capabilities') {
+      sendJson(res, 200, { tiles });
+      return;
+    }
+    if (method === 'POST' && path === '/api/upload') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'upload needs a non-blank name query parameter');
+      }
+      const bytes = new Uint8Array(await readBody(req));
+      const reading = await readUpload(name, bytes);
+      sendJson(res, 200, { reading });
+      return;
+    }
+    if (method === 'GET' && path === '/api/approvals') {
+      const queue = store.read();
+      sendJson(res, 200, { entries: queue.entries });
+      return;
+    }
+    if (method === 'POST' && path === '/api/approvals') {
+      const body = await readJson(req);
+      const queue = store.read();
+      const asked = enqueueApproval(queue, body);
+      if (!asked.ok)
+        throw new HttpProblem(400, `approval ask refused: ${problemText(asked.problems)}`);
+      store.write(asked.queue);
+      const entry = asked.entry;
+      const events = pauseForApproval({
+        threadId: entry.threadId,
+        runId: entry.runId,
+        state: { changeSetHash: entry.changeSetHash, approvalId: entry.interruptId },
+        prompt: {
+          id: entry.interruptId,
+          changeSetHash: entry.changeSetHash,
+          reason: entry.reason,
+        },
+        ...(entry.expiresAt === undefined ? {} : { expiresAt: entry.expiresAt }),
+      });
+      sendEvents(res, events);
+      return;
+    }
+    const decisionMatch = DECISION_ROUTE.exec(path);
+    if (method === 'POST' && decisionMatch !== null) {
+      let id: string;
+      try {
+        id = decodeURIComponent(decisionMatch[1] as string);
+      } catch {
+        throw new HttpProblem(400, 'approval id is not valid percent-encoding');
+      }
+      const body = await readJson(req);
+      if (!isRecord(body)) throw new HttpProblem(400, 'a decision must be a JSON object');
+      const chosen = body['decision'];
+      if (chosen !== 'approve' && chosen !== 'deny') {
+        throw new HttpProblem(400, 'decision must be approve or deny');
+      }
+      const actor = body['actor'];
+      if (typeof actor !== 'string' || actor.trim() === '') {
+        throw new HttpProblem(400, 'actor must be a non-blank string');
+      }
+      const reason = body['reason'];
+      if (typeof reason !== 'string' || reason.trim() === '') {
+        throw new HttpProblem(400, 'reason must be a non-blank string');
+      }
+      const queue = store.read();
+      const entry = queue.entries.find((one) => one.interruptId === id);
+      if (entry === undefined) throw new HttpProblem(404, `no approval has id "${id}"`);
+      const decision: ApprovalDecision = chosen;
+      if (entry.status === 'pending') {
+        const interrupt = approvalInterrupt(
+          { id: entry.interruptId, changeSetHash: entry.changeSetHash, reason: entry.reason },
+          entry.expiresAt === undefined ? undefined : { expiresAt: entry.expiresAt },
+        );
+        const resume: ResumeInput = {
+          threadId: entry.threadId,
+          resume: [
+            {
+              interruptId: entry.interruptId,
+              status: 'resolved',
+              payload: { approved: decision === 'approve' },
+            },
+          ],
+        };
+        const checked = validateResume(
+          resume,
+          { threadId: entry.threadId, interrupts: [interrupt] },
+          now(),
+        );
+        if (!checked.ok) {
+          const first = checked.problems[0] as { readonly kind: string; readonly detail: string };
+          throw new HttpProblem(
+            resumeRefusalStatus(first.kind),
+            `resume refused: ${first.kind}: ${first.detail}`,
+          );
+        }
+      }
+      const resolved = resolveApproval(
+        queue,
+        { interruptId: id, decision, actor, reason, at: now() },
+        approvalKey,
+      );
+      if (!resolved.ok) {
+        throw new HttpProblem(409, `decision refused: ${problemText(resolved.problems)}`);
+      }
+      store.write(resolved.queue);
+      const resumedRunId = `${entry.runId}-resume`;
+      const events: readonly AguiEvent[] = [
+        { type: 'RUN_STARTED', threadId: entry.threadId, runId: resumedRunId },
+        { type: 'STEP_STARTED', stepName: 'record-approval' },
+        { type: 'STEP_FINISHED', stepName: 'record-approval' },
+        {
+          type: 'STATE_SNAPSHOT',
+          snapshot: {
+            changeSetHash: entry.changeSetHash,
+            approvalId: entry.interruptId,
+            decision: resolved.decision,
+            replay: resolved.replay,
+            applied: resolved.queue.state.applied.length,
+          },
+        },
+        {
+          type: 'RUN_FINISHED',
+          threadId: entry.threadId,
+          runId: resumedRunId,
+          outcome: { type: 'success' },
+        },
+      ];
+      sendEvents(res, events);
+      return;
+    }
+    throw new HttpProblem(404, `no route for ${method} ${path}`);
+  };
+
+  return (req, res) => {
+    handle(req, res).catch((error: unknown) => {
+      const failure = error as Error;
+      const status = failure instanceof HttpProblem ? failure.status : 500;
+      sendJson(res, status, { error: failure.message });
+    });
+  };
+}
+
+/**
+ * Listen on a real socket and return its URL.
+ *
+ * Port 0 (the default) asks the OS for an ephemeral port, which is what a test or a local tool
+ * wants; `close()` closes keep-alive connections first so a client that pooled one cannot hold the
+ * process open.
+ */
+export async function startPlaygroundServer(
+  options: PlaygroundListenOptions,
+): Promise<RunningPlayground> {
+  const port = options.port ?? 0;
+  const host = options.host ?? '127.0.0.1';
+  const server = createServer(createPlaygroundHandler(options));
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, () => resolve());
+  });
+  const address = server.address() as AddressInfo;
+  return {
+    url: `http://${host}:${address.port}`,
+    port: address.port,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.closeAllConnections();
+        server.close(() => resolve());
+      }),
+  };
+}

@@ -18,5 +18,8 @@ describe('package barrel', () => {
     expect(barrel.jsonlAdapter.decoder).toBeDefined();
     expect(barrel.markdownAdapter.decoder).toBeDefined();
     expect(barrel.transcriptAdapter.decoder).toBeDefined();
+    expect(barrel.htmlAdapter.decoder).toBeDefined();
+    expect(barrel.xmlAdapter.decoder).toBeDefined();
+    expect(barrel.emlAdapter.decoder).toBeDefined();
   });
 });

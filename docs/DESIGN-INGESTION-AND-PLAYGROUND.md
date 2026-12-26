@@ -92,11 +92,21 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `jsonl`      | one chunk per object line                                  | scalars; nested values as JSON text; null → `''` | invalid JSON line; non-object line, by line number                                |
 | `transcript` | one turn per line                                          | —                                                | a line outside the closed role vocabulary (`user`, `assistant`, `system`, `tool`) |
 | `html`       | one innermost block element; inner markup kept as text     | —                                                | unclosed/mismatched element, unterminated tag/comment/script (by tag)             |
+| `xml`        | one leaf element; raw inner text kept, `tag` and `path` labels | —                                            | text outside the root, more than one root, unclosed/mismatched/unterminated markup (by tag or code point) |
+| `eml`        | folded header block + one block per `text/plain` or `text/html` part | —                                    | malformed header line, non-identity transfer encoding, non-text part, malformed multipart boundary (by part/line) |
 
 `csv` and `tsv` are one implementation (`createDelimitedAdapter`): the format is a declaration of
 name, delimiter and extensions. `html` keeps the raw inner markup as the chunk's text because the
 span must address it; `visibleText` is the separate step that removes tags and decodes entities for
-a reader, so the anchored evidence and the words shown are not confused.
+a reader, so the anchored evidence and the words shown are not confused. `html` and `xml` share
+`src/text/markup.ts` for the code-point index and the quote-aware tag end, so the two decoders agree
+on where a span starts. `xml` is deliberately not an XML processor: it checks element structure and
+markup termination (one root, matched tags, terminated comments, CDATA, processing instructions and
+declarations including an internal DTD subset) and reports leaf elements with `tag` and `path`
+labels; attributes, entities, namespaces and mixed content around child elements are not parsed,
+and there is no DTD, schema or external-entity access. `eml` decodes the identity transfer encodings
+only (`7bit`, `8bit`, `binary`), one multipart level, and `text/plain` / `text/html` parts; a
+quoted-printable or base64 part, a non-text part or a malformed boundary is a named refusal.
 
 Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
 `span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
@@ -517,9 +527,85 @@ File System Access API / OPFS for browser-side persistence; the privacy argument
 (an in-tab converter that never uploads, e.g. pprmnt) is the same one this page makes by having no
 `connect-src` in the first place.
 
-**What this is not.** No server, no transport, no persistence across reloads, no Q&A or ontology
-reasoning view. The upload portal's browser path starts here for the six built-in text formats; PDF
-and binary decoders wait on the decoder width in §4.
+**What this is not.** The single page has no server, transport or persistence across reloads
+(§7.4 adds the server and the durable queue), and no Q&A or ontology reasoning view. The upload
+portal's browser path starts here for the eight built-in text formats; PDF and binary decoders
+wait on the decoder width in §4.
+
+### 7.4 The durable queue and the HTTP/SSE server, as wired in round 178
+
+**The pure queue.** `packages/cortex-playground/src/queue.ts` is the package's seventh executable
+module and its first state machine: a frozen `ApprovalQueue` carrying version 1, entries in
+admission order and the applied `ApprovalState` beside them. `emptyQueue()` opens it;
+`enqueueApproval(queue, ask)` validates a pending ask — required non-blank fields, a 64-hex
+`changeSetHash`, an `expiresAt` that parses as an instant, a unique `interruptId` — and appends a
+frozen entry; `resolveApproval(queue, resolution, key)` seals the decision with `signApproval`,
+applies it with `applyApproval` and moves the entry to `resolved` with its decision and
+`resolvedAt`. Repeating the same decision on a resolved entry returns `replay: true` with the very
+same queue object; the opposite decision is a `decision-conflict`, and a state that already records
+the id with a different payload is an `approval-conflict`. `parseQueue` / `serialiseQueue` are the
+file text: a malformed version, entry or record is named by index instead of being read as an empty
+queue, because a store that silently forgets approvals is worse than one that refuses to open.
+`pendingApprovals` is the filter a client uses for the to-do list. Expiry stays where the protocol
+layer put it (`validateResume` owns the `expiresAt` rule), so this module enforces shape,
+uniqueness and idempotency only.
+
+**The Node entry.** `@agentix-e/cortex-playground/node` is a second subpath export; the root stays
+portable and reaches no `node:` builtin, which `tools/entry-guard.mjs` now guards beside a control
+entry that expects `./node` to reach `node:http`. `openQueueFile(path)` reads a missing file as the
+empty queue and writes through `<file>.tmp` plus `renameSync`, so an interrupted write leaves either
+the previous queue or the next one, never half of one.
+
+**The HTTP surface.** `createPlaygroundHandler({ tiles, approvalKey, store, now? })` returns a
+`node:http` handler; `startPlaygroundServer(options)` listens on it (port 0 and `127.0.0.1` by
+default) and returns `{ url, port, close }`. Routes:
+
+| route | effect |
+| --- | --- |
+| `GET /` | the capability-map page (`renderPortalPage`, denying CSP) |
+| `GET /api/capabilities` | `{ tiles }` |
+| `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
+| `GET /api/approvals` | `{ entries }` from the store |
+| `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
+| `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
+
+Both approval routes answer `content-type: text/event-stream`, with one `data: <event>` line per
+event, LF framing and the response closed after the terminal event — the framing of the AG-UI HTTP
++ SSE binding. The pause stream is `pauseForApproval`'s three events (`RUN_STARTED`,
+`STATE_SNAPSHOT`, `RUN_FINISHED` with the `cortex:approval` interrupt); the decision stream is a new
+run (`RUN_STARTED`, `STEP_STARTED` / `STEP_FINISHED` `record-approval`, `STATE_SNAPSHOT` carrying
+`decision`, `replay` and the applied count, `RUN_FINISHED` success) whose `runId` is
+`<runId>-resume`. A pending decision is checked through `validateResume` against the reconstructed
+paused run, so an expired ask is `410`; a resolved entry skips the expiry gate so a retry of the same
+decision is still a `replay`, while the other decision is `409`. The inputs are the portal's own
+domain objects, not a full `RunAgentInput`: the portal runs no model, so `messages` and `tools` have
+nothing to say here. The body is capped at `MAX_BODY_BYTES` (1 MiB, `413`); malformed JSON and
+failed field checks are `400` JSON with no stream; an unreadable queue file is `500`. The queue is
+written before the response streams, so a crash between write and reply leaves the caller a retry
+that is a replay rather than a second record.
+
+**The tool.** `node tools/playground-server.mjs [--port N] [--queue FILE]` reads the ledger into
+tiles, opens the queue (default `.cortex-playground/queue.json` under the working directory, listed
+in `.gitignore`), takes the signing key from `CORTEX_APPROVAL_KEY` or a demo key the banner names,
+prints `playground listening on http://127.0.0.1:PORT (…)` and closes on SIGINT/SIGTERM. Usage
+errors exit 2.
+
+**External references (cited as the frame, not as a benchmark).** AG-UI 1.0 HTTP + SSE binding: a
+POST carries the run input, the reply is `text/event-stream`, each `data` payload is exactly one
+protocol event as JSON, LF framing, consumers ignore `event:` / `id:` / `retry:` and tolerate
+comments, the response closes after the terminal event, input rejected before a run starts is an
+HTTP status with no stream while a failure after the stream opens travels as `RUN_ERROR`, and the
+binding has no stream resumption (a broken stream is a new run with a new `runId`). Durable
+human-in-the-loop patterns (LangGraph interrupts and durable execution): a checkpoint keyed by
+`thread_id` keeps the interrupted state, a resume is a new command on the same thread, and the
+resumed node re-runs from its start — so its side effects have to be idempotent. This module applies
+the same rule to the approval record: the queue file is the checkpoint, the interrupt id is the
+thread pointer, and a repeated decision is a replay rather than a second record.
+
+**What this is still not.** No authentication or tenant isolation on the routes (loopback binding
+is the boundary; a deployment puts its own proxy in front), no streaming before a run's terminal
+event, no browser-side persistence of the queue (the in-tab app keeps its demo state in memory), and
+no Q&A, ontology-reasoning or memory-card view yet.
 
 ## 8. What we deliberately do not replicate
 
@@ -541,6 +627,7 @@ and binary decoders wait on the decoder width in §4.
 | E4 gates            | six gates independently runnable; each refusal reason observed at least once by a test that breaks the gate on purpose                                     |
 | E5 certificate      | a mutated certificate is refused by the independent checker; nine scope bindings checked                                                                   |
 | E6 playground       | injected component refused; a capacity-map tile equals the ledger row; approval token replay is idempotent                                                 |
+| E7 transport        | every approval route answers with AG-UI SSE frames that fold into a paused or successful run; a pending ask and its decision survive a process restart; a replayed decision leaves the applied state unchanged |
 
 R169 closes E1–E3 for the four built-in formats; round 174 closes E4 (six gates wired, every
 refusal stage observed by a test that breaks the gate) and E5 (mutated, missing and wrong-key
@@ -551,33 +638,47 @@ the same state object by `approval.test.ts`. Round 176 does not add a gate: it w
 built-in formats (`tsv`, `html`) and wires the §7.2 run surface, measured by `html.test.ts`,
 `tsv.test.ts` and `agui.test.ts`. Round 177 does not add a gate either: upload readings are measured
 by `upload.test.ts` and the app by `tools/__tests__/test_playground_app.py`, which runs the built
-bundle against a fake DOM. The remaining portal surfaces (Q&A, ontology reasoning, memory cards,
-dual-store sync, AG-UI transport) are not part of E6 and stay open.
+bundle against a fake DOM. Round 178 adds and closes E7: `server.test.ts` folds every streamed run
+over a real socket, drives expiry, conflict and replay, and restarts the store over the same file;
+`test_playground_server.py` repeats pause, process restart and decision across two processes. The
+remaining portal surfaces (Q&A, ontology reasoning, memory cards, dual-store sync) stay open.
 
-## 10. Status after round 177
+## 10. Status after round 178
 
-- Packages: `packages/cortex-ingestion` — 149 tests / 17 files, 100% on every executable file;
+- Packages: `packages/cortex-ingestion` — 162 tests / 19 files, 100% on every executable file
+  (eight built-in decoders; `xml.test.ts` 6 and `eml.test.ts` 7 added this round);
   `cortex-core` — 114 files / 2,731 tests, kernel manifest 73 guaranteed exports and 124 capability
-  rows. `packages/cortex-playground` — 72 tests / 6 files (`upload.test.ts` 13 added; `agui.test.ts`
-  16, `approval.test.ts` 16, `capability-map.test.ts` 6, `components.test.ts` 18, `portal.test.ts` 3),
-  100% on statements, branches, functions and lines for all six executable modules; `index.ts` is
-  recorded as nothing-to-execute.
+  rows. `packages/cortex-playground` — 114 tests / 9 files (`queue.test.ts` 24, `store.test.ts` 5 and
+  `server.test.ts` 13 added; `upload.test.ts` 13, `agui.test.ts` 16, `approval.test.ts` 16,
+  `capability-map.test.ts` 6, `components.test.ts` 18, `portal.test.ts` 3), 100% on statements,
+  branches, functions and lines for all nine executable modules; the two barrels `index.ts` and
+  `src/node/index.ts` are recorded as nothing-to-execute.
+- Transport: `@agentix-e/cortex-playground/node` (a Node-only subpath, guarded as a control entry by
+  `entry-guard.mjs`; the root entry stays portable) exposes `openQueueFile`, `createPlaygroundHandler`
+  and `startPlaygroundServer`. The HTTP routes are `GET /`, `GET /api/capabilities`,
+  `POST /api/upload?name=`, `GET /api/approvals`, `POST /api/approvals` (pause, SSE),
+  `POST /api/approvals/:id/decisions` (resume, SSE) and nothing else; bodies cap at 1 MiB; approval
+  files are written through `<file>.tmp` + rename and parsed back with named errors.
 - Tools: `node tools/playground-page.mjs [--out FILE]` prints (or writes) the standalone capability
   map page; `node tools/playground-app.mjs [--out FILE]` builds the interactive single-file app
-  (44 tiles, ~38 KB hash-pinned script); each usage error exits 2. Both are covered by pytest, the
-  app also by running its bundle against a fake DOM.
+  (44 tiles, ~38 KB hash-pinned script); `node tools/playground-server.mjs [--port N] [--queue FILE]`
+  serves the portal and the approval queue over HTTP/SSE on `127.0.0.1`; each usage error exits 2.
+  All are covered by pytest, the app also by running its bundle against a fake DOM and the server by
+  cross-process pause / restart / decision in `test_playground_server.py`.
 - Conformance readings: W3C SHACL 1.0 core 98/98 partial and full, SHACL 1.2 core 173/173 partial
   and full, blocked 0; gate 6 has no external suite and is measured by `certificate.test.ts`.
-  The portal has no external UI benchmark; its measure is the E6 tests plus the 72-test suite, and
-  the external references (AG-UI 1.0, A2UI v0.9.1, OpenUI Lang, MCP Apps SEP-1865, CSP hash
-  sources, File API) are cited in §7.1–§7.3 as the frame, not as a conformance claim.
+  The portal has no external UI benchmark; its measure is the E6 and E7 tests plus the 114-test
+  suite, and the external references (AG-UI 1.0 HTTP+SSE binding, durable HITL interrupts, A2UI
+  v0.9.1, OpenUI Lang, MCP Apps SEP-1865, CSP hash sources, File API) are cited in §7.1–§7.4 as the
+  frame, not as a conformance claim.
 - Export census: the published playground and ingestion names are the `playground-surface` and
-  `ingestion-*` debt groups; the totals are 1,263 orphans in 33 groups; every new runtime export has
-  a caller in the suite, a package README example or the app tool.
-- Gates: `manual:check` 11 pages / 95 examples; `install-smoke` 7 packages / 1,176 files / 5,205 KiB
-  (playground 24 files 51 KiB); coverage gate TBD files on four dimensions (26 exempt, 0 ratcheted);
-  capability ledger 44 rows, 0 gap.
-- Not yet: the AG-UI event transport, knowledge Q&A, ontology reasoning, memory cards and
-  dual-store sync for `cortex-playground`; persistence of portal state across reloads; the LLM
-  proposer path; decoders beyond the six built-in formats (PDF, DOCX, XLSX, Parquet, SQL DDL, DSN,
-  Wiki, CodeGraph, plan traces).
+  `ingestion-*` debt groups; the totals are 1,264 orphans in 33 groups; every new runtime export has
+  a caller in the suite, a package README example or a tool.
+- Gates: `manual:check` 11 pages / 97 examples; `install-smoke` 7 packages / 1,197 files / 5,246 KiB
+  (ingestion 87 files 121 KiB, playground 36 files 77 KiB); coverage gate 365 files on four
+  dimensions (27 exempt, 0 ratcheted); capability ledger 44 rows, 0 gap; `pnpm check` exit 0.
+- Not yet: knowledge Q&A, ontology reasoning views, memory cards and dual-store sync for
+  `cortex-playground`; authentication or multi-tenant isolation on the server; resumable streams
+  (a dropped SSE stream is re-run under a new run id, per AG-UI); the LLM proposer path; decoders
+  beyond the eight built-in formats (PDF, DOCX, XLSX, Parquet, SQL DDL, DSN, Wiki, CodeGraph, plan
+  traces) and non-identity transfer encodings in `eml`.

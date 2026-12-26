@@ -1,0 +1,24 @@
+/**
+ * The Node-only entry of cortex-playground: the file-backed approval queue and the HTTP/SSE portal
+ * server.
+ *
+ * Kept apart from the root entry because the root is portable — it carries no `node:*` import, so a
+ * browser bundle that only needs the component catalogue or the approval token never pulls in
+ * `node:http` or `node:fs`. The durable approval queue is layered on the pure transitions in
+ * `../queue.ts`, and the handler is exported apart from `startPlaygroundServer` so a host can mount
+ * the routes in an HTTP server it already runs.
+ */
+
+export { openQueueFile } from './store.js';
+export type { QueueStore } from './store.js';
+export {
+  MAX_BODY_BYTES,
+  createPlaygroundHandler,
+  resumeRefusalStatus,
+  startPlaygroundServer,
+} from './server.js';
+export type {
+  PlaygroundListenOptions,
+  PlaygroundServerOptions,
+  RunningPlayground,
+} from './server.js';

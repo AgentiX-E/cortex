@@ -200,5 +200,7 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
     # closure example added in round 172; 90 with the gate-4 shape check and gate-5 answer plan
     # example added in round 173; 91 with the gate-6 certificate example added in round 174;
     # 95 with the cortex-playground README examples (the eleventh page, round 175), the html visibleText
-    # example in the cortex-ingestion README (round 176) and the uploadComponent example (round 177).
-    assert '95 example(s) compiled' in result.stdout
+    # example in the cortex-ingestion README (round 176) and the uploadComponent example (round 177);
+    # 97 with the xml/eml example in the cortex-ingestion README and the durable queue / Node server
+    # example in the cortex-playground README (round 178).
+    assert '97 example(s) compiled' in result.stdout

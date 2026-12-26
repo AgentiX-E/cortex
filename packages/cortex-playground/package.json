@@ -1,7 +1,7 @@
 {
   "name": "@agentix-e/cortex-playground",
   "version": "0.1.0",
-  "description": "cortex-playground — the portal over cortex ingestion and the kernel: validated components, the capability map and idempotent human approvals",
+  "description": "cortex-playground — the portal over cortex ingestion and the kernel: validated components, the capability map, idempotent human approvals, the durable approval queue and its HTTP/SSE server",
   "keywords": [
     "ai",
     "agents",
@@ -26,6 +26,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./node": {
+      "types": "./dist/node/index.d.ts",
+      "import": "./dist/node/index.js",
+      "default": "./dist/node/index.js"
     }
   },
   "files": [

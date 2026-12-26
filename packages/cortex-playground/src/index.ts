@@ -71,6 +71,26 @@ export type {
 } from './upload.js';
 
 export {
+  APPROVAL_QUEUE_VERSION,
+  emptyQueue,
+  enqueueApproval,
+  parseQueue,
+  pendingApprovals,
+  resolveApproval,
+  serialiseQueue,
+} from './queue.js';
+export type {
+  ApprovalQueue,
+  EnqueueOutcome,
+  QueueEntry,
+  QueueProblem,
+  QueueProblemKind,
+  QueueStatus,
+  ResolveOutcome,
+  ResolvedQueueEntry,
+} from './queue.js';
+
+export {
   APPROVAL_INTERRUPT_REASON,
   APPROVAL_RESPONSE_SCHEMA,
   applyJsonPatch,

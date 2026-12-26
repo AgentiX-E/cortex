@@ -113,6 +113,10 @@
     "cortex-playground/src/index.ts": {
       "kind": "nothing-to-execute",
       "reason": "The package entry point: `export ... from` only. A re-export produces no counter under the v8 provider, so the file reports 0/0 while every module it names is measured on its own entry. Round 175."
+    },
+    "cortex-playground/src/node/index.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "The Node entry point: `export ... from` only. A re-export produces no counter under the v8 provider, so the file reports 0/0 while every module it names (`store.ts`, `server.ts`) is measured on its own entry at 100% on all four dimensions. Round 178."
     }
   },
   "files": {
