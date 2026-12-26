@@ -194,6 +194,66 @@ declare const after: OntologyDocument;
 const diff = diffDeclaredDocuments(before, after); // diff.from, diff.to, diff.changes
 ```
 
+## Checking shapes and planning answers
+
+Gate 4 and gate 5 follow the same rule: the kernel decides and the seam keeps the reading visible.
+
+`assembleShapeCheck(data, shapes, options)` reads the shapes graph and validates the data against
+it. `onUnreadShapes` is required: `report` returns the report with the predicates the reader did
+not interpret in `unread`, `refuse` returns a named refusal instead of a `conforms` that covers less
+than the graph declared. The report is the kernel's `ValidationReport` verbatim, so `focusCensus`
+travels with the boolean and `conformanceDisallows` narrows conformance without rewriting the
+findings.
+
+`compileDeclaredMetric`, `chooseDeclaredTier`, `admitDeclaredOperation` and `assembleAnswerPlan`
+return the kernel's own `MetricCompilation`, `TierChoice`, `OperationDecision` and `AnswerPlan`
+unchanged. The three single calls let a gate run and be measured on its own; the plan is the one
+place the escalation rule lives — a denied or uncompilable metric is refused and is never an
+invitation to try a cheaper tier for the same actor.
+
+```ts
+import {
+  admitDeclaredOperation,
+  assembleAnswerPlan,
+  assembleShapeCheck,
+  chooseDeclaredTier,
+  compileDeclaredMetric,
+} from '@agentix-e/cortex-ingestion';
+import type {
+  Actor,
+  CatalogSnapshot,
+  CompilationCapability,
+  CompiledModel,
+  Grant,
+  MetricDefinition,
+  Question,
+  Quad,
+} from '@agentix-e/cortex-core/ontology';
+
+declare const data: readonly Quad[];
+declare const shapes: readonly Quad[];
+const checked = assembleShapeCheck(data, shapes, { onUnreadShapes: 'refuse' });
+if (checked.ok) {
+  // checked.assembly.report.conforms / .results / .focusCensus; checked.assembly.unread
+} else {
+  console.error(checked.reason); // the unread shape predicates, named
+}
+
+declare const definition: MetricDefinition;
+declare const snapshot: CatalogSnapshot;
+declare const model: CompiledModel;
+declare const capability: CompilationCapability;
+declare const question: Question;
+declare const policy: readonly Grant[];
+declare const actor: Actor;
+
+const compiled = compileDeclaredMetric(definition, snapshot, model); // ok ? artefact : refusal
+const tier = chooseDeclaredTier(question, capability); // metric | structured | agentic | no-tier
+const decision = admitDeclaredOperation(policy, actor, 'orders', 'aggregate');
+const plan = assembleAnswerPlan({ question, capability, snapshot, policy, actor });
+// plan.ok ? tier plus artefact / relations / unresolved : named refusal (denied, metric-uncompilable, no-tier)
+```
+
 ## Built-in formats
 
 | format       | chunk unit                                | cells                                    | notes                                                   |

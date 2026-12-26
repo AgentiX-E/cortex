@@ -114,8 +114,8 @@ The six gates are assembly, not new logic: each one calls kernel functions and r
 | 1 parse | `declareDocuments`, `compileOntology`, `foldNamedGraphs` | wired: decode, span check and `declareDocuments` (`declareChunkDocuments`); `compileOntology` (`compileDeclaredOntology`); `foldNamedGraphs` (`foldDeclaredQuads`, policy required) |
 | 2 consistency | `checkFact`, `checkEdge`, `buildKnowledgeUnit`, `licensedEdgeTypes` | wired: `assembleConsistency` (per-element findings first, unit reading on a clean set; policy required; `licensedEdgeTypes` reached through `checkEdge`) |
 | 3 closure | `materializeRl`, `diffDocuments`, `fingerprintQuads` | wired: `materializeDeclaredClosure` (guarded, `onTruncated` required, seed + closure fingerprints); `diffDeclaredDocuments` (both compiled fingerprints) |
-| 4 shapes | `validateShapes` (+ W3C SHACL core suite as the conformance measure) | pending |
-| 5 query | `compileMetric`, `chooseTier`, `planAnswer`, `admitOperation` | pending |
+| 4 shapes | `validateShapes` (+ W3C SHACL core suite as the conformance measure) | wired: `assembleShapeCheck` (`readShapesGraph` then `validateShapes`, `onUnreadShapes` required, focus census kept, `conformanceDisallows` passed through) |
+| 5 query | `compileMetric`, `chooseTier`, `planAnswer`, `admitOperation` | wired: `compileDeclaredMetric`, `chooseDeclaredTier`, `admitDeclaredOperation` and `assembleAnswerPlan` (kernel values returned verbatim; the escalation rule stays in `planAnswer`) |
 | 6 certificate | `createProposal`, `signEvidence`, `admitPairedGate`, `verifyLedger` | pending |
 
 The four-level certification ladder (`draft → verified → certified → deprecated`) and the approval
@@ -229,6 +229,66 @@ three axes (semantic plausibility, ontology-grounded type compatibility, structu
 The deterministic gate is the cheapest of those readings and the only one whose verdict reproduces
 byte for byte.
 
+### 6.4 Gate 4 shapes and gate 5 query, as wired in round 173
+
+**Gate 4 keeps the reader's unread list visible.** `assembleShapeCheck(data, shapes, options)`
+calls `readShapesGraph` and then `validateShapes`. `onUnreadShapes` is required: `report` returns
+the kernel's `ValidationReport` with `unread` beside it, `refuse` returns a named refusal instead of
+a `conforms` that covers less than the shapes graph declared. The distinction is the gate's harder
+question — a DASH-generated shapes graph with `sh:name` beside a real constraint is a complete
+validation, while a graph whose only constraint is `sh:sparql` is an empty one — so the caller
+names its reading, as it does for truncation in gate 3. The report is the kernel's value verbatim:
+`focusCensus` travels with the boolean (`conforms` over zero focus nodes is not a pass), and
+`conformanceDisallows` is forwarded without being re-applied here.
+
+The conformance measure is the committed W3C SHACL snapshots, run by `node
+tools/shacl-conformance.mjs --check` (and `--suite core12 --check`):
+
+| Suite | Fixture | Cases | Runnable | Partial | Full | Blocked |
+| --- | --- | --- | --- | --- | --- | --- |
+| W3C SHACL 1.0 core | 121 files | 98 | 98 | 98/98 | 98/98 | 0 |
+| W3C SHACL 1.2 core | 197 files | 173 | 173 | 173/173 | 173/173 | 0 |
+
+The official implementation report's 121 tests include SHACL-SPARQL cases that this build does not
+implement (`UNREAD_FAMILIES` names `sh:sparql`); those are refused under `refuse` and listed as
+`unread` under `report`, never counted as a pass. On the 98 core Validate cases the reading is full
+report equality, not only the `sh:conforms` boolean, which is the stricter column: the report's own
+table has TopBraid and dotNetRDF at 121/121, pySHACL at 119/121, shaclex and Corese at 98/121 and
+RDFUnit at 82/121 across that wider 121-test suite
+(<https://w3c.github.io/data-shapes/data-shapes-test-suite/>). The next benchmark beyond the
+synthetic suite is ERA-SHACL-Benchmark (Martínez-Sarmiento et al., Semantic Web Journal, 2025),
+whose 44 unit tests and 275 shapes over real data found engines that pass the W3C synthetic suite
+still failing `sh:disjoint` and SPARQL constraints.
+
+**Gate 5 returns the kernel's four verdicts verbatim.** `compileDeclaredMetric`,
+`chooseDeclaredTier`, `admitDeclaredOperation` and `assembleAnswerPlan` forward to `compileMetric`,
+`chooseTier`, `admitOperation` and `planAnswer`; their results are `MetricCompilation`,
+`TierChoice`, `OperationDecision` and `AnswerPlan` unchanged, because re-wrapping them would make a
+second spelling of every refusal. The three single calls exist so each gate can be measured on its
+own; the plan is the one place the escalation rule lives — a denied or uncompilable metric is a
+refusal (`denied`, `metric-uncompilable`) and is never an invitation to try a cheaper tier for the
+same actor. A compiled metric carries bound parameters, a row bound of 1,000 and the literal
+`modelCalls: 0`.
+
+**External frame for the query gate.** The enterprise text-to-SQL record is the reason the governed
+metric and structured tiers exist ahead of the agent. Spider 2.0 (Lei et al., ICLR 2025,
+arXiv:2411.07763) has 632 real workflow problems; the same o1-preview agent solved 21.3% of them
+against 91.2% on Spider 1.0 and 73.0% on BIRD. BIRD (Li et al., NeurIPS 2023) has 12,751
+question–SQL pairs over 95 databases with a human baseline of 92.96% execution accuracy. On the
+data.world insurance benchmark (Sequeda et al., 2023) GPT-4 zero-shot over the raw schema answered
+16% correctly against 54% when the questions were read over a knowledge-graph representation. The
+tier ladder encodes those findings: a declared metric answers with no model call, a fully resolved
+vocabulary answers with a structured read, and only a question with unresolved words reaches the
+agent.
+
+**CLI.** `--shapes data.json shapes.json [--on-unread-shapes report|refuse]` runs gate 4 and
+reports `conforms`, the result count, the focus census and `unread`; `--query query.json` runs gate 5
+over a declaration of `catalog`, `vocabulary`, `metrics`, `policy`, `actor`, `question` and an
+optional `operation`, reporting the per-metric compilations, the tier choice, the operation
+decision and the plan. Both are gate readings placed in the summary, so a refusal is reported with
+exit 0; usage errors (`--on-unread-shapes` without `--shapes`, an unknown reading, a missing path)
+exit 2.
+
 ## 7. `cortex-playground`: portal over ingestion and the kernel
 
 **Position.** A human-facing workbench with four responsibilities: extraction portal (upload, task
@@ -276,25 +336,28 @@ score, and never hides a blocked or gap capability behind animation.
 
 R169 closes E1–E3 for the four built-in formats and records the remaining gates as the plan.
 
-## 10. Status after round 172
+## 10. Status after round 173
 
-- Package: `packages/cortex-ingestion` — 100 tests / 12 files, 100% statements/branches/functions/lines
+- Package: `packages/cortex-ingestion` — 116 tests / 14 files, 100% statements/branches/functions/lines
   on every executable file; `contracts.ts` and `index.ts` are recorded as nothing-to-execute.
-  Round 172 added `src/assembly/consistency.ts` (6 tests) and `src/assembly/closure.ts` (7 tests).
+  Round 173 added `src/assembly/shapes.ts` (5 tests) and `src/assembly/query.ts` (11 tests).
 - CLI: `node tools/cortex-ingest.mjs <uri> --tenant T --workspace W [--format hint]
   [--ontology document.json] [--fold quads.json [--policy default-graph|refuse]]
   [--learn config.json [--ground ids.json]] [--unit unit.json]
-  [--closure quads.json [--on-truncated report|refuse]] [--diff from.json to.json]`; the tool is
-  the host that supplies `readSource` and reads every declaration file, so `src/` stays free of
-  `node:*`. Gate readings (`--ontology`, `--fold`, `--unit`, `--closure`, `--diff`) are reported in
-  the summary, including when the gate refuses; an unknown `--policy` is now rejected even without
-  `--fold`, which the round-171 parser silently ignored.
-- Export census: the 18 assembly types are recorded as the `ingestion-assembly-surface` debt group
+  [--closure quads.json [--on-truncated report|refuse]] [--diff from.json to.json]
+  [--shapes data.json shapes.json [--on-unread-shapes report|refuse]] [--query query.json]`; the
+  tool is the host that supplies `readSource` and reads every declaration file, so `src/` stays
+  free of `node:*`. Gate readings (`--ontology`, `--fold`, `--unit`, `--closure`, `--diff`,
+  `--shapes`, `--query`) are reported in the summary, including when the gate refuses.
+- Conformance readings: W3C SHACL 1.0 core 121 files / 98 cases, 98/98 partial and full, blocked 0;
+  W3C SHACL 1.2 core 197 files / 173 cases, 173/173 partial and full, blocked 0. SHACL-SPARQL is
+  out of scope and refused by name (`sh:sparql` in `unread`), not counted as a pass.
+- Export census: the 23 assembly types are recorded as the `ingestion-assembly-surface` debt group
   and the 14 SPI types as `ingestion-spi-surface`; every runtime export has a caller
-  (`assembleConsistency`, `materializeDeclaredClosure` and `diffDeclaredDocuments` → the CLI tool).
-  Gate 2 and gate 3 gave `materializeRlGuarded`, `MarkerPolicy`, `UnitProblem` and `RlGuardOptions`
-  their first callers: `ontology-public-surface` 251 → 249, `core-llm-node-surface` 198 → 196;
-  totals 1,158 → 1,163 orphans in 32 groups (+9 new ingestion types, −4 core symbols).
-- Not yet: `cortex-playground`, gates 4–6 (`validateShapes`, `compileMetric`/`chooseTier`/
-  `planAnswer`/`admitOperation`, certificate), the four-level certification wiring, and the LLM
-  proposer path (an external draft can already be passed as `proposal`).
+  (`assembleShapeCheck`, `compileDeclaredMetric`, `chooseDeclaredTier`, `admitDeclaredOperation`
+  and `assembleAnswerPlan` → the CLI tool). Gate 4 and gate 5 gave the shape and compilation
+  callers their callers: `ontology-public-surface` 249 → 248 (`ValidationReport` left); totals
+  1,163 → 1,167 orphans in 32 groups (+5 new ingestion types, −1 core symbol).
+- Not yet: `cortex-playground`, gate 6 (`createProposal`/`signEvidence`/`admitPairedGate`/
+  `verifyLedger`), the four-level certification wiring, and the LLM proposer path (an external
+  draft can already be passed as `proposal`).

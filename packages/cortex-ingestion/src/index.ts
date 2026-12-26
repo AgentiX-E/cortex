@@ -77,6 +77,20 @@ export type {
   ClosureOutcome,
   DocumentDiff,
 } from './assembly/closure.js';
+export { assembleShapeCheck } from './assembly/shapes.js';
+export type {
+  ShapeCheckAssembly,
+  ShapeCheckOptions,
+  ShapeCheckOutcome,
+  UnreadShapeReading,
+} from './assembly/shapes.js';
+export {
+  admitDeclaredOperation,
+  assembleAnswerPlan,
+  chooseDeclaredTier,
+  compileDeclaredMetric,
+} from './assembly/query.js';
+export type { AnswerPlanInput } from './assembly/query.js';
 export { csvAdapter } from './adapters/structured/csv.js';
 export { jsonlAdapter } from './adapters/structured/jsonl.js';
 export { markdownAdapter } from './adapters/text/markdown.js';

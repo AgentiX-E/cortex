@@ -16,6 +16,8 @@
  *                                   [--learn config.json [--ground ids.json]]
  *                                   [--unit unit.json] [--closure quads.json [--on-truncated P]]
  *                                   [--diff from.json to.json]
+ *                                   [--shapes data.json shapes.json [--on-unread-shapes P]]
+ *                                   [--query query.json]
  *
  * - `--ontology` compiles a declared `OntologyDocument` (gate 1) and reports the shape count and
  *   fingerprint. `--fold` folds a JSON list of graph quads under `--policy` (`default-graph` or
@@ -35,20 +37,32 @@
  *   census; `--on-truncated` (`report` or `refuse`, default `report`) chooses whether a truncated
  *   datatype pair rule is reported or refused. `--diff <from.json> <to.json>` diffs two declared
  *   ontology documents and prints both compiled fingerprints and the ordered change list.
+ * - `--shapes` runs gate 4 over two quad lists (data, shapes): it prints `conforms`, the result
+ *   count, the focus census and the unread predicates. `--on-unread-shapes` (`report` or `refuse`,
+ *   default `report`) chooses whether a shapes graph with predicates this build does not interpret
+ *   is reported or refused. `--query` runs gate 5 over a declaration carrying `catalog`, `vocabulary`,
+ *   `metrics`, `policy`, `actor`, `question` and optionally `operation`, and prints the tier choice,
+ *   the operation decision and the answer plan.
  *
  * Every declaration file is read here, at the host, because the package keeps file access out of
  * `src/`. Exit status is 0 when the requested work produced its summary — a gate reading that
  * refused is still its summary — and 1 when the bundle, the learning chain or the grounding chain
  * refused, or a declaration file could not be read; usage errors (a missing uri, `--ground` without
- * `--learn`, an unknown `--policy` or `--on-truncated`, `--diff` without both paths) exit 2.
+ * `--learn`, an unknown `--policy`, `--on-truncated` or `--on-unread-shapes`, `--diff` or `--shapes`
+ * without both paths) exit 2.
  */
 
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import {
+  admitDeclaredOperation,
+  assembleAnswerPlan,
   assembleConsistency,
   assembleGrounding,
   assembleLearning,
+  assembleShapeCheck,
+  chooseDeclaredTier,
+  compileDeclaredMetric,
   compileDeclaredOntology,
   diffDeclaredDocuments,
   foldDeclaredQuads,
@@ -56,16 +70,20 @@ import {
   materializeDeclaredClosure,
   termMentions,
 } from '../packages/cortex-ingestion/dist/index.js';
+import { compileModel, declareCatalog } from '../packages/cortex-core/dist/ontology/index.js';
 
 const POLICIES = ['default-graph', 'refuse'];
 const TRUNCATIONS = ['report', 'refuse'];
 const UNIT_POLICIES = ['strict', 'record'];
+const UNREAD_SHAPES = ['report', 'refuse'];
+const QUERY_OPERATIONS = ['aggregate', 'export', 'read'];
 
 const USAGE =
   'usage: node tools/cortex-ingest.mjs <uri> [--tenant T] [--workspace W] [--format hint] ' +
   '[--ontology document.json] [--fold quads.json [--policy default-graph|refuse]] ' +
   '[--learn config.json [--ground ids.json]] [--unit unit.json] ' +
-  '[--closure quads.json [--on-truncated report|refuse]] [--diff from.json to.json]';
+  '[--closure quads.json [--on-truncated report|refuse]] [--diff from.json to.json] ' +
+  '[--shapes data.json shapes.json [--on-unread-shapes report|refuse]] [--query query.json]';
 
 function parseArgs(argv) {
   const positional = [];
@@ -82,6 +100,9 @@ function parseArgs(argv) {
     closure: undefined,
     onTruncated: undefined,
     diff: undefined,
+    shapes: undefined,
+    onUnreadShapes: undefined,
+    query: undefined,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -100,7 +121,13 @@ function parseArgs(argv) {
       const from = argv[++index];
       const to = argv[++index];
       options.diff = { from, to };
-    } else positional.push(arg);
+    } else if (arg === '--shapes') {
+      const data = argv[++index];
+      const shapes = argv[++index];
+      options.shapes = { data, shapes };
+    } else if (arg === '--on-unread-shapes') options.onUnreadShapes = argv[++index];
+    else if (arg === '--query') options.query = argv[++index];
+    else positional.push(arg);
   }
   return { uri: positional[0], options };
 }
@@ -130,8 +157,29 @@ if (
   console.error(USAGE);
   process.exit(2);
 }
-if (options.diff !== undefined && (options.diff.from === undefined || options.diff.to === undefined)) {
+if (
+  options.diff !== undefined &&
+  (options.diff.from === undefined || options.diff.to === undefined)
+) {
   console.error('--diff needs two declaration paths: --diff from.json to.json');
+  console.error(USAGE);
+  process.exit(2);
+}
+if (
+  options.shapes !== undefined &&
+  (options.shapes.data === undefined || options.shapes.shapes === undefined)
+) {
+  console.error('--shapes needs two quad paths: --shapes data.json shapes.json');
+  console.error(USAGE);
+  process.exit(2);
+}
+if (
+  options.onUnreadShapes !== undefined &&
+  (options.shapes === undefined || !UNREAD_SHAPES.includes(options.onUnreadShapes))
+) {
+  console.error(
+    `--on-unread-shapes needs --shapes and must be one of ${UNREAD_SHAPES.join(', ')}, found ${options.onUnreadShapes}`,
+  );
   console.error(USAGE);
   process.exit(2);
 }
@@ -164,6 +212,66 @@ function orExit(action, what) {
 function refuse(refusal) {
   console.log(JSON.stringify({ ok: false, refusal }, null, 2));
   process.exit(1);
+}
+
+/**
+ * Gate 5's declaration: the host builds the catalogue and the model, then asks the three single
+ * questions and the plan from one file. A catalogue or vocabulary that does not compile is a
+ * reading (stage + problems), not a crash: the gate refused before a question was asked.
+ */
+function queryReading(declaration) {
+  if (declaration === null || typeof declaration !== 'object' || Array.isArray(declaration)) {
+    return { ok: false, stage: 'declaration', error: 'the query declaration must be an object' };
+  }
+  const catalog = declareCatalog(declaration.catalog);
+  if (!catalog.ok) return { ok: false, stage: 'catalog', problems: catalog.problems };
+  const vocabulary = compileModel(catalog.snapshot, declaration.vocabulary);
+  if (!vocabulary.ok) return { ok: false, stage: 'vocabulary', problems: vocabulary.problems };
+  const metrics = declaration.metrics ?? [];
+  const capability = { metrics, model: vocabulary.model };
+  const question = declaration.question ?? { metrics: [], terms: [] };
+  const policy = declaration.policy ?? [];
+  const actor = declaration.actor ?? { id: '', roles: [] };
+  const compiled = metrics.map((metric) => {
+    const reading = compileDeclaredMetric(metric, catalog.snapshot, vocabulary.model);
+    return reading.ok
+      ? {
+          id: metric.id,
+          ok: true,
+          sql: reading.artefact.body.sql,
+          parameters: reading.artefact.body.parameters,
+        }
+      : { id: metric.id, ok: false, refusal: reading.refusal, detail: reading.detail };
+  });
+  let admitted;
+  if (declaration.operation !== undefined) {
+    const operation = declaration.operation;
+    if (
+      operation === null ||
+      typeof operation !== 'object' ||
+      !QUERY_OPERATIONS.includes(operation.operation)
+    ) {
+      return {
+        ok: false,
+        stage: 'operation',
+        error: `operation must name one of ${QUERY_OPERATIONS.join(', ')} and a table`,
+      };
+    }
+    admitted = admitDeclaredOperation(policy, actor, operation.table, operation.operation);
+  }
+  return {
+    ok: true,
+    metrics: compiled,
+    tier: chooseDeclaredTier(question, capability),
+    admitted,
+    plan: assembleAnswerPlan({
+      question,
+      capability,
+      snapshot: catalog.snapshot,
+      policy,
+      actor,
+    }),
+  };
 }
 
 /** Gate 1's declared side: compiled model and folded quads, when the caller supplied them. */
@@ -219,10 +327,7 @@ async function gateDeclarations() {
       );
       process.exit(1);
     }
-    const outcome = orExit(
-      () => assembleConsistency(declaration),
-      `check unit ${options.unit}`,
-    );
+    const outcome = orExit(() => assembleConsistency(declaration), `check unit ${options.unit}`);
     summary.unit = outcome.ok
       ? {
           ok: true,
@@ -236,8 +341,7 @@ async function gateDeclarations() {
   if (options.closure !== undefined) {
     const quads = await readDeclaration(options.closure, 'closure quads');
     const outcome = orExit(
-      () =>
-        materializeDeclaredClosure(quads, { onTruncated: options.onTruncated ?? 'report' }),
+      () => materializeDeclaredClosure(quads, { onTruncated: options.onTruncated ?? 'report' }),
       `close quads ${options.closure}`,
     );
     summary.closure = outcome.ok
@@ -263,6 +367,28 @@ async function gateDeclarations() {
       () => diffDeclaredDocuments(from, to),
       `diff ontologies ${options.diff.from} ${options.diff.to}`,
     );
+  }
+  if (options.shapes !== undefined) {
+    const data = await readDeclaration(options.shapes.data, 'shape data quads');
+    const shapes = await readDeclaration(options.shapes.shapes, 'shape quads');
+    const outcome = orExit(
+      () =>
+        assembleShapeCheck(data, shapes, { onUnreadShapes: options.onUnreadShapes ?? 'report' }),
+      `check shapes ${options.shapes.data} against ${options.shapes.shapes}`,
+    );
+    summary.shapes = outcome.ok
+      ? {
+          ok: true,
+          conforms: outcome.assembly.report.conforms,
+          results: outcome.assembly.report.results.length,
+          focusCensus: outcome.assembly.report.focusCensus,
+          unread: outcome.assembly.unread,
+        }
+      : { ok: false, reason: outcome.reason };
+  }
+  if (options.query !== undefined) {
+    const declaration = await readDeclaration(options.query, 'query declaration');
+    summary.query = orExit(() => queryReading(declaration), `plan query ${options.query}`);
   }
   return summary;
 }
