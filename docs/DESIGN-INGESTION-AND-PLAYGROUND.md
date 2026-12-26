@@ -371,8 +371,9 @@ graph, timeline, plan board, approval queue).
 **Contract.**
 
 - Every displayed number equals the scorer's or the certificate's field. No client-side recomputation.
-- Generative UI is restricted to a controlled component catalogue validated with `ajv` on the server;
-  injected components are refused; CSP and iframe permissions are locked.
+- Generative UI is restricted to a closed component catalogue validated on the server
+  (`validateComponent` over `COMPONENT_CATALOGUE`); injected components are refused by name; the
+  emitted page carries a denying Content Security Policy and no script.
 - Interaction uses AG-UI events (streaming, interrupts, shared state), payloads use OpenUI Lang /
   A2UI shapes; MCP exposes the twelve read-only tools; writes go through a separate scope with an
   idempotency key, a two-step confirmation and a signed approval token
@@ -384,6 +385,54 @@ graph, timeline, plan board, approval queue).
 
 **Non-goals** (recorded so the boundary is not eroded): the portal never certifies, never computes a
 score, and never hides a blocked or gap capability behind animation.
+
+### 7.1 The portal's first slice, as wired in round 175
+
+`packages/cortex-playground` is the package and four pure modules carry the slice; `tools/playground-page.mjs`
+renders the capability-map page from the committed ledger.
+
+**A closed component catalogue.** `components.ts` declares four kinds — `panel` (`title`, children),
+`metric` (`label`, `value`), `badge` (`text`, `tone` ∈ `product`/`instrument`/`blocked`/`gap`) and
+`action` (`id`, `label`, `enabled`) — with every prop required. `validateComponent` collects every
+refusal in one verdict from a closed list: `not-an-object`, `unknown-kind`, `unexpected-prop`,
+`missing-prop`, `bad-prop-type`, `unsafe-text`, `bad-enum`, `children-not-allowed`, `too-deep`
+(four levels) and `too-many-nodes` (64). `renderComponent` returns the refusals and no HTML when the
+tree fails, and otherwise emits script-free HTML with every interpolation escaped by `escapeHtml`.
+`renderPortalPage` wraps the map in a standalone `<!doctype html>` document whose only policy is
+`default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`; a tile whose
+label fails validation aborts the page instead of being printed around.
+
+**The capability map is the ledger, copied.** `capabilityTile` maps one
+`docs/PRODUCT-CAPABILITY-LEDGER.md` row to one tile: `id` is `cap-<index>`, `label` the row's
+capability, `state` and `gated` from the state cell, `checks` the four tick cells and `site` the
+row's site. `capabilityMapComponent` turns tiles into the `panel` + `badge` tree, so the rendered
+tile is the same fact as the ledger row. `capability-map.test.ts` parses the committed 44-row table
+and asserts every tile field equals its row; `tools/playground-page.mjs` prints that page and
+`tools/__tests__/test_playground_page.py` asserts 44 badges for 44 ledger rows and exit 2 on a
+missing `--out` value.
+
+**Approvals are signed, pure and idempotent once.** `approval.ts` seals an `approval`-tagged
+`{id, changeSetHash, actor, at, reason, decision}` payload with `signEvidence` (HMAC-SHA256 over
+canonical JSON, constant-time compare inside `verifyEvidence`). `verifyApprovalToken` reports shape
+problems before touching the signature and refuses with `malformed`, `missing-field`,
+`bad-decision` or `bad-signature`. `applyApproval` returns a new frozen state; re-applying a token
+whose canonical payload digest is already recorded returns `replay: true` with the very same state
+object, and a different payload under an already-recorded id is refused as `conflict`.
+
+**External frame for the portal slice.** AG-UI 1.0 defines the run lifecycle the portal will speak:
+`RUN_STARTED`, `STATE_SNAPSHOT` (a wholesale replace), `STATE_DELTA` (an RFC 6902 patch),
+`RUN_FINISHED` with `outcome: { type: "interrupt", interrupts: [...] }` or `RUN_ERROR`, and a resume
+by starting a new run whose input carries a `resume` array addressing every open interrupt; its
+state page warns that state events are remote writes an application MUST validate before rendering.
+A2UI v0.9.1 keeps the same posture with JSONL messages (`surfaceUpdate`, `dataModelUpdate`,
+`beginRendering`, `deleteSurface`, `userAction`), a flat adjacency-list component buffer and a
+client catalogue an agent may not exceed. OpenUI Lang is the compact line-oriented variant
+(`identifier = Expression`, `root` first, streaming-first, unknown components reported as
+correctable errors, up to 67% fewer tokens than JSON). MCP Apps (SEP-1865) adds the sandbox side:
+`ui://` resources rendered in a permission-restricted iframe with a default-deny CSP and JSON-RPC
+over `postMessage`. This slice implements the server-side catalogue, the ledger-faithful map and the
+idempotent approval state; the AG-UI transport, upload portal, Q&A and reasoning surfaces remain
+the next slices.
 
 ## 8. What we deliberately do not replicate
 
@@ -408,48 +457,37 @@ score, and never hides a blocked or gap capability behind animation.
 
 R169 closes E1–E3 for the four built-in formats; round 174 closes E4 (six gates wired, every
 refusal stage observed by a test that breaks the gate) and E5 (mutated, missing and wrong-key
-certificates refused by the independent checker; nine scope bindings checked). E6 remains open
-with `cortex-playground`.
+certificates refused by the independent checker; nine scope bindings checked). Round 175 closes E6
+for the portal's first slice: an injected component is refused by `components.test.ts`, a
+capacity-map tile equals its ledger row by `capability-map.test.ts`, and an approval replay returns
+the same state object by `approval.test.ts`. The remaining portal surfaces (upload portal, Q&A,
+ontology reasoning, memory cards, dual-store sync) are not part of E6 and stay open.
 
-## 10. Status after round 174
+## 10. Status after round 175
 
-- Package: `packages/cortex-ingestion` — 139 tests / 15 files, 100% statements/branches/functions/lines
-  on every executable file; `contracts.ts` and `index.ts` are recorded as nothing-to-execute.
-  Round 174 added `src/assembly/certificate.ts` (23 tests). `cortex-core` added
-  `src/ontology/certification.ts` (17 tests, 100% on all four measures); the kernel manifest is
-  now 73 guaranteed exports and `ONTOLOGY_CAPABILITIES` 124 rows (O-122 four-level ladder, O-123
-  anchor before verification, O-124 signed attestation before certification).
-- CLI: `node tools/cortex-ingest.mjs <uri> --tenant T --workspace W [--format hint]
-[--ontology document.json] [--fold quads.json [--policy default-graph|refuse]]
-[--learn config.json [--ground ids.json]] [--unit unit.json]
-[--closure quads.json [--on-truncated report|refuse]] [--diff from.json to.json]
-[--shapes data.json shapes.json [--on-unread-shapes report|refuse]] [--query query.json]
-[--proposal proposal.json] [--paired-gate pairs.json]
-[--certification steps.json --key-env VAR] [--certify evidence.json --key-env VAR]
-[--check-certificate certificate.json --key-env VAR [--expect bindings.json]]`; the
-  tool is the host that supplies `readSource` and reads every declaration file, so `src/` stays
-  free of `node:*`. Gate readings (`--ontology`, `--fold`, `--unit`, `--closure`, `--diff`,
-  `--shapes`, `--query`, `--proposal`, `--paired-gate`, `--certification`, `--certify`,
-  `--check-certificate`) are reported in the summary, including when the gate refuses. Gate 6
-  readings take their key only from the environment variable named by `--key-env`; missing key
-  configuration is exit 1 and a usage error (for example `--expect` without
-  `--check-certificate`) is exit 2.
-- Conformance readings: W3C SHACL 1.0 core 121 files / 98 cases, 98/98 partial and full, blocked 0;
-  W3C SHACL 1.2 core 197 files / 173 cases, 173/173 partial and full, blocked 0. SHACL-SPARQL is
-  out of scope and refused by name (`sh:sparql` in `unread`), not counted as a pass. Gate 6 has no
-  external conformance suite; its measure is `certificate.test.ts`, which breaks each of the five
-  refusal stages and mutates a sealed certificate in every named way (wrong key, changed binding,
-  missing binding, unsupported version, malformed value).
-- Export census: the 35 assembly types are recorded as the `ingestion-assembly-surface` debt group
-  (23 → 35, the 14 new gate 6 names offset by 2 existing assembly types gaining their caller) and
-  the 14 SPI types as `ingestion-spi-surface`; every runtime export has a caller (gate 6:
-  `assemblePairedGate`, `assembleProposal`, `decideDeclaredProposal`, `certificateBindingsOf`,
-  `sealCertificate`, `verifyCertificate` → the CLI tool; kernel certification's four runtime
-  functions likewise). `ontology-public-surface` 248 → 258 (the certification record types) and
-  the totals 1,167 → 1,189 orphans in 32 groups (`exports` 2,733 → 2,770, `withCaller`
-  1,566 → 1,581).
-- Bundle: the `./ontology` subpath grew 77,285 → 78,915 B gzip (+1,630 B, +2.1%) and the root
-  62,021 → 62,788 B gzip (+767 B) with `certification.ts`; `tools/bundle-guard-core-baseline.json`
-  was re-derived so the 2% allowance sits on the new base.
-- Not yet: `cortex-playground`, the LLM proposer path (an external draft can already be passed as
-  `proposal`), and decoders beyond the four built-in formats.
+- Packages: `packages/cortex-ingestion` — 139 tests / 15 files, 100% on every executable file;
+  `cortex-core` — 114 files / 2,731 tests, kernel manifest 73 guaranteed exports and 124 capability
+  rows. Round 175 adds `packages/cortex-playground` — 43 tests / 4 files (`components.test.ts` 18,
+  `capability-map.test.ts` 6, `approval.test.ts` 16, `portal.test.ts` 3), 100% on statements,
+  branches, functions and lines for all four executable modules; `index.ts` is recorded as
+  nothing-to-execute. `tools/playground-page.mjs` renders the capability-map page from the ledger
+  (44 tiles), covered by `tools/__tests__/test_playground_page.py`.
+- Tool: `node tools/playground-page.mjs [--out FILE]` prints (or writes) the standalone capability
+  map page; usage error (a missing `--out` value) exits 2.
+- Conformance readings: W3C SHACL 1.0 core 98/98 partial and full, SHACL 1.2 core 173/173 partial
+  and full, blocked 0; gate 6 has no external suite and is measured by `certificate.test.ts`.
+  The portal slice has no external UI benchmark; its measure is the three E6 tests plus the
+  43-test suite, and the external protocol references (AG-UI 1.0, A2UI v0.9.1, OpenUI Lang,
+  MCP Apps SEP-1865) are cited in §7.1 as the frame, not as a conformance claim.
+- Export census: the 34 published playground names are the `playground-surface` debt group; the
+  totals are 1,222 orphans in 33 groups (`exports` 2,811, `withCaller` 1,589,
+  `referencedLocally` 1,019, `unreferenced` 203); every runtime export has a caller
+  (`renderPortalPage` and `capabilityTiles` → `tools/playground-page.mjs`; the rest → the suite
+  and the README example).
+- Gates: `manual:check` 11 pages / 92 examples (the eleventh page is this package's README, at
+  19 known specifiers); `install-smoke` 7 packages / 1,161 files / 5,166 KiB (playground 18 files
+  24 KiB); coverage gate 354 files on four dimensions (26 exempt, 0 ratcheted); capability ledger
+  44 rows, 0 gap.
+- Not yet: the AG-UI event transport and the upload portal, knowledge Q&A, ontology reasoning,
+  memory cards and dual-store sync for `cortex-playground`; the LLM proposer path; decoders beyond
+  the four built-in formats.

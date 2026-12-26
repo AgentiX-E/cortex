@@ -1,0 +1,57 @@
+{
+  "name": "@agentix-e/cortex-playground",
+  "version": "0.1.0",
+  "description": "cortex-playground — the portal over cortex ingestion and the kernel: validated components, the capability map and idempotent human approvals",
+  "keywords": [
+    "ai",
+    "agents",
+    "memory",
+    "knowledge",
+    "portal",
+    "human-in-the-loop",
+    "generative-ui"
+  ],
+  "license": "MIT",
+  "author": "Lambertyan",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/AgentiX-E/cortex.git",
+    "directory": "packages/cortex-playground"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "rm -rf dist tsconfig.build.tsbuildinfo && tsc -p tsconfig.build.json",
+    "test": "vitest run --coverage",
+    "lint": "eslint src/",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "rm -rf dist *.tsbuildinfo coverage"
+  },
+  "dependencies": {
+    "@agentix-e/cortex-core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@vitest/coverage-v8": "^5.0.5",
+    "eslint": "^9.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^5.0.5"
+  }
+}

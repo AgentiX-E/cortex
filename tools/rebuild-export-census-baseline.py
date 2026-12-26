@@ -79,6 +79,26 @@ RATIONALE = {
         "signature unnameable, and the day a playground route consumes the outcomes or the "
         "certificate bindings directly the group shrinks."
     ),
+    "playground-surface": (
+        "The published surface of `@agentix-e/cortex-playground`, landed in round 175 as the E6 "
+        "portal slice: the closed component catalogue (`COMPONENT_KINDS`, `BADGE_TONES`, "
+        "`COMPONENT_CATALOGUE`, `escapeHtml`, `validateComponent`, `renderComponent`), the "
+        "capability-map projection (`CAPABILITY_STATES`, `capabilityTile`, `capabilityTiles`, "
+        "`capabilityMapComponent`) and the approval token (`APPROVAL_DECISIONS`, `APPROVAL_KIND`, "
+        "`EMPTY_APPROVAL_STATE`, `signApproval`, `verifyApprovalToken`, `applyApproval`), with "
+        "the type names a host reads off a verdict, a tile, a problem or a state. A type that "
+        "appears only in its own signatures, in the public barrel and in the 43-test suite has no "
+        "caller for the census to count -- the position `ingestion-spi-surface` and "
+        "`ingestion-assembly-surface` occupy. `renderPortalPage` is the one runtime export whose "
+        "only caller today is the README's manual example (`manual:check` compiles 11 pages / 92 "
+        "examples); the other runtime functions have test callers only (`capability-map.test.ts` "
+        "reads the committed ledger and checks each tile equals its row, `components.test.ts` "
+        "breaks every refusal kind, `approval.test.ts` replays a token and `portal.test.ts` "
+        "refuses the page around a refused tile). Recorded as debt rather than deleted because "
+        "removing `export` from a type a published signature names would make the signature "
+        "unnameable, and the day a browser route or an MCP surface calls the catalogue and the "
+        "approval queue the runtime part of this group gains product callers."
+    ),
     "layered-memory-api": "The L2 record contract and the zero-cost producer of `DESIGN-LAYERED-MEMORY.md` T2. `extractiveSessionSummary` is the no-model summary \u00a77 asks a paid producer to be paired against: deterministic, provenance-carrying and bounded by a declared character ceiling. `createLazySessionSummaries` is the `(sessionId, promptVersion)` memo the design specifies -- single-flight, failure not memoised, and every returned record checked for key, prompt version, non-empty provenance and a text that is not blank -- with `erase(sessionId)` as the one forgetting hook it owns. `LayerFailure` and the `LayerError` / `LayerErrorKind` / `DerivedRecord` / `SessionSummary` / `MemoryLayer` shapes are what a host names to catch a refusal by `kind` instead of matching a message. Their only in-repo readers are `layers.test.ts` (24 tests, 100/100/100/100) and the public-entry import, because the layer is not wired into the prompt yet: \u00a76 refuses a layer that cannot show an erasure surface and isolation, and that wiring is the next T2 step. Recorded as debt rather than deleted because deleting them would delete the baseline a paired reading needs; the day the partition and erasure surface land, these gain product callers and the group shrinks. Update (T2 remainder, T4, 2026-12-24): `extractiveProfiles` is the deterministic L3 fold (declared atom kinds only, ordered union of atom provenance as `sourceTurnIds`, printed atom ids in `sourceAtomIds`, no model call); every derived record also reports `promptDigest` (FNV-1a of the producer prompt, never the text); `createLazySessionSummaries` accepts a `createLayerTrace` for pre-call quota admission (`maxCalls`, `maxChars`, `maxCostCny`) and content-free events; `createLayeredSummaryStore` and `createLayeredProfileStore` are isolation-filtered `TextEraser` surfaces and both are registered in `DisclosureSession`'s erasure census (`summaries` and `profiles` on `ErasureRecord`), so the erasure path is a product caller; `partitionedBuildPrompt` can relocate the exact `routeInstructions` bytes into the stable prefix while `buildPrompt` stays byte-identical; readers are `layers.test.ts`, `layer-prompt.test.ts`, `layer-store.test.ts`, `layer-trace.test.ts` (62 tests, 100/100/100/100 across the four files), the erasure suites and the compiled manual sections \u00a76.14.4/\u00a76.14.5. Update (model producer, 2026-12-24): `createModelSessionSummarizer` is the opt-in L2 model producer (`llm-summary-v1:<model>` default memo version, `promptDigest` over version and template, provenance for printed turns, refusals as `LayerFailure`, signal forwarded to `LLM.complete` which now cancels the transport); its readers are `layer-model.test.ts` (13 tests, 100/100/100/100), the public-entry import and manual section 6.14.6, and the product default remains the extractive producer until a lazy rollout cap is registered.",
 
     "host-integration-api": (
@@ -359,6 +379,7 @@ GROUP_ORDER = [
     "host-integration-api",
     "ingestion-spi-surface",
     "ingestion-assembly-surface",
+    "playground-surface",
 ]
 
 # The three single-file groups, matched by suffix so a package rename does not silently
@@ -440,6 +461,8 @@ def category(orphan: str) -> str:
         return "ingestion-assembly-surface"
     if "cortex-ingestion/" in path:
         return "ingestion-spi-surface"
+    if "cortex-playground/" in path:
+        return "playground-surface"
     # Issue #8's host integration surface: the corpus snapshot contract and the reference in-memory
     # adapter. Both are host-facing APIs whose caller is a deployment rather than this repository, so
     # the census counts them as orphans exactly as it counts `PgStorage` and the manual's compiled

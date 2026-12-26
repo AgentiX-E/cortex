@@ -109,6 +109,10 @@
     "cortex-ingestion/src/spi/contracts.ts": {
       "kind": "nothing-to-execute",
       "reason": "The SPI contract file: type declarations only (`SourceRef`, `NormalisedChunk`, `Decoder`, `FormatDetector`, `IngestionPorts` and the rest) plus a closed refusal-reason union, all erased at compile time. It emits no runtime code; the behaviour that uses these shapes is measured in `ingest.ts`, `registry.ts` and `anchors`. Round 169."
+    },
+    "cortex-playground/src/index.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "The package entry point: `export ... from` only. A re-export produces no counter under the v8 provider, so the file reports 0/0 while every module it names is measured on its own entry. Round 175."
     }
   },
   "files": {

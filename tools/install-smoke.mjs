@@ -71,7 +71,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
 
 /** The packages this repository publishes, in dependency order. */
-const PACKAGES = ['cortex-core', 'cortex-storage', 'cortex-ai', 'cortex-eval', 'cortex-memory', 'cortex-ingestion'];
+const PACKAGES = ['cortex-core', 'cortex-storage', 'cortex-ai', 'cortex-eval', 'cortex-memory', 'cortex-ingestion', 'cortex-playground'];
 
 /** Every finding this tool can print. A code is a name for a defect, not a message. */
 const CODES = [

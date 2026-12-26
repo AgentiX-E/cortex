@@ -110,6 +110,7 @@ list that reads uniformly at full strength is the one thing this file must not b
 | `@agentix-e/cortex-ai` | Model adapters, one subpath per dependency profile: `.` remote OpenAI-compatible (needs only `fetch`), `./local` transformers.js (optional peer), `./web` the browser's built-in model (no dependency at all) |
 | `@agentix-e/cortex-memory` | Composition layer: wires `cortex-core`'s value gates into one conformance-passing `MemorySystem`; `./ontology` is the standalone ontology gate (a value, no store) |
 | `@agentix-e/cortex-ingestion` | Extraction carrier: format-agnostic decoders into code-point-anchored chunks, a refusal-driven adapter registry, physical anchors and a column catalogue — feeds `cortex-core`'s pure kernels, judges nothing itself |
+| `@agentix-e/cortex-playground` | Portal over ingestion and the kernel: a closed component catalogue validated on the server, the capability map copied from the ledger, and idempotent HMAC-signed human approvals |
 | `@agentix-e/cortex-eval` | Scientific evaluation harness (metrics, t-test, ablation) + LongMemEval-style mini benchmark |
 
 ## Quick Start

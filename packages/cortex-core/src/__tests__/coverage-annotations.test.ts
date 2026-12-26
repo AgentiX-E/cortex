@@ -400,13 +400,15 @@ describe('the coverage-ignore annotation set is pinned', () => {
     const packages = new Set(sourceFiles().map(packageOf));
     // `cortex-ingestion` was added when it landed in round 169: six packages, no ignore
     // annotations to scan yet, and the list is still a deliberate edit so a seventh cannot
-    // arrive unscanned.
+    // arrive unscanned. `cortex-playground` was added when it landed in round 175, making
+    // eight, and it carries no ignore annotations either.
     expect([...packages].sort()).toEqual([
       'cortex-ai',
       'cortex-core',
       'cortex-eval',
       'cortex-ingestion',
       'cortex-memory',
+      'cortex-playground',
       'cortex-storage',
     ]);
   });

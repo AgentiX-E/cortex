@@ -180,6 +180,28 @@ importers:
         specifier: ^5.0.5
         version: 5.0.5(@types/node@22.20.1)(@vitest/coverage-v8@5.0.5)(vite@7.3.8(@types/node@22.20.1)(tsx@4.23.12))
 
+  packages/cortex-playground:
+    dependencies:
+      '@agentix-e/cortex-core':
+        specifier: workspace:*
+        version: link:../cortex-core
+    devDependencies:
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.1
+      '@vitest/coverage-v8':
+        specifier: ^5.0.5
+        version: 5.0.5(vitest@5.0.5)
+      eslint:
+        specifier: ^9.0.0
+        version: 9.39.5
+      typescript:
+        specifier: ^5.7.0
+        version: 5.9.3
+      vitest:
+        specifier: ^5.0.5
+        version: 5.0.5(@types/node@22.20.1)(@vitest/coverage-v8@5.0.5)(vite@7.3.8(@types/node@22.20.1)(tsx@4.23.12))
+
   packages/cortex-storage:
     dependencies:
       '@agentix-e/cortex-core':
