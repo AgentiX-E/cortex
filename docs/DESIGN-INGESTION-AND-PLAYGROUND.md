@@ -1,15 +1,18 @@
 # Ingestion and playground: extraction as a carrier, judgement in the kernel, a portal over both
 
-**Status:** two slices landed. Round 169: `@agentix-e/cortex-ingestion` exists as a package — the
+**Status:** three slices landed. Round 169: `@agentix-e/cortex-ingestion` exists as a package — the
 SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), four built-in decoders
 (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors (`src/anchors/anchor.ts`), the physical
 catalogue (`src/catalog/catalog.ts`) and `ingest` (`src/ingest.ts`). Round 170: the assembly layer
 (`src/assembly/`) wires the ontology learning chain to the kernel — `declareChunkDocuments`
 (gate 1's `declareDocuments`) and `assembleLearning` (`extractCandidates` → `declareTypeSpace` /
 `typeClaims` → `discoverEdges` → `cueProposal` → `admitLearning`) — with declarations supplied by
-the caller and surfaced refusals per stage. 73 tests, 100% measured coverage on every executable
-file. `cortex-playground` is designed here and **not implemented**; its first slice is the next
-step. The Chinese plan and its progress table are in `cortex-docs`
+the caller and surfaced refusals per stage. Round 171: gate 1 is complete in the seam —
+`compileDeclaredOntology` (`compileOntology`) and `foldDeclaredQuads` (`foldNamedGraphs`, policy
+required) — and the grounding chain lands as `assembleGrounding` (`declareIds` → `groundMentions`)
+with `termMentions` reading a learning report's admitted terms as surfaces. 87 tests, 100% measured
+coverage on every executable file. `cortex-playground` is designed here and **not implemented**;
+its first slice is the next step. The Chinese plan and its progress table are in `cortex-docs`
 (`docs/PLAN-INGESTION-PLAYGROUND.md`).
 
 ## 1. What this document decides
@@ -108,7 +111,7 @@ The six gates are assembly, not new logic: each one calls kernel functions and r
 
 | Gate | Calls | State |
 | --- | --- | --- |
-| 1 parse | `declareDocuments`, `compileOntology`, `foldNamedGraphs` | partial: decode, span check and `declareDocuments` wired (`declareChunkDocuments`); `compileOntology` / `foldNamedGraphs` pending |
+| 1 parse | `declareDocuments`, `compileOntology`, `foldNamedGraphs` | wired: decode, span check and `declareDocuments` (`declareChunkDocuments`); `compileOntology` (`compileDeclaredOntology`); `foldNamedGraphs` (`foldDeclaredQuads`, policy required) |
 | 2 consistency | `checkFact`, `checkEdge`, `buildKnowledgeUnit`, `licensedEdgeTypes` | pending |
 | 3 closure | `materializeRl`, `diffDocuments`, `fingerprintQuads` | pending |
 | 4 shapes | `validateShapes` (+ W3C SHACL core suite as the conformance measure) | pending |
@@ -149,6 +152,37 @@ declares `['is', 'a', 'kind', 'of']` and states why.
 The CLI runs the same chain: `node tools/cortex-ingest.mjs <uri> --learn config.json`, where the
 JSON file is `{ candidates, types, rules, proposal? }`. Nothing is defaulted by the tool; a missing
 file or a refused stage exits 1 with the named reason.
+
+### 6.2 Gate 1's declared side and the grounding chain, as wired in round 171
+
+Gate 1 has two more calls beside reading the corpus, and both are seams here rather than logic:
+
+- `compileDeclaredOntology(document)` passes the caller's `OntologyDocument` to `compileOntology`:
+  one class shape per class, property constraints for properties whose domain is that class (a
+  property whose domain names a class outside the document contributes no shape), and a fingerprint
+  over the OWL and SHACL projections that is independent of input order. No runtime validation is
+  added here — the kernel's projection is the only authority on the model.
+- `foldDeclaredQuads(quads, policy)` passes host-held graph quads to `foldNamedGraphs`. The policy
+  is a **required** argument: the kernel defaults to `default-graph`, and repeating that default at
+  the seam would let a host silently fold a named graph — the failure `refuse` exists to expose.
+  Graph components are reported by canonical term key (`@default`, `I<urn:…>`); identical triples
+  from two graphs collapse to one while `counts` keeps both.
+
+**The grounding chain.** `assembleGrounding(declaration, mentions)` runs `declareIds` and then
+`groundMentions`, stopping at the first step that refuses and naming it: `ids` carries the kernel's
+`IdProblem[]` (a duplicate identifier or empty label is a broken vocabulary, not an unknown term),
+`mentions` the `not-a-list` reason. `termMentions(report)` reads a `LearningReport`'s admitted
+terms' `form` — the spelling the corpus carried, not the folded key — so the grounding report's
+`index` is the index in `report.terms` and every surface comes back byte for byte. `fabricated` is
+the kernel's literal `0`, and an ambiguous label is held with every candidate identifier named;
+SPIRES reports identifier accuracy with a fabricated-identifier count of zero on the same premise
+(98/100 GO identifiers with GPT-3.5-turbo through ontology grounding against 3/100 from direct
+prompting; Caufield et al., 2024).
+
+The CLI's declared flags: `--ontology document.json`, `--fold quads.json [--policy P]`, and
+`--ground ids.json` (requires `--learn`, because a mention is only evidence once a term has been
+admitted). A refused grounding stage exits 1 with the named refusal; an unreadable declaration file
+or a document the kernel cannot iterate exits 1 with a host error; usage errors exit 2.
 
 ## 7. `cortex-playground`: portal over ingestion and the kernel
 
@@ -197,17 +231,20 @@ score, and never hides a blocked or gap capability behind animation.
 
 R169 closes E1–E3 for the four built-in formats and records the remaining gates as the plan.
 
-## 10. Status after round 170
+## 10. Status after round 171
 
-- Package: `packages/cortex-ingestion` — 73 tests, 100% statements/branches/functions/lines on every
-  executable file; `contracts.ts` and `index.ts` are recorded as nothing-to-execute. Round 170 added
-  `src/assembly/documents.ts` and `src/assembly/learning.ts` (11 tests).
-- CLI: `node tools/cortex-ingest.mjs <uri> --tenant T --workspace W [--format hint] [--learn config.json]`
-  prints the bundle summary and, with `--learn`, the learning report; the tool is the host that
-  supplies `readSource` and reads the declaration file, so `src/` stays free of `node:*`.
-- Export census: the 15 SPI types are recorded as the `ingestion-spi-surface` debt group and the 5
-  assembly types as `ingestion-assembly-surface`; every runtime export has a caller (`ingest` and
-  `assembleLearning` → the CLI tool, `declareChunkDocuments` → `learning.ts`, decoders → the
-  built-in registry, anchors and catalogue → `ingest.ts`).
-- Not yet: `cortex-playground`, gates 2–6, grounding (`declareIds` / `groundMentions`), and the LLM
+- Package: `packages/cortex-ingestion` — 87 tests / 10 files, 100% statements/branches/functions/lines
+  on every executable file; `contracts.ts` and `index.ts` are recorded as nothing-to-execute.
+  Round 171 added `src/assembly/ontology.ts` and `src/assembly/grounding.ts` (6 + 8 tests).
+- CLI: `node tools/cortex-ingest.mjs <uri> --tenant T --workspace W [--format hint]
+  [--ontology document.json] [--fold quads.json [--policy default-graph|refuse]]
+  [--learn config.json [--ground ids.json]]`; the tool is the host that supplies `readSource` and
+  reads every declaration file, so `src/` stays free of `node:*`.
+- Export census: the 15 SPI types are recorded as the `ingestion-spi-surface` debt group and the 9
+  assembly types as `ingestion-assembly-surface`; every runtime export has a caller (`ingest`,
+  `assembleLearning`, `compileDeclaredOntology`, `foldDeclaredQuads`, `assembleGrounding` and
+  `termMentions` → the CLI tool, `declareChunkDocuments` → `learning.ts`, decoders → the built-in
+  registry, anchors and catalogue → `ingest.ts`). The fold types (`FoldPolicy`, `FoldReading`,
+  `GraphQuad`, `foldNamedGraphs`) left `ontology-public-surface` because they now have a caller.
+- Not yet: `cortex-playground`, gates 2–6, the four-level certification wiring, and the LLM
   proposer path (an external draft can already be passed as `proposal`).

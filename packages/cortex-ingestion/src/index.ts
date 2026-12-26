@@ -46,6 +46,14 @@ export { profileTable } from './catalog/catalog.js';
 export { ingest } from './ingest.js';
 export type { IngestionBundle, IngestionOutcome } from './ingest.js';
 export { declareChunkDocuments } from './assembly/documents.js';
+export { compileDeclaredOntology, foldDeclaredQuads } from './assembly/ontology.js';
+export { assembleGrounding, termMentions } from './assembly/grounding.js';
+export type {
+  GroundingAssembly,
+  GroundingOutcome,
+  GroundingRefusal,
+  GroundingStage,
+} from './assembly/grounding.js';
 export { assembleLearning } from './assembly/learning.js';
 export type {
   LearningAssembly,

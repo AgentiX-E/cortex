@@ -82,6 +82,62 @@ The stopword list is a declaration, not a convenience: with `of` and `kind` left
 protease` becomes a typed multi-word key that consumes the `is a kind of` cue, and the edge
 silently disappears. Declare the vocabulary your corpus should be read with.
 
+## Grounding terms and compiling the declared model
+
+`assembleGrounding(ids, mentions)` runs the grounding chain: `declareIds` over the caller's closed
+identifier set, then `groundMentions` over the mention batch. A refusal names the step that refused
+(`ids` carries the kernel's `IdProblem[]`, `mentions` the `not-a-list` reason). `termMentions(report)`
+reads a `LearningReport`'s admitted terms as surfaces — the spellings the corpus carried, not the
+folded keys — so the report's `index` is the index in `report.terms` and every surface comes back
+byte for byte. `fabricated` is the kernel's literal `0`, and an ambiguous label is held with every
+candidate identifier named, never guessed.
+
+The other two gate 1 calls are seams here too: `compileDeclaredOntology(document)` compiles a
+declared `OntologyDocument` into class shapes and a fingerprint (order-independent), and
+`foldDeclaredQuads(quads, policy)` folds host-held graph quads into one canonical triple set with
+its per-graph provenance, or refuses any non-default graph under `'refuse'`. The policy is a
+required argument: folding a named graph silently is the failure the `refuse` policy exists to make
+visible.
+
+```ts
+import {
+  assembleGrounding,
+  compileDeclaredOntology,
+  foldDeclaredQuads,
+  termMentions,
+} from '@agentix-e/cortex-ingestion';
+import type { LearningReport, OntologyDocument } from '@agentix-e/cortex-core/ontology';
+
+declare const report: LearningReport;
+
+const model: OntologyDocument = {
+  id: 'urn:onto:enzyme',
+  classes: [{ id: 'urn:onto:Enzyme', label: 'Enzyme' }],
+  properties: [
+    {
+      id: 'urn:onto:mass',
+      kind: 'datatype',
+      domain: 'urn:onto:Enzyme',
+      range: 'http://www.w3.org/2001/XMLSchema#double',
+      maxCount: 1,
+    },
+  ],
+};
+const compiled = compileDeclaredOntology(model); // compiled.shapes.shapes, compiled.fingerprint
+
+const grounded = assembleGrounding(
+  [{ id: 'urn:enzyme:kinase', label: 'kinase', aliases: ['kinase domain'] }],
+  termMentions(report),
+);
+if (grounded.ok) {
+  // grounded.grounding.report.grounded / .held; fabricated is the literal 0
+} else {
+  console.error(grounded.refusal.stage, grounded.refusal); // 'ids' or 'mentions'
+}
+
+const folded = foldDeclaredQuads([], 'refuse'); // reading.refused ? reading.reason : reading.provenance
+```
+
 ## Built-in formats
 
 | format       | chunk unit                                | cells                                    | notes                                                   |
