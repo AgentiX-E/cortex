@@ -41403,7 +41403,7 @@ So the prompts are the same bytes and the whole of the delta is the reader's rea
 11 up / 9 down among themselves — `IE` 4/4, `MR` 3/4, `TR` 4/1, `ABS` 0/0, p = 0.82 — which is the draw the
 temperature-zero endpoint repeats. The one cell that changed is `KU`: **8 up / 1 down, p = 0.039**, majority
 65 → 71. The single loss is `41698283` (4 → 3), and the six stable stale-value failures the anatomy named stay
-converted (`6a1eabeb`, `852ce960`, `69fee5aa`, `ba61f0b9` 4/4; `a2f3aa27` 4/4 here; `07741c45` 0/4 still).
+converted (`6a1eabeb`, `69fee5aa`, `ba61f0b9` 4/4; `a2f3aa27` 4/4 here; `852ce960` 3/4; `07741c45` 0/4 still).
 The prediction in §13.386 was `KU` 98.26%; the full roster reads 97.92% — the pair's +9.03 on 72 questions
 holds at +8.68 on the same 72 inside the 500.
 

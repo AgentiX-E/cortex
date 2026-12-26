@@ -147,7 +147,7 @@ The full-roster confirmation named in §8 landed in run `51833999963` (head `bf9
 | --- | --- | ---: | --- |
 | `S1` pooled | ≥ 91.0% | **94.55%** (1,891/2,000; `472 / 476 / 471 / 472` against 93.25% / `463 / 465 / 470 / 467`) | pass |
 | `K2` on the 72 `KU` questions inside the 500 | pooled `KU` delta ≥ +3.0 | **257 -> 282 / 288** (89.24% -> 97.92%, +8.68 points, +25) | pass |
-| `K3` stability | ≥ 3 of the 6 stable failures convert | five stay converted (`6a1eabeb`, `852ce960`, `69fee5aa`, `ba61f0b9` 4/4; `a2f3aa27` 4/4; `07741c45` 0/4) | pass |
+| `K3` stability | ≥ 3 of the 6 stable failures convert | five stay converted (`6a1eabeb`, `69fee5aa`, `ba61f0b9` 4/4; `a2f3aa27` 4/4; `852ce960` 3/4; `07741c45` 0/4) | pass |
 | `K4` cost | prompt ≤ 1.05x; completion ≤ +1,200; feature side ≤ 15 CNY | **5,946.7** prompt tokens (5,939.1, +0.13%); **814.0** completion (745.1, +68.9); feature+judge **8.36 CNY** (7.92, +0.44) | pass |
 | `K5` population | 500 × 4, all capabilities | 500, 4, `IE`/`MR`/`KU`/`TR`/`ABS` | pass |
 
