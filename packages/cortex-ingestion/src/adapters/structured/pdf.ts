@@ -286,16 +286,61 @@ type PdfObject = {
   readonly stream: Uint8Array | undefined;
 };
 
-const OBJECT_HEAD = /(\d+)\s+(\d+)\s+obj\b/g;
+const DIGITS = '0123456789';
+const WORD_CHAR = /[A-Za-z0-9_]/;
 const STREAM_HEAD = />>\s*stream(?:\r\n|\n|\r)/g;
+
+/** Walk backwards over whitespace; returns the index it stopped at. */
+function skipWhitespaceBack(text: string, from: number): number {
+  let at = from;
+  while (at > 0 && WHITESPACE.includes(text.charAt(at - 1))) at -= 1;
+  return at;
+}
+
+/** Walk backwards over digits; returns the index it stopped at. */
+function skipDigitsBack(text: string, from: number): number {
+  let at = from;
+  while (at > 0 && DIGITS.includes(text.charAt(at - 1))) at -= 1;
+  return at;
+}
+
+/**
+ * Parse `N G obj` ending at the `obj` token at `at`, walking backwards without a regular expression
+ * so a long run of digits cannot make the scan quadratic. Returns the header start and object number.
+ */
+function objectHeadBefore(
+  text: string,
+  at: number,
+): { readonly start: number; readonly number: number } | null {
+  const tokenStart = skipWhitespaceBack(text, at);
+  if (tokenStart === at) return null;
+  const generationStart = skipDigitsBack(text, tokenStart);
+  if (generationStart === tokenStart) return null;
+  const betweenStart = skipWhitespaceBack(text, generationStart);
+  if (betweenStart === generationStart) return null;
+  const numberStart = skipDigitsBack(text, betweenStart);
+  if (numberStart === betweenStart) return null;
+  return { start: numberStart, number: Number(text.slice(numberStart, betweenStart)) };
+}
 
 /** Scan every indirect object, stepping over stream payloads so their bytes are not parsed. */
 function scanObjects(text: string, bytes: Uint8Array): Map<number, PdfObject> {
   const objects = new Map<number, PdfObject>();
-  OBJECT_HEAD.lastIndex = 0;
-  for (let head = OBJECT_HEAD.exec(text); head !== null; head = OBJECT_HEAD.exec(text)) {
-    const number = Number(head[1]);
-    const bodyStart = head.index + head[0].length;
+  let cursor = 0;
+  while (cursor < text.length) {
+    const at = text.indexOf('obj', cursor);
+    if (at === -1) break;
+    if (WORD_CHAR.test(text.charAt(at + 3))) {
+      cursor = at + 3;
+      continue;
+    }
+    const head = objectHeadBefore(text, at);
+    if (head === null) {
+      cursor = at + 3;
+      continue;
+    }
+    const number = head.number;
+    const bodyStart = at + 3;
     const endobj = text.indexOf('endobj', bodyStart);
     if (endobj === -1) throw new PdfFailure(`object ${number} has no endobj`);
     STREAM_HEAD.lastIndex = bodyStart;
@@ -308,10 +353,10 @@ function scanObjects(text: string, bytes: Uint8Array): Map<number, PdfObject> {
       const after = text.indexOf('endobj', endstream + 'endstream'.length);
       if (after === -1) throw new PdfFailure(`object ${number} has no endobj after its stream`);
       objects.set(number, { dict, stream: bytes.subarray(dataStart, endstream) });
-      OBJECT_HEAD.lastIndex = after + 'endobj'.length;
+      cursor = after + 'endobj'.length;
     } else {
       objects.set(number, { dict: text.slice(bodyStart, endobj), stream: undefined });
-      OBJECT_HEAD.lastIndex = endobj + 'endobj'.length;
+      cursor = endobj + 'endobj'.length;
     }
   }
   return objects;

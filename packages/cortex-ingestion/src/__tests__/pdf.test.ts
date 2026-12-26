@@ -529,6 +529,27 @@ describe('pdf stream filters and structural refusals', () => {
     expect(decodeWith('az~>')).toBe('pdf: ASCII85 stream has an invalid character (byte 122)');
   });
 
+  it('scans object headers linearly and ignores look-alike tokens', () => {
+    const lines = [
+      '%PDF-1.4',
+      'endobj',
+      'x obj',
+      'x12 obj',
+      'x 12 obj',
+      '1 0 objx',
+      '1 0 obj',
+      '<< /Type /Page /Contents 2 0 R >>',
+      'endobj',
+      '2 0 obj',
+      '<< >>',
+      'stream',
+      'BT (linearly) Tj ET',
+      'endstream',
+      'endobj',
+    ];
+    expect(textOf(bytesOf(lines.join('\n')))).toEqual(['linearly']);
+  });
+
   it('refuses a missing header, encrypted documents and malformed objects', () => {
     expect(failureOf(bytesOf('not a pdf'))).toBe('pdf: missing %PDF- header');
     expect(failureOf(pdfOf([[1, '<< /Encrypt 5 0 R >>']]))).toBe(

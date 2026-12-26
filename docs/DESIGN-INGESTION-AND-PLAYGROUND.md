@@ -834,15 +834,15 @@ route with its 200 answers and 400 shapes. Round 181 adds and closes E10: `reaso
 the closure, the diamond, cycles (including a self-loop), undeclared references, empty and malformed
 documents, `reasoning-view.test.ts` the closed summary, the escaped page, the warnings and a refused
 component, and `server.test.ts` the `POST /api/reasoning` route with its 200 model and 400 shapes;
-the `pdf` decoder is measured by `pdf.test.ts` (32 tests) and `test_pdf_interop.py`, which ingests a
+the `pdf` decoder is measured by `pdf.test.ts` (33 tests) and `test_pdf_interop.py`, which ingests a
 two-page reportlab PDF with a filter chain and a ToUnicode CMap and refuses a text-free page as
 `empty`. The remaining portal surfaces (browser-side storage binding, server authentication) stay
 open; the extractive question is the portal's floor until the LLM proposer path is wired.
 
 ## 10. Status after round 181
 
-- Packages: `packages/cortex-ingestion` — 242 tests / 24 files, 100% on every executable file
-  (eleven built-in decoders; the `pdf` decoder added this round, `pdf.test.ts` 32); `cortex-core` —
+- Packages: `packages/cortex-ingestion` — 243 tests / 24 files, 100% on every executable file
+  (eleven built-in decoders; the `pdf` decoder added this round, `pdf.test.ts` 33); `cortex-core` —
   114 files / 2,731 tests, kernel manifest 73 guaranteed exports and 124 capability rows.
   `packages/cortex-playground` — 182 tests / 16 files (`reasoning.test.ts` 10 and
   `reasoning-view.test.ts` 6 new, `server.test.ts` 20 → 22; `qa.test.ts` 9, `qa-view.test.ts` 5,
@@ -905,7 +905,7 @@ open; the extractive question is the portal's floor until the LLM proposer path 
   `ReasoningClass`, `ReasoningProperty` and `renderReasoningPage`, recorded in the `playground-surface`
   rationale); every new runtime export has a caller in the suite, a package README example, a tool,
   or its recorded rationale.
-- Gates: `manual:check` 11 pages / 103 examples; `install-smoke` 7 packages / 1,236 files / 5,350 KiB
+- Gates: `manual:check` 11 pages / 103 examples; `install-smoke` 7 packages / 1,236 files / 5,351 KiB
   (ingestion 102 files 181 KiB, playground 60 files 121 KiB); coverage gate 378 files on four
   dimensions (27 exempt, 0 ratcheted); capability ledger 44 rows, 0 gap; `pnpm check` exit 0.
 - Not yet: browser persistence (OPFS/IndexedDB) for the card replica and linking cards to
