@@ -1,6 +1,6 @@
 # Ingestion and playground: extraction as a carrier, judgement in the kernel, a portal over both
 
-**Status:** seven slices landed through round 177. Round 169: `@agentix-e/cortex-ingestion` exists as
+**Status:** nine slices landed through round 179. Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -13,8 +13,11 @@ a standalone portal page (§7.1), closing E6. Round 176: `tsv` and `html` join t
 surface lands in `cortex-playground` — event fold, atomic JSON Patch state, approval interrupt and
 resume check (§7.2). Round 177: the upload reading lands (`readUpload`, `uploadComponent`,
 `renderUploadPage`), and `tools/playground-app.mjs` builds an interactive single-file portal app
-whose script is pinned by its SHA-256 digest in the Content Security Policy (§7.3). The Chinese plan
-and its progress table are in `cortex-docs` (`docs/PLAN-INGESTION-PLAYGROUND.md`).
+whose script is pinned by its SHA-256 digest in the Content Security Policy (§7.3). Round 178: the
+durable approval queue and its HTTP/SSE server land on the `./node` subpath (§7.4), and `xml` / `eml`
+join the built-in decoders (§4). Round 179: `docx` joins the decoders over a pure zip/inflate layer
+(§4), and memory cards with their dual-store merge protocol and card routes land in the portal (§7.5).
+The Chinese plan and its progress table are in `cortex-docs` (`docs/PLAN-INGESTION-PLAYGROUND.md`).
 
 ## 1. What this document decides
 
@@ -94,6 +97,7 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `html`       | one innermost block element; inner markup kept as text     | —                                                | unclosed/mismatched element, unterminated tag/comment/script (by tag)             |
 | `xml`        | one leaf element; raw inner text kept, `tag` and `path` labels | —                                            | text outside the root, more than one root, unclosed/mismatched/unterminated markup (by tag or code point) |
 | `eml`        | folded header block + one block per `text/plain` or `text/html` part | —                                    | malformed header line, non-identity transfer encoding, non-text part, malformed multipart boundary (by part/line) |
+| `docx`       | one block per non-blank paragraph of `word/document.xml`   | —                                                | non-zip, missing part, corrupt stream, unsupported method, unterminated paragraph or run (named) |
 
 `csv` and `tsv` are one implementation (`createDelimitedAdapter`): the format is a declaration of
 name, delimiter and extensions. `html` keeps the raw inner markup as the chunk's text because the
@@ -107,6 +111,17 @@ labels; attributes, entities, namespaces and mixed content around child elements
 and there is no DTD, schema or external-entity access. `eml` decodes the identity transfer encodings
 only (`7bit`, `8bit`, `binary`), one multipart level, and `text/plain` / `text/html` parts; a
 quoted-printable or base64 part, a non-text part or a malformed boundary is a named refusal.
+
+`docx` sits on `src/archive/`: a pure RFC 1951 raw inflate (`inflate.ts`: stored, fixed and dynamic
+Huffman blocks; over-subscribed trees, invalid codes, length/distance out of range, truncated
+streams and output over `MAX_INFLATED_BYTES` = 16 MiB are named refusals) and a ZIP central-directory
+reader (`zip.ts`: one-disk, no encryption, no ZIP64, at most 1,024 entries, stored or deflate only,
+every header and payload bounds-checked). The decoder reads only `word/document.xml`, joins each
+paragraph's `w:t` runs with `w:tab` / `w:br`, decodes the five predefined entities and numeric
+character references (unknown ones stay as written), and emits each non-blank paragraph as a block
+labelled `role: paragraph`, with spans over the paragraphs joined by LF. Headers, footers, comments,
+tracked deletions, styles, numbering and table structure are not read; the archive and inflate
+layers take bytes and return values, so no `node:zlib` or I/O enters the package.
 
 Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
 `span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
@@ -605,7 +620,55 @@ thread pointer, and a repeated decision is a replay rather than a second record.
 **What this is still not.** No authentication or tenant isolation on the routes (loopback binding
 is the boundary; a deployment puts its own proxy in front), no streaming before a run's terminal
 event, no browser-side persistence of the queue (the in-tab app keeps its demo state in memory), and
-no Q&A, ontology-reasoning or memory-card view yet.
+no Q&A or ontology-reasoning view yet, and the in-tab card replica is not yet persisted to OPFS /
+IndexedDB (the `./node` card store persists the server replica only).
+
+### 7.5 Memory cards and the dual-store sync, as wired in round 179
+
+**Card model.** `src/cards.ts` declares a `MemoryCard` as `{ id, text, tags, createdAt, updatedAt,
+stamp: { counter, replica }, seen: { replica: counter }, deleted }` inside a versioned replica
+snapshot `{ version: 1, replica, cards }` (cards sorted by id). `putCard` creates or replaces a live
+card, keeping `createdAt` and bumping the replica's logical counter into `seen`; `forgetCard` replaces
+a live card with a tombstone that scrubs `text` to `''` and `tags` to `[]` and keeps the lineage, and
+a repeated forget returns the same replica object with `replay: true`. `parseCardReplica` /
+`parseCardReplicaText` validate a snapshot field by field (a deleted card that still carries text or
+tags is refused; duplicate ids, bad stamps, bad vectors and non-ISO instants are named), and
+`serialiseCardReplica` prints stable JSON with sorted vector keys.
+
+**Merge.** `mergeCardReplicas(local, remote)` is a state-based CRDT merge over two replicas with
+different names: identical content joins the two version vectors and stamps; a card whose `seen`
+vector strictly dominates the other side's (every entry at least as large, one larger) wins; anything
+else is concurrent and reported in `conflicts` with both sides, the winning stamp and the resolution
+name. A concurrent tombstone beats a concurrent edit (`delete-wins`, the remove-wins rule CRDT sets
+use), two live edits resolve by the larger `(counter, replica)` stamp (`newer-stamp`), and a corrupt
+pair sharing one stamp resolves by canonical content order (`content-order`) so both sides still
+converge symmetrically. The report names ids `appliedToLocal`, `appliedToRemote`, `inSync` and the
+conflicts; merging already converged replicas reports every id in sync and changes nothing.
+
+**View and page.** `cardsComponent` is a closed-catalogue panel (replica name, cards, active,
+forgotten counts) and never carries card text, which may hold markup characters; `renderCardsPage`
+prints the escaped texts and tags outside the tree (the same position `renderUploadPage` gives a file
+name), shows tombstones as `forgotten`, and refuses a summary the catalogue rejects.
+
+**Transport.** The `./node` subpath adds `openCardFile(file, replica)` (missing file = empty replica,
+malformed file throws by name, atomic write through the shared `writeTextAtomic`), and
+`createPlaygroundHandler` / `startPlaygroundServer` gain an optional `cards` store. With one wired the
+routes are `GET /cards` (page), `GET /api/cards`, `POST /api/cards` (draft → 400 with the named
+problems), `POST /api/cards/forget` (unknown id 404, bad body 400, replay reported) and
+`POST /api/cards/sync` (the browser's replica snapshot is parsed, merged into the server replica,
+persisted, and both converged snapshots are returned with the report; malformed snapshot 400,
+reusing the server's replica id 400). Without a card store none of these routes exists (404).
+`tools/playground-server.mjs` gained `--cards FILE` (default `.cortex-playground/cards.json`).
+
+**External references (frame, not benchmark).** CRDT state-based replication, version vectors and
+tombstones (Shapiro et al., *Conflict-Free Replicated Data Types*; the CRDT glossary's remove-wins
+set); local-first sync between a browser replica and a server (Kleppmann et al., *Local-first
+software*; *Automerge*). The merge is deliberately a small per-card register with remove-wins rather
+than a general text CRDT: notes synchronise whole-card.
+
+**What this is still not.** No browser persistence binding (the browser replica is the host's
+responsibility this round), no card-to-memory linking (`cortex-memory` records), no server auth; the
+snapshot format is not shared with `cortex-storage` rows.
 
 ## 8. What we deliberately do not replicate
 
@@ -628,6 +691,7 @@ no Q&A, ontology-reasoning or memory-card view yet.
 | E5 certificate      | a mutated certificate is refused by the independent checker; nine scope bindings checked                                                                   |
 | E6 playground       | injected component refused; a capacity-map tile equals the ledger row; approval token replay is idempotent                                                 |
 | E7 transport        | every approval route answers with AG-UI SSE frames that fold into a paused or successful run; a pending ask and its decision survive a process restart; a replayed decision leaves the applied state unchanged |
+| E8 memory cards     | two replicas converge symmetrically; a concurrent edit is reported as a conflict; a concurrent forget wins and scrubs text; a card survives a sync and a server restart; the page escapes markup |
 
 R169 closes E1–E3 for the four built-in formats; round 174 closes E4 (six gates wired, every
 refusal stage observed by a test that breaks the gate) and E5 (mutated, missing and wrong-key
@@ -640,45 +704,65 @@ built-in formats (`tsv`, `html`) and wires the §7.2 run surface, measured by `h
 by `upload.test.ts` and the app by `tools/__tests__/test_playground_app.py`, which runs the built
 bundle against a fake DOM. Round 178 adds and closes E7: `server.test.ts` folds every streamed run
 over a real socket, drives expiry, conflict and replay, and restarts the store over the same file;
-`test_playground_server.py` repeats pause, process restart and decision across two processes. The
-remaining portal surfaces (Q&A, ontology reasoning, memory cards, dual-store sync) stay open.
+`test_playground_server.py` repeats pause, process restart and decision across two processes. Round
+179 adds and closes E8: `cards.test.ts` checks symmetric convergence, every conflict resolution and
+tombstone scrubbing, `cards-view.test.ts` the escaped page, `card-store.test.ts` atomic persistence,
+`server.test.ts` the card routes and sync, and `test_playground_server.py` a browser replica synced
+across a server restart. The remaining portal surfaces (Q&A, ontology reasoning, browser-side
+storage binding) stay open.
 
-## 10. Status after round 178
+## 10. Status after round 179
 
-- Packages: `packages/cortex-ingestion` — 162 tests / 19 files, 100% on every executable file
-  (eight built-in decoders; `xml.test.ts` 6 and `eml.test.ts` 7 added this round);
+- Packages: `packages/cortex-ingestion` — 196 tests / 22 files, 100% on every executable file
+  (nine built-in decoders; the pure archive layer `archive/inflate.ts` and `archive/zip.ts` and the
+  `docx` decoder added this round, `inflate.test.ts` 13, `zip.test.ts` 13 and `docx.test.ts` 8);
   `cortex-core` — 114 files / 2,731 tests, kernel manifest 73 guaranteed exports and 124 capability
-  rows. `packages/cortex-playground` — 114 tests / 9 files (`queue.test.ts` 24, `store.test.ts` 5 and
-  `server.test.ts` 13 added; `upload.test.ts` 13, `agui.test.ts` 16, `approval.test.ts` 16,
-  `capability-map.test.ts` 6, `components.test.ts` 18, `portal.test.ts` 3), 100% on statements,
-  branches, functions and lines for all nine executable modules; the two barrels `index.ts` and
-  `src/node/index.ts` are recorded as nothing-to-execute.
+  rows. `packages/cortex-playground` — 147 tests / 12 files (`cards.test.ts` 20, `cards-view.test.ts`
+  4, `card-store.test.ts` 5 new, `server.test.ts` 13 → 17; `queue.test.ts` 24, `store.test.ts` 5,
+  `upload.test.ts` 13, `agui.test.ts` 16, `approval.test.ts` 16, `capability-map.test.ts` 6,
+  `components.test.ts` 18, `portal.test.ts` 3), 100% on statements, branches, functions and lines for
+  all thirteen executable modules; the two barrels `index.ts` and `src/node/index.ts` are recorded as
+  nothing-to-execute.
 - Transport: `@agentix-e/cortex-playground/node` (a Node-only subpath, guarded as a control entry by
-  `entry-guard.mjs`; the root entry stays portable) exposes `openQueueFile`, `createPlaygroundHandler`
-  and `startPlaygroundServer`. The HTTP routes are `GET /`, `GET /api/capabilities`,
-  `POST /api/upload?name=`, `GET /api/approvals`, `POST /api/approvals` (pause, SSE),
-  `POST /api/approvals/:id/decisions` (resume, SSE) and nothing else; bodies cap at 1 MiB; approval
-  files are written through `<file>.tmp` + rename and parsed back with named errors.
+  `entry-guard.mjs`; the root entry stays portable) exposes `openQueueFile`, `openCardFile`,
+  `createPlaygroundHandler` and `startPlaygroundServer`. The HTTP routes are `GET /`,
+  `GET /api/capabilities`, `POST /api/upload?name=`, `GET /api/approvals`, `POST /api/approvals`
+  (pause, SSE), `POST /api/approvals/:id/decisions` (resume, SSE) and, when a card store is wired,
+  `GET /cards`, `GET /api/cards`, `POST /api/cards`, `POST /api/cards/forget` and
+  `POST /api/cards/sync`; bodies cap at 1 MiB; approval and card files are written through
+  `<file>.tmp` + rename (`node/io.ts`) and parsed back with named errors.
+- Memory cards: `cards.ts` is a state-based CRDT over `{ version: 1, replica, cards }` snapshots —
+  each card carries a `(counter, replica)` stamp and a `seen` version vector; `mergeCardReplicas`
+  joins identical content, lets a strictly dominating vector win, and settles concurrent conflicts by
+  remove-wins (`delete-wins`), larger stamp (`newer-stamp`) or canonical content order
+  (`content-order`), reporting `appliedToLocal`, `appliedToRemote`, `inSync` and `conflicts`;
+  `POST /api/cards/sync` persists the merge on the server and returns both converged snapshots.
+  `cardsComponent` is the closed-catalogue summary (never card text) and `renderCardsPage` prints the
+  escaped cards and tombstones.
 - Tools: `node tools/playground-page.mjs [--out FILE]` prints (or writes) the standalone capability
   map page; `node tools/playground-app.mjs [--out FILE]` builds the interactive single-file app
-  (44 tiles, ~38 KB hash-pinned script); `node tools/playground-server.mjs [--port N] [--queue FILE]`
-  serves the portal and the approval queue over HTTP/SSE on `127.0.0.1`; each usage error exits 2.
-  All are covered by pytest, the app also by running its bundle against a fake DOM and the server by
-  cross-process pause / restart / decision in `test_playground_server.py`.
+  (44 tiles, ~38 KB hash-pinned script); `node tools/playground-server.mjs [--port N] [--queue FILE]
+  [--cards FILE]` serves the portal, the approval queue and the card replica over HTTP/SSE on
+  `127.0.0.1`; each usage error exits 2. All are covered by pytest, the app also by running its
+  bundle against a fake DOM and the server by cross-process pause / restart / decision and a browser
+  replica sync that survives a restart in `test_playground_server.py`.
 - Conformance readings: W3C SHACL 1.0 core 98/98 partial and full, SHACL 1.2 core 173/173 partial
   and full, blocked 0; gate 6 has no external suite and is measured by `certificate.test.ts`.
-  The portal has no external UI benchmark; its measure is the E6 and E7 tests plus the 114-test
+  The portal has no external UI benchmark; its measure is the E6, E7 and E8 tests plus the 147-test
   suite, and the external references (AG-UI 1.0 HTTP+SSE binding, durable HITL interrupts, A2UI
-  v0.9.1, OpenUI Lang, MCP Apps SEP-1865, CSP hash sources, File API) are cited in §7.1–§7.4 as the
-  frame, not as a conformance claim.
+  v0.9.1, OpenUI Lang, MCP Apps SEP-1865, CSP hash sources, File API, state-based CRDTs and version
+  vectors, local-first sync, RFC 1951 and ECMA-376) are cited in §7.1–§7.5 as the frame, not as a
+  conformance claim. The DOCX decoder is exercised against a real package built by Python's
+  `zipfile` in `test_docx_interop.py`.
 - Export census: the published playground and ingestion names are the `playground-surface` and
-  `ingestion-*` debt groups; the totals are 1,264 orphans in 33 groups; every new runtime export has
+  `ingestion-*` debt groups; the totals are 1,282 orphans in 33 groups; every new runtime export has
   a caller in the suite, a package README example or a tool.
-- Gates: `manual:check` 11 pages / 97 examples; `install-smoke` 7 packages / 1,197 files / 5,246 KiB
-  (ingestion 87 files 121 KiB, playground 36 files 77 KiB); coverage gate 365 files on four
+- Gates: `manual:check` 11 pages / 99 examples; `install-smoke` 7 packages / 1,218 files / 5,293 KiB
+  (ingestion 96 files 144 KiB, playground 48 files 101 KiB); coverage gate 372 files on four
   dimensions (27 exempt, 0 ratcheted); capability ledger 44 rows, 0 gap; `pnpm check` exit 0.
-- Not yet: knowledge Q&A, ontology reasoning views, memory cards and dual-store sync for
-  `cortex-playground`; authentication or multi-tenant isolation on the server; resumable streams
-  (a dropped SSE stream is re-run under a new run id, per AG-UI); the LLM proposer path; decoders
-  beyond the eight built-in formats (PDF, DOCX, XLSX, Parquet, SQL DDL, DSN, Wiki, CodeGraph, plan
-  traces) and non-identity transfer encodings in `eml`.
+- Not yet: knowledge Q&A, ontology reasoning views, browser persistence (OPFS/IndexedDB) for the
+  card replica and linking cards to `cortex-memory` records, and dual-store sync against a
+  `cortex-storage` backend; authentication or multi-tenant isolation on the server; resumable
+  streams (a dropped SSE stream is re-run under a new run id, per AG-UI); the LLM proposer path;
+  decoders beyond the nine built-in formats (PDF, XLSX, Parquet, SQL DDL, DSN, Wiki, CodeGraph,
+  plan traces) and non-identity transfer encodings in `eml`.

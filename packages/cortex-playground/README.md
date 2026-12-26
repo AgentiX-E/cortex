@@ -2,8 +2,9 @@
 
 The portal over `cortex-ingestion` and the kernel: a closed component catalogue, the capability map,
 idempotent human approvals, the AG-UI run surface that carries an approval pause and its resume,
-and — on the `./node` subpath — a durable approval queue and an HTTP/SSE server that serves the
-capability map, upload readings and the two approval routes.
+memory cards whose two replicas merge deterministically, and — on the `./node` subpath — a file
+backed approval queue and card store plus an HTTP/SSE server that serves the capability map, upload
+readings, the memory-card replica and the two approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
 certificate. This package is the human-facing side of that pipeline. It does not judge anything: it
@@ -15,8 +16,9 @@ client may trust.
 
 It does not choose components, compute scores or decide approvals. The portal never certifies, never
 recomputes a ledger verdict and never hides a refused input behind a silent fallback: an unknown
-component kind, an undeclared prop, markup characters in a text prop and an approval replayed under a
-different payload are all refused by name.
+component kind, an undeclared prop, markup characters in a text prop, an approval replayed under a
+different payload and a card replica whose forgotten tombstone still carries text are all refused by
+name.
 
 ## Install and use
 
@@ -229,3 +231,46 @@ map drawn from the ledger, an upload card that runs the decoders in the tab, and
 that pauses, resumes and records a decision once. The script is the package's own compiled modules
 bundled for the browser and pinned in the Content Security Policy by its SHA-256 digest, so the page
 runs exactly that bundle: no inline handler, no external origin and no network permission.
+
+
+## Memory cards and the dual-store sync
+
+A memory card is one remembered note — text, tags, timestamps — carried by a replica. Editing or
+forgetting bumps a Lamport stamp and records it in the card's `seen` version vector. `mergeCardReplicas`
+converges two replicas: one side's vector dominating the other's means its card wins, identical
+content joins both vectors, and truly concurrent edits are reported as a conflict with a
+deterministic resolution. A concurrent tombstone always beats an edit (remove-wins), and forgetting
+scrubs the text and tags so a removal can travel without the forgotten words.
+
+```ts
+import {
+  emptyCardReplica,
+  forgetCard,
+  mergeCardReplicas,
+  putCard,
+  renderCardsPage,
+} from '@agentix-e/cortex-playground';
+
+let browser = emptyCardReplica('browser');
+const written = putCard(
+  browser,
+  { id: 'card-1', text: 'Prefers dark mode', tags: ['preference'] },
+  '2026-12-27T00:00:00Z',
+);
+if (written.ok) browser = written.replica;
+
+const merged = mergeCardReplicas(emptyCardReplica('server'), browser);
+const server = merged.local; // merged.local and merged.remote hold the same cards
+
+const forgotten = forgetCard(browser, 'card-1', '2026-12-27T01:00:00Z');
+if (forgotten.ok) browser = forgotten.replica;
+
+void renderCardsPage(server);
+void mergeCardReplicas(server, browser);
+```
+
+Over HTTP the card routes are `GET /cards` (escaped page), `GET /api/cards`, `POST /api/cards`,
+`POST /api/cards/forget` and `POST /api/cards/sync`; the sync route takes the browser's replica
+snapshot, merges it into the server's persisted replica (`openCardFile` in the `./node` subpath) and
+answers both converged snapshots with the report of applied ids and conflicts. Without a card store
+the routes do not exist and answer 404.

@@ -4,14 +4,24 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { foldRun, interruptsOf, type AguiEvent, type CapabilityTile } from '../index.js';
+import {
+  emptyCardReplica,
+  foldRun,
+  interruptsOf,
+  putCard,
+  serialiseCardReplica,
+  type AguiEvent,
+  type CapabilityTile,
+  type CardReplica,
+} from '../index.js';
 import {
   MAX_BODY_BYTES,
+  openCardFile,
   openQueueFile,
   resumeRefusalStatus,
   startPlaygroundServer,
 } from '../node/index.js';
-import type { QueueStore, RunningPlayground } from '../node/index.js';
+import type { CardStore, QueueStore, RunningPlayground } from '../node/index.js';
 
 const KEY = 'portal-test-key';
 const HASH = '0'.repeat(64);
@@ -37,19 +47,27 @@ function scratch(): string {
 }
 
 async function serve(
-  options: { store?: QueueStore; now?: () => string; port?: number; host?: string } = {},
-): Promise<{ server: RunningPlayground; store: QueueStore }> {
+  options: {
+    store?: QueueStore;
+    cards?: CardStore;
+    now?: () => string;
+    port?: number;
+    host?: string;
+  } = {},
+): Promise<{ server: RunningPlayground; store: QueueStore; cards?: CardStore }> {
   const store = options.store ?? openQueueFile(join(scratch(), 'queue.json'));
+  const cards = options.cards;
   const server = await startPlaygroundServer({
     tiles: [tile()],
     approvalKey: KEY,
     store,
+    ...(cards === undefined ? {} : { cards }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.port === undefined ? {} : { port: options.port }),
     ...(options.host === undefined ? {} : { host: options.host }),
   });
   running.push(server);
-  return { server, store };
+  return { server, store, ...(cards === undefined ? {} : { cards }) };
 }
 
 afterEach(async () => {
@@ -402,3 +420,184 @@ describe('playground HTTP server', () => {
     await server.close();
   });
 });
+
+describe('memory card routes', () => {
+  function clientReplica(): CardReplica {
+    let replica = emptyCardReplica('browser');
+    const first = putCard(
+      replica,
+      { id: 'browser-note', text: 'from the browser', tags: ['local'] },
+      '2026-12-26T00:00:00Z',
+    );
+    if (!first.ok) throw new Error('fixture write failed');
+    replica = first.replica;
+    const second = putCard(
+      replica,
+      { id: 'shared', text: 'both sides', tags: [] },
+      '2026-12-26T00:00:00Z',
+    );
+    if (!second.ok) throw new Error('fixture write failed');
+    return second.replica;
+  }
+
+  it('keeps the card routes absent when no card store is wired', async () => {
+    const { server } = await serve();
+    baseUrl = server.url;
+    expect((await fetch(`${baseUrl}/api/cards`)).status).toBe(404);
+    expect((await fetch(`${baseUrl}/cards`)).status).toBe(404);
+    expect((await postJson({ id: 'x', text: 'y', tags: [] }, '/api/cards')).status).toBe(404);
+  });
+
+  it('creates, lists, renders and forgets memory cards over HTTP', async () => {
+    const cards = openCardFile(join(scratch(), 'cards.json'));
+    const { server } = await serve({ cards, now: () => '2026-12-26T03:00:00Z' });
+    baseUrl = server.url;
+
+    const empty = (await (await fetch(`${baseUrl}/api/cards`)).json()) as { replica: CardReplica };
+    expect(empty.replica).toEqual({ version: 1, replica: 'portal', cards: [] });
+    expect(await (await fetch(`${baseUrl}/cards`)).text()).toContain('No memory cards yet.');
+
+    const created = await postJson(
+      { id: 'note-1', text: 'a < b & "quoted"', tags: ['work'] },
+      '/api/cards',
+    );
+    expect(created.status).toBe(200);
+    const createdBody = (await created.json()) as { replica: CardReplica; card: { id: string } };
+    expect(createdBody.card.id).toBe('note-1');
+    expect(createdBody.replica.cards).toHaveLength(1);
+    expect(createdBody.replica.cards[0]).toMatchObject({
+      text: 'a < b & "quoted"',
+      tags: ['work'],
+      createdAt: '2026-12-26T03:00:00Z',
+      stamp: { counter: 1, replica: 'portal' },
+      deleted: false,
+    });
+
+    expect((await fetch(`${baseUrl}/api/approvals`)).status).toBe(200);
+
+    const page = await (await fetch(`${baseUrl}/cards`)).text();
+    expect(page).toContain('a &lt; b &amp; &quot;quoted&quot;');
+    expect(page).toContain('#work');
+    expect(page).not.toContain('<script');
+
+    const refused = await postJson({ id: 'note-2', text: ' ', tags: [] }, '/api/cards');
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toContain(
+      'card refused: bad-field: text must be a non-blank string',
+    );
+
+    const unknown = await postJson({ id: 'missing' }, '/api/cards/forget');
+    expect(unknown.status).toBe(404);
+    expect(((await unknown.json()) as { error: string }).error).toContain(
+      'forget refused: unknown-card: no card has id "missing"',
+    );
+    const malformed = await postJson('not an object', '/api/cards/forget');
+    expect(malformed.status).toBe(400);
+    expect(((await malformed.json()) as { error: string }).error).toContain('forget refused:');
+
+    const forgotten = await postJson({ id: 'note-1' }, '/api/cards/forget');
+    expect(forgotten.status).toBe(200);
+    const forgottenBody = (await forgotten.json()) as {
+      card: { deleted: boolean; text: string };
+      replay: boolean;
+    };
+    expect(forgottenBody.card).toMatchObject({ deleted: true, text: '' });
+    expect(forgottenBody.replay).toBe(false);
+    const replayed = await postJson({ id: 'note-1' }, '/api/cards/forget');
+    expect(((await replayed.json()) as { replay: boolean }).replay).toBe(true);
+    expect(cards.read().cards[0]).toMatchObject({ deleted: true, text: '' });
+  });
+
+  it('syncs a browser replica into the server replica, reports the merge and persists it', async () => {
+    const file = join(scratch(), 'cards.json');
+    const cards = openCardFile(file);
+    const { server } = await serve({ cards, now: () => '2026-12-26T04:00:00Z' });
+    baseUrl = server.url;
+    await postJson({ id: 'server-note', text: 'from the server', tags: [] }, '/api/cards');
+
+    const client = clientReplica();
+    const first = await postJson(parseJson(serialiseCardReplica(client)), '/api/cards/sync');
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as {
+      server: CardReplica;
+      client: CardReplica;
+      report: { appliedToLocal: string[]; appliedToRemote: string[]; inSync: string[] };
+    };
+    expect(firstBody.server.cards.map((card) => card.id)).toEqual([
+      'browser-note',
+      'server-note',
+      'shared',
+    ]);
+    expect(firstBody.client.replica).toBe('browser');
+    expect(firstBody.server.cards).toEqual(firstBody.client.cards);
+    expect(firstBody.report.appliedToRemote).toEqual(['server-note']);
+    expect(firstBody.report.appliedToLocal).toEqual(['browser-note', 'shared']);
+
+    // Both sides now edit "shared" offline: server through the API, browser locally.
+    await postJson({ id: 'shared', text: 'server edit', tags: [] }, '/api/cards');
+    const second = putCard(
+      firstBody.client,
+      { id: 'shared', text: 'browser edit', tags: [] },
+      '2026-12-26T05:00:00Z',
+    );
+    if (!second.ok) throw new Error('fixture edit failed');
+    const conflicted = await postJson(
+      parseJson(serialiseCardReplica(second.replica)),
+      '/api/cards/sync',
+    );
+    expect(conflicted.status).toBe(200);
+    const conflictedBody = (await conflicted.json()) as {
+      server: CardReplica;
+      client: CardReplica;
+      report: {
+        conflicts: {
+          id: string;
+          resolution: string;
+          winner: { counter: number; replica: string };
+        }[];
+      };
+    };
+    expect(conflictedBody.report.conflicts).toHaveLength(1);
+    expect(conflictedBody.report.conflicts[0]).toMatchObject({
+      id: 'shared',
+      resolution: 'newer-stamp',
+      winner: { counter: 3, replica: 'portal' },
+    });
+    expect(conflictedBody.server.cards).toEqual(conflictedBody.client.cards);
+    expect(conflictedBody.server.cards.find((card) => card.id === 'shared')?.text).toBe(
+      'server edit',
+    );
+
+    // Restart over the same card file: the merged replica is what a fresh process reads.
+    const restarted = await serve({ cards: openCardFile(file) });
+    baseUrl = restarted.server.url;
+    const reread = (await (await fetch(`${baseUrl}/api/cards`)).json()) as { replica: CardReplica };
+    expect(reread.replica.cards).toEqual(conflictedBody.server.cards);
+  });
+
+  it('refuses a malformed sync body and a replica that reuses the server name', async () => {
+    const cards = openCardFile(join(scratch(), 'cards.json'));
+    const { server } = await serve({ cards });
+    baseUrl = server.url;
+    const badVersion = await postJson(
+      { version: 2, replica: 'browser', cards: [] },
+      '/api/cards/sync',
+    );
+    expect(badVersion.status).toBe(400);
+    expect(((await badVersion.json()) as { error: string }).error).toBe(
+      'sync refused: a card replica must have version 1',
+    );
+    const ownName = await postJson(
+      parseJson(serialiseCardReplica(emptyCardReplica('portal'))),
+      '/api/cards/sync',
+    );
+    expect(ownName.status).toBe(400);
+    expect(((await ownName.json()) as { error: string }).error).toBe(
+      `sync refused: replica "portal" is this server's own replica id`,
+    );
+  });
+});
+
+function parseJson(text: string): unknown {
+  return JSON.parse(text) as unknown;
+}

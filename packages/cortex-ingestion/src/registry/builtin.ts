@@ -1,5 +1,5 @@
 /**
- * The built-in adapter table: the eight formats this slice decodes.
+ * The built-in adapter table: the nine formats this slice decodes.
  *
  * They are registered through the same `createRegistry` a host would use, with the same validation
  * and the same collision rules — no shortcut for built-ins, so an adapter added here cannot have a
@@ -8,6 +8,7 @@
 
 import type { AdapterRegistryLike } from '../spi/contracts.js';
 import { csvAdapter } from '../adapters/structured/csv.js';
+import { docxAdapter } from '../adapters/structured/docx.js';
 import { emlAdapter } from '../adapters/structured/eml.js';
 import { jsonlAdapter } from '../adapters/structured/jsonl.js';
 import { tsvAdapter } from '../adapters/structured/tsv.js';
@@ -28,5 +29,6 @@ export function createBuiltinRegistry(): AdapterRegistryLike {
     htmlAdapter,
     xmlAdapter,
     emlAdapter,
+    docxAdapter,
   ]);
 }

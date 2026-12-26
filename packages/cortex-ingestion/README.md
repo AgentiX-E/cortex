@@ -340,6 +340,7 @@ if (bound.ok) {
 | `html`       | one innermost block element               | —                                        | raw inner markup; `tag` (and `level` for headings) labels, `visibleText` for words |
 | `xml`        | one leaf element (raw inner text)         | —                                        | `tag` and element `path` labels; one root, matched and terminated markup enforced |
 | `eml`        | header block + one per text part          | —                                        | folded headers as `role: headers`; `text/plain` / `text/html` parts as `role: body`; other encodings or parts refused |
+| `docx`       | one per non-blank paragraph               | —                                        | `role: paragraph`; spans address the paragraphs joined by LF; stored or deflate parts, 1,024-entry/16 MiB ceilings, no macros or styles |
 
 `html` chunks keep the raw inner markup their span names, so the evidence can be re-read; the words
 a reader sees come from `visibleText`:
@@ -375,6 +376,27 @@ const xml = xmlAdapter.decoder?.decode(
 const path = xml?.chunks[0]?.labels?.['path'];
 void path;
 void emlAdapter;
+```
+
+`docx` reads `word/document.xml` out of an OOXML zip: the package carries its own raw-inflate and
+central-directory reader (pure functions, no `node:zlib`, so the same decoder runs in a browser),
+concatenates each paragraph's `w:t` runs with `w:tab`/`w:br`, decodes XML character references and
+reports every non-blank paragraph as one block with a `role: paragraph` label. Headers, footers,
+comments, tracked deletions, styles and numbering are not read; an entry other than stored or
+deflate, a missing part, a corrupt stream or a declared size that disagrees with the inflated bytes
+is refused by name:
+
+```ts
+import { docxAdapter } from '@agentix-e/cortex-ingestion';
+
+declare const docxBytes: Uint8Array;
+
+const report = docxAdapter.decoder?.decode(
+  { ref: { uri: 'report.docx', tenant: 'T', workspace: 'W' }, bytes: docxBytes },
+  { sourceHash: 'h', graph: 'g' },
+);
+const role = report?.chunks[0]?.labels?.['role'];
+void role;
 ```
 
 ## Adapters as a contract

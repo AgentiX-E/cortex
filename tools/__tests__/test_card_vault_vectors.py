@@ -202,5 +202,7 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
     # 95 with the cortex-playground README examples (the eleventh page, round 175), the html visibleText
     # example in the cortex-ingestion README (round 176) and the uploadComponent example (round 177);
     # 97 with the xml/eml example in the cortex-ingestion README and the durable queue / Node server
-    # example in the cortex-playground README (round 178).
-    assert '97 example(s) compiled' in result.stdout
+    # example in the cortex-playground README (round 178); 99 with the docx example in the
+    # cortex-ingestion README and the memory card / dual-store sync example in the
+    # cortex-playground README (round 179).
+    assert '99 example(s) compiled' in result.stdout

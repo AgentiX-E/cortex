@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""The playground server tool serves the portal over HTTP and keeps one queue file across restarts.
+"""The playground server tool serves the portal over HTTP and keeps its files across restarts.
 
-Two properties are checked against a real listening socket: the capability map and upload API answer
-from the committed ledger and the built decoders, and an approval ask survives a process restart so a
-decision can be recorded after the server that asked it has exited. The approval routes are also
-framed as AG-UI SSE: one JSON event per `data:` line, closed after the terminal event.
+Three properties are checked against a real listening socket: the capability map and upload API answer
+from the committed ledger and the built decoders, an approval ask survives a process restart so a
+decision can be recorded after the server that asked it has exited, and a browser card replica syncs
+into the server replica and survives a restart. The approval routes are also framed as AG-UI SSE:
+one JSON event per `data:` line, closed after the terminal event.
 """
 
 from __future__ import annotations
@@ -165,8 +166,57 @@ def test_the_default_queue_lives_under_the_working_directory(tmp_path: Path) -> 
     assert (tmp_path / ".cortex-playground" / "queue.json").exists()
 
 
+def test_cards_sync_across_a_browser_replica_and_survive_a_restart(tmp_path: Path) -> None:
+    queue = tmp_path / "queue.json"
+    cards = tmp_path / "cards.json"
+    browser = {
+        "version": 1,
+        "replica": "browser",
+        "cards": [
+            {
+                "id": "b1",
+                "text": "from the browser",
+                "tags": ["local"],
+                "createdAt": "2026-12-26T00:00:00Z",
+                "updatedAt": "2026-12-26T00:00:00Z",
+                "stamp": {"counter": 1, "replica": "browser"},
+                "seen": {"browser": 1},
+                "deleted": False,
+            }
+        ],
+    }
+    proc, url, line = start(queue, "--cards", str(cards))
+    try:
+        assert str(cards) in line
+        status, _, body = call(f"{url}/api/cards")
+        assert status == 200 and json.loads(body)["replica"]["cards"] == []
+
+        status, _, body = call(f"{url}/api/cards", {"id": "s1", "text": "from the server", "tags": []})
+        assert status == 200 and json.loads(body)["card"]["stamp"] == {"counter": 1, "replica": "portal"}
+
+        status, _, body = call(f"{url}/api/cards/sync", browser)
+        assert status == 200
+        synced = json.loads(body)
+        assert [card["id"] for card in synced["server"]["cards"]] == ["b1", "s1"]
+        assert synced["client"]["cards"] == synced["server"]["cards"]
+        assert synced["report"]["appliedToLocal"] == ["b1"]
+        assert synced["report"]["appliedToRemote"] == ["s1"]
+    finally:
+        stop(proc)
+
+    proc, url, _ = start(queue, "--cards", str(cards))
+    try:
+        status, _, body = call(f"{url}/api/cards")
+        assert status == 200
+        assert [card["id"] for card in json.loads(body)["replica"]["cards"]] == ["b1", "s1"]
+        status, _, page = call(f"{url}/cards")
+        assert status == 200 and "from the browser" in page and "from the server" in page
+    finally:
+        stop(proc)
+
+
 def test_bad_arguments_exit_2_with_usage() -> None:
-    for argv in [["--port"], ["--port", "abc"], ["--port", "70000"], ["--queue"], ["--nope"]]:
+    for argv in [["--port"], ["--port", "abc"], ["--port", "70000"], ["--queue"], ["--cards"], ["--nope"]]:
         result = subprocess.run(
             ["node", str(TOOL), *argv], cwd=REPO, capture_output=True, text=True, timeout=60
         )

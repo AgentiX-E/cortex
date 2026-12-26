@@ -1,6 +1,7 @@
 /**
- * The portal's HTTP surface: the capability map and upload API, plus the two approval routes that
- * carry AG-UI run events over the HTTP + Server-Sent Events binding.
+ * The portal's HTTP surface: the capability map, the upload API, the memory-card replica and its
+ * dual-store sync route, plus the two approval routes that carry AG-UI run events over the HTTP +
+ * Server-Sent Events binding.
  *
  * ## What is carried, and what is not
  *
@@ -37,17 +38,25 @@ import type { AddressInfo } from 'node:net';
 import { approvalInterrupt, pauseForApproval, validateResume } from '../agui.js';
 import type { AguiEvent, ResumeInput } from '../agui.js';
 import type { ApprovalDecision } from '../approval.js';
+import { forgetCard, mergeCardReplicas, parseCardReplica, putCard } from '../cards.js';
+import type { CardReplica } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
-import { renderPortalPage } from '../portal.js';
+import { renderCardsPage, renderPortalPage } from '../portal.js';
 import { readUpload } from '../upload.js';
 import { enqueueApproval, resolveApproval } from '../queue.js';
+import type { CardStore } from './card-store.js';
 import type { QueueStore } from './store.js';
 
-/** What a portal server needs: the ledger tiles, the signing key, the queue store and a clock. */
+/**
+ * What a portal server needs: the ledger tiles, the signing key, the queue store and a clock.
+ * A card store is optional: without one the card routes answer 404 and the server is exactly the
+ * approval portal it was before memory cards existed.
+ */
 export type PlaygroundServerOptions = {
   readonly tiles: readonly CapabilityTile[];
   readonly approvalKey: string;
   readonly store: QueueStore;
+  readonly cards?: CardStore;
   /** Returns the current instant as an ISO-8601 string; defaults to the system clock. */
   readonly now?: () => string;
 };
@@ -160,7 +169,7 @@ export function resumeRefusalStatus(kind: string): number {
 export function createPlaygroundHandler(
   options: PlaygroundServerOptions,
 ): (req: IncomingMessage, res: ServerResponse) => void {
-  const { tiles, approvalKey, store } = options;
+  const { tiles, approvalKey, store, cards } = options;
   const now = options.now ?? (() => new Date().toISOString());
   const page = renderPortalPage({
     title: 'Cortex playground',
@@ -192,6 +201,65 @@ export function createPlaygroundHandler(
       const reading = await readUpload(name, bytes);
       sendJson(res, 200, { reading });
       return;
+    }
+    if (cards !== undefined) {
+      if (method === 'GET' && path === '/cards') {
+        sendHtml(res, renderCardsPage(cards.read()));
+        return;
+      }
+      if (method === 'GET' && path === '/api/cards') {
+        sendJson(res, 200, { replica: cards.read() });
+        return;
+      }
+      if (method === 'POST' && path === '/api/cards') {
+        const body = await readJson(req);
+        const written = putCard(cards.read(), body, now());
+        if (!written.ok) {
+          throw new HttpProblem(400, `card refused: ${problemText(written.problems)}`);
+        }
+        cards.write(written.replica);
+        sendJson(res, 200, { replica: written.replica, card: written.card });
+        return;
+      }
+      if (method === 'POST' && path === '/api/cards/forget') {
+        const body = await readJson(req);
+        const id = isRecord(body) ? body['id'] : undefined;
+        const forgotten = forgetCard(cards.read(), id, now());
+        if (!forgotten.ok) {
+          const unknown = forgotten.problems.some((one) => one.kind === 'unknown-card');
+          throw new HttpProblem(
+            unknown ? 404 : 400,
+            `forget refused: ${problemText(forgotten.problems)}`,
+          );
+        }
+        cards.write(forgotten.replica);
+        sendJson(res, 200, {
+          replica: forgotten.replica,
+          card: forgotten.card,
+          replay: forgotten.replay,
+        });
+        return;
+      }
+      if (method === 'POST' && path === '/api/cards/sync') {
+        const body = await readJson(req);
+        let incoming: CardReplica;
+        try {
+          incoming = parseCardReplica(body);
+        } catch (error) {
+          throw new HttpProblem(400, `sync refused: ${(error as Error).message}`);
+        }
+        const current = cards.read();
+        if (incoming.replica === current.replica) {
+          throw new HttpProblem(
+            400,
+            `sync refused: replica "${incoming.replica}" is this server's own replica id`,
+          );
+        }
+        const merged = mergeCardReplicas(current, incoming);
+        cards.write(merged.local);
+        sendJson(res, 200, { server: merged.local, client: merged.remote, report: merged.report });
+        return;
+      }
     }
     if (method === 'GET' && path === '/api/approvals') {
       const queue = store.read();

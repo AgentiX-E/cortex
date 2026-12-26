@@ -13,11 +13,11 @@
  * leftover file easy to recognise.
  */
 
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
 
 import { emptyQueue, parseQueue, serialiseQueue } from '../queue.js';
 import type { ApprovalQueue } from '../queue.js';
+import { writeTextAtomic } from './io.js';
 
 /** The persistence port `createPlaygroundHandler` reads and writes. */
 export type QueueStore = {
@@ -40,10 +40,7 @@ export function openQueueFile(file: string): QueueStore {
       return parseQueue(readFileSync(file, 'utf8'));
     },
     write(queue) {
-      mkdirSync(dirname(file), { recursive: true });
-      const temporary = `${file}.tmp`;
-      writeFileSync(temporary, serialiseQueue(queue), 'utf8');
-      renameSync(temporary, file);
+      writeTextAtomic(file, serialiseQueue(queue));
     },
   };
 }

@@ -10,6 +10,8 @@
 
 import { capabilityMapComponent } from './capability-map.js';
 import type { CapabilityTile } from './capability-map.js';
+import type { CardReplica } from './cards.js';
+import { cardsComponent } from './cards-view.js';
 import { escapeHtml, renderComponent } from './components.js';
 import { uploadComponent } from './upload.js';
 import type { UploadReading } from './upload.js';
@@ -33,7 +35,11 @@ export const PORTAL_STYLE =
   '.pg-metric{display:inline-block;margin:.25rem 1rem .25rem 0}' +
   '.pg-metric-label{color:#57606a;margin-right:.35rem}' +
   '.pg-file{color:#57606a}' +
-  '.pg-notes{color:#57606a}';
+  '.pg-notes{color:#57606a}' +
+  '.pg-cards{list-style:none;padding:0}' +
+  '.pg-card{border:1px solid #d0d7de;border-radius:8px;padding:.5rem .75rem;margin:.4rem 0}' +
+  '.pg-card-forgotten{color:#57606a}' +
+  '.pg-tag{color:#57606a;margin-left:.35rem}';
 
 function documentOf(title: string, body: string): string {
   return (
@@ -91,4 +97,38 @@ export function renderUploadPage(reading: UploadReading): string {
     `<aside class="pg-notes"><ul><li>${escapeHtml(verdict)}</li></ul></aside>` +
     '</main>';
   return documentOf(`Cortex playground — extraction: ${reading.fileName}`, body);
+}
+/**
+ * Render one card replica to HTML: the summary panel, then every card in id order.
+ *
+ * The card text and tags are interpolated with `escapeHtml` outside the component tree, because a
+ * memory note is plain prose that may legitimately contain `<` or `&`; a tombstone prints only its
+ * id and the word "forgotten", which is all the card still holds.
+ */
+export function renderCardsPage(replica: CardReplica): string {
+  const view = renderComponent(cardsComponent(replica));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the card summary: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const items = replica.cards
+    .map((card) => {
+      const id = `<code>${escapeHtml(card.id)}</code>`;
+      if (card.deleted) {
+        return `<li class="pg-card pg-card-forgotten">${id} <span>forgotten</span></li>`;
+      }
+      const tags = card.tags
+        .map((tag) => `<span class="pg-tag">#${escapeHtml(tag)}</span>`)
+        .join(' ');
+      const suffix = tags === '' ? '' : ` <span class="pg-tags">${tags}</span>`;
+      return `<li class="pg-card">${id} <span class="pg-card-text">${escapeHtml(card.text)}</span>${suffix}</li>`;
+    })
+    .join('');
+  const list =
+    items === ''
+      ? '<p class="pg-empty">No memory cards yet.</p>'
+      : `<ul class="pg-cards">${items}</ul>`;
+  const body = `<main class="pg-portal"><h1>Memory cards</h1>${view.html}${list}</main>`;
+  return documentOf('Cortex playground — memory cards', body);
 }

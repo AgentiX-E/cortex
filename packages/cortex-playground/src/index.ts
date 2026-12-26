@@ -1,10 +1,11 @@
 /**
  * cortex-playground — the portal over cortex ingestion and the kernel.
  *
- * Four surfaces, all pure and all validated by name: the closed component catalogue that refuses
- * anything a generated view is not allowed to draw, the capability map that copies each capability
- * ledger row into one tile, the approval token whose replay is idempotent, and the AG-UI run
- * surface whose fold and resume check an approval card end to end.
+ * The pure surfaces, all validated by name: the closed component catalogue that refuses anything a
+ * generated view is not allowed to draw, the capability map that copies each capability ledger row
+ * into one tile, the approval token whose replay is idempotent, the AG-UI run surface whose fold
+ * and resume check an approval card end to end, the upload reading, the durable approval queue and
+ * the memory-card replica whose merge is symmetric and remove-wins on a concurrent forget.
  */
 
 export {
@@ -57,8 +58,34 @@ export type {
   ApprovalVerification,
 } from './approval.js';
 
-export { PORTAL_STYLE, renderPortalPage, renderUploadPage } from './portal.js';
+export { PORTAL_STYLE, renderCardsPage, renderPortalPage, renderUploadPage } from './portal.js';
 export type { PortalPage } from './portal.js';
+
+export {
+  CARD_REPLICA_VERSION,
+  emptyCardReplica,
+  forgetCard,
+  mergeCardReplicas,
+  parseCardReplica,
+  parseCardReplicaText,
+  putCard,
+  serialiseCardReplica,
+} from './cards.js';
+export type {
+  CardConflict,
+  CardDraft,
+  CardProblem,
+  CardProblemKind,
+  CardReplica,
+  CardSeen,
+  CardStamp,
+  CardWriteOutcome,
+  ConflictResolution,
+  MemoryCard,
+  MergeOutcome,
+  SyncReport,
+} from './cards.js';
+export { cardsComponent } from './cards-view.js';
 
 export { readUpload, uploadComponent } from './upload.js';
 export type {

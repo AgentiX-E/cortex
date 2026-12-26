@@ -1,6 +1,6 @@
 /**
- * The Node-only entry of cortex-playground: the file-backed approval queue and the HTTP/SSE portal
- * server.
+ * The Node-only entry of cortex-playground: the file-backed approval queue and card replica, and
+ * the HTTP/SSE portal server.
  *
  * Kept apart from the root entry because the root is portable — it carries no `node:*` import, so a
  * browser bundle that only needs the component catalogue or the approval token never pulls in
@@ -11,6 +11,8 @@
 
 export { openQueueFile } from './store.js';
 export type { QueueStore } from './store.js';
+export { openCardFile } from './card-store.js';
+export type { CardStore } from './card-store.js';
 export {
   MAX_BODY_BYTES,
   createPlaygroundHandler,
