@@ -1,31 +1,59 @@
 /**
- * A standalone portal page: the capability map rendered through the closed component catalogue.
+ * Standalone portal pages: the capability map and one extraction view, drawn through the closed
+ * component catalogue.
  *
- * The page is a single static document with no script, no external resource and a denying Content
- * Security Policy. Tiles are the components the catalogue validated, so the portal has no second
- * template that could disagree with the rendered tile.
+ * Each page is a single static document with no script, no external resource and a denying Content
+ * Security Policy. Components come from the catalogue's own renderer, so the portal has no second
+ * template that could disagree with a rendered tile, and an unsafe value is refused rather than
+ * escaped away.
  */
 
 import { capabilityMapComponent } from './capability-map.js';
 import type { CapabilityTile } from './capability-map.js';
 import { escapeHtml, renderComponent } from './components.js';
+import { uploadComponent } from './upload.js';
+import type { UploadReading } from './upload.js';
 
-/** What one portal page shows. */
+/** What one capability-map page shows. */
 export type PortalPage = {
   readonly title: string;
   readonly tiles: readonly CapabilityTile[];
   readonly notes?: readonly string[];
 };
 
-const STYLE =
+const CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+
+/** The shared stylesheet for standalone portal pages; the app tool reuses it verbatim. */
+export const PORTAL_STYLE =
   'body{font-family:system-ui,sans-serif;margin:2rem;line-height:1.5}' +
   '.pg-panel{border:1px solid #d0d7de;border-radius:8px;padding:1rem}' +
   '.pg-badge{display:inline-block;margin:.15rem;padding:.1rem .5rem;border-radius:999px;font-size:.85rem}' +
   '.pg-badge-product{background:#dafbe1}.pg-badge-instrument{background:#ddf4ff}' +
-  '.pg-badge-blocked{background:#fff8c5}.pg-badge-gap{background:#ffebe9}';
+  '.pg-badge-blocked{background:#fff8c5}.pg-badge-gap{background:#ffebe9}' +
+  '.pg-metric{display:inline-block;margin:.25rem 1rem .25rem 0}' +
+  '.pg-metric-label{color:#57606a;margin-right:.35rem}' +
+  '.pg-file{color:#57606a}' +
+  '.pg-notes{color:#57606a}';
+
+function documentOf(title: string, body: string): string {
+  return (
+    '<!doctype html>\n' +
+    '<html lang="en">\n' +
+    '<head>\n' +
+    '<meta charset="utf-8">\n' +
+    `<meta http-equiv="Content-Security-Policy" content="${CSP}">\n` +
+    `<title>${escapeHtml(title)}</title>\n` +
+    `<style>${PORTAL_STYLE}</style>\n` +
+    '</head>\n' +
+    '<body>\n' +
+    body +
+    '\n</body>\n' +
+    '</html>\n'
+  );
+}
 
 /**
- * Render a portal page to HTML.
+ * Render a capability-map page to HTML.
  *
  * Throws when a tile cannot pass the component catalogue — for example a capability label that
  * carries markup characters. Printing a page around a refused tile would hide the refusal, which is
@@ -40,19 +68,27 @@ export function renderPortalPage(page: PortalPage): string {
   }
   const notes = (page.notes ?? []).map((note) => `<li>${escapeHtml(note)}</li>`).join('');
   const aside = notes.length > 0 ? `<aside class="pg-notes"><ul>${notes}</ul></aside>` : '';
-  return (
-    '<!doctype html>\n' +
-    '<html lang="en">\n' +
-    '<head>\n' +
-    '<meta charset="utf-8">\n' +
-    '<meta http-equiv="Content-Security-Policy" ' +
-    "content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\">\n" +
-    `<title>${escapeHtml(page.title)}</title>\n` +
-    `<style>${STYLE}</style>\n` +
-    '</head>\n' +
-    '<body>\n' +
-    `<main class="pg-portal"><h1>${escapeHtml(page.title)}</h1>${map.html}${aside}</main>\n` +
-    '</body>\n' +
-    '</html>\n'
-  );
+  const body = `<main class="pg-portal"><h1>${escapeHtml(page.title)}</h1>${map.html}${aside}</main>`;
+  return documentOf(page.title, body);
+}
+
+/** Render one upload reading to HTML. Throws when a hand-built reading cannot pass the catalogue. */
+export function renderUploadPage(reading: UploadReading): string {
+  const view = renderComponent(uploadComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the extraction view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const verdict = reading.ok
+    ? `accepted as ${reading.formatId} ${reading.formatVersion}`
+    : `refused with ${String(reading.refusals.length)} refusal(s)`;
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Extraction</h1>' +
+    `<p class="pg-file">${escapeHtml(reading.fileName)}</p>` +
+    view.html +
+    `<aside class="pg-notes"><ul><li>${escapeHtml(verdict)}</li></ul></aside>` +
+    '</main>';
+  return documentOf(`Cortex playground — extraction: ${reading.fileName}`, body);
 }

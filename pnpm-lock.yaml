@@ -185,6 +185,9 @@ importers:
       '@agentix-e/cortex-core':
         specifier: workspace:*
         version: link:../cortex-core
+      '@agentix-e/cortex-ingestion':
+        specifier: workspace:*
+        version: link:../cortex-ingestion
     devDependencies:
       '@types/node':
         specifier: ^22.0.0

@@ -8,6 +8,9 @@
   "references": [
     {
       "path": "../cortex-core"
+    },
+    {
+      "path": "../cortex-ingestion"
     }
   ]
 }

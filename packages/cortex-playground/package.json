@@ -45,7 +45,8 @@
     "clean": "rm -rf dist *.tsbuildinfo coverage"
   },
   "dependencies": {
-    "@agentix-e/cortex-core": "workspace:*"
+    "@agentix-e/cortex-core": "workspace:*",
+    "@agentix-e/cortex-ingestion": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

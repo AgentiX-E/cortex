@@ -1,6 +1,6 @@
 # Ingestion and playground: extraction as a carrier, judgement in the kernel, a portal over both
 
-**Status:** six slices landed through round 176. Round 169: `@agentix-e/cortex-ingestion` exists as
+**Status:** seven slices landed through round 177. Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -11,8 +11,10 @@ its first slice — closed component catalogue, ledger capability map, idempoten
 a standalone portal page (§7.1), closing E6. Round 176: `tsv` and `html` join the built-in decoders
 (§4, six formats through one `createDelimitedAdapter` for the tabular pair) and the AG-UI run
 surface lands in `cortex-playground` — event fold, atomic JSON Patch state, approval interrupt and
-resume check (§7.2). The Chinese plan and its progress table are in `cortex-docs`
-(`docs/PLAN-INGESTION-PLAYGROUND.md`).
+resume check (§7.2). Round 177: the upload reading lands (`readUpload`, `uploadComponent`,
+`renderUploadPage`), and `tools/playground-app.mjs` builds an interactive single-file portal app
+whose script is pinned by its SHA-256 digest in the Content Security Policy (§7.3). The Chinese plan
+and its progress table are in `cortex-docs` (`docs/PLAN-INGESTION-PLAYGROUND.md`).
 
 ## 1. What this document decides
 
@@ -478,6 +480,47 @@ enter the protocol module.
 and the upload portal stay open; the external reference is the AG-UI 1.0 event and interrupt
 specification cited in §7.1, not a benchmark result.
 
+### 7.3 Upload readings and the single-file app, as wired in round 177
+
+**Upload reading.** `packages/cortex-playground/src/upload.ts` depends on
+`@agentix-e/cortex-ingestion` (workspace dependency, the package's first) and exposes three things.
+`readUpload(fileName, bytes)` calls `ingest` with the built-in registry and the bytes as the read
+port; an `ok` outcome becomes a flat reading — `formatId`, `formatVersion`, `sourceHash`, chunk and
+anchor counts, `kinds` (chunk kind counts in SPI order), an optional `table` summary (`rows`,
+`columns`, `columnKinds` in catalogue order) and the refusals — and a failed outcome becomes
+`{ ok: false, fileName, refusals }`. A blank file name or a non-`Uint8Array` body throws; a source
+that does not decode is an outcome. Chunk text never enters the reading or its view: a component
+tree is where untrusted text would become markup, so `uploadComponent` names only counts, built-in
+format ids and closed-vocabulary reasons (metric `format`/`chunks`/`anchors`, badges `block ×1`,
+`numeric column ×2`, `refused: decode-failed`, `no refusals`). `renderUploadPage` draws that tree
+through the same catalogue and the same denying CSP as `renderPortalPage`, and throws rather than
+printing around a refused view when a hand-built reading carries markup in a format id.
+
+**The single-file app.** `node tools/playground-app.mjs [--out FILE]` prints (or writes) one static
+page: the ledger capability map (44 badges, rendered server-side so the page still reads without
+script), an upload card that reads a chosen file in the tab with `file.arrayBuffer()` and shows the
+extraction panel, and an approval card whose Approve/Deny buttons run `pauseForApproval` → `foldRun`
+→ `validateResume` → `resumeDecision` → `signApproval` → `applyApproval` twice and show
+`decision: approve|deny` with `replay: true`. The script is the package's own compiled modules
+bundled for the browser by esbuild (minified, no `node:` specifier, ~38 KB) and inlined; the CSP is
+`default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-<digest>'; base-uri 'none';
+form-action 'none'`, where the digest is the base64 SHA-256 of the exact script text. The page has
+no network permission at all; the demo HMAC key is a literal in the page and the page says so — a
+deployment signs on the host. The tool refuses a bundle that contains `</script`.
+
+**External references (cited as the frame, not as a benchmark).** CSP hash sources: the digest is
+over the exact UTF-8 text between the tags (whitespace counts), base64 not hex, `sha256`/`sha384`/
+`sha512`, a hash or nonce in a directive makes `'unsafe-inline'` ignored, and static inline code is
+the case a build-time hash fits — which is why the digest is computed from the minified bytes in the
+same run that embeds them. File API: `<input type="file">` FileList, `File.arrayBuffer()`, and the
+File System Access API / OPFS for browser-side persistence; the privacy argument for local decoding
+(an in-tab converter that never uploads, e.g. pprmnt) is the same one this page makes by having no
+`connect-src` in the first place.
+
+**What this is not.** No server, no transport, no persistence across reloads, no Q&A or ontology
+reasoning view. The upload portal's browser path starts here for the six built-in text formats; PDF
+and binary decoders wait on the decoder width in §4.
+
 ## 8. What we deliberately do not replicate
 
 1. Product shells of competitors (four subsystems, nine client adapters, deployment orchestration).
@@ -506,32 +549,35 @@ for the portal's first slice: an injected component is refused by `components.te
 capacity-map tile equals its ledger row by `capability-map.test.ts`, and an approval replay returns
 the same state object by `approval.test.ts`. Round 176 does not add a gate: it widens §4 to six
 built-in formats (`tsv`, `html`) and wires the §7.2 run surface, measured by `html.test.ts`,
-`tsv.test.ts` and `agui.test.ts`. The remaining portal surfaces (upload portal, Q&A, ontology
-reasoning, memory cards, dual-store sync, AG-UI transport) are not part of E6 and stay open.
+`tsv.test.ts` and `agui.test.ts`. Round 177 does not add a gate either: upload readings are measured
+by `upload.test.ts` and the app by `tools/__tests__/test_playground_app.py`, which runs the built
+bundle against a fake DOM. The remaining portal surfaces (Q&A, ontology reasoning, memory cards,
+dual-store sync, AG-UI transport) are not part of E6 and stay open.
 
-## 10. Status after round 176
+## 10. Status after round 177
 
-- Packages: `packages/cortex-ingestion` — 149 tests / 17 files, 100% on every executable file (round
-  176 adds `html.test.ts` 7 and `tsv.test.ts` 3, plus `delimited.ts` as the shared csv/tsv loop);
+- Packages: `packages/cortex-ingestion` — 149 tests / 17 files, 100% on every executable file;
   `cortex-core` — 114 files / 2,731 tests, kernel manifest 73 guaranteed exports and 124 capability
-  rows. `packages/cortex-playground` — 59 tests / 5 files (`agui.test.ts` 16, `approval.test.ts` 16,
-  `capability-map.test.ts` 6, `components.test.ts` 18, `portal.test.ts` 3), 100% on statements,
-  branches, functions and lines for all five executable modules; `index.ts` is recorded as
-  nothing-to-execute. `tools/playground-page.mjs` renders the capability-map page from the ledger
-  (44 tiles), covered by `tools/__tests__/test_playground_page.py`.
-- Tool: `node tools/playground-page.mjs [--out FILE]` prints (or writes) the standalone capability
-  map page; usage error (a missing `--out` value) exits 2.
+  rows. `packages/cortex-playground` — 72 tests / 6 files (`upload.test.ts` 13 added; `agui.test.ts`
+  16, `approval.test.ts` 16, `capability-map.test.ts` 6, `components.test.ts` 18, `portal.test.ts` 3),
+  100% on statements, branches, functions and lines for all six executable modules; `index.ts` is
+  recorded as nothing-to-execute.
+- Tools: `node tools/playground-page.mjs [--out FILE]` prints (or writes) the standalone capability
+  map page; `node tools/playground-app.mjs [--out FILE]` builds the interactive single-file app
+  (44 tiles, ~38 KB hash-pinned script); each usage error exits 2. Both are covered by pytest, the
+  app also by running its bundle against a fake DOM.
 - Conformance readings: W3C SHACL 1.0 core 98/98 partial and full, SHACL 1.2 core 173/173 partial
   and full, blocked 0; gate 6 has no external suite and is measured by `certificate.test.ts`.
-  The portal slice has no external UI benchmark; its measure is the E6 tests plus the 59-test suite,
-  and the external protocol references (AG-UI 1.0, A2UI v0.9.1, OpenUI Lang, MCP Apps SEP-1865) are
-  cited in §7.1–§7.2 as the frame, not as a conformance claim.
+  The portal has no external UI benchmark; its measure is the E6 tests plus the 72-test suite, and
+  the external references (AG-UI 1.0, A2UI v0.9.1, OpenUI Lang, MCP Apps SEP-1865, CSP hash
+  sources, File API) are cited in §7.1–§7.3 as the frame, not as a conformance claim.
 - Export census: the published playground and ingestion names are the `playground-surface` and
-  `ingestion-*` debt groups; the totals are 1,256 orphans in 33 groups; every new runtime export
-  has a caller in the suite or a package README example.
-- Gates: `manual:check` 11 pages / 94 examples; `install-smoke` 7 packages / 1,173 files / 5,198 KiB;
-  coverage gate 358 files on four dimensions (26 exempt, 0 ratcheted); capability ledger 44 rows,
-  0 gap.
-- Not yet: the AG-UI event transport and the upload portal, knowledge Q&A, ontology reasoning,
-  memory cards and dual-store sync for `cortex-playground`; the LLM proposer path; decoders beyond
-  the six built-in formats (PDF, DOCX, XLSX, Parquet, SQL DDL, DSN, Wiki, CodeGraph, plan traces).
+  `ingestion-*` debt groups; the totals are 1,263 orphans in 33 groups; every new runtime export has
+  a caller in the suite, a package README example or the app tool.
+- Gates: `manual:check` 11 pages / 95 examples; `install-smoke` 7 packages / 1,176 files / 5,205 KiB
+  (playground 24 files 51 KiB); coverage gate TBD files on four dimensions (26 exempt, 0 ratcheted);
+  capability ledger 44 rows, 0 gap.
+- Not yet: the AG-UI event transport, knowledge Q&A, ontology reasoning, memory cards and
+  dual-store sync for `cortex-playground`; persistence of portal state across reloads; the LLM
+  proposer path; decoders beyond the six built-in formats (PDF, DOCX, XLSX, Parquet, SQL DDL, DSN,
+  Wiki, CodeGraph, plan traces).

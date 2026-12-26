@@ -57,8 +57,18 @@ export type {
   ApprovalVerification,
 } from './approval.js';
 
-export { renderPortalPage } from './portal.js';
+export { PORTAL_STYLE, renderPortalPage, renderUploadPage } from './portal.js';
 export type { PortalPage } from './portal.js';
+
+export { readUpload, uploadComponent } from './upload.js';
+export type {
+  UploadAccepted,
+  UploadKindCount,
+  UploadReading,
+  UploadRefusal,
+  UploadRejected,
+  UploadTable,
+} from './upload.js';
 
 export {
   APPROVAL_INTERRUPT_REASON,

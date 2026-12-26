@@ -141,3 +141,34 @@ void decision;
 `resumeDecision` maps a resolved answer to `approve`/`deny` and a cancelled one to `undefined`; the
 caller that holds the key then seals the approval token with `signApproval` and applies it with
 `applyApproval`. The protocol layer never holds a signing key and never sends events.
+
+## Upload readings and the portal app
+
+`readUpload(fileName, bytes)` hands a file's bytes to `cortex-ingestion`'s `ingest` over the built-in
+decoders and returns a flat reading: the format id and version, the source hash, chunk and anchor
+counts, chunk kinds, a table summary by column kind and every refusal. Chunk text is never put in a
+reading's component view — a tree names counts, built-in format ids and closed-vocabulary reasons
+only, so an uploaded file cannot turn its content into markup. `readUpload` throws for a blank file
+name or a non-`Uint8Array` body and returns a rejected reading for anything a decoder refuses.
+
+`uploadComponent(reading)` is the closed-catalogue tree of that reading, and `renderUploadPage`
+prints it as a standalone page with the same denying Content Security Policy as the capability map.
+
+```ts
+import { uploadComponent, validateComponent } from '@agentix-e/cortex-playground';
+
+const view = uploadComponent({
+  ok: false,
+  fileName: 'empty.md',
+  refusals: [{ reason: 'empty', detail: 'empty.md has no bytes' }],
+});
+const verdict = validateComponent(view);
+void view;
+void verdict;
+```
+
+`node tools/playground-app.mjs [--out FILE]` builds the interactive single-file app: the capability
+map drawn from the ledger, an upload card that runs the decoders in the tab, and an approval card
+that pauses, resumes and records a decision once. The script is the package's own compiled modules
+bundled for the browser and pinned in the Content Security Policy by its SHA-256 digest, so the page
+runs exactly that bundle: no inline handler, no external origin and no network permission.
