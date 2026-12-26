@@ -44,6 +44,8 @@ import type { CapabilityTile } from '../capability-map.js';
 import { renderCardsPage, renderPortalPage } from '../portal.js';
 import { askKnowledge } from '../qa.js';
 import type { Passage } from '../qa.js';
+import { reasonOntology } from '../reasoning.js';
+import type { OntologyReasoning } from '../reasoning.js';
 import { readUpload } from '../upload.js';
 import { enqueueApproval, resolveApproval } from '../queue.js';
 import type { CardStore } from './card-store.js';
@@ -228,6 +230,18 @@ export function createPlaygroundHandler(
         passages.push({ id: item['id'], text: item['text'] });
       }
       sendJson(res, 200, { answer: askKnowledge(question, passages) });
+      return;
+    }
+    if (method === 'POST' && path === '/api/reasoning') {
+      const body = await readJson(req);
+      if (!isRecord(body)) throw new HttpProblem(400, 'a reasoning request must be a JSON object');
+      let reasoning: OntologyReasoning;
+      try {
+        reasoning = reasonOntology(body['document']);
+      } catch (error) {
+        throw new HttpProblem(400, (error as Error).message);
+      }
+      sendJson(res, 200, { reasoning });
       return;
     }
     if (cards !== undefined) {

@@ -13,6 +13,7 @@ import {
   type AguiEvent,
   type CapabilityTile,
   type QaAnswer,
+  type OntologyReasoning,
   type CardReplica,
 } from '../index.js';
 import {
@@ -665,6 +666,57 @@ describe('knowledge question route', () => {
       [{ question: 'q', passages: ['raw'] }, 'each passage needs a non-blank id and a string text'],
     ] as [unknown, string][]) {
       const response = await askQa(server.url, body);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: text });
+    }
+  });
+});
+
+describe('ontology reasoning route', () => {
+  function reason(base: string, body: unknown): Promise<Response> {
+    return fetch(`${base}/api/reasoning`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  }
+
+  const DOCUMENT = {
+    id: 'shop',
+    classes: [{ id: 'Customer', subClassOf: ['Agent'] }, { id: 'Agent' }],
+    properties: [{ id: 'name', kind: 'datatype', domain: 'Agent', range: 'xsd:string' }],
+  };
+
+  it('reasons over the posted document and answers the reading', async () => {
+    const { server } = await serve();
+    const response = await reason(server.url, { document: DOCUMENT });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { reasoning: OntologyReasoning };
+    expect(body.reasoning.id).toBe('shop');
+    expect(body.reasoning.classes).toEqual([
+      { id: 'Agent', ancestors: [], inherited: ['name'] },
+      { id: 'Customer', ancestors: ['Agent'], inherited: ['name'] },
+    ]);
+    expect(body.reasoning.links).toBe(1);
+    expect(body.reasoning.cyclic).toEqual([]);
+  });
+
+  it('refuses a malformed reasoning request by name', async () => {
+    const { server } = await serve();
+    for (const [body, text] of [
+      [['not', 'an', 'object'], 'a reasoning request must be a JSON object'],
+      [{}, 'reasonOntology needs an ontology document object'],
+      [{ document: 'none' }, 'reasonOntology needs an ontology document object'],
+      [
+        { document: { id: 'x', classes: 'none', properties: [] } },
+        'reasonOntology needs classes as an array',
+      ],
+      [
+        { document: { id: 'x', classes: [{ id: 'A' }, { id: 'A' }], properties: [] } },
+        'reasonOntology received duplicate class id "A"',
+      ],
+    ] as [unknown, string][]) {
+      const response = await reason(server.url, body);
       expect(response.status).toBe(400);
       expect(await response.json()).toEqual({ error: text });
     }

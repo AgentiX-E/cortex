@@ -342,6 +342,7 @@ if (bound.ok) {
 | `eml`        | header block + one per text part          | —                                        | folded headers as `role: headers`; `text/plain` / `text/html` parts as `role: body`; other encodings or parts refused |
 | `docx`       | one per non-blank paragraph               | —                                        | `role: paragraph`; spans address the paragraphs joined by LF; stored or deflate parts, 1,024-entry/16 MiB ceilings, no macros or styles |
 | `xlsx`       | one per non-empty row of sheet 1          | column letters (`A`, `B`, …)            | `role: row`, `sheet: sheet1`; shared strings, inline strings, booleans and cached `<v>` values; first worksheet only, no styles or formulas |
+| `pdf`        | one per page that carries text (`role: page`, `page: N`) | —                           | `%PDF-` header, object scan and object streams, page-tree order, `ASCII85Decode` / `FlateDecode` chains, text operators with `ToUnicode` CMap (Latin-1 fallback); encrypted, malformed or text-free documents refused (the last as `empty`) |
 
 `html` chunks keep the raw inner markup their span names, so the evidence can be re-read; the words
 a reader sees come from `visibleText`:
@@ -421,6 +422,29 @@ const book = xlsxAdapter.decoder?.decode(
 );
 const firstRow = book?.chunks[0]?.cells?.['A'];
 void firstRow;
+```
+
+`pdf` scans the object bodies of a PDF (including `/Type /ObjStm` object streams), takes the pages
+in page-tree order, applies each page's `/Filter` chain (`ASCII85Decode`, `FlateDecode`) and
+interprets the content-stream text operators (`BT`/`ET`/`Tf`/`Td`/`TD`/`Tm`/`T*`/`Tj`/`TJ`/`'`/`"`)
+with literal and hex strings. Glyph codes map through the selected font's `/ToUnicode` CMap
+(`begincodespacerange`, `beginbfchar`, `beginbfrange`), falling back to Latin-1; a `TJ` adjustment of
+200 or more thousandths of an em prints a space. Every page with text becomes one `block` chunk with
+`role: page` and its page number, so spans address the pages joined by LF. Encryption, an unresolved
+reference, an unsupported filter, a malformed dictionary, stream or CMap and a cyclic page tree are
+refused by name; a document with no text is `empty`:
+
+```ts
+import { pdfAdapter } from '@agentix-e/cortex-ingestion';
+
+declare const pdfBytes: Uint8Array;
+
+const pages = pdfAdapter.decoder?.decode(
+  { ref: { uri: 'report.pdf', tenant: 'T', workspace: 'W' }, bytes: pdfBytes },
+  { sourceHash: 'h', graph: 'g' },
+);
+const firstPage = pages?.chunks[0]?.labels?.['page'];
+void firstPage;
 ```
 
 ## Adapters as a contract

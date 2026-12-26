@@ -15,6 +15,8 @@ import { cardsComponent } from './cards-view.js';
 import { escapeHtml, renderComponent } from './components.js';
 import { qaComponent } from './qa-view.js';
 import type { QaAnswer } from './qa.js';
+import { reasoningComponent } from './reasoning-view.js';
+import type { OntologyReasoning } from './reasoning.js';
 import { uploadComponent } from './upload.js';
 import type { UploadReading } from './upload.js';
 
@@ -44,7 +46,11 @@ export const PORTAL_STYLE =
   '.pg-tag{color:#57606a;margin-left:.35rem}' +
   '.pg-answer{border-left:3px solid #1a7f37;padding-left:.75rem}' +
   '.pg-hits{color:#57606a}' +
-  '.pg-hit{margin:.25rem 0}';
+  '.pg-hit{margin:.25rem 0}' +
+  '.pg-classes,.pg-properties{list-style:none;padding:0}' +
+  '.pg-class,.pg-property{margin:.25rem 0}' +
+  '.pg-ancestors,.pg-inherited,.pg-kind{color:#57606a}' +
+  '.pg-warning{color:#cf222e}';
 
 function documentOf(title: string, body: string): string {
   return (
@@ -168,4 +174,57 @@ export function renderQaPage(answer: QaAnswer): string {
           .join('')}</ol>`;
   const body = `<main class="pg-portal"><h1>Knowledge question</h1>${view.html}${question}${verdict}${hits}</main>`;
   return documentOf('Cortex playground — knowledge question', body);
+}
+
+/**
+ * Render one ontology reasoning reading to HTML: the summary panel, the warnings, the classes with
+ * their ancestor chains and inherited properties, then the property table. Every model name is
+ * escaped as text; only counts go through the component tree.
+ */
+export function renderReasoningPage(reasoning: OntologyReasoning): string {
+  const view = renderComponent(reasoningComponent(reasoning));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the reasoning view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const cyclic =
+    reasoning.cyclic.length === 0
+      ? ''
+      : `<p class="pg-warning">Subclass cycle: ${reasoning.cyclic.map((id) => escapeHtml(id)).join(', ')}</p>`;
+  const undeclared =
+    reasoning.undeclared.length === 0
+      ? ''
+      : `<p class="pg-warning">Undeclared references: ${reasoning.undeclared.map((id) => escapeHtml(id)).join(', ')}</p>`;
+  const items = reasoning.classes
+    .map((entry) => {
+      const ancestors =
+        entry.ancestors.length === 0
+          ? ''
+          : ` <span class="pg-ancestors">${entry.ancestors.map((id) => escapeHtml(id)).join(' → ')}</span>`;
+      const inherited =
+        entry.inherited.length === 0
+          ? ''
+          : ` <span class="pg-inherited">${entry.inherited.map((id) => escapeHtml(id)).join(', ')}</span>`;
+      return `<li class="pg-class"><code>${escapeHtml(entry.id)}</code>${ancestors}${inherited}</li>`;
+    })
+    .join('');
+  const classes =
+    reasoning.classes.length === 0
+      ? '<p class="pg-empty">No classes declared.</p>'
+      : `<ul class="pg-classes">${items}</ul>`;
+  const properties =
+    reasoning.properties.length === 0
+      ? ''
+      : `<ul class="pg-properties">${reasoning.properties
+          .map(
+            (property) =>
+              `<li class="pg-property"><code>${escapeHtml(property.id)}</code> ` +
+              `<span class="pg-kind">${escapeHtml(property.kind)}</span> ` +
+              `<span class="pg-domain">${escapeHtml(property.domain)}</span> → ` +
+              `<span class="pg-range">${escapeHtml(property.range)}</span></li>`,
+          )
+          .join('')}</ul>`;
+  const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${view.html}${cyclic}${undeclared}${classes}${properties}</main>`;
+  return documentOf('Cortex playground — ontology reasoning', body);
 }

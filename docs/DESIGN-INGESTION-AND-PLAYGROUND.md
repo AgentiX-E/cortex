@@ -1,6 +1,6 @@
 # Ingestion and playground: extraction as a carrier, judgement in the kernel, a portal over both
 
-**Status:** ten slices landed through round 180. Round 169: `@agentix-e/cortex-ingestion` exists as
+**Status:** eleven slices landed through round 181. Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -18,7 +18,8 @@ durable approval queue and its HTTP/SSE server land on the `./node` subpath (§7
 join the built-in decoders (§4). Round 179: `docx` joins the decoders over a pure zip/inflate layer
 (§4), and memory cards with their dual-store merge protocol and card routes land in the portal (§7.5).
 Round 180: the extractive knowledge question lands in the portal (§7.6) and `xlsx` joins the built-in
-decoders (§4).
+decoders (§4). Round 181: the ontology reasoning view lands in the portal (§7.7) and `pdf` joins the
+built-in decoders (§4).
 The Chinese plan and its progress table are in `cortex-docs` (`docs/PLAN-INGESTION-PLAYGROUND.md`).
 
 ## 1. What this document decides
@@ -101,6 +102,7 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `eml`        | folded header block + one block per `text/plain` or `text/html` part | —                                    | malformed header line, non-identity transfer encoding, non-text part, malformed multipart boundary (by part/line) |
 | `docx`       | one block per non-blank paragraph of `word/document.xml`   | —                                                | non-zip, missing part, corrupt stream, unsupported method, unterminated paragraph or run (named) |
 | `xlsx`       | one row per non-empty row of sheet 1                       | column letters (`A`, `B`, …)                     | non-zip, missing worksheet, corrupt part, unterminated row/cell/value, out-of-range shared-string index, non-A1 reference (named) |
+| `pdf`        | one block per page that carries text (`role: page`, `page` label) | —                                         | non-PDF header, encryption, unresolved reference, malformed object/stream/dictionary/CMap/filter (decode-failed); page tree with a cycle or missing page; no text at all (`empty`) |
 
 `csv` and `tsv` are one implementation (`createDelimitedAdapter`): the format is a declaration of
 name, delimiter and extensions. `html` keeps the raw inner markup as the chunk's text because the
@@ -137,6 +139,29 @@ worksheet is decoded — other sheets, styles, merged cells and the relationship
 Malformed archives, a missing worksheet, unterminated row/cell/value elements, out-of-range
 shared-string indices and cell references that are not A1-style are named `decode-failed` refusals;
 a sheet with no cell values is `empty`.
+
+`pdf` is the eleventh decoder and the first one with a document model rather than a single XML part
+(ISO 32000-1). It scans `N G obj … endobj` objects (a body inside a stream payload is not parsed),
+expands `/Type /ObjStm` object streams (a top-level object wins over its packed copy), takes the page
+tree from a `/Pages` root that has no `/Parent` — the lowest-numbered one when several exist, or the
+lowest-numbered `/Type /Page` object when no root is reachable — and walks `/Kids` with a `seen` set
+so a cyclic tree refuses instead of looping. Each page's `/Contents` (one reference or an array) is
+decoded through its `/Filter` chain in order: `ASCII85Decode` (`z` zero group, `~>` terminator, a short
+final group padded with `84`) and `FlateDecode` (zlib header checked, then the package's own pure
+`inflateRaw`); any other filter is refused by name and an empty chain is refused. The content-stream
+tokenizer reads literal strings (nested parentheses, backslash escapes, up to three octal digits and
+line continuation) and hex strings (whitespace skipped, an odd nibble padded with `0`), and skips
+names, numbers, arrays, inline dictionaries and comments. Text operators are interpreted as a state
+machine: `BT`/`ET`, `Tf` (font selection), `Td`/`TD`/`Tm`/`T*`, `Tj`, `TJ` (an adjustment of 200 or
+more thousandths of an em becomes a space), `'` and `"`. Codes map to text through the selected
+font's `/ToUnicode` CMap (`begincodespacerange`, `beginbfchar`, `beginbfrange` with scalar and array
+targets, expansion capped at `CMAP_MAX_RANGE` = 512 entries per range, code widths tried shortest
+first, unmapped codes skipped); a font without a CMap falls back to Latin-1. A page yields at most one
+`block` chunk labelled `role: page`, with `id: page-N` and spans over the pages joined by LF; an
+empty page emits nothing, a document with no text is `empty` (`pdf has no extractable text`), and
+`/Encrypt` or any structural fault is a named `decode-failed`. Not read: font programs (a CID glyph
+without `/ToUnicode` is opaque), ligatures and hyphenation, geometric reordering (columns follow the
+content stream), annotations, forms and filters other than the two above.
 
 Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
 `span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
@@ -726,6 +751,42 @@ learned from feedback, no server-side passage store: the caller posts the passag
 question.
 
 
+### 7.7 Ontology reasoning, as wired in round 181
+
+**What it does.** `src/reasoning.ts` reads an ontology document a person authored — `{ id, classes:
+[{ id, subClassOf? }], properties: [{ id, kind: 'object' | 'datatype', domain, range }] }` — and
+computes the closure a reader asks for: each class's `ancestors` (the transitive closure of
+`subClassOf`, excluding the class itself, tolerating cycles and reporting their members in `cyclic`),
+each class's `inherited` properties (a property whose `domain` is the class or one of its ancestors),
+`links` (the sum of ancestor counts over classes) and `undeclared` — every class named by a
+`subClassOf`, a `domain` or an object property's `range` that no class declares. A `datatype` range is
+an XSD type name rather than a class reference and is not reported. Every list is sorted by code point
+so the output does not depend on input order, and a malformed document (non-object, blank or duplicate
+ids, a non-array `classes`/`properties`/`subClassOf`, a kind other than `object`/`datatype`, a missing
+domain or range) throws a named error which the route maps to 400.
+
+**What this is and is not.** It is a small deterministic RDFS-style closure view — subclass closure,
+property inheritance and open-model warnings — the vocabulary a classification view shows; it calls
+no external reasoner, does no OWL RL rule materialisation (that stays in `cortex-core/ontology`) and
+resolves no individuals. It is the portal's first reader of a model, not an authority on it: the
+kernel's `traverseTyped` still decides which property hops are licensed.
+
+**View and page.** `reasoningComponent` is a closed panel with the ontology id and the class,
+property, link and undeclared counts, and a `cyclic` (gap) or `closed` (product) badge — never class
+names. `renderReasoningPage` prints the panel, a warning paragraph for a subclass cycle and for
+undeclared references when present, the classes with their ancestors and inherited properties, and
+the properties with kind, domain and range, escaped outside the component tree; a refused component
+throws `portal refused the reasoning view: …`. `POST /api/reasoning` takes `{ document }` and answers
+`{ reasoning }`; a non-object body or a refused document is 400 with the named message.
+
+**External references (frame, not benchmark).** RDFS 1.1 subclass closure and property domain/range
+semantics (W3C); OWL 2 RL; Protégé's classification view as the interface reference. None is a
+conformance suite here.
+
+**What this is still not.** No OWL RL rule engine or external reasoner call, no disjointness or
+cardinality checks, no individuals, no explanation of why a link was derived, and no page for a
+host's own ontology beyond the JSON route.
+
 ## 8. What we deliberately do not replicate
 
 1. Product shells of competitors (four subsystems, nine client adapters, deployment orchestration).
@@ -749,6 +810,7 @@ question.
 | E7 transport        | every approval route answers with AG-UI SSE frames that fold into a paused or successful run; a pending ask and its decision survive a process restart; a replayed decision leaves the applied state unchanged |
 | E8 memory cards     | two replicas converge symmetrically; a concurrent edit is reported as a conflict; a concurrent forget wins and scrubs text; a card survives a sync and a server restart; the page escapes markup |
 | E9 knowledge question | a question ranks the passages that carry its terms, cites at most three ids, answers with a substring of the top passage, and reports empty, termless and unmatched questions as named outcomes; the page escapes markup and the route answers 200 or 400 by shape |
+| E10 ontology reasoning | a class lists every `subClassOf` ancestor and the closure tolerates cycles; inherited properties are those whose domain is the class or an ancestor; class names referenced by `subClassOf`, `domain` or an object `range` but not declared are reported while datatype ranges are not; malformed documents throw and the route maps them to 400; the page escapes markup |
 
 R169 closes E1–E3 for the four built-in formats; round 174 closes E4 (six gates wired, every
 refusal stage observed by a test that breaks the gate) and E5 (mutated, missing and wrong-key
@@ -768,29 +830,43 @@ tombstone scrubbing, `cards-view.test.ts` the escaped page, `card-store.test.ts`
 across a server restart. Round 180 adds and closes E9: `qa.test.ts` checks the ranking, the tie
 order, the hit and citation caps, the sentence choice, every outcome and the argument errors,
 `qa-view.test.ts` the closed summary and the escaped page, and `server.test.ts` the `POST /api/qa`
-route with its 200 answers and 400 shapes. The remaining portal surfaces (ontology reasoning,
-browser-side storage binding, server authentication) stay open; the extractive question is the
-portal's floor until the LLM proposer path is wired.
+route with its 200 answers and 400 shapes. Round 181 adds and closes E10: `reasoning.test.ts` checks
+the closure, the diamond, cycles (including a self-loop), undeclared references, empty and malformed
+documents, `reasoning-view.test.ts` the closed summary, the escaped page, the warnings and a refused
+component, and `server.test.ts` the `POST /api/reasoning` route with its 200 model and 400 shapes;
+the `pdf` decoder is measured by `pdf.test.ts` (32 tests) and `test_pdf_interop.py`, which ingests a
+two-page reportlab PDF with a filter chain and a ToUnicode CMap and refuses a text-free page as
+`empty`. The remaining portal surfaces (browser-side storage binding, server authentication) stay
+open; the extractive question is the portal's floor until the LLM proposer path is wired.
 
-## 10. Status after round 180
+## 10. Status after round 181
 
-- Packages: `packages/cortex-ingestion` — 210 tests / 23 files, 100% on every executable file
-  (ten built-in decoders; the `xlsx` decoder added this round, `xlsx.test.ts` 14); `cortex-core` —
+- Packages: `packages/cortex-ingestion` — 242 tests / 24 files, 100% on every executable file
+  (eleven built-in decoders; the `pdf` decoder added this round, `pdf.test.ts` 32); `cortex-core` —
   114 files / 2,731 tests, kernel manifest 73 guaranteed exports and 124 capability rows.
-  `packages/cortex-playground` — 164 tests / 14 files (`qa.test.ts` 9 and `qa-view.test.ts` 5 new,
-  `server.test.ts` 17 → 20; `cards.test.ts` 20, `cards-view.test.ts` 4, `card-store.test.ts` 5,
-  `queue.test.ts` 24, `store.test.ts` 5, `upload.test.ts` 13, `agui.test.ts` 16, `approval.test.ts`
-  16, `capability-map.test.ts` 6, `components.test.ts` 18, `portal.test.ts` 3), 100% on statements,
-  branches, functions and lines for all fifteen executable modules; the two barrels `index.ts` and
+  `packages/cortex-playground` — 182 tests / 16 files (`reasoning.test.ts` 10 and
+  `reasoning-view.test.ts` 6 new, `server.test.ts` 20 → 22; `qa.test.ts` 9, `qa-view.test.ts` 5,
+  `cards.test.ts` 20, `cards-view.test.ts` 4, `card-store.test.ts` 5, `queue.test.ts` 24,
+  `store.test.ts` 5, `upload.test.ts` 13, `agui.test.ts` 16, `approval.test.ts` 16,
+  `capability-map.test.ts` 6, `components.test.ts` 18, `portal.test.ts` 3), 100% on statements,
+  branches, functions and lines for all seventeen executable modules; the two barrels `index.ts` and
   `src/node/index.ts` are recorded as nothing-to-execute.
 - Transport: `@agentix-e/cortex-playground/node` (a Node-only subpath, guarded as a control entry by
   `entry-guard.mjs`; the root entry stays portable) exposes `openQueueFile`, `openCardFile`,
   `createPlaygroundHandler` and `startPlaygroundServer`. The HTTP routes are `GET /`,
-  `GET /api/capabilities`, `POST /api/upload?name=`, `POST /api/qa`, `GET /api/approvals`,
-  `POST /api/approvals` (pause, SSE), `POST /api/approvals/:id/decisions` (resume, SSE) and, when a
-  card store is wired, `GET /cards`, `GET /api/cards`, `POST /api/cards`, `POST /api/cards/forget`
-  and `POST /api/cards/sync`; bodies cap at 1 MiB; approval and card files are written through
-  `<file>.tmp` + rename (`node/io.ts`) and parsed back with named errors.
+  `GET /api/capabilities`, `POST /api/upload?name=`, `POST /api/qa`, `POST /api/reasoning`,
+  `GET /api/approvals`, `POST /api/approvals` (pause, SSE), `POST /api/approvals/:id/decisions`
+  (resume, SSE) and, when a card store is wired, `GET /cards`, `GET /api/cards`, `POST /api/cards`,
+  `POST /api/cards/forget` and `POST /api/cards/sync`; bodies cap at 1 MiB; approval and card files
+  are written through `<file>.tmp` + rename (`node/io.ts`) and parsed back with named errors.
+- Ontology reasoning: `reasoning.ts` computes each class's `subClassOf` ancestors (iterative walk
+  with a `seen` set, cycles reported in `cyclic` and not counted as self-ancestry), inherited
+  properties whose `domain` is the class or an ancestor, the `links` total and the `undeclared`
+  class references (datatype ranges excluded); sorted by code point so the result is order-free.
+  `reasoningComponent` is the closed summary (ontology id, four counts and a `cyclic` / `closed`
+  badge) and `renderReasoningPage` prints the escaped classes, ancestors, inherited properties,
+  properties and warnings; `POST /api/reasoning` maps a non-object body or a refused document to 400
+  and answers 200 with the reasoning.
 - Knowledge questions: `qa.ts` ranks the passages a person extracted by how often each question
   term occurs (stop words and one-character tokens dropped, terms deduplicated in first-appearance
   order, ties keep passage order), caps hits at 5 and citations at 3, and answers with the sentence
@@ -816,21 +892,27 @@ portal's floor until the LLM proposer path is wired.
   replica sync that survives a restart in `test_playground_server.py`.
 - Conformance readings: W3C SHACL 1.0 core 98/98 partial and full, SHACL 1.2 core 173/173 partial
   and full, blocked 0; gate 6 has no external suite and is measured by `certificate.test.ts`.
-  The portal has no external UI or QA benchmark; its measure is the E6–E9 tests plus the 164-test
+  The portal has no external UI or QA benchmark; its measure is the E6–E10 tests plus the 182-test
   suite, and the external references (AG-UI 1.0 HTTP+SSE binding, durable HITL interrupts, A2UI
   v0.9.1, OpenUI Lang, MCP Apps SEP-1865, CSP hash sources, File API, state-based CRDTs and version
-  vectors, local-first sync, RFC 1951 and ECMA-376, the TREC QA track) are cited in §7.1–§7.6 as the
-  frame, not as a conformance claim. `test_docx_interop.py` and `test_xlsx_interop.py` exercise the
-  two OOXML decoders against real packages built by Python's `zipfile`.
+  vectors, local-first sync, RFC 1951 and ECMA-376, ISO 32000-1 and RDFS 1.1, the TREC QA track) are
+  cited in §7.1–§7.7 as the frame, not as a conformance claim. `test_docx_interop.py` and
+  `test_xlsx_interop.py` exercise the two OOXML decoders against real packages built by Python's
+  `zipfile`, and `test_pdf_interop.py` runs the CLI over a two-page reportlab PDF (ASCII85 + Flate
+  content streams and a ToUnicode CMap) and over a text-free page.
 - Export census: the published playground and ingestion names are the `playground-surface` and
-  `ingestion-*` debt groups; the totals are 1,288 orphans in 33 groups; every new runtime export has
-  a caller in the suite, a package README example, a tool, or its recorded rationale.
-- Gates: `manual:check` 11 pages / 101 examples; `install-smoke` 7 packages / 1,227 files / 5,313 KiB
-  (ingestion 99 files 154 KiB, playground 54 files 111 KiB); coverage gate 375 files on four
+  `ingestion-*` debt groups; the totals are 1,291 orphans in 33 groups (three new names this round:
+  `ReasoningClass`, `ReasoningProperty` and `renderReasoningPage`, recorded in the `playground-surface`
+  rationale); every new runtime export has a caller in the suite, a package README example, a tool,
+  or its recorded rationale.
+- Gates: `manual:check` 11 pages / 103 examples; `install-smoke` 7 packages / 1,236 files / 5,350 KiB
+  (ingestion 102 files 181 KiB, playground 60 files 121 KiB); coverage gate 378 files on four
   dimensions (27 exempt, 0 ratcheted); capability ledger 44 rows, 0 gap; `pnpm check` exit 0.
-- Not yet: ontology reasoning views, browser persistence (OPFS/IndexedDB) for the card replica and
-  linking cards to `cortex-memory` records, and dual-store sync against a `cortex-storage` backend;
-  authentication or multi-tenant isolation on the server; resumable streams (a dropped SSE stream is
-  re-run under a new run id, per AG-UI); the LLM proposer path and generative answers; decoders
-  beyond the ten built-in formats (PDF, Parquet, SQL DDL, DSN, Wiki, CodeGraph, plan traces) and
-  non-identity transfer encodings in `eml`; stemming and cross-passage synthesis for questions.
+- Not yet: browser persistence (OPFS/IndexedDB) for the card replica and linking cards to
+  `cortex-memory` records, and dual-store sync against a `cortex-storage` backend; authentication
+  or multi-tenant isolation on the server; resumable streams (a dropped SSE stream is re-run under a
+  new run id, per AG-UI); the LLM proposer path and generative answers; decoders beyond the eleven
+  built-in formats (Parquet, SQL DDL, DSN, Wiki, CodeGraph, plan traces), PDF font programs,
+  geometric reading-order reconstruction and further stream filters, and non-identity transfer
+  encodings in `eml`; stemming and cross-passage synthesis for questions; an OWL RL rule engine or
+  external reasoner behind the reasoning view.

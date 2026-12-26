@@ -3,9 +3,10 @@
 The portal over `cortex-ingestion` and the kernel: a closed component catalogue, the capability map,
 idempotent human approvals, the AG-UI run surface that carries an approval pause and its resume,
 memory cards whose two replicas merge deterministically, an extractive knowledge question over the
-passages a person extracted, and — on the `./node` subpath — a file backed approval queue and card
+passages a person extracted, an ontology reasoning view (subclass closure, property inheritance and
+open-model warnings), and — on the `./node` subpath — a file backed approval queue and card
 store plus an HTTP/SSE server that serves the capability map, upload readings, the memory-card
-replica, knowledge questions and the two approval routes.
+replica, knowledge questions, ontology reasoning and the two approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
 certificate. This package is the human-facing side of that pipeline. It does not judge anything: it
@@ -296,4 +297,28 @@ const answer = askKnowledge('cache eviction', [
 ]);
 const outcome = answer.outcome; // 'answered'
 void renderQaPage(answer);
+```
+
+## Ontology reasoning
+
+`reasonOntology(document)` reads a declared ontology — classes with optional `subClassOf` and
+properties with `kind`, `domain` and `range` — and returns each class's transitive `ancestors`
+(never itself, cycles reported in `cyclic`), the `inherited` properties whose domain is the class or
+an ancestor, the `links` total and the `undeclared` class names referenced by `subClassOf`, `domain`
+or an object `range`. All lists are sorted by code point, so the result does not depend on input
+order, and malformed documents throw a named error. `reasoningComponent` is the closed summary (four
+counts and a `cyclic` or `closed` badge) and `renderReasoningPage` prints the escaped classes,
+properties and warnings; `POST /api/reasoning` takes `{document}` and answers `{reasoning}`:
+
+```ts
+import { reasonOntology, reasoningComponent, renderReasoningPage } from '@agentix-e/cortex-playground';
+
+const reasoning = reasonOntology({
+  id: 'shop',
+  classes: [{ id: 'Entity' }, { id: 'Customer', subClassOf: ['Entity'] }],
+  properties: [{ id: 'owner', kind: 'object', domain: 'Customer', range: 'Entity' }],
+});
+const ancestors = reasoning.classes[0]?.ancestors; // ['Entity'] for Customer
+void reasoningComponent(reasoning);
+void renderReasoningPage(reasoning);
 ```
