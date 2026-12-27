@@ -210,7 +210,10 @@ const PLAN = {
       // shared IRI module: 61 files, 508,018 B (496 KiB); 496 x 1.08 = 535.7 KiB, recorded as 535.
       // Round 188 added the JSON-LD 1.1 reader (jsonld/, the positioned JSON reader and adapter):
       // 67 files, 605,327 B (591 KiB); 591 x 1.08 = 638.3 KiB, recorded as 638.
-      budget: 638 * 1024,
+      // Round 189 added the SPARQL results input adapters (srx, srj, sparql-csv, sparql-tsv) and the
+      // shared positioned XML reader: 73 files, 647,505 B (632 KiB); 632 x 1.08 = 682.6 KiB,
+      // recorded as 682.
+      budget: 682 * 1024,
     },
     {
       entry: 'src/ingestion/index.ts',
@@ -218,9 +221,10 @@ const PLAN = {
       // Measured 38 files, 340,116 B (332 KiB) on the round of the merge; 332 x 1.08 = 358.6 KiB,
       // recorded as 358. Round 187: 40 files, 386,087 B (377 KiB); 377 x 1.08 = 407.2 KiB, recorded
       // as 407. Round 188: 46 files, 483,396 B (472 KiB); 472 x 1.08 = 509.8 KiB, recorded as 509.
+      // Round 189: 52 files, 525,574 B (513 KiB); 513 x 1.08 = 554.0 KiB, recorded as 554.
       // An accidental dependency (an ONNX runtime or a native driver) is orders of
       // magnitude over this; a node: builtin fails the portable walk before size is consulted.
-      budget: 509 * 1024,
+      budget: 554 * 1024,
     },
     { entry: 'src/export/index.ts', portable: true },
   ],

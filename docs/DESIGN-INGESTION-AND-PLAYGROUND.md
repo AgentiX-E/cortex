@@ -4,7 +4,7 @@
 `cortex-export` into one exchange package, `@agentix-e/cortex-io` (`packages/cortex-io/src/ingestion/`
 and `packages/cortex-io/src/export/`), with the same public symbols on its root barrel and on the
 `./ingestion` and `./export` subpaths. The ingestion and portal slices below are unchanged in content;
-references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 169: `@agentix-e/cortex-ingestion` exists as
+references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -123,6 +123,10 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `obo`        | one `symbol` chunk per `[Term]`/`[Typedef]`/`[Instance]` stanza, one `block` for the header | stanza tag → raw value | unknown stanza, missing/duplicate `id`, unterminated quote, non-quoted `def`/`synonym`, targetless `relationship`, line without a colon (`at line N`) |
 | `rdfxml`     | one `symbol` chunk per triple | — | RDF/XML 1.1: node and property elements, typed nodes, property attributes, `rdf:about`/`rdf:ID`/`rdf:nodeID`, `rdf:parseType` Resource/Collection/Literal, `rdf:li` numbering, `rdf:ID` reification, `xml:base`/`xml:lang` scoping, namespace inheritance; XML and RDF/XML syntax violations refused by name |
 | `jsonld`     | one `symbol` chunk per RDF quad projected from the expanded document | `subject`/`predicate`/`object`/`objectKind` (+ `objectDatatype`/`objectLanguage`/`graph` when present) | JSON-LD 1.1 expansion and to-RDF: local/remote/scoped contexts, `@base`/`@vocab`/`@import`/`@version`/`@propagate`, containers (`@list`/`@set`/`@index`/`@id`/`@type`/`@graph`/`@language`/`@direction`/`@nest`), `@reverse`, `@json`, `@included`, `@value`/`@language`/`@type`/`@index`/`@direction`; ill-formed documents, context and value-shape violations refused by name (`jsonld: <code>: …`) |
+| `srx`        | one `block` for the `<head>` variables, one `row` chunk per `<result>` | variable name → term text; per-cell `<var>.kind` (`uri`/`bnode`/`literal`/`triple`) + `.datatype`/`.language`/`.direction` | W3C SPARQL 1.1 XML results: `<sparql>` root, `<head>`/`<variable>`/`<link>`, `<boolean>` for `ASK`, `<binding>` with `<uri>`/`<bnode>`/`<literal>`/nested `<triple>` (RDF 1.2, printed `<<( s p o )>>`); malformed XML or structure refused as `srx: <detail>` (unclosed element named from the stack) |
+| `srj`        | one `block` for `head.vars`, one `row` chunk per `results.bindings` entry | same shape and labels as `srx` | W3C SPARQL 1.1 JSON results: `head.vars`/`links`, `boolean` for `ASK`, terms `{type: uri|bnode|literal|triple, value, "xml:lang", datatype, direction, subject, predicate, object}`; malformed JSON or structure refused as `srj: <detail>` (`missing binding "x".value`, `binding "x".subject must be an object`) |
+| `sparql-csv` | one `block` for the header line, one `row` chunk per data line | variable name → raw cell text (no kind labels: CSV carries no term types) | SPARQL 1.1 CSV results: header names without `?`/`$`, RFC 4180 quoting, blank cells empty; wrong-width line or unclosed quote refused per line; content confidence 0.65 so a generic `.csv` table is not claimed (format hint 0.99) |
+| `sparql-tsv` | one `block` for the `?var` header line, one `row` chunk per data line | variable name → canonical term text; per-cell `<var>.kind` + `.datatype`/`.language`/`.direction` | SPARQL 1.1 TSV results: `?`/`$` header names, TSV-escaped SPARQL terms (IRI, `_:bnode`, quoted literal with `^^<dt>`/`@lang`/`--dir`, numeric and boolean shorthand); per-line refusal names the column and the offending term |
 
 `csv` and `tsv` are one implementation (`createDelimitedAdapter`): the format is a declaration of
 name, delimiter and extensions. `html` keeps the raw inner markup as the chunk's text because the
@@ -334,6 +338,29 @@ document that expands to no quad is `empty`. Registered as `jsonldAdapter` after
 exported from the barrel together with `decodeJsonLd` and its options. The W3C JSON-LD 1.1 `toRdf`
 suite reads 468/468 (346 positive, 106 negative, 16 syntax) through `tools/w3c-jsonld-suite.py`, with
 the reading committed at `cortex-docs/evidence/w3c-jsonld-suite.json`.
+
+Round 189 adds the four SPARQL 1.1 Query Results decoders, `srx`, `srj`, `sparql-csv` and
+`sparql-tsv`. They share one result-to-chunk contract in
+`src/ingestion/adapters/structured/sparql-results.ts`: a `block` header chunk whose label
+`variables` is the `head` variable list in order, one `row` chunk per solution with `cells[var]`
+equal to the canonical term text, per-cell labels `<var>.kind` (`uri`, `bnode`, `literal`,
+`triple`) and `.datatype`/`.language`/`.direction` where the syntax carries them, an unbound
+variable as an empty cell with no kind label, and an `ASK` result as a single row with
+`cells.boolean` and `labels["boolean.kind"]`. An RDF 1.2 triple term is printed canonically as
+`<<( s p o )>>` (nested to any depth). `srx` reads a positioned XML tree — the new shared reader
+`src/ingestion/text/xml.ts`, also used by the plain `xml` leaf reader — so each chunk's `span`
+anchors the element that produced it and `text` is the code-point slice under that span; `srj`
+derives the same spans from the positioned JSON reader; `sparql-csv` performs no term decoding and
+claims a document on a format hint (0.99) or when every cell looks like a term (content confidence
+0.65, below the generic `csv` decoder's 0.7), so a plain `.csv` table is never stolen;
+`sparql-tsv` parses the SPARQL term grammar and refuses per line by column
+(`sparql-tsv: line 2 column 1: invalid term "abc"`). Registered as `srxAdapter`, `srjAdapter`,
+`sparqlCsvAdapter` and `sparqlTsvAdapter` after `jsonld`, exported from the barrel.
+`tools/w3c-sparql-results-suite.py` reads every result document under `w3c/rdf-tests`' `sparql/`
+and passes **527/527** (465 `srx`, 55 `srj`, 4 `sparql-csv`, 3 `sparql-tsv`), while rdflib 7.6's own
+result parsers agree with a third-party table on 472/472 documents they can parse (51 skipped:
+RDF 1.2 triple terms rdflib refuses), 0 diverged; the reading is committed at
+`cortex-docs/evidence/w3c-sparql-results-suite.json`.
 
 Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
 `span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
@@ -795,6 +822,9 @@ default) and returns `{ url, port, close }`. Routes:
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
 | `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
+| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()` |
+| `POST /upload` | multipart form (one `file` part) → `readUpload` → HTML extraction page; a blank part renders the same refusal as `POST /api/upload` |
+| `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
 
 Both approval routes answer `content-type: text/event-stream`, with one `data: <event>` line per
 event, LF framing and the response closed after the terminal event — the framing of the AG-UI HTTP
@@ -1047,6 +1077,25 @@ input kind, an unknown or wrong variant answer 400; an ingestion or `not-represe
 with the joined reasons; a `Accept` no format matches 406; a missing `Accept` header is treated as
 `*/*` (the `req.headers.accept ?? '*/*'` default). The portal page's `<nav class="pg-export">`
 lists one `/api/export?format=<fmt>` link per graph-input format from `exportMetadata()`.
+
+**Studio page (round 189).** A browser without script still needs a way to read and convert a
+file, so `GET /studio` serves a static page under a strict CSP
+(`default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'`): one
+`enctype="multipart/form-data"` form posting to `/upload` and one posting to `/convert`, with the
+format `<select>` listing every format from `exportMetadata()` plus an `auto` first option (the
+first format for the input kind) and an optional `variant` field. `POST /upload` and `POST /convert`
+read the multipart body through `src/node/multipart.ts` (`parseMultipart`): a boundary form read
+from the `content-type` parameter (quoted or not, at most 70 characters), latin1 slicing that
+preserves bytes exactly, `Content-Disposition` `name`/`filename` parameters with quoted-string
+unescaping, and named refusals for every malformed shape (missing boundary, preamble, missing
+closing boundary, missing CRLF around a part, malformed header, missing or non-`form-data`
+disposition, missing name); malformed input is a 400, a missing `file` field or a file without a
+filename is a 400, more than one file field is a 400. A refused conversion (empty file, unknown
+format, kind mismatch, unknown variant, unmatched `Accept`) answers 422 with
+`renderStudioErrorPage(detail)` — the detail escaped and a link back to `/studio` — rather than the
+JSON error used by the `/api/*` routes; a successful conversion answers the same artifact headers as
+`POST /api/convert`, with a missing `format` negotiated from `Accept` and a blank `format` treated as
+`*/*`.
 
 **External frame (cited as the frame, not a benchmark).** The same export catalogue as
 `docs/DESIGN-EXPORT.md` (§2 negotiation, §3 formats); HTTP content negotiation per RFC 9110
@@ -1333,3 +1382,33 @@ question is the portal's floor until the LLM proposer path is wired.
   plan-trace decoders; upload-to-export conversion beyond re-reading the uploaded source and
   table-to-graph lifting; server authentication and multi-tenant isolation; the LLM proposer path
   and generative answers.
+
+## 12. Status after round 189
+
+- Packages: `cortex-io` — 73 gated source files, 631 tests (524 ingestion / 107 export) in 49 test
+  files, per-file coverage ≥95 on all four dimensions, the new `src/ingestion/text/xml.ts`,
+  `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`, `sparql-csv.ts` and `sparql-tsv.ts`
+  at 100/100/100/100; 41 new tests in five files (`srx` 8, `srj` 8, `sparql-csv` 7, `sparql-tsv` 9,
+  `sparql-results` 9); the four adapters registered after `jsonld` and exported from
+  `src/ingestion/index.ts`. `cortex-playground` — 245 tests (21 more) in 21 test files, the new
+  `src/studio.ts` and `src/node/multipart.ts` at 100/100/100/100, the three new server routes
+  (`GET /studio`, multipart `POST /upload`, multipart `POST /convert`) 100×4; whole tree 11,544
+  tests in 609 files across seven packages.
+- W3C SPARQL results reading (`tools/w3c-sparql-results-suite.py`, committed as
+  `evidence/w3c-sparql-results-suite.json` in `cortex-docs`): **527/527** — 465 `srx`, 55 `srj`,
+  4 `sparql-csv`, 3 `sparql-tsv`; rdflib 7.6 agrees on 472/472 documents of the 523 it can parse
+  (51 skipped: RDF 1.2 triple terms), 0 diverged; `test_w3c_sparql_results.py` (12 tests) pins the
+  evidence. W3C RDF 1.1 993/993, W3C JSON-LD 468/468 and the export round trip 2,452/2,484 are
+  unchanged.
+- Gates: `coverage:gate` 420 files on four dimensions (29 exempt, 0 ratcheted); export census
+  3,166 exports / 1,804 with caller / 1,362 orphans in 34 groups (three new orphans — `XmlText`,
+  `STUDIO_CSP`, `StudioPageOptions` — recorded with reasons); `entry-guard` budgets 682 KiB
+  (`src/index.ts`) and 554 KiB (`src/ingestion/index.ts`); `install-smoke` 7 packages / 1,368
+  files / 5,698 KiB (`cortex-io` 222 files, 494 KiB); `manual:check` 11 pages / 110 examples;
+  `docs:crosscheck` 82/83 (1 skipped, 409 documents); `test:tools` 4,716 passed / 50 skipped /
+  331 subtests; `pnpm check` exit 0.
+- Not yet: RDFa, OWL Functional, OWL/XML, SKOS, SHACL, RIF/SWRL, R2RML, Common Logic/KIF, Topic
+  Maps XTM, RuleML, BioPAX and OBO Graphs input decoders; DSN, Wiki, CodeGraph and plan-trace
+  decoders; upload-to-export conversion beyond re-reading the uploaded source and table-to-graph
+  lifting; server authentication and multi-tenant isolation; the LLM proposer path and generative
+  answers.

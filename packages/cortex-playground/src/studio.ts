@@ -1,0 +1,100 @@
+/**
+ * The studio page: two no-script forms that read an upload and convert an upload.
+ *
+ * ## Why script is absent on purpose
+ *
+ * The rest of the portal is also script-free: a page is one static document with a denying Content
+ * Security Policy. The studio keeps that contract for the one task that normally needs script — a
+ * browser file picker — by posting `multipart/form-data` straight to the portal's own `/upload`
+ * and `/convert` routes. A browser navigates to `GET /studio`, picks a file, submits, and lands on
+ * the HTML the server rendered; nothing on the page runs.
+ *
+ * ## Why the policy names `form-action 'self'`
+ *
+ * The portal's other pages forbid form submissions altogether (`form-action 'none'`); the studio
+ * allows exactly a submission back to this origin, which is what the two forms need and nothing
+ * more. The format list comes from `exportMetadata()` so the select never drifts from the formats
+ * the exporter actually answers.
+ */
+
+import { exportMetadata } from '@agentix-e/cortex-io';
+import { escapeHtml } from './components.js';
+import { PORTAL_STYLE } from './portal.js';
+
+/** The studio's own Content Security Policy: no script, no external resource, same-origin form. */
+export const STUDIO_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'";
+
+/** What the studio page may customise: the export formats the convert form offers. */
+export type StudioPageOptions = {
+  readonly formats?: readonly string[];
+};
+
+function studioDocument(title: string, body: string): string {
+  return (
+    '<!doctype html>\n' +
+    '<html lang="en">\n' +
+    '<head>\n' +
+    '<meta charset="utf-8">\n' +
+    `<meta http-equiv="Content-Security-Policy" content="${STUDIO_CSP}">\n` +
+    `<title>${escapeHtml(title)}</title>\n` +
+    `<style>${PORTAL_STYLE}</style>\n` +
+    '</head>\n' +
+    '<body>\n' +
+    body +
+    '\n</body>\n' +
+    '</html>\n'
+  );
+}
+
+/**
+ * Render the studio page: one upload form that prints the extraction reading and one convert form
+ * that returns the exported artifact.
+ */
+export function renderStudioPage(options: StudioPageOptions = {}): string {
+  const formats = options.formats ?? exportMetadata().map((row) => row.format);
+  const choices = formats
+    .map((format) => `<option value="${escapeHtml(format)}">${escapeHtml(format)}</option>`)
+    .join('');
+  const uploadForm =
+    '<section class="pg-panel">' +
+    '<h2>Read an upload</h2>' +
+    '<form method="post" action="/upload" enctype="multipart/form-data">' +
+    '<p><label>File <input type="file" name="file" required></label></p>' +
+    '<p><button type="submit">Read upload</button></p>' +
+    '</form>' +
+    '</section>';
+  const convertForm =
+    '<section class="pg-panel">' +
+    '<h2>Convert an upload</h2>' +
+    '<form method="post" action="/convert" enctype="multipart/form-data">' +
+    '<p><label>File <input type="file" name="file" required></label></p>' +
+    '<p><label>Format <select name="format">' +
+    '<option value="">auto (first format for the input kind)</option>' +
+    choices +
+    '</select></label></p>' +
+    '<p><label>Variant <input type="text" name="variant" placeholder="default"></label></p>' +
+    '<p><button type="submit">Convert</button></p>' +
+    '</form>' +
+    '</section>';
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Upload and convert</h1>' +
+    '<p class="pg-notes">Both forms post multipart/form-data to this portal; no script runs.</p>' +
+    uploadForm +
+    convertForm +
+    '<nav class="pg-export"><p><a href="/">Capability map</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — studio', body);
+}
+
+/** Render the 422 page a refused studio conversion lands on; the detail is escaped as text. */
+export function renderStudioErrorPage(detail: string): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Conversion refused</h1>' +
+    `<p class="pg-warning">${escapeHtml(detail)}</p>` +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — conversion refused', body);
+}

@@ -72,6 +72,8 @@ export {
   renderUploadPage,
 } from './portal.js';
 export type { PortalPage } from './portal.js';
+export { STUDIO_CSP, renderStudioErrorPage, renderStudioPage } from './studio.js';
+export type { StudioPageOptions } from './studio.js';
 
 export {
   CARD_REPLICA_VERSION,

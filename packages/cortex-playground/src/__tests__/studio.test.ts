@@ -1,0 +1,55 @@
+/**
+ * The studio pages: the two no-script forms that post multipart uploads, the denying form policy
+ * that still lets them submit to this origin, and the escaped 422 error page.
+ */
+import { exportMetadata } from '@agentix-e/cortex-io';
+import { describe, expect, it } from 'vitest';
+import { STUDIO_CSP, renderStudioErrorPage, renderStudioPage } from '../index.js';
+
+describe('renderStudioPage', () => {
+  it('renders two multipart forms that post to this origin and loads no script', () => {
+    const html = renderStudioPage();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain(`<meta http-equiv="Content-Security-Policy" content="${STUDIO_CSP}">`);
+    expect(STUDIO_CSP).toBe(
+      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'",
+    );
+    expect(html).not.toContain('<script');
+    expect(html.match(/enctype="multipart\/form-data"/g)).toHaveLength(2);
+    expect(html).toContain('method="post" action="/upload" enctype="multipart/form-data"');
+    expect(html).toContain('method="post" action="/convert" enctype="multipart/form-data"');
+    expect(html.match(/<input type="file" name="file" required>/g)).toHaveLength(2);
+    expect(html).toContain('<select name="format">');
+    expect(html).toContain('<input type="text" name="variant"');
+    expect(html).toContain('<option value="">auto (first format for the input kind)</option>');
+    expect(html).toContain('<a href="/">Capability map</a>');
+  });
+
+  it('offers exactly the export formats the exporter answers', () => {
+    const html = renderStudioPage();
+    for (const row of exportMetadata()) {
+      expect(html).toContain(`<option value="${row.format}">${row.format}</option>`);
+    }
+    expect(html.match(/<option value="/g)).toHaveLength(exportMetadata().length + 1);
+  });
+
+  it('accepts a custom format list and escapes it', () => {
+    const html = renderStudioPage({ formats: ['turtle', '<script>'] });
+    expect(html).toContain('<option value="turtle">turtle</option>');
+    expect(html).toContain('<option value="&lt;script&gt;">&lt;script&gt;</option>');
+    expect(html).not.toContain('<script>');
+    expect(html).not.toContain('<option value="csv">');
+  });
+});
+
+describe('renderStudioErrorPage', () => {
+  it('renders the refusal as escaped text with a link back to the studio', () => {
+    const html = renderStudioErrorPage('convert refused: <bad> & "worse"');
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain(`content="${STUDIO_CSP}"`);
+    expect(html).not.toContain('<script');
+    expect(html).toContain('<h1>Conversion refused</h1>');
+    expect(html).toContain('convert refused: &lt;bad&gt; &amp; &quot;worse&quot;');
+    expect(html).toContain('<a href="/studio">Back to the studio</a>');
+  });
+});

@@ -9,6 +9,8 @@
  * the routes in an HTTP server it already runs.
  */
 
+export { parseMultipart } from './multipart.js';
+export type { MultipartPart, MultipartReading } from './multipart.js';
 export { openQueueFile } from './store.js';
 export type { QueueStore } from './store.js';
 export { openCardFile } from './card-store.js';

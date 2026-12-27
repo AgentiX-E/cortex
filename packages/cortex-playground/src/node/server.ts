@@ -43,13 +43,16 @@ import type { ApprovalDecision } from '../approval.js';
 import { forgetCard, mergeCardReplicas, parseCardReplica, putCard } from '../cards.js';
 import type { CardReplica } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
-import { renderCardsPage, renderPortalPage } from '../portal.js';
+import { renderCardsPage, renderPortalPage, renderUploadPage } from '../portal.js';
+import { renderStudioErrorPage, renderStudioPage } from '../studio.js';
 import { askKnowledge } from '../qa.js';
 import type { Passage } from '../qa.js';
 import { reasonOntology } from '../reasoning.js';
 import type { OntologyReasoning } from '../reasoning.js';
 import { readUpload } from '../upload.js';
 import { convertUpload } from '../transfer.js';
+import { parseMultipart } from './multipart.js';
+import type { MultipartPart, MultipartReading } from './multipart.js';
 import { enqueueApproval, resolveApproval } from '../queue.js';
 import type { CardStore } from './card-store.js';
 import type { QueueStore } from './store.js';
@@ -139,6 +142,40 @@ async function readBody(req: IncomingMessage): Promise<Buffer> {
   }
   if (tooLarge) throw new HttpProblem(413, `request body exceeds ${MAX_BODY_BYTES} bytes`);
   return Buffer.concat(chunks);
+}
+
+type StudioForm = {
+  readonly fields: Readonly<Record<string, string>>;
+  readonly file?: MultipartPart;
+};
+
+/** Read a studio form: every non-file field is trimmed UTF-8 text, the `file` field keeps bytes. */
+async function readStudioForm(req: IncomingMessage): Promise<StudioForm> {
+  const parsed: MultipartReading = parseMultipart(
+    req.headers['content-type'],
+    new Uint8Array(await readBody(req)),
+  );
+  if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
+  const fields: Record<string, string> = {};
+  let file: MultipartPart | undefined;
+  for (const part of parsed.parts) {
+    if (part.name === 'file') {
+      if (file !== undefined)
+        throw new HttpProblem(400, 'the form carries more than one file field');
+      file = part;
+    } else {
+      fields[part.name] = new TextDecoder('utf-8').decode(part.bytes).trim();
+    }
+  }
+  return { fields, ...(file === undefined ? {} : { file }) };
+}
+
+function requireUploadFile(form: StudioForm): { fileName: string; bytes: Uint8Array } {
+  if (form.file === undefined) throw new HttpProblem(400, 'the form needs a "file" field');
+  if (form.file.fileName === undefined || form.file.fileName.trim() === '') {
+    throw new HttpProblem(400, 'the "file" field needs a filename');
+  }
+  return { fileName: form.file.fileName, bytes: form.file.bytes };
 }
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
@@ -285,6 +322,78 @@ export function createPlaygroundHandler(
 
     if (method === 'GET' && path === '/') {
       sendHtml(res, page);
+      return;
+    }
+    if (method === 'GET' && path === '/studio') {
+      sendHtml(res, renderStudioPage());
+      return;
+    }
+    if (method === 'POST' && path === '/upload') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderUploadPage(await readUpload(file.fileName, file.bytes)));
+      return;
+    }
+    if (method === 'POST' && path === '/convert') {
+      const form = await readStudioForm(req);
+      const file = requireUploadFile(form);
+      const converted = await convertUpload(file.fileName, file.bytes);
+      const refused = (detail: string): void => {
+        res.writeHead(422, { 'content-type': 'text/html; charset=utf-8' });
+        res.end(renderStudioErrorPage(detail));
+      };
+      if (!converted.ok) {
+        const detail = converted.refusals
+          .map((refusal) => `${refusal.reason}: ${refusal.detail}`)
+          .join('; ');
+        refused(`convert refused: ${detail}`);
+        return;
+      }
+      const requestedFormat = form.fields['format'] ?? '';
+      let row: ExportFormatInfo;
+      if (requestedFormat !== '') {
+        const found = EXPORT_ROWS.get(requestedFormat);
+        if (found === undefined) {
+          refused(`format "${requestedFormat}" is not exported by cortex-io`);
+          return;
+        }
+        row = found;
+      } else {
+        const accept = form.fields['format'] === undefined ? (req.headers.accept ?? '*/*') : '*/*';
+        const negotiated = negotiate(accept, { kind: converted.kind });
+        if (negotiated === undefined) {
+          refused(
+            `no export format matches the Accept header for the converted ${converted.kind} input`,
+          );
+          return;
+        }
+        row = EXPORT_ROWS.get(negotiated.format) as ExportFormatInfo;
+      }
+      if (!row.inputKinds.includes(converted.kind)) {
+        refused(
+          `format "${row.format}" needs the "${row.inputKinds.join('/')}" input kind, the upload converted to "${converted.kind}"`,
+        );
+        return;
+      }
+      const variantField = form.fields['variant'];
+      const requestedVariant =
+        variantField === undefined || variantField === '' ? row.variants[0] : variantField;
+      if (!row.variants.includes(requestedVariant as string)) {
+        refused(
+          `format "${row.format}" has no variant "${requestedVariant}" (known: ${row.variants.join(', ')})`,
+        );
+        return;
+      }
+      const artifact = exportKnowledge(converted.input, row.format, {
+        variant: requestedVariant as string,
+      });
+      res.writeHead(200, {
+        'content-type': artifact.mediaType,
+        'content-disposition': `inline; filename="converted.${artifact.extension}"`,
+        'x-cortex-export-format': artifact.format,
+        'x-cortex-export-variant': artifact.variant,
+        'x-cortex-export-source': converted.formatId,
+      });
+      res.end(artifact.text);
       return;
     }
     if (method === 'GET' && path === '/api/capabilities') {

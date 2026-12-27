@@ -1,0 +1,259 @@
+/**
+ * The studio routes over a real socket: the page, a multipart upload read as HTML, a multipart
+ * conversion answered with the artifact's headers, negotiated and explicit format selection, and
+ * every 400/422 path.
+ */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { negotiate } from '@agentix-e/cortex-io';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { openQueueFile, startPlaygroundServer } from '../node/index.js';
+import type { RunningPlayground } from '../node/index.js';
+import type { CapabilityTile } from '../index.js';
+
+const KEY = 'studio-test-key';
+const TURTLE = '@prefix ex: <http://x/> .\nex:s ex:p "o" .\n';
+const BOUNDARY = 'studio-boundary';
+
+function tile(): CapabilityTile {
+  return {
+    id: 'cap-1',
+    label: 'write value gate',
+    state: 'product',
+    gated: false,
+    checks: { d1: true, d2: true, d3: true, d4: true },
+    site: 'packages/cortex-core/src/value/value.ts',
+  };
+}
+
+const roots: string[] = [];
+const servers: RunningPlayground[] = [];
+
+async function serve(): Promise<RunningPlayground> {
+  const root = mkdtempSync(join(tmpdir(), 'cortex-studio-'));
+  roots.push(root);
+  const server = await startPlaygroundServer({
+    tiles: [tile()],
+    approvalKey: KEY,
+    store: openQueueFile(join(root, 'queue.json')),
+  });
+  servers.push(server);
+  return server;
+}
+
+afterEach(async () => {
+  while (servers.length > 0) await (servers.pop() as RunningPlayground).close();
+  while (roots.length > 0) rmSync(roots.pop() as string, { recursive: true, force: true });
+});
+
+function rawForm(...parts: string[]): string {
+  return parts.join('') + `--${BOUNDARY}--\r\n`;
+}
+
+function rawPart(name: string, content: string, fileName?: string): string {
+  const disposition = `Content-Disposition: form-data; name="${name}"${
+    fileName === undefined ? '' : `; filename="${fileName}"`
+  }`;
+  return `--${BOUNDARY}\r\n${disposition}\r\n\r\n${content}\r\n`;
+}
+
+async function postRaw(url: string, body: string): Promise<Response> {
+  return fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': `multipart/form-data; boundary=${BOUNDARY}` },
+    body,
+  });
+}
+
+describe('studio routes', () => {
+  it('serves the no-script studio page at GET /studio', async () => {
+    const server = await serve();
+    const response = await fetch(`${server.url}/studio`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await response.text();
+    expect(html).toContain('action="/upload"');
+    expect(html).toContain('action="/convert"');
+    expect(html).toContain('enctype="multipart/form-data"');
+  });
+
+  it('reads a multipart upload and answers with the extraction page', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set('file', new Blob([TURTLE], { type: 'text/turtle' }), 'data.ttl');
+    const response = await fetch(`${server.url}/upload`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await response.text();
+    expect(html).toContain('Extraction');
+    expect(html).toContain('data.ttl');
+    expect(html).toContain('turtle');
+  });
+
+  it('renders a refused upload as the extraction page with its refusals', async () => {
+    const server = await serve();
+    const response = await postRaw(
+      `${server.url}/upload`,
+      rawForm(rawPart('file', '', 'empty.ttl')),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('empty.ttl');
+    expect(html).toContain('refused');
+  });
+
+  it('answers a non-multipart, file-less or over-filed upload with 400', async () => {
+    const server = await serve();
+    const wrong = await fetch(`${server.url}/upload`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: 'hello',
+    });
+    expect(wrong.status).toBe(400);
+    expect(await wrong.json()).toEqual({
+      error: 'multipart/form-data refused: content type is not multipart/form-data with a boundary',
+    });
+    const noFile = await postRaw(`${server.url}/upload`, rawForm(rawPart('format', 'turtle')));
+    expect(noFile.status).toBe(400);
+    expect(await noFile.json()).toEqual({ error: 'the form needs a "file" field' });
+    const twice = await postRaw(
+      `${server.url}/upload`,
+      rawForm(rawPart('file', TURTLE, 'a.ttl'), rawPart('file', TURTLE, 'b.ttl')),
+    );
+    expect(twice.status).toBe(400);
+    expect(await twice.json()).toEqual({ error: 'the form carries more than one file field' });
+    const unnamed = await postRaw(`${server.url}/upload`, rawForm(rawPart('file', TURTLE, '')));
+    expect(unnamed.status).toBe(400);
+    expect(await unnamed.json()).toEqual({ error: 'the "file" field needs a filename' });
+  });
+
+  it('converts a multipart upload in the chosen format and variant', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set('file', new Blob([TURTLE], { type: 'text/turtle' }), 'data.ttl');
+    form.set('format', 'turtle');
+    form.set('variant', 'full');
+    const response = await fetch(`${server.url}/convert`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/turtle');
+    expect(response.headers.get('content-disposition')).toBe('inline; filename="converted.ttl"');
+    expect(response.headers.get('x-cortex-export-format')).toBe('turtle');
+    expect(response.headers.get('x-cortex-export-variant')).toBe('full');
+    expect(response.headers.get('x-cortex-export-source')).toBe('turtle');
+    const text = await response.text();
+    expect(text).not.toContain('@prefix');
+    expect(text).toContain('<http://x/s> <http://x/p> "o" .');
+  });
+
+  it('negotiates from Accept when the format field is absent, and defaults when it is empty', async () => {
+    const server = await serve();
+    const negotiatedForm = new FormData();
+    negotiatedForm.set('file', new Blob([TURTLE]), 'data.ttl');
+    const negotiated = await fetch(`${server.url}/convert`, {
+      method: 'POST',
+      headers: { accept: 'application/rdf+xml' },
+      body: negotiatedForm,
+    });
+    expect(negotiated.status).toBe(200);
+    expect(negotiated.headers.get('x-cortex-export-format')).toBe('rdfxml');
+    expect(await negotiated.text()).toContain('<rdf:RDF');
+
+    const autoForm = new FormData();
+    autoForm.set('file', new Blob([TURTLE]), 'data.ttl');
+    autoForm.set('format', '');
+    autoForm.set('variant', '');
+    const auto = await fetch(`${server.url}/convert`, { method: 'POST', body: autoForm });
+    expect(auto.status).toBe(200);
+    expect(auto.headers.get('x-cortex-export-format')).toBe(
+      negotiate('*/*', { kind: 'graph' })?.format,
+    );
+    expect(auto.headers.get('x-cortex-export-source')).toBe('turtle');
+  });
+
+  it('negotiates when no Accept header and no format field reach the route', async () => {
+    const server = await serve();
+    const body = rawForm(rawPart('file', TURTLE, 'data.ttl'));
+    const response = await new Promise<{ status: number; format: string; text: string }>(
+      (resolve, reject) => {
+        const req = request(
+          `${server.url}/convert`,
+          {
+            method: 'POST',
+            headers: { 'content-type': `multipart/form-data; boundary=${BOUNDARY}` },
+          },
+          (res) => {
+            let text = '';
+            res.on('data', (chunk) => (text += chunk));
+            res.on('end', () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                format: String(res.headers['x-cortex-export-format']),
+                text,
+              }),
+            );
+          },
+        );
+        req.on('error', reject);
+        req.end(body);
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(response.format).toBe(negotiate('*/*', { kind: 'graph' })?.format);
+    expect(response.text).toContain('<http://x/s>');
+  });
+
+  it('answers a refused conversion, unknown format, wrong kind or bad variant with 422 HTML', async () => {
+    const server = await serve();
+    const page = async (response: Response, ...expected: string[]): Promise<void> => {
+      expect(response.status).toBe(422);
+      expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+      const html = await response.text();
+      expect(html).toContain('Conversion refused');
+      for (const text of expected) expect(html).toContain(text);
+    };
+
+    const empty = await postRaw(`${server.url}/convert`, rawForm(rawPart('file', '', 'empty.ttl')));
+    await page(empty, 'convert refused:', 'empty');
+
+    const unknown = await postRaw(
+      `${server.url}/convert`,
+      rawForm(rawPart('file', TURTLE, 'data.ttl'), rawPart('format', 'nope')),
+    );
+    await page(unknown, 'format &quot;nope&quot; is not exported by cortex-io');
+
+    const mismatch = await postRaw(
+      `${server.url}/convert`,
+      rawForm(rawPart('file', 'name,age\nAlice,30\n', 'people.csv'), rawPart('format', 'turtle')),
+    );
+    await page(
+      mismatch,
+      'needs the &quot;graph&quot; input kind',
+      'converted to &quot;table&quot;',
+    );
+
+    const variant = await postRaw(
+      `${server.url}/convert`,
+      rawForm(
+        rawPart('file', TURTLE, 'data.ttl'),
+        rawPart('format', 'turtle'),
+        rawPart('variant', 'nope'),
+      ),
+    );
+    await page(variant, 'format &quot;turtle&quot; has no variant &quot;nope&quot;', 'known:');
+
+    const unacceptable = await fetch(`${server.url}/convert`, {
+      method: 'POST',
+      headers: { accept: 'application/nothing+json' },
+      body: (() => {
+        const form = new FormData();
+        form.set('file', new Blob([TURTLE]), 'data.ttl');
+        return form;
+      })(),
+    });
+    await page(unacceptable, 'no export format matches the Accept header');
+  });
+});

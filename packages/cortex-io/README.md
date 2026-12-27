@@ -354,6 +354,10 @@ if (bound.ok) {
 | `rdfxml`     | one per triple (`symbol`)                 | —                                        | RDF/XML 1.1: node and property elements, typed nodes, property attributes, `rdf:about`/`rdf:ID`/`rdf:nodeID`, `rdf:parseType` Resource/Collection/Literal, `rdf:li` numbering, `rdf:ID` reification, `xml:base`/`xml:lang` scoping and namespace inheritance; labels carry the resolved `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; XML and RDF/XML syntax violations refused by name |
 | `jsonld`     | one per RDF quad (`symbol`)               | —                                        | JSON-LD 1.1: context processing (remote contexts through `documents`, `@import`, `@protected`, scoped contexts, every container mapping), expansion (`@value`/`@language`/`@type`/`@list`/`@set`/`@reverse`/`@graph`/`@included`/`@nest`/`@json`), node-map generation and RDF desugaring (lists, i18n datatype or compound-literal direction, RFC 8785 `@json`, generalized RDF on request); labels carry `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage` / `graph`; specification error codes refused as `jsonld: <code>: …` |
 | `obo`        | one per `[Term]`/`[Typedef]`/`[Instance]` stanza (`symbol`), one `block` for the header | stanza tag → raw value | OBO Flat File 1.4: `!` comments, quoted `def`/`synonym` values, `is_a`, `relationship`, `is_obsolete` lifted into labels; unknown stanza, missing/duplicate `id`, unterminated quote or line without a colon refused by name (`at line N`) |
+| `srx`        | one `block` for the `<head>` variables, one per `<result>` row (`row`) | variable name → term value (column order broken by `binding` name; later variables appended) | W3C SPARQL 1.1 Query Results XML: `<sparql>` root with namespace, `<head>`/`<variable>`/`<link>`, `<boolean>` for `ASK`, `<result>`/`<binding>` with `<uri>`, `<bnode>`, `<literal>` (`xml:lang`, `datatype`, RDF 1.2 `its:dir`) and nested `<triple>` (RDF 1.2 triple terms, printed `<<( s p o )>>`); `labels["<var>.kind"]` = `uri`/`bnode`/`literal`/`triple` plus `.datatype`/`.language`/`.direction`; unbound cells are empty strings; malformed XML or structure refused as `srx: <detail>` |
+| `srj`        | one `block` for `head.vars`, one per `results.bindings` entry (`row`) | variable name → term value | W3C SPARQL 1.1 Query Results JSON: `head.vars`/`links`, `boolean` for `ASK`, `results.bindings` terms `{type: uri|bnode|literal|triple, value, "xml:lang", datatype, direction, subject, predicate, object}`; same chunk contract and `.kind`/`.datatype`/`.language`/`.direction` labels as `srx`; `links` are ignored; malformed JSON or structure refused as `srj: <detail>` |
+| `sparql-csv` | one `block` for the header line, one per data line (`row`) | variable name → raw cell value | SPARQL 1.1 CSV results: an unquoted header naming the variables, RFC 4180 quoting in cells, no term-type labels (CSV carries none); blanks are empty strings; a wrong-width line or unclosed quote is refused per line; a generic `.csv` file is not claimed without a format hint (content confidence 0.65, header-only or plain tables decline) |
+| `sparql-tsv` | one `block` for the `?var` header line, one per data line (`row`) | variable name → canonical term text | SPARQL 1.1 TSV results: header names start with `?` or `$`, cells are TSV-escaped SPARQL terms (`<iri>`, `_:bnode`, `"literal"` with `^^<dt>`/`@lang`/`--dir`, numeric/boolean shorthand), typed `labels["<var>.kind"]` and `.datatype`/`.language`/`.direction` like `srx`; per-line refusals name the column and the offending term |
 
 `html` chunks keep the raw inner markup their span names, so the evidence can be re-read; the words
 a reader sees come from `visibleText`:
@@ -516,9 +520,15 @@ adds graph wrappers (`GRAPH label { … }`, `label { … }`, `[] { … }`), `rdf
 `xml:base`/`xml:lang` scoping), `jsonld` reads JSON-LD 1.1 through context processing, expansion and
 node-map-to-RDF projection (anchored to the JSON member that stated each quad, with `decodeJsonLd`
 exposing `base`, `processingMode`, injected `documents`, `expandContext`, `rdfDirection` and
-`produceGeneralizedRdf`) and `obo` reads OBO 1.4 stanzas; `ntriples`, `nquads`, `trig`,
-`rdfxml`, `jsonld` and `obo` are exported next to `turtle` as `ntriplesAdapter`, `nquadsAdapter`,
-`trigAdapter`, `rdfxmlAdapter`, `jsonldAdapter` and `oboAdapter`:
+`produceGeneralizedRdf`) and `obo` reads OBO 1.4 stanzas and the four SPARQL 1.1 result syntaxes
+(`srx` XML, `srj` JSON, `sparql-csv`, `sparql-tsv`) share one chunk contract over a
+positioned XML tree (`src/ingestion/text/xml.ts`): a `block` header with `variables`, one `row` chunk
+per result with `cells[var]` and per-cell `<var>.kind` (`uri`, `bnode`, `literal`, `triple`) plus
+optional `.datatype`/`.language`/`.direction` labels, triple terms as `<<( s p o )>>`; `ntriples`,
+`nquads`, `trig`, `rdfxml`, `jsonld`, `obo`, `srx`, `srj`, `sparql-csv` and `sparql-tsv` are exported
+next to `turtle` as `ntriplesAdapter`, `nquadsAdapter`, `trigAdapter`, `rdfxmlAdapter`,
+`jsonldAdapter`, `oboAdapter`, `srxAdapter`, `srjAdapter`, `sparqlCsvAdapter` and
+`sparqlTsvAdapter`:
 
 ```ts
 import { turtleAdapter } from '@agentix-e/cortex-io';
@@ -706,6 +716,11 @@ non-NCName IRIs, C0 controls, one empty graph), 0 failed. `tools/w3c-jsonld-suit
 `w3c/json-ld-api`'s `toRdf-manifest.jsonld` (`evidence/w3c-jsonld-suite.json`): the `jsonld` decoder
 passes **468/468** — 346 positive evaluations, 106 negative evaluations matched by specification
 error code, 16 positive syntax tests — measured through the built dist entry.
+`tools/w3c-sparql-results-suite.py` reads every result document under `w3c/rdf-tests`' `sparql/`
+(`evidence/w3c-sparql-results-suite.json`): **527/527** through the four decoders (`srx` 465,
+`srj` 55, `sparql-csv` 4, `sparql-tsv` 3), and rdflib 7.6's own result parsers agree with a
+third-party table on 472/472 documents they can parse (51 skipped: RDF 1.2 triple terms rdflib
+refuses), 0 diverged.
 
 ### Boundaries
 

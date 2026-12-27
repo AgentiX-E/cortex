@@ -1,6 +1,6 @@
 # Cortex IO: one exchange package, two directions, one contract
 
-**Status:** round 188. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+**Status:** round 189. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
 and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
 the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
 root barrel re-exports both. The public symbols are unchanged; the only contract change is the
@@ -11,6 +11,12 @@ RDF/XML 1.1, with shared IRI resolution in `src/ingestion/text/iri.ts`; the five
 suites read 993/993. Round 188 adds the twentieth built-in decoder, `jsonld`: JSON-LD 1.1 context
 processing, expansion, node-map generation and RDF desugaring over a positioned RFC 8259 reader
 (`src/ingestion/text/json.ts`), with the W3C `w3c/json-ld-api` `toRdf` suite reading **468/468**.
+Round 189 adds the next four decoders — the four SPARQL 1.1 result syntaxes `srx`,
+`srj`, `sparql-csv` and `sparql-tsv` — over a positioned XML tree reader
+(`src/ingestion/text/xml.ts`) and one shared result-to-chunk contract
+(`src/ingestion/adapters/structured/sparql-results.ts`); the W3C `w3c/rdf-tests` result suite reads
+**527/527** (465 srx, 55 srj, 4 csv, 3 tsv) and rdflib 7.6's own result parsers agree on 472/472
+documents they can parse (51 skipped: RDF 1.2 triple terms), 0 diverged.
 
 ## 1. Why one package instead of two
 
@@ -36,9 +42,9 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the twenty built-ins) |
-| `src/ingestion/adapters/` | The twenty built-in decoders |
-| `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution and the positioned RFC 8259 JSON reader |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the twenty-four built-ins) |
+| `src/ingestion/adapters/` | The twenty-four built-in decoders |
+| `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution, the positioned XML tree reader and the positioned RFC 8259 JSON reader |
 | `src/ingestion/assembly/` | The gates: learning, grounding, ontology, consistency, closure, shapes, query, certificate |
 | `src/export/index.ts` | Serialising direction: model, catalog, negotiation, writers |
 | `src/export/formats/` | The writers behind `exportKnowledge` |
@@ -52,7 +58,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `jsonld`, `obo`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `obo`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -65,15 +71,16 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — twenty built-in formats.** Twenty-four input formats are in scope for the product
+**Input — twenty-four built-in formats.** Twenty-four input formats are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
 (CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
 traces and Open Knowledge Format. Seven of the twenty-four are implemented as graph/ontology
-decoders (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `obo`); thirteen general corpus formats (`csv`,
-`tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`,
-`sql`) cover the table and document side.
+decoders (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `obo`), four as SPARQL 1.1
+result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus formats
+(`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`, `pdf`,
+`parquet`, `sql`) cover the table and document side.
 
 **JSON-LD input.** `jsonld` expands a JSON-LD 1.1 document against local, remote and scoped contexts
 and projects it to RDF quads, then normalises those quads onto the same positioned-chunk contract as
@@ -85,6 +92,26 @@ nodes are issued through the shared issuer, and a malformed document is a `decod
 whose detail starts with `jsonld: <code>: <message>`. The expansion reuses the positioned RFC 8259
 reader in `src/ingestion/text/json.ts` rather than a vendored parser, and the reader is judged
 against the W3C `w3c/json-ld-api` `toRdf` suite at 468/468 (346 positive, 106 negative, 16 syntax).
+
+**SPARQL results input.** The four SPARQL 1.1 Query Results syntaxes (`srx` W3C XML, `srj` W3C
+JSON, `sparql-csv`, `sparql-tsv`) share one result-to-chunk contract in
+`src/ingestion/adapters/structured/sparql-results.ts`: a `block` header chunk whose label
+`variables` is the `head` variable list in order, and one `row` chunk per solution with
+`cells[var]` equal to the canonical term text and per-cell labels `<var>.kind` (`uri`, `bnode`,
+`literal`, `triple`) plus `.datatype`/`.language`/`.direction` where the syntax carries them; an
+unbound variable is an empty cell with no kind label, an `ASK` result is a single row with
+`cells.boolean` and `labels["boolean.kind"]`, and an RDF 1.2 triple term is printed canonically as
+`<<( s p o )>>`. `srx` parses a positioned XML tree (`src/ingestion/text/xml.ts`, shared with the
+plain-`xml` leaf reader) so a binding's span anchors its element and its `text` is the slice under
+that span; `srj` reads the same positions from the JSON reader's offsets; `sparql-csv` performs no
+term decoding (CSV carries no term types) and claims a document only on a format hint (0.99) or
+when every cell looks like a term (content confidence 0.65, below generic CSV so a plain `.csv`
+table is never stolen); `sparql-tsv` parses the SPARQL term grammar (IRI, blank node, quoted
+literal with datatype/language/direction, numeric and boolean shorthand) and refuses per line by
+column. A malformed document or term is a `decode-failed` refusal naming the line, column or XML
+stack; nothing throws. The suite `tools/w3c-sparql-results-suite.py` reads all 527 result documents
+under `w3c/rdf-tests`' `sparql/` and cross-checks every document rdflib 7.6 can parse with rdflib's
+own result tables.
 
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
@@ -108,7 +135,9 @@ Every decoder and every serialiser is self-built; the package has exactly one ru
 4. **What npm is used for**: only as a dev-time oracle outside the runtime. `rdflib` 7.6, `PyYAML`,
    `obonet` and the official W3C `rdf-tests` suite judge the emitted text in
    `tools/__tests__/test_export_interop.py` and `tools/w3c-rdf-suite.py`; the official W3C
-   `json-ld-api` `toRdf` suite in `tools/w3c-jsonld-suite.py` judges JSON-LD input. They never ship.
+   `json-ld-api` `toRdf` suite in `tools/w3c-jsonld-suite.py` judges JSON-LD input, and the
+   `w3c/rdf-tests` SPARQL results suite in `tools/w3c-sparql-results-suite.py` judges the four
+   result decoders. They never ship.
 
 If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
 injected port the host supplies, not a runtime dependency added to this package — the same pattern
@@ -116,18 +145,24 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 67 source files, 590 tests (483 ingestion + 107 export), 95/95/95/95
-  per-file coverage or better on every gated file, 100/100/100/100 on the JSON-LD reader.
+- `packages/cortex-io` — 73 source files, 631 tests (524 ingestion + 107 export), 95/95/95/95
+  per-file coverage or better on every gated file, 100/100/100/100 on the JSON-LD reader and on the
+  XML tree reader and the five SPARQL result modules (`text/xml.ts`,
+  `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`, `sparql-csv.ts`, `sparql-tsv.ts`).
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,452/2,484 with zero
   failures.
 - W3C JSON-LD 1.1 `toRdf` suite (`tools/w3c-jsonld-suite.py`): 468/468 (346 positive, 106
   negative, 16 syntax); the committed reading is `cortex-docs/evidence/w3c-jsonld-suite.json`.
+- W3C SPARQL results suite (`tools/w3c-sparql-results-suite.py`): **527/527** across the four
+  result decoders (srx 465, srj 55, sparql-csv 4, sparql-tsv 3), rdflib 7.6 agreeing on 472/472
+  documents of the 523 it can parse (51 skipped: RDF 1.2 triple terms), 0 diverged; the committed
+  reading is `cortex-docs/evidence/w3c-sparql-results-suite.json`.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
   are portable closures with no `node:` builtin.
-- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 180 files, 364 KiB).
+- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 222 files, 494 KiB).
 
 ## 7. What the merge changed outside the package
 
