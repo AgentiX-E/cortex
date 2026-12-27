@@ -65,7 +65,9 @@ def three_rows() -> pa.Table:
 
 def test_pyarrow_uncompressed_plain_table_ingests_rows(tmp_path: Path) -> None:
     path = tmp_path / "plain.parquet"
-    pq.write_table(three_rows(), path, compression="none", use_dictionary=False)
+    pq.write_table(
+        three_rows(), path, compression="none", use_dictionary=False, data_page_version="1.0"
+    )
     result = ingest(path)
     assert result.returncode == 0, result.stderr
     summary = json.loads(result.stdout)
@@ -83,7 +85,9 @@ def test_pyarrow_uncompressed_plain_table_ingests_rows(tmp_path: Path) -> None:
 
 def test_pyarrow_snappy_dictionary_table_with_nulls(tmp_path: Path) -> None:
     path = tmp_path / "snappy.parquet"
-    pq.write_table(three_rows(), path, compression="snappy", use_dictionary=["name"])
+    pq.write_table(
+        three_rows(), path, compression="snappy", use_dictionary=["name"], data_page_version="1.0"
+    )
     result = ingest(path)
     assert result.returncode == 0, result.stderr
     summary = json.loads(result.stdout)
@@ -106,7 +110,14 @@ def test_pyarrow_several_row_groups_keep_row_order(tmp_path: Path) -> None:
             "name": pa.array(["one", "two", "three", "four", "five"], type=pa.string()),
         }
     )
-    pq.write_table(table, path, row_group_size=2, compression="gzip", use_dictionary=True)
+    pq.write_table(
+        table,
+        path,
+        row_group_size=2,
+        compression="gzip",
+        use_dictionary=True,
+        data_page_version="1.0",
+    )
     result = ingest(path)
     assert result.returncode == 0, result.stderr
     summary = json.loads(result.stdout)
@@ -125,7 +136,7 @@ def test_pyarrow_several_row_groups_keep_row_order(tmp_path: Path) -> None:
 
 def test_parquet_without_its_footer_trailer_is_refused_by_name(tmp_path: Path) -> None:
     whole = tmp_path / "whole.parquet"
-    pq.write_table(three_rows(), whole)
+    pq.write_table(three_rows(), whole, data_page_version="1.0")
     broken = tmp_path / "broken.parquet"
     broken.write_bytes(whole.read_bytes()[:-4])
     result = ingest(broken)

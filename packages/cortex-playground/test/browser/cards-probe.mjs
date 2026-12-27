@@ -30,6 +30,14 @@
  *   node test/browser/cards-probe.mjs
  *   CORTEX_CHROME=/path/to/chrome node test/browser/cards-probe.mjs
  *   CORTEX_RESULTS_CARDS=/tmp/fresh-cards-run.json node test/browser/cards-probe.mjs
+ *   node test/browser/cards-probe.mjs --check \
+ *     --committed packages/cortex-playground/test/browser/cards-run.json \
+ *     --fresh /tmp/fresh-cards-run.json
+ *
+ * `--check` does not launch a browser: it compares the check list, order and summary of a fresh
+ * reading against the committed one, so the CI job that re-runs the probe also proves the committed
+ * evidence still describes this tree. Readiness flags (`survivesRestart`, `converged`) are compared
+ * as well; the ephemeral origin port and the esbuild byte count are not.
  */
 import { build } from 'esbuild';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -53,6 +61,87 @@ const ENTRY = [
   `export { openBrowserStorage } from ${JSON.stringify(STORAGE_ENTRY)};`,
   '',
 ].join('\n');
+
+function arg(name) {
+  const index = process.argv.indexOf(`--${name}`);
+  if (index === -1) return undefined;
+  const value = process.argv[index + 1];
+  return value !== undefined && !value.startsWith('--') ? value : undefined;
+}
+
+function readReading(path, label) {
+  if (path === undefined) throw new Error(`--${label} is required with --check`);
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch (error) {
+    throw new Error(`cannot read the ${label} reading at ${path}: ${error.message}`);
+  }
+}
+
+/** Compare two readings by check names, order and outcome; return problems, empty when they agree. */
+function compareReadings(committed, fresh) {
+  const problems = [];
+  const committedChecks = Array.isArray(committed.checks) ? committed.checks : null;
+  const freshChecks = Array.isArray(fresh.checks) ? fresh.checks : null;
+  if (committedChecks === null || freshChecks === null) return ['a reading has no checks array'];
+  if (committedChecks.length !== freshChecks.length) {
+    problems.push(
+      `the committed reading has ${committedChecks.length} checks and this run has ${freshChecks.length}`,
+    );
+  }
+  const length = Math.min(committedChecks.length, freshChecks.length);
+  for (let index = 0; index < length; index += 1) {
+    if (committedChecks[index].name !== freshChecks[index].name) {
+      problems.push(
+        `check ${index + 1} is "${committedChecks[index].name}" in the committed reading and ` +
+          `"${freshChecks[index].name}" in this run`,
+      );
+    }
+    if (committedChecks[index].ok !== true) {
+      problems.push(`committed check "${committedChecks[index].name}" did not pass`);
+    }
+    if (freshChecks[index].ok !== true) {
+      problems.push(`this run's check "${freshChecks[index].name}" did not pass`);
+    }
+  }
+  for (const [label, reading] of [
+    ['the committed reading', committed],
+    ['this run', fresh],
+  ]) {
+    const summary = reading.summary;
+    if (summary?.failed !== 0) problems.push(`${label} records ${summary?.failed} failed checks`);
+    if (summary?.survivesRestart !== true) {
+      problems.push(`${label} does not record that the cards survived the restart`);
+    }
+    if (summary?.converged !== true) {
+      problems.push(`${label} does not record that the replicas converged`);
+    }
+  }
+  return problems;
+}
+
+function checkMode() {
+  try {
+    const committedPath = arg('committed');
+    const freshPath = arg('fresh');
+    const committed = readReading(committedPath, 'committed');
+    const fresh = readReading(freshPath, 'fresh');
+    const problems = compareReadings(committed, fresh);
+    for (const problem of problems) console.log(`FAIL  ${problem}`);
+    if (problems.length > 0) {
+      process.exitCode = 1;
+      return;
+    }
+    const count = committed.checks.length;
+    console.log(
+      `ok    ${freshPath} agrees with ${committedPath}: ${count} checks in the same order, ` +
+        'all passed, restart and convergence recorded on both sides',
+    );
+  } catch (error) {
+    console.log(`FAIL  ${error.message}`);
+    process.exitCode = 1;
+  }
+}
 
 async function buildBundle(outdir) {
   const result = await build({
@@ -107,6 +196,10 @@ function startHarness(handler, outdir) {
 }
 
 async function main() {
+  if (process.argv.includes('--check')) {
+    checkMode();
+    return;
+  }
   const chrome = findChrome();
   if (chrome === undefined) {
     // Not a silent skip: without a browser this suite has measured nothing, and saying so is the

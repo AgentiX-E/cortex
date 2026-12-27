@@ -294,6 +294,15 @@ jobs:
           CORTEX_RESULTS_CARDS: /tmp/fresh-cards-run.json
         run: pnpm test:browser
 
+      # The card-vault reading is the playground's browser artefact: the probe ran above and wrote
+      # /tmp/fresh-cards-run.json, and this compares its check list, order and readiness flags with
+      # the committed file. The comparison runs in check-only mode, so no second browser launches.
+      - name: The committed card-vault reading still describes this tree
+        run: |
+          node packages/cortex-playground/test/browser/cards-probe.mjs --check \
+            --committed packages/cortex-playground/test/browser/cards-run.json \
+            --fresh /tmp/fresh-cards-run.json
+
       # The fourth reading, and the first one that needs **two** targets on one profile. `onSecondTab`
       # exists because `openBrowserStorage` used to answer a second tab with a silent fallback to
       # IndexedDB -- two tabs, one origin, two sets of rows -- and the only way to know the claim works is
@@ -398,6 +407,7 @@ jobs:
             /tmp/fresh-quota-run.json
             /tmp/fresh-incognito-run.json
             /tmp/fresh-manual-run.json
+            /tmp/fresh-cards-run.json
             packages/cortex-memory/test/browser/corpus-run.json
             packages/cortex-memory/test/browser/manual-run.json
           if-no-files-found: ignore
