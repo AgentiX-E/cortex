@@ -501,6 +501,39 @@ describe('counting callers', () => {
     );
     expect(entry.callerCount).toBe(0);
   });
+
+  it('reuses one preparation for a file list measured twice', () => {
+    // The token index and import closure are memoised per list identity; a second
+    // measurement of the same list must return the same census rather than a
+    // stale or empty one.
+    const files = [file(SUBJECT.file, 'export function fuseRerank() {}')];
+    const first = countCallers([SUBJECT], files);
+    const second = countCallers([SUBJECT], files);
+    expect(second).toEqual(first);
+    expect(second[0]?.callerCount).toBe(0);
+  });
+
+  it('keeps the pattern scan for a name outside the token alphabet', () => {
+    // A Unicode identifier is not one token for the lookup index; the fallback
+    // still finds the caller that imports and uses it.
+    const entry = countCallers(
+      [
+        {
+          name: 'naïve',
+          file: 'packages/a/src/naïve.ts',
+          line: 1,
+          kind: 'function',
+        },
+      ],
+      [
+        file('packages/a/src/naïve.ts', 'export function naïve() {}'),
+        callSite('packages/a/src/use.ts', 'naïve();', 'packages/a/src/naïve.ts', 'naïve'),
+        file('packages/a/src/other.ts', 'export const unrelated = 1;'),
+      ],
+    )[0];
+    expect(entry?.callerCount).toBe(1);
+    expect(entry?.callers).toEqual(['packages/a/src/use.ts']);
+  });
 });
 
 describe('partitioning callers into product and instrument', () => {

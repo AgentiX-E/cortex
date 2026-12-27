@@ -1207,7 +1207,8 @@ question is the portal's floor until the LLM proposer path is wired.
 - Packages: `packages/cortex-ingestion` — 340 tests / 30 files, 100% on every executable file
   (eighteen built-in decoders: `turtle` 15 tests, `ntriples`+`nquads` 11 in `rdf.test.ts`, `trig` 8,
   `obo` 8 added this round; the SPI surface is unchanged and the four new adapters register through
-  the same `createRegistry` path as a host adapter); `cortex-core` — unchanged this round;
+  the same `createRegistry` path as a host adapter); `cortex-core` — 114 files / 2,733 tests (two
+  tests added for the caller-census preparation cache and its non-ASCII fallback);
   `packages/cortex-export` — 107 tests / 7 files, 100% on statements, branches, functions and lines
   (`terms`, `rdf`, `owl`, `vocab`, `results`, `documents`, `registry`; the barrel `index.ts` is
   nothing-to-execute); twenty-one formats and the negotiation catalog, with `docs/DESIGN-EXPORT.md`
@@ -1243,7 +1244,16 @@ question is the portal's floor until the LLM proposer path is wired.
   → exportKnowledge` with `?format=`/`Accept` negotiation, `x-cortex-export-source` and named
   400/406/422 refusals; the portal page carries `<nav class="pg-export">` with one link per
   graph-input export format.
-- Gates: `manual:check` 12 pages / 110 examples; `install-smoke` 8 packages / 1,320 files / 5,547
+- CI regression fixed: the first push failed `Verify library` on the 30 s timeout of the first
+  census subprocess in `export-census-gate.test.ts` (run `52073786735`). Root cause: `countCallers`
+  tested every symbol against every file with a fresh whole-word regex (~3,000 × ~500 texts), and
+  the CLI called it once per package, stripping and index-building the same files eight times; one
+  census took 29 s locally and crossed 30 s on the CI runner. `cortex-core/src/export-census.ts` now
+  indexes tokens per file once and memoises that preparation per file-list identity (a name outside
+  `[A-Za-z0-9_$]` keeps the pattern scan), taking the census to 5.6 s (29 s before) with identical
+  output apart from declaration line numbers; the census gate file's 24 tests had taken 365 s on CI
+  before the change and take 77 s locally after it.
+- Gates: `manual:check` 12 pages / 110 examples; `install-smoke` 8 packages / 1,320 files / 5,549
   KiB (export 63 files 89 KiB, ingestion 117 files 267 KiB, playground 66 files 142 KiB);
   coverage gate 404 files on four dimensions (28 exempt, 0 ratcheted); export census 1,353 known
   orphans in 34 groups; docs crosscheck 82/83 (1 skipped); capability ledger 44 rows, 0 gap;

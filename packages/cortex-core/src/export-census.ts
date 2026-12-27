@@ -681,10 +681,31 @@ function importedModules(file: string, texts: ReadonlyMap<string, string>): read
   return [...modules].sort();
 }
 
-export function countCallers(
-  symbols: readonly ExportedSymbol[],
-  files: readonly { readonly path: string; readonly text: string }[],
-): readonly SymbolCensusEntry[] {
+/** A source file as the census reads it: repository-relative path plus its text. */
+type CallerFile = { readonly path: string; readonly text: string };
+
+/** The per-file work `countCallers` shares across symbols: strip, imports, token index. */
+type CallerPrep = {
+  readonly countable: readonly CallerFile[];
+  readonly imported: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly filesByToken: ReadonlyMap<string, readonly string[]>;
+};
+
+/**
+ * Remembers the preparation of a file list.
+ *
+ * `tools/export-census.mjs` calls `censusPackage` once per package with the *same*
+ * list object, and `countCallers` would otherwise strip every file, resolve every
+ * import closure and tokenise every text again for each of the eight packages:
+ * 8 × ~2 s of shared work that does not depend on the package. Keyed by the array
+ * identity, because the files are read-only snapshots; a new list is prepared
+ * fresh, so a caller that supplies different files never sees a stale index.
+ */
+const CALLER_PREP = new WeakMap<readonly CallerFile[], CallerPrep>();
+
+function callerPrep(files: readonly CallerFile[]): CallerPrep {
+  const cached = CALLER_PREP.get(files);
+  if (cached !== undefined) return cached;
   const countable = files
     .filter(
       (file) =>
@@ -711,22 +732,54 @@ export function countCallers(
   const imported = new Map(
     countable.map((file) => [file.path, new Set(importedModules(file.path, texts))]),
   );
+  // Testing every symbol's whole-word pattern against every file is quadratic:
+  // around 3,000 symbols against 500 files made one census run ~29 s on the
+  // development machine and crossed the gate test's 30 s timeout on CI (run
+  // 52073786735). A file's tokens never change between symbols, so scan each
+  // countable file once into token -> paths. A name made only of token
+  // characters looks its candidates up directly: the tokenizer splits on exactly
+  // the characters `identifierPattern` refuses beside a name, so "token equals
+  // the name" is the same predicate as the pattern without rescanning text. A
+  // name with any other character keeps the pattern scan, so behaviour stays
+  // exact for it.
+  const TOKEN = /[A-Za-z0-9_$]+/g;
+  const filesByToken = new Map<string, string[]>();
+  for (const file of countable) {
+    for (const match of file.text.matchAll(TOKEN)) {
+      const token = match[0] as string;
+      const bucket = filesByToken.get(token);
+      if (bucket === undefined) {
+        filesByToken.set(token, [file.path]);
+      } else if (bucket[bucket.length - 1] !== file.path) {
+        bucket.push(file.path);
+      }
+    }
+  }
+  const prep: CallerPrep = { countable, imported, filesByToken };
+  CALLER_PREP.set(files, prep);
+  return prep;
+}
+
+export function countCallers(
+  symbols: readonly ExportedSymbol[],
+  files: readonly { readonly path: string; readonly text: string }[],
+): readonly SymbolCensusEntry[] {
+  const { countable, imported, filesByToken } = callerPrep(files);
+  const PLAIN_NAME = /^[A-Za-z0-9_$]+$/;
   return symbols.map((symbol) => {
-    const pattern = identifierPattern(symbol.name);
-    const callers = countable
-      .filter(
-        (file) =>
-          file.path !== symbol.file &&
-          pattern.test(file.text) &&
-          // The name match is necessary and not sufficient. See
-          // `AUDIT-CENSUS-CALLER-BY-NAME.md`: a file that spells a name is not a
-          // caller of it, and the proof is an import. The direction of this
-          // extra condition is the safe one -- it can only remove a caller, and
-          // the test that compares the ledger against its baseline fails in both
-          // directions, so a removal has to be explained rather than absorbed.
-          imported.get(file.path)?.has(symbol.file) === true,
-      )
-      .map((file) => file.path)
+    const candidates = PLAIN_NAME.test(symbol.name)
+      ? (filesByToken.get(symbol.name) ?? [])
+      : countable
+          .filter((file) => identifierPattern(symbol.name).test(file.text))
+          .map((file) => file.path);
+    const callers = candidates
+      // The name match is necessary and not sufficient. See
+      // `AUDIT-CENSUS-CALLER-BY-NAME.md`: a file that spells a name is not a
+      // caller of it, and the proof is an import. The direction of this
+      // extra condition is the safe one -- it can only remove a caller, and
+      // the test that compares the ledger against its baseline fails in both
+      // directions, so a removal has to be explained rather than absorbed.
+      .filter((path) => path !== symbol.file && imported.get(path)?.has(symbol.file) === true)
       .sort();
     // The partition is computed once, here, so that every branch below carries
     // both lists and no caller can be dropped between them.
