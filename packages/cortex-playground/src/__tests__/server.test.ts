@@ -180,7 +180,7 @@ describe('playground HTTP server', () => {
   });
 
   it('pauses an approval as AG-UI run events over SSE and persists the ask', async () => {
-    const { server, store } = await serve();
+    const { server, store } = await serve({ now: () => '2026-12-26T12:00:00Z' });
     baseUrl = server.url;
     const response = await postJson(ask({ expiresAt: '2026-12-27T00:00:00Z' }));
     expect(response.status).toBe(200);
@@ -241,7 +241,7 @@ describe('playground HTTP server', () => {
   });
 
   it('records an approval decision, replays it idempotently and folds the resumed run', async () => {
-    const { server, store } = await serve();
+    const { server, store } = await serve({ now: () => '2026-12-26T12:00:00Z' });
     baseUrl = server.url;
     const paused = await postJson(ask({ expiresAt: '2026-12-27T00:00:00Z' }));
     expect(paused.status).toBe(200);

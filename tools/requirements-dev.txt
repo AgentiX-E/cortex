@@ -27,6 +27,12 @@ pytest>=8,<10
 # `ModuleNotFoundError: No module named 'reportlab'` -- the same omission class the paragraphs
 # above record, fixed the same way: declare it here rather than skipping the test when missing.
 reportlab>=4,<6
+
+# Parquet fixture writer for `tools/__tests__/test_parquet_interop.py`: pyarrow writes real
+# Snappy/gzip compressed files, dictionary-encoded pages and multi-row-group layouts, so the
+# interop test crosses the producer boundary against a foreign implementation. Declared here
+# (not skipped when missing) for the same reason as reportlab above.
+pyarrow>=18,<30
 requests>=2.31,<3
 
 # Added with `test_workflow_yaml.py`, and it is the same class of omission the

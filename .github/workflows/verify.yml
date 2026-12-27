@@ -289,6 +289,9 @@ jobs:
           # CI comparison would then report 24 checks against 4") three lines above a step that did
           # not exist. Measured by reading `git grep CORTEX_RESULTS_BUNDLE`: defined, never set.
           CORTEX_RESULTS_BUNDLE: /tmp/fresh-bundle-run.json
+          # The playground's card vault reading: its own variable so the job does not overwrite the
+          # committed `packages/cortex-playground/test/browser/cards-run.json` in the workspace.
+          CORTEX_RESULTS_CARDS: /tmp/fresh-cards-run.json
         run: pnpm test:browser
 
       # The fourth reading, and the first one that needs **two** targets on one profile. `onSecondTab`

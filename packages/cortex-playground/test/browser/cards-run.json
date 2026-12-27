@@ -1,0 +1,232 @@
+{
+  "chrome": "/root/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome",
+  "origin": "http://127.0.0.1:40183",
+  "built": {
+    "bytes": 57959,
+    "inputs": 175
+  },
+  "phases": {
+    "write": {
+      "checks": [
+        {
+          "name": "the vault accepted the first card",
+          "ok": true,
+          "detail": null
+        },
+        {
+          "name": "the vault accepted the second card",
+          "ok": true,
+          "detail": null
+        },
+        {
+          "name": "forgetting a card leaves a scrubbed tombstone",
+          "ok": true,
+          "detail": null
+        },
+        {
+          "name": "the written replica holds one active card and one tombstone",
+          "ok": true,
+          "detail": null
+        }
+      ],
+      "facts": {
+        "tier": "idb",
+        "ids": [
+          "note-a",
+          "note-b"
+        ],
+        "active": 1,
+        "forgotten": 1,
+        "text": "browser note alpha"
+      }
+    },
+    "read": {
+      "checks": [
+        {
+          "name": "the browser tier opened its IndexedDB fallback",
+          "ok": true,
+          "detail": "idb"
+        },
+        {
+          "name": "both cards are still in the vault after the browser restarted",
+          "ok": true,
+          "detail": "[\"note-a\",\"note-b\"]"
+        },
+        {
+          "name": "the active card still carries its text after the restart",
+          "ok": true,
+          "detail": null
+        },
+        {
+          "name": "the tombstone survived the restart with its text scrubbed",
+          "ok": true,
+          "detail": null
+        },
+        {
+          "name": "the portal server accepted a card of its own",
+          "ok": true,
+          "detail": null
+        },
+        {
+          "name": "the server replica is named server and holds only its own card",
+          "ok": true,
+          "detail": null
+        },
+        {
+          "name": "the vault merges the server card into the browser replica",
+          "ok": true,
+          "detail": "{\"appliedToLocal\":[\"server-note\"],\"appliedToRemote\":[\"note-a\",\"note-b\"],\"inSync\":[],\"conflicts\":[]}"
+        },
+        {
+          "name": "the sync route answered 200",
+          "ok": true,
+          "detail": null
+        },
+        {
+          "name": "server and client converge on the same cards",
+          "ok": true,
+          "detail": "[\"note-a\",\"note-b\",\"server-note\"]"
+        },
+        {
+          "name": "the local vault holds the snapshot the server returned",
+          "ok": true,
+          "detail": null
+        },
+        {
+          "name": "the server file holds the merged server snapshot",
+          "ok": true,
+          "detail": null
+        },
+        {
+          "name": "the cards page renders the merged cards and the tombstone",
+          "ok": true,
+          "detail": null
+        }
+      ],
+      "facts": {
+        "tier": "idb",
+        "afterRestart": {
+          "ids": [
+            "note-a",
+            "note-b"
+          ],
+          "active": 1,
+          "forgotten": 1,
+          "text": "browser note alpha"
+        },
+        "mergedIds": [
+          "note-a",
+          "note-b",
+          "server-note"
+        ],
+        "report": {
+          "appliedToLocal": [
+            "note-a",
+            "note-b"
+          ],
+          "appliedToRemote": [],
+          "inSync": [
+            "server-note"
+          ],
+          "conflicts": []
+        }
+      }
+    }
+  },
+  "checks": [
+    {
+      "name": "the vault accepted the first card",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "the vault accepted the second card",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "forgetting a card leaves a scrubbed tombstone",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "the written replica holds one active card and one tombstone",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "the browser tier opened its IndexedDB fallback",
+      "ok": true,
+      "detail": "idb"
+    },
+    {
+      "name": "both cards are still in the vault after the browser restarted",
+      "ok": true,
+      "detail": "[\"note-a\",\"note-b\"]"
+    },
+    {
+      "name": "the active card still carries its text after the restart",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "the tombstone survived the restart with its text scrubbed",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "the portal server accepted a card of its own",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "the server replica is named server and holds only its own card",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "the vault merges the server card into the browser replica",
+      "ok": true,
+      "detail": "{\"appliedToLocal\":[\"server-note\"],\"appliedToRemote\":[\"note-a\",\"note-b\"],\"inSync\":[],\"conflicts\":[]}"
+    },
+    {
+      "name": "the sync route answered 200",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "server and client converge on the same cards",
+      "ok": true,
+      "detail": "[\"note-a\",\"note-b\",\"server-note\"]"
+    },
+    {
+      "name": "the local vault holds the snapshot the server returned",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "the server file holds the merged server snapshot",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "the cards page renders the merged cards and the tombstone",
+      "ok": true,
+      "detail": null
+    },
+    {
+      "name": "the same cards are read back after the browser restarted",
+      "ok": true,
+      "detail": null
+    }
+  ],
+  "failures": [],
+  "summary": {
+    "checks": 17,
+    "passed": 17,
+    "failed": 0,
+    "survivesRestart": true,
+    "converged": true
+  },
+  "note": "One run, two Chromium launches on one profile and one origin. The page drives the esbuild bundle of the built packages over the IndexedDB tier; the portal server answers /api/cards from a card file in a temporary directory. Durability is the second launch reading what the first wrote; convergence is the browser and server snapshots ending equal."
+}

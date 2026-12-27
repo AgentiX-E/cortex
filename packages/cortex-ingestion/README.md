@@ -343,6 +343,7 @@ if (bound.ok) {
 | `docx`       | one per non-blank paragraph               | —                                        | `role: paragraph`; spans address the paragraphs joined by LF; stored or deflate parts, 1,024-entry/16 MiB ceilings, no macros or styles |
 | `xlsx`       | one per non-empty row of sheet 1          | column letters (`A`, `B`, …)            | `role: row`, `sheet: sheet1`; shared strings, inline strings, booleans and cached `<v>` values; first worksheet only, no styles or formulas |
 | `pdf`        | one per page that carries text (`role: page`, `page: N`) | —                           | `%PDF-` header, object scan and object streams, page-tree order, `ASCII85Decode` / `FlateDecode` chains, text operators with `ToUnicode` CMap (Latin-1 fallback); encrypted, malformed or text-free documents refused (the last as `empty`) |
+| `parquet`    | one per row (`role: row`, `id: row-N`)    | column name → printed value (`null` for undefined) | `PAR1` magic, Thrift Compact footer, flat schema, `PLAIN` and dictionary values, `UNCOMPRESSED` / `SNAPPY` / `GZIP`; nested, repeated or `INT96` columns, Data Page V2 and other codecs refused by name |
 
 `html` chunks keep the raw inner markup their span names, so the evidence can be re-read; the words
 a reader sees come from `visibleText`:
@@ -445,6 +446,27 @@ const pages = pdfAdapter.decoder?.decode(
 );
 const firstPage = pages?.chunks[0]?.labels?.['page'];
 void firstPage;
+```
+
+`parquet` reads a flat Parquet file: the Thrift Compact footer gives the schema, row groups and
+column-chunk offsets, and each column's pages are decompressed (`UNCOMPRESSED`, pure-JS `SNAPPY` or
+`GZIP` on the package's own raw inflate) and decoded as `PLAIN` or dictionary values, with RLE
+definition levels for optional columns. Every row becomes one `row` chunk whose cells map column
+names to printed values and whose text joins `name=value` pairs with tabs; nested or repeated
+columns, `INT96`, Data Page V2 and every malformed footer, page or compressed block are refused by
+name:
+
+```ts
+import { parquetAdapter } from '@agentix-e/cortex-ingestion';
+
+declare const parquetBytes: Uint8Array;
+
+const rows = parquetAdapter.decoder?.decode(
+  { ref: { uri: 'table.parquet', tenant: 'T', workspace: 'W' }, bytes: parquetBytes },
+  { sourceHash: 'h', graph: 'g' },
+);
+const firstCell = rows?.chunks[0]?.cells?.['name'];
+void firstCell;
 ```
 
 ## Adapters as a contract

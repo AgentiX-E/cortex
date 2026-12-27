@@ -1,6 +1,6 @@
 # Ingestion and playground: extraction as a carrier, judgement in the kernel, a portal over both
 
-**Status:** eleven slices landed through round 181. Round 169: `@agentix-e/cortex-ingestion` exists as
+**Status:** twelve slices landed through round 182. Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -19,7 +19,9 @@ join the built-in decoders (§4). Round 179: `docx` joins the decoders over a pu
 (§4), and memory cards with their dual-store merge protocol and card routes land in the portal (§7.5).
 Round 180: the extractive knowledge question lands in the portal (§7.6) and `xlsx` joins the built-in
 decoders (§4). Round 181: the ontology reasoning view lands in the portal (§7.7) and `pdf` joins the
-built-in decoders (§4).
+built-in decoders (§4). Round 182: the browser card vault lands in the portal (§7.8) with a real
+Chromium probe across a restart and a server sync, closing E11, and `parquet` joins the built-in
+decoders (§4).
 The Chinese plan and its progress table are in `cortex-docs` (`docs/PLAN-INGESTION-PLAYGROUND.md`).
 
 ## 1. What this document decides
@@ -103,6 +105,7 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `docx`       | one block per non-blank paragraph of `word/document.xml`   | —                                                | non-zip, missing part, corrupt stream, unsupported method, unterminated paragraph or run (named) |
 | `xlsx`       | one row per non-empty row of sheet 1                       | column letters (`A`, `B`, …)                     | non-zip, missing worksheet, corrupt part, unterminated row/cell/value, out-of-range shared-string index, non-A1 reference (named) |
 | `pdf`        | one block per page that carries text (`role: page`, `page` label) | —                                         | non-PDF header, encryption, unresolved reference, malformed object/stream/dictionary/CMap/filter (decode-failed); page tree with a cycle or missing page; no text at all (`empty`) |
+| `parquet`    | one row per row-group row (`role: row`, `id: row-N`) | column name → printed value                | missing `PAR1` magic; nested, repeated or INT96 columns; external column files; non-PLAIN dictionary pages; Data Page V2; unsupported encoding or codec; malformed Thrift, RLE, Snappy or gzip (named) |
 
 `csv` and `tsv` are one implementation (`createDelimitedAdapter`): the format is a declaration of
 name, delimiter and extensions. `html` keeps the raw inner markup as the chunk's text because the
@@ -162,6 +165,33 @@ empty page emits nothing, a document with no text is `empty` (`pdf has no extrac
 `/Encrypt` or any structural fault is a named `decode-failed`. Not read: font programs (a CID glyph
 without `/ToUnicode` is opaque), ligatures and hyphenation, geometric reordering (columns follow the
 content stream), annotations, forms and filters other than the two above.
+
+`parquet` is the twelfth decoder. It reads a file whose `PAR1` magic opens and closes it: the
+trailing footer length bounds a Thrift Compact `FileMetaData` struct (ceiling 64 MiB), where unknown
+fields are skipped by compact type and only the flat schema, row groups and column-chunk page
+offsets are taken. A schema is accepted only when it is flat: the root's child count equals the leaf
+count, every leaf is `REQUIRED` or `OPTIONAL` with a name, and the physical type is one of
+`BOOLEAN`, `INT32`, `INT64`, `FLOAT`, `DOUBLE`, `BYTE_ARRAY` or `FIXED_LEN_BYTE_ARRAY`; nested groups,
+`REPEATED` columns, `INT96` and unknown types refuse by name. Column chunks must carry metadata,
+match their schema column name and physical type, declare the row group's row count as their value
+count and live in the same file. Pages are read in offset order from the first dictionary or data
+page: `INDEX_PAGE` is skipped, `DATA_PAGE_V2` is refused, a `DICTIONARY_PAGE` must use `PLAIN` and
+fills the chunk's dictionary, and each `DATA_PAGE` (V1) is decompressed whole before an optional
+column's definition levels (a four-byte little-endian length prefix followed by the RLE/bit-packed
+hybrid at bit width 1) and its values are decoded. Value encodings are `PLAIN` (little-endian
+fixed-width numbers, four-byte length-prefixed byte arrays, fixed-length bytes, LSB-first packed
+booleans) and `RLE_DICTIONARY` / `PLAIN_DICTIONARY` (one bit-width byte, then the hybrid stream of
+dictionary indexes); the hybrid reader handles RLE runs and bit-packed groups, truncates a group to
+the declared count and ignores its padding bits. Codecs are `UNCOMPRESSED`, `SNAPPY` (a pure
+snappy block decoder: varint length, literal and copy tags of all three widths with bounds checks)
+and `GZIP` (header magic, method, optional fields and CRC flag checked, then the package's own raw
+inflate and the ISIZE trailer checked against the declared size); every other codec refuses by
+name. Rows print as `name=value` pairs joined by tabs in schema order (`null` for an undefined
+value), one `row` chunk per row with `role: row`, `id: row-N` and spans over the rows joined by
+LF; a file with no rows is `empty` (`parquet has no rows`). Not read: nested or repeated schemas,
+`INT96`, Data Page V2, codecs besides the three above, statistics or bloom filters, column indexes
+and encryption, and dictionary fallback inside a column (a chunk keeps one dictionary page in front
+of its data pages). Every structural fault is a `decode-failed` refusal prefixed `parquet: `.
 
 Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
 `span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
@@ -787,6 +817,54 @@ conformance suite here.
 cardinality checks, no individuals, no explanation of why a link was derived, and no page for a
 host's own ontology beyond the JSON route.
 
+### 7.8 Browser card vault and the persistence probe, as wired in round 182
+
+**What it does.** `src/card-vault.ts` binds one replica of the §7.5 card model to an asynchronous
+key-value port. `openCardVault({ backend, replica, now?, table? })` returns a `CardVault` whose
+`read` loads the stored snapshot, `put` creates or replaces a live card, `forget` writes a tombstone
+and `sync` merges a remote snapshot and writes the local side back. The backend is structural —
+`get<T>(table, key)` and `put(table, key, value)` — so a `cortex-storage` `Storage` satisfies it
+without the root entry importing that package, and the root stays free of `node:*` and of the
+browser tier's bundle. One replica is one row: table `playground` (`CARD_VAULT_TABLE`) unless the
+host names another, key `cards:<replica>`, value the exact text `serialiseCardReplica` produced. A
+missing row reads as an empty replica; a row that is not text, whose text does not parse or whose
+parsed replica name is another replica's is refused by name rather than merged or adopted. The four
+options are validated up front by name (`openCardVault needs a backend with get and put`,
+`openCardVault needs a non-blank table name`, `openCardVault needs a clock function`, and the
+replica id rule of `emptyCardReplica`).
+
+**Why writes are queued.** `put`, `forget` and `sync` are read-modify-write over one row, so two
+writes started from the same page would read the same snapshot and the second would erase the
+first. The vault runs every operation on a promise chain: a failure settles its caller's promise
+without stalling the chain, and a read queued behind a write sees the write. A refused write or a
+replayed forget does not call `put` at all, so a retried request cannot rewrite a tombstone. The
+queue is per vault instance (one page); a cross-tab lock is not claimed.
+
+**Real-browser probe.** `test/browser/cards-probe.mjs` bundles the built root entries (the
+playground `openCardVault` and `cortex-storage`'s browser `openBrowserStorage`) with esbuild, serves
+a small page and the playground handler's `/api/*` and `/cards` routes from one origin, and drives
+real Chromium over the DevTools protocol in two processes sharing one profile. The write phase opens
+IndexedDB (`tiers: ['idb']`), stores two cards through the vault and forgets one; the browser is
+then closed. The read phase opens the same profile again, reads the live card's text and the
+scrubbed tombstone back, adds a card through the server's `POST /api/cards`, then `vault.sync`s the
+server replica and posts the converged client replica to `POST /api/cards/sync`, asserting that both
+sides and the server file hold the same cards, that the local readback equals the server's answer
+and that the `/cards` page renders both texts and the `forgotten` state. The probe records 17 named
+checks in `test/browser/cards-run.json`; `pnpm test:browser` runs it after the storage and memory
+probes, and the CI browser job redirects the fresh report through `CORTEX_RESULTS_CARDS` so a run
+never overwrites the committed evidence.
+
+**External references (frame, not benchmark).** W3C IndexedDB 3.0 (transaction auto-commit and
+`versionchange`), the WHATWG File System standard and Web Locks (the single-writer model `cortex-storage`
+already wraps), `navigator.storage.estimate` / `persist`, the WPT IndexedDB suite, and local-first
+practice in PouchDB, Automerge, Fireproof and Actual. The probe is the repository's own evidence,
+not a WPT pass.
+
+**What this is still not.** No cross-device transport beyond the HTTP sync route, no service-worker
+background sync, no encryption at rest, no cross-tab lock (a second tab writing the same replica
+row concurrently is the host's serialisation problem), and no linking of cards to `cortex-memory`
+records.
+
 ## 8. What we deliberately do not replicate
 
 1. Product shells of competitors (four subsystems, nine client adapters, deployment orchestration).
@@ -811,6 +889,7 @@ host's own ontology beyond the JSON route.
 | E8 memory cards     | two replicas converge symmetrically; a concurrent edit is reported as a conflict; a concurrent forget wins and scrubs text; a card survives a sync and a server restart; the page escapes markup |
 | E9 knowledge question | a question ranks the passages that carry its terms, cites at most three ids, answers with a substring of the top passage, and reports empty, termless and unmatched questions as named outcomes; the page escapes markup and the route answers 200 or 400 by shape |
 | E10 ontology reasoning | a class lists every `subClassOf` ancestor and the closure tolerates cycles; inherited properties are those whose domain is the class or an ancestor; class names referenced by `subClassOf`, `domain` or an object `range` but not declared are reported while datatype ranges are not; malformed documents throw and the route maps them to 400; the page escapes markup |
+| E11 card vault | one replica is one canonical text row; a missing row reads as empty; put, forget and sync go through the card protocol; a refused or replayed operation writes nothing and same-page concurrent writes serialise; a real browser restarts with the card and its tombstone intact and converges with a server replica over `POST /api/cards/sync`; a non-text, unreadable or wrongly named row is refused by name |
 
 R169 closes E1–E3 for the four built-in formats; round 174 closes E4 (six gates wired, every
 refusal stage observed by a test that breaks the gate) and E5 (mutated, missing and wrong-key
@@ -836,20 +915,30 @@ documents, `reasoning-view.test.ts` the closed summary, the escaped page, the wa
 component, and `server.test.ts` the `POST /api/reasoning` route with its 200 model and 400 shapes;
 the `pdf` decoder is measured by `pdf.test.ts` (33 tests) and `test_pdf_interop.py`, which ingests a
 two-page reportlab PDF with a filter chain and a ToUnicode CMap and refuses a text-free page as
-`empty`. The remaining portal surfaces (browser-side storage binding, server authentication) stay
-open; the extractive question is the portal's floor until the LLM proposer path is wired.
+`empty`. Round 182 adds and closes E11: `card-vault.test.ts` (18 tests) checks option validation,
+the canonical text row, empty and corrupt rows, wrong-name refusal, non-writing refusals and
+replays, the serialising queue and the ordering of a queued read behind a write; the Chromium probe
+`test/browser/cards-probe.mjs` (17 named checks across two browser processes) checks IndexedDB
+persistence across a restart, server sync convergence and the `/cards` page. The `parquet` decoder
+is measured by `parquet.test.ts` (28 tests) and `test_parquet_interop.py` (four pyarrow-written
+files: uncompressed PLAIN, Snappy with a dictionary and nulls, gzip across several row groups, and
+a file without its footer trailer refused). The remaining portal surfaces (cross-tab locking,
+server authentication) stay open; the extractive question is the portal's floor until the LLM
+proposer path is wired.
 
-## 10. Status after round 181
+## 10. Status after round 182
 
-- Packages: `packages/cortex-ingestion` — 243 tests / 24 files, 100% on every executable file
-  (eleven built-in decoders; the `pdf` decoder added this round, `pdf.test.ts` 33); `cortex-core` —
-  114 files / 2,731 tests, kernel manifest 73 guaranteed exports and 124 capability rows.
-  `packages/cortex-playground` — 182 tests / 16 files (`reasoning.test.ts` 10 and
-  `reasoning-view.test.ts` 6 new, `server.test.ts` 20 → 22; `qa.test.ts` 9, `qa-view.test.ts` 5,
+- Packages: `packages/cortex-ingestion` — 271 tests / 25 files, 100% on every executable file
+  (twelve built-in decoders; the `parquet` decoder added this round, `parquet.test.ts` 28);
+  `cortex-core` — 114 files / 2,731 tests, kernel manifest 73 guaranteed exports and 124 capability
+  rows. `packages/cortex-playground` — 200 tests / 17 files (`card-vault.test.ts` 18 new; the
+  `server.test.ts` approval tests now pin their clock at `2026-12-26T12:00:00Z` so an expiry that
+  passed on the wall clock cannot fail a decision that is meant to be valid; `reasoning.test.ts` 10,
+  `reasoning-view.test.ts` 6, `server.test.ts` 22, `qa.test.ts` 9, `qa-view.test.ts` 5,
   `cards.test.ts` 20, `cards-view.test.ts` 4, `card-store.test.ts` 5, `queue.test.ts` 24,
   `store.test.ts` 5, `upload.test.ts` 13, `agui.test.ts` 16, `approval.test.ts` 16,
   `capability-map.test.ts` 6, `components.test.ts` 18, `portal.test.ts` 3), 100% on statements,
-  branches, functions and lines for all seventeen executable modules; the two barrels `index.ts` and
+  branches, functions and lines for all eighteen executable modules; the two barrels `index.ts` and
   `src/node/index.ts` are recorded as nothing-to-execute.
 - Transport: `@agentix-e/cortex-playground/node` (a Node-only subpath, guarded as a control entry by
   `entry-guard.mjs`; the root entry stays portable) exposes `openQueueFile`, `openCardFile`,
@@ -883,36 +972,51 @@ open; the extractive question is the portal's floor until the LLM proposer path 
   `POST /api/cards/sync` persists the merge on the server and returns both converged snapshots.
   `cardsComponent` is the closed-catalogue summary (never card text) and `renderCardsPage` prints the
   escaped cards and tombstones.
+- Browser card vault: `card-vault.ts` binds a replica to a structural `{ get, put }` backend as one
+  canonical text row (`playground` / `cards:<replica>`, or the host's table), refuses non-text,
+  unreadable and wrongly named rows by name, validates its options by name, writes nothing on a
+  refused or replayed operation, and serialises read-modify-write calls on a per-vault promise
+  chain. The Chromium probe `test/browser/cards-probe.mjs` bundles the built entries and drives two
+  browser processes over one IndexedDB profile, proving a live card and a scrubbed tombstone survive
+  a restart and converge with the server replica through `POST /api/cards/sync`; its report is
+  `test/browser/cards-run.json` (17 checks).
 - Tools: `node tools/playground-page.mjs [--out FILE]` prints (or writes) the standalone capability
   map page; `node tools/playground-app.mjs [--out FILE]` builds the interactive single-file app
   (44 tiles, ~38 KB hash-pinned script); `node tools/playground-server.mjs [--port N] [--queue FILE]
   [--cards FILE]` serves the portal, the approval queue and the card replica over HTTP/SSE on
   `127.0.0.1`; each usage error exits 2. All are covered by pytest, the app also by running its
   bundle against a fake DOM and the server by cross-process pause / restart / decision and a browser
-  replica sync that survives a restart in `test_playground_server.py`.
+  replica sync that survives a restart in `test_playground_server.py`. `pnpm test:browser` runs the
+  storage, memory and playground browser probes; the playground probe writes the committed
+  `cards-run.json` unless `CORTEX_RESULTS_CARDS` redirects it (as the CI browser job does).
 - Conformance readings: W3C SHACL 1.0 core 98/98 partial and full, SHACL 1.2 core 173/173 partial
   and full, blocked 0; gate 6 has no external suite and is measured by `certificate.test.ts`.
-  The portal has no external UI or QA benchmark; its measure is the E6–E10 tests plus the 182-test
+  The portal has no external UI or QA benchmark; its measure is the E6–E11 tests plus the 200-test
   suite, and the external references (AG-UI 1.0 HTTP+SSE binding, durable HITL interrupts, A2UI
   v0.9.1, OpenUI Lang, MCP Apps SEP-1865, CSP hash sources, File API, state-based CRDTs and version
-  vectors, local-first sync, RFC 1951 and ECMA-376, ISO 32000-1 and RDFS 1.1, the TREC QA track) are
-  cited in §7.1–§7.7 as the frame, not as a conformance claim. `test_docx_interop.py` and
+  vectors, local-first sync, RFC 1951 and ECMA-376, ISO 32000-1, the Apache Parquet format and RDFS
+  1.1, the TREC QA track, IndexedDB 3.0, the WHATWG File System and Web Locks standards) are cited
+  in §7.1–§7.8 as the frame, not as a conformance claim. `test_docx_interop.py` and
   `test_xlsx_interop.py` exercise the two OOXML decoders against real packages built by Python's
-  `zipfile`, and `test_pdf_interop.py` runs the CLI over a two-page reportlab PDF (ASCII85 + Flate
-  content streams and a ToUnicode CMap) and over a text-free page.
+  `zipfile`, `test_pdf_interop.py` runs the CLI over a two-page reportlab PDF (ASCII85 + Flate
+  content streams and a ToUnicode CMap) and over a text-free page, and `test_parquet_interop.py`
+  runs it over four pyarrow-written files (uncompressed PLAIN, Snappy with dictionaries and nulls,
+  gzip across several row groups, and a truncated footer refused by name).
 - Export census: the published playground and ingestion names are the `playground-surface` and
-  `ingestion-*` debt groups; the totals are 1,291 orphans in 33 groups (three new names this round:
-  `ReasoningClass`, `ReasoningProperty` and `renderReasoningPage`, recorded in the `playground-surface`
-  rationale); every new runtime export has a caller in the suite, a package README example, a tool,
-  or its recorded rationale.
-- Gates: `manual:check` 11 pages / 103 examples; `install-smoke` 7 packages / 1,236 files / 5,351 KiB
-  (ingestion 102 files 181 KiB, playground 60 files 121 KiB); coverage gate 378 files on four
+  `ingestion-*` debt groups; the totals are 1,294 orphans in 33 groups (five new names this round:
+  `CARD_VAULT_TABLE`, `CardVault`, `CardVaultBackend`, `CardVaultOptions` and `openCardVault`,
+  recorded in the `playground-surface` rationale, while `CardWriteOutcome` and `MergeOutcome` left
+  the list because `card-vault.ts` references them); every new runtime export has a caller in the
+  suite, a package README example, a tool, or its recorded rationale.
+- Gates: `manual:check` 11 pages / 105 examples; `install-smoke` 7 packages / 1,242 files / 5,382 KiB
+  (ingestion 105 files 206 KiB, playground 63 files 128 KiB); coverage gate 380 files on four
   dimensions (27 exempt, 0 ratcheted); capability ledger 44 rows, 0 gap; `pnpm check` exit 0.
-- Not yet: browser persistence (OPFS/IndexedDB) for the card replica and linking cards to
-  `cortex-memory` records, and dual-store sync against a `cortex-storage` backend; authentication
-  or multi-tenant isolation on the server; resumable streams (a dropped SSE stream is re-run under a
-  new run id, per AG-UI); the LLM proposer path and generative answers; decoders beyond the eleven
-  built-in formats (Parquet, SQL DDL, DSN, Wiki, CodeGraph, plan traces), PDF font programs,
-  geometric reading-order reconstruction and further stream filters, and non-identity transfer
-  encodings in `eml`; stemming and cross-passage synthesis for questions; an OWL RL rule engine or
-  external reasoner behind the reasoning view.
+- Not yet: cross-tab locking, cross-device transport, encryption at rest and linking cards to
+  `cortex-memory` records (the browser vault persists one replica locally and syncs over HTTP);
+  authentication or multi-tenant isolation on the server; resumable streams (a dropped SSE stream is
+  re-run under a new run id, per AG-UI); the LLM proposer path and generative answers; decoders
+  beyond the twelve built-in formats (SQL DDL, DSN, Wiki, CodeGraph, plan traces), Parquet nested
+  schemas, repeated columns, Data Page V2, INT96 and codecs beyond UNCOMPRESSED/SNAPPY/GZIP, PDF
+  font programs, geometric reading-order reconstruction and further stream filters, and non-identity
+  transfer encodings in `eml`; stemming and cross-passage synthesis for questions; an OWL RL rule
+  engine or external reasoner behind the reasoning view.

@@ -5,7 +5,8 @@
  * generated view is not allowed to draw, the capability map that copies each capability ledger row
  * into one tile, the approval token whose replay is idempotent, the AG-UI run surface whose fold
  * and resume check an approval card end to end, the upload reading, the durable approval queue,
- * the memory-card replica whose merge is symmetric and remove-wins on a concurrent forget, the
+ * the memory-card replica whose merge is symmetric and remove-wins on a concurrent forget and the
+ * browser-side vault binding that replica to an asynchronous key-value backend, the
  * extractive knowledge question that ranks passages and cites the sentence it returns, and the
  * ontology reasoning reading whose subclass closure, inherited properties and model warnings are
  * computed by pure functions over one document.
@@ -96,6 +97,9 @@ export type {
   SyncReport,
 } from './cards.js';
 export { cardsComponent } from './cards-view.js';
+
+export { CARD_VAULT_TABLE, openCardVault } from './card-vault.js';
+export type { CardVault, CardVaultBackend, CardVaultOptions } from './card-vault.js';
 
 export { QA_MAX_CITATIONS, QA_MAX_HITS, QA_MIN_TERM_LENGTH, askKnowledge } from './qa.js';
 export type { Passage, QaAnswer, QaHit, QaOutcome } from './qa.js';

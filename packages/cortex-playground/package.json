@@ -1,7 +1,7 @@
 {
   "name": "@agentix-e/cortex-playground",
   "version": "0.1.0",
-  "description": "cortex-playground — the portal over cortex ingestion and the kernel: validated components, the capability map, idempotent human approvals, the durable approval queue and its HTTP/SSE server",
+  "description": "cortex-playground \u2014 the portal over cortex ingestion and the kernel: validated components, the capability map, idempotent human approvals, the durable approval queue and its HTTP/SSE server",
   "keywords": [
     "ai",
     "agents",
@@ -47,7 +47,8 @@
     "test": "vitest run --coverage",
     "lint": "eslint src/",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "clean": "rm -rf dist *.tsbuildinfo coverage"
+    "clean": "rm -rf dist *.tsbuildinfo coverage",
+    "test:browser": "node test/browser/cards-probe.mjs"
   },
   "dependencies": {
     "@agentix-e/cortex-core": "workspace:*",

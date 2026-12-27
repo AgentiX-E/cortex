@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>cortex-playground card vault suite</title>
+  </head>
+  <body>
+    <pre id="log"></pre>
+    <script type="module">
+      /**
+       * The playground's memory-card vault over the browser tier of cortex-storage, in a real Chromium.
+       *
+       * ## What this page can fail at that no Node test can
+       *
+       * `card-vault.test.ts` pins the vault against an in-memory backend: queueing, refusals, which
+       * row gets written. It cannot say that the row is still there after the process that wrote it is
+       * gone, and it cannot say that IndexedDB and the portal server agree on what the merged replica
+       * looks like. This page runs twice in two Chromium launches on one profile and one origin:
+       *
+       *   - `write` opens `openBrowserStorage({ tiers: ['idb'] })`, writes two cards, forgets one;
+       *   - the browser is closed, not the page reloaded;
+       *   - `read` opens a fresh tier on the same origin, reads the vault back, has the portal server
+       *     add a card, merges both sides through the vault AND through `POST /api/cards/sync`, and
+       *     requires both snapshots to end equal and the `/cards` page to show them.
+       *
+       * ## Why checks are named values rather than thrown assertions
+       *
+       * A throw would abort the scenario and hide the checks after it; the ones after it are the
+       * interesting ones when the first fails. The page reports facts and named checks, the runner
+       * decides.
+       */
+      import { openCardVault } from '/bundle/main.js';
+      import { openBrowserStorage } from '/bundle/main.js';
+
+      const DB = 'cortex-playground-cards-probe';
+
+      const log = (line) => {
+        document.getElementById('log').textContent += `${line}\n`;
+      };
+
+      const check = (name, ok, detail) => ({
+        name,
+        ok: Boolean(ok),
+        detail: detail === undefined ? null : detail,
+      });
+
+      const ids = (replica) => replica.cards.map((card) => card.id);
+
+      async function openTier() {
+        const opened = await openBrowserStorage({ tiers: ['idb'], idbDatabaseName: DB });
+        return opened;
+      }
+
+      const json = (body) => ({
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+      window.__run = async (arg) => {
+        const checks = [];
+        const facts = {};
+        try {
+          const opened = await openTier();
+          facts.tier = opened.tier;
+          const vault = openCardVault({ backend: opened.storage, replica: 'browser' });
+
+          if (arg.mode === 'write') {
+            const first = await vault.put({
+              id: 'note-a',
+              text: 'browser note alpha',
+              tags: ['probe'],
+            });
+            checks.push(
+              check(
+                'the vault accepted the first card',
+                first.ok === true,
+                first.ok === true ? null : JSON.stringify(first.problems),
+              ),
+            );
+            const second = await vault.put({ id: 'note-b', text: 'browser note beta', tags: [] });
+            checks.push(
+              check(
+                'the vault accepted the second card',
+                second.ok === true,
+                second.ok === true ? null : JSON.stringify(second.problems),
+              ),
+            );
+            const forgotten = await vault.forget('note-b');
+            checks.push(
+              check(
+                'forgetting a card leaves a scrubbed tombstone',
+                forgotten.ok === true &&
+                  forgotten.replay === false &&
+                  forgotten.card.deleted === true &&
+                  forgotten.card.text === '',
+                forgotten.ok === true ? null : JSON.stringify(forgotten.problems),
+              ),
+            );
+            const replica = await vault.read();
+            const active = replica.cards.filter((card) => !card.deleted);
+            const tombstones = replica.cards.filter((card) => card.deleted);
+            checks.push(
+              check(
+                'the written replica holds one active card and one tombstone',
+                active.length === 1 &&
+                  tombstones.length === 1 &&
+                  active[0].text === 'browser note alpha' &&
+                  active[0].tags.length === 1,
+              ),
+            );
+            facts.ids = ids(replica);
+            facts.active = active.length;
+            facts.forgotten = tombstones.length;
+            facts.text = active.length === 0 ? null : active[0].text;
+          } else {
+            const restored = await vault.read();
+            const restoredActive = restored.cards.filter((card) => !card.deleted);
+            const restoredTombstones = restored.cards.filter((card) => card.deleted);
+            checks.push(
+              check(
+                'the browser tier opened its IndexedDB fallback',
+                opened.tier === 'idb',
+                String(opened.tier),
+              ),
+            );
+            checks.push(
+              check(
+                'both cards are still in the vault after the browser restarted',
+                JSON.stringify(ids(restored)) === JSON.stringify(arg.expectedIds),
+                JSON.stringify(ids(restored)),
+              ),
+            );
+            checks.push(
+              check(
+                'the active card still carries its text after the restart',
+                restoredActive.length === 1 && restoredActive[0].text === 'browser note alpha',
+              ),
+            );
+            checks.push(
+              check(
+                'the tombstone survived the restart with its text scrubbed',
+                restoredTombstones.length === 1 &&
+                  restoredTombstones[0].deleted === true &&
+                  restoredTombstones[0].text === '' &&
+                  restoredTombstones[0].tags.length === 0,
+              ),
+            );
+            facts.afterRestart = {
+              ids: ids(restored),
+              active: restoredActive.length,
+              forgotten: restoredTombstones.length,
+              text: restoredActive.length === 0 ? null : restoredActive[0].text,
+            };
+
+            const created = await fetch('/api/cards', {
+              method: 'POST',
+              ...json({ id: 'server-note', text: 'server note', tags: ['server'] }),
+            });
+            checks.push(
+              check('the portal server accepted a card of its own', created.status === 200),
+            );
+            const before = await (await fetch('/api/cards')).json();
+            checks.push(
+              check(
+                'the server replica is named server and holds only its own card',
+                before.replica.replica === 'server' &&
+                  JSON.stringify(ids(before.replica)) === JSON.stringify(['server-note']),
+              ),
+            );
+
+            const merged = await vault.sync(before.replica);
+            checks.push(
+              check(
+                'the vault merges the server card into the browser replica',
+                JSON.stringify(ids(merged.local)) ===
+                  JSON.stringify(['note-a', 'note-b', 'server-note']) &&
+                  merged.report.appliedToLocal.includes('server-note') &&
+                  merged.report.appliedToRemote.includes('note-a'),
+                JSON.stringify(merged.report),
+              ),
+            );
+
+            const pushed = await fetch('/api/cards/sync', {
+              method: 'POST',
+              ...json(merged.local),
+            });
+            const answer = await pushed.json();
+            checks.push(check('the sync route answered 200', pushed.status === 200));
+            checks.push(
+              check(
+                'server and client converge on the same cards',
+                JSON.stringify(answer.client.cards) === JSON.stringify(merged.local.cards) &&
+                  JSON.stringify(answer.server.cards) === JSON.stringify(answer.client.cards),
+                JSON.stringify(answer.client === undefined ? {} : ids(answer.client)),
+              ),
+            );
+            const reread = await vault.read();
+            checks.push(
+              check(
+                'the local vault holds the snapshot the server returned',
+                JSON.stringify(reread.cards) === JSON.stringify(answer.client.cards),
+              ),
+            );
+            const serverNow = await (await fetch('/api/cards')).json();
+            checks.push(
+              check(
+                'the server file holds the merged server snapshot',
+                JSON.stringify(serverNow.replica.cards) === JSON.stringify(answer.server.cards),
+              ),
+            );
+            const page = await fetch('/cards');
+            const html = await page.text();
+            checks.push(
+              check(
+                'the cards page renders the merged cards and the tombstone',
+                page.status === 200 &&
+                  html.includes('browser note alpha') &&
+                  html.includes('server note') &&
+                  html.includes('pg-card-forgotten'),
+              ),
+            );
+            facts.mergedIds = ids(answer.server);
+            facts.report = answer.report;
+          }
+          await opened.storage.close();
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          log(`scenario failed: ${message}`);
+          checks.push(check('the scenario ran without throwing', false, message));
+        }
+        return { checks, facts };
+      };
+
+      window.__ready = true;
+    </script>
+  </body>
+</html>

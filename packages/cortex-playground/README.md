@@ -2,11 +2,12 @@
 
 The portal over `cortex-ingestion` and the kernel: a closed component catalogue, the capability map,
 idempotent human approvals, the AG-UI run surface that carries an approval pause and its resume,
-memory cards whose two replicas merge deterministically, an extractive knowledge question over the
-passages a person extracted, an ontology reasoning view (subclass closure, property inheritance and
-open-model warnings), and — on the `./node` subpath — a file backed approval queue and card
-store plus an HTTP/SSE server that serves the capability map, upload readings, the memory-card
-replica, knowledge questions, ontology reasoning and the two approval routes.
+memory cards whose two replicas merge deterministically, a browser card vault that persists one
+replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
+person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
+warnings), and — on the `./node` subpath — a file backed approval queue and card store plus an
+HTTP/SSE server that serves the capability map, upload readings, the memory-card replica, knowledge
+questions, ontology reasoning and the two approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
 certificate. This package is the human-facing side of that pipeline. It does not judge anything: it
@@ -276,6 +277,41 @@ Over HTTP the card routes are `GET /cards` (escaped page), `GET /api/cards`, `PO
 snapshot, merges it into the server's persisted replica (`openCardFile` in the `./node` subpath) and
 answers both converged snapshots with the report of applied ids and conflicts. Without a card store
 the routes do not exist and answer 404.
+
+### Browser card vault
+
+`openCardVault({ backend, replica, now?, table? })` binds one card replica to an asynchronous
+key-value port (`get<T>(table, key)` and `put(table, key, value)`, which a `cortex-storage`
+`Storage` satisfies) as one canonical text row — `playground` / `cards:<replica>` by default, value
+the exact `serialiseCardReplica` text. A missing row reads as an empty replica; a row that is not
+text, does not parse, or carries another replica's name is refused by name rather than adopted.
+`put`, `forget` and `sync` run on a per-vault promise chain, so concurrent read-modify-write calls
+from one page cannot lose a card, a failed call settles without stalling the chain, a queued read
+sees earlier writes and a refused or replayed call writes nothing:
+
+```ts
+import { openCardVault, type CardVaultBackend } from '@agentix-e/cortex-playground';
+
+const rows = new Map<string, string>();
+const backend: CardVaultBackend = {
+  get: async <T>(table: string, key: string) => rows.get(`${table}:${key}`) as T | undefined,
+  put: async (table, key, value) => {
+    rows.set(`${table}:${key}`, String(value));
+  },
+};
+const vault = openCardVault({ backend, replica: 'browser', now: () => '2026-12-26T12:00:00Z' });
+const created = await vault.put({ id: 'card-1', text: 'Prefers dark mode', tags: ['preference'] });
+const stored = await vault.read();
+const converged = await vault.sync({ version: 1, replica: 'server', cards: [] });
+void created;
+void stored;
+void converged;
+```
+
+`pnpm --filter @agentix-e/cortex-playground test:browser` drives the built module in real Chromium
+across two browser processes over one IndexedDB profile: a written card and a scrubbed tombstone
+survive the restart, the replica syncs with the server's card store over HTTP and the `/cards`
+page renders both; the checked report is `test/browser/cards-run.json`.
 
 ## Knowledge questions
 

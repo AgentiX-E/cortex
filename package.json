@@ -2,7 +2,7 @@
   "name": "@agentix-e/cortex",
   "version": "0.0.0",
   "private": true,
-  "description": "Cortex — a value-driven cognitive memory layer for AI agents, for Node.js and the browser",
+  "description": "Cortex \u2014 a value-driven cognitive memory layer for AI agents, for Node.js and the browser",
   "repository": {
     "type": "git",
     "url": "https://github.com/AgentiX-E/cortex.git"
@@ -62,7 +62,7 @@
     "guard:rerank-stage": "node tools/rerank-stage-reading.mjs --self-test",
     "guard:rerank-confirmation": "node tools/rerank-confirmation.mjs --self-test && node tools/rerank-confirmation.mjs --check cortex-docs/evidence/longmemeval/rerank-stage.json",
     "guard:publish-metadata": "node tools/publish-metadata.mjs --self-test && node tools/publish-metadata.mjs --check",
-    "test:browser": "pnpm --filter @agentix-e/cortex-storage test:browser && pnpm --filter @agentix-e/cortex-memory test:browser",
+    "test:browser": "pnpm --filter @agentix-e/cortex-storage test:browser && pnpm --filter @agentix-e/cortex-memory test:browser && pnpm --filter @agentix-e/cortex-playground test:browser",
     "test:browser:manual": "pnpm --filter @agentix-e/cortex-memory test:browser:manual",
     "acceptance": "node tools/acceptance-check.mjs",
     "acceptance:check": "node tools/acceptance-check.mjs",
