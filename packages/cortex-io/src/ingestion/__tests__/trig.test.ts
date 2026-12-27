@@ -184,10 +184,27 @@ describe('trig decode', () => {
     expect(detailOf('GRAPH <http://x/g>')).toContain('expected "{" after GRAPH at end of source');
     expect(detailOf('GRAPH "not a label" { }')).toContain('expected a graph label');
     expect(detailOf('GRAPH')).toContain('expected a graph label at end of source');
+    expect(detailOf('GRAPH [ <http://x/p> <http://x/o> ] { }')).toContain(
+      'only an empty [] graph label',
+    );
     expect(detailOf('<http://x/g> { } .')).toContain('expected a subject');
+    expect(detailOf('{ <http://x/s> <http://x/p> <http://x/o>')).toContain('unclosed graph block');
     expect(detailOf('@prefix ex: <http://x/> . ex:g { ex:s ex:p ex:o } extra')).toContain(
       'unexpected word "extra"',
     );
+  });
+
+  it('accepts a bare property list and a dotless last statement inside a block', () => {
+    const bare = decode('{ [ <http://x/p> <http://x/o> ] }');
+    expect(bare.refusals).toEqual([]);
+    expect(bare.chunks).toHaveLength(1);
+    const dotless = decode('{ <http://x/s> <http://x/p> <http://x/o> }');
+    expect(dotless.refusals).toEqual([]);
+    expect(dotless.chunks[0]?.labels).toMatchObject({
+      subject: 'http://x/s',
+      predicate: 'http://x/p',
+      object: 'http://x/o',
+    });
   });
 
   it('seeds the base from an absolute source uri in TriG too', () => {

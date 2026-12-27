@@ -444,16 +444,35 @@ ex:s ex:p "tab\there\nline\u0041\U0001F600\\\"\'\b\f\r" , 'single\ttab' ,
         message: 'expected an object at end of source',
       },
       {
-        source: '<urn:s> <urn:p> ( ) .',
-        message: 'collections are not supported at code point 16',
+        source: '<urn:s> <urn:p> [ <urn:q> <urn:o>',
+        message: 'expected "]" after a blank node property list at end of source',
       },
       {
-        source: '<urn:s> <urn:p> [ <urn:q> <urn:o> ] .',
-        message: 'only an empty [] blank node is supported at code point 16',
+        source: '<urn:s> <urn:p> [ <urn:q> <urn:o> ]',
+        message: 'expected "." after the statement at end of source',
       },
       {
-        source: '<urn:s> <urn:p> [',
-        message: 'only an empty [] blank node is supported at code point 16',
+        source: '<urn:s> <urn:p> [ <urn:q> <urn:o> ] <urn:r>',
+        message: 'expected "." after the statement at code point 36',
+      },
+      {
+        source: '<urn:s> <urn:p> ( <urn:q> <urn:o>',
+        message: 'unclosed collection opened at code point 16',
+      },
+      { source: '<urn:s> <urn:p> [', message: 'expected a predicate at end of source' },
+      {
+        source: '<urn:s> <urn:p> [ <urn:q> <urn:o> ) ]',
+        message: 'expected "]" after a blank node property list at code point 34',
+      },
+      {
+        source: '[ <urn:q> <urn:o> ] ,',
+        message: 'expected a predicate at code point 20',
+      },
+      { source: '( 1 ) .', message: 'expected a predicate at code point 6' },
+      { source: '[] .', message: 'expected a predicate at code point 3' },
+      {
+        source: '[ <urn:p> <urn:o> ]',
+        message: 'expected "." after the statement at end of source',
       },
       { source: '<urn:s> <urn:p> "x"^^"y" .', message: 'expected an IRI at code point 21' },
       { source: '<urn:s> <urn:p> "x"^^', message: 'expected a datatype after ^^ at end of source' },
@@ -501,10 +520,6 @@ ex:s ex:p "tab\there\nline\u0041\U0001F600\\\"\'\b\f\r" , 'single\ttab' ,
         source: '@base <relative/> .',
         message: 'relative IRI "relative/" without a base at code point 6',
       },
-      {
-        source: '@base <http://x/> .\n</abs> <p> "v" .',
-        message: 'absolute-path IRI "/abs" is not supported at code point 20',
-      },
     ];
     for (const failure of failures) {
       const outcome = decoder.decode(blobOf(failure.source), ctx);
@@ -533,7 +548,7 @@ ex:s ex:p "tab\there\nline\u0041\U0001F600\\\"\'\b\f\r" , 'single\ttab' ,
       { source: '<http://x/\\u12G4>', message: 'invalid unicode escape at code point 10' },
       { source: '"abc', message: 'unterminated string at code point 0' },
       { source: '"a\nb"', message: 'newline in string at code point 2' },
-      { source: '"""long"""', message: 'long strings are not supported at code point 0' },
+      { source: '"""abc', message: 'unterminated long string at code point 0' },
       { source: '"\\q"', message: 'invalid escape sequence at code point 1' },
       { source: '"\\', message: 'unterminated escape at code point 1' },
       { source: '"\\u12"', message: 'invalid unicode escape at code point 1' },
@@ -550,6 +565,12 @@ ex:s ex:p "tab\there\nline\u0041\U0001F600\\\"\'\b\f\r" , 'single\ttab' ,
       { source: '^', message: 'stray "^" at code point 0' },
       { source: '$', message: 'unexpected character "$" at code point 0' },
       { source: 'ex:s ex:p + .', message: 'unexpected character "+" at code point 10' },
+      {
+        source: 'ex:a\\q <urn:p> <urn:o> .',
+        message: 'invalid escape in prefixed name at code point 4',
+      },
+      { source: 'ex:a%zz <urn:p> <urn:o> .', message: 'unexpected character "%" at code point 4' },
+      { source: '_:·x <urn:p> <urn:o> .', message: 'invalid blank node label at code point 0' },
     ];
     for (const failure of failures) {
       const outcome = decoder.decode(blobOf(failure.source), ctx);
@@ -558,5 +579,233 @@ ex:s ex:p "tab\there\nline\u0041\U0001F600\\\"\'\b\f\r" , 'single\ttab' ,
         { reason: 'decode-failed', detail: `turtle: ${failure.message}` },
       ]);
     }
+  });
+
+  it('decodes long strings with escapes, quotes and raw newlines', () => {
+    const document =
+      '@prefix ex: <http://example.org/> .\n' +
+      'ex:a ex:p """line1\nline "2" \\"end\\" \\u0041""" .\n' +
+      "ex:b ex:q '''single 'x' \\'y\\'''' .\n" +
+      'ex:c ex:r """""" .\n';
+    const outcome = decoder.decode(blobOf(document), ctx);
+    expect(outcome.refusals).toEqual([]);
+    expect(outcome.chunks.map((chunk) => chunk.labels?.object)).toEqual([
+      'line1\nline "2" "end" A',
+      "single 'x' 'y'",
+      '',
+    ]);
+    for (const chunk of outcome.chunks) {
+      expect(chunk.labels?.objectKind).toBe('literal');
+      expect(sliceCodePoints(document, chunk.span.start, chunk.span.end)).toBe(chunk.text);
+    }
+  });
+
+  it('refuses a fourth trailing quote after a long string', () => {
+    const source = '@prefix ex: <http://example.org/> .\nex:s ex:p """abc""""@en .\n';
+    const outcome = decoder.decode(blobOf(source), ctx);
+    expect(outcome.chunks).toEqual([]);
+    expect(outcome.refusals).toEqual([
+      { reason: 'decode-failed', detail: expect.stringContaining('turtle: ') as string },
+    ]);
+  });
+
+  it('expands blank node property lists as object, subject and standalone statement', () => {
+    const document =
+      '@prefix ex: <http://example.org/> .\n' +
+      'ex:s ex:p [ ex:q ex:o ; ex:r ex:o2 ] .\n' +
+      '[ ex:a ex:b ] .\n' +
+      '[ ex:c [ ex:d "x" ] ] ex:e ex:f .\n' +
+      'ex:s ex:empty [ ] .\n';
+    const outcome = decoder.decode(blobOf(document), ctx);
+    expect(outcome.refusals).toEqual([]);
+    expect(outcome.chunks.map((chunk) => chunk.labels)).toEqual([
+      {
+        subject: '_:anon1',
+        predicate: 'http://example.org/q',
+        object: 'http://example.org/o',
+        objectKind: 'iri',
+      },
+      {
+        subject: '_:anon1',
+        predicate: 'http://example.org/r',
+        object: 'http://example.org/o2',
+        objectKind: 'iri',
+      },
+      {
+        subject: 'http://example.org/s',
+        predicate: 'http://example.org/p',
+        object: '_:anon1',
+        objectKind: 'blank',
+      },
+      {
+        subject: '_:anon2',
+        predicate: 'http://example.org/a',
+        object: 'http://example.org/b',
+        objectKind: 'iri',
+      },
+      {
+        subject: '_:anon4',
+        predicate: 'http://example.org/d',
+        object: 'x',
+        objectKind: 'literal',
+      },
+      {
+        subject: '_:anon3',
+        predicate: 'http://example.org/c',
+        object: '_:anon4',
+        objectKind: 'blank',
+      },
+      {
+        subject: '_:anon3',
+        predicate: 'http://example.org/e',
+        object: 'http://example.org/f',
+        objectKind: 'iri',
+      },
+      {
+        subject: 'http://example.org/s',
+        predicate: 'http://example.org/empty',
+        object: '_:anon5',
+        objectKind: 'blank',
+      },
+    ]);
+    expect(outcome.chunks[0]?.text).toBe('[ ex:q ex:o ; ex:r ex:o2 ]');
+    expect(outcome.chunks[2]?.text).toBe('ex:s ex:p [ ex:q ex:o ; ex:r ex:o2 ]');
+    expect(outcome.chunks[3]?.text).toBe('[ ex:a ex:b ]');
+    expect(outcome.chunks[6]?.text).toBe('[ ex:c [ ex:d "x" ] ] ex:e ex:f');
+    expect(outcome.chunks[7]?.text).toBe('ex:s ex:empty [ ]');
+    const trailing = decoder.decode(
+      blobOf('@prefix ex: <http://example.org/> .\nex:s ex:p [ ex:q ex:o ; ] .\n'),
+      ctx,
+    );
+    expect(trailing.refusals).toEqual([]);
+    expect(trailing.chunks).toHaveLength(2);
+    for (const chunk of outcome.chunks) {
+      expect(sliceCodePoints(document, chunk.span.start, chunk.span.end)).toBe(chunk.text);
+    }
+  });
+
+  it('expands collections into rdf:first/rdf:rest chains, nested and in subject position', () => {
+    const document =
+      '@prefix ex: <http://example.org/> .\n' +
+      'ex:s ex:p ( ex:a "b" ( ex:c ) ) .\n' +
+      '( ex:x ex:y ) ex:q ex:r .\n' +
+      'ex:s ex:empty ( ) .\n';
+    const outcome = decoder.decode(blobOf(document), ctx);
+    expect(outcome.refusals).toEqual([]);
+    const FIRST = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#first';
+    const REST = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#rest';
+    const NIL = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#nil';
+    const triples = outcome.chunks.map((chunk) => [
+      chunk.labels?.subject,
+      chunk.labels?.predicate,
+      chunk.labels?.object,
+    ]);
+    expect(triples).toEqual([
+      ['_:anon2', FIRST, 'http://example.org/a'],
+      ['_:anon2', REST, '_:anon3'],
+      ['_:anon3', FIRST, 'b'],
+      ['_:anon3', REST, '_:anon4'],
+      ['_:anon1', FIRST, 'http://example.org/c'],
+      ['_:anon1', REST, NIL],
+      ['_:anon4', FIRST, '_:anon1'],
+      ['_:anon4', REST, NIL],
+      ['http://example.org/s', 'http://example.org/p', '_:anon2'],
+      ['_:anon5', FIRST, 'http://example.org/x'],
+      ['_:anon5', REST, '_:anon6'],
+      ['_:anon6', FIRST, 'http://example.org/y'],
+      ['_:anon6', REST, NIL],
+      ['_:anon5', 'http://example.org/q', 'http://example.org/r'],
+      ['http://example.org/s', 'http://example.org/empty', NIL],
+    ]);
+    expect(outcome.chunks[0]?.text).toBe('( ex:a "b" ( ex:c ) )');
+    expect(outcome.chunks[4]?.text).toBe('( ex:c )');
+    expect(outcome.chunks[8]?.text).toBe('ex:s ex:p ( ex:a "b" ( ex:c ) )');
+    expect(outcome.chunks[13]?.text).toBe('( ex:x ex:y ) ex:q ex:r');
+    for (const chunk of outcome.chunks) {
+      expect(sliceCodePoints(document, chunk.span.start, chunk.span.end)).toBe(chunk.text);
+    }
+  });
+
+  it('resolves references against the base with RFC 3986 rules', () => {
+    const bases = [
+      ['http://a/bb/ccc/d;p?q', 'g', 'http://a/bb/ccc/g'],
+      ['http://a/bb/ccc/d;p?q', '/g', 'http://a/g'],
+      ['http://a/bb/ccc/d;p?q', '//g', 'http://g'],
+      ['http://a/bb/ccc/d;p?q', '?y', 'http://a/bb/ccc/d;p?y'],
+      ['http://a/bb/ccc/d;p?q', '#s', 'http://a/bb/ccc/d;p?q#s'],
+      ['http://a/bb/ccc/d;p?q', 'g?y#f', 'http://a/bb/ccc/g?y#f'],
+      ['http://a/bb/ccc/d;p?q', '', 'http://a/bb/ccc/d;p?q'],
+      ['http://a/bb/ccc/d;p?q', '../g', 'http://a/bb/g'],
+      ['http://a/bb/ccc/d;p?q', './g', 'http://a/bb/ccc/g'],
+      ['http://a/bb/ccc/d;p?q', 'g;x', 'http://a/bb/ccc/g;x'],
+      ['http://a/bb/ccc/d;p?q', '.', 'http://a/bb/ccc/'],
+      ['http://a/bb/ccc/d;p?q', '..', 'http://a/bb/'],
+      ['http://a/bb/ccc/d;p?q', '../../g', 'http://a/g'],
+      ['http://a/bb/ccc/d;p?q', '//g/x', 'http://g/x'],
+      ['http://a', 'g', 'http://a/g'],
+      ['http://a', '', 'http://a'],
+      ['urn:abc', 'def', 'urn:def'],
+      ['urn:abc', '../x', 'urn:x'],
+      ['urn:abc', './x', 'urn:x'],
+      ['urn:abc', '.', 'urn:'],
+      ['http://abc/def/ghi', '..?a=b', 'http://abc/?a=b'],
+    ];
+    for (const [base, ref, expected] of bases) {
+      const document = `@base <${base}> .\n<urn:s> <urn:p> <${ref}> .\n`;
+      const outcome = decoder.decode(blobOf(document), ctx);
+      expect(outcome.refusals).toEqual([]);
+      expect(outcome.chunks[0]?.labels?.object).toBe(expected);
+    }
+  });
+
+  it('resolves a relative @base against the previous base', () => {
+    const document = '@base <http://a/b/c/d;p?q> .\n@base <../x> .\n<urn:s> <urn:p> <g> .\n';
+    const outcome = decoder.decode(blobOf(document), ctx);
+    expect(outcome.refusals).toEqual([]);
+    expect(outcome.chunks[0]?.labels?.object).toBe('http://a/b/g');
+  });
+
+  it('accepts unicode PN_CHARS names, percent escapes, local escapes and unicode blank labels', () => {
+    const document =
+      '@prefix ex: <http://example.org/> .\n' +
+      '@prefix a·̀ͯ‿.⁀: <http://u.example/> .\n' +
+      'ex:0 ex:p ex:_x ; ex:percent ex:%25 ; ex:esc ex:foo\\,bar ;\n' +
+      '  ex:slash ex:a\\/b ; ex:dash ex:\\-x ; ex:mid ex:a.b ;\n' +
+      '  ex:uni ex:ÀÖø ; ex:uni ex:a·̀ͯ‿.⁀ ; ex:blank _:a·̀ͯ‿.⁀ .\n' +
+      'a·̀ͯ‿.⁀:s a·̀ͯ‿.⁀:o a·̀ͯ‿.⁀:p .\n';
+    const outcome = decoder.decode(blobOf(document), ctx);
+    expect(outcome.refusals).toEqual([]);
+    expect(outcome.chunks.map((chunk) => chunk.labels?.object)).toEqual([
+      'http://example.org/_x',
+      'http://example.org/%25',
+      'http://example.org/foo,bar',
+      'http://example.org/a/b',
+      'http://example.org/-x',
+      'http://example.org/a.b',
+      'http://example.org/ÀÖø',
+      'http://example.org/a·̀ͯ‿.⁀',
+      '_:a·̀ͯ‿.⁀',
+      'http://u.example/p',
+    ]);
+  });
+
+  it('scans decimal, double and signed numeric literals including trailing-dot statements', () => {
+    const document =
+      '@prefix ex: <http://example.org/> .\n' +
+      'ex:s ex:a .5 ; ex:b 1.e3 ; ex:c .5e2 ; ex:d +3 ; ex:e 1.\n' +
+      'ex:s ex:f 1E3 ; ex:g 2e+4 .\n';
+    const outcome = decoder.decode(blobOf(document), ctx);
+    expect(outcome.refusals).toEqual([]);
+    expect(
+      outcome.chunks.map((chunk) => [chunk.labels?.object, chunk.labels?.objectDatatype]),
+    ).toEqual([
+      ['.5', `${XSD}decimal`],
+      ['1.e3', `${XSD}double`],
+      ['.5e2', `${XSD}double`],
+      ['+3', `${XSD}integer`],
+      ['1', `${XSD}integer`],
+      ['1E3', `${XSD}double`],
+      ['2e+4', `${XSD}double`],
+    ]);
   });
 });

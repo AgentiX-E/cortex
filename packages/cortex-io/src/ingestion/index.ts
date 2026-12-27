@@ -129,5 +129,6 @@ export { sqlAdapter } from './adapters/structured/sql.js';
 export { trigAdapter, turtleAdapter } from './adapters/structured/turtle.js';
 export { nquadsAdapter, ntriplesAdapter } from './adapters/structured/rdf.js';
 export { oboAdapter } from './adapters/structured/obo.js';
+export { rdfxmlAdapter } from './adapters/structured/rdfxml.js';
 export { markdownAdapter } from './adapters/text/markdown.js';
 export { transcriptAdapter } from './adapters/text/transcript.js';

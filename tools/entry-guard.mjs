@@ -206,16 +206,18 @@ const PLAN = {
       entry: 'src/index.ts',
       portable: true,
       // Measured 462,066 B (451 KiB) on the round of the merge; 451 x 1.08 = 487.1 KiB, recorded
-      // as 487 so the budget stays under its own arithmetic.
-      budget: 487 * 1024,
+      // as 487 so the budget stays under its own arithmetic. Round 187 added rdfxml.ts and the
+      // shared IRI module: 61 files, 508,018 B (496 KiB); 496 x 1.08 = 535.7 KiB, recorded as 535.
+      budget: 535 * 1024,
     },
     {
       entry: 'src/ingestion/index.ts',
       portable: true,
       // Measured 38 files, 340,116 B (332 KiB) on the round of the merge; 332 x 1.08 = 358.6 KiB,
-      // recorded as 358. An accidental dependency (an ONNX runtime or a native driver) is orders of
+      // recorded as 358. Round 187: 40 files, 386,087 B (377 KiB); 377 x 1.08 = 407.2 KiB, recorded
+      // as 407. An accidental dependency (an ONNX runtime or a native driver) is orders of
       // magnitude over this; a node: builtin fails the portable walk before size is consulted.
-      budget: 358 * 1024,
+      budget: 407 * 1024,
     },
     { entry: 'src/export/index.ts', portable: true },
   ],

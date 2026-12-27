@@ -347,10 +347,11 @@ if (bound.ok) {
 | `pdf`        | one per page that carries text (`role: page`, `page: N`) | —                           | `%PDF-` header, object scan and object streams, page-tree order, `ASCII85Decode` / `FlateDecode` chains, text operators with `ToUnicode` CMap (Latin-1 fallback); encrypted, malformed or text-free documents refused (the last as `empty`) |
 | `parquet`    | one per row (`role: row`, `id: row-N`)    | column name → printed value (`null` for undefined) | `PAR1` magic, Thrift Compact footer, flat schema, `PLAIN` and dictionary values, `UNCOMPRESSED` / `SNAPPY` / `GZIP`; nested, repeated or `INT96` columns, Data Page V2 and other codecs refused by name |
 | `sql`        | one per statement (`symbol` for `CREATE`, `block` for `COMMENT ON`) | `CREATE TABLE`: column name → declaration text; view: name, query; index: name, table, columns, unique; enum: name, values; comment: target, comment | SQL DDL (`CREATE TABLE` / `VIEW` / `INDEX` / `TYPE … AS ENUM`, `COMMENT ON`); quoted identifiers, `--` and `/* */` comments; unsupported (`INSERT`, `SELECT`, `ALTER`, `DROP`, …) or malformed statements refused by name per statement |
-| `turtle`     | one per triple (`symbol`)                 | —                                        | `@prefix`/`@base` and case-insensitive SPARQL `PREFIX`/`BASE`, IRIREF escapes checked against forbidden characters, prefixed names with internal `.`/`:`, `a`, `;`, `,`, blank nodes (internal dots) and empty `[]`, short strings, `^^` datatypes, language tags, numeric/boolean literals, a base seeded from an absolute source URI; labels carry the resolved `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; long strings, collections, property lists and malformed statements refused by name |
+| `turtle`     | one per triple (`symbol`)                 | —                                        | Turtle 1.1: `@prefix`/`@base` and case-insensitive SPARQL `PREFIX`/`BASE`, RFC 3986 reference resolution, Unicode prefixed names with `%XX` and `\` escapes, `a`, `;`, `,`, blank nodes, `[]` and `[ predicateObjectList ]` property lists, `( … )` collections, `"""…"""`/`'''…'''` long strings, `^^` datatypes, language tags, numeric/boolean literals and IRIREF escapes checked against forbidden characters; labels carry the resolved `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; malformed statements refused by name |
 | `ntriples`   | one per statement line (`symbol`)         | —                                        | `<iri>`, `_:label`, `"literal"` with `@lang`/`^^<datatype>`, optional whitespace between terms, internal dots in blank labels, `\u`/`\U` escapes; relative IRI, literal or non-IRI predicate, missing dot, trailing content and graph labels refused by name (`at line N`) |
 | `nquads`     | one per statement line (`symbol`)         | —                                        | the N-Triples grammar plus an optional `<iri>` or `_:label` graph label recorded as `graph` / `graphKind` labels; a literal graph label refused by name |
 | `trig`       | one per triple (`symbol`)                 | —                                        | the Turtle subset plus `GRAPH label { … }`, `label { … }` and `[] { … }` blocks (`graph` / `graphKind` labels), `GRAPH` without a label refused, unclosed block refused at the opening brace, trailing `;` before `}` accepted |
+| `rdfxml`     | one per triple (`symbol`)                 | —                                        | RDF/XML 1.1: node and property elements, typed nodes, property attributes, `rdf:about`/`rdf:ID`/`rdf:nodeID`, `rdf:parseType` Resource/Collection/Literal, `rdf:li` numbering, `rdf:ID` reification, `xml:base`/`xml:lang` scoping and namespace inheritance; labels carry the resolved `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; XML and RDF/XML syntax violations refused by name |
 | `obo`        | one per `[Term]`/`[Typedef]`/`[Instance]` stanza (`symbol`), one `block` for the header | stanza tag → raw value | OBO Flat File 1.4: `!` comments, quoted `def`/`synonym` values, `is_a`, `relationship`, `is_obsolete` lifted into labels; unknown stanza, missing/duplicate `id`, unterminated quote or line without a colon refused by name (`at line N`) |
 
 `html` chunks keep the raw inner markup their span names, so the evidence can be re-read; the words
@@ -499,18 +500,21 @@ const table = ddl?.chunks[0]?.labels?.['name'];
 void table;
 ```
 
-`turtle` reads a Turtle 1.1 subset into one `symbol` chunk per triple, anchored to the exact code
-points that stated it: `@prefix`/`PREFIX` maps a prefixed name to its IRI, `a` is `rdf:type`,
-`;` starts another predicate of the same subject, `,` another object of the same predicate, and the
-chunk's labels carry the resolved `subject`, `predicate`, `object`, `objectKind` (`iri`, `blank` or
-`literal`) plus `objectDatatype` / `objectLanguage` for typed and language-tagged literals. Empty
-`[]` is a fresh blank node; `()`, `[ … ]` property lists, `"""…"""` long strings and relative
-paths beyond simple base prefixing are refused by name. A failing statement is refused as a unit and
-decoding resumes after its `.`; a tokenizer failure refuses the whole source because no later offset
-can be trusted. `ntriples`/`nquads` share a line scanner with optional whitespace, `trig` adds
-graph wrappers (`GRAPH label { … }`, `label { … }`, `[] { … }`) and `obo` reads OBO 1.4 stanzas;
-`ntriples`, `nquads`, `trig` and `obo` are exported next to `turtle` as `ntriplesAdapter`,
-`nquadsAdapter`, `trigAdapter` and `oboAdapter`:
+`turtle` reads Turtle 1.1 into one `symbol` chunk per triple, anchored to the exact code points
+that stated it: `@prefix`/`PREFIX` maps a prefixed name to its IRI, `@base`/`BASE` resolves a
+relative IRI reference through RFC 3986 §5.2, `a` is `rdf:type`, `;` starts another predicate of the
+same subject, `,` another object of the same predicate, `[]` is a fresh blank node, `[ … ]` is a
+property list usable as subject, object or statement, `( … )` is an `rdf:first`/`rdf:rest` list and
+`"""…"""`/`'''…'''` quote long strings; the chunk's labels carry the resolved `subject`,
+`predicate`, `object`, `objectKind` (`iri`, `blank` or `literal`) plus `objectDatatype` /
+`objectLanguage` for typed and language-tagged literals. A failing statement is refused as a unit
+and decoding resumes after its `.`; a tokenizer failure refuses the whole source because no later
+offset can be trusted. `ntriples`/`nquads` share a line scanner with optional whitespace, `trig`
+adds graph wrappers (`GRAPH label { … }`, `label { … }`, `[] { … }`), `rdfxml` reads RDF/XML 1.1
+(node and property elements, property attributes, `rdf:parseType`, `rdf:li` numbering, reification,
+`xml:base`/`xml:lang` scoping) and `obo` reads OBO 1.4 stanzas; `ntriples`, `nquads`, `trig`,
+`rdfxml` and `obo` are exported next to `turtle` as `ntriplesAdapter`, `nquadsAdapter`,
+`trigAdapter`, `rdfxmlAdapter` and `oboAdapter`:
 
 ```ts
 import { turtleAdapter } from '@agentix-e/cortex-io';
@@ -690,9 +694,11 @@ OKF frontmatter; obonet reads the OBO flat file; PyYAML reads the OBO Graphs YAM
 export is fed back through the ingestion side's `turtleAdapter` (the suite also round-trips
 N-Triples, N-Quads, TriG, RDF/XML and JSON-LD through the matching decoders) and compared
 isomorphic to the original graph. `tools/w3c-rdf-suite.py` additionally writes the W3C RDF 1.1
-suite reading (`evidence/w3c-rdf-suite.json` in `cortex-docs`): 414 eval inputs × six syntaxes,
-413 passed per format for Turtle/N-Triples/N-Quads/TriG/JSON-LD (one empty graph refused) and 387
-passed for RDF/XML (27 refused: non-NCName IRIs, C0 controls, one empty graph), 0 failed.
+suite reading (`evidence/w3c-rdf-suite.json` in `cortex-docs`): the five syntax suites read
+993/993 through the decoders (Turtle 313, N-Triples 70, N-Quads 87, TriG 357, RDF/XML 166), and the
+export round trip over 414 eval inputs × six syntaxes passes 413 per format for
+Turtle/N-Triples/N-Quads/TriG/JSON-LD (one empty graph refused) and 387 for RDF/XML (27 refused:
+non-NCName IRIs, C0 controls, one empty graph), 0 failed.
 
 ### Boundaries
 

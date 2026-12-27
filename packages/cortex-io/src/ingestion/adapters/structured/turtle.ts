@@ -6,33 +6,39 @@
  *
  * A `.ttl` file is a set of RDF statements written in a compact surface syntax: prefix and base
  * directives, then subject blocks with `;`-separated predicates, `,`-separated objects, `a` for
- * `rdf:type`, and literals in short form. The knowledge unit is the triple, so each predicate-object
- * pair becomes one chunk: its `labels` carry the full resolved subject, predicate and object (plus
- * `objectDatatype` / `objectLanguage` when the object is a typed or tagged literal), and its `span`
- * covers the exact code points that stated it — the subject through the object for the first triple
- * of a block, the predicate through the object after `;`, the object alone after `,`. The slice is
- * checked against `sliceCodePoints`, so evidence stays re-readable and code-point exact.
+ * `rdf:type`, and literals in short or long form. The knowledge unit is the triple, so each
+ * predicate-object pair becomes one chunk: its `labels` carry the full resolved subject, predicate
+ * and object (plus `objectDatatype` / `objectLanguage` when the object is a typed or tagged
+ * literal), and its `span` covers the exact code points that stated it — the subject through the
+ * object for the first triple of a block, the predicate through the object after `;`, the object
+ * alone after `,`. Triples expanded from a bracketed property list or collection anchor to the
+ * bracketed expression that stated them. The slice is checked against `sliceCodePoints`, so
+ * evidence stays re-readable and code-point exact.
  *
- * ## A tokenizer and a hand-written subset, not a parser dependency
+ * ## A tokenizer and a hand-written parser, not a parser dependency
  *
  * The package ships zero runtime dependencies and every decoder is held to 100% statement, branch,
  * function and line coverage, which a general Turtle parser's escape and collection matrix cannot
  * satisfy from a subset. The tokenizer works on code points so spans count characters the way a
  * reader does, and a recursive descent parses directives and statements. Supported surface:
- * `@prefix`/`@base` and SPARQL-style `PREFIX`/`BASE`, IRIREF with `\u`/`\U` escapes, prefixed names,
- * blank node labels, empty `[]` anonymous nodes, `a`, `;`, `,`, `.`, short single- and double-quoted
- * strings with escapes, language tags, `^^` datatypes, and integer/decimal/double/boolean literals.
+ * `@prefix`/`@base` and SPARQL-style `PREFIX`/`BASE`, IRIREF with `\u`/`\U` escapes and RFC 3986
+ * reference resolution against the base, full PN_CHARS_BASE/PN_CHARS prefixed names with `%XX`
+ * percent escapes and PN_LOCAL_ESC local escapes, Unicode blank node labels, anonymous `[]`,
+ * `[ predicateObjectList ]` blank-node property lists (including standalone statements),
+ * `( object* )` collections desugared into rdf:first/rdf:rest chains, `a`, `;`, `,`, `.`, short and
+ * long strings with escapes (triple-quoted in either quote character), language tags, `^^`
+ * datatypes, and integer, decimal, double and boolean literals.
  *
  * ## What is refused by name instead of guessed
  *
- * Long strings (`"""`/`'''`), blank-node property lists (`[ … ]`), collections (`( … )`), a literal
- * subject, an unknown prefix, a relative IRI with no base, an unsupported relative base path, and
- * every malformed run are `decode-failed` refusals named `turtle: …`. A statement that fails is
- * refused as a unit and decoding resumes after its terminating `.`, so one bad statement does not
- * discard the triples around it. A tokenizer failure (an unterminated string or IRI, an illegal
- * escape, a stray character) refuses the whole source because no later offset can be trusted.
- * RDF semantics — blank node identity across documents, language-tag normalisation, datatype
- * validity, base resolution beyond prefix replacement — are deliberately left to `cortex-core`.
+ * A literal subject, an unknown prefix, a relative IRI with no base, an invalid escape in a
+ * prefixed name, a dash-start local part, an unclosed collection or property list, a stray quote
+ * after a long string, and every malformed run are `decode-failed` refusals named `turtle: …`. A
+ * statement that fails is refused as a unit and decoding resumes after its terminating `.`, so one
+ * bad statement does not discard the triples around it. A tokenizer failure (an unterminated
+ * string or IRI, an illegal escape, a stray character) refuses the whole source because no later
+ * offset can be trusted. RDF semantics — blank node identity across documents, language-tag
+ * normalisation, datatype validity — are deliberately left to `cortex-core`.
  */
 
 import type {
@@ -45,17 +51,18 @@ import type {
 } from '../../spi/contracts.js';
 import { sliceCodePoints, utf8Text } from '../../text/codepoints.js';
 import { accept, emptyProbe, hintSays, mismatch, refuse } from '../shared.js';
+import { isAbsoluteIri, resolveIriReference } from '../../text/iri.js';
 
 const FORMAT_ID = 'turtle';
 const VERSION = '1';
 const EXTENSIONS = ['.ttl', '.turtle'];
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+const RDF_FIRST = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#first';
+const RDF_REST = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#rest';
+const RDF_NIL = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#nil';
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
-const ABSOLUTE_IRI = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 const HEX_ESCAPE = /^[0-9A-Fa-f]+$/;
 const LANGUAGE_TAG = /^[A-Za-z]+(?:-[A-Za-z0-9]+)*$/;
-const NUMBER =
-  /^[+-]?(?:[0-9]*\.[0-9]+[eE][+-]?[0-9]+|[0-9]+\.[0-9]*[eE][+-]?[0-9]+|[0-9]+[eE][+-]?[0-9]+|[0-9]*\.[0-9]+|[0-9]+)/;
 const SHORT_ESCAPES: Readonly<Record<string, string>> = {
   t: '\t',
   b: '\b',
@@ -73,10 +80,73 @@ function isIllegalIriCharacter(ch: string): boolean {
   const code = ch.codePointAt(0) as number;
   return code <= 0x20 || IRI_FORBIDDEN.has(ch);
 }
-const WORD_CHAR = /[A-Za-z0-9_-]/;
-const NAME_START = /[A-Za-z_]/;
-const BLANK_LABEL = /^[A-Za-z0-9_](?:[A-Za-z0-9_-]|\.(?=[A-Za-z0-9_-]))*$/;
+
 const PUNCTUATION = new Set(['.', ';', ',', '[', ']', '(', ')', '{', '}']);
+const PN_LOCAL_ESCAPES = new Set([
+  '_',
+  '~',
+  '.',
+  '-',
+  '!',
+  '$',
+  '&',
+  "'",
+  '(',
+  ')',
+  '*',
+  '+',
+  ',',
+  ';',
+  '=',
+  '/',
+  '?',
+  '#',
+  '@',
+  '%',
+]);
+
+// Turtle's PN_CHARS_BASE as inclusive code-point ranges, flattened as [lo, hi, lo, hi, ...]. A
+// table lookup keeps the scanner branch-light and total over the full Unicode space.
+const PN_BASE_RANGES: readonly number[] = [
+  0x41, 0x5a, 0x61, 0x7a, 0xc0, 0xd6, 0xd8, 0xf6, 0xf8, 0x2ff, 0x370, 0x37d, 0x37f, 0x1fff, 0x200c,
+  0x200d, 0x2070, 0x218f, 0x2c00, 0x2fef, 0x3001, 0xd7ff, 0xf900, 0xfdcf, 0xfdf0, 0xfffd, 0x10000,
+  0xeffff,
+];
+const PN_CHARS_EXTRA: readonly number[] = [0xb7, 0xb7, 0x300, 0x36f, 0x203f, 0x2040];
+
+/** True when the code point falls inside one of the inclusive [lo, hi] pairs in `ranges`. */
+function withinRanges(code: number, ranges: readonly number[]): boolean {
+  for (let i = 0; i < ranges.length; i += 2) {
+    if (code >= (ranges[i] as number) && code <= (ranges[i + 1] as number)) return true;
+  }
+  return false;
+}
+
+function isPnCharsBase(code: number): boolean {
+  return withinRanges(code, PN_BASE_RANGES);
+}
+
+function isPnCharsU(code: number): boolean {
+  return isPnCharsBase(code) || code === 0x5f;
+}
+
+function isDigit(ch: string | undefined): boolean {
+  return ch !== undefined && ch >= '0' && ch <= '9';
+}
+
+function isPnChars(code: number): boolean {
+  return (
+    isPnCharsU(code) ||
+    code === 0x2d ||
+    (code >= 0x30 && code <= 0x39) ||
+    withinRanges(code, PN_CHARS_EXTRA)
+  );
+}
+
+/** True for a code point that may continue a prefix, a keyword-free word or a local name. */
+function isNameTail(ch: string): boolean {
+  return ch === '.' || isPnChars(ch.codePointAt(0) as number);
+}
 
 /** Raised by the tokenizer or parser; caught and turned into a named `decode-failed` refusal. */
 class TurtleFailure extends Error {}
@@ -178,6 +248,154 @@ function readEscape(
   return { text: mapped, next: at + 2 };
 }
 
+/** True when `ch` is a hexadecimal digit. */
+function isHexDigit(ch: string | undefined): boolean {
+  return ch !== undefined && /^[0-9A-Fa-f]$/.test(ch);
+}
+
+type LocalScan = { readonly value: string; readonly end: number };
+
+/**
+ * Scan the local part of a prefixed name starting at `start`. A trailing `.` never belongs to the
+ * local name, percent escapes are kept verbatim (`%25` stays `%25`), and PN_LOCAL_ESC escapes
+ * (`\~`, `\/`, ...) contribute the escaped character alone.
+ */
+function scanLocalName(chars: readonly string[], start: number): LocalScan {
+  let end = start;
+  let value = '';
+  let keptEnd = start;
+  let keptValue = '';
+  while (end < chars.length) {
+    const current = chars[end] as string;
+    if (current === '%' && isHexDigit(chars[end + 1]) && isHexDigit(chars[end + 2])) {
+      value += chars.slice(end, end + 3).join('');
+      end += 3;
+      keptEnd = end;
+      keptValue = value;
+      continue;
+    }
+    if (current === '\\') {
+      const escaped = chars[end + 1];
+      if (escaped === undefined || !PN_LOCAL_ESCAPES.has(escaped)) {
+        throw new TurtleFailure(`invalid escape in prefixed name at code point ${end}`);
+      }
+      value += escaped;
+      end += 2;
+      keptEnd = end;
+      keptValue = value;
+      continue;
+    }
+    if (current === '.') {
+      value += '.';
+      end += 1;
+      continue;
+    }
+    const code = current.codePointAt(0) as number;
+    if (code === 0x3a || isPnChars(code)) {
+      value += current;
+      end += 1;
+      keptEnd = end;
+      keptValue = value;
+      continue;
+    }
+    break;
+  }
+  if (chars[start] === '-') {
+    throw new TurtleFailure(`invalid prefixed name local part at code point ${start}`);
+  }
+  return { value: keptValue, end: keptEnd };
+}
+
+type NumberScan = { readonly text: string; readonly datatype: string; readonly end: number };
+
+/** True when an exponent (`e`/`E`, optional sign, at least one digit) starts at `at`. */
+function startsExponent(chars: readonly string[], at: number): boolean {
+  const marker = chars[at];
+  if (marker !== 'e' && marker !== 'E') return false;
+  let cursor = at + 1;
+  if (chars[cursor] === '+' || chars[cursor] === '-') cursor += 1;
+  return isDigit(chars[cursor]);
+}
+
+/**
+ * Scan an INTEGER, DECIMAL or DOUBLE literal at `at` and return its lexical form and datatype.
+ * Returns `undefined` when no numeric literal starts there, so `+` and `-` alone stay stray
+ * characters instead of being half-consumed.
+ */
+function scanNumber(chars: readonly string[], at: number): NumberScan | undefined {
+  let cursor = at;
+  const sign = chars[cursor];
+  if (sign === '+' || sign === '-') cursor += 1;
+  const digitsStart = cursor;
+  while (isDigit(chars[cursor])) cursor += 1;
+  const integerDigits = cursor - digitsStart;
+  let dot = false;
+  if (chars[cursor] === '.') {
+    const afterDot = cursor + 1;
+    if (isDigit(chars[afterDot])) {
+      dot = true;
+      cursor = afterDot;
+      while (isDigit(chars[cursor])) cursor += 1;
+    } else if (integerDigits > 0 && startsExponent(chars, afterDot)) {
+      dot = true;
+      cursor = afterDot;
+    }
+  }
+  if (integerDigits === 0 && !dot) return undefined;
+  let exponent = false;
+  if (startsExponent(chars, cursor)) {
+    cursor += 1;
+    if (chars[cursor] === '+' || chars[cursor] === '-') cursor += 1;
+    while (isDigit(chars[cursor])) cursor += 1;
+    exponent = true;
+  }
+  const text = chars.slice(at, cursor).join('');
+  const datatype = exponent ? `${XSD}double` : dot ? `${XSD}decimal` : `${XSD}integer`;
+  return { text, datatype, end: cursor };
+}
+
+/** Read the run of one quote character starting at `at`; returns its length. */
+function quoteRun(chars: readonly string[], at: number, quote: string): number {
+  let end = at;
+  while (chars[end] === quote) end += 1;
+  return end - at;
+}
+
+/** Tokenize a prefixed name, keyword, boolean or `a`, or refuse an unexpected word. */
+function prefixedOrWord(chars: readonly string[], at: number, tokens: Token[]): number {
+  let prefixEnd = at;
+  if (chars[at] !== ':') {
+    prefixEnd = at + 1;
+    while (prefixEnd < chars.length && isNameTail(chars[prefixEnd] as string)) prefixEnd += 1;
+    while (chars[prefixEnd - 1] === '.') prefixEnd -= 1;
+  }
+  if (prefixEnd < chars.length && chars[prefixEnd] === ':') {
+    const local = scanLocalName(chars, prefixEnd + 1);
+    tokens.push({
+      kind: 'pname',
+      prefix: chars.slice(at, prefixEnd).join(''),
+      local: local.value,
+      start: at,
+      end: local.end,
+    });
+    return local.end;
+  }
+  const word = chars.slice(at, prefixEnd).join('');
+  const upper = word.toUpperCase();
+  if (upper === 'PREFIX' || upper === 'BASE') {
+    tokens.push({ kind: 'keyword', value: upper, start: at, end: prefixEnd });
+  } else if (upper === 'GRAPH') {
+    tokens.push({ kind: 'keyword', value: 'GRAPH', start: at, end: prefixEnd });
+  } else if (word === 'a') {
+    tokens.push({ kind: 'keyword', value: 'a', start: at, end: prefixEnd });
+  } else if (word === 'true' || word === 'false') {
+    tokens.push({ kind: 'boolean', value: word, start: at, end: prefixEnd });
+  } else {
+    throw new TurtleFailure(`unexpected word "${word}" at code point ${at}`);
+  }
+  return prefixEnd;
+}
+
 /** Split a decoded document into tokens carrying code-point offsets. */
 function tokenize(chars: readonly string[]): Token[] {
   const tokens: Token[] = [];
@@ -228,7 +446,37 @@ function tokenize(chars: readonly string[]): Token[] {
       const start = at;
       const quote = ch;
       if (chars[at + 1] === quote && chars[at + 2] === quote) {
-        throw new TurtleFailure(`long strings are not supported at code point ${start}`);
+        let end = at + 3;
+        let value = '';
+        while (true) {
+          if (end >= chars.length) {
+            throw new TurtleFailure(`unterminated long string at code point ${start}`);
+          }
+          const current = chars[end] as string;
+          if (current === '\\') {
+            const escape = readEscape(chars, end, true);
+            value += escape.text;
+            end = escape.next;
+            continue;
+          }
+          if (current === quote) {
+            const run = quoteRun(chars, end, quote);
+            if (run >= 3) {
+              // The first three quotes close the literal; any fourth quote stays in the stream
+              // and fails as a stray quote, which is how the suite reads `""""` endings.
+              end += 3;
+              break;
+            }
+            value += ch.repeat(run);
+            end += run;
+            continue;
+          }
+          value += current;
+          end += 1;
+        }
+        tokens.push({ kind: 'string', value, start, end });
+        at = end;
+        continue;
       }
       let end = at + 1;
       let value = '';
@@ -276,85 +524,51 @@ function tokenize(chars: readonly string[]): Token[] {
         throw new TurtleFailure(`invalid blank node label at code point ${at}`);
       }
       let end = at + 2;
+      let label = '';
+      let keptEnd = at + 2;
+      let keptLabel = '';
       while (end < chars.length) {
         const current = chars[end] as string;
-        if (WORD_CHAR.test(current) || current === '.') {
+        if (current === '.') {
+          label += '.';
           end += 1;
+          continue;
+        }
+        const code = current.codePointAt(0) as number;
+        if (isPnChars(code)) {
+          label += current;
+          end += 1;
+          keptEnd = end;
+          keptLabel = label;
           continue;
         }
         break;
       }
-      while (end > at + 2 && chars[end - 1] === '.') end -= 1;
-      const label = chars.slice(at + 2, end).join('');
-      if (!BLANK_LABEL.test(label)) {
+      const firstCode = keptLabel.codePointAt(0);
+      if (
+        firstCode === undefined ||
+        !(isPnCharsU(firstCode) || (firstCode >= 0x30 && firstCode <= 0x39))
+      ) {
         throw new TurtleFailure(`invalid blank node label at code point ${at}`);
       }
-      tokens.push({ kind: 'blank', label, start: at, end });
-      at = end;
+      tokens.push({ kind: 'blank', label: keptLabel, start: at, end: keptEnd });
+      at = keptEnd;
       continue;
     }
-    if (ch === ':' || NAME_START.test(ch)) {
-      let cursor = at;
-      if (ch !== ':') {
-        while (
-          cursor < chars.length &&
-          (WORD_CHAR.test(chars[cursor] as string) || chars[cursor] === '.')
-        ) {
-          cursor += 1;
-        }
-        while (cursor > at && chars[cursor - 1] === '.') cursor -= 1;
-      }
-      if (chars[cursor] === ':') {
-        let end = cursor + 1;
-        while (end < chars.length) {
-          const current = chars[end] as string;
-          if (WORD_CHAR.test(current) || current === ':' || current === '.') {
-            end += 1;
-            continue;
-          }
-          break;
-        }
-        while (end > cursor + 1 && chars[end - 1] === '.') end -= 1;
-        const local = chars.slice(cursor + 1, end).join('');
-        if (local.startsWith('-')) {
-          throw new TurtleFailure(`invalid prefixed name local part at code point ${cursor + 1}`);
-        }
-        tokens.push({
-          kind: 'pname',
-          prefix: chars.slice(at, cursor).join(''),
-          local,
-          start: at,
-          end,
-        });
-        at = end;
-        continue;
-      }
-      const word = chars.slice(at, cursor).join('');
-      const upper = word.toUpperCase();
-      if (upper === 'PREFIX' || upper === 'BASE') {
-        tokens.push({ kind: 'keyword', value: upper, start: at, end: cursor });
-      } else if (upper === 'GRAPH') {
-        tokens.push({ kind: 'keyword', value: 'GRAPH', start: at, end: cursor });
-      } else if (word === 'a') {
-        tokens.push({ kind: 'keyword', value: 'a', start: at, end: cursor });
-      } else if (word === 'true' || word === 'false') {
-        tokens.push({ kind: 'boolean', value: word, start: at, end: cursor });
-      } else {
-        throw new TurtleFailure(`unexpected word "${word}" at code point ${at}`);
-      }
-      at = cursor;
+    if (ch === ':' || isPnCharsBase(ch.codePointAt(0) as number)) {
+      at = prefixedOrWord(chars, at, tokens);
       continue;
     }
-    const numeric = NUMBER.exec(chars.slice(at).join(''));
-    if (numeric !== null) {
-      const text = numeric[0];
-      const datatype = /[eE]/.test(text)
-        ? `${XSD}double`
-        : text.includes('.')
-          ? `${XSD}decimal`
-          : `${XSD}integer`;
-      tokens.push({ kind: 'number', value: text, datatype, start: at, end: at + text.length });
-      at += text.length;
+    const numeric = scanNumber(chars, at);
+    if (numeric !== undefined) {
+      tokens.push({
+        kind: 'number',
+        value: numeric.text,
+        datatype: numeric.datatype,
+        start: at,
+        end: numeric.end,
+      });
+      at = numeric.end;
       continue;
     }
     if (PUNCTUATION.has(ch)) {
@@ -400,20 +614,13 @@ function fail(message: string): never {
   throw new TurtleFailure(message);
 }
 
-/** Resolve an IRIREF against the declared base: absolute as-is, otherwise simple prefix replacement. */
+/** Resolve an IRIREF against the declared base using RFC 3986 section 5.2. */
 function resolveIri(value: string, base: string | undefined, at: number): string {
-  if (ABSOLUTE_IRI.test(value)) return value;
-  if (base === undefined) fail(`relative IRI "${value}" without a base at code point ${at}`);
-  if (value.startsWith('/'))
-    fail(`absolute-path IRI "${value}" is not supported at code point ${at}`);
-  if (value.startsWith('#')) {
-    // `indexOf` rather than a `/^#.*$/`-style replace: the regex scan was flagged as
-    // polynomial on a base full of `#` (CodeQL js/polynomial-redos), and slicing
-    // says the same thing in linear time.
-    const hash = base.indexOf('#');
-    return `${hash === -1 ? base : base.slice(0, hash)}${value}`;
+  if (base === undefined) {
+    if (isAbsoluteIri(value)) return value;
+    fail(`relative IRI "${value}" without a base at code point ${at}`);
   }
-  return `${base.slice(0, base.lastIndexOf('/') + 1)}${value}`;
+  return resolveIriReference(base, value);
 }
 
 function iriTerm(p: Parser, token: Token): Term {
@@ -429,24 +636,121 @@ function iriTerm(p: Parser, token: Token): Term {
   return fail(`expected an IRI at code point ${token.start}`);
 }
 
+type Resolved = {
+  readonly term: Term;
+  readonly start: number;
+  readonly end: number;
+  readonly extra: readonly ParsedTriple[];
+  readonly standalone?: boolean;
+};
+
+/** Re-anchor every triple an expansion produced onto the bracketed text that stated it. */
+function anchorTriples(
+  triples: readonly ParsedTriple[],
+  start: number,
+  end: number,
+): ParsedTriple[] {
+  return triples.map((triple) => ({ ...triple, spanStart: start, spanEnd: end }));
+}
+
+/** Parse the empty `[]` anonymous node a TriG graph label allows. */
 function parseAnonymous(p: Parser, open: Token): { term: Term; start: number; end: number } {
   const close = p.tokens[p.at];
   if (close?.kind !== 'punct' || close.value !== ']') {
-    fail(`only an empty [] blank node is supported at code point ${open.start}`);
+    fail(`only an empty [] graph label is supported at code point ${open.start}`);
   }
   p.at += 1;
   return { term: { kind: 'blank', text: `_:${p.anonymous()}` }, start: open.start, end: close.end };
 }
 
-function parseResource(
-  p: Parser,
-  role: 'a subject' | 'an object',
-): { term: Term; start: number; end: number } {
-  const token = p.tokens[p.at];
-  if (token === undefined) return fail(`expected ${role} at end of source`);
+/** Parse `[ predicateObjectList ]` or `[]` as a fresh blank node with its inner triples. */
+function parseBracketed(p: Parser, open: Token): Resolved {
+  const term: Term = { kind: 'blank', text: `_:${p.anonymous()}` };
+  const close = p.tokens[p.at];
+  if (close?.kind === 'punct' && close.value === ']') {
+    p.at += 1;
+    return { term, start: open.start, end: close.end, extra: [] };
+  }
+  const inner: ParsedTriple[] = [];
+  parsePredicateObjectList(p, term, open.start, inner);
+  const end = p.tokens[p.at];
+  if (end?.kind !== 'punct' || end.value !== ']') {
+    const where = end === undefined ? 'at end of source' : `at code point ${end.start}`;
+    fail(`expected "]" after a blank node property list ${where}`);
+  }
+  p.at += 1;
+  return {
+    term,
+    start: open.start,
+    end: end.end,
+    extra: anchorTriples(inner, open.start, end.end),
+    standalone: true,
+  };
+}
+
+/** Parse `( object* )` into an rdf:first/rdf:rest chain over fresh blank nodes. */
+function parseCollection(p: Parser, open: Token): Resolved {
+  const items: Resolved[] = [];
+  let close: Token;
+  while (true) {
+    const token = p.tokens[p.at];
+    if (token === undefined) fail(`unclosed collection opened at code point ${open.start}`);
+    if (token.kind === 'punct' && token.value === ')') {
+      p.at += 1;
+      close = token;
+      break;
+    }
+    items.push(parseObject(p));
+  }
+  if (items.length === 0) {
+    return {
+      term: { kind: 'iri', text: RDF_NIL },
+      start: open.start,
+      end: close.end,
+      extra: [],
+    };
+  }
+  const nodes: Term[] = items.map(() => ({ kind: 'blank', text: `_:${p.anonymous()}` }));
+  const produced: ParsedTriple[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const item = items[index] as Resolved;
+    const node = nodes[index] as Term;
+    const next: Term =
+      index + 1 < items.length
+        ? { kind: 'blank', text: (nodes[index + 1] as Term).text }
+        : { kind: 'iri', text: RDF_NIL };
+    produced.push(...item.extra);
+    produced.push({
+      spanStart: open.start,
+      spanEnd: close.end,
+      subject: node,
+      predicate: { kind: 'iri', text: RDF_FIRST },
+      object: item.term,
+    });
+    produced.push({
+      spanStart: open.start,
+      spanEnd: close.end,
+      subject: node,
+      predicate: { kind: 'iri', text: RDF_REST },
+      object: next,
+    });
+  }
+  return {
+    term: nodes[0] as Term,
+    start: open.start,
+    end: close.end,
+    extra: produced,
+  };
+}
+
+/** Parse a resource: an IRI, a prefixed name, a blank node, a `[ … ]` list or a collection. */
+function parseResource(p: Parser, role: 'a subject' | 'an object'): Resolved {
+  // Both callers (parseStatement and parseObject) have already rejected the end of the source,
+  // so a token is present here.
+  const token = p.tokens[p.at] as Token;
   if (token.kind === 'iri' || token.kind === 'pname') {
     p.at += 1;
-    return { term: iriTerm(p, token), start: token.start, end: token.end };
+    return { term: iriTerm(p, token), start: token.start, end: token.end, extra: [] };
   }
   if (token.kind === 'blank') {
     p.at += 1;
@@ -454,19 +758,21 @@ function parseResource(
       term: { kind: 'blank', text: `_:${token.label}` },
       start: token.start,
       end: token.end,
+      extra: [],
     };
   }
   if (token.kind === 'punct' && token.value === '[') {
     p.at += 1;
-    return parseAnonymous(p, token);
+    return parseBracketed(p, token);
+  }
+  if (token.kind === 'punct' && token.value === '(') {
+    p.at += 1;
+    return parseCollection(p, token);
   }
   return fail(`expected ${role} at code point ${token.start}`);
 }
 
-function parseStringObject(
-  p: Parser,
-  token: StringToken,
-): { term: Term; start: number; end: number } {
+function parseStringObject(p: Parser, token: StringToken): Resolved {
   const next = p.tokens[p.at];
   if (next?.kind === 'lang') {
     p.at += 1;
@@ -474,6 +780,7 @@ function parseStringObject(
       term: { kind: 'literal', text: token.value, language: next.value },
       start: token.start,
       end: next.end,
+      extra: [],
     };
   }
   if (next?.kind === 'punct' && next.value === '^^') {
@@ -485,34 +792,40 @@ function parseStringObject(
       term: { kind: 'literal', text: token.value, datatype: iriTerm(p, datatypeToken).text },
       start: token.start,
       end: datatypeToken.end,
+      extra: [],
     };
   }
-  return { term: { kind: 'literal', text: token.value }, start: token.start, end: token.end };
+  return {
+    term: { kind: 'literal', text: token.value },
+    start: token.start,
+    end: token.end,
+    extra: [],
+  };
 }
 
-function parseObject(p: Parser): { term: Term; start: number; end: number } {
+function parseObject(p: Parser): Resolved {
   const token = p.tokens[p.at];
-  if (token?.kind === 'punct' && token.value === '(') {
-    fail(`collections are not supported at code point ${token.start}`);
-  }
-  if (token?.kind === 'string') {
+  if (token === undefined) fail(`expected an object at end of source`);
+  if (token.kind === 'string') {
     p.at += 1;
     return parseStringObject(p, token);
   }
-  if (token?.kind === 'number') {
+  if (token.kind === 'number') {
     p.at += 1;
     return {
       term: { kind: 'literal', text: token.value, datatype: token.datatype },
       start: token.start,
       end: token.end,
+      extra: [],
     };
   }
-  if (token?.kind === 'boolean') {
+  if (token.kind === 'boolean') {
     p.at += 1;
     return {
       term: { kind: 'literal', text: token.value, datatype: `${XSD}boolean` },
       start: token.start,
       end: token.end,
+      extra: [],
     };
   }
   return parseResource(p, 'an object');
@@ -568,26 +881,35 @@ function parseDirective(p: Parser, keyword: KeywordToken): void {
   if (keyword.value === '@base') expectDot(p, '@base');
 }
 
-function parseStatement(p: Parser, dotRequired = true): ParsedTriple[] {
-  const subject = parseResource(p, 'a subject');
-  const triples: ParsedTriple[] = [];
-  let statementFirst = true;
+/**
+ * Parse one verb-object list and every `;` continuation after it, appending triples to `sink`.
+ * `subjectStart` anchors the first triple of the block (the subject through the object); later
+ * triples start at their predicate. Trailing semicolons before `.`, `}`, `]` or `)` are allowed.
+ */
+function parsePredicateObjectList(
+  p: Parser,
+  subject: Term,
+  subjectStart: number,
+  sink: ParsedTriple[],
+): void {
+  let blockFirst = true;
   const parseVerbObjects = (): void => {
     const verb = parseVerb(p);
     let firstObject = true;
     while (true) {
       const object = parseObject(p);
       let spanStart = object.start;
-      if (statementFirst) spanStart = subject.start;
+      if (blockFirst) spanStart = subjectStart;
       else if (firstObject) spanStart = verb.start;
-      triples.push({
+      sink.push(...object.extra);
+      sink.push({
         spanStart,
         spanEnd: object.end,
-        subject: subject.term,
+        subject,
         predicate: verb.term,
         object: object.term,
       });
-      statementFirst = false;
+      blockFirst = false;
       firstObject = false;
       const separator = p.tokens[p.at];
       if (separator?.kind === 'punct' && separator.value === ',') {
@@ -603,10 +925,26 @@ function parseStatement(p: Parser, dotRequired = true): ParsedTriple[] {
     if (token?.kind !== 'punct' || token.value !== ';') break;
     p.at += 1;
     const next = p.tokens[p.at];
-    if (next?.kind === 'punct' && (next.value === ';' || next.value === '.' || next.value === '}'))
+    if (
+      next?.kind === 'punct' &&
+      (next.value === ';' || next.value === '.' || next.value === '}' || next.value === ']')
+    ) {
       continue;
+    }
     parseVerbObjects();
   }
+}
+
+function parseStatement(p: Parser, dotRequired = true): ParsedTriple[] {
+  const subject = parseResource(p, 'a subject');
+  const triples: ParsedTriple[] = [...subject.extra];
+  const afterSubject = p.tokens[p.at];
+  const bareList =
+    subject.standalone === true &&
+    (afterSubject === undefined ||
+      (afterSubject.kind === 'punct' &&
+        (afterSubject.value === '.' || afterSubject.value === '}')));
+  if (!bareList) parsePredicateObjectList(p, subject.term, subject.start, triples);
   if (dotRequired) {
     expectDot(p, 'the statement');
     return triples;
@@ -667,7 +1005,7 @@ const decoder: Decoder = {
       labels.add(label);
       return label;
     };
-    const base = ABSOLUTE_IRI.test(blob.ref.uri) ? blob.ref.uri : undefined;
+    const base = isAbsoluteIri(blob.ref.uri) ? blob.ref.uri : undefined;
     const parser: Parser = { tokens, prefixes: new Map(), base, at: 0, anonymous };
     const chunks: NormalisedChunk[] = [];
     const refusals: Refusal[] = [];
@@ -811,7 +1149,7 @@ const trigDecoder: Decoder = {
       labels.add(label);
       return label;
     };
-    const base = ABSOLUTE_IRI.test(blob.ref.uri) ? blob.ref.uri : undefined;
+    const base = isAbsoluteIri(blob.ref.uri) ? blob.ref.uri : undefined;
     const parser: Parser = { tokens, prefixes: new Map(), base, at: 0, anonymous };
     const chunks: NormalisedChunk[] = [];
     const refusals: Refusal[] = [];

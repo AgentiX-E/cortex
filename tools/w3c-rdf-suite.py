@@ -52,14 +52,13 @@ MF = Namespace('http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#')
 RDF = Namespace('http://www.w3.org/1999/02/22-rdf-syntax-ns#')
 XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string'
 
-#: `(suite directory, ingestion decoder or None)`. `rdf-xml` has no decoder yet, so it only takes
-#: part in the export round-trip through its expected `.nt` results.
+#: `(suite directory, ingestion decoder)` for every RDF 1.1 syntax suite in `w3c/rdf-tests`.
 SUITES = (
     ('rdf-turtle', 'turtle'),
     ('rdf-n-triples', 'ntriples'),
     ('rdf-n-quads', 'nquads'),
     ('rdf-trig', 'trig'),
-    ('rdf-xml', None),
+    ('rdf-xml', 'rdfxml'),
 )
 EXPORT_FORMATS = ('turtle', 'ntriples', 'nquads', 'trig', 'rdfxml', 'jsonld')
 DATASET_FORMATS = ('nquads', 'trig')
@@ -67,11 +66,11 @@ FAILURE_SAMPLES = 5
 
 NODE_DRIVER = r"""
 import { readFileSync } from 'node:fs';
-import { nquadsAdapter, ntriplesAdapter, trigAdapter, turtleAdapter } from './packages/cortex-io/dist/index.js';
+import { nquadsAdapter, ntriplesAdapter, rdfxmlAdapter, trigAdapter, turtleAdapter } from './packages/cortex-io/dist/index.js';
 import { convertUpload } from './packages/cortex-playground/dist/index.js';
 import { exportKnowledge } from './packages/cortex-io/dist/index.js';
 
-const adapters = { ntriples: ntriplesAdapter, nquads: nquadsAdapter, turtle: turtleAdapter, trig: trigAdapter };
+const adapters = { ntriples: ntriplesAdapter, nquads: nquadsAdapter, turtle: turtleAdapter, trig: trigAdapter, rdfxml: rdfxmlAdapter };
 const FORMATS = ['turtle', 'ntriples', 'nquads', 'trig', 'rdfxml', 'jsonld'];
 const jobs = JSON.parse(readFileSync(0, 'utf8'));
 const decode = (jobs.decode ?? []).map((job) => {
@@ -353,9 +352,13 @@ def read_decoding(root: Path) -> dict:
             elif case['kind'] == 'negative':
                 verdicts[case['id']] = (bool(reasons), 'accepted')
             else:
-                if reasons:
-                    clusters = sorted({cluster_of(refusal) for refusal in row['refusals']})
-                    verdicts[case['id']] = (False, ' | '.join(clusters))
+                hard = [
+                    cluster_of(refusal)
+                    for refusal in row['refusals']
+                    if refusal['reason'] != 'empty'
+                ]
+                if hard:
+                    verdicts[case['id']] = (False, ' | '.join(sorted(set(hard))))
                     continue
                 if case['resultPath'] is None:
                     verdicts[case['id']] = (False, 'no-expected-result')
@@ -387,7 +390,7 @@ def cluster_of(refusal: dict) -> str:
 def check_eval(case: dict, labels_list: list[dict], decoder: str) -> tuple[bool, str]:
     """Compare a decoded eval case with its expected result through `rdflib`."""
     try:
-        if decoder in ('turtle', 'ntriples'):
+        if decoder in ('turtle', 'ntriples', 'rdfxml'):
             expected = Graph().parse(case['resultPath'], format='nt')
             actual = graph_of_labels(labels_list)
             return (isomorphic(expected, actual), 'graph-diff')

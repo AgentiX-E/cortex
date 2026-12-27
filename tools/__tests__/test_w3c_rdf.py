@@ -3,7 +3,7 @@
 `tools/w3c-rdf-suite.py` reads the official `w3c/rdf-tests` `rdf/rdf11` manifests and drives the
 built packages through Node:
 
-- `cortex-io`'s `ntriples`, `nquads`, `turtle` and `trig` decoders over every positive,
+- `cortex-io`'s `ntriples`, `nquads`, `turtle`, `trig` and `rdfxml` decoders over every positive,
   negative and eval case of their suites, with eval graphs compared to the manifest's expected
   result through `rdflib`;
 - `cortex-playground`'s `convertUpload` plus `cortex-io` over all 414 eval result files and six
@@ -197,23 +197,23 @@ def test_manifest_classification_reads_nested_paths_and_file_iris(tmp_path: Path
 
 def test_decoders_read_the_w3c_suites(reading: dict) -> None:
     decoding = reading['decoding']
-    assert set(decoding) == {'rdf-turtle', 'rdf-n-triples', 'rdf-n-quads', 'rdf-trig'}
-    # Line formats and negative syntax are complete; Turtle and TriG eval readings are subsets and
-    # the floors pin the pass counts reached in round 185 so a regression is caught by the suite.
-    assert decoding['rdf-n-triples']['passed'] == 70
-    assert decoding['rdf-n-triples']['total'] == 70
-    assert decoding['rdf-n-quads']['passed'] == 87
-    assert decoding['rdf-n-quads']['total'] == 87
-    floors = {
-        'rdf-turtle': {'positive': 58, 'eval': 87, 'total': 313},
-        'rdf-trig': {'positive': 74, 'eval': 91, 'total': 357},
+    assert set(decoding) == {'rdf-turtle', 'rdf-n-triples', 'rdf-n-quads', 'rdf-trig', 'rdf-xml'}
+    # Round 187 closed every syntax suite: each decoder reads every positive, negative and eval
+    # case of all five RDF 1.1 syntaxes, so any regression below the total is caught here.
+    totals = {
+        'rdf-turtle': 313,
+        'rdf-n-triples': 70,
+        'rdf-n-quads': 87,
+        'rdf-trig': 357,
+        'rdf-xml': 166,
     }
-    for suite, floor in floors.items():
+    for suite, total in totals.items():
         row = decoding[suite]
+        assert row['total'] == total, suite
+        assert row['passed'] == total, suite
         assert row['negative']['passed'] == row['negative']['total'], suite
-        assert row['positive']['passed'] >= floor['positive'], suite
-        assert row['eval']['passed'] >= floor['eval'], suite
-        assert row['total'] == floor['total'], suite
+        assert row['positive']['passed'] == row['positive']['total'], suite
+        assert row['eval']['passed'] == row['eval']['total'], suite
 
 
 def test_export_roundtrip_reads_back_through_rdflib(reading: dict) -> None:
@@ -242,6 +242,7 @@ def test_committed_evidence_records_the_reading() -> None:
         'rdf-n-triples': 70,
         'rdf-n-quads': 87,
         'rdf-trig': 357,
+        'rdf-xml': 166,
     }
     for suite, total in suite_totals.items():
         assert evidence['decoding'][suite]['total'] == total
@@ -250,7 +251,7 @@ def test_committed_evidence_records_the_reading() -> None:
         assert sum(row[kind]['total'] for kind in buckets) == total
         assert sum(row[kind]['passed'] for kind in buckets) == row['passed']
     assert evidence['export']['cases'] == 414
-    assert evidence['totals']['decode']['cases'] == 827
+    assert evidence['totals']['decode']['cases'] == 993
     assert evidence['totals']['decode']['passed'] == sum(
         row['passed'] for row in evidence['decoding'].values()
     )
