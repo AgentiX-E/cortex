@@ -75,6 +75,21 @@ describe('rdfa host detection', () => {
     expect(detectHost('<html/>', root('<html/>'), 'a.xhtml?v=1#frag')).toBe('xhtml5');
   });
 
+  it('scans doctype declarations linearly and ignores non-RDFa or unclosed ones', () => {
+    expect(detectHost('<!DOCTYPE html><html/>', root('<html/>'), 'a.xhtml')).toBe('xhtml5');
+    expect(
+      detectHost(
+        '<!doctype html>\n<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML+RDFa 1.1//EN">',
+        root('<html/>'),
+        'a.xhtml',
+      ),
+    ).toBe('xhtml1');
+    expect(detectHost('<!DOCTYPE html PUBLIC "XHTML+RDFa 1.1"', root('<html/>'), 'a.xhtml')).toBe(
+      'xhtml1',
+    );
+    expect(detectHost('<!DOCTYPE html', root('<html/>'), 'a.xhtml')).toBe('xhtml5');
+  });
+
   it('reads svg and xml extensions and html4 or html5 from the doctype', () => {
     expect(detectHost('<svg/>', root('<svg/>'), 'a.svg')).toBe('svg');
     expect(detectHost('<root/>', root('<root/>'), 'a.xml')).toBe('xml');

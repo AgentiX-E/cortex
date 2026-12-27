@@ -70,9 +70,29 @@ const detector: FormatDetector = {
   },
 };
 
+/**
+ * Whether the document carries an XHTML+RDFa 1.1 doctype declaration.
+ *
+ * A linear scan over `<!DOCTYPE ... >` declarations, not `/<!DOCTYPE[^>]*XHTML\+RDFa
+ * 1\.1/i`: that regexp was reported by code scanning as polynomial ReDoS because every
+ * `<!DOCTYPE` restarts the match.
+ */
+function hasXhtml1Doctype(text: string): boolean {
+  const lower = text.toLowerCase();
+  let from = 0;
+  for (;;) {
+    const at = lower.indexOf('<!doctype', from);
+    if (at === -1) return false;
+    const end = lower.indexOf('>', at + '<!doctype'.length);
+    const declaration = end === -1 ? lower.slice(at) : lower.slice(at, end);
+    if (declaration.includes('xhtml+rdfa 1.1')) return true;
+    if (end === -1) return false;
+    from = end + 1;
+  }
+}
+
 function isXhtml1(text: string, root: XmlElement): boolean {
-  const doctype = /<!DOCTYPE[^>]*XHTML\+RDFa 1\.1/i.test(text);
-  if (doctype) return true;
+  if (hasXhtml1Doctype(text)) return true;
   const version = root.attrs.find((attr) => attr.name === 'version');
   return version !== undefined && /XHTML\+RDFa 1\.1/i.test(version.value);
 }

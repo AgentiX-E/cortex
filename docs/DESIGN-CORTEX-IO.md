@@ -170,7 +170,7 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 79 source files, 687 tests (580 ingestion + 107 export), 95/95/95/95
+- `packages/cortex-io` — 79 source files, 688 tests (581 ingestion + 107 export), 95/95/95/95
   per-file coverage or better on every gated file, 100/100/100/100 on the JSON-LD reader, the XML tree
   reader, the five SPARQL result modules and the six RDFa modules (`text/xml.ts`,
   `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`, `sparql-csv.ts`, `sparql-tsv.ts`,
@@ -193,7 +193,7 @@ injected port the host supplies, not a runtime dependency added to this package 
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
   are portable closures with no `node:` builtin.
 - `install-smoke`: the tarball installs and carries no tests (`cortex-io` 240 files, 537 KiB;
-  7 packages, 1,386 files, 5,741 KiB).
+  7 packages, 1,386 files, 5,742 KiB).
 
 ## 7. What the merge changed outside the package
 

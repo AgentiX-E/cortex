@@ -1448,15 +1448,15 @@ question is the portal's floor until the LLM proposer path is wired.
 
 ## 12. Status after round 190
 
-- Packages: `cortex-io` — 79 source files, 687 tests (580 ingestion / 107 export) in 54 test files,
+- Packages: `cortex-io` — 79 source files, 688 tests (581 ingestion / 107 export) in 54 test files,
   per-file coverage ≥95 on all four dimensions (package mean 99.91/99.64/100.00/99.92), the new
   `src/ingestion/rdfa/{types,context,curie,evaluate,literal}.ts` and
-  `src/ingestion/adapters/structured/rdfa.ts` at 100/100/100/100; 55 new tests in five files
-  (`rdfa-context` 2, `rdfa-curie` 10, `rdfa-evaluate` 27, `rdfa-literal` 8, `rdfa` 8);
+  `src/ingestion/adapters/structured/rdfa.ts` at 100/100/100/100; 56 new tests in five files
+  (`rdfa-context` 2, `rdfa-curie` 10, `rdfa-evaluate` 27, `rdfa-literal` 8, `rdfa` 9);
   `rdfaAdapter` registered after `jsonld` and exported from `src/ingestion/index.ts`.
   `cortex-playground` — 248 tests (3 more) in 21 test files, `GET /api/formats` and the studio
   input-formats list covered in `server.test.ts`, `studio.test.ts` and `studio-server.test.ts`;
-  whole tree 11,603 tests in 614 files across seven packages.
+  whole tree 11,604 tests in 614 files across seven packages.
 - W3C RDFa 1.1 suite reading (`tools/rdfa-suite.py`, committed as `evidence/rdfa-suite.json` in
   `cortex-docs`): **1,117/1,119** — `rdfa1.1` 903/905, `rdfa1.1-lite` 187/187, `rdfa1.1-role`
   27/27; 1,111 direct graph isomorphisms plus 6 ASK fallbacks for six suite defects; 1,157 in-scope
@@ -1466,14 +1466,16 @@ question is the portal's floor until the LLM proposer path is wired.
   (11 tests) pins the evidence; W3C RDF 1.1 993/993, JSON-LD 468/468 and SPARQL results 527/527 are
   unchanged.
 - Security follow-up: GitHub code scanning raised `js/polynomial-redos` #53 and `js/redos` #54 on
-  `looksLikeSrx`'s repeated comment group in `srx.ts`; the prolog is now walked by a linear
-  `prologEnd` scan (optional declaration, then comments; unclosed returns -1) and the `<sparql`
-  word boundary is a `charAt` test, with a new probe test for unclosed prologs and word
-  continuations (`srx.test.ts` 9 tests, `srx.ts` still 100/100/100/100).
+  `looksLikeSrx`'s repeated comment group in `srx.ts`, and `js/polynomial-redos` #55 on
+  `isXhtml1`'s doctype regexp in `rdfa.ts`; the SRX prolog is now walked by a linear `prologEnd`
+  scan (optional declaration, then comments; unclosed returns -1) with a `charAt` word-boundary
+  test, and the XHTML+RDFa 1.1 doctype is found by a linear `hasXhtml1Doctype` scan over
+  `<!DOCTYPE ...>` declarations (`srx.test.ts` 9 tests, `rdfa.test.ts` 9 tests, both files still
+  100/100/100/100).
 - Gates: `coverage:gate` 426 files on four dimensions (29 exempt, 0 ratcheted); export census 3,202
   exports / 1,840 with caller / 1,362 orphans in 34 groups (detectHost recorded, XmlText gains a
   caller); `entry-guard` budgets 743 KiB (`src/index.ts`) and 614 KiB (`src/ingestion/index.ts`);
-  `install-smoke` 7 packages / 1,386 files / 5,741 KiB (`cortex-io` 240 files, 537 KiB);
+  `install-smoke` 7 packages / 1,386 files / 5,742 KiB (`cortex-io` 240 files, 537 KiB);
   `manual:check` 11 pages / 110 examples; `docs:crosscheck` 82/83 (1 skipped, 409 documents);
   `test:tools` 4,728 passed / 50 skipped / 331 subtests; `pnpm check` exit 0.
 - Not yet: OWL Functional Syntax, OWL/XML, SKOS, SHACL, RIF/SWRL, R2RML, Common Logic/KIF, Topic
