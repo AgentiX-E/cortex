@@ -20,13 +20,21 @@
  * A missing row is an empty replica; a row whose replica name is someone else's is refused rather
  * than merged, because adopting another replica's name would let two devices claim one stamp.
  *
- * ## Why writes are queued
+ * ## Why writes are queued, and why a page queue is not enough
  *
  * `put`, `forget` and `sync` are read-modify-write over one row. Two writes started from the same
  * page would both read the same snapshot and the second would erase the first. The vault therefore
  * runs its operations one after another on a promise chain: a failure settles its caller's promise
  * but does not stall the chain, and a read queued behind a write sees the write. A replay (forgetting
  * an already forgotten card) writes nothing, so a retried request cannot rewrite the tombstone.
+ *
+ * The chain is per vault instance -- one page. A second tab of the same origin that opens the same
+ * row has its own chain, and the two chains interleave: both read, both merge into their own
+ * snapshot, both write, and one card is gone. `openCardVault` therefore takes an optional `lock`
+ * port that wraps each operation in a named critical section; `webLockPort(navigator.locks)` is the
+ * browser adapter (exclusive mode, released when the callback settles), and the lock name
+ * `cortex-card-vault:<table>:<replica>` is the row, not the page. Without a lock the behaviour is
+ * exactly the round-182 vault; with one, a second tab waits and reads the first tab's write.
  */
 
 import {
@@ -49,6 +57,40 @@ export type CardVaultBackend = {
   put(table: string, key: string, value: unknown): Promise<void>;
 };
 
+/**
+ * One cross-tab critical section: run `task` while holding the named lock and return its result.
+ *
+ * The port is a function rather than a manager so the vault names the row and the host chooses the
+ * facility: Web Locks in a browser, a promise mutex in a test.
+ */
+export type CardVaultLock = <T>(name: string, task: () => Promise<T>) => Promise<T>;
+
+/** The part of `LockManager` that `webLockPort` uses; structural so a fake needs only `request`. */
+export type WebLockManagerLike = {
+  request(
+    name: string,
+    options: { readonly mode: 'exclusive' },
+    callback: () => Promise<unknown>,
+  ): Promise<unknown>;
+};
+
+/**
+ * Adapt a Web Locks manager (`navigator.locks`) into a vault lock port.
+ *
+ * `mode: 'exclusive'` is stated rather than left to the default because a shared lock would let two
+ * tabs write the same row at once, which is the thing the port exists to prevent. The lock is
+ * released by the platform when the callback's promise settles, including when it rejects.
+ */
+export function webLockPort(manager: unknown): CardVaultLock {
+  const candidate = manager as Partial<WebLockManagerLike> | null | undefined;
+  if (candidate === null || candidate === undefined || typeof candidate.request !== 'function') {
+    throw new Error('webLockPort needs a lock manager with request');
+  }
+  const locks = candidate as WebLockManagerLike;
+  return <T>(name: string, task: () => Promise<T>): Promise<T> =>
+    locks.request(name, { mode: 'exclusive' }, task) as Promise<T>;
+}
+
 /** What `openCardVault` needs: the backend, this replica's name and optionally a clock and table. */
 export type CardVaultOptions = {
   readonly backend: CardVaultBackend;
@@ -57,6 +99,11 @@ export type CardVaultOptions = {
   readonly now?: () => string;
   /** Table name; defaults to {@link CARD_VAULT_TABLE}. */
   readonly table?: string;
+  /**
+   * Cross-tab critical section for the row; absent means page-local queueing only. Pass
+   * `webLockPort(navigator.locks)` in a browser so a second tab waits for this tab's write.
+   */
+  readonly lock?: CardVaultLock;
 };
 
 /** One replica's persistent handle: queued reads, writes and syncs over a backend row. */
@@ -98,6 +145,11 @@ export function openCardVault(options: CardVaultOptions): CardVault {
   }
   const now = options.now ?? (() => new Date().toISOString());
   if (typeof now !== 'function') throw new Error('openCardVault needs a clock function');
+  const lock = options.lock;
+  if (lock !== undefined && typeof lock !== 'function') {
+    throw new Error('openCardVault needs a lock function');
+  }
+  const lockName = `cortex-card-vault:${table}:${replica}`;
   const key = `cards:${replica}`;
 
   const load = async (): Promise<CardReplica> => {
@@ -127,8 +179,9 @@ export function openCardVault(options: CardVaultOptions): CardVault {
   };
 
   let tail: Promise<void> = Promise.resolve();
-  const queue = <T>(task: () => Promise<T>): Promise<T> => {
-    const run = tail.then(task, task);
+  const queue = <T>(body: () => Promise<T>): Promise<T> => {
+    const gated = (): Promise<T> => (lock === undefined ? body() : lock(lockName, body));
+    const run = tail.then(gated, gated);
     tail = run.then(
       () => undefined,
       () => undefined,

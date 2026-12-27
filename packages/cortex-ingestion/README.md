@@ -344,6 +344,7 @@ if (bound.ok) {
 | `xlsx`       | one per non-empty row of sheet 1          | column letters (`A`, `B`, …)            | `role: row`, `sheet: sheet1`; shared strings, inline strings, booleans and cached `<v>` values; first worksheet only, no styles or formulas |
 | `pdf`        | one per page that carries text (`role: page`, `page: N`) | —                           | `%PDF-` header, object scan and object streams, page-tree order, `ASCII85Decode` / `FlateDecode` chains, text operators with `ToUnicode` CMap (Latin-1 fallback); encrypted, malformed or text-free documents refused (the last as `empty`) |
 | `parquet`    | one per row (`role: row`, `id: row-N`)    | column name → printed value (`null` for undefined) | `PAR1` magic, Thrift Compact footer, flat schema, `PLAIN` and dictionary values, `UNCOMPRESSED` / `SNAPPY` / `GZIP`; nested, repeated or `INT96` columns, Data Page V2 and other codecs refused by name |
+| `sql`        | one per statement (`symbol` for `CREATE`, `block` for `COMMENT ON`) | `CREATE TABLE`: column name → declaration text; view: name, query; index: name, table, columns, unique; enum: name, values; comment: target, comment | SQL DDL (`CREATE TABLE` / `VIEW` / `INDEX` / `TYPE … AS ENUM`, `COMMENT ON`); quoted identifiers, `--` and `/* */` comments; unsupported (`INSERT`, `SELECT`, `ALTER`, `DROP`, …) or malformed statements refused by name per statement |
 
 `html` chunks keep the raw inner markup their span names, so the evidence can be re-read; the words
 a reader sees come from `visibleText`:
@@ -467,6 +468,28 @@ const rows = parquetAdapter.decoder?.decode(
 );
 const firstCell = rows?.chunks[0]?.cells?.['name'];
 void firstCell;
+```
+
+`sql` reads flat SQL DDL, one chunk per statement: `CREATE TABLE` becomes a `symbol` chunk whose
+`labels` carry the table role, qualified name, column list and the collected `primaryKey`, `unique`,
+`references` and `indexes`, and whose `cells` map each column name to its exact declaration text;
+`CREATE VIEW` / `CREATE INDEX` / `CREATE TYPE … AS ENUM` become `symbol` chunks with their query,
+index or value list; `COMMENT ON TABLE|COLUMN|VIEW|INDEX` becomes a `block` chunk. A statement that
+is malformed or not DDL is refused by name (`sql: …`) without hiding the other statements in the
+file:
+
+```ts
+import { sqlAdapter } from '@agentix-e/cortex-ingestion';
+
+const ddl = sqlAdapter.decoder?.decode(
+  {
+    ref: { uri: 'schema.sql', tenant: 'T', workspace: 'W' },
+    bytes: new TextEncoder().encode('CREATE TABLE users (id INT PRIMARY KEY, email TEXT NOT NULL);'),
+  },
+  { sourceHash: 'h', graph: 'g' },
+);
+const table = ddl?.chunks[0]?.labels?.['name'];
+void table;
 ```
 
 ## Adapters as a contract

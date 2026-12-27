@@ -22,6 +22,11 @@
        *   - `read` opens a fresh tier on the same origin, reads the vault back, has the portal server
        *     add a card, merges both sides through the vault AND through `POST /api/cards/sync`, and
        *     requires both snapshots to end equal and the `/cards` page to show them.
+       *   - `cross-tab` runs in two tabs of one browser on one profile: both open the same
+       *     IndexedDB database with `onSecondTab: 'allow'` and race two writes on the `tabs` row
+       *     through a backend whose reads and writes settle after a turn. Without the lock both
+       *     tabs read the same snapshot and one card is lost; with `webLockPort(navigator.locks)`
+       *     both cards survive, and a locked forget races a locked put without erasing either.
        *
        * ## Why checks are named values rather than thrown assertions
        *
@@ -29,7 +34,7 @@
        * interesting ones when the first fails. The page reports facts and named checks, the runner
        * decides.
        */
-      import { openCardVault } from '/bundle/main.js';
+      import { openCardVault, webLockPort } from '/bundle/main.js';
       import { openBrowserStorage } from '/bundle/main.js';
 
       const DB = 'cortex-playground-cards-probe';
@@ -56,7 +61,7 @@
         body: JSON.stringify(body),
       });
 
-      window.__run = async (arg) => {
+      const originalRun = async (arg) => {
         const checks = [];
         const facts = {};
         try {
@@ -229,6 +234,156 @@
           checks.push(check('the scenario ran without throwing', false, message));
         }
         return { checks, facts };
+      };
+
+      /**
+       * The broadcast bus the two tabs use to rendezvous.
+       *
+       * A hidden tab's `setTimeout` is throttled to a second, so wall-clock delays cannot shape an
+       * interleaving; the barrier is message-driven instead. Both pages open this channel while the
+       * module evaluates, before the driver starts either race, so no arrival is missed.
+       */
+      const bus = new BroadcastChannel('cortex-cards-probe');
+      const inbox = [];
+      const waiters = [];
+      bus.onmessage = (event) => {
+        inbox.push(event.data);
+        for (let index = waiters.length - 1; index >= 0; index -= 1) {
+          const waiter = waiters[index];
+          if (waiter.test(event.data)) {
+            waiters.splice(index, 1);
+            waiter.resolve(event.data);
+          }
+        }
+      };
+      const post = (message) => bus.postMessage(message);
+      const waitFor = (test, label) => {
+        const found = inbox.find(test);
+        if (found !== undefined) return Promise.resolve(found);
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(
+            () => reject(new Error(`timed out waiting for ${label}: saw ${JSON.stringify(inbox)}`)),
+            5000,
+          );
+          waiters.push({
+            test,
+            resolve: (message) => {
+              clearTimeout(timer);
+              resolve(message);
+            },
+          });
+        });
+      };
+
+      async function crossTab(arg, checks, facts) {
+        const { phase, side } = arg;
+        const opened = await openBrowserStorage({
+          tiers: ['idb'],
+          idbDatabaseName: DB,
+          onSecondTab: 'allow',
+        });
+        facts.tier = opened.tier;
+        facts.writer = opened.writer;
+        const arrive = async (barrier) => {
+          post({ phase, barrier, side, kind: 'arrive' });
+          await waitFor(
+            (message) =>
+              message.phase === phase &&
+              message.barrier === barrier &&
+              message.kind === 'arrive' &&
+              message.side !== side,
+            "the other tab's arrival",
+          );
+        };
+        // The unlocked arm's backend: both tabs finish their read before either write starts, which
+        // is what makes the lost update deterministic without depending on timer resolution.
+        // The locked arm uses the plain storage; the web lock, not a delay, orders the two writes.
+        const backend =
+          arg.lock === true || arg.op === 'read'
+            ? opened.storage
+            : {
+                async get(table, key) {
+                  await arrive('get');
+                  return opened.storage.get(table, key);
+                },
+                async put(table, key, value) {
+                  await arrive('put');
+                  await opened.storage.put(table, key, value);
+                },
+              };
+        const lockNames = [];
+        let lock;
+        if (arg.lock === true) {
+          const port = webLockPort(navigator.locks);
+          let first = true;
+          lock = (name, task) => {
+            lockNames.push(name);
+            if (!first) return port(name, task);
+            first = false;
+            if (side === 'A') {
+              return port(name, async () => {
+                post({ phase, kind: 'holding', side });
+                await waitFor(
+                  (message) =>
+                    message.phase === phase &&
+                    message.kind === 'requesting' &&
+                    message.side !== side,
+                  "the other tab's lock request",
+                );
+                return task();
+              });
+            }
+            const pending = port(name, task);
+            post({ phase, kind: 'requesting', side });
+            return pending;
+          };
+        }
+        if (arg.waitForHold === true) {
+          await waitFor(
+            (message) =>
+              message.phase === phase && message.kind === 'holding' && message.side !== side,
+            "the other tab's held lock",
+          );
+        }
+        const vault = openCardVault({
+          backend,
+          replica: 'tabs',
+          now: () => '2026-12-27T00:00:00Z',
+          ...(lock === undefined ? {} : { lock }),
+        });
+        if (arg.op === 'put') {
+          const outcome = await vault.put({ id: arg.id, text: arg.text, tags: [] });
+          facts.ok = outcome.ok;
+        } else if (arg.op === 'forget') {
+          const outcome = await vault.forget(arg.id);
+          facts.ok = outcome.ok;
+        }
+        const replica = await vault.read();
+        const active = replica.cards.filter((card) => !card.deleted);
+        const deleted = replica.cards.filter((card) => card.deleted);
+        facts.ids = ids(replica);
+        facts.active = active.map((card) => card.id);
+        facts.deleted = deleted.map((card) => card.id);
+        facts.texts = Object.fromEntries(replica.cards.map((card) => [card.id, card.text]));
+        facts.lockNames = lockNames;
+        await opened.storage.close();
+        return { checks, facts };
+      }
+
+      window.__run = async (arg) => {
+        if (arg.mode === 'cross-tab') {
+          try {
+            return await crossTab(arg, [], {});
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            log(`cross-tab failed: ${message}`);
+            return {
+              checks: [check('the scenario ran without throwing', false, message)],
+              facts: {},
+            };
+          }
+        }
+        return originalRun(arg);
       };
 
       window.__ready = true;

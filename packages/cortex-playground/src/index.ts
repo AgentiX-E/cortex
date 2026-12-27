@@ -6,7 +6,8 @@
  * into one tile, the approval token whose replay is idempotent, the AG-UI run surface whose fold
  * and resume check an approval card end to end, the upload reading, the durable approval queue,
  * the memory-card replica whose merge is symmetric and remove-wins on a concurrent forget and the
- * browser-side vault binding that replica to an asynchronous key-value backend, the
+ * browser-side vault binding that replica to an asynchronous key-value backend with an optional
+ * cross-tab lock, the
  * extractive knowledge question that ranks passages and cites the sentence it returns, and the
  * ontology reasoning reading whose subclass closure, inherited properties and model warnings are
  * computed by pure functions over one document.
@@ -98,8 +99,14 @@ export type {
 } from './cards.js';
 export { cardsComponent } from './cards-view.js';
 
-export { CARD_VAULT_TABLE, openCardVault } from './card-vault.js';
-export type { CardVault, CardVaultBackend, CardVaultOptions } from './card-vault.js';
+export { CARD_VAULT_TABLE, openCardVault, webLockPort } from './card-vault.js';
+export type {
+  CardVault,
+  CardVaultBackend,
+  CardVaultLock,
+  CardVaultOptions,
+  WebLockManagerLike,
+} from './card-vault.js';
 
 export { QA_MAX_CITATIONS, QA_MAX_HITS, QA_MIN_TERM_LENGTH, askKnowledge } from './qa.js';
 export type { Passage, QaAnswer, QaHit, QaOutcome } from './qa.js';

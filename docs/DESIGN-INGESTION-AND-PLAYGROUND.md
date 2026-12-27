@@ -1,6 +1,6 @@
 # Ingestion and playground: extraction as a carrier, judgement in the kernel, a portal over both
 
-**Status:** twelve slices landed through round 182. Round 169: `@agentix-e/cortex-ingestion` exists as
+**Status:** thirteen slices landed through round 183. Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -21,7 +21,8 @@ Round 180: the extractive knowledge question lands in the portal (§7.6) and `xl
 decoders (§4). Round 181: the ontology reasoning view lands in the portal (§7.7) and `pdf` joins the
 built-in decoders (§4). Round 182: the browser card vault lands in the portal (§7.8) with a real
 Chromium probe across a restart and a server sync, closing E11, and `parquet` joins the built-in
-decoders (§4).
+decoders (§4). Round 183: the cross-tab card vault lock lands in the portal (§7.8) closing E12, and
+`sql` joins the built-in decoders (§4).
 The Chinese plan and its progress table are in `cortex-docs` (`docs/PLAN-INGESTION-PLAYGROUND.md`).
 
 ## 1. What this document decides
@@ -106,6 +107,7 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `xlsx`       | one row per non-empty row of sheet 1                       | column letters (`A`, `B`, …)                     | non-zip, missing worksheet, corrupt part, unterminated row/cell/value, out-of-range shared-string index, non-A1 reference (named) |
 | `pdf`        | one block per page that carries text (`role: page`, `page` label) | —                                         | non-PDF header, encryption, unresolved reference, malformed object/stream/dictionary/CMap/filter (decode-failed); page tree with a cycle or missing page; no text at all (`empty`) |
 | `parquet`    | one row per row-group row (`role: row`, `id: row-N`) | column name → printed value                | missing `PAR1` magic; nested, repeated or INT96 columns; external column files; non-PLAIN dictionary pages; Data Page V2; unsupported encoding or codec; malformed Thrift, RLE, Snappy or gzip (named) |
+| `sql`        | one chunk per statement (`symbol` for `CREATE`, `block` for `COMMENT ON`) | `CREATE TABLE`: column name → declaration text; view: name, query (and columns); index: name, table, columns, unique; enum: name, values; comment: target, comment | unsupported statement (`INSERT`, `SELECT`, `ALTER`, `DROP`, …) and every malformed statement, refused by name while other statements still decode |
 
 `csv` and `tsv` are one implementation (`createDelimitedAdapter`): the format is a declaration of
 name, delimiter and extensions. `html` keeps the raw inner markup as the chunk's text because the
@@ -192,6 +194,33 @@ LF; a file with no rows is `empty` (`parquet has no rows`). Not read: nested or 
 `INT96`, Data Page V2, codecs besides the three above, statistics or bloom filters, column indexes
 and encryption, and dictionary fallback inside a column (a chunk keeps one dictionary page in front
 of its data pages). Every structural fault is a `decode-failed` refusal prefixed `parquet: `.
+
+`sql` is the thirteenth decoder: a flat reader for SQL DDL, not an SQL engine. Its tokenizer works on
+code points and yields words (`[A-Za-z_$]` start, `[A-Za-z0-9_$]` or above ASCII continue), numbers,
+punctuation `( ) , ; .`, `--` line comments and `/* */` block comments (an unterminated block comment
+is refused by code point), single-quoted strings with `''` escapes, and the three quoted-identifier
+forms `"…"`, `` `…` `` and `[…]` with their doubled closing characters (`""`, `` `` ``, `]]`); an
+unterminated string or identifier refuses by code point. Statements split on a top-level `;`, and
+each is parsed and judged on its own: a malformed or unsupported statement becomes a named
+`decode-failed` refusal (`sql: …`) while later statements still emit chunks. `CREATE [OR REPLACE]
+[TEMP|TEMPORARY] TABLE [IF NOT EXISTS] [schema.]name ( … )` emits a `symbol` chunk per table with
+`labels { role: table, name, columns, schema?, temporary?, primaryKey?, unique?, references?,
+indexes? }` and one cell per column (column name → the exact declaration text); column definitions
+carry their type up to the first constraint keyword and the table constraints (`PRIMARY KEY`,
+`UNIQUE [KEY|INDEX]`, `FOREIGN KEY … REFERENCES`, `CHECK`, `KEY`/`INDEX`, `CONSTRAINT name …`) are
+collected into the labels, with `REFERENCES` recorded as `column -> table(columns)` and inline
+`KEY`/`INDEX` as `name(columns)` or `columns`. `CREATE VIEW … AS <query>` records the name, the raw
+query and an optional column list; `CREATE [UNIQUE] INDEX [CONCURRENTLY] … ON table (cols) [WHERE]`
+records name, table, columns and `unique`; `CREATE TYPE … AS ENUM (…)` records the value list.
+`COMMENT ON TABLE|COLUMN|VIEW|INDEX <target> IS '<text>'` emits a `block` chunk whose `labels`
+carry the normalized target (`table:app.users`, `column:app.users.email`) and whose cell is the
+unescaped comment text. Ids are prefixed by object kind (`table-`, `view-`, `index-`, `type-`,
+`comment-`) and de-duplicated with a `-2`, `-3` suffix. Not read: `ALTER`, `DROP`, `INSERT`,
+`SELECT` and every other statement; `CREATE TABLE … AS` or `LIKE`; table options after the closing
+parenthesis; type parameters, defaults and generated expressions beyond the constraint keywords;
+and `CREATE TYPE` forms other than `AS ENUM`. SQLite is the interoperability witness:
+`test_sql_interop.py` runs the same schema through `sqlite3` and the CLI and compares table names,
+columns, index and view names.
 
 Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
 `span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
@@ -817,7 +846,7 @@ conformance suite here.
 cardinality checks, no individuals, no explanation of why a link was derived, and no page for a
 host's own ontology beyond the JSON route.
 
-### 7.8 Browser card vault and the persistence probe, as wired in round 182
+### 7.8 Browser card vault and the persistence probe, as wired in rounds 182–183
 
 **What it does.** `src/card-vault.ts` binds one replica of the §7.5 card model to an asynchronous
 key-value port. `openCardVault({ backend, replica, now?, table? })` returns a `CardVault` whose
@@ -833,37 +862,54 @@ options are validated up front by name (`openCardVault needs a backend with get 
 `openCardVault needs a non-blank table name`, `openCardVault needs a clock function`, and the
 replica id rule of `emptyCardReplica`).
 
-**Why writes are queued.** `put`, `forget` and `sync` are read-modify-write over one row, so two
-writes started from the same page would read the same snapshot and the second would erase the
-first. The vault runs every operation on a promise chain: a failure settles its caller's promise
-without stalling the chain, and a read queued behind a write sees the write. A refused write or a
-replayed forget does not call `put` at all, so a retried request cannot rewrite a tombstone. The
-queue is per vault instance (one page); a cross-tab lock is not claimed.
+**Why writes are queued, and why a page queue is not enough.** `put`, `forget` and `sync` are
+read-modify-write over one row, so two writes started from the same page would read the same
+snapshot and the second would erase the first. The vault runs every operation on a promise chain: a
+failure settles its caller's promise without stalling the chain, and a read queued behind a write
+sees the write. A refused write or a replayed forget does not call `put` at all, so a retried
+request cannot rewrite a tombstone. The chain is per vault instance (one page), so round 183 adds
+an optional cross-tab lock. `CardVaultOptions.lock` is a `CardVaultLock` — `(name, task) =>
+Promise<T>` — and `webLockPort(navigator.locks)` adapts a Web Locks `LockManager` (structural
+`request(name, { mode: 'exclusive' }, callback)`; anything else is refused with `webLockPort needs a
+lock manager with request`). The lock name is the row, not the page:
+`cortex-card-vault:<table>:<replica>`. Each queued operation calls the lock port around its body, so
+a second tab of the same origin waits for the first tab's write and then reads it; a rejected lock
+settles that caller's promise without poisoning the queue. Without `lock` the vault behaves exactly
+as round 182 did (validated by name when `lock` is not a function: `openCardVault needs a lock
+function`).
 
 **Real-browser probe.** `test/browser/cards-probe.mjs` bundles the built root entries (the
-playground `openCardVault` and `cortex-storage`'s browser `openBrowserStorage`) with esbuild, serves
-a small page and the playground handler's `/api/*` and `/cards` routes from one origin, and drives
-real Chromium over the DevTools protocol in two processes sharing one profile. The write phase opens
+playground `openCardVault` and `webLockPort`, `cortex-storage`'s browser `openBrowserStorage`) with
+esbuild, serves a small page and the playground handler's `/api/*` and `/cards` routes from one
+origin, and drives real Chromium over the DevTools protocol in three launches. The write phase opens
 IndexedDB (`tiers: ['idb']`), stores two cards through the vault and forgets one; the browser is
 then closed. The read phase opens the same profile again, reads the live card's text and the
 scrubbed tombstone back, adds a card through the server's `POST /api/cards`, then `vault.sync`s the
 server replica and posts the converged client replica to `POST /api/cards/sync`, asserting that both
 sides and the server file hold the same cards, that the local readback equals the server's answer
-and that the `/cards` page renders both texts and the `forgotten` state. The probe records 17 named
-checks in `test/browser/cards-run.json`; `pnpm test:browser` runs it after the storage and memory
-probes, and the CI browser job redirects the fresh report through `CORTEX_RESULTS_CARDS` so a run
-never overwrites the committed evidence.
+and that the `/cards` page renders both texts and the `forgotten` state. The third launch opens two
+tabs of the page in one browser and runs an ablation: a `BroadcastChannel` barrier (hidden tabs have
+their timers throttled, so the probe synchronises on messages rather than delays) makes both tabs
+read and write the same replication slot concurrently — without a lock only the winner survives
+(one of two concurrent writes is lost inside the single IndexedDB tier both tabs share), with
+`webLockPort(navigator.locks)` both survive, and a locked forget racing a locked put keeps the
+tombstone and the new card. The probe records 22 named checks in `test/browser/cards-run.json`,
+including the flag `serialised`; `pnpm test:browser` runs it after the storage and memory probes, and
+the CI browser job redirects the fresh report through `CORTEX_RESULTS_CARDS` so a run never
+overwrites the committed evidence and compares the reading on `serialised`.
 
 **External references (frame, not benchmark).** W3C IndexedDB 3.0 (transaction auto-commit and
-`versionchange`), the WHATWG File System standard and Web Locks (the single-writer model `cortex-storage`
-already wraps), `navigator.storage.estimate` / `persist`, the WPT IndexedDB suite, and local-first
-practice in PouchDB, Automerge, Fireproof and Actual. The probe is the repository's own evidence,
-not a WPT pass.
+`versionchange`), the WHATWG File System standard and the W3C Web Locks API (single-writer queues;
+`request` releases when the callback's promise settles; exclusive mode; lock names are per-origin),
+`navigator.storage.estimate` / `persist`, the WPT IndexedDB suite, and local-first practice in
+PouchDB, Automerge, Fireproof and Actual (Dexie serialises IndexedDB transactions but cannot stop
+two tabs' read-modify-write from losing an update). The probe is the repository's own evidence, not
+a WPT pass.
 
 **What this is still not.** No cross-device transport beyond the HTTP sync route, no service-worker
-background sync, no encryption at rest, no cross-tab lock (a second tab writing the same replica
-row concurrently is the host's serialisation problem), and no linking of cards to `cortex-memory`
-records.
+background sync, no encryption at rest, no lock timeout, `steal` or liveness query (`webLockPort`
+uses only the exclusive request form, relies on the browser to release a closed tab's lock), and no
+linking of cards to `cortex-memory` records.
 
 ## 8. What we deliberately do not replicate
 
@@ -890,6 +936,7 @@ records.
 | E9 knowledge question | a question ranks the passages that carry its terms, cites at most three ids, answers with a substring of the top passage, and reports empty, termless and unmatched questions as named outcomes; the page escapes markup and the route answers 200 or 400 by shape |
 | E10 ontology reasoning | a class lists every `subClassOf` ancestor and the closure tolerates cycles; inherited properties are those whose domain is the class or an ancestor; class names referenced by `subClassOf`, `domain` or an object `range` but not declared are reported while datatype ranges are not; malformed documents throw and the route maps them to 400; the page escapes markup |
 | E11 card vault | one replica is one canonical text row; a missing row reads as empty; put, forget and sync go through the card protocol; a refused or replayed operation writes nothing and same-page concurrent writes serialise; a real browser restarts with the card and its tombstone intact and converges with a server replica over `POST /api/cards/sync`; a non-text, unreadable or wrongly named row is refused by name |
+| E12 cross-tab lock | every vault operation runs inside the row-named lock (`cortex-card-vault:<table>:<replica>`); `webLockPort` refuses a non-manager by name and adapts an exclusive `request`; two vaults on one backend lose a write without a lock and keep both with one; a rejected lock settles its caller without stalling the queue; in one real Chromium instance two tabs without a lock lose one of two concurrent writes and two tabs with the lock keep both, while a locked forget racing a locked put keeps the tombstone and the new card |
 
 R169 closes E1–E3 for the four built-in formats; round 174 closes E4 (six gates wired, every
 refusal stage observed by a test that breaks the gate) and E5 (mutated, missing and wrong-key
@@ -922,24 +969,31 @@ replays, the serialising queue and the ordering of a queued read behind a write;
 persistence across a restart, server sync convergence and the `/cards` page. The `parquet` decoder
 is measured by `parquet.test.ts` (28 tests) and `test_parquet_interop.py` (four pyarrow-written
 files: uncompressed PLAIN, Snappy with a dictionary and nulls, gzip across several row groups, and
-a file without its footer trailer refused). The remaining portal surfaces (cross-tab locking,
-server authentication) stay open; the extractive question is the portal's floor until the LLM
-proposer path is wired.
+a file without its footer trailer refused). Round 183 adds and closes E12: `card-vault.test.ts` (25
+tests) checks the lock port's refusals, the exclusive call and the row-named lock around every
+operation, the lost-update ablation over a delayed backend with and without a lock, the queue's
+survival after a rejected lock and a synchronous read sharing the lock, and the Chromium probe's
+two-tab ablation raises its report to 22 named checks (`serialised` true). The `sql` decoder is
+measured by `sql.test.ts` (27 tests) and `test_sql_interop.py`, which runs one schema through
+SQLite and the CLI and compares tables, columns, index and view names, ingests a file with `COMMENT
+ON` statements, refuses an `INSERT` without hiding the table before it and refuses a malformed
+constraint by name. The remaining portal surface (server authentication) stays open; the extractive
+question is the portal's floor until the LLM proposer path is wired.
 
-## 10. Status after round 182
+## 10. Status after round 183
 
-- Packages: `packages/cortex-ingestion` — 271 tests / 25 files, 100% on every executable file
-  (twelve built-in decoders; the `parquet` decoder added this round, `parquet.test.ts` 28);
+- Packages: `packages/cortex-ingestion` — 298 tests / 26 files, 100% on every executable file
+  (thirteen built-in decoders; the `sql` decoder added this round, `sql.test.ts` 27);
   `cortex-core` — 114 files / 2,731 tests, kernel manifest 73 guaranteed exports and 124 capability
-  rows. `packages/cortex-playground` — 200 tests / 17 files (`card-vault.test.ts` 18 new; the
-  `server.test.ts` approval tests now pin their clock at `2026-12-26T12:00:00Z` so an expiry that
-  passed on the wall clock cannot fail a decision that is meant to be valid; `reasoning.test.ts` 10,
-  `reasoning-view.test.ts` 6, `server.test.ts` 22, `qa.test.ts` 9, `qa-view.test.ts` 5,
-  `cards.test.ts` 20, `cards-view.test.ts` 4, `card-store.test.ts` 5, `queue.test.ts` 24,
-  `store.test.ts` 5, `upload.test.ts` 13, `agui.test.ts` 16, `approval.test.ts` 16,
-  `capability-map.test.ts` 6, `components.test.ts` 18, `portal.test.ts` 3), 100% on statements,
-  branches, functions and lines for all eighteen executable modules; the two barrels `index.ts` and
-  `src/node/index.ts` are recorded as nothing-to-execute.
+  rows. `packages/cortex-playground` — 207 tests / 17 files (`card-vault.test.ts` 25, the
+  cross-tab lock tests added this round; the `server.test.ts` approval tests pin their clock at
+  `2026-12-26T12:00:00Z` so an expiry that passed on the wall clock cannot fail a decision that is
+  meant to be valid; `reasoning.test.ts` 10, `reasoning-view.test.ts` 6, `server.test.ts` 22,
+  `qa.test.ts` 9, `qa-view.test.ts` 5, `cards.test.ts` 20, `cards-view.test.ts` 4,
+  `card-store.test.ts` 5, `queue.test.ts` 24, `store.test.ts` 5, `upload.test.ts` 13,
+  `agui.test.ts` 16, `approval.test.ts` 16, `capability-map.test.ts` 6, `components.test.ts` 18,
+  `portal.test.ts` 3), 100% on statements, branches, functions and lines for all executable modules;
+  the two barrels `index.ts` and `src/node/index.ts` are recorded as nothing-to-execute.
 - Transport: `@agentix-e/cortex-playground/node` (a Node-only subpath, guarded as a control entry by
   `entry-guard.mjs`; the root entry stays portable) exposes `openQueueFile`, `openCardFile`,
   `createPlaygroundHandler` and `startPlaygroundServer`. The HTTP routes are `GET /`,
@@ -976,10 +1030,14 @@ proposer path is wired.
   canonical text row (`playground` / `cards:<replica>`, or the host's table), refuses non-text,
   unreadable and wrongly named rows by name, validates its options by name, writes nothing on a
   refused or replayed operation, and serialises read-modify-write calls on a per-vault promise
-  chain. The Chromium probe `test/browser/cards-probe.mjs` bundles the built entries and drives two
-  browser processes over one IndexedDB profile, proving a live card and a scrubbed tombstone survive
-  a restart and converge with the server replica through `POST /api/cards/sync`; its report is
-  `test/browser/cards-run.json` (17 checks).
+  chain. An optional `lock` (`CardVaultLock`, adapted from `navigator.locks` by `webLockPort`) wraps
+  each queued operation in the exclusive row lock `cortex-card-vault:<table>:<replica>`, so a second
+  tab of the same origin waits and reads the first tab's write. The Chromium probe
+  `test/browser/cards-probe.mjs` bundles the built entries and drives one IndexedDB profile in three
+  launches: a live card and a scrubbed tombstone survive a restart and converge with the server
+  replica through `POST /api/cards/sync`; then two tabs in one browser run an unlocked and a locked
+  concurrent write and a locked forget racing a locked put over a `BroadcastChannel` barrier; its
+  report is `test/browser/cards-run.json` (22 checks, `serialised: true`, compared on `--check`).
 - Tools: `node tools/playground-page.mjs [--out FILE]` prints (or writes) the standalone capability
   map page; `node tools/playground-app.mjs [--out FILE]` builds the interactive single-file app
   (44 tiles, ~38 KB hash-pinned script); `node tools/playground-server.mjs [--port N] [--queue FILE]
@@ -988,35 +1046,40 @@ proposer path is wired.
   bundle against a fake DOM and the server by cross-process pause / restart / decision and a browser
   replica sync that survives a restart in `test_playground_server.py`. `pnpm test:browser` runs the
   storage, memory and playground browser probes; the playground probe writes the committed
-  `cards-run.json` unless `CORTEX_RESULTS_CARDS` redirects it (as the CI browser job does).
+  `cards-run.json` unless `CORTEX_RESULTS_CARDS` redirects it (as the CI browser job does) and its
+  `--check` compares `serialised` alongside the restart and convergence flags.
 - Conformance readings: W3C SHACL 1.0 core 98/98 partial and full, SHACL 1.2 core 173/173 partial
   and full, blocked 0; gate 6 has no external suite and is measured by `certificate.test.ts`.
-  The portal has no external UI or QA benchmark; its measure is the E6–E11 tests plus the 200-test
+  The portal has no external UI or QA benchmark; its measure is the E6–E12 tests plus the 207-test
   suite, and the external references (AG-UI 1.0 HTTP+SSE binding, durable HITL interrupts, A2UI
   v0.9.1, OpenUI Lang, MCP Apps SEP-1865, CSP hash sources, File API, state-based CRDTs and version
   vectors, local-first sync, RFC 1951 and ECMA-376, ISO 32000-1, the Apache Parquet format and RDFS
-  1.1, the TREC QA track, IndexedDB 3.0, the WHATWG File System and Web Locks standards) are cited
-  in §7.1–§7.8 as the frame, not as a conformance claim. `test_docx_interop.py` and
+  1.1, the TREC QA track, IndexedDB 3.0, the WHATWG File System standard and the W3C Web Locks API,
+  the PostgreSQL `CREATE TABLE` grammar as the SQL DDL reference and sqlparser-rs's `Statement`
+  model) are cited in §7.1–§7.8 as the frame, not as a conformance claim. `test_docx_interop.py` and
   `test_xlsx_interop.py` exercise the two OOXML decoders against real packages built by Python's
   `zipfile`, `test_pdf_interop.py` runs the CLI over a two-page reportlab PDF (ASCII85 + Flate
-  content streams and a ToUnicode CMap) and over a text-free page, and `test_parquet_interop.py`
-  runs it over four pyarrow-written files (uncompressed PLAIN, Snappy with dictionaries and nulls,
-  gzip across several row groups, and a truncated footer refused by name).
+  content streams and a ToUnicode CMap) and over a text-free page,
+  `test_parquet_interop.py` runs it over four pyarrow-written files (uncompressed PLAIN, Snappy
+  with dictionaries and nulls, gzip across several row groups, and a truncated footer refused by
+  name), and `test_sql_interop.py` runs one DDL schema through SQLite and the CLI and compares the
+  tables, columns, index and view names.
 - Export census: the published playground and ingestion names are the `playground-surface` and
-  `ingestion-*` debt groups; the totals are 1,294 orphans in 33 groups (five new names this round:
-  `CARD_VAULT_TABLE`, `CardVault`, `CardVaultBackend`, `CardVaultOptions` and `openCardVault`,
-  recorded in the `playground-surface` rationale, while `CardWriteOutcome` and `MergeOutcome` left
-  the list because `card-vault.ts` references them); every new runtime export has a caller in the
-  suite, a package README example, a tool, or its recorded rationale.
-- Gates: `manual:check` 11 pages / 105 examples; `install-smoke` 7 packages / 1,242 files / 5,382 KiB
-  (ingestion 105 files 206 KiB, playground 63 files 128 KiB); coverage gate 380 files on four
+  `ingestion-*` debt groups; the totals are 1,297 orphans in 33 groups (three new names this round:
+  `CardVaultLock`, `WebLockManagerLike` and `webLockPort`, recorded in the `playground-surface`
+  rationale, while no name left the list); every new runtime export has a caller in the suite, a
+  package README example, a tool, or its recorded rationale.
+- Gates: `manual:check` 11 pages / 107 examples; `install-smoke` 7 packages / 1,245 files / 5,405 KiB
+  (ingestion 108 files 226 KiB, playground 63 files 131 KiB); coverage gate 381 files on four
   dimensions (27 exempt, 0 ratcheted); capability ledger 44 rows, 0 gap; `pnpm check` exit 0.
-- Not yet: cross-tab locking, cross-device transport, encryption at rest and linking cards to
-  `cortex-memory` records (the browser vault persists one replica locally and syncs over HTTP);
-  authentication or multi-tenant isolation on the server; resumable streams (a dropped SSE stream is
-  re-run under a new run id, per AG-UI); the LLM proposer path and generative answers; decoders
-  beyond the twelve built-in formats (SQL DDL, DSN, Wiki, CodeGraph, plan traces), Parquet nested
-  schemas, repeated columns, Data Page V2, INT96 and codecs beyond UNCOMPRESSED/SNAPPY/GZIP, PDF
-  font programs, geometric reading-order reconstruction and further stream filters, and non-identity
-  transfer encodings in `eml`; stemming and cross-passage synthesis for questions; an OWL RL rule
-  engine or external reasoner behind the reasoning view.
+- Not yet: cross-device transport, encryption at rest and linking cards to `cortex-memory` records
+  (the browser vault persists one replica locally, locks one row across tabs and syncs over HTTP);
+  a lock timeout, `steal` or liveness query on the Web Locks port; authentication or multi-tenant
+  isolation on the server; resumable streams (a dropped SSE stream is re-run under a new run id,
+  per AG-UI); the LLM proposer path and generative answers; decoders beyond the thirteen built-in
+  formats (DSN, Wiki, CodeGraph, plan traces), SQL statements other than `CREATE`/`COMMENT ON`
+  (ALTER, DROP, SELECT, CTAS, PL/pgSQL bodies), Parquet nested schemas, repeated columns, Data Page
+  V2, INT96 and codecs beyond UNCOMPRESSED/SNAPPY/GZIP, PDF font programs, geometric
+  reading-order reconstruction and further stream filters, and non-identity transfer encodings in
+  `eml`; stemming and cross-passage synthesis for questions; an OWL RL rule engine or external
+  reasoner behind the reasoning view.

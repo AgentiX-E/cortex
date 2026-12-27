@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { CARD_VAULT_TABLE, openCardVault } from '../card-vault.js';
-import type { CardVaultBackend } from '../card-vault.js';
+import { CARD_VAULT_TABLE, openCardVault, webLockPort } from '../card-vault.js';
+import type { CardVaultBackend, CardVaultLock, WebLockManagerLike } from '../card-vault.js';
 import { emptyCardReplica, parseCardReplicaText, putCard, serialiseCardReplica } from '../cards.js';
 import type { CardReplica, MemoryCard } from '../cards.js';
 
@@ -78,6 +78,13 @@ describe('openCardVault', () => {
     expect(() =>
       openCardVault({ backend, replica: 'alpha', now: 'soon' as unknown as () => string }),
     ).toThrow('openCardVault needs a clock function');
+    expect(() =>
+      openCardVault({
+        backend,
+        replica: 'alpha',
+        lock: 'serial' as unknown as CardVaultLock,
+      }),
+    ).toThrow('openCardVault needs a lock function');
   });
 
   it('stores under the default table and key, or the table the host names', async () => {
@@ -314,5 +321,159 @@ describe('CardVault queueing', () => {
     await write;
     const replica = await read;
     expect(cardOf(replica, 'a').text).toBe('ordered');
+  });
+});
+
+/** A backend whose reads and writes settle after a turn, so two vaults can interleave on one row. */
+function delayedBackend(delayMs: number): CardVaultBackend & { rows: Map<string, unknown> } {
+  const rows = new Map<string, unknown>();
+  const pause = (): Promise<void> =>
+    new Promise((resolvePause) => {
+      setTimeout(resolvePause, delayMs);
+    });
+  return {
+    rows,
+    async get<T>(table: string, key: string): Promise<T | undefined> {
+      await pause();
+      return rows.get(`${table}/${key}`) as T | undefined;
+    },
+    async put(table: string, key: string, value: unknown): Promise<void> {
+      await pause();
+      rows.set(`${table}/${key}`, value);
+    },
+  };
+}
+
+/** A promise mutex with the vault lock port's shape, recording every name it was handed. */
+function mutexLock(): CardVaultLock & { names: string[] } {
+  let chain: Promise<void> = Promise.resolve();
+  const names: string[] = [];
+  const lock = (<T>(name: string, task: () => Promise<T>): Promise<T> => {
+    names.push(name);
+    const run = chain.then(task, task);
+    chain = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }) as CardVaultLock & { names: string[] };
+  lock.names = names;
+  return lock;
+}
+
+describe('webLockPort', () => {
+  it('refuses a manager that has no request function', () => {
+    for (const bad of [null, undefined, 'locks', 42, {}, { request: 'later' }]) {
+      expect(() => webLockPort(bad)).toThrow('webLockPort needs a lock manager with request');
+    }
+  });
+
+  it('requests the exclusive mode under the given name and returns the task result', async () => {
+    const calls: { name: string; mode: string }[] = [];
+    const manager: WebLockManagerLike = {
+      request: async (name, options, callback) => {
+        calls.push({ name, mode: options.mode });
+        return await callback();
+      },
+    };
+    const lock = webLockPort(manager);
+    expect(await lock('row-name', async () => 41 + 1)).toBe(42);
+    expect(calls).toEqual([{ name: 'row-name', mode: 'exclusive' }]);
+  });
+
+  it('passes a failing task promise through without swallowing it', async () => {
+    const manager: WebLockManagerLike = {
+      request: (_name, _options, callback) => callback(),
+    };
+    const lock = webLockPort(manager);
+    await expect(
+      lock('row-name', async () => Promise.reject(new Error('task failed'))),
+    ).rejects.toThrow('task failed');
+  });
+});
+
+describe('CardVault lock', () => {
+  it('wraps every operation in the row lock named after the table and replica', async () => {
+    const { backend } = memoryBackend();
+    const lock = mutexLock();
+    const vault = openCardVault({ backend, replica: 'alpha', now: () => T1, lock });
+    await vault.put({ id: 'a', text: 'note', tags: [] });
+    await vault.read();
+    const custom = openCardVault({
+      backend,
+      replica: 'beta',
+      table: 'cards-room',
+      now: () => T2,
+      lock,
+    });
+    await custom.put({ id: 'b', text: 'other', tags: [] });
+    expect(lock.names).toEqual([
+      `cortex-card-vault:${CARD_VAULT_TABLE}:alpha`,
+      `cortex-card-vault:${CARD_VAULT_TABLE}:alpha`,
+      'cortex-card-vault:cards-room:beta',
+    ]);
+  });
+
+  it('lets two vaults on one backend lose a write without a lock and keep both with one', async () => {
+    const unlocked = delayedBackend(5);
+    const first = openCardVault({ backend: unlocked, replica: 'alpha', now: () => T1 });
+    const second = openCardVault({ backend: unlocked, replica: 'alpha', now: () => T2 });
+    await Promise.all([
+      first.put({ id: 'one', text: 'from vault one', tags: [] }),
+      second.put({ id: 'two', text: 'from vault two', tags: [] }),
+    ]);
+    const lost = await first.read();
+    expect(lost.cards).toHaveLength(1);
+
+    const locked = delayedBackend(5);
+    const lock = mutexLock();
+    const left = openCardVault({ backend: locked, replica: 'alpha', now: () => T1, lock });
+    const right = openCardVault({ backend: locked, replica: 'alpha', now: () => T2, lock });
+    await Promise.all([
+      left.put({ id: 'one', text: 'from vault one', tags: [] }),
+      right.put({ id: 'two', text: 'from vault two', tags: [] }),
+    ]);
+    const kept = await left.read();
+    expect(kept.cards.map((card) => card.id)).toEqual(['one', 'two']);
+    expect(lock.names).toHaveLength(3);
+  });
+
+  it('keeps the queue alive after a failing write and after a lock that rejects', async () => {
+    const { backend, counts } = memoryBackend({ failPutTimes: 1 });
+    const lock = mutexLock();
+    const vault = openCardVault({ backend, replica: 'alpha', now: () => T1, lock });
+    const failing = vault.put({ id: 'a', text: 'first try', tags: [] });
+    const following = vault.put({ id: 'b', text: 'second try', tags: [] });
+    await expect(failing).rejects.toThrow('backend put failed');
+    expect((await following).ok).toBe(true);
+    expect(counts().puts).toBe(2);
+    expect(lock.names).toHaveLength(2);
+
+    let refusals = 1;
+    const flaky: CardVaultLock = async (name, task) => {
+      if (refusals > 0) {
+        refusals -= 1;
+        throw new Error('lock denied');
+      }
+      return lock(name, task);
+    };
+    const guarded = openCardVault({ backend, replica: 'alpha', now: () => T2, lock: flaky });
+    const denied = guarded.put({ id: 'c', text: 'denied', tags: [] });
+    const accepted = guarded.put({ id: 'd', text: 'accepted', tags: [] });
+    await expect(denied).rejects.toThrow('lock denied');
+    expect((await accepted).ok).toBe(true);
+    const replica = await guarded.read();
+    expect(replica.cards.map((card) => card.id)).toEqual(['b', 'd']);
+  });
+
+  it('runs sync inside the same lock as writes', async () => {
+    const { backend } = memoryBackend();
+    const lock = mutexLock();
+    const vault = openCardVault({ backend, replica: 'alpha', now: () => T1, lock });
+    await vault.put({ id: 'a', text: 'mine', tags: [] });
+    const before = lock.names.length;
+    await vault.sync(seeded('beta'));
+    expect(lock.names.length).toBe(before + 1);
+    expect(lock.names.at(-1)).toBe('cortex-card-vault:playground:alpha');
   });
 });

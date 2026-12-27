@@ -125,5 +125,6 @@ export { docxAdapter } from './adapters/structured/docx.js';
 export { xlsxAdapter } from './adapters/structured/xlsx.js';
 export { pdfAdapter } from './adapters/structured/pdf.js';
 export { parquetAdapter } from './adapters/structured/parquet.js';
+export { sqlAdapter } from './adapters/structured/sql.js';
 export { markdownAdapter } from './adapters/text/markdown.js';
 export { transcriptAdapter } from './adapters/text/transcript.js';

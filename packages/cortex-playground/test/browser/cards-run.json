@@ -1,8 +1,8 @@
 {
   "chrome": "/root/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome",
-  "origin": "http://127.0.0.1:40183",
+  "origin": "http://127.0.0.1:43745",
   "built": {
-    "bytes": 57959,
+    "bytes": 58591,
     "inputs": 175
   },
   "phases": {
@@ -131,6 +131,278 @@
           "conflicts": []
         }
       }
+    },
+    "crossTab": {
+      "unlocked": [
+        {
+          "checks": [],
+          "facts": {
+            "tier": "idb",
+            "writer": {
+              "pool": "cortex",
+              "acquired": false,
+              "mechanism": "web-locks"
+            },
+            "ok": true,
+            "ids": [
+              "race-b"
+            ],
+            "active": [
+              "race-b"
+            ],
+            "deleted": [],
+            "texts": {
+              "race-b": "tab two unlocked"
+            },
+            "lockNames": []
+          }
+        },
+        {
+          "checks": [],
+          "facts": {
+            "tier": "idb",
+            "writer": {
+              "pool": "cortex",
+              "acquired": true,
+              "mechanism": "web-locks"
+            },
+            "ok": true,
+            "ids": [
+              "race-b"
+            ],
+            "active": [
+              "race-b"
+            ],
+            "deleted": [],
+            "texts": {
+              "race-b": "tab two unlocked"
+            },
+            "lockNames": []
+          }
+        }
+      ],
+      "afterUnlocked": {
+        "checks": [],
+        "facts": {
+          "tier": "idb",
+          "writer": {
+            "pool": "cortex",
+            "acquired": true,
+            "mechanism": "web-locks"
+          },
+          "ids": [
+            "race-b"
+          ],
+          "active": [
+            "race-b"
+          ],
+          "deleted": [],
+          "texts": {
+            "race-b": "tab two unlocked"
+          },
+          "lockNames": []
+        }
+      },
+      "locked": [
+        {
+          "checks": [],
+          "facts": {
+            "tier": "idb",
+            "writer": {
+              "pool": "cortex",
+              "acquired": true,
+              "mechanism": "web-locks"
+            },
+            "ok": true,
+            "ids": [
+              "lock-a",
+              "lock-b",
+              "race-b"
+            ],
+            "active": [
+              "lock-a",
+              "lock-b",
+              "race-b"
+            ],
+            "deleted": [],
+            "texts": {
+              "lock-a": "tab one locked",
+              "lock-b": "tab two locked",
+              "race-b": "tab two unlocked"
+            },
+            "lockNames": [
+              "cortex-card-vault:playground:tabs",
+              "cortex-card-vault:playground:tabs"
+            ]
+          }
+        },
+        {
+          "checks": [],
+          "facts": {
+            "tier": "idb",
+            "writer": {
+              "pool": "cortex",
+              "acquired": false,
+              "mechanism": "web-locks"
+            },
+            "ok": true,
+            "ids": [
+              "lock-a",
+              "lock-b",
+              "race-b"
+            ],
+            "active": [
+              "lock-a",
+              "lock-b",
+              "race-b"
+            ],
+            "deleted": [],
+            "texts": {
+              "lock-a": "tab one locked",
+              "lock-b": "tab two locked",
+              "race-b": "tab two unlocked"
+            },
+            "lockNames": [
+              "cortex-card-vault:playground:tabs",
+              "cortex-card-vault:playground:tabs"
+            ]
+          }
+        }
+      ],
+      "afterLocked": {
+        "checks": [],
+        "facts": {
+          "tier": "idb",
+          "writer": {
+            "pool": "cortex",
+            "acquired": true,
+            "mechanism": "web-locks"
+          },
+          "ids": [
+            "lock-a",
+            "lock-b",
+            "race-b"
+          ],
+          "active": [
+            "lock-a",
+            "lock-b",
+            "race-b"
+          ],
+          "deleted": [],
+          "texts": {
+            "lock-a": "tab one locked",
+            "lock-b": "tab two locked",
+            "race-b": "tab two unlocked"
+          },
+          "lockNames": []
+        }
+      },
+      "forgetVsPut": [
+        {
+          "checks": [],
+          "facts": {
+            "tier": "idb",
+            "writer": {
+              "pool": "cortex",
+              "acquired": false,
+              "mechanism": "web-locks"
+            },
+            "ok": true,
+            "ids": [
+              "lock-a",
+              "lock-b",
+              "lock-c",
+              "race-b"
+            ],
+            "active": [
+              "lock-b",
+              "lock-c",
+              "race-b"
+            ],
+            "deleted": [
+              "lock-a"
+            ],
+            "texts": {
+              "lock-a": "",
+              "lock-b": "tab two locked",
+              "lock-c": "tab two after forget",
+              "race-b": "tab two unlocked"
+            },
+            "lockNames": [
+              "cortex-card-vault:playground:tabs",
+              "cortex-card-vault:playground:tabs"
+            ]
+          }
+        },
+        {
+          "checks": [],
+          "facts": {
+            "tier": "idb",
+            "writer": {
+              "pool": "cortex",
+              "acquired": true,
+              "mechanism": "web-locks"
+            },
+            "ok": true,
+            "ids": [
+              "lock-a",
+              "lock-b",
+              "lock-c",
+              "race-b"
+            ],
+            "active": [
+              "lock-b",
+              "lock-c",
+              "race-b"
+            ],
+            "deleted": [
+              "lock-a"
+            ],
+            "texts": {
+              "lock-a": "",
+              "lock-b": "tab two locked",
+              "lock-c": "tab two after forget",
+              "race-b": "tab two unlocked"
+            },
+            "lockNames": [
+              "cortex-card-vault:playground:tabs",
+              "cortex-card-vault:playground:tabs"
+            ]
+          }
+        }
+      ],
+      "afterForget": {
+        "checks": [],
+        "facts": {
+          "tier": "idb",
+          "writer": {
+            "pool": "cortex",
+            "acquired": true,
+            "mechanism": "web-locks"
+          },
+          "ids": [
+            "lock-a",
+            "lock-b",
+            "lock-c",
+            "race-b"
+          ],
+          "active": [
+            "lock-b",
+            "lock-c",
+            "race-b"
+          ],
+          "deleted": [
+            "lock-a"
+          ],
+          "texts": {
+            "lock-a": "",
+            "lock-b": "tab two locked",
+            "lock-c": "tab two after forget",
+            "race-b": "tab two unlocked"
+          },
+          "lockNames": []
+        }
+      }
     }
   },
   "checks": [
@@ -218,15 +490,41 @@
       "name": "the same cards are read back after the browser restarted",
       "ok": true,
       "detail": null
+    },
+    {
+      "name": "two tabs share the IndexedDB tier with one origin claim between them",
+      "ok": true,
+      "detail": "{\"first\":{\"pool\":\"cortex\",\"acquired\":false,\"mechanism\":\"web-locks\"},\"second\":{\"pool\":\"cortex\",\"acquired\":true,\"mechanism\":\"web-locks\"}}"
+    },
+    {
+      "name": "two unlocked tabs lose one of two concurrent writes",
+      "ok": true,
+      "detail": "[\"race-b\"]"
+    },
+    {
+      "name": "the lock port names the vault row in both tabs and the unlocked path takes no lock",
+      "ok": true,
+      "detail": "{\"lockNames\":[\"cortex-card-vault:playground:tabs\",\"cortex-card-vault:playground:tabs\",\"cortex-card-vault:playground:tabs\",\"cortex-card-vault:playground:tabs\"],\"unlockedNames\":[]}"
+    },
+    {
+      "name": "with the web lock both concurrent writes survive",
+      "ok": true,
+      "detail": "[\"lock-a\",\"lock-b\",\"race-b\"]"
+    },
+    {
+      "name": "a locked forget and a locked put keep both the tombstone and the new card",
+      "ok": true,
+      "detail": "{\"active\":[\"lock-b\",\"lock-c\",\"race-b\"],\"deleted\":[\"lock-a\"]}"
     }
   ],
   "failures": [],
   "summary": {
-    "checks": 17,
-    "passed": 17,
+    "checks": 22,
+    "passed": 22,
     "failed": 0,
     "survivesRestart": true,
-    "converged": true
+    "converged": true,
+    "serialised": true
   },
-  "note": "One run, two Chromium launches on one profile and one origin. The page drives the esbuild bundle of the built packages over the IndexedDB tier; the portal server answers /api/cards from a card file in a temporary directory. Durability is the second launch reading what the first wrote; convergence is the browser and server snapshots ending equal."
+  "note": "One run, three Chromium launches on one profile and one origin. The page drives the esbuild bundle of the built packages over the IndexedDB tier; the portal server answers /api/cards from a card file in a temporary directory. Durability is the second launch reading what the first wrote; convergence is the browser and server snapshots ending equal; serialisation is two tabs racing writes on one row, losing one without the web lock and keeping both with it."
 }

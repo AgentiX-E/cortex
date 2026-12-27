@@ -207,5 +207,6 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
     # cortex-playground README (round 179); 103 with the pdf example in the cortex-ingestion README
     # and the ontology reasoning example in the cortex-playground README (round 181); 105 with the
     # parquet example in the cortex-ingestion README and the browser card vault example in the
-    # cortex-playground README (round 182).
-    assert '105 example(s) compiled' in result.stdout
+    # cortex-playground README (round 182); 107 with the sql example in the cortex-ingestion README
+    # and the locked card vault example in the cortex-playground README (round 183).
+    assert '107 example(s) compiled' in result.stdout

@@ -23,7 +23,7 @@
  * vocabulary, never `throw` for a data problem.
  */
 
-/** A format's identifier. Built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`, `xml`, `eml`, `docx`, `xlsx`, `pdf` and `parquet`; hosts may add any. */
+/** A format's identifier. Built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`, `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet` and `sql`; hosts may add any. */
 export type FormatId = string;
 
 /** What an adapter declares it can do, so the orchestrator can choose a path without sniffing it. */

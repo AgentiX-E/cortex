@@ -16,7 +16,11 @@
  *   - the page reads the vault back, asks the portal server (running over the same origin from
  *     `createPlaygroundHandler` and a card file) to create a card of its own, merges both sides
  *     through `vault.sync` and through `POST /api/cards/sync`, and the probe requires the two
- *     snapshots to end equal and the `/cards` page to render them.
+ *     snapshots to end equal and the `/cards` page to render them;
+ *   - a third launch opens two tabs on the same profile and origin, both on the same IndexedDB
+ *     database, and races writes on one row through a delayed backend: the unlocked pair loses one
+ *     of the two cards (the control arm), the pair behind `webLockPort(navigator.locks)` keeps both,
+ *     and a locked forget racing a locked put keeps the tombstone and the new card.
  *
  * ## Why the page and the API share one origin
  *
@@ -36,8 +40,8 @@
  *
  * `--check` does not launch a browser: it compares the check list, order and summary of a fresh
  * reading against the committed one, so the CI job that re-runs the probe also proves the committed
- * evidence still describes this tree. Readiness flags (`survivesRestart`, `converged`) are compared
- * as well; the ephemeral origin port and the esbuild byte count are not.
+ * evidence still describes this tree. Readiness flags (`survivesRestart`, `converged`,
+ * `serialised`) are compared as well; the ephemeral origin port and the esbuild byte count are not.
  */
 import { build } from 'esbuild';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -46,7 +50,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { findChrome, launch, waitReady } from '../../../cortex-storage/test/browser/cdp.mjs';
+import {
+  Connection,
+  findChrome,
+  launch,
+  sleep,
+  waitReady,
+} from '../../../cortex-storage/test/browser/cdp.mjs';
 import { createPlaygroundHandler, openCardFile, openQueueFile } from '../../dist/node/index.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -57,7 +67,7 @@ const PLAYGROUND_ENTRY = join(PACKAGE, 'dist', 'index.js');
 const STORAGE_ENTRY = resolve(PACKAGE, '..', 'cortex-storage', 'dist', 'browser', 'opfs.js');
 
 const ENTRY = [
-  `export { openCardVault } from ${JSON.stringify(PLAYGROUND_ENTRY)};`,
+  `export { openCardVault, webLockPort } from ${JSON.stringify(PLAYGROUND_ENTRY)};`,
   `export { openBrowserStorage } from ${JSON.stringify(STORAGE_ENTRY)};`,
   '',
 ].join('\n');
@@ -116,6 +126,9 @@ function compareReadings(committed, fresh) {
     if (summary?.converged !== true) {
       problems.push(`${label} does not record that the replicas converged`);
     }
+    if (summary?.serialised !== true) {
+      problems.push(`${label} does not record that the two tabs were serialised`);
+    }
   }
   return problems;
 }
@@ -135,7 +148,7 @@ function checkMode() {
     const count = committed.checks.length;
     console.log(
       `ok    ${freshPath} agrees with ${committedPath}: ${count} checks in the same order, ` +
-        'all passed, restart and convergence recorded on both sides',
+        'all passed, restart, convergence and serialisation recorded on both sides',
     );
   } catch (error) {
     console.log(`FAIL  ${error.message}`);
@@ -161,6 +174,26 @@ async function buildBundle(outdir) {
     bytes: Object.values(result.metafile.outputs)[0].bytes,
     inputs: Object.keys(result.metafile.inputs).length,
   };
+}
+
+/** A second tab on the running browser, on the same profile and origin. */
+async function openTab(port, url) {
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    const response = await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, {
+      method: 'PUT',
+    });
+    if (response.ok) {
+      const target = await response.json();
+      const connection = await Connection.open(target.webSocketDebuggerUrl);
+      await connection.send('Page.enable');
+      await connection.send('Runtime.enable');
+      await waitReady(connection);
+      return connection;
+    }
+    await sleep(200);
+  }
+  throw new Error(`could not open a second tab on port ${port}`);
 }
 
 function startHarness(handler, outdir) {
@@ -247,6 +280,90 @@ async function main() {
   };
 
   const phases = {};
+  /** Two tabs on one browser: the unlocked control arm, the locked writes and a locked forget/put. */
+  const runCrossTab = async () => {
+    const launched = await launch({ chrome, profile, port: debugPort });
+    try {
+      await launched.connection.send('Page.navigate', { url: `${origin}/cards.html` });
+      await waitReady(launched.connection);
+      const secondTab = await openTab(debugPort, `${origin}/cards.html`);
+      const call = (connection, request) =>
+        connection.evaluate(`__run(${JSON.stringify(request)})`);
+      const unlocked = await Promise.all([
+        call(launched.connection, {
+          mode: 'cross-tab',
+          phase: 'unlocked',
+          side: 'A',
+          op: 'put',
+          id: 'race-a',
+          text: 'tab one unlocked',
+          lock: false,
+        }),
+        call(secondTab, {
+          mode: 'cross-tab',
+          phase: 'unlocked',
+          side: 'B',
+          op: 'put',
+          id: 'race-b',
+          text: 'tab two unlocked',
+          lock: false,
+        }),
+      ]);
+      const read = (phase) =>
+        call(launched.connection, { mode: 'cross-tab', phase, side: 'R', op: 'read', lock: false });
+      const afterUnlocked = await read('unlocked');
+
+      const locked = await Promise.all([
+        call(launched.connection, {
+          mode: 'cross-tab',
+          phase: 'locked',
+          side: 'A',
+          op: 'put',
+          id: 'lock-a',
+          text: 'tab one locked',
+          lock: true,
+        }),
+        call(secondTab, {
+          mode: 'cross-tab',
+          phase: 'locked',
+          side: 'B',
+          op: 'put',
+          id: 'lock-b',
+          text: 'tab two locked',
+          lock: true,
+          waitForHold: true,
+        }),
+      ]);
+      const afterLocked = await read('locked');
+
+      const forgetVsPut = await Promise.all([
+        call(launched.connection, {
+          mode: 'cross-tab',
+          phase: 'forget',
+          side: 'A',
+          op: 'forget',
+          id: 'lock-a',
+          lock: true,
+        }),
+        call(secondTab, {
+          mode: 'cross-tab',
+          phase: 'forget',
+          side: 'B',
+          op: 'put',
+          id: 'lock-c',
+          text: 'tab two after forget',
+          lock: true,
+          waitForHold: true,
+        }),
+      ]);
+      const afterForget = await read('forget');
+      return { unlocked, afterUnlocked, locked, afterLocked, forgetVsPut, afterForget };
+    } finally {
+      await launched.close();
+    }
+  };
+
+  let cross;
   try {
     const first = await open();
     try {
@@ -266,6 +383,8 @@ async function main() {
     } finally {
       await second.close();
     }
+
+    cross = await runCrossTab();
   } catch (error) {
     console.error(`cards probe failed before its checks ran: ${error.message}`);
     process.exitCode = 1;
@@ -292,6 +411,79 @@ async function main() {
     JSON.stringify(phases.read.facts?.afterRestart?.ids) ===
       JSON.stringify(phases.write.facts.ids) &&
     phases.read.facts?.afterRestart?.text === phases.write.facts.text;
+  const crossChecks = [];
+  let serialised = false;
+  if (cross !== undefined) {
+    const firstFacts = cross.unlocked[0].facts;
+    const secondFacts = cross.unlocked[1].facts;
+    const claimed =
+      firstFacts.tier === 'idb' &&
+      secondFacts.tier === 'idb' &&
+      (firstFacts.writer?.acquired === true) !== (secondFacts.writer?.acquired === true);
+    crossChecks.push({
+      name: 'two tabs share the IndexedDB tier with one origin claim between them',
+      ok: claimed,
+      detail: JSON.stringify({ first: firstFacts.writer, second: secondFacts.writer }),
+    });
+    const lostIds = cross.afterUnlocked.facts.ids ?? [];
+    const lost =
+      lostIds.length === 1 &&
+      (lostIds[0] === 'race-a' || lostIds[0] === 'race-b') &&
+      cross.unlocked.every((result) => result.facts.ok === true);
+    crossChecks.push({
+      name: 'two unlocked tabs lose one of two concurrent writes',
+      ok: lost,
+      detail: JSON.stringify(lostIds),
+    });
+    const lockNames = [
+      ...(cross.locked[0].facts.lockNames ?? []),
+      ...(cross.locked[1].facts.lockNames ?? []),
+    ];
+    const unlockedNames = [
+      ...(cross.unlocked[0].facts.lockNames ?? []),
+      ...(cross.unlocked[1].facts.lockNames ?? []),
+    ];
+    // Each tab locks twice: once for the write and once for its trailing read of the row.
+    const namesRight =
+      lockNames.length === 4 &&
+      lockNames.every((name) => name === 'cortex-card-vault:playground:tabs') &&
+      unlockedNames.length === 0;
+    crossChecks.push({
+      name: 'the lock port names the vault row in both tabs and the unlocked path takes no lock',
+      ok: namesRight,
+      detail: JSON.stringify({ lockNames, unlockedNames }),
+    });
+    const kept = cross.afterLocked.facts.active ?? [];
+    const winner = lostIds[0];
+    const bothKept =
+      kept.length === 3 &&
+      kept.includes('lock-a') &&
+      kept.includes('lock-b') &&
+      kept.includes(winner) &&
+      cross.locked.every((result) => result.facts.ok === true);
+    crossChecks.push({
+      name: 'with the web lock both concurrent writes survive',
+      ok: bothKept,
+      detail: JSON.stringify(kept),
+    });
+    const afterForget = cross.afterForget.facts;
+    const active = afterForget.active ?? [];
+    const deleted = afterForget.deleted ?? [];
+    const forgetOk =
+      deleted.includes('lock-a') &&
+      (afterForget.texts ?? {})['lock-a'] === '' &&
+      active.length === 3 &&
+      active.includes('lock-b') &&
+      active.includes('lock-c') &&
+      active.includes(winner) &&
+      cross.forgetVsPut.every((result) => result.facts.ok === true);
+    crossChecks.push({
+      name: 'a locked forget and a locked put keep both the tombstone and the new card',
+      ok: forgetOk,
+      detail: JSON.stringify({ active, deleted }),
+    });
+    serialised = claimed && lost && namesRight && bothKept && forgetOk;
+  }
   const checks = [
     ...(phases.write.checks ?? []),
     ...(phases.read.checks ?? []),
@@ -300,6 +492,7 @@ async function main() {
       ok: survivesRestart,
       detail: null,
     },
+    ...crossChecks,
   ];
   const failures = checks.filter((check) => !check.ok);
   const converged = checks.some(
@@ -309,7 +502,7 @@ async function main() {
     chrome,
     origin,
     built,
-    phases,
+    phases: { ...phases, crossTab: cross === undefined ? null : cross },
     checks,
     failures,
     summary: {
@@ -318,12 +511,14 @@ async function main() {
       failed: failures.length,
       survivesRestart,
       converged,
+      serialised,
     },
     note:
-      'One run, two Chromium launches on one profile and one origin. The page drives the esbuild ' +
+      'One run, three Chromium launches on one profile and one origin. The page drives the esbuild ' +
       'bundle of the built packages over the IndexedDB tier; the portal server answers /api/cards ' +
       'from a card file in a temporary directory. Durability is the second launch reading what the ' +
-      'first wrote; convergence is the browser and server snapshots ending equal.',
+      'first wrote; convergence is the browser and server snapshots ending equal; serialisation is ' +
+      'two tabs racing writes on one row, losing one without the web lock and keeping both with it.',
   };
 
   mkdirSync(dirname(RESULTS), { recursive: true });

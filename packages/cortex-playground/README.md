@@ -287,7 +287,12 @@ the exact `serialiseCardReplica` text. A missing row reads as an empty replica; 
 text, does not parse, or carries another replica's name is refused by name rather than adopted.
 `put`, `forget` and `sync` run on a per-vault promise chain, so concurrent read-modify-write calls
 from one page cannot lose a card, a failed call settles without stalling the chain, a queued read
-sees earlier writes and a refused or replayed call writes nothing:
+sees earlier writes and a refused or replayed call writes nothing. A second tab has its own page
+queue, so pass `lock: webLockPort(navigator.locks)` to wrap every operation in the exclusive Web
+Lock named after the row (`cortex-card-vault:<table>:<replica>`); the Web Locks API releases the
+lock when the task settles and queues the other tab, so it reads the first tab's write instead of
+overwriting it. `webLockPort` accepts any manager with an exclusive `request(name, options,
+callback)` and refuses anything else by name:
 
 ```ts
 import { openCardVault, type CardVaultBackend } from '@agentix-e/cortex-playground';
@@ -308,10 +313,29 @@ void stored;
 void converged;
 ```
 
+```ts
+import { openCardVault, webLockPort, type CardVaultBackend } from '@agentix-e/cortex-playground';
+
+declare const backend: CardVaultBackend;
+declare const lockManager: unknown;
+
+const locked = openCardVault({
+  backend,
+  replica: 'browser',
+  now: () => '2026-12-26T12:00:00Z',
+  lock: webLockPort(lockManager), // webLockPort(navigator.locks) in a page
+});
+const storedLocked = await locked.read();
+void storedLocked;
+```
+
 `pnpm --filter @agentix-e/cortex-playground test:browser` drives the built module in real Chromium
-across two browser processes over one IndexedDB profile: a written card and a scrubbed tombstone
-survive the restart, the replica syncs with the server's card store over HTTP and the `/cards`
-page renders both; the checked report is `test/browser/cards-run.json`.
+over one IndexedDB profile: a written card and a scrubbed tombstone survive a restart, the replica
+syncs with the server's card store over HTTP and the `/cards` page renders both; then two tabs of
+the page in one browser write concurrently over a `BroadcastChannel` barrier — without a lock one
+of the two writes is lost, with `webLockPort(navigator.locks)` both survive, and a locked forget
+racing a locked put keeps the tombstone and the new card. The checked report is
+`test/browser/cards-run.json` (22 checks, `serialised: true`).
 
 ## Knowledge questions
 
