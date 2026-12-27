@@ -1253,6 +1253,9 @@ question is the portal's floor until the LLM proposer path is wired.
   `[A-Za-z0-9_$]` keeps the pattern scan), taking the census to 5.6 s (29 s before) with identical
   output apart from declaration line numbers; the census gate file's 24 tests had taken 365 s on CI
   before the change and take 77 s locally after it.
+- Security follow-up: CodeQL alert #52 `js/polynomial-redos` on `turtle.ts`'s `base.replace(/#.*$/,
+  '')` (a base IRI full of `#`) was replaced by an `indexOf('#')` slice — linear time, same result —
+  with a `<#frag>` assertion (a base without a fragment) added to `turtle.test.ts`.
 - Gates: `manual:check` 12 pages / 110 examples; `install-smoke` 8 packages / 1,320 files / 5,549
   KiB (export 63 files 89 KiB, ingestion 117 files 267 KiB, playground 66 files 142 KiB);
   coverage gate 404 files on four dimensions (28 exempt, 0 ratcheted); export census 1,353 known

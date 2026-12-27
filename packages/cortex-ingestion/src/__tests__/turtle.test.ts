@@ -233,6 +233,11 @@ ex:s ex:p "tab\there\nline\u0041\U0001F600\\\"\'\b\f\r" , 'single\ttab' ,
         objectKind: 'iri',
       },
     ]);
+    const fragment = decoder.decode(
+      blobOf('@base <http://example.org/doc> .\n<#frag> <p> "v" .\n'),
+      ctx,
+    );
+    expect(fragment.chunks[0]?.labels?.subject).toBe('http://example.org/doc#frag');
     const nested = decoder.decode(
       blobOf('@base <http://example.org/dir/> .\nBASE <sub/>\n<a> <p> "v" .\n'),
       ctx,

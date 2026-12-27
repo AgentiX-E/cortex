@@ -406,7 +406,13 @@ function resolveIri(value: string, base: string | undefined, at: number): string
   if (base === undefined) fail(`relative IRI "${value}" without a base at code point ${at}`);
   if (value.startsWith('/'))
     fail(`absolute-path IRI "${value}" is not supported at code point ${at}`);
-  if (value.startsWith('#')) return `${base.replace(/#.*$/, '')}${value}`;
+  if (value.startsWith('#')) {
+    // `indexOf` rather than a `/^#.*$/`-style replace: the regex scan was flagged as
+    // polynomial on a base full of `#` (CodeQL js/polynomial-redos), and slicing
+    // says the same thing in linear time.
+    const hash = base.indexOf('#');
+    return `${hash === -1 ? base : base.slice(0, hash)}${value}`;
+  }
   return `${base.slice(0, base.lastIndexOf('/') + 1)}${value}`;
 }
 
