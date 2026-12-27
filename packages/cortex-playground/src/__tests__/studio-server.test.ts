@@ -79,6 +79,9 @@ describe('studio routes', () => {
     expect(html).toContain('action="/upload"');
     expect(html).toContain('action="/convert"');
     expect(html).toContain('enctype="multipart/form-data"');
+    expect(html).toContain('<h2>Input formats</h2>');
+    expect(html).toContain('<li>rdfa</li>');
+    expect(html).not.toContain('<script');
   });
 
   it('reads a multipart upload and answers with the extraction page', async () => {

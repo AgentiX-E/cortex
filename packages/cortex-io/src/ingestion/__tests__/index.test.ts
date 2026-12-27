@@ -28,6 +28,7 @@ describe('package barrel', () => {
     expect(barrel.trigAdapter.decoder).toBeDefined();
     expect(barrel.rdfxmlAdapter.decoder).toBeDefined();
     expect(barrel.jsonldAdapter.decoder).toBeDefined();
+    expect(barrel.rdfaAdapter.decoder).toBeDefined();
     expect(barrel.srxAdapter.decoder).toBeDefined();
     expect(barrel.srjAdapter.decoder).toBeDefined();
     expect(barrel.sparqlCsvAdapter.decoder).toBeDefined();

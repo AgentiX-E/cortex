@@ -17,7 +17,7 @@
  * the exporter actually answers.
  */
 
-import { exportMetadata } from '@agentix-e/cortex-io';
+import { createBuiltinRegistry, exportMetadata } from '@agentix-e/cortex-io';
 import { escapeHtml } from './components.js';
 import { PORTAL_STYLE } from './portal.js';
 
@@ -25,9 +25,10 @@ import { PORTAL_STYLE } from './portal.js';
 export const STUDIO_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'";
 
-/** What the studio page may customise: the export formats the convert form offers. */
+/** What the studio page may customise: the export formats and the input format list. */
 export type StudioPageOptions = {
   readonly formats?: readonly string[];
+  readonly inputFormats?: readonly string[];
 };
 
 function studioDocument(title: string, body: string): string {
@@ -56,6 +57,11 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
   const choices = formats
     .map((format) => `<option value="${escapeHtml(format)}">${escapeHtml(format)}</option>`)
     .join('');
+  const inputFormats =
+    options.inputFormats ??
+    createBuiltinRegistry()
+      .capabilities()
+      .map((row) => row.formatId);
   const uploadForm =
     '<section class="pg-panel">' +
     '<h2>Read an upload</h2>' +
@@ -63,6 +69,14 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<p><label>File <input type="file" name="file" required></label></p>' +
     '<p><button type="submit">Read upload</button></p>' +
     '</form>' +
+    '</section>';
+  const inputPanel =
+    '<section class="pg-panel">' +
+    '<h2>Input formats</h2>' +
+    '<p class="pg-notes">Built-in formats the portal reads, detected from the upload.</p>' +
+    '<ul class="pg-formats">' +
+    inputFormats.map((format) => `<li>${escapeHtml(format)}</li>`).join('') +
+    '</ul>' +
     '</section>';
   const convertForm =
     '<section class="pg-panel">' +
@@ -82,6 +96,7 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<h1>Upload and convert</h1>' +
     '<p class="pg-notes">Both forms post multipart/form-data to this portal; no script runs.</p>' +
     uploadForm +
+    inputPanel +
     convertForm +
     '<nav class="pg-export"><p><a href="/">Capability map</a></p></nav>' +
     '</main>';

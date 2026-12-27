@@ -36,7 +36,12 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 import type { ExportFormatInfo, GraphInput } from '@agentix-e/cortex-io';
-import { exportKnowledge, exportMetadata, negotiate } from '@agentix-e/cortex-io';
+import {
+  createBuiltinRegistry,
+  exportKnowledge,
+  exportMetadata,
+  negotiate,
+} from '@agentix-e/cortex-io';
 import { approvalInterrupt, pauseForApproval, validateResume } from '../agui.js';
 import type { AguiEvent, ResumeInput } from '../agui.js';
 import type { ApprovalDecision } from '../approval.js';
@@ -398,6 +403,10 @@ export function createPlaygroundHandler(
     }
     if (method === 'GET' && path === '/api/capabilities') {
       sendJson(res, 200, { tiles });
+      return;
+    }
+    if (method === 'GET' && path === '/api/formats') {
+      sendJson(res, 200, { formats: createBuiltinRegistry().capabilities() });
       return;
     }
     if (method === 'POST' && path === '/api/upload') {

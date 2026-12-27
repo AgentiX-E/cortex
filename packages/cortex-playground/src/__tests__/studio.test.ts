@@ -2,7 +2,7 @@
  * The studio pages: the two no-script forms that post multipart uploads, the denying form policy
  * that still lets them submit to this origin, and the escaped 422 error page.
  */
-import { exportMetadata } from '@agentix-e/cortex-io';
+import { createBuiltinRegistry, exportMetadata } from '@agentix-e/cortex-io';
 import { describe, expect, it } from 'vitest';
 import { STUDIO_CSP, renderStudioErrorPage, renderStudioPage } from '../index.js';
 
@@ -31,6 +31,28 @@ describe('renderStudioPage', () => {
       expect(html).toContain(`<option value="${row.format}">${row.format}</option>`);
     }
     expect(html.match(/<option value="/g)).toHaveLength(exportMetadata().length + 1);
+  });
+
+  it('lists every built-in input format without script', () => {
+    const html = renderStudioPage();
+    const list = /<ul class="pg-formats">([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? '';
+    const expected = createBuiltinRegistry()
+      .capabilities()
+      .map((row) => row.formatId);
+    expect(list.match(/<li>/g)).toHaveLength(expected.length);
+    for (const formatId of expected) {
+      expect(list).toContain(`<li>${formatId}</li>`);
+    }
+    expect(list).toContain('<li>rdfa</li>');
+    expect(html).not.toContain('<script');
+  });
+
+  it('accepts a custom input format list and escapes it', () => {
+    const html = renderStudioPage({ inputFormats: ['turtle', '<b>bad</b>'] });
+    expect(html).toContain('<li>turtle</li>');
+    expect(html).toContain('<li>&lt;b&gt;bad&lt;/b&gt;</li>');
+    expect(html).not.toContain('<li>rdfa</li>');
+    expect(html).not.toContain('<b>bad</b>');
   });
 
   it('accepts a custom format list and escapes it', () => {

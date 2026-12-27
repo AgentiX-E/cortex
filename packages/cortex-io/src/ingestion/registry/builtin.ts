@@ -1,5 +1,5 @@
 /**
- * The built-in adapter table: the twenty-four formats this slice decodes.
+ * The built-in adapter table: the twenty-five formats this slice decodes.
  *
  * They are registered through the same `createRegistry` a host would use, with the same validation
  * and the same collision rules — no shortcut for built-ins, so an adapter added here cannot have a
@@ -18,6 +18,7 @@ import { sqlAdapter } from '../adapters/structured/sql.js';
 import { trigAdapter, turtleAdapter } from '../adapters/structured/turtle.js';
 import { rdfxmlAdapter } from '../adapters/structured/rdfxml.js';
 import { jsonldAdapter } from '../adapters/structured/jsonld.js';
+import { rdfaAdapter } from '../adapters/structured/rdfa.js';
 import { srxAdapter } from '../adapters/structured/srx.js';
 import { srjAdapter } from '../adapters/structured/srj.js';
 import { sparqlCsvAdapter } from '../adapters/structured/sparql-csv.js';
@@ -53,6 +54,7 @@ export function createBuiltinRegistry(): AdapterRegistryLike {
     trigAdapter,
     rdfxmlAdapter,
     jsonldAdapter,
+    rdfaAdapter,
     srxAdapter,
     srjAdapter,
     sparqlCsvAdapter,

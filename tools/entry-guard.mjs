@@ -213,7 +213,9 @@ const PLAN = {
       // Round 189 added the SPARQL results input adapters (srx, srj, sparql-csv, sparql-tsv) and the
       // shared positioned XML reader: 73 files, 647,505 B (632 KiB); 632 x 1.08 = 682.6 KiB,
       // recorded as 682.
-      budget: 682 * 1024,
+      // Round 190 added the RDFa 1.1 reader (rdfa/ and the adapter): 79 files, 704,798 B (688 KiB);
+      // 688 x 1.08 = 743.0 KiB, recorded as 743.
+      budget: 743 * 1024,
     },
     {
       entry: 'src/ingestion/index.ts',
@@ -222,9 +224,10 @@ const PLAN = {
       // recorded as 358. Round 187: 40 files, 386,087 B (377 KiB); 377 x 1.08 = 407.2 KiB, recorded
       // as 407. Round 188: 46 files, 483,396 B (472 KiB); 472 x 1.08 = 509.8 KiB, recorded as 509.
       // Round 189: 52 files, 525,574 B (513 KiB); 513 x 1.08 = 554.0 KiB, recorded as 554.
+      // Round 190: 58 files, 582,867 B (569 KiB); 569 x 1.08 = 614.5 KiB, recorded as 614.
       // An accidental dependency (an ONNX runtime or a native driver) is orders of
       // magnitude over this; a node: builtin fails the portable walk before size is consulted.
-      budget: 554 * 1024,
+      budget: 614 * 1024,
     },
     { entry: 'src/export/index.ts', portable: true },
   ],

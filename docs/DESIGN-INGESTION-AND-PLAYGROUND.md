@@ -4,7 +4,7 @@
 `cortex-export` into one exchange package, `@agentix-e/cortex-io` (`packages/cortex-io/src/ingestion/`
 and `packages/cortex-io/src/export/`), with the same public symbols on its root barrel and on the
 `./ingestion` and `./export` subpaths. The ingestion and portal slices below are unchanged in content;
-references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 169: `@agentix-e/cortex-ingestion` exists as
+references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -123,6 +123,7 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `obo`        | one `symbol` chunk per `[Term]`/`[Typedef]`/`[Instance]` stanza, one `block` for the header | stanza tag → raw value | unknown stanza, missing/duplicate `id`, unterminated quote, non-quoted `def`/`synonym`, targetless `relationship`, line without a colon (`at line N`) |
 | `rdfxml`     | one `symbol` chunk per triple | — | RDF/XML 1.1: node and property elements, typed nodes, property attributes, `rdf:about`/`rdf:ID`/`rdf:nodeID`, `rdf:parseType` Resource/Collection/Literal, `rdf:li` numbering, `rdf:ID` reification, `xml:base`/`xml:lang` scoping, namespace inheritance; XML and RDF/XML syntax violations refused by name |
 | `jsonld`     | one `symbol` chunk per RDF quad projected from the expanded document | `subject`/`predicate`/`object`/`objectKind` (+ `objectDatatype`/`objectLanguage`/`graph` when present) | JSON-LD 1.1 expansion and to-RDF: local/remote/scoped contexts, `@base`/`@vocab`/`@import`/`@version`/`@propagate`, containers (`@list`/`@set`/`@index`/`@id`/`@type`/`@graph`/`@language`/`@direction`/`@nest`), `@reverse`, `@json`, `@included`, `@value`/`@language`/`@type`/`@index`/`@direction`; ill-formed documents, context and value-shape violations refused by name (`jsonld: <code>: …`) |
+| `rdfa`       | one `symbol` chunk per triple | `subject`/`predicate`/`object`/`objectKind` (+ `objectDatatype`/`objectLanguage` when present) | RDFa 1.1 over HTML4/HTML5/XHTML1/XHTML5/XML/SVG: core + XHTML1 initial contexts, `@prefix`/`@xmlns:`/`@vocab`, CURIE/term/IRI resolution, the §7.5 processing sequence, incomplete triples, `@inlist` lists, `@role` → `xhv:role`, `<base>`/`xml:base`, HTML `@datetime`/`data`/`meter`/`rdf:HTML`, XML/HTML literals; malformed XML refused (`decode-failed`), unresolvable references skipped, no triples `empty` |
 | `srx`        | one `block` for the `<head>` variables, one `row` chunk per `<result>` | variable name → term text; per-cell `<var>.kind` (`uri`/`bnode`/`literal`/`triple`) + `.datatype`/`.language`/`.direction` | W3C SPARQL 1.1 XML results: `<sparql>` root, `<head>`/`<variable>`/`<link>`, `<boolean>` for `ASK`, `<binding>` with `<uri>`/`<bnode>`/`<literal>`/nested `<triple>` (RDF 1.2, printed `<<( s p o )>>`); malformed XML or structure refused as `srx: <detail>` (unclosed element named from the stack) |
 | `srj`        | one `block` for `head.vars`, one `row` chunk per `results.bindings` entry | same shape and labels as `srx` | W3C SPARQL 1.1 JSON results: `head.vars`/`links`, `boolean` for `ASK`, terms `{type: uri|bnode|literal|triple, value, "xml:lang", datatype, direction, subject, predicate, object}`; malformed JSON or structure refused as `srj: <detail>` (`missing binding "x".value`, `binding "x".subject must be an object`) |
 | `sparql-csv` | one `block` for the header line, one `row` chunk per data line | variable name → raw cell text (no kind labels: CSV carries no term types) | SPARQL 1.1 CSV results: header names without `?`/`$`, RFC 4180 quoting, blank cells empty; wrong-width line or unclosed quote refused per line; content confidence 0.65 so a generic `.csv` table is not claimed (format hint 0.99) |
@@ -361,6 +362,29 @@ and passes **527/527** (465 `srx`, 55 `srj`, 4 `sparql-csv`, 3 `sparql-tsv`), wh
 result parsers agree with a third-party table on 472/472 documents they can parse (51 skipped:
 RDF 1.2 triple terms rdflib refuses), 0 diverged; the reading is committed at
 `cortex-docs/evidence/w3c-sparql-results-suite.json`.
+
+Round 190 adds the twenty-fifth built-in decoder, `rdfa`: RDFa 1.1 over the positioned XML
+tree (`src/ingestion/text/xml.ts`) across the HTML4, HTML5, XHTML1, XHTML5, XML and SVG host
+languages. The evaluator in `src/ingestion/rdfa/` holds the core initial context (46 prefixes and
+`describedby`/`license`/`role`) and the 25 XHTML1 terms (`context.ts`), CURIE/term/IRI resolution
+with the fixed XHTML default prefix and ignored `_` prefixes (`curie.ts`), the depth-first §7.5
+processing sequence — `@about`/`@resource`/`@href`/`@src`, `@property`/`@rel`/`@rev`, `@typeof`,
+incomplete triples, `@inlist` lists and `@role` → `xhv:role` — plus HTML+RDFa's default head/body
+subjects, `<base>`, `@datetime` datatype inference, `<data>`/`<meter>` `@value`, `rdf:HTML`,
+`xml:lang` priority and the SVG/XML `xml:base` rule (`evaluate.ts`), and XML/HTML literal
+construction with namespace declarations sorted onto top-level elements (`literal.ts`). The adapter
+chooses the host language from the extension and then the DOCTYPE or root element, emits one `symbol`
+chunk per triple anchored to the element that stated it with `subject`/`predicate`/`object`/
+`objectKind` and optional `objectDatatype`/`objectLanguage` labels, refuses malformed XML as
+`decode-failed` and an empty result as `empty`, and lets the evaluator skip unresolvable references
+as the specification requires. `tools/rdfa-suite.py` reads 1,157 in-scope instances across
+`rdfa1.1`, `rdfa1.1-lite` and `rdfa1.1-role` (388 optional RDFa 1.0, processor-graph and
+vocabulary-expansion instances excluded by name); after excluding 38 query-param instances from the
+pure graph comparison, **1,117/1,119 pass** — 1,111 by direct graph isomorphism and 6 through the
+suite's own ASK query for six suite defects — with the remaining two (`html5-invalid/0295`,
+`xhtml5-invalid/0295`) recorded as `knownLimitations` because their expected graphs follow
+html5lib's HTML5 tree construction over invalid markup; the reading is committed at
+`cortex-docs/evidence/rdfa-suite.json`.
 
 Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
 `span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
@@ -818,11 +842,12 @@ default) and returns `{ url, port, close }`. Routes:
 | --- | --- |
 | `GET /` | the capability-map page (`renderPortalPage`, denying CSP) |
 | `GET /api/capabilities` | `{ tiles }` |
+| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (25 input formats with version, capabilities, detector/connector/binding flags) |
 | `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
 | `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
-| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()` |
+| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 25 built-in input formats |
 | `POST /upload` | multipart form (one `file` part) → `readUpload` → HTML extraction page; a blank part renders the same refusal as `POST /api/upload` |
 | `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
 
@@ -1096,6 +1121,13 @@ format, kind mismatch, unknown variant, unmatched `Accept`) answers 422 with
 JSON error used by the `/api/*` routes; a successful conversion answers the same artifact headers as
 `POST /api/convert`, with a missing `format` negotiated from `Accept` and a blank `format` treated as
 `*/*`.
+
+Round 190 gives the same page and API the extraction side's capability list: `GET /api/formats`
+returns the built-in registry's `capabilities()` rows (all 25 input formats with version,
+capabilities and detector/connector/binding flags), and `renderStudioPage` prints the 25 input
+format ids as a no-script list between the upload and convert forms. Both read the same registry
+`ingest` resolves against, so a format added to the built-in table appears in the API, the page and
+the CLI without a second manifest; values are escaped like every other interpolation on the page.
 
 **External frame (cited as the frame, not a benchmark).** The same export catalogue as
 `docs/DESIGN-EXPORT.md` (§2 negotiation, §3 formats); HTTP content negotiation per RFC 9110
@@ -1412,3 +1444,34 @@ question is the portal's floor until the LLM proposer path is wired.
   decoders; upload-to-export conversion beyond re-reading the uploaded source and table-to-graph
   lifting; server authentication and multi-tenant isolation; the LLM proposer path and generative
   answers.
+
+
+## 12. Status after round 190
+
+- Packages: `cortex-io` — 79 source files, 686 tests (579 ingestion / 107 export) in 54 test files,
+  per-file coverage ≥95 on all four dimensions (package mean 99.91/99.64/100.00/99.92), the new
+  `src/ingestion/rdfa/{types,context,curie,evaluate,literal}.ts` and
+  `src/ingestion/adapters/structured/rdfa.ts` at 100/100/100/100; 55 new tests in five files
+  (`rdfa-context` 2, `rdfa-curie` 10, `rdfa-evaluate` 27, `rdfa-literal` 8, `rdfa` 8);
+  `rdfaAdapter` registered after `jsonld` and exported from `src/ingestion/index.ts`.
+  `cortex-playground` — 248 tests (3 more) in 21 test files, `GET /api/formats` and the studio
+  input-formats list covered in `server.test.ts`, `studio.test.ts` and `studio-server.test.ts`;
+  whole tree 11,602 tests in 614 files across seven packages.
+- W3C RDFa 1.1 suite reading (`tools/rdfa-suite.py`, committed as `evidence/rdfa-suite.json` in
+  `cortex-docs`): **1,117/1,119** — `rdfa1.1` 903/905, `rdfa1.1-lite` 187/187, `rdfa1.1-role`
+  27/27; 1,111 direct graph isomorphisms plus 6 ASK fallbacks for six suite defects; 1,157 in-scope
+  instances, 388 optional RDFa 1.0/processor-graph/vocabulary-expansion instances excluded by name
+  and 38 query-param variants excluded from the graph comparison; 2 `knownLimitations`
+  (`html5-invalid/0295`, `xhtml5-invalid/0295`) follow html5lib tree construction. `test_rdfa_suite.py`
+  (11 tests) pins the evidence; W3C RDF 1.1 993/993, JSON-LD 468/468 and SPARQL results 527/527 are
+  unchanged.
+- Gates: `coverage:gate` 426 files on four dimensions (29 exempt, 0 ratcheted); export census 3,202
+  exports / 1,840 with caller / 1,362 orphans in 34 groups (detectHost recorded, XmlText gains a
+  caller); `entry-guard` budgets 743 KiB (`src/index.ts`) and 614 KiB (`src/ingestion/index.ts`);
+  `install-smoke` 7 packages / 1,386 files / 5,740 KiB (`cortex-io` 240 files, 535 KiB);
+  `manual:check` 11 pages / 110 examples; `docs:crosscheck` 82/83 (1 skipped, 409 documents);
+  `test:tools` 4,728 passed / 50 skipped / 331 subtests; `pnpm check` exit 0.
+- Not yet: OWL Functional Syntax, OWL/XML, SKOS, SHACL, RIF/SWRL, R2RML, Common Logic/KIF, Topic
+  Maps XTM, RuleML, BioPAX, OBO Graphs JSON/YAML input, OKF and DSN/Wiki/CodeGraph/plan-trace input
+  decoders; server authentication and multi-tenant isolation; table-to-graph lifting and batch
+  conversion; the LLM proposer path and generative answers.

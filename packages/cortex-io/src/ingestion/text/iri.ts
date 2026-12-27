@@ -126,6 +126,10 @@ export function isAbsoluteIri(value: string): boolean {
 
 /** Resolve a reference against an absolute base using RFC 3986 section 5.2. */
 export function resolveIriReference(base: string, reference: string): string {
-  if (isAbsoluteIri(reference)) return reference;
+  if (isAbsoluteIri(reference)) {
+    const parts = splitIri(reference);
+    if (parts.authority === undefined) return reference;
+    return composeIri({ ...parts, path: removeDotSegments(parts.path) });
+  }
   return composeIri(resolveAgainst(splitIri(base), splitIri(reference)));
 }

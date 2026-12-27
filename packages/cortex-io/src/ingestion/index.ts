@@ -131,6 +131,7 @@ export { nquadsAdapter, ntriplesAdapter } from './adapters/structured/rdf.js';
 export { oboAdapter } from './adapters/structured/obo.js';
 export { rdfxmlAdapter } from './adapters/structured/rdfxml.js';
 export { jsonldAdapter, decodeJsonLd } from './adapters/structured/jsonld.js';
+export { rdfaAdapter } from './adapters/structured/rdfa.js';
 export type { JsonLdDecodeOptions } from './adapters/structured/jsonld.js';
 export { srxAdapter } from './adapters/structured/srx.js';
 export { srjAdapter } from './adapters/structured/srj.js';

@@ -192,10 +192,13 @@ The `./node` subpath adds `openQueueFile(path)` — a missing file is the empty 
 through `<file>.tmp` plus a rename — and the HTTP server. `createPlaygroundHandler(options)` returns
 the request handler; `startPlaygroundServer(options)` listens (port 0 by default) and returns
 `{ url, port, close }`. Routes: `GET /` capability-map page, `GET /api/capabilities` tiles,
-`POST /api/upload?name=FILE` reading, `GET /api/approvals` entries, `POST /api/approvals` pause run
-streamed as AG-UI SSE, `POST /api/approvals/:id/decisions` resumed run streamed after
-`validateResume` and `resolveApproval`, `POST /api/convert?name=` converts an uploaded file to an
-export format, and `GET /api/export` renders the capability map as an exported document. The root
+`GET /api/formats` built-in input-format capability rows, `POST /api/upload?name=FILE` reading,
+`GET /api/approvals` entries, `POST /api/approvals` pause run streamed as AG-UI SSE,
+`POST /api/approvals/:id/decisions` resumed run streamed after `validateResume` and
+`resolveApproval`, `POST /api/convert?name=` converts an uploaded file to an export format,
+`GET /api/export` renders the capability map as an exported document, and the no-script studio
+page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 25 built-in
+input formats. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -259,6 +262,16 @@ negotiates the output from `?format=` or the `Accept` header, answering the expo
 `x-cortex-export-format`, `x-cortex-export-variant` and `x-cortex-export-source`. A bad name,
 unknown format, input-kind mismatch or wrong variant is a named 400, a refused upload 422, an
 unmatchable `Accept` 406; a missing `Accept` header is treated as `*/*`.
+
+`GET /studio` serves the upload and convert conversions without script under a strict CSP
+(`default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'`): two
+multipart forms, one for `/upload` and one for `/convert` whose format `<select>` comes from
+`exportMetadata()` plus an `auto` first option, and a no-script list of the 25 built-in input
+formats from `createBuiltinRegistry().capabilities()`. `GET /api/formats` returns those same
+capability rows as JSON (`formatId`, `version`, `capabilities`, detector/connector/binding flags)
+so a host discovers the extraction surface without scraping HTML. `POST /upload` and
+`POST /convert` read multipart bodies through `parseMultipart` with named 400 refusals; a refused
+conversion answers a 422 HTML error page with an escaped detail and a link back to `/studio`.
 
 `node tools/playground-server.mjs [--port N] [--queue FILE]` starts the same server over the
 committed capability ledger: it prints the listening URL, reads `CORTEX_APPROVAL_KEY` (falling back
