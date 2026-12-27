@@ -229,11 +229,39 @@ function parseDocument(text: string): DecodedResults {
   };
 }
 
+/**
+ * Index of the character after the XML declaration and any leading comments, or -1 when one of
+ * them is left unclosed.
+ *
+ * This walks the prolog once instead of matching it with `(?:<!--[\s\S]*?-->\s*)*`: the repeated
+ * lazy group was reported by code scanning as polynomial ReDoS, because every `<!--` can start
+ * another attempt when no `<sparql` follows.
+ */
+function prologEnd(text: string): number {
+  const isSpace = (ch: string): boolean => /\s/.test(ch);
+  let i = 0;
+  while (isSpace(text.charAt(i))) i += 1;
+  if (text.startsWith('<?xml', i)) {
+    const end = text.indexOf('?>', i + 5);
+    if (end === -1) return -1;
+    i = end + 2;
+    while (isSpace(text.charAt(i))) i += 1;
+  }
+  for (;;) {
+    if (!text.startsWith('<!--', i)) return i;
+    const end = text.indexOf('-->', i + 4);
+    if (end === -1) return -1;
+    i = end + 3;
+    while (isSpace(text.charAt(i))) i += 1;
+  }
+}
+
 function looksLikeSrx(text: string): boolean {
-  return (
-    /^\s*(?:<\?xml[\s\S]*?\?>\s*)?(?:<!--[\s\S]*?-->\s*)*<sparql\b/.test(text) &&
-    text.includes('sparql-results#')
-  );
+  if (!text.includes('sparql-results#')) return false;
+  const start = prologEnd(text);
+  if (start === -1 || !text.startsWith('<sparql', start)) return false;
+  const next = text.charAt(start + '<sparql'.length);
+  return next === '' || !/[A-Za-z0-9_]/.test(next);
 }
 
 const detector: FormatDetector = {

@@ -73,6 +73,25 @@ describe('srx probe', () => {
     });
     expect(detector.probe(bytesOf('plain words'), {})).toMatchObject({ ok: false });
   });
+
+  it('walks the prolog linearly and refuses unclosed or misaligned prologs', () => {
+    const { detector } = entry();
+    const refused = [
+      `<?xml version="1.0" http://www.w3.org/2005/sparql-results#`,
+      `<!-- http://www.w3.org/2005/sparql-results#`,
+      `<!-- http://www.w3.org/2005/sparql-results# -->   `,
+      `<sparqlx xmlns="${NS}"><head/></sparqlx>`,
+    ];
+    for (const text of refused) {
+      expect(detector.probe(bytesOf(text), {}), text).toMatchObject({ ok: false });
+    }
+    for (const text of [
+      `<!-- one --> <!-- two -->\n<sparql xmlns="${NS}"><head/></sparql>`,
+      `<!-- http://www.w3.org/2005/sparql-results# --><sparql`,
+    ]) {
+      expect(detector.probe(bytesOf(text), {}), text).toMatchObject({ ok: true, confidence: 0.9 });
+    }
+  });
 });
 
 describe('srx decode', () => {
