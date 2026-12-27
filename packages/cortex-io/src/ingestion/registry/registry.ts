@@ -184,9 +184,7 @@ export function createRegistry(entries: readonly AdapterEntry[] = []): AdapterRe
   for (const entry of entries) {
     const outcome = registry.register(entry);
     if (!outcome.ok) {
-      throw new Error(
-        `cortex-ingestion registry: ${outcome.refusal.reason}: ${outcome.refusal.detail}`,
-      );
+      throw new Error(`cortex-io registry: ${outcome.refusal.reason}: ${outcome.refusal.detail}`);
     }
   }
   return registry;

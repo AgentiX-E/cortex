@@ -1,7 +1,7 @@
 {
-  "name": "@agentix-e/cortex-ingestion",
+  "name": "@agentix-e/cortex-io",
   "version": "0.1.0",
-  "description": "cortex-ingestion — format-agnostic, anchor-bound extraction that hands cortex-core's pure kernels declared input",
+  "description": "cortex-io — anchored extraction and pure serialisation: decoders for eighteen source formats, serialisers for twenty-one exchange formats, a refusal-driven registry and HTTP content negotiation",
   "keywords": [
     "ai",
     "agents",
@@ -9,14 +9,19 @@
     "knowledge",
     "ontology",
     "ingestion",
-    "extraction"
+    "extraction",
+    "rdf",
+    "owl",
+    "export",
+    "okf",
+    "interchange"
   ],
   "license": "MIT",
   "author": "Lambertyan",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/AgentiX-E/cortex.git",
-    "directory": "packages/cortex-ingestion"
+    "directory": "packages/cortex-io"
   },
   "type": "module",
   "main": "./dist/index.js",
@@ -26,6 +31,16 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./ingestion": {
+      "types": "./dist/ingestion/index.d.ts",
+      "import": "./dist/ingestion/index.js",
+      "default": "./dist/ingestion/index.js"
+    },
+    "./export": {
+      "types": "./dist/export/index.d.ts",
+      "import": "./dist/export/index.js",
+      "default": "./dist/export/index.js"
     }
   },
   "files": [

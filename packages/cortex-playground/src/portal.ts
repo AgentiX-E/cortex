@@ -8,7 +8,7 @@
  * escaped away.
  */
 
-import { exportMetadata } from '@agentix-e/cortex-export';
+import { exportMetadata } from '@agentix-e/cortex-io';
 import { capabilityMapComponent } from './capability-map.js';
 import type { CapabilityTile } from './capability-map.js';
 import type { CardReplica } from './cards.js';

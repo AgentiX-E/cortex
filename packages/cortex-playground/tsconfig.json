@@ -10,7 +10,7 @@
       "path": "../cortex-core"
     },
     {
-      "path": "../cortex-ingestion"
+      "path": "../cortex-io"
     }
   ]
 }

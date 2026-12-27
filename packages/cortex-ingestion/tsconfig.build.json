@@ -1,8 +1,0 @@
-{
-  "extends": "./tsconfig.json",
-  "compilerOptions": {
-    "inlineSources": true,
-    "declarationMap": false
-  },
-  "exclude": ["src/__tests__/**", "src/**/__tests__/**"]
-}

@@ -19,15 +19,15 @@
     "cortex-core: PackageCensus (packages/cortex-core/src/export-census.ts:117)",
     "cortex-core: SymbolCensusEntry (packages/cortex-core/src/export-census.ts:75)",
     "cortex-core: bodyEndLine (packages/cortex-core/src/export-census.ts:399)",
-    "cortex-core: countCallers (packages/cortex-core/src/export-census.ts:684)",
+    "cortex-core: countCallers (packages/cortex-core/src/export-census.ts:763)",
     "cortex-core: extractExportedSymbols (packages/cortex-core/src/export-census.ts:349)",
-    "cortex-core: identifierPattern (packages/cortex-core/src/export-census.ts:776)",
+    "cortex-core: identifierPattern (packages/cortex-core/src/export-census.ts:829)",
     "cortex-core: isCallerOnlyFile (packages/cortex-core/src/export-census.ts:223)",
     "cortex-core: isInstrumentFile (packages/cortex-core/src/export-census.ts:243)",
     "cortex-core: isReferencedLocally (packages/cortex-core/src/export-census.ts:468)",
     "cortex-core: isSourceFile (packages/cortex-core/src/export-census.ts:211)",
     "cortex-core: isTestFile (packages/cortex-core/src/export-census.ts:274)",
-    "cortex-core: packageOf (packages/cortex-core/src/export-census.ts:1162)"
+    "cortex-core: packageOf (packages/cortex-core/src/export-census.ts:1215)"
    ]
   },
   {
@@ -1361,30 +1361,30 @@
    "count": 24,
    "rationale": "The SPI of `@agentix-e/cortex-ingestion`, the extraction package landed in round 169. Its 15 types are the contract a host names to implement an adapter (or to receive a bundle); 14 of them are orphaned after round 170 gave `IngestionBundle` a caller: `SourceRef`, `SourceBlob`, `SourceHint`, `SourceConnector`, `DecodeContext`, `NormalisedChunkKind`, `PhysicalAnchor` parameters, `KernelBinding`, `KnowledgeCategory`, `Capability`, `AdapterCapabilityRow`, `RegistryOutcome`, `TelemetrySink`, `IngestionBundle`, `IngestionOutcome` and the catalogue's `ColumnKind` / `ColumnProfile` / `ValueCount`. The census counts lexical references from non-test, non-barrel source files, so a type that appears only in its own signatures and in the public barrel has no caller to count -- the same position `efficiency-frontier-public-api` and `embedding-space-public-api` occupy. The runtime exports all have callers: `ingest` is called by `tools/cortex-ingest.mjs`, the decoders by `registry/builtin.ts`, `anchorFor`/`checkSpanText`/`sourceHash` by `ingest.ts`, `profileTable` by `ingest.ts`, and `createRegistry` by `registry/builtin.ts`. In-tree readers of the types are the 100-test suite (`src/__tests__/`) and the package README; recorded as debt rather than deleted because removing `export` from a type that appears in a published signature would make the signature unnameable, and the day a host wires an adapter or a playground path through this surface, the group shrinks. Update (round 179): the docx widening added the pure archive layer (`src/archive/inflate.ts`, `src/archive/zip.ts`): `InflateOutcome`, `MAX_INFLATED_BYTES`, `ZIP_MAX_ENTRIES`, `ZipEntry`, `ZipRead`, `ZipEntryRead` are the value types of the two internal reader modules, whose functions (`inflateRaw`, `readZip`, `readZipEntry`) are called by `docx.ts` and each other while these names appear only in their own signatures -- the same position the SPI types occupy. They are not re-exported from the package entry: the archive layer is an implementation detail of the decoders, recorded here so the census total stays honest; the day a host-level archive adapter is published they move to a public group. Update (round 180): `xlsx` added `xlsxAdapter` in `src/adapters/structured/xlsx.ts`; the registry calls it like the other nine decoders, so it has a non-test caller and adds no orphan names. Update (round 182): `parquet` added `parquetAdapter` in `src/adapters/structured/parquet.ts`; the registry calls it like the other eleven decoders, so it has a non-test caller and adds no orphan names. Update (round 183): `sql` added `sqlAdapter` in `src/adapters/structured/sql.ts`; the registry calls it like the other twelve decoders, so it has a non-test caller and adds no orphan names. Update (round 184): `turtle` added `turtleAdapter` in `src/adapters/structured/turtle.ts`; the registry calls it like the other thirteen decoders, so it has a non-test caller and adds no orphan names. Update (round 185): `ntriples`, `nquads`, `obo` and `trig` added four adapters (`ntriplesAdapter`, `nquadsAdapter`, `oboAdapter`, `trigAdapter`) and `rdf.ts`/`obo.ts` are new modules; the registry calls all four like the other fourteen decoders, so they add no orphan names, and the W3C RDF 1.1 suite reading (`tools/w3c-rdf-suite.py`) drives the four decoders through their package entries.",
    "declarationSites": [
-    "cortex-ingestion: AdapterCapabilityRow (packages/cortex-ingestion/src/spi/contracts.ts:213)",
-    "cortex-ingestion: Capability (packages/cortex-ingestion/src/spi/contracts.ts:30)",
-    "cortex-ingestion: ColumnKind (packages/cortex-ingestion/src/catalog/catalog.ts:20)",
-    "cortex-ingestion: ColumnProfile (packages/cortex-ingestion/src/catalog/catalog.ts:29)",
-    "cortex-ingestion: DecodeContext (packages/cortex-ingestion/src/spi/contracts.ts:131)",
-    "cortex-ingestion: DelimitedFormat (packages/cortex-ingestion/src/adapters/structured/delimited.ts:35)",
-    "cortex-ingestion: InflateOutcome (packages/cortex-ingestion/src/archive/inflate.ts:33)",
-    "cortex-ingestion: IngestionOutcome (packages/cortex-ingestion/src/ingest.ts:51)",
-    "cortex-ingestion: KernelBinding (packages/cortex-ingestion/src/spi/contracts.ts:161)",
-    "cortex-ingestion: KnowledgeCategory (packages/cortex-ingestion/src/spi/contracts.ts:154)",
-    "cortex-ingestion: MAX_INFLATED_BYTES (packages/cortex-ingestion/src/archive/inflate.ts:30)",
-    "cortex-ingestion: NormalisedChunkKind (packages/cortex-ingestion/src/spi/contracts.ts:106)",
-    "cortex-ingestion: RegistryOutcome (packages/cortex-ingestion/src/spi/contracts.ts:260)",
-    "cortex-ingestion: SourceBlob (packages/cortex-ingestion/src/spi/contracts.ts:57)",
-    "cortex-ingestion: SourceConnector (packages/cortex-ingestion/src/spi/contracts.ts:189)",
-    "cortex-ingestion: TelemetrySink (packages/cortex-ingestion/src/spi/contracts.ts:232)",
-    "cortex-ingestion: ValueCount (packages/cortex-ingestion/src/catalog/catalog.ts:23)",
-    "cortex-ingestion: ZIP_MAX_ENTRIES (packages/cortex-ingestion/src/archive/zip.ts:28)",
-    "cortex-ingestion: ZipEntry (packages/cortex-ingestion/src/archive/zip.ts:31)",
-    "cortex-ingestion: ZipEntryRead (packages/cortex-ingestion/src/archive/zip.ts:45)",
-    "cortex-ingestion: ZipRead (packages/cortex-ingestion/src/archive/zip.ts:40)",
-    "cortex-ingestion: parseDelimitedLine (packages/cortex-ingestion/src/adapters/structured/delimited.ts:42)",
-    "cortex-ingestion: sniffDelimited (packages/cortex-ingestion/src/adapters/structured/delimited.ts:74)",
-    "cortex-ingestion: visibleText (packages/cortex-ingestion/src/adapters/text/html.ts:250)"
+    "cortex-io: AdapterCapabilityRow (packages/cortex-io/src/ingestion/spi/contracts.ts:213)",
+    "cortex-io: Capability (packages/cortex-io/src/ingestion/spi/contracts.ts:30)",
+    "cortex-io: ColumnKind (packages/cortex-io/src/ingestion/catalog/catalog.ts:20)",
+    "cortex-io: ColumnProfile (packages/cortex-io/src/ingestion/catalog/catalog.ts:29)",
+    "cortex-io: DecodeContext (packages/cortex-io/src/ingestion/spi/contracts.ts:131)",
+    "cortex-io: DelimitedFormat (packages/cortex-io/src/ingestion/adapters/structured/delimited.ts:35)",
+    "cortex-io: InflateOutcome (packages/cortex-io/src/ingestion/archive/inflate.ts:33)",
+    "cortex-io: IngestionOutcome (packages/cortex-io/src/ingestion/ingest.ts:51)",
+    "cortex-io: KernelBinding (packages/cortex-io/src/ingestion/spi/contracts.ts:161)",
+    "cortex-io: KnowledgeCategory (packages/cortex-io/src/ingestion/spi/contracts.ts:154)",
+    "cortex-io: MAX_INFLATED_BYTES (packages/cortex-io/src/ingestion/archive/inflate.ts:30)",
+    "cortex-io: NormalisedChunkKind (packages/cortex-io/src/ingestion/spi/contracts.ts:106)",
+    "cortex-io: RegistryOutcome (packages/cortex-io/src/ingestion/spi/contracts.ts:260)",
+    "cortex-io: SourceBlob (packages/cortex-io/src/ingestion/spi/contracts.ts:57)",
+    "cortex-io: SourceConnector (packages/cortex-io/src/ingestion/spi/contracts.ts:189)",
+    "cortex-io: TelemetrySink (packages/cortex-io/src/ingestion/spi/contracts.ts:232)",
+    "cortex-io: ValueCount (packages/cortex-io/src/ingestion/catalog/catalog.ts:23)",
+    "cortex-io: ZIP_MAX_ENTRIES (packages/cortex-io/src/ingestion/archive/zip.ts:28)",
+    "cortex-io: ZipEntry (packages/cortex-io/src/ingestion/archive/zip.ts:31)",
+    "cortex-io: ZipEntryRead (packages/cortex-io/src/ingestion/archive/zip.ts:45)",
+    "cortex-io: ZipRead (packages/cortex-io/src/ingestion/archive/zip.ts:40)",
+    "cortex-io: parseDelimitedLine (packages/cortex-io/src/ingestion/adapters/structured/delimited.ts:42)",
+    "cortex-io: sniffDelimited (packages/cortex-io/src/ingestion/adapters/structured/delimited.ts:74)",
+    "cortex-io: visibleText (packages/cortex-io/src/ingestion/adapters/text/html.ts:250)"
    ]
   },
   {
@@ -1392,41 +1392,41 @@
    "count": 35,
    "rationale": "The public types and binding names of `@agentix-e/cortex-ingestion`'s assembly layer, landed in rounds 170-174: `LearningConfig`, `LearningStage`, `LearningRefusal`, `LearningAssembly`, `LearningOutcome`, `GroundingStage`, `GroundingRefusal`, `GroundingAssembly`, `GroundingOutcome`, `ConsistencyInput`, `ConsistencyOutcome`, `ConsistencyRefusal`, `EdgeFinding`, `FactFinding`, `ClosureOptions`, `ClosureAssembly`, `ClosureOutcome`, `DocumentDiff`, `UnreadShapeReading`, `ShapeCheckOptions`, `ShapeCheckAssembly`, `ShapeCheckOutcome`, `AnswerPlanInput`, `CERTIFICATE_BINDINGS`, `Certificate`, `CertificateBindingName`, `CertificateBindings`, `CertificateBindingsOutcome`, `CertificateEvidence`, `CertificateProblem`, `CertificateRefusal`, `CertificateVerdict`, `PairedGateOptions`, `PairedGateOutcome`, `ProposalAssembly`, `ProposalInput` and `ProposalPolicy`. They name what the assembly seams take and return, so a host or a playground reads the refusal stage, the gate findings, the certificate bindings and the report without re-declaring a structural copy; the census counts lexical references from non-test, non-barrel source files, and a type that appears only in its own signatures, in the assembly functions' signatures and in the public barrel has no caller to count -- the same position `ingestion-spi-surface` occupies. `CERTIFICATE_BINDINGS` is the one runtime constant in this group: it is the closed nine-name list a checker iterates, so the order a certificate lists and a checker checks cannot drift, and its readers today are the certificate suite and the README example. The runtime functions all have callers: `assembleLearning`, `compileDeclaredOntology`, `foldDeclaredQuads`, `assembleGrounding`, `termMentions`, `assembleConsistency`, `materializeDeclaredClosure`, `diffDeclaredDocuments`, `assembleShapeCheck`, `compileDeclaredMetric`, `chooseDeclaredTier`, `admitDeclaredOperation`, `assembleAnswerPlan`, `assemblePairedGate`, `assembleProposal`, `certificateBindingsOf`, `decideDeclaredProposal`, `sealCertificate` and `verifyCertificate` are called by `tools/cortex-ingest.mjs`, and `declareChunkDocuments` by `learning.ts`; `compileOntology` and `foldNamedGraphs` stay the only authorities on gate 1's model compile and fold, `checkFact` / `checkEdge` / `buildKnowledgeUnit` on gate 2, `materializeRlGuarded` / `diffDocuments` / `fingerprintQuads` on gate 3, `readShapesGraph` / `validateShapes` on gate 4, `compileMetric` / `chooseTier` / `planAnswer` / `admitOperation` on gate 5 and `createProposal` / `decide` / `signEvidence` / `verifyEvidence` / `admitPairedGate` / `readPairs` / `verifyLedger` on gate 6. In-tree readers of the types are the assembly suites (`assembly.test.ts` 11 tests, `grounding.test.ts` 8 tests, `gate-one.test.ts` 6 tests, `consistency.test.ts` 6 tests, `closure.test.ts` 7 tests, `shapes.test.ts` 5 tests, `query.test.ts` 11 tests, `certificate.test.ts` 23 tests) and the package README; recorded as debt rather than deleted because removing `export` from a type in a published signature would make the signature unnameable, and the day a playground route consumes the outcomes or the certificate bindings directly the group shrinks.",
    "declarationSites": [
-    "cortex-ingestion: AnswerPlanInput (packages/cortex-ingestion/src/assembly/query.ts:53)",
-    "cortex-ingestion: CERTIFICATE_BINDINGS (packages/cortex-ingestion/src/assembly/certificate.ts:84)",
-    "cortex-ingestion: Certificate (packages/cortex-ingestion/src/assembly/certificate.ts:103)",
-    "cortex-ingestion: CertificateBindingName (packages/cortex-ingestion/src/assembly/certificate.ts:97)",
-    "cortex-ingestion: CertificateBindings (packages/cortex-ingestion/src/assembly/certificate.ts:100)",
-    "cortex-ingestion: CertificateBindingsOutcome (packages/cortex-ingestion/src/assembly/certificate.ts:137)",
-    "cortex-ingestion: CertificateEvidence (packages/cortex-ingestion/src/assembly/certificate.ts:115)",
-    "cortex-ingestion: CertificateProblem (packages/cortex-ingestion/src/assembly/certificate.ts:270)",
-    "cortex-ingestion: CertificateRefusal (packages/cortex-ingestion/src/assembly/certificate.ts:129)",
-    "cortex-ingestion: CertificateVerdict (packages/cortex-ingestion/src/assembly/certificate.ts:283)",
-    "cortex-ingestion: ClosureAssembly (packages/cortex-ingestion/src/assembly/closure.ts:74)",
-    "cortex-ingestion: ClosureOptions (packages/cortex-ingestion/src/assembly/closure.ts:69)",
-    "cortex-ingestion: ClosureOutcome (packages/cortex-ingestion/src/assembly/closure.ts:80)",
-    "cortex-ingestion: ConsistencyInput (packages/cortex-ingestion/src/assembly/consistency.ts:66)",
-    "cortex-ingestion: ConsistencyRefusal (packages/cortex-ingestion/src/assembly/consistency.ts:95)",
-    "cortex-ingestion: DocumentDiff (packages/cortex-ingestion/src/assembly/closure.ts:100)",
-    "cortex-ingestion: EdgeFinding (packages/cortex-ingestion/src/assembly/consistency.ts:83)",
-    "cortex-ingestion: FactFinding (packages/cortex-ingestion/src/assembly/consistency.ts:77)",
-    "cortex-ingestion: GroundingAssembly (packages/cortex-ingestion/src/assembly/grounding.ts:51)",
-    "cortex-ingestion: GroundingOutcome (packages/cortex-ingestion/src/assembly/grounding.ts:57)",
-    "cortex-ingestion: GroundingRefusal (packages/cortex-ingestion/src/assembly/grounding.ts:46)",
-    "cortex-ingestion: GroundingStage (packages/cortex-ingestion/src/assembly/grounding.ts:43)",
-    "cortex-ingestion: LearningAssembly (packages/cortex-ingestion/src/assembly/learning.ts:85)",
-    "cortex-ingestion: LearningConfig (packages/cortex-ingestion/src/assembly/learning.ts:62)",
-    "cortex-ingestion: LearningOutcome (packages/cortex-ingestion/src/assembly/learning.ts:94)",
-    "cortex-ingestion: LearningRefusal (packages/cortex-ingestion/src/assembly/learning.ts:77)",
-    "cortex-ingestion: LearningStage (packages/cortex-ingestion/src/assembly/learning.ts:74)",
-    "cortex-ingestion: PairedGateOptions (packages/cortex-ingestion/src/assembly/certificate.ts:355)",
-    "cortex-ingestion: PairedGateOutcome (packages/cortex-ingestion/src/assembly/certificate.ts:362)",
-    "cortex-ingestion: ProposalAssembly (packages/cortex-ingestion/src/assembly/certificate.ts:386)",
-    "cortex-ingestion: ProposalInput (packages/cortex-ingestion/src/assembly/certificate.ts:380)",
-    "cortex-ingestion: ProposalPolicy (packages/cortex-ingestion/src/assembly/certificate.ts:416)",
-    "cortex-ingestion: ShapeCheckAssembly (packages/cortex-ingestion/src/assembly/shapes.ts:60)",
-    "cortex-ingestion: ShapeCheckOptions (packages/cortex-ingestion/src/assembly/shapes.ts:53)",
-    "cortex-ingestion: UnreadShapeReading (packages/cortex-ingestion/src/assembly/shapes.ts:50)"
+    "cortex-io: AnswerPlanInput (packages/cortex-io/src/ingestion/assembly/query.ts:53)",
+    "cortex-io: CERTIFICATE_BINDINGS (packages/cortex-io/src/ingestion/assembly/certificate.ts:84)",
+    "cortex-io: Certificate (packages/cortex-io/src/ingestion/assembly/certificate.ts:103)",
+    "cortex-io: CertificateBindingName (packages/cortex-io/src/ingestion/assembly/certificate.ts:97)",
+    "cortex-io: CertificateBindings (packages/cortex-io/src/ingestion/assembly/certificate.ts:100)",
+    "cortex-io: CertificateBindingsOutcome (packages/cortex-io/src/ingestion/assembly/certificate.ts:137)",
+    "cortex-io: CertificateEvidence (packages/cortex-io/src/ingestion/assembly/certificate.ts:115)",
+    "cortex-io: CertificateProblem (packages/cortex-io/src/ingestion/assembly/certificate.ts:270)",
+    "cortex-io: CertificateRefusal (packages/cortex-io/src/ingestion/assembly/certificate.ts:129)",
+    "cortex-io: CertificateVerdict (packages/cortex-io/src/ingestion/assembly/certificate.ts:283)",
+    "cortex-io: ClosureAssembly (packages/cortex-io/src/ingestion/assembly/closure.ts:74)",
+    "cortex-io: ClosureOptions (packages/cortex-io/src/ingestion/assembly/closure.ts:69)",
+    "cortex-io: ClosureOutcome (packages/cortex-io/src/ingestion/assembly/closure.ts:80)",
+    "cortex-io: ConsistencyInput (packages/cortex-io/src/ingestion/assembly/consistency.ts:66)",
+    "cortex-io: ConsistencyRefusal (packages/cortex-io/src/ingestion/assembly/consistency.ts:95)",
+    "cortex-io: DocumentDiff (packages/cortex-io/src/ingestion/assembly/closure.ts:100)",
+    "cortex-io: EdgeFinding (packages/cortex-io/src/ingestion/assembly/consistency.ts:83)",
+    "cortex-io: FactFinding (packages/cortex-io/src/ingestion/assembly/consistency.ts:77)",
+    "cortex-io: GroundingAssembly (packages/cortex-io/src/ingestion/assembly/grounding.ts:51)",
+    "cortex-io: GroundingOutcome (packages/cortex-io/src/ingestion/assembly/grounding.ts:57)",
+    "cortex-io: GroundingRefusal (packages/cortex-io/src/ingestion/assembly/grounding.ts:46)",
+    "cortex-io: GroundingStage (packages/cortex-io/src/ingestion/assembly/grounding.ts:43)",
+    "cortex-io: LearningAssembly (packages/cortex-io/src/ingestion/assembly/learning.ts:85)",
+    "cortex-io: LearningConfig (packages/cortex-io/src/ingestion/assembly/learning.ts:62)",
+    "cortex-io: LearningOutcome (packages/cortex-io/src/ingestion/assembly/learning.ts:94)",
+    "cortex-io: LearningRefusal (packages/cortex-io/src/ingestion/assembly/learning.ts:77)",
+    "cortex-io: LearningStage (packages/cortex-io/src/ingestion/assembly/learning.ts:74)",
+    "cortex-io: PairedGateOptions (packages/cortex-io/src/ingestion/assembly/certificate.ts:355)",
+    "cortex-io: PairedGateOutcome (packages/cortex-io/src/ingestion/assembly/certificate.ts:362)",
+    "cortex-io: ProposalAssembly (packages/cortex-io/src/ingestion/assembly/certificate.ts:386)",
+    "cortex-io: ProposalInput (packages/cortex-io/src/ingestion/assembly/certificate.ts:380)",
+    "cortex-io: ProposalPolicy (packages/cortex-io/src/ingestion/assembly/certificate.ts:416)",
+    "cortex-io: ShapeCheckAssembly (packages/cortex-io/src/ingestion/assembly/shapes.ts:60)",
+    "cortex-io: ShapeCheckOptions (packages/cortex-io/src/ingestion/assembly/shapes.ts:53)",
+    "cortex-io: UnreadShapeReading (packages/cortex-io/src/ingestion/assembly/shapes.ts:50)"
    ]
   },
   {
@@ -1544,59 +1544,59 @@
    "count": 53,
    "rationale": "The published surface of `@agentix-e/cortex-export`, the serialisation package landed in round 184. Its runtime entry points all have callers: `exportKnowledge`, `exportMetadata` and `negotiate` are called by `packages/cortex-playground/src/node/server.ts` (`GET /api/export`), `EXPORT_FORMATS` is read by the same route through `exportMetadata()`, `tools/__tests__/test_export_interop.py` drives the dist entry, and `tools/manual-examples.mjs` compiles the package README example. The 48 names here fall into three groups, each in the position `ingestion-spi-surface` and `ingestion-assembly-surface` occupy because the census counts lexical references from non-test, non-barrel source files only. First, the declared shapes a host names to build an input or read a refusal: `NamedGraph`, `SelectRow`, `ShaclNodeKind`, `ShaclProperty`, `ShaclShape`, `SkosConcept`, `OboTypedef`, `RenderedExport`, `ExportErrorCode`, `NegotiatedExport`, `AcceptRange`, `TurtleRenderOptions`, `Characteristic`, `OwlAnnotation`, `OwlClass`, `OwlIndividual`, `OwlModel`, `OwlProperty` and `OwlPropertyKind`. They are the members of `ExportInput` and `ExportArtifact` and of the OWL model an OWL renderer reads; a type that appears only in its own signatures and in the public barrel has no caller to count. Second, the per-format renderers and their helpers: `turtleTriples`, `ntriplesDocument`, `nquadsDocument`, `rdfxmlDocument`, `jsonldDocument`, `renderOwlFunctional`, `renderOwlXml`, `renderOwlManchester`, `extractOwlModel`, `skosDocument`, `skosQuads`, `shaclDocument`, `shaclQuads`, `sparqlJsonDocument`, `sparqlXmlDocument`, `sparqlCsvDocument`, `sparqlTsvDocument`, `csvDocument`, `tsvDocument`, `checkTable`, `okfFiles`, `oboFlatDocument` and `oboGraphsDocument`. Each is called by its module's own `Exporter` entry or by a sibling function in the same file, which the census does not count as a caller, and is exported because the suite drives one syntax rule in isolation -- the `census-tool-public-api` position: TypeScript has no package-private visibility. `EXPORTERS` is the format-to-renderer table `exportKnowledge` reads; it is exported so the registry suite can assert every catalog format has exactly one entry. Third, the shared prefix helpers `DEFAULT_PREFIXES`, `checkPrefixes` and `shortenIri`, which are the prefix map and its validation and shortening used by the Turtle-family renderers and exercised directly by the term and registry tests. Importing `BlankNode` from `@agentix-e/cortex-core/ontology` gives that core type a non-test caller, which is why `cortex-core: BlankNode` left the ledger in this round. Recorded as debt rather than de-exported for the reason `export-surface.test.ts` states: removing `export` from a declaration that appears in a published signature would make the signature unnameable, and the day a host-facing CLI or portal route calls one renderer directly the runtime part of this group gains a product caller. Update (round 185): OKF v0.3 trust signals added `OkfSource`, `OkfUsageWindow`, `OkfGenerated`, `OkfVerification`, `OkfStatus` and `OkfLogEntry` to `src/model.ts`, and the 21st format added `oboGraphsYaml`/`oboGraphsYamlExporter` beside `oboGraphsDocument` in `src/formats/obo.ts`. The five types appear only in `OkfConcept`/`OkfInput` and in the exporter that serialises them, the same position the earlier value types occupy; `oboGraphsYaml` is the YAML block renderer called by its exporter and the shared `graphLabelTerm` helper (called by the N-Quads and TriG renderers for a `_:label` graph name) has non-test callers, so only the renderer's own export is an orphan.",
    "declarationSites": [
-    "cortex-export: AcceptRange (packages/cortex-export/src/negotiate.ts:25)",
-    "cortex-export: Characteristic (packages/cortex-export/src/formats/owl.ts:50)",
-    "cortex-export: DEFAULT_PREFIXES (packages/cortex-export/src/prefixes.ts:14)",
-    "cortex-export: EXPORTERS (packages/cortex-export/src/export.ts:43)",
-    "cortex-export: ExportErrorCode (packages/cortex-export/src/model.ts:246)",
-    "cortex-export: NamedGraph (packages/cortex-export/src/model.ts:55)",
-    "cortex-export: NegotiatedExport (packages/cortex-export/src/negotiate.ts:32)",
-    "cortex-export: OboTypedef (packages/cortex-export/src/model.ts:215)",
-    "cortex-export: OkfGenerated (packages/cortex-export/src/model.ts:154)",
-    "cortex-export: OkfStatus (packages/cortex-export/src/model.ts:166)",
-    "cortex-export: OkfUsageWindow (packages/cortex-export/src/model.ts:148)",
-    "cortex-export: OkfVerification (packages/cortex-export/src/model.ts:160)",
-    "cortex-export: OwlAnnotation (packages/cortex-export/src/formats/owl.ts:80)",
-    "cortex-export: OwlClass (packages/cortex-export/src/formats/owl.ts:89)",
-    "cortex-export: OwlIndividual (packages/cortex-export/src/formats/owl.ts:107)",
-    "cortex-export: OwlModel (packages/cortex-export/src/formats/owl.ts:113)",
-    "cortex-export: OwlProperty (packages/cortex-export/src/formats/owl.ts:97)",
-    "cortex-export: OwlPropertyKind (packages/cortex-export/src/formats/owl.ts:87)",
-    "cortex-export: RenderedExport (packages/cortex-export/src/model.ts:268)",
-    "cortex-export: SelectRow (packages/cortex-export/src/model.ts:76)",
-    "cortex-export: ShaclNodeKind (packages/cortex-export/src/model.ts:110)",
-    "cortex-export: ShaclProperty (packages/cortex-export/src/model.ts:113)",
-    "cortex-export: ShaclShape (packages/cortex-export/src/model.ts:124)",
-    "cortex-export: SkosConcept (packages/cortex-export/src/model.ts:89)",
-    "cortex-export: TermRender (packages/cortex-export/src/terms.ts:194)",
-    "cortex-export: TurtleRenderOptions (packages/cortex-export/src/formats/turtle.ts:33)",
-    "cortex-export: checkPrefixes (packages/cortex-export/src/prefixes.ts:32)",
-    "cortex-export: checkTable (packages/cortex-export/src/formats/tabular.ts:31)",
-    "cortex-export: csvDocument (packages/cortex-export/src/formats/tabular.ts:44)",
-    "cortex-export: extractOwlModel (packages/cortex-export/src/formats/owl.ts:179)",
-    "cortex-export: jsonldDocument (packages/cortex-export/src/formats/jsonld.ts:82)",
-    "cortex-export: nquadsDocument (packages/cortex-export/src/formats/ntriples.ts:33)",
-    "cortex-export: ntriplesDocument (packages/cortex-export/src/formats/ntriples.ts:27)",
-    "cortex-export: oboFlatDocument (packages/cortex-export/src/formats/obo.ts:58)",
-    "cortex-export: oboGraphsDocument (packages/cortex-export/src/formats/obo.ts:134)",
-    "cortex-export: oboGraphsYaml (packages/cortex-export/src/formats/obo.ts:159)",
-    "cortex-export: okfFiles (packages/cortex-export/src/formats/okf.ts:230)",
-    "cortex-export: parseAccept (packages/cortex-export/src/negotiate.ts:43)",
-    "cortex-export: rdfxmlDocument (packages/cortex-export/src/formats/rdfxml.ts:104)",
-    "cortex-export: renderOwlFunctional (packages/cortex-export/src/formats/owl.ts:321)",
-    "cortex-export: renderOwlManchester (packages/cortex-export/src/formats/owl.ts:516)",
-    "cortex-export: renderOwlXml (packages/cortex-export/src/formats/owl.ts:393)",
-    "cortex-export: shaclDocument (packages/cortex-export/src/formats/shacl.ts:72)",
-    "cortex-export: shaclQuads (packages/cortex-export/src/formats/shacl.ts:33)",
-    "cortex-export: shortenIri (packages/cortex-export/src/terms.ts:145)",
-    "cortex-export: skosDocument (packages/cortex-export/src/formats/skos.ts:101)",
-    "cortex-export: skosQuads (packages/cortex-export/src/formats/skos.ts:30)",
-    "cortex-export: sparqlCsvDocument (packages/cortex-export/src/formats/sparql.ts:134)",
-    "cortex-export: sparqlJsonDocument (packages/cortex-export/src/formats/sparql.ts:49)",
-    "cortex-export: sparqlTsvDocument (packages/cortex-export/src/formats/sparql.ts:147)",
-    "cortex-export: sparqlXmlDocument (packages/cortex-export/src/formats/sparql.ts:96)",
-    "cortex-export: tsvDocument (packages/cortex-export/src/formats/tabular.ts:52)",
-    "cortex-export: turtleTriples (packages/cortex-export/src/formats/turtle.ts:74)"
+    "cortex-io: AcceptRange (packages/cortex-io/src/export/negotiate.ts:25)",
+    "cortex-io: Characteristic (packages/cortex-io/src/export/formats/owl.ts:50)",
+    "cortex-io: DEFAULT_PREFIXES (packages/cortex-io/src/export/prefixes.ts:14)",
+    "cortex-io: EXPORTERS (packages/cortex-io/src/export/export.ts:43)",
+    "cortex-io: ExportErrorCode (packages/cortex-io/src/export/model.ts:246)",
+    "cortex-io: NamedGraph (packages/cortex-io/src/export/model.ts:55)",
+    "cortex-io: NegotiatedExport (packages/cortex-io/src/export/negotiate.ts:32)",
+    "cortex-io: OboTypedef (packages/cortex-io/src/export/model.ts:215)",
+    "cortex-io: OkfGenerated (packages/cortex-io/src/export/model.ts:154)",
+    "cortex-io: OkfStatus (packages/cortex-io/src/export/model.ts:166)",
+    "cortex-io: OkfUsageWindow (packages/cortex-io/src/export/model.ts:148)",
+    "cortex-io: OkfVerification (packages/cortex-io/src/export/model.ts:160)",
+    "cortex-io: OwlAnnotation (packages/cortex-io/src/export/formats/owl.ts:80)",
+    "cortex-io: OwlClass (packages/cortex-io/src/export/formats/owl.ts:89)",
+    "cortex-io: OwlIndividual (packages/cortex-io/src/export/formats/owl.ts:107)",
+    "cortex-io: OwlModel (packages/cortex-io/src/export/formats/owl.ts:113)",
+    "cortex-io: OwlProperty (packages/cortex-io/src/export/formats/owl.ts:97)",
+    "cortex-io: OwlPropertyKind (packages/cortex-io/src/export/formats/owl.ts:87)",
+    "cortex-io: RenderedExport (packages/cortex-io/src/export/model.ts:268)",
+    "cortex-io: SelectRow (packages/cortex-io/src/export/model.ts:76)",
+    "cortex-io: ShaclNodeKind (packages/cortex-io/src/export/model.ts:110)",
+    "cortex-io: ShaclProperty (packages/cortex-io/src/export/model.ts:113)",
+    "cortex-io: ShaclShape (packages/cortex-io/src/export/model.ts:124)",
+    "cortex-io: SkosConcept (packages/cortex-io/src/export/model.ts:89)",
+    "cortex-io: TermRender (packages/cortex-io/src/export/terms.ts:194)",
+    "cortex-io: TurtleRenderOptions (packages/cortex-io/src/export/formats/turtle.ts:33)",
+    "cortex-io: checkPrefixes (packages/cortex-io/src/export/prefixes.ts:32)",
+    "cortex-io: checkTable (packages/cortex-io/src/export/formats/tabular.ts:31)",
+    "cortex-io: csvDocument (packages/cortex-io/src/export/formats/tabular.ts:44)",
+    "cortex-io: extractOwlModel (packages/cortex-io/src/export/formats/owl.ts:179)",
+    "cortex-io: jsonldDocument (packages/cortex-io/src/export/formats/jsonld.ts:82)",
+    "cortex-io: nquadsDocument (packages/cortex-io/src/export/formats/ntriples.ts:33)",
+    "cortex-io: ntriplesDocument (packages/cortex-io/src/export/formats/ntriples.ts:27)",
+    "cortex-io: oboFlatDocument (packages/cortex-io/src/export/formats/obo.ts:58)",
+    "cortex-io: oboGraphsDocument (packages/cortex-io/src/export/formats/obo.ts:134)",
+    "cortex-io: oboGraphsYaml (packages/cortex-io/src/export/formats/obo.ts:159)",
+    "cortex-io: okfFiles (packages/cortex-io/src/export/formats/okf.ts:230)",
+    "cortex-io: parseAccept (packages/cortex-io/src/export/negotiate.ts:43)",
+    "cortex-io: rdfxmlDocument (packages/cortex-io/src/export/formats/rdfxml.ts:104)",
+    "cortex-io: renderOwlFunctional (packages/cortex-io/src/export/formats/owl.ts:321)",
+    "cortex-io: renderOwlManchester (packages/cortex-io/src/export/formats/owl.ts:516)",
+    "cortex-io: renderOwlXml (packages/cortex-io/src/export/formats/owl.ts:393)",
+    "cortex-io: shaclDocument (packages/cortex-io/src/export/formats/shacl.ts:72)",
+    "cortex-io: shaclQuads (packages/cortex-io/src/export/formats/shacl.ts:33)",
+    "cortex-io: shortenIri (packages/cortex-io/src/export/terms.ts:145)",
+    "cortex-io: skosDocument (packages/cortex-io/src/export/formats/skos.ts:101)",
+    "cortex-io: skosQuads (packages/cortex-io/src/export/formats/skos.ts:30)",
+    "cortex-io: sparqlCsvDocument (packages/cortex-io/src/export/formats/sparql.ts:134)",
+    "cortex-io: sparqlJsonDocument (packages/cortex-io/src/export/formats/sparql.ts:49)",
+    "cortex-io: sparqlTsvDocument (packages/cortex-io/src/export/formats/sparql.ts:147)",
+    "cortex-io: sparqlXmlDocument (packages/cortex-io/src/export/formats/sparql.ts:96)",
+    "cortex-io: tsvDocument (packages/cortex-io/src/export/formats/tabular.ts:52)",
+    "cortex-io: turtleTriples (packages/cortex-io/src/export/formats/turtle.ts:74)"
    ]
   }
  ],
@@ -2555,118 +2555,118 @@
   "cortex-eval: unplacedVocabularyTypes",
   "cortex-eval: vocabularySurfaceText",
   "cortex-eval: withMultiStep",
-  "cortex-export: AcceptRange",
-  "cortex-export: Characteristic",
-  "cortex-export: DEFAULT_PREFIXES",
-  "cortex-export: EXPORTERS",
-  "cortex-export: ExportErrorCode",
-  "cortex-export: NamedGraph",
-  "cortex-export: NegotiatedExport",
-  "cortex-export: OboTypedef",
-  "cortex-export: OkfGenerated",
-  "cortex-export: OkfStatus",
-  "cortex-export: OkfUsageWindow",
-  "cortex-export: OkfVerification",
-  "cortex-export: OwlAnnotation",
-  "cortex-export: OwlClass",
-  "cortex-export: OwlIndividual",
-  "cortex-export: OwlModel",
-  "cortex-export: OwlProperty",
-  "cortex-export: OwlPropertyKind",
-  "cortex-export: RenderedExport",
-  "cortex-export: SelectRow",
-  "cortex-export: ShaclNodeKind",
-  "cortex-export: ShaclProperty",
-  "cortex-export: ShaclShape",
-  "cortex-export: SkosConcept",
-  "cortex-export: TermRender",
-  "cortex-export: TurtleRenderOptions",
-  "cortex-export: checkPrefixes",
-  "cortex-export: checkTable",
-  "cortex-export: csvDocument",
-  "cortex-export: extractOwlModel",
-  "cortex-export: jsonldDocument",
-  "cortex-export: nquadsDocument",
-  "cortex-export: ntriplesDocument",
-  "cortex-export: oboFlatDocument",
-  "cortex-export: oboGraphsDocument",
-  "cortex-export: oboGraphsYaml",
-  "cortex-export: okfFiles",
-  "cortex-export: parseAccept",
-  "cortex-export: rdfxmlDocument",
-  "cortex-export: renderOwlFunctional",
-  "cortex-export: renderOwlManchester",
-  "cortex-export: renderOwlXml",
-  "cortex-export: shaclDocument",
-  "cortex-export: shaclQuads",
-  "cortex-export: shortenIri",
-  "cortex-export: skosDocument",
-  "cortex-export: skosQuads",
-  "cortex-export: sparqlCsvDocument",
-  "cortex-export: sparqlJsonDocument",
-  "cortex-export: sparqlTsvDocument",
-  "cortex-export: sparqlXmlDocument",
-  "cortex-export: tsvDocument",
-  "cortex-export: turtleTriples",
-  "cortex-ingestion: AdapterCapabilityRow",
-  "cortex-ingestion: AnswerPlanInput",
-  "cortex-ingestion: CERTIFICATE_BINDINGS",
-  "cortex-ingestion: Capability",
-  "cortex-ingestion: Certificate",
-  "cortex-ingestion: CertificateBindingName",
-  "cortex-ingestion: CertificateBindings",
-  "cortex-ingestion: CertificateBindingsOutcome",
-  "cortex-ingestion: CertificateEvidence",
-  "cortex-ingestion: CertificateProblem",
-  "cortex-ingestion: CertificateRefusal",
-  "cortex-ingestion: CertificateVerdict",
-  "cortex-ingestion: ClosureAssembly",
-  "cortex-ingestion: ClosureOptions",
-  "cortex-ingestion: ClosureOutcome",
-  "cortex-ingestion: ColumnKind",
-  "cortex-ingestion: ColumnProfile",
-  "cortex-ingestion: ConsistencyInput",
-  "cortex-ingestion: ConsistencyRefusal",
-  "cortex-ingestion: DecodeContext",
-  "cortex-ingestion: DelimitedFormat",
-  "cortex-ingestion: DocumentDiff",
-  "cortex-ingestion: EdgeFinding",
-  "cortex-ingestion: FactFinding",
-  "cortex-ingestion: GroundingAssembly",
-  "cortex-ingestion: GroundingOutcome",
-  "cortex-ingestion: GroundingRefusal",
-  "cortex-ingestion: GroundingStage",
-  "cortex-ingestion: InflateOutcome",
-  "cortex-ingestion: IngestionOutcome",
-  "cortex-ingestion: KernelBinding",
-  "cortex-ingestion: KnowledgeCategory",
-  "cortex-ingestion: LearningAssembly",
-  "cortex-ingestion: LearningConfig",
-  "cortex-ingestion: LearningOutcome",
-  "cortex-ingestion: LearningRefusal",
-  "cortex-ingestion: LearningStage",
-  "cortex-ingestion: MAX_INFLATED_BYTES",
-  "cortex-ingestion: NormalisedChunkKind",
-  "cortex-ingestion: PairedGateOptions",
-  "cortex-ingestion: PairedGateOutcome",
-  "cortex-ingestion: ProposalAssembly",
-  "cortex-ingestion: ProposalInput",
-  "cortex-ingestion: ProposalPolicy",
-  "cortex-ingestion: RegistryOutcome",
-  "cortex-ingestion: ShapeCheckAssembly",
-  "cortex-ingestion: ShapeCheckOptions",
-  "cortex-ingestion: SourceBlob",
-  "cortex-ingestion: SourceConnector",
-  "cortex-ingestion: TelemetrySink",
-  "cortex-ingestion: UnreadShapeReading",
-  "cortex-ingestion: ValueCount",
-  "cortex-ingestion: ZIP_MAX_ENTRIES",
-  "cortex-ingestion: ZipEntry",
-  "cortex-ingestion: ZipEntryRead",
-  "cortex-ingestion: ZipRead",
-  "cortex-ingestion: parseDelimitedLine",
-  "cortex-ingestion: sniffDelimited",
-  "cortex-ingestion: visibleText",
+  "cortex-io: AcceptRange",
+  "cortex-io: AdapterCapabilityRow",
+  "cortex-io: AnswerPlanInput",
+  "cortex-io: CERTIFICATE_BINDINGS",
+  "cortex-io: Capability",
+  "cortex-io: Certificate",
+  "cortex-io: CertificateBindingName",
+  "cortex-io: CertificateBindings",
+  "cortex-io: CertificateBindingsOutcome",
+  "cortex-io: CertificateEvidence",
+  "cortex-io: CertificateProblem",
+  "cortex-io: CertificateRefusal",
+  "cortex-io: CertificateVerdict",
+  "cortex-io: Characteristic",
+  "cortex-io: ClosureAssembly",
+  "cortex-io: ClosureOptions",
+  "cortex-io: ClosureOutcome",
+  "cortex-io: ColumnKind",
+  "cortex-io: ColumnProfile",
+  "cortex-io: ConsistencyInput",
+  "cortex-io: ConsistencyRefusal",
+  "cortex-io: DEFAULT_PREFIXES",
+  "cortex-io: DecodeContext",
+  "cortex-io: DelimitedFormat",
+  "cortex-io: DocumentDiff",
+  "cortex-io: EXPORTERS",
+  "cortex-io: EdgeFinding",
+  "cortex-io: ExportErrorCode",
+  "cortex-io: FactFinding",
+  "cortex-io: GroundingAssembly",
+  "cortex-io: GroundingOutcome",
+  "cortex-io: GroundingRefusal",
+  "cortex-io: GroundingStage",
+  "cortex-io: InflateOutcome",
+  "cortex-io: IngestionOutcome",
+  "cortex-io: KernelBinding",
+  "cortex-io: KnowledgeCategory",
+  "cortex-io: LearningAssembly",
+  "cortex-io: LearningConfig",
+  "cortex-io: LearningOutcome",
+  "cortex-io: LearningRefusal",
+  "cortex-io: LearningStage",
+  "cortex-io: MAX_INFLATED_BYTES",
+  "cortex-io: NamedGraph",
+  "cortex-io: NegotiatedExport",
+  "cortex-io: NormalisedChunkKind",
+  "cortex-io: OboTypedef",
+  "cortex-io: OkfGenerated",
+  "cortex-io: OkfStatus",
+  "cortex-io: OkfUsageWindow",
+  "cortex-io: OkfVerification",
+  "cortex-io: OwlAnnotation",
+  "cortex-io: OwlClass",
+  "cortex-io: OwlIndividual",
+  "cortex-io: OwlModel",
+  "cortex-io: OwlProperty",
+  "cortex-io: OwlPropertyKind",
+  "cortex-io: PairedGateOptions",
+  "cortex-io: PairedGateOutcome",
+  "cortex-io: ProposalAssembly",
+  "cortex-io: ProposalInput",
+  "cortex-io: ProposalPolicy",
+  "cortex-io: RegistryOutcome",
+  "cortex-io: RenderedExport",
+  "cortex-io: SelectRow",
+  "cortex-io: ShaclNodeKind",
+  "cortex-io: ShaclProperty",
+  "cortex-io: ShaclShape",
+  "cortex-io: ShapeCheckAssembly",
+  "cortex-io: ShapeCheckOptions",
+  "cortex-io: SkosConcept",
+  "cortex-io: SourceBlob",
+  "cortex-io: SourceConnector",
+  "cortex-io: TelemetrySink",
+  "cortex-io: TermRender",
+  "cortex-io: TurtleRenderOptions",
+  "cortex-io: UnreadShapeReading",
+  "cortex-io: ValueCount",
+  "cortex-io: ZIP_MAX_ENTRIES",
+  "cortex-io: ZipEntry",
+  "cortex-io: ZipEntryRead",
+  "cortex-io: ZipRead",
+  "cortex-io: checkPrefixes",
+  "cortex-io: checkTable",
+  "cortex-io: csvDocument",
+  "cortex-io: extractOwlModel",
+  "cortex-io: jsonldDocument",
+  "cortex-io: nquadsDocument",
+  "cortex-io: ntriplesDocument",
+  "cortex-io: oboFlatDocument",
+  "cortex-io: oboGraphsDocument",
+  "cortex-io: oboGraphsYaml",
+  "cortex-io: okfFiles",
+  "cortex-io: parseAccept",
+  "cortex-io: parseDelimitedLine",
+  "cortex-io: rdfxmlDocument",
+  "cortex-io: renderOwlFunctional",
+  "cortex-io: renderOwlManchester",
+  "cortex-io: renderOwlXml",
+  "cortex-io: shaclDocument",
+  "cortex-io: shaclQuads",
+  "cortex-io: shortenIri",
+  "cortex-io: skosDocument",
+  "cortex-io: skosQuads",
+  "cortex-io: sniffDelimited",
+  "cortex-io: sparqlCsvDocument",
+  "cortex-io: sparqlJsonDocument",
+  "cortex-io: sparqlTsvDocument",
+  "cortex-io: sparqlXmlDocument",
+  "cortex-io: tsvDocument",
+  "cortex-io: turtleTriples",
+  "cortex-io: visibleText",
   "cortex-memory: ANSWER_REFUSAL_REASONS",
   "cortex-memory: ASK_CHANGES",
   "cortex-memory: ASK_CHANGES_WHEN_DERIVATION",
@@ -3910,118 +3910,118 @@
   "cortex-eval: unplacedVocabularyTypes": "unreferenced",
   "cortex-eval: vocabularySurfaceText": "referenced-locally",
   "cortex-eval: withMultiStep": "unreferenced",
-  "cortex-export: AcceptRange": "referenced-locally",
-  "cortex-export: Characteristic": "referenced-locally",
-  "cortex-export: DEFAULT_PREFIXES": "referenced-locally",
-  "cortex-export: EXPORTERS": "referenced-locally",
-  "cortex-export: ExportErrorCode": "referenced-locally",
-  "cortex-export: NamedGraph": "referenced-locally",
-  "cortex-export: NegotiatedExport": "referenced-locally",
-  "cortex-export: OboTypedef": "referenced-locally",
-  "cortex-export: OkfGenerated": "referenced-locally",
-  "cortex-export: OkfStatus": "referenced-locally",
-  "cortex-export: OkfUsageWindow": "referenced-locally",
-  "cortex-export: OkfVerification": "referenced-locally",
-  "cortex-export: OwlAnnotation": "referenced-locally",
-  "cortex-export: OwlClass": "referenced-locally",
-  "cortex-export: OwlIndividual": "referenced-locally",
-  "cortex-export: OwlModel": "referenced-locally",
-  "cortex-export: OwlProperty": "referenced-locally",
-  "cortex-export: OwlPropertyKind": "referenced-locally",
-  "cortex-export: RenderedExport": "referenced-locally",
-  "cortex-export: SelectRow": "referenced-locally",
-  "cortex-export: ShaclNodeKind": "referenced-locally",
-  "cortex-export: ShaclProperty": "referenced-locally",
-  "cortex-export: ShaclShape": "referenced-locally",
-  "cortex-export: SkosConcept": "referenced-locally",
-  "cortex-export: TermRender": "referenced-locally",
-  "cortex-export: TurtleRenderOptions": "referenced-locally",
-  "cortex-export: checkPrefixes": "referenced-locally",
-  "cortex-export: checkTable": "referenced-locally",
-  "cortex-export: csvDocument": "referenced-locally",
-  "cortex-export: extractOwlModel": "referenced-locally",
-  "cortex-export: jsonldDocument": "referenced-locally",
-  "cortex-export: nquadsDocument": "referenced-locally",
-  "cortex-export: ntriplesDocument": "referenced-locally",
-  "cortex-export: oboFlatDocument": "referenced-locally",
-  "cortex-export: oboGraphsDocument": "referenced-locally",
-  "cortex-export: oboGraphsYaml": "referenced-locally",
-  "cortex-export: okfFiles": "referenced-locally",
-  "cortex-export: parseAccept": "referenced-locally",
-  "cortex-export: rdfxmlDocument": "referenced-locally",
-  "cortex-export: renderOwlFunctional": "referenced-locally",
-  "cortex-export: renderOwlManchester": "referenced-locally",
-  "cortex-export: renderOwlXml": "referenced-locally",
-  "cortex-export: shaclDocument": "referenced-locally",
-  "cortex-export: shaclQuads": "referenced-locally",
-  "cortex-export: shortenIri": "referenced-locally",
-  "cortex-export: skosDocument": "referenced-locally",
-  "cortex-export: skosQuads": "referenced-locally",
-  "cortex-export: sparqlCsvDocument": "referenced-locally",
-  "cortex-export: sparqlJsonDocument": "referenced-locally",
-  "cortex-export: sparqlTsvDocument": "referenced-locally",
-  "cortex-export: sparqlXmlDocument": "referenced-locally",
-  "cortex-export: tsvDocument": "referenced-locally",
-  "cortex-export: turtleTriples": "referenced-locally",
-  "cortex-ingestion: AdapterCapabilityRow": "referenced-locally",
-  "cortex-ingestion: AnswerPlanInput": "referenced-locally",
-  "cortex-ingestion: CERTIFICATE_BINDINGS": "referenced-locally",
-  "cortex-ingestion: Capability": "referenced-locally",
-  "cortex-ingestion: Certificate": "referenced-locally",
-  "cortex-ingestion: CertificateBindingName": "referenced-locally",
-  "cortex-ingestion: CertificateBindings": "referenced-locally",
-  "cortex-ingestion: CertificateBindingsOutcome": "referenced-locally",
-  "cortex-ingestion: CertificateEvidence": "referenced-locally",
-  "cortex-ingestion: CertificateProblem": "referenced-locally",
-  "cortex-ingestion: CertificateRefusal": "referenced-locally",
-  "cortex-ingestion: CertificateVerdict": "referenced-locally",
-  "cortex-ingestion: ClosureAssembly": "referenced-locally",
-  "cortex-ingestion: ClosureOptions": "referenced-locally",
-  "cortex-ingestion: ClosureOutcome": "referenced-locally",
-  "cortex-ingestion: ColumnKind": "referenced-locally",
-  "cortex-ingestion: ColumnProfile": "referenced-locally",
-  "cortex-ingestion: ConsistencyInput": "referenced-locally",
-  "cortex-ingestion: ConsistencyRefusal": "referenced-locally",
-  "cortex-ingestion: DecodeContext": "referenced-locally",
-  "cortex-ingestion: DelimitedFormat": "referenced-locally",
-  "cortex-ingestion: DocumentDiff": "referenced-locally",
-  "cortex-ingestion: EdgeFinding": "referenced-locally",
-  "cortex-ingestion: FactFinding": "referenced-locally",
-  "cortex-ingestion: GroundingAssembly": "referenced-locally",
-  "cortex-ingestion: GroundingOutcome": "referenced-locally",
-  "cortex-ingestion: GroundingRefusal": "referenced-locally",
-  "cortex-ingestion: GroundingStage": "unreferenced",
-  "cortex-ingestion: InflateOutcome": "referenced-locally",
-  "cortex-ingestion: IngestionOutcome": "referenced-locally",
-  "cortex-ingestion: KernelBinding": "referenced-locally",
-  "cortex-ingestion: KnowledgeCategory": "referenced-locally",
-  "cortex-ingestion: LearningAssembly": "referenced-locally",
-  "cortex-ingestion: LearningConfig": "referenced-locally",
-  "cortex-ingestion: LearningOutcome": "referenced-locally",
-  "cortex-ingestion: LearningRefusal": "referenced-locally",
-  "cortex-ingestion: LearningStage": "unreferenced",
-  "cortex-ingestion: MAX_INFLATED_BYTES": "referenced-locally",
-  "cortex-ingestion: NormalisedChunkKind": "referenced-locally",
-  "cortex-ingestion: PairedGateOptions": "referenced-locally",
-  "cortex-ingestion: PairedGateOutcome": "referenced-locally",
-  "cortex-ingestion: ProposalAssembly": "referenced-locally",
-  "cortex-ingestion: ProposalInput": "referenced-locally",
-  "cortex-ingestion: ProposalPolicy": "referenced-locally",
-  "cortex-ingestion: RegistryOutcome": "referenced-locally",
-  "cortex-ingestion: ShapeCheckAssembly": "referenced-locally",
-  "cortex-ingestion: ShapeCheckOptions": "referenced-locally",
-  "cortex-ingestion: SourceBlob": "referenced-locally",
-  "cortex-ingestion: SourceConnector": "referenced-locally",
-  "cortex-ingestion: TelemetrySink": "referenced-locally",
-  "cortex-ingestion: UnreadShapeReading": "referenced-locally",
-  "cortex-ingestion: ValueCount": "referenced-locally",
-  "cortex-ingestion: ZIP_MAX_ENTRIES": "referenced-locally",
-  "cortex-ingestion: ZipEntry": "referenced-locally",
-  "cortex-ingestion: ZipEntryRead": "referenced-locally",
-  "cortex-ingestion: ZipRead": "referenced-locally",
-  "cortex-ingestion: parseDelimitedLine": "referenced-locally",
-  "cortex-ingestion: sniffDelimited": "referenced-locally",
-  "cortex-ingestion: visibleText": "unreferenced",
+  "cortex-io: AcceptRange": "referenced-locally",
+  "cortex-io: AdapterCapabilityRow": "referenced-locally",
+  "cortex-io: AnswerPlanInput": "referenced-locally",
+  "cortex-io: CERTIFICATE_BINDINGS": "referenced-locally",
+  "cortex-io: Capability": "referenced-locally",
+  "cortex-io: Certificate": "referenced-locally",
+  "cortex-io: CertificateBindingName": "referenced-locally",
+  "cortex-io: CertificateBindings": "referenced-locally",
+  "cortex-io: CertificateBindingsOutcome": "referenced-locally",
+  "cortex-io: CertificateEvidence": "referenced-locally",
+  "cortex-io: CertificateProblem": "referenced-locally",
+  "cortex-io: CertificateRefusal": "referenced-locally",
+  "cortex-io: CertificateVerdict": "referenced-locally",
+  "cortex-io: Characteristic": "referenced-locally",
+  "cortex-io: ClosureAssembly": "referenced-locally",
+  "cortex-io: ClosureOptions": "referenced-locally",
+  "cortex-io: ClosureOutcome": "referenced-locally",
+  "cortex-io: ColumnKind": "referenced-locally",
+  "cortex-io: ColumnProfile": "referenced-locally",
+  "cortex-io: ConsistencyInput": "referenced-locally",
+  "cortex-io: ConsistencyRefusal": "referenced-locally",
+  "cortex-io: DEFAULT_PREFIXES": "referenced-locally",
+  "cortex-io: DecodeContext": "referenced-locally",
+  "cortex-io: DelimitedFormat": "referenced-locally",
+  "cortex-io: DocumentDiff": "referenced-locally",
+  "cortex-io: EXPORTERS": "referenced-locally",
+  "cortex-io: EdgeFinding": "referenced-locally",
+  "cortex-io: ExportErrorCode": "referenced-locally",
+  "cortex-io: FactFinding": "referenced-locally",
+  "cortex-io: GroundingAssembly": "referenced-locally",
+  "cortex-io: GroundingOutcome": "referenced-locally",
+  "cortex-io: GroundingRefusal": "referenced-locally",
+  "cortex-io: GroundingStage": "unreferenced",
+  "cortex-io: InflateOutcome": "referenced-locally",
+  "cortex-io: IngestionOutcome": "referenced-locally",
+  "cortex-io: KernelBinding": "referenced-locally",
+  "cortex-io: KnowledgeCategory": "referenced-locally",
+  "cortex-io: LearningAssembly": "referenced-locally",
+  "cortex-io: LearningConfig": "referenced-locally",
+  "cortex-io: LearningOutcome": "referenced-locally",
+  "cortex-io: LearningRefusal": "referenced-locally",
+  "cortex-io: LearningStage": "unreferenced",
+  "cortex-io: MAX_INFLATED_BYTES": "referenced-locally",
+  "cortex-io: NamedGraph": "referenced-locally",
+  "cortex-io: NegotiatedExport": "referenced-locally",
+  "cortex-io: NormalisedChunkKind": "referenced-locally",
+  "cortex-io: OboTypedef": "referenced-locally",
+  "cortex-io: OkfGenerated": "referenced-locally",
+  "cortex-io: OkfStatus": "referenced-locally",
+  "cortex-io: OkfUsageWindow": "referenced-locally",
+  "cortex-io: OkfVerification": "referenced-locally",
+  "cortex-io: OwlAnnotation": "referenced-locally",
+  "cortex-io: OwlClass": "referenced-locally",
+  "cortex-io: OwlIndividual": "referenced-locally",
+  "cortex-io: OwlModel": "referenced-locally",
+  "cortex-io: OwlProperty": "referenced-locally",
+  "cortex-io: OwlPropertyKind": "referenced-locally",
+  "cortex-io: PairedGateOptions": "referenced-locally",
+  "cortex-io: PairedGateOutcome": "referenced-locally",
+  "cortex-io: ProposalAssembly": "referenced-locally",
+  "cortex-io: ProposalInput": "referenced-locally",
+  "cortex-io: ProposalPolicy": "referenced-locally",
+  "cortex-io: RegistryOutcome": "referenced-locally",
+  "cortex-io: RenderedExport": "referenced-locally",
+  "cortex-io: SelectRow": "referenced-locally",
+  "cortex-io: ShaclNodeKind": "referenced-locally",
+  "cortex-io: ShaclProperty": "referenced-locally",
+  "cortex-io: ShaclShape": "referenced-locally",
+  "cortex-io: ShapeCheckAssembly": "referenced-locally",
+  "cortex-io: ShapeCheckOptions": "referenced-locally",
+  "cortex-io: SkosConcept": "referenced-locally",
+  "cortex-io: SourceBlob": "referenced-locally",
+  "cortex-io: SourceConnector": "referenced-locally",
+  "cortex-io: TelemetrySink": "referenced-locally",
+  "cortex-io: TermRender": "referenced-locally",
+  "cortex-io: TurtleRenderOptions": "referenced-locally",
+  "cortex-io: UnreadShapeReading": "referenced-locally",
+  "cortex-io: ValueCount": "referenced-locally",
+  "cortex-io: ZIP_MAX_ENTRIES": "referenced-locally",
+  "cortex-io: ZipEntry": "referenced-locally",
+  "cortex-io: ZipEntryRead": "referenced-locally",
+  "cortex-io: ZipRead": "referenced-locally",
+  "cortex-io: checkPrefixes": "referenced-locally",
+  "cortex-io: checkTable": "referenced-locally",
+  "cortex-io: csvDocument": "referenced-locally",
+  "cortex-io: extractOwlModel": "referenced-locally",
+  "cortex-io: jsonldDocument": "referenced-locally",
+  "cortex-io: nquadsDocument": "referenced-locally",
+  "cortex-io: ntriplesDocument": "referenced-locally",
+  "cortex-io: oboFlatDocument": "referenced-locally",
+  "cortex-io: oboGraphsDocument": "referenced-locally",
+  "cortex-io: oboGraphsYaml": "referenced-locally",
+  "cortex-io: okfFiles": "referenced-locally",
+  "cortex-io: parseAccept": "referenced-locally",
+  "cortex-io: parseDelimitedLine": "referenced-locally",
+  "cortex-io: rdfxmlDocument": "referenced-locally",
+  "cortex-io: renderOwlFunctional": "referenced-locally",
+  "cortex-io: renderOwlManchester": "referenced-locally",
+  "cortex-io: renderOwlXml": "referenced-locally",
+  "cortex-io: shaclDocument": "referenced-locally",
+  "cortex-io: shaclQuads": "referenced-locally",
+  "cortex-io: shortenIri": "referenced-locally",
+  "cortex-io: skosDocument": "referenced-locally",
+  "cortex-io: skosQuads": "referenced-locally",
+  "cortex-io: sniffDelimited": "referenced-locally",
+  "cortex-io: sparqlCsvDocument": "referenced-locally",
+  "cortex-io: sparqlJsonDocument": "referenced-locally",
+  "cortex-io: sparqlTsvDocument": "referenced-locally",
+  "cortex-io: sparqlXmlDocument": "referenced-locally",
+  "cortex-io: tsvDocument": "referenced-locally",
+  "cortex-io: turtleTriples": "referenced-locally",
+  "cortex-io: visibleText": "unreferenced",
   "cortex-memory: ANSWER_REFUSAL_REASONS": "unreferenced",
   "cortex-memory: ASK_CHANGES": "unreferenced",
   "cortex-memory: ASK_CHANGES_WHEN_DERIVATION": "unreferenced",
@@ -5413,7 +5413,7 @@
    "packages/cortex-core/src/consolidation/consolidate.ts:55"
   ],
   "cortex-core: countCallers": [
-   "packages/cortex-core/src/export-census.ts:684"
+   "packages/cortex-core/src/export-census.ts:763"
   ],
   "cortex-core: covers": [
    "packages/cortex-core/src/knowledge/frame.ts:211"
@@ -5467,7 +5467,7 @@
    "packages/cortex-core/src/ontology/kernel/evaluator.ts:105"
   ],
   "cortex-core: identifierPattern": [
-   "packages/cortex-core/src/export-census.ts:776"
+   "packages/cortex-core/src/export-census.ts:829"
   ],
   "cortex-core: isAnswerable": [
    "packages/cortex-core/src/knowledge/assumption.ts:170"
@@ -5521,7 +5521,7 @@
    "packages/cortex-core/src/retrieval/hybrid-scoring.ts:92"
   ],
   "cortex-core: packageOf": [
-   "packages/cortex-core/src/export-census.ts:1162"
+   "packages/cortex-core/src/export-census.ts:1215"
   ],
   "cortex-core: pairedRates": [
    "packages/cortex-core/src/ontology/significance.ts:215"
@@ -7173,341 +7173,341 @@
   "cortex-eval: withMultiStep": [
    "packages/cortex-eval/src/multi-step-arm.ts:143"
   ],
-  "cortex-export: AcceptRange": [
-   "packages/cortex-export/src/negotiate.ts:25"
+  "cortex-io: AcceptRange": [
+   "packages/cortex-io/src/export/negotiate.ts:25"
   ],
-  "cortex-export: Characteristic": [
-   "packages/cortex-export/src/formats/owl.ts:50"
+  "cortex-io: AdapterCapabilityRow": [
+   "packages/cortex-io/src/ingestion/spi/contracts.ts:213"
   ],
-  "cortex-export: DEFAULT_PREFIXES": [
-   "packages/cortex-export/src/prefixes.ts:14"
+  "cortex-io: AnswerPlanInput": [
+   "packages/cortex-io/src/ingestion/assembly/query.ts:53"
   ],
-  "cortex-export: EXPORTERS": [
-   "packages/cortex-export/src/export.ts:43"
+  "cortex-io: CERTIFICATE_BINDINGS": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:84"
   ],
-  "cortex-export: ExportErrorCode": [
-   "packages/cortex-export/src/model.ts:246"
+  "cortex-io: Capability": [
+   "packages/cortex-io/src/ingestion/spi/contracts.ts:30"
   ],
-  "cortex-export: NamedGraph": [
-   "packages/cortex-export/src/model.ts:55"
+  "cortex-io: Certificate": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:103"
   ],
-  "cortex-export: NegotiatedExport": [
-   "packages/cortex-export/src/negotiate.ts:32"
+  "cortex-io: CertificateBindingName": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:97"
   ],
-  "cortex-export: OboTypedef": [
-   "packages/cortex-export/src/model.ts:215"
+  "cortex-io: CertificateBindings": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:100"
   ],
-  "cortex-export: OkfGenerated": [
-   "packages/cortex-export/src/model.ts:154"
+  "cortex-io: CertificateBindingsOutcome": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:137"
   ],
-  "cortex-export: OkfStatus": [
-   "packages/cortex-export/src/model.ts:166"
+  "cortex-io: CertificateEvidence": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:115"
   ],
-  "cortex-export: OkfUsageWindow": [
-   "packages/cortex-export/src/model.ts:148"
+  "cortex-io: CertificateProblem": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:270"
   ],
-  "cortex-export: OkfVerification": [
-   "packages/cortex-export/src/model.ts:160"
+  "cortex-io: CertificateRefusal": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:129"
   ],
-  "cortex-export: OwlAnnotation": [
-   "packages/cortex-export/src/formats/owl.ts:80"
+  "cortex-io: CertificateVerdict": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:283"
   ],
-  "cortex-export: OwlClass": [
-   "packages/cortex-export/src/formats/owl.ts:89"
+  "cortex-io: Characteristic": [
+   "packages/cortex-io/src/export/formats/owl.ts:50"
   ],
-  "cortex-export: OwlIndividual": [
-   "packages/cortex-export/src/formats/owl.ts:107"
+  "cortex-io: ClosureAssembly": [
+   "packages/cortex-io/src/ingestion/assembly/closure.ts:74"
   ],
-  "cortex-export: OwlModel": [
-   "packages/cortex-export/src/formats/owl.ts:113"
+  "cortex-io: ClosureOptions": [
+   "packages/cortex-io/src/ingestion/assembly/closure.ts:69"
   ],
-  "cortex-export: OwlProperty": [
-   "packages/cortex-export/src/formats/owl.ts:97"
+  "cortex-io: ClosureOutcome": [
+   "packages/cortex-io/src/ingestion/assembly/closure.ts:80"
   ],
-  "cortex-export: OwlPropertyKind": [
-   "packages/cortex-export/src/formats/owl.ts:87"
+  "cortex-io: ColumnKind": [
+   "packages/cortex-io/src/ingestion/catalog/catalog.ts:20"
   ],
-  "cortex-export: RenderedExport": [
-   "packages/cortex-export/src/model.ts:268"
+  "cortex-io: ColumnProfile": [
+   "packages/cortex-io/src/ingestion/catalog/catalog.ts:29"
   ],
-  "cortex-export: SelectRow": [
-   "packages/cortex-export/src/model.ts:76"
+  "cortex-io: ConsistencyInput": [
+   "packages/cortex-io/src/ingestion/assembly/consistency.ts:66"
   ],
-  "cortex-export: ShaclNodeKind": [
-   "packages/cortex-export/src/model.ts:110"
+  "cortex-io: ConsistencyRefusal": [
+   "packages/cortex-io/src/ingestion/assembly/consistency.ts:95"
   ],
-  "cortex-export: ShaclProperty": [
-   "packages/cortex-export/src/model.ts:113"
+  "cortex-io: DEFAULT_PREFIXES": [
+   "packages/cortex-io/src/export/prefixes.ts:14"
   ],
-  "cortex-export: ShaclShape": [
-   "packages/cortex-export/src/model.ts:124"
+  "cortex-io: DecodeContext": [
+   "packages/cortex-io/src/ingestion/spi/contracts.ts:131"
   ],
-  "cortex-export: SkosConcept": [
-   "packages/cortex-export/src/model.ts:89"
+  "cortex-io: DelimitedFormat": [
+   "packages/cortex-io/src/ingestion/adapters/structured/delimited.ts:35"
   ],
-  "cortex-export: TermRender": [
-   "packages/cortex-export/src/terms.ts:194"
+  "cortex-io: DocumentDiff": [
+   "packages/cortex-io/src/ingestion/assembly/closure.ts:100"
   ],
-  "cortex-export: TurtleRenderOptions": [
-   "packages/cortex-export/src/formats/turtle.ts:33"
+  "cortex-io: EXPORTERS": [
+   "packages/cortex-io/src/export/export.ts:43"
   ],
-  "cortex-export: checkPrefixes": [
-   "packages/cortex-export/src/prefixes.ts:32"
+  "cortex-io: EdgeFinding": [
+   "packages/cortex-io/src/ingestion/assembly/consistency.ts:83"
   ],
-  "cortex-export: checkTable": [
-   "packages/cortex-export/src/formats/tabular.ts:31"
+  "cortex-io: ExportErrorCode": [
+   "packages/cortex-io/src/export/model.ts:246"
   ],
-  "cortex-export: csvDocument": [
-   "packages/cortex-export/src/formats/tabular.ts:44"
+  "cortex-io: FactFinding": [
+   "packages/cortex-io/src/ingestion/assembly/consistency.ts:77"
   ],
-  "cortex-export: extractOwlModel": [
-   "packages/cortex-export/src/formats/owl.ts:179"
+  "cortex-io: GroundingAssembly": [
+   "packages/cortex-io/src/ingestion/assembly/grounding.ts:51"
   ],
-  "cortex-export: jsonldDocument": [
-   "packages/cortex-export/src/formats/jsonld.ts:82"
+  "cortex-io: GroundingOutcome": [
+   "packages/cortex-io/src/ingestion/assembly/grounding.ts:57"
   ],
-  "cortex-export: nquadsDocument": [
-   "packages/cortex-export/src/formats/ntriples.ts:33"
+  "cortex-io: GroundingRefusal": [
+   "packages/cortex-io/src/ingestion/assembly/grounding.ts:46"
   ],
-  "cortex-export: ntriplesDocument": [
-   "packages/cortex-export/src/formats/ntriples.ts:27"
+  "cortex-io: GroundingStage": [
+   "packages/cortex-io/src/ingestion/assembly/grounding.ts:43"
   ],
-  "cortex-export: oboFlatDocument": [
-   "packages/cortex-export/src/formats/obo.ts:58"
+  "cortex-io: InflateOutcome": [
+   "packages/cortex-io/src/ingestion/archive/inflate.ts:33"
   ],
-  "cortex-export: oboGraphsDocument": [
-   "packages/cortex-export/src/formats/obo.ts:134"
+  "cortex-io: IngestionOutcome": [
+   "packages/cortex-io/src/ingestion/ingest.ts:51"
   ],
-  "cortex-export: oboGraphsYaml": [
-   "packages/cortex-export/src/formats/obo.ts:159"
+  "cortex-io: KernelBinding": [
+   "packages/cortex-io/src/ingestion/spi/contracts.ts:161"
   ],
-  "cortex-export: okfFiles": [
-   "packages/cortex-export/src/formats/okf.ts:230"
+  "cortex-io: KnowledgeCategory": [
+   "packages/cortex-io/src/ingestion/spi/contracts.ts:154"
   ],
-  "cortex-export: parseAccept": [
-   "packages/cortex-export/src/negotiate.ts:43"
+  "cortex-io: LearningAssembly": [
+   "packages/cortex-io/src/ingestion/assembly/learning.ts:85"
   ],
-  "cortex-export: rdfxmlDocument": [
-   "packages/cortex-export/src/formats/rdfxml.ts:104"
+  "cortex-io: LearningConfig": [
+   "packages/cortex-io/src/ingestion/assembly/learning.ts:62"
   ],
-  "cortex-export: renderOwlFunctional": [
-   "packages/cortex-export/src/formats/owl.ts:321"
+  "cortex-io: LearningOutcome": [
+   "packages/cortex-io/src/ingestion/assembly/learning.ts:94"
   ],
-  "cortex-export: renderOwlManchester": [
-   "packages/cortex-export/src/formats/owl.ts:516"
+  "cortex-io: LearningRefusal": [
+   "packages/cortex-io/src/ingestion/assembly/learning.ts:77"
   ],
-  "cortex-export: renderOwlXml": [
-   "packages/cortex-export/src/formats/owl.ts:393"
+  "cortex-io: LearningStage": [
+   "packages/cortex-io/src/ingestion/assembly/learning.ts:74"
   ],
-  "cortex-export: shaclDocument": [
-   "packages/cortex-export/src/formats/shacl.ts:72"
+  "cortex-io: MAX_INFLATED_BYTES": [
+   "packages/cortex-io/src/ingestion/archive/inflate.ts:30"
   ],
-  "cortex-export: shaclQuads": [
-   "packages/cortex-export/src/formats/shacl.ts:33"
+  "cortex-io: NamedGraph": [
+   "packages/cortex-io/src/export/model.ts:55"
   ],
-  "cortex-export: shortenIri": [
-   "packages/cortex-export/src/terms.ts:145"
+  "cortex-io: NegotiatedExport": [
+   "packages/cortex-io/src/export/negotiate.ts:32"
   ],
-  "cortex-export: skosDocument": [
-   "packages/cortex-export/src/formats/skos.ts:101"
+  "cortex-io: NormalisedChunkKind": [
+   "packages/cortex-io/src/ingestion/spi/contracts.ts:106"
   ],
-  "cortex-export: skosQuads": [
-   "packages/cortex-export/src/formats/skos.ts:30"
+  "cortex-io: OboTypedef": [
+   "packages/cortex-io/src/export/model.ts:215"
   ],
-  "cortex-export: sparqlCsvDocument": [
-   "packages/cortex-export/src/formats/sparql.ts:134"
+  "cortex-io: OkfGenerated": [
+   "packages/cortex-io/src/export/model.ts:154"
   ],
-  "cortex-export: sparqlJsonDocument": [
-   "packages/cortex-export/src/formats/sparql.ts:49"
+  "cortex-io: OkfStatus": [
+   "packages/cortex-io/src/export/model.ts:166"
   ],
-  "cortex-export: sparqlTsvDocument": [
-   "packages/cortex-export/src/formats/sparql.ts:147"
+  "cortex-io: OkfUsageWindow": [
+   "packages/cortex-io/src/export/model.ts:148"
   ],
-  "cortex-export: sparqlXmlDocument": [
-   "packages/cortex-export/src/formats/sparql.ts:96"
+  "cortex-io: OkfVerification": [
+   "packages/cortex-io/src/export/model.ts:160"
   ],
-  "cortex-export: tsvDocument": [
-   "packages/cortex-export/src/formats/tabular.ts:52"
+  "cortex-io: OwlAnnotation": [
+   "packages/cortex-io/src/export/formats/owl.ts:80"
   ],
-  "cortex-export: turtleTriples": [
-   "packages/cortex-export/src/formats/turtle.ts:74"
+  "cortex-io: OwlClass": [
+   "packages/cortex-io/src/export/formats/owl.ts:89"
   ],
-  "cortex-ingestion: AdapterCapabilityRow": [
-   "packages/cortex-ingestion/src/spi/contracts.ts:213"
+  "cortex-io: OwlIndividual": [
+   "packages/cortex-io/src/export/formats/owl.ts:107"
   ],
-  "cortex-ingestion: AnswerPlanInput": [
-   "packages/cortex-ingestion/src/assembly/query.ts:53"
+  "cortex-io: OwlModel": [
+   "packages/cortex-io/src/export/formats/owl.ts:113"
   ],
-  "cortex-ingestion: CERTIFICATE_BINDINGS": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:84"
+  "cortex-io: OwlProperty": [
+   "packages/cortex-io/src/export/formats/owl.ts:97"
   ],
-  "cortex-ingestion: Capability": [
-   "packages/cortex-ingestion/src/spi/contracts.ts:30"
+  "cortex-io: OwlPropertyKind": [
+   "packages/cortex-io/src/export/formats/owl.ts:87"
   ],
-  "cortex-ingestion: Certificate": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:103"
+  "cortex-io: PairedGateOptions": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:355"
   ],
-  "cortex-ingestion: CertificateBindingName": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:97"
+  "cortex-io: PairedGateOutcome": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:362"
   ],
-  "cortex-ingestion: CertificateBindings": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:100"
+  "cortex-io: ProposalAssembly": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:386"
   ],
-  "cortex-ingestion: CertificateBindingsOutcome": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:137"
+  "cortex-io: ProposalInput": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:380"
   ],
-  "cortex-ingestion: CertificateEvidence": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:115"
+  "cortex-io: ProposalPolicy": [
+   "packages/cortex-io/src/ingestion/assembly/certificate.ts:416"
   ],
-  "cortex-ingestion: CertificateProblem": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:270"
+  "cortex-io: RegistryOutcome": [
+   "packages/cortex-io/src/ingestion/spi/contracts.ts:260"
   ],
-  "cortex-ingestion: CertificateRefusal": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:129"
+  "cortex-io: RenderedExport": [
+   "packages/cortex-io/src/export/model.ts:268"
   ],
-  "cortex-ingestion: CertificateVerdict": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:283"
+  "cortex-io: SelectRow": [
+   "packages/cortex-io/src/export/model.ts:76"
   ],
-  "cortex-ingestion: ClosureAssembly": [
-   "packages/cortex-ingestion/src/assembly/closure.ts:74"
+  "cortex-io: ShaclNodeKind": [
+   "packages/cortex-io/src/export/model.ts:110"
   ],
-  "cortex-ingestion: ClosureOptions": [
-   "packages/cortex-ingestion/src/assembly/closure.ts:69"
+  "cortex-io: ShaclProperty": [
+   "packages/cortex-io/src/export/model.ts:113"
   ],
-  "cortex-ingestion: ClosureOutcome": [
-   "packages/cortex-ingestion/src/assembly/closure.ts:80"
+  "cortex-io: ShaclShape": [
+   "packages/cortex-io/src/export/model.ts:124"
   ],
-  "cortex-ingestion: ColumnKind": [
-   "packages/cortex-ingestion/src/catalog/catalog.ts:20"
+  "cortex-io: ShapeCheckAssembly": [
+   "packages/cortex-io/src/ingestion/assembly/shapes.ts:60"
   ],
-  "cortex-ingestion: ColumnProfile": [
-   "packages/cortex-ingestion/src/catalog/catalog.ts:29"
+  "cortex-io: ShapeCheckOptions": [
+   "packages/cortex-io/src/ingestion/assembly/shapes.ts:53"
   ],
-  "cortex-ingestion: ConsistencyInput": [
-   "packages/cortex-ingestion/src/assembly/consistency.ts:66"
+  "cortex-io: SkosConcept": [
+   "packages/cortex-io/src/export/model.ts:89"
   ],
-  "cortex-ingestion: ConsistencyRefusal": [
-   "packages/cortex-ingestion/src/assembly/consistency.ts:95"
+  "cortex-io: SourceBlob": [
+   "packages/cortex-io/src/ingestion/spi/contracts.ts:57"
   ],
-  "cortex-ingestion: DecodeContext": [
-   "packages/cortex-ingestion/src/spi/contracts.ts:131"
+  "cortex-io: SourceConnector": [
+   "packages/cortex-io/src/ingestion/spi/contracts.ts:189"
   ],
-  "cortex-ingestion: DelimitedFormat": [
-   "packages/cortex-ingestion/src/adapters/structured/delimited.ts:35"
+  "cortex-io: TelemetrySink": [
+   "packages/cortex-io/src/ingestion/spi/contracts.ts:232"
   ],
-  "cortex-ingestion: DocumentDiff": [
-   "packages/cortex-ingestion/src/assembly/closure.ts:100"
+  "cortex-io: TermRender": [
+   "packages/cortex-io/src/export/terms.ts:194"
   ],
-  "cortex-ingestion: EdgeFinding": [
-   "packages/cortex-ingestion/src/assembly/consistency.ts:83"
+  "cortex-io: TurtleRenderOptions": [
+   "packages/cortex-io/src/export/formats/turtle.ts:33"
   ],
-  "cortex-ingestion: FactFinding": [
-   "packages/cortex-ingestion/src/assembly/consistency.ts:77"
+  "cortex-io: UnreadShapeReading": [
+   "packages/cortex-io/src/ingestion/assembly/shapes.ts:50"
   ],
-  "cortex-ingestion: GroundingAssembly": [
-   "packages/cortex-ingestion/src/assembly/grounding.ts:51"
+  "cortex-io: ValueCount": [
+   "packages/cortex-io/src/ingestion/catalog/catalog.ts:23"
   ],
-  "cortex-ingestion: GroundingOutcome": [
-   "packages/cortex-ingestion/src/assembly/grounding.ts:57"
+  "cortex-io: ZIP_MAX_ENTRIES": [
+   "packages/cortex-io/src/ingestion/archive/zip.ts:28"
   ],
-  "cortex-ingestion: GroundingRefusal": [
-   "packages/cortex-ingestion/src/assembly/grounding.ts:46"
+  "cortex-io: ZipEntry": [
+   "packages/cortex-io/src/ingestion/archive/zip.ts:31"
   ],
-  "cortex-ingestion: GroundingStage": [
-   "packages/cortex-ingestion/src/assembly/grounding.ts:43"
+  "cortex-io: ZipEntryRead": [
+   "packages/cortex-io/src/ingestion/archive/zip.ts:45"
   ],
-  "cortex-ingestion: InflateOutcome": [
-   "packages/cortex-ingestion/src/archive/inflate.ts:33"
+  "cortex-io: ZipRead": [
+   "packages/cortex-io/src/ingestion/archive/zip.ts:40"
   ],
-  "cortex-ingestion: IngestionOutcome": [
-   "packages/cortex-ingestion/src/ingest.ts:51"
+  "cortex-io: checkPrefixes": [
+   "packages/cortex-io/src/export/prefixes.ts:32"
   ],
-  "cortex-ingestion: KernelBinding": [
-   "packages/cortex-ingestion/src/spi/contracts.ts:161"
+  "cortex-io: checkTable": [
+   "packages/cortex-io/src/export/formats/tabular.ts:31"
   ],
-  "cortex-ingestion: KnowledgeCategory": [
-   "packages/cortex-ingestion/src/spi/contracts.ts:154"
+  "cortex-io: csvDocument": [
+   "packages/cortex-io/src/export/formats/tabular.ts:44"
   ],
-  "cortex-ingestion: LearningAssembly": [
-   "packages/cortex-ingestion/src/assembly/learning.ts:85"
+  "cortex-io: extractOwlModel": [
+   "packages/cortex-io/src/export/formats/owl.ts:179"
   ],
-  "cortex-ingestion: LearningConfig": [
-   "packages/cortex-ingestion/src/assembly/learning.ts:62"
+  "cortex-io: jsonldDocument": [
+   "packages/cortex-io/src/export/formats/jsonld.ts:82"
   ],
-  "cortex-ingestion: LearningOutcome": [
-   "packages/cortex-ingestion/src/assembly/learning.ts:94"
+  "cortex-io: nquadsDocument": [
+   "packages/cortex-io/src/export/formats/ntriples.ts:33"
   ],
-  "cortex-ingestion: LearningRefusal": [
-   "packages/cortex-ingestion/src/assembly/learning.ts:77"
+  "cortex-io: ntriplesDocument": [
+   "packages/cortex-io/src/export/formats/ntriples.ts:27"
   ],
-  "cortex-ingestion: LearningStage": [
-   "packages/cortex-ingestion/src/assembly/learning.ts:74"
+  "cortex-io: oboFlatDocument": [
+   "packages/cortex-io/src/export/formats/obo.ts:58"
   ],
-  "cortex-ingestion: MAX_INFLATED_BYTES": [
-   "packages/cortex-ingestion/src/archive/inflate.ts:30"
+  "cortex-io: oboGraphsDocument": [
+   "packages/cortex-io/src/export/formats/obo.ts:134"
   ],
-  "cortex-ingestion: NormalisedChunkKind": [
-   "packages/cortex-ingestion/src/spi/contracts.ts:106"
+  "cortex-io: oboGraphsYaml": [
+   "packages/cortex-io/src/export/formats/obo.ts:159"
   ],
-  "cortex-ingestion: PairedGateOptions": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:355"
+  "cortex-io: okfFiles": [
+   "packages/cortex-io/src/export/formats/okf.ts:230"
   ],
-  "cortex-ingestion: PairedGateOutcome": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:362"
+  "cortex-io: parseAccept": [
+   "packages/cortex-io/src/export/negotiate.ts:43"
   ],
-  "cortex-ingestion: ProposalAssembly": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:386"
+  "cortex-io: parseDelimitedLine": [
+   "packages/cortex-io/src/ingestion/adapters/structured/delimited.ts:42"
   ],
-  "cortex-ingestion: ProposalInput": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:380"
+  "cortex-io: rdfxmlDocument": [
+   "packages/cortex-io/src/export/formats/rdfxml.ts:104"
   ],
-  "cortex-ingestion: ProposalPolicy": [
-   "packages/cortex-ingestion/src/assembly/certificate.ts:416"
+  "cortex-io: renderOwlFunctional": [
+   "packages/cortex-io/src/export/formats/owl.ts:321"
   ],
-  "cortex-ingestion: RegistryOutcome": [
-   "packages/cortex-ingestion/src/spi/contracts.ts:260"
+  "cortex-io: renderOwlManchester": [
+   "packages/cortex-io/src/export/formats/owl.ts:516"
   ],
-  "cortex-ingestion: ShapeCheckAssembly": [
-   "packages/cortex-ingestion/src/assembly/shapes.ts:60"
+  "cortex-io: renderOwlXml": [
+   "packages/cortex-io/src/export/formats/owl.ts:393"
   ],
-  "cortex-ingestion: ShapeCheckOptions": [
-   "packages/cortex-ingestion/src/assembly/shapes.ts:53"
+  "cortex-io: shaclDocument": [
+   "packages/cortex-io/src/export/formats/shacl.ts:72"
   ],
-  "cortex-ingestion: SourceBlob": [
-   "packages/cortex-ingestion/src/spi/contracts.ts:57"
+  "cortex-io: shaclQuads": [
+   "packages/cortex-io/src/export/formats/shacl.ts:33"
   ],
-  "cortex-ingestion: SourceConnector": [
-   "packages/cortex-ingestion/src/spi/contracts.ts:189"
+  "cortex-io: shortenIri": [
+   "packages/cortex-io/src/export/terms.ts:145"
   ],
-  "cortex-ingestion: TelemetrySink": [
-   "packages/cortex-ingestion/src/spi/contracts.ts:232"
+  "cortex-io: skosDocument": [
+   "packages/cortex-io/src/export/formats/skos.ts:101"
   ],
-  "cortex-ingestion: UnreadShapeReading": [
-   "packages/cortex-ingestion/src/assembly/shapes.ts:50"
+  "cortex-io: skosQuads": [
+   "packages/cortex-io/src/export/formats/skos.ts:30"
   ],
-  "cortex-ingestion: ValueCount": [
-   "packages/cortex-ingestion/src/catalog/catalog.ts:23"
+  "cortex-io: sniffDelimited": [
+   "packages/cortex-io/src/ingestion/adapters/structured/delimited.ts:74"
   ],
-  "cortex-ingestion: ZIP_MAX_ENTRIES": [
-   "packages/cortex-ingestion/src/archive/zip.ts:28"
+  "cortex-io: sparqlCsvDocument": [
+   "packages/cortex-io/src/export/formats/sparql.ts:134"
   ],
-  "cortex-ingestion: ZipEntry": [
-   "packages/cortex-ingestion/src/archive/zip.ts:31"
+  "cortex-io: sparqlJsonDocument": [
+   "packages/cortex-io/src/export/formats/sparql.ts:49"
   ],
-  "cortex-ingestion: ZipEntryRead": [
-   "packages/cortex-ingestion/src/archive/zip.ts:45"
+  "cortex-io: sparqlTsvDocument": [
+   "packages/cortex-io/src/export/formats/sparql.ts:147"
   ],
-  "cortex-ingestion: ZipRead": [
-   "packages/cortex-ingestion/src/archive/zip.ts:40"
+  "cortex-io: sparqlXmlDocument": [
+   "packages/cortex-io/src/export/formats/sparql.ts:96"
   ],
-  "cortex-ingestion: parseDelimitedLine": [
-   "packages/cortex-ingestion/src/adapters/structured/delimited.ts:42"
+  "cortex-io: tsvDocument": [
+   "packages/cortex-io/src/export/formats/tabular.ts:52"
   ],
-  "cortex-ingestion: sniffDelimited": [
-   "packages/cortex-ingestion/src/adapters/structured/delimited.ts:74"
+  "cortex-io: turtleTriples": [
+   "packages/cortex-io/src/export/formats/turtle.ts:74"
   ],
-  "cortex-ingestion: visibleText": [
-   "packages/cortex-ingestion/src/adapters/text/html.ts:250"
+  "cortex-io: visibleText": [
+   "packages/cortex-io/src/ingestion/adapters/text/html.ts:250"
   ],
   "cortex-memory: ANSWER_REFUSAL_REASONS": [
    "packages/cortex-memory/src/envelope.ts:77"

@@ -4,7 +4,7 @@
  * ## Why this exists
  *
  * The formats the declared widening path names after PDF -- DOCX, XLSX, PPTX, ODF -- are ZIP
- * containers whose parts are DEFLATE streams. `cortex-ingestion` is pure: its decoders take bytes
+ * containers whose parts are DEFLATE streams. `cortex-io` is pure: its decoders take bytes
  * and return chunks with no I/O and no Node builtins, so the platform's `zlib` is not available to
  * them and a host cannot be asked for an async decompressor without changing the SPI's synchronous
  * shape. A small inflater keeps that boundary intact and makes the decoder run identically in a

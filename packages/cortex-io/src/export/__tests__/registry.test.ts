@@ -84,7 +84,7 @@ describe('exportKnowledge', () => {
     } catch (error) {
       expect(error).toBeInstanceOf(ExportError);
       expect((error as ExportError).code).toBe('unsupported-format');
-      expect((error as Error).message).toBe('format "nope" is not exported by cortex-export');
+      expect((error as Error).message).toBe('format "nope" is not exported by cortex-io');
     }
     try {
       exportKnowledge(graph, 'ntriples', { variant: 'full' });

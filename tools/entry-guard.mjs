@@ -193,10 +193,32 @@ const PLAN = {
     { entry: 'src/index.ts', portable: true },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],
-  // The export package is a pure serialiser layer: JSON-in, text-out, no clock, no I/O, no
-  // `node:` builtin. The root entry is what a browser portal or a server route imports, so the
-  // portable walk is the contract a browser bundle can rely on as well.
-  'packages/cortex-export': [{ entry: 'src/index.ts', portable: true }],
+  // The io package is the pure exchange layer: bytes-in-chunks-out and values-in-text-out, no
+  // clock, no I/O, no model and no `node:` builtin on any entry. The root barrel and the two
+  // direction subpaths are what a browser portal or a server route imports, so the portable walk
+  // is the contract a browser bundle can rely on as well.
+  'packages/cortex-io': [
+    // Round 186 merged cortex-ingestion and cortex-export into one package; the three entries are
+    // pure: bytes-in-chunks-out and values-in-text-out, no clock, no I/O, no node: builtin. The
+    // sizes are the sum of the two former packages, so the two larger entries carry their own
+    // budget by the same 1.08 headroom rule used for the product entry.
+    {
+      entry: 'src/index.ts',
+      portable: true,
+      // Measured 462,066 B (451 KiB) on the round of the merge; 451 x 1.08 = 487.1 KiB, recorded
+      // as 487 so the budget stays under its own arithmetic.
+      budget: 487 * 1024,
+    },
+    {
+      entry: 'src/ingestion/index.ts',
+      portable: true,
+      // Measured 38 files, 340,116 B (332 KiB) on the round of the merge; 332 x 1.08 = 358.6 KiB,
+      // recorded as 358. An accidental dependency (an ONNX runtime or a native driver) is orders of
+      // magnitude over this; a node: builtin fails the portable walk before size is consulted.
+      budget: 358 * 1024,
+    },
+    { entry: 'src/export/index.ts', portable: true },
+  ],
   'packages/cortex-storage': [
     { entry: 'src/index.ts', portable: true },
     // The browser entries are guarded as well, and more strictly than by name: they must not reach

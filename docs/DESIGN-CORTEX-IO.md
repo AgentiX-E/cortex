@@ -1,0 +1,122 @@
+# Cortex IO: one exchange package, two directions, one contract
+
+**Status:** round 186. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
+the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
+root barrel re-exports both. The public symbols are unchanged; the only contract change is the
+specifier a consumer imports from.
+
+## 1. Why one package instead of two
+
+The two halves had grown into one contract with two ends. A decoder produces a `GraphInput` or
+`TableInput` the serialisers accept, the content-negotiation catalog names input kinds the
+ingestion side knows how to read, and the playground imports both directions on the same routes
+(`POST /api/upload`, `POST /api/convert`, `GET /api/export`). Keeping them in separate packages
+made every round touch two manifests, two lockfile entries, two install-smoke legs and two
+coverage rows for a single dependency edge: both depended on `@agentix-e/cortex-core` and on
+nothing else. One package with two internal barrels keeps the boundary that matters — bytes to
+chunks on one side, values to text on the other, neither judging semantics — without duplicating
+the packaging surface.
+
+What did not merge is the reviewer's ability to see the two directions apart: the direction
+barrels stay separate modules (`src/ingestion/index.ts`, `src/export/index.ts`) and are exported as
+subpaths (`@agentix-e/cortex-io/ingestion`, `@agentix-e/cortex-io/export`). A host that only
+ingests can import the ingestion subpath and pay for only that closure.
+
+## 2. Layout
+
+| Path | Role |
+|---|---|
+| `src/index.ts` | Root barrel: `export *` of both directions |
+| `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
+| `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the eighteen built-ins) |
+| `src/ingestion/adapters/` | The eighteen built-in decoders |
+| `src/ingestion/assembly/` | The gates: learning, grounding, ontology, consistency, closure, shapes, query, certificate |
+| `src/export/index.ts` | Serialising direction: model, catalog, negotiation, writers |
+| `src/export/formats/` | The writers behind `exportKnowledge` |
+| `src/export/catalog.ts` | The single table of twenty-one formats (media type, extension, input kinds, variants) |
+
+## 3. The contract a new source format implements
+
+A host adds a format by calling `createRegistry([...])` with its own adapter; built-ins go through
+the same entry with the same validation and collision rules, so a host adapter has no privilege a
+built-in lacks. An adapter declares:
+
+1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
+   `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
+   `obo`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
+2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
+   so a host can choose a path without sniffing bytes itself;
+3. a `decode(blob, context)` returning chunks whose `text` is exactly the code-point slice named
+   by `span`, or a `Refusal` naming one of the closed reasons — data problems are never throws.
+
+The export half mirrors the same shape: `exportMetadata()` publishes the catalog a host renders in
+`OPTIONS`, `exportKnowledge(input, format, options)` is a total function from a discriminated input
+to text, and every refusal is an `ExportError` with a closed `code`.
+
+## 4. Format coverage today
+
+**Input — eighteen built-in formats.** Twenty-four input formats are in scope for the product
+roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
+`JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
+JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
+(CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
+traces and Open Knowledge Format. Five of the twenty-four are implemented as graph/ontology
+decoders (`turtle`, `ntriples`, `nquads`, `trig`, `obo`); thirteen general corpus formats (`csv`,
+`tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`,
+`sql`) cover the table and document side.
+
+**Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
+OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
+XML, CSV and TSV; tabular CSV and TSV; OKF v0.3 bundles with trust signals and `log.md`; OBO Flat
+File 1.4, OBO Graphs JSON and OBO Graphs YAML.
+
+## 5. Self-built versus npm dependencies
+
+Every decoder and every serialiser is self-built; the package has exactly one runtime dependency,
+`@agentix-e/cortex-core`. The decision is not NIH:
+
+1. **The anchor invariant is not exportable from a parser library.** Every decoded chunk must carry
+   a code-point `span` into the decoded text with `text === slice(source, span)`, enforced at the
+   boundary. General parsers hand back an AST without source offsets in code points.
+2. **Refusals are a typed surface.** A host has to tell "two lines refused: unclosed quote at 37"
+   from "decoded"; parser libraries throw, and mapping their errors onto a closed reason vocabulary
+   would still leave the exact case unknown.
+3. **Coverage and determinism.** The vitest per-file gate holds every source file at 95% on four
+   dimensions; third-party parser code is neither measured by that gate nor deterministic across
+   versions.
+4. **What npm is used for**: only as a dev-time oracle outside the runtime. `rdflib` 7.6, `PyYAML`,
+   `obonet` and the official W3C `rdf-tests` suite judge the emitted text in
+   `tools/__tests__/test_export_interop.py` and `tools/w3c-rdf-suite.py`; they never ship.
+
+If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
+injected port the host supplies, not a runtime dependency added to this package — the same pattern
+`cortex-ai` uses for model providers.
+
+## 6. Evidence gates
+
+- `packages/cortex-io` — 55 source files, 447 tests (340 ingestion + 107 export), 100/100/100/100
+  per-file coverage.
+- W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 676/827 across the four decoders, export
+  round-trip 2,452/2,484 with zero failures.
+- `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
+  against rdflib, PyYAML and obonet rather than against this package's own expectations.
+- `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
+  are portable closures with no `node:` builtin.
+- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 180 files, 364 KiB).
+
+## 7. What the merge changed outside the package
+
+- `cortex-playground` depends on one package (`@agentix-e/cortex-io`) and its `tsconfig.json`
+  references it once; the source imports are unchanged except for the specifier.
+- `tools/`: `entry-guard.mjs` guards all three entries; `install-smoke.mjs` packs seven packages;
+  `w3c-rdf-suite.py`, `cortex-ingest.mjs` and the interop fixtures import from the built
+  `cortex-io` entry; the export-census baseline is regenerated with `cortex-io/` paths and the same
+  1,353 orphans in 34 groups; the coverage baseline re-keys the moved files and exempts the new
+  root barrel.
+- `packages/cortex-ingestion` and `packages/cortex-export` no longer exist in the tree. Historical
+  design documents keep their package names: `docs/DESIGN-INGESTION-AND-PLAYGROUND.md` and
+  `docs/DESIGN-EXPORT.md` describe the two halves, which now live at `src/ingestion/` and
+  `src/export/`.

@@ -774,7 +774,7 @@ describe('capability export route', () => {
     const unknown = await fetch(`${server.url}/api/export?format=unknown`);
     expect(unknown.status).toBe(400);
     expect(await unknown.json()).toEqual({
-      error: 'format "unknown" is not exported by cortex-export',
+      error: 'format "unknown" is not exported by cortex-io',
     });
 
     const nonGraph = await fetch(`${server.url}/api/export?format=sparql-json`);
@@ -927,7 +927,7 @@ describe('upload convert route', () => {
     });
     expect(unknown.status).toBe(400);
     expect(await unknown.json()).toEqual({
-      error: 'format "unknown" is not exported by cortex-export',
+      error: 'format "unknown" is not exported by cortex-io',
     });
 
     const mismatch = await fetch(`${server.url}/api/convert?name=a.csv&format=turtle`, {

@@ -92,7 +92,7 @@ import {
   sealCertificate,
   termMentions,
   verifyCertificate,
-} from '../packages/cortex-ingestion/dist/index.js';
+} from '../packages/cortex-io/dist/index.js';
 import {
   EMPTY_LEDGER,
   append,

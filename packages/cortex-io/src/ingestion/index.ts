@@ -1,5 +1,5 @@
 /**
- * `@agentix-e/cortex-ingestion` — the extraction layer that hands `cortex-core`'s pure kernels
+ * `@agentix-e/cortex-io` — the extraction layer that hands `cortex-core`'s pure kernels
  * declared, anchored input.
  *
  * Nothing exported here judges semantics: decoders produce spans and cells, the registry resolves

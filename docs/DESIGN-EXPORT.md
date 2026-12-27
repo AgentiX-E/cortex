@@ -1,6 +1,11 @@
 # Export: values to exchange syntaxes, and one catalog for content negotiation
 
-**Status:** round 185. `packages/cortex-export` is the second carrier package beside
+**Status:** round 186. The former `packages/cortex-export` is now the `src/export/` half of
+`packages/cortex-io` (alongside the ingestion half at `src/ingestion/`), re-exported from the root
+barrel and the `./export` subpath; the serialisers, catalog and negotiation described here are
+unchanged. See `docs/DESIGN-CORTEX-IO.md` for the merge.
+
+Recorded at round 185: `packages/cortex-export` is the second carrier package beside
 `cortex-ingestion`: ingestion turns bytes into anchored chunks and ontology values, this package
 turns those values back into text another tool can read. It exports twenty-one formats through one
 entry (`exportKnowledge`), publishes the catalog it dispatches on (`exportMetadata`) and answers

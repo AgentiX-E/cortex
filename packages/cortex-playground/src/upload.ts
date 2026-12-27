@@ -1,15 +1,15 @@
 /**
  * Upload readings: one file in, the ingestion verdict and a validated component view out.
  *
- * The portal does not decode anything itself. `readUpload` hands the bytes to `cortex-ingestion`'s
+ * The portal does not decode anything itself. `readUpload` hands the bytes to `cortex-io`'s
  * `ingest` over the built-in registry and turns the outcome into a flat record a view can render:
  * counts, format names and refusal reasons from closed vocabularies, never chunk text. Chunk text
  * is the source's own bytes; a component tree is exactly where untrusted text would become markup,
  * so it stays out of the tree and `uploadComponent` names only vocabulary values.
  */
 
-import { ingest } from '@agentix-e/cortex-ingestion';
-import type { NormalisedChunk, Refusal, TableCatalog } from '@agentix-e/cortex-ingestion';
+import { ingest } from '@agentix-e/cortex-io';
+import type { NormalisedChunk, Refusal, TableCatalog } from '@agentix-e/cortex-io';
 import type { TreeNode } from './components.js';
 
 /** The chunk kinds a reading counts, in the order the SPI declares them. */

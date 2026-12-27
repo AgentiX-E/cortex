@@ -46,7 +46,7 @@ def ingest(path: Path) -> tuple[int, dict]:
 
 def decode(text: str) -> dict:
     script = (
-        "import { sqlAdapter } from './packages/cortex-ingestion/dist/index.js';\n"
+        "import { sqlAdapter } from './packages/cortex-io/dist/index.js';\n"
         "const bytes = new TextEncoder().encode(process.argv[1]);\n"
         "const outcome = sqlAdapter.decoder.decode(\n"
         "  { ref: { uri: 'schema.sql', tenant: 'T', workspace: 'W' }, bytes },\n"

@@ -1,6 +1,6 @@
 # @agentix-e/cortex-playground
 
-The portal over `cortex-ingestion` and the kernel: a closed component catalogue, the capability map,
+The portal over `cortex-io` and the kernel: a closed component catalogue, the capability map,
 idempotent human approvals, the AG-UI run surface that carries an approval pause and its resume,
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
@@ -154,7 +154,7 @@ caller that holds the key then seals the approval token with `signApproval` and 
 
 ## Upload readings and the portal app
 
-`readUpload(fileName, bytes)` hands a file's bytes to `cortex-ingestion`'s `ingest` over the built-in
+`readUpload(fileName, bytes)` hands a file's bytes to `cortex-io`'s `ingest` over the built-in
 decoders and returns a flat reading: the format id and version, the source hash, chunk and anchor
 counts, chunk kinds, a table summary by column kind and every refusal. Chunk text is never put in a
 reading's component view — a tree names counts, built-in format ids and closed-vocabulary reasons
@@ -231,7 +231,7 @@ await server.close();
 
 `capabilityGraph(tiles)` projects the capability tiles into a graph (one typed, labelled node per
 capability with its state, gate and dimension values); `GET /api/export` serves that graph through
-`@agentix-e/cortex-export` with `?format=` or `Accept` content negotiation (RFC 9110, including the
+`@agentix-e/cortex-io` with `?format=` or `Accept` content negotiation (RFC 9110, including the
 SKOS/SHACL `profile` parameter) and `?variant=` selection — a `graph` format such as `turtle`,
 `ntriples`, `rdfxml`, `jsonld`, `trig`, `nquads`, `owl-functional`, `owl-xml` or `manchester`.
 An unknown format, a non-graph format, an unknown variant or an unacceptable `Accept` answers a
@@ -249,7 +249,7 @@ console.log(graph.quads.length);
 ### Upload-to-export conversion
 
 `convertUpload(fileName, bytes)` runs an uploaded file through the same `ingest` the upload reading
-uses, then `toExportInput(chunks)` maps the decoded chunks onto the `cortex-export` input: row
+uses, then `toExportInput(chunks)` maps the decoded chunks onto the `cortex-io` export input: row
 chunks with cells become a `TableInput` (columns in first-seen order); symbol chunks carrying
 `subject`, `predicate` and `object` labels become a `GraphInput`, rebuilding blank nodes and
 typed/tagged literals as core `Term`s and keeping a `graph` label as a named graph; any other mix

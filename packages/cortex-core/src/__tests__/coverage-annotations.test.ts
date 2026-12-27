@@ -402,13 +402,14 @@ describe('the coverage-ignore annotation set is pinned', () => {
     // annotations to scan yet, and the list is still a deliberate edit so a seventh cannot
     // arrive unscanned. `cortex-playground` was added when it landed in round 175, making
     // eight, and it carries no ignore annotations either. `cortex-export` was added when it
-    // landed in round 184, making nine, and it carries no ignore annotations either.
+    // landed in round 184, making nine; round 186 merged `cortex-ingestion` and
+    // `cortex-export` into `cortex-io`, making seven, and the merged package carries no
+    // ignore annotations either.
     expect([...packages].sort()).toEqual([
       'cortex-ai',
       'cortex-core',
       'cortex-eval',
-      'cortex-export',
-      'cortex-ingestion',
+      'cortex-io',
       'cortex-memory',
       'cortex-playground',
       'cortex-storage',

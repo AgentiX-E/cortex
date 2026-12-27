@@ -33,7 +33,7 @@ def ingest(path: Path) -> subprocess.CompletedProcess[str]:
 def texts(path: Path) -> list[str]:
     script = (
         "import { readFile } from 'node:fs/promises';\n"
-        "import { parquetAdapter } from './packages/cortex-ingestion/dist/index.js';\n"
+        "import { parquetAdapter } from './packages/cortex-io/dist/index.js';\n"
         "const bytes = new Uint8Array(await readFile(process.argv[1]));\n"
         "const outcome = parquetAdapter.decoder.decode(\n"
         "  { ref: { uri: 'table.parquet', tenant: 'T', workspace: 'W' }, bytes },\n"

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { NormalisedChunk } from '@agentix-e/cortex-ingestion';
+import type { NormalisedChunk } from '@agentix-e/cortex-io';
 
 import { convertUpload, toExportInput } from '../transfer.js';
 

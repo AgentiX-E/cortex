@@ -519,11 +519,11 @@ def category(orphan: str) -> str:
     _, rest = orphan.split(": ", 1)
     symbol = rest.split(" (", 1)[0]
     path = rest.split("(")[1].split(":")[0]
-    if "cortex-export/" in path:
+    if "cortex-io/src/export/" in path:
         return "export-surface"
-    if "cortex-ingestion/src/assembly/" in path:
+    if "cortex-io/src/ingestion/assembly/" in path:
         return "ingestion-assembly-surface"
-    if "cortex-ingestion/" in path:
+    if "cortex-io/src/ingestion/" in path:
         return "ingestion-spi-surface"
     if "cortex-playground/" in path:
         return "playground-surface"

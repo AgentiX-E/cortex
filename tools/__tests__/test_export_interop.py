@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export interop: the RDF, SPARQL-result, OKF and OBO documents `cortex-export` writes are read
+"""Export interop: the RDF, SPARQL-result, OKF and OBO documents `cortex-io` writes are read
 back by foreign implementations.
 
 The vitest suites pin the exact bytes of every serialiser against inputs built in JavaScript.
@@ -11,7 +11,7 @@ packages, then:
 - `rdflib`'s four SPARQL 1.1 result parsers read JSON, XML, CSV and TSV (and ASK JSON/XML);
 - `yaml` reads the OKF frontmatter and checks the bundle contract (version, type, links);
 - `obonet` reads the OBO flat file, including its Typedef frame, and checks nodes and edges;
-- the `cortex-ingestion` Turtle decoder reads the exported Turtle back and its resolved labels
+- the `cortex-io` Turtle decoder reads the exported Turtle back and its resolved labels
   form a graph isomorphic to the one `rdflib` parses from the same text.
 
 The last test is the round trip between the two product-side packages: exporter -> bytes ->
@@ -42,8 +42,8 @@ EX = "http://example.org/"
 
 NODE_ARTIFACTS = r"""
 import { iri, literal } from './packages/cortex-core/dist/ontology/index.js';
-import { exportKnowledge, exportMetadata, negotiate } from './packages/cortex-export/dist/index.js';
-import { ntriplesAdapter, oboAdapter, trigAdapter, turtleAdapter } from './packages/cortex-ingestion/dist/index.js';
+import { exportKnowledge, exportMetadata, negotiate } from './packages/cortex-io/dist/index.js';
+import { ntriplesAdapter, oboAdapter, trigAdapter, turtleAdapter } from './packages/cortex-io/dist/index.js';
 
 const EX = 'http://example.org/';
 const blank = (label) => ({ kind: 'blank', label });

@@ -230,12 +230,12 @@ async function renderApp() {
     '<body>\n' +
     '<main class="pg-portal">\n' +
     '<h1>Cortex playground</h1>\n' +
-    '<p class="pg-lead">A local portal over cortex-ingestion, the closed component catalogue and ' +
+    '<p class="pg-lead">A local portal over cortex-io, the closed component catalogue and ' +
     'the approval token. Files are read in this tab; the page has no network permission.</p>\n' +
     '<section class="pg-app" id="portal-app">\n' +
     '<section class="pg-card" id="upload-card">\n' +
     '<h2>Upload a file</h2>\n' +
-    '<p>Decoded in this tab by the built-in cortex-ingestion decoders: csv, tsv, jsonl, markdown, ' +
+    '<p>Decoded in this tab by the built-in cortex-io decoders: csv, tsv, jsonl, markdown, ' +
     'transcript, html.</p>\n' +
     '<input id="upload-input" type="file">\n' +
     '<div id="upload-result" class="pg-result"></div>\n' +

@@ -77,8 +77,7 @@ const PACKAGES = [
   'cortex-ai',
   'cortex-eval',
   'cortex-memory',
-  'cortex-ingestion',
-  'cortex-export',
+  'cortex-io',
   'cortex-playground',
 ];
 

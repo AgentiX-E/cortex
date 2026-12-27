@@ -81,10 +81,7 @@ export function exportKnowledge(
   options: ExportOptions = {},
 ): ExportArtifact {
   if (!Object.hasOwn(EXPORT_CATALOG, format)) {
-    throw new ExportError(
-      'unsupported-format',
-      `format "${format}" is not exported by cortex-export`,
-    );
+    throw new ExportError('unsupported-format', `format "${format}" is not exported by cortex-io`);
   }
   const info = EXPORT_CATALOG[format];
   const variant = options.variant ?? info.variants[0];

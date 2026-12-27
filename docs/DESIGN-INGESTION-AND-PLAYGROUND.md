@@ -1,6 +1,10 @@
 # Ingestion and playground: extraction as a carrier, judgement in the kernel, a portal over both
 
-**Status:** the planned slices landed through round 185. Round 169: `@agentix-e/cortex-ingestion` exists as
+**Status:** the planned slices landed through round 185; round 186 merged `cortex-ingestion` and
+`cortex-export` into one exchange package, `@agentix-e/cortex-io` (`packages/cortex-io/src/ingestion/`
+and `packages/cortex-io/src/export/`), with the same public symbols on its root barrel and on the
+`./ingestion` and `./export` subpaths. The ingestion and portal slices below are unchanged in content;
+references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`

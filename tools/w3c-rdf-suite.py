@@ -7,7 +7,7 @@ serialiser behave on the industry's own suite?". This tool reads the official `w
 `rdf/rdf11` manifests and produces one JSON reading with two sections:
 
 - **decoding**: every positive, negative and eval case of `rdf-turtle`, `rdf-n-triples`,
-  `rdf-n-quads` and `rdf-trig` is fed to the matching `cortex-ingestion` decoder through the built
+  `rdf-n-quads` and `rdf-trig` is fed to the matching `cortex-io` decoder through the built
   `dist`. A positive case passes when no `decode-failed` refusal is reported (an `empty` refusal on
   an empty or comment-only document is syntax-valid and counted separately); a negative case
   passes when at least one refusal is reported; an eval case passes when it decodes without hard
@@ -67,9 +67,9 @@ FAILURE_SAMPLES = 5
 
 NODE_DRIVER = r"""
 import { readFileSync } from 'node:fs';
-import { nquadsAdapter, ntriplesAdapter, trigAdapter, turtleAdapter } from './packages/cortex-ingestion/dist/index.js';
+import { nquadsAdapter, ntriplesAdapter, trigAdapter, turtleAdapter } from './packages/cortex-io/dist/index.js';
 import { convertUpload } from './packages/cortex-playground/dist/index.js';
-import { exportKnowledge } from './packages/cortex-export/dist/index.js';
+import { exportKnowledge } from './packages/cortex-io/dist/index.js';
 
 const adapters = { ntriples: ntriplesAdapter, nquads: nquadsAdapter, turtle: turtleAdapter, trig: trigAdapter };
 const FORMATS = ['turtle', 'ntriples', 'nquads', 'trig', 'rdfxml', 'jsonld'];
@@ -526,7 +526,7 @@ def build_reading(root: Path) -> dict:
 
 
 def render(reading: dict) -> str:
-    lines = ['W3C RDF 1.1 suite reading (decoding: cortex-ingestion, export: rdflib round-trip)']
+    lines = ['W3C RDF 1.1 suite reading (decoding: cortex-io, export: rdflib round-trip)']
     for suite, row in reading['decoding'].items():
         lines.append(
             f'  {suite:<14} {row["passed"]:>3}/{row["total"]:<3} '

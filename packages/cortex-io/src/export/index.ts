@@ -1,5 +1,5 @@
 /**
- * `@agentix-e/cortex-export` — serialisers from cortex values to exchange syntaxes.
+ * `@agentix-e/cortex-io` — serialisers from cortex values to exchange syntaxes.
  *
  * `exportKnowledge(input, format, options)` writes one discriminated input (RDF quads, a table, a
  * SPARQL result, a SKOS scheme, SHACL shapes, an OKF bundle or an OBO document) in one of twenty

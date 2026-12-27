@@ -74,17 +74,21 @@
       "kind": "not-instrumented",
       "reason": "Excluded in `vitest.config.ts` and declaration-only in fact: every export is a `type` or an `interface`, and the file's own header records that a runtime export would void the exclusion. Absent from the report rather than uncovered."
     },
-    "cortex-export/src/index.ts": {
+    "cortex-io/src/export/index.ts": {
       "kind": "nothing-to-execute",
-      "reason": "The package entry point: `export ... from` only. A re-export produces no counter under the v8 provider, so the file reports 0/0 while every module it names is measured on its own entry. Round 184."
+      "reason": "The export direction barrel: `export ... from` only. A re-export produces no counter under the v8 provider, so the file reports 0/0 while every module it names is measured on its own entry. Round 184; moved here in round 186."
     },
-    "cortex-ingestion/src/index.ts": {
+    "cortex-io/src/index.ts": {
       "kind": "nothing-to-execute",
-      "reason": "The package entry point: `export ... from` only. A re-export produces no counter under the v8 provider, so the file reports 0/0 while every module it names is measured on its own entry. Round 169."
+      "reason": "The package root barrel: two `export * from` lines re-exporting the ingestion and export direction barrels. A re-export produces no counter under the v8 provider, so the file reports 0/0 while every module it names is measured on its own entry. Round 186."
     },
-    "cortex-ingestion/src/spi/contracts.ts": {
+    "cortex-io/src/ingestion/index.ts": {
       "kind": "nothing-to-execute",
-      "reason": "The SPI contract file: type declarations only (`SourceRef`, `NormalisedChunk`, `Decoder`, `FormatDetector`, `IngestionPorts` and the rest) plus a closed refusal-reason union, all erased at compile time. It emits no runtime code; the behaviour that uses these shapes is measured in `ingest.ts`, `registry.ts` and `anchors`. Round 169."
+      "reason": "The ingestion direction barrel: `export ... from` only. A re-export produces no counter under the v8 provider, so the file reports 0/0 while every module it names is measured on its own entry. Round 169; moved here in round 186."
+    },
+    "cortex-io/src/ingestion/spi/contracts.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "The SPI contract file: type declarations only (`SourceRef`, `NormalisedChunk`, `Decoder`, `FormatDetector`, `IngestionPorts` and the rest) plus a closed refusal-reason union, all erased at compile time. It emits no runtime code; the behaviour that uses these shapes is measured in `ingest.ts`, `registry.ts` and `anchors`. Round 169; moved here in round 186."
     },
     "cortex-memory/src/coevolution/index.ts": {
       "kind": "nothing-to-execute",

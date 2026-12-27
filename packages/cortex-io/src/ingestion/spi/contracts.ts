@@ -1,5 +1,5 @@
 /**
- * The SPI contracts `cortex-ingestion` is built on.
+ * The SPI contracts `cortex-io` is built on.
  *
  * ## Where the boundary is drawn
  *

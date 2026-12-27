@@ -1,5 +1,5 @@
 /**
- * Upload-to-export transfer: turn one uploaded file into a `cortex-export` input.
+ * Upload-to-export transfer: turn one uploaded file into a `cortex-io` export input.
  *
  * A portal that only reports how many chunks a file produced stops at the question "did it
  * parse?". The next question a person asks is "can I take that knowledge elsewhere?" — as a table,
@@ -17,10 +17,10 @@
  * chunks and the end-to-end routes with real uploads.
  */
 
-import type { GraphInput, TableInput } from '@agentix-e/cortex-export';
+import type { GraphInput, TableInput } from '@agentix-e/cortex-io';
 import type { Quad, Term } from '@agentix-e/cortex-core/ontology';
-import { ingest } from '@agentix-e/cortex-ingestion';
-import type { NormalisedChunk } from '@agentix-e/cortex-ingestion';
+import { ingest } from '@agentix-e/cortex-io';
+import type { NormalisedChunk } from '@agentix-e/cortex-io';
 
 const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
 const RDF_LANG_STRING = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString';

@@ -3,10 +3,10 @@
 `tools/w3c-rdf-suite.py` reads the official `w3c/rdf-tests` `rdf/rdf11` manifests and drives the
 built packages through Node:
 
-- `cortex-ingestion`'s `ntriples`, `nquads`, `turtle` and `trig` decoders over every positive,
+- `cortex-io`'s `ntriples`, `nquads`, `turtle` and `trig` decoders over every positive,
   negative and eval case of their suites, with eval graphs compared to the manifest's expected
   result through `rdflib`;
-- `cortex-playground`'s `convertUpload` plus `cortex-export` over all 414 eval result files and six
+- `cortex-playground`'s `convertUpload` plus `cortex-io` over all 414 eval result files and six
   RDF syntaxes, each read back by `rdflib` and compared to the original graph.
 
 The suite is downloaded on demand and the test skips by name when it cannot be reached; the

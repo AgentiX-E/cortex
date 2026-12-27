@@ -1,5 +1,5 @@
 /**
- * The value contract of `cortex-export`.
+ * The value contract of `cortex-io`.
  *
  * Export is the other half of ingestion: ingestion turns bytes into spans and frames, the ontology
  * layer judges them as `Term`/`Quad` values, and this package turns those values back into text

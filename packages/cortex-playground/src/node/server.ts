@@ -35,8 +35,8 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-import type { ExportFormatInfo, GraphInput } from '@agentix-e/cortex-export';
-import { exportKnowledge, exportMetadata, negotiate } from '@agentix-e/cortex-export';
+import type { ExportFormatInfo, GraphInput } from '@agentix-e/cortex-io';
+import { exportKnowledge, exportMetadata, negotiate } from '@agentix-e/cortex-io';
 import { approvalInterrupt, pauseForApproval, validateResume } from '../agui.js';
 import type { AguiEvent, ResumeInput } from '../agui.js';
 import type { ApprovalDecision } from '../approval.js';
@@ -240,7 +240,7 @@ function resolveExport(
   } else {
     requestedRow = EXPORT_ROWS.get(requested);
     if (requestedRow === undefined) {
-      throw new HttpProblem(400, `format "${requested}" is not exported by cortex-export`);
+      throw new HttpProblem(400, `format "${requested}" is not exported by cortex-io`);
     }
   }
   if (!requestedRow.inputKinds.includes('graph')) {
@@ -365,10 +365,7 @@ export function createPlaygroundHandler(
       } else {
         const found = EXPORT_ROWS.get(requestedFormat);
         if (found === undefined) {
-          throw new HttpProblem(
-            400,
-            `format "${requestedFormat}" is not exported by cortex-export`,
-          );
+          throw new HttpProblem(400, `format "${requestedFormat}" is not exported by cortex-io`);
         }
         row = found;
       }
