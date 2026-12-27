@@ -27,6 +27,7 @@ describe('package barrel', () => {
     expect(barrel.turtleAdapter.decoder).toBeDefined();
     expect(barrel.trigAdapter.decoder).toBeDefined();
     expect(barrel.rdfxmlAdapter.decoder).toBeDefined();
+    expect(barrel.jsonldAdapter.decoder).toBeDefined();
     expect(barrel.ntriplesAdapter.decoder).toBeDefined();
     expect(barrel.nquadsAdapter.decoder).toBeDefined();
     expect(barrel.oboAdapter.decoder).toBeDefined();

@@ -4,7 +4,7 @@
 `cortex-export` into one exchange package, `@agentix-e/cortex-io` (`packages/cortex-io/src/ingestion/`
 and `packages/cortex-io/src/export/`), with the same public symbols on its root barrel and on the
 `./ingestion` and `./export` subpaths. The ingestion and portal slices below are unchanged in content;
-references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 169: `@agentix-e/cortex-ingestion` exists as
+references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -122,6 +122,7 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `trig`       | one `symbol` chunk per triple | — | the Turtle subset plus `GRAPH label { … }`, `label { … }` and `[] { … }` blocks (`graph`, `graphKind` labels), `GRAPH` with no label refused, unclosed block refused at the opening brace |
 | `obo`        | one `symbol` chunk per `[Term]`/`[Typedef]`/`[Instance]` stanza, one `block` for the header | stanza tag → raw value | unknown stanza, missing/duplicate `id`, unterminated quote, non-quoted `def`/`synonym`, targetless `relationship`, line without a colon (`at line N`) |
 | `rdfxml`     | one `symbol` chunk per triple | — | RDF/XML 1.1: node and property elements, typed nodes, property attributes, `rdf:about`/`rdf:ID`/`rdf:nodeID`, `rdf:parseType` Resource/Collection/Literal, `rdf:li` numbering, `rdf:ID` reification, `xml:base`/`xml:lang` scoping, namespace inheritance; XML and RDF/XML syntax violations refused by name |
+| `jsonld`     | one `symbol` chunk per RDF quad projected from the expanded document | `subject`/`predicate`/`object`/`objectKind` (+ `objectDatatype`/`objectLanguage`/`graph` when present) | JSON-LD 1.1 expansion and to-RDF: local/remote/scoped contexts, `@base`/`@vocab`/`@import`/`@version`/`@propagate`, containers (`@list`/`@set`/`@index`/`@id`/`@type`/`@graph`/`@language`/`@direction`/`@nest`), `@reverse`, `@json`, `@included`, `@value`/`@language`/`@type`/`@index`/`@direction`; ill-formed documents, context and value-shape violations refused by name (`jsonld: <code>: …`) |
 
 `csv` and `tsv` are one implementation (`createDelimitedAdapter`): the format is a declaration of
 name, delimiter and extensions. `html` keeps the raw inner markup as the chunk's text because the
@@ -315,6 +316,24 @@ nested node elements and property attributes, `rdf:parseType` `Resource`/`Collec
 forbidden node/property/attribute name lists. RDF/XML is registered as `rdfxmlAdapter` after `trig`
 and exported from the barrel. The W3C RDF 1.1 suite reads 993/993 across the five syntaxes
 (`rdf-turtle` 313, `rdf-n-triples` 70, `rdf-n-quads` 87, `rdf-trig` 357, `rdf-xml` 166).
+
+Round 188 adds the twentieth built-in decoder, `jsonld`: JSON-LD 1.1 expansion over the positioned
+RFC 8259 reader in `src/ingestion/text/json.ts` (so every member keeps its UTF-16 origin and the
+quad's span is the member that produced it), local, remote (`loader` through `IngestionPorts`) and
+scoped contexts with `@base`/`@vocab`/`@language`/`@direction`/`@version`/`@propagate`/`@import`,
+all containers (`@list`, `@set`, `@index`, `@id`, `@type`, `@graph`, `@language`, `@direction`,
+`@nest`), `@reverse` (including a reverse term inside an `@reverse` container, which comes back
+positive), `@json` literals, `@included`, and the `@value`/`@type`/`@language`/`@index`/`@direction`
+shapes; `expand` → `toRdf` projects expanded nodes to quads (RDF collections for `@list`, blank
+nodes through the shared issuer, `i18n-datatype` for `@direction`, the 1.1 well-formed-IRI and
+language-tag filter, and drop-not-fail for ill-typed literals), and the adapter turns each quad into
+one `symbol` chunk with `subject`/`predicate`/`object`/`objectKind` and optional
+`objectDatatype`/`objectLanguage`/`graph` labels, anchored to the member that carried it. A
+malformed document is a `decode-failed` refusal whose detail begins `jsonld: <code>: <message>`; a
+document that expands to no quad is `empty`. Registered as `jsonldAdapter` after `rdfxml` and
+exported from the barrel together with `decodeJsonLd` and its options. The W3C JSON-LD 1.1 `toRdf`
+suite reads 468/468 (346 positive, 106 negative, 16 syntax) through `tools/w3c-jsonld-suite.py`, with
+the reading committed at `cortex-docs/evidence/w3c-jsonld-suite.json`.
 
 Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
 `span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
@@ -1290,21 +1309,25 @@ question is the portal's floor until the LLM proposer path is wired.
   conversion beyond re-reading the uploaded source and table-to-graph lifting; server
   authentication and multi-tenant isolation; the LLM proposer path and generative answers.
 
-## 12. Status after round 187
+## 12. Status after round 188
 
-- Packages: `cortex-io` — 57 gated source files, 471 tests (364 ingestion / 107 export) in 38 test
-  files, 100/100/100/100 per-file coverage; new `rdfxml.ts` (15 tests) and shared
-  `src/ingestion/text/iri.ts`; `turtle.ts` and `trig.ts` rewritten to the full Turtle/TriG 1.1
-  grammar; `rdfxmlAdapter` registered in `registry/builtin.ts` and exported from
-  `src/ingestion/index.ts`.
-- W3C RDF 1.1 suite reading (`tools/w3c-rdf-suite.py`, committed as `evidence/w3c-rdf-suite.json`
-  in `cortex-docs`): decoding **993/993** across all five syntaxes — `rdf-turtle` 313/313 (74
-  positive, 94 negative, 145 eval), `rdf-n-triples` 70/70 (41/29/0), `rdf-n-quads` 87/87
-  (53/34/0), `rdf-trig` 357/357 (99/115/143), `rdf-xml` 166/166 (40 negative, 126 eval); export
-  round-trip 2,452/2,484 with zero failures (unchanged).
-- Gates: `coverage:gate` 406 files on four dimensions (29 exempt, 0 ratcheted); export census
-  1,353 known orphans in 34 groups (no new orphans); `manual:check` 11 pages / 110 examples;
-  `docs:crosscheck` 82/83 (1 skipped); `pnpm check` exit 0.
+- Packages: `cortex-io` — 67 gated source files, 590 tests (483 ingestion / 107 export) in 44 test
+  files, per-file coverage ≥95 on all four dimensions (package mean 99.89/99.58/100.00/99.91);
+  new `src/ingestion/jsonld/` (`types.ts`, `context.ts`, `expand.ts`, `tordf.ts`) and
+  `adapters/structured/jsonld.ts` over the new positioned reader `src/ingestion/text/json.ts`;
+  `jsonldAdapter` registered in `registry/builtin.ts` and exported from `src/ingestion/index.ts`
+  with `decodeJsonLd`; 119 new tests in six files (`json-text` 8, `jsonld-types` 6,
+  `jsonld-context` 40, `jsonld-expand` 35, `jsonld-tordf` 16, `jsonld` 14); whole tree 11,482 tests
+  in 601 files across seven packages.
+- W3C JSON-LD 1.1 `toRdf` suite reading (`tools/w3c-jsonld-suite.py`, committed as
+  `evidence/w3c-jsonld-suite.json` in `cortex-docs`): **468/468** — 346 positive evaluations, 106
+  negative evaluations matched by specification error code, 16 positive syntax tests; reading
+  recorded through the built entry, `test_w3c_jsonld.py` (12 tests) pins the evidence file; W3C
+  RDF 1.1 decoding 993/993 and export round-trip 2,452/2,484 unchanged.
+- Gates: `coverage:gate` 412 files on four dimensions (29 exempt, 0 ratcheted); export census
+  1,361 known orphans in 34 groups (no new orphans); `install-smoke` 7 packages / 1,344 files /
+  5,657 KiB (`cortex-io` 204 files, 465 KiB); `manual:check` 11 pages / 110 examples; `docs:crosscheck`
+  82/83 (1 skipped); `test:tools` 4,703 passed / 50 skipped / 331 subtests; `pnpm check` exit 0.
 - Not yet: RDFa, OWL Functional, OWL/XML, SKOS, SPARQL results, SHACL, RIF/SWRL, R2RML, Common
   Logic/KIF, Topic Maps XTM, RuleML, BioPAX and OBO Graphs input decoders; DSN, Wiki, CodeGraph and
   plan-trace decoders; upload-to-export conversion beyond re-reading the uploaded source and

@@ -1,14 +1,16 @@
 # Cortex IO: one exchange package, two directions, one contract
 
-**Status:** round 187. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+**Status:** round 188. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
 and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
 the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
 root barrel re-exports both. The public symbols are unchanged; the only contract change is the
-specifier a consumer imports from. Round 187 completes the RDF 1.1 syntax set on the ingestion
-side: `turtle` and `trig` now read the full W3C grammar (long strings, property lists, collections,
-Unicode prefixed names, percent and `\` escapes, RFC 3986 base resolution) and a new `rdfxml`
-decoder reads RDF/XML 1.1, with shared IRI resolution in `src/ingestion/text/iri.ts`. The five RDF
-1.1 syntax suites read 993/993.
+specifier a consumer imports from. Round 187 completed the RDF 1.1 syntax set on the ingestion
+side: `turtle` and `trig` read the full W3C grammar (long strings, property lists, collections,
+Unicode prefixed names, percent and `\` escapes, RFC 3986 base resolution) and `rdfxml` reads
+RDF/XML 1.1, with shared IRI resolution in `src/ingestion/text/iri.ts`; the five RDF 1.1 syntax
+suites read 993/993. Round 188 adds the twentieth built-in decoder, `jsonld`: JSON-LD 1.1 context
+processing, expansion, node-map generation and RDF desugaring over a positioned RFC 8259 reader
+(`src/ingestion/text/json.ts`), with the W3C `w3c/json-ld-api` `toRdf` suite reading **468/468**.
 
 ## 1. Why one package instead of two
 
@@ -34,9 +36,9 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the nineteen built-ins) |
-| `src/ingestion/adapters/` | The nineteen built-in decoders |
-| `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning and RFC 3986 IRI resolution |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the twenty built-ins) |
+| `src/ingestion/adapters/` | The twenty built-in decoders |
+| `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution and the positioned RFC 8259 JSON reader |
 | `src/ingestion/assembly/` | The gates: learning, grounding, ontology, consistency, closure, shapes, query, certificate |
 | `src/export/index.ts` | Serialising direction: model, catalog, negotiation, writers |
 | `src/export/formats/` | The writers behind `exportKnowledge` |
@@ -50,7 +52,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `obo`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `obo`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -63,15 +65,26 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — nineteen built-in formats.** Twenty-four input formats are in scope for the product
+**Input — twenty built-in formats.** Twenty-four input formats are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
 (CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
-traces and Open Knowledge Format. Six of the twenty-four are implemented as graph/ontology
-decoders (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `obo`); thirteen general corpus formats (`csv`,
+traces and Open Knowledge Format. Seven of the twenty-four are implemented as graph/ontology
+decoders (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `obo`); thirteen general corpus formats (`csv`,
 `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`,
 `sql`) cover the table and document side.
+
+**JSON-LD input.** `jsonld` expands a JSON-LD 1.1 document against local, remote and scoped contexts
+and projects it to RDF quads, then normalises those quads onto the same positioned-chunk contract as
+the other graph decoders: each chunk is one quad whose `span` anchors the source member it came
+from and whose `text` is the code-point slice under that span, with `labels` carrying
+`subject`/`predicate`/`object`/`objectKind`, optional `objectDatatype`/`objectLanguage`, and `graph`
+for named graphs. `@list` becomes an RDF collection, `@reverse` becomes an inverted quad, blank
+nodes are issued through the shared issuer, and a malformed document is a `decode-failed` refusal
+whose detail starts with `jsonld: <code>: <message>`. The expansion reuses the positioned RFC 8259
+reader in `src/ingestion/text/json.ts` rather than a vendored parser, and the reader is judged
+against the W3C `w3c/json-ld-api` `toRdf` suite at 468/468 (346 positive, 106 negative, 16 syntax).
 
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
@@ -94,7 +107,8 @@ Every decoder and every serialiser is self-built; the package has exactly one ru
    versions.
 4. **What npm is used for**: only as a dev-time oracle outside the runtime. `rdflib` 7.6, `PyYAML`,
    `obonet` and the official W3C `rdf-tests` suite judge the emitted text in
-   `tools/__tests__/test_export_interop.py` and `tools/w3c-rdf-suite.py`; they never ship.
+   `tools/__tests__/test_export_interop.py` and `tools/w3c-rdf-suite.py`; the official W3C
+   `json-ld-api` `toRdf` suite in `tools/w3c-jsonld-suite.py` judges JSON-LD input. They never ship.
 
 If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
 injected port the host supplies, not a runtime dependency added to this package — the same pattern
@@ -102,11 +116,13 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 57 source files, 471 tests (364 ingestion + 107 export), 100/100/100/100
-  per-file coverage.
+- `packages/cortex-io` — 67 source files, 590 tests (483 ingestion + 107 export), 95/95/95/95
+  per-file coverage or better on every gated file, 100/100/100/100 on the JSON-LD reader.
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,452/2,484 with zero
   failures.
+- W3C JSON-LD 1.1 `toRdf` suite (`tools/w3c-jsonld-suite.py`): 468/468 (346 positive, 106
+  negative, 16 syntax); the committed reading is `cortex-docs/evidence/w3c-jsonld-suite.json`.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)

@@ -352,6 +352,7 @@ if (bound.ok) {
 | `nquads`     | one per statement line (`symbol`)         | —                                        | the N-Triples grammar plus an optional `<iri>` or `_:label` graph label recorded as `graph` / `graphKind` labels; a literal graph label refused by name |
 | `trig`       | one per triple (`symbol`)                 | —                                        | the Turtle subset plus `GRAPH label { … }`, `label { … }` and `[] { … }` blocks (`graph` / `graphKind` labels), `GRAPH` without a label refused, unclosed block refused at the opening brace, trailing `;` before `}` accepted |
 | `rdfxml`     | one per triple (`symbol`)                 | —                                        | RDF/XML 1.1: node and property elements, typed nodes, property attributes, `rdf:about`/`rdf:ID`/`rdf:nodeID`, `rdf:parseType` Resource/Collection/Literal, `rdf:li` numbering, `rdf:ID` reification, `xml:base`/`xml:lang` scoping and namespace inheritance; labels carry the resolved `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; XML and RDF/XML syntax violations refused by name |
+| `jsonld`     | one per RDF quad (`symbol`)               | —                                        | JSON-LD 1.1: context processing (remote contexts through `documents`, `@import`, `@protected`, scoped contexts, every container mapping), expansion (`@value`/`@language`/`@type`/`@list`/`@set`/`@reverse`/`@graph`/`@included`/`@nest`/`@json`), node-map generation and RDF desugaring (lists, i18n datatype or compound-literal direction, RFC 8785 `@json`, generalized RDF on request); labels carry `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage` / `graph`; specification error codes refused as `jsonld: <code>: …` |
 | `obo`        | one per `[Term]`/`[Typedef]`/`[Instance]` stanza (`symbol`), one `block` for the header | stanza tag → raw value | OBO Flat File 1.4: `!` comments, quoted `def`/`synonym` values, `is_a`, `relationship`, `is_obsolete` lifted into labels; unknown stanza, missing/duplicate `id`, unterminated quote or line without a colon refused by name (`at line N`) |
 
 `html` chunks keep the raw inner markup their span names, so the evidence can be re-read; the words
@@ -512,9 +513,12 @@ and decoding resumes after its `.`; a tokenizer failure refuses the whole source
 offset can be trusted. `ntriples`/`nquads` share a line scanner with optional whitespace, `trig`
 adds graph wrappers (`GRAPH label { … }`, `label { … }`, `[] { … }`), `rdfxml` reads RDF/XML 1.1
 (node and property elements, property attributes, `rdf:parseType`, `rdf:li` numbering, reification,
-`xml:base`/`xml:lang` scoping) and `obo` reads OBO 1.4 stanzas; `ntriples`, `nquads`, `trig`,
-`rdfxml` and `obo` are exported next to `turtle` as `ntriplesAdapter`, `nquadsAdapter`,
-`trigAdapter`, `rdfxmlAdapter` and `oboAdapter`:
+`xml:base`/`xml:lang` scoping), `jsonld` reads JSON-LD 1.1 through context processing, expansion and
+node-map-to-RDF projection (anchored to the JSON member that stated each quad, with `decodeJsonLd`
+exposing `base`, `processingMode`, injected `documents`, `expandContext`, `rdfDirection` and
+`produceGeneralizedRdf`) and `obo` reads OBO 1.4 stanzas; `ntriples`, `nquads`, `trig`,
+`rdfxml`, `jsonld` and `obo` are exported next to `turtle` as `ntriplesAdapter`, `nquadsAdapter`,
+`trigAdapter`, `rdfxmlAdapter`, `jsonldAdapter` and `oboAdapter`:
 
 ```ts
 import { turtleAdapter } from '@agentix-e/cortex-io';
@@ -698,12 +702,17 @@ suite reading (`evidence/w3c-rdf-suite.json` in `cortex-docs`): the five syntax 
 993/993 through the decoders (Turtle 313, N-Triples 70, N-Quads 87, TriG 357, RDF/XML 166), and the
 export round trip over 414 eval inputs × six syntaxes passes 413 per format for
 Turtle/N-Triples/N-Quads/TriG/JSON-LD (one empty graph refused) and 387 for RDF/XML (27 refused:
-non-NCName IRIs, C0 controls, one empty graph), 0 failed.
+non-NCName IRIs, C0 controls, one empty graph), 0 failed. `tools/w3c-jsonld-suite.py` reads
+`w3c/json-ld-api`'s `toRdf-manifest.jsonld` (`evidence/w3c-jsonld-suite.json`): the `jsonld` decoder
+passes **468/468** — 346 positive evaluations, 106 negative evaluations matched by specification
+error code, 16 positive syntax tests — measured through the built dist entry.
 
 ### Boundaries
 
-This package is a writer, not a validator or a reasoner: it does not check SHACL conformance, expand
-JSON-LD contexts, execute SPARQL, or decide which OWL axioms make a consistent ontology. A graph
+This package is a writer, not a validator or a reasoner: its writers do not expand JSON-LD
+contexts, check SHACL conformance, execute SPARQL, or decide which OWL axioms make a consistent
+ontology; the JSON-LD reader expands contexts and projects quads but leaves entailment and blank
+node identity across documents to `cortex-core`. A graph
 that carries constructs its target syntax cannot express is refused with a named error where the
 writer knows it cannot be represented faithfully, and the OWL writers state their subset in
 `src/formats/owl.ts` rather than approximating it.
