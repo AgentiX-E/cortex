@@ -81,6 +81,8 @@ describe('studio routes', () => {
     expect(html).toContain('enctype="multipart/form-data"');
     expect(html).toContain('<h2>Input formats</h2>');
     expect(html).toContain('<li>rdfa</li>');
+    expect(html).toContain('<li>owl-functional</li>');
+    expect(html).toContain('<li>owl-xml</li>');
     expect(html).not.toContain('<script');
   });
 

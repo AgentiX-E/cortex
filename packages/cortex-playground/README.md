@@ -197,7 +197,7 @@ the request handler; `startPlaygroundServer(options)` listens (port 0 by default
 `POST /api/approvals/:id/decisions` resumed run streamed after `validateResume` and
 `resolveApproval`, `POST /api/convert?name=` converts an uploaded file to an export format,
 `GET /api/export` renders the capability map as an exported document, and the no-script studio
-page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 25 built-in
+page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 27 built-in
 input formats. The root
 entry stays portable: it reaches no `node:` builtin.
 
@@ -266,7 +266,7 @@ unmatchable `Accept` 406; a missing `Accept` header is treated as `*/*`.
 `GET /studio` serves the upload and convert conversions without script under a strict CSP
 (`default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'`): two
 multipart forms, one for `/upload` and one for `/convert` whose format `<select>` comes from
-`exportMetadata()` plus an `auto` first option, and a no-script list of the 25 built-in input
+`exportMetadata()` plus an `auto` first option, and a no-script list of the 27 built-in input
 formats from `createBuiltinRegistry().capabilities()`. `GET /api/formats` returns those same
 capability rows as JSON (`formatId`, `version`, `capabilities`, detector/connector/binding flags)
 so a host discovers the extraction surface without scraping HTML. `POST /upload` and

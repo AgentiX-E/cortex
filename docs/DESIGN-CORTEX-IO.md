@@ -1,6 +1,6 @@
 # Cortex IO: one exchange package, two directions, one contract
 
-**Status:** round 190. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+**Status:** round 191. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
 and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
 the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
 root barrel re-exports both. The public symbols are unchanged; the only contract change is the
@@ -20,7 +20,14 @@ documents they can parse (51 skipped: RDF 1.2 triple terms), 0 diverged. Round 1
 twenty-fifth built-in decoder, `rdfa`: RDFa 1.1 over the positioned XML tree across the HTML4,
 HTML5, XHTML1, XHTML5, XML and SVG host languages, with the W3C RDFa 1.1 suite reading
 **1,117/1,119** (1,111 direct, 6 suite-defect ASK fallbacks; 1,157 instances in scope and 2
-html5lib-tree limitations recorded).
+html5lib-tree limitations recorded). Round 191 adds the twenty-sixth and twenty-seventh built-in
+decoders, `owl-functional` (OWL 2 Functional-Style Syntax) and `owl-xml` (OWL 2 XML Serialization):
+both parse into one shared structural model (`src/ingestion/owl/types.ts`) and map it through the
+W3C OWL 2 Mapping to RDF Graphs (`src/ingestion/owl/rdf.ts`) into one anchored `symbol` chunk per
+triple; the W3C OWL 2 test suite reads **103/103** Functional-Style literals decoded and **70/77**
+RDF/XML counterparts isomorphic with 7 named suite defects and 0 unexplained failures. The same
+round publishes the design analysis for the two derived-knowledge inputs still on the template,
+CodeGraph and agent behaviour traces (`docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`).
 
 ## 1. Why one package instead of two
 
@@ -46,8 +53,9 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the twenty-five built-ins) |
-| `src/ingestion/adapters/` | The twenty-five built-in decoders |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the twenty-seven built-ins) |
+| `src/ingestion/adapters/` | The twenty-seven built-in decoders |
+| `src/ingestion/owl/` | The shared OWL 2 structural model, Functional-Style and XML serialization parsers, and the OWL 2 Mapping to RDF Graphs mapper |
 | `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution, the positioned XML tree reader and the positioned RFC 8259 JSON reader |
 | `src/ingestion/assembly/` | The gates: learning, grounding, ontology, consistency, closure, shapes, query, certificate |
 | `src/export/index.ts` | Serialising direction: model, catalog, negotiation, writers |
@@ -62,7 +70,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `jsonld`, `rdfa`, `obo`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`, `owl-xml`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -75,16 +83,18 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — twenty-five built-in formats.** Twenty-five input formats are in scope for the product
+**Input — twenty-seven built-in formats.** Twenty-five input families are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
 (CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
-traces and Open Knowledge Format. Eight of the twenty-five are implemented as graph/ontology
-decoders (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`), four as SPARQL 1.1
-result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus formats
-(`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`, `pdf`,
-`parquet`, `sql`) cover the table and document side.
+traces and Open Knowledge Format. Ten are implemented as graph/ontology decoders (`turtle`,
+`ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`, `owl-xml`), four
+as SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus
+formats (`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`,
+`pdf`, `parquet`, `sql`) cover the table and document side — twenty-seven built-in decoders in
+total. The two derived-knowledge families still unimplemented, CodeGraph and agent behaviour
+traces, have a published design analysis in `docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`.
 
 **JSON-LD input.** `jsonld` expands a JSON-LD 1.1 document against local, remote and scoped contexts
 and projects it to RDF quads, then normalises those quads onto the same positioned-chunk contract as
@@ -137,6 +147,33 @@ stack; nothing throws. The suite `tools/w3c-sparql-results-suite.py` reads all 5
 under `w3c/rdf-tests`' `sparql/` and cross-checks every document rdflib 7.6 can parse with rdflib's
 own result tables.
 
+**OWL 2 syntax input.** `owl-functional` and `owl-xml` share one structural model
+(`src/ingestion/owl/types.ts`: documents, 40+ axiom kinds, class expressions, data ranges,
+properties, individuals, annotations). The Functional-Style parser handles `Prefix(name:=<IRI>)`,
+`Ontology([iri [viri]] Import* (.))`, `#` comments, string escapes, `^^datatype`/`@lang`,
+overridable built-in prefixes (`owl`, `rdf`, `rdfs`, `xsd`), a tolerant leading `|` in
+`SubClassOf(| …)` and bare-IRI data ranges in `DataSomeValuesFrom`/`DataAllValuesFrom`. The XML
+parser reads the positioned XML tree: every `xsd:anyURI` resolves against the XML Base (inherited
+`xml:base`), `abbreviatedIRI` requires a `Prefix` declared in the document, entity elements carry
+exactly one IRI or abbreviated IRI and must be empty, `<Literal>` takes `xml:lang` or
+`datatypeIRI` but not both, `FacetRestriction` accepts a prefixed, absolute or abbreviated facet,
+`<Import>` resolves against the base, and the root must be `Ontology` in the OWL namespace. Both
+feed one mapping (`src/ingestion/owl/rdf.ts`) that implements the W3C OWL 2 Mapping to RDF Graphs:
+the Table 1 main triples, §2.3.1 `owl:Axiom` reification (`annotatedSource`/`annotatedProperty`/
+`annotatedTarget`) for annotated axioms, §2.3.2 splitting of symmetric axioms with the annotation
+repeated on every pair, §2.3.3 annotations attached directly to the blank node of
+`NegativePropertyAssertion` and n-ary `AllDisjoint*`/`AllDifferent`, `owl:onProperties` lists,
+`rdf:PlainLiteral` split into datatype plus `@lang`, `xsd:nonNegativeInteger` cardinalities,
+`hasSelf "true"^^xsd:boolean`, one list node per facet, and `ObjectInverseOf` flipping in
+`ObjectPropertyAssertion`. Each mapped triple becomes one `symbol` chunk anchored to the axiom or
+ontology header that stated it, with `subject`/`predicate`/`object`/`objectKind` and optional
+`objectDatatype`/`objectLanguage`. Syntax errors are `decode-failed` prefixed `owl-functional:` or
+`owl-xml:` with the offset; an empty source is `empty`. `tools/owl2-suite.py` reads the W3C OWL 2
+test-suite manifest (`evidence/owl2-suite.json`): all 103 Functional-Style literals decode and,
+for the 77 cases carrying an RDF/XML counterpart, 70 are graph-isomorphic, 7 are named
+`KNOWN_SUITE_DEFECTS` (mismatches inside the suite's own RDF/XML oracle or a literal rdflib cannot
+parse) and 0 fail; the 26 cases without a counterpart are parsed only.
+
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
 XML, CSV and TSV; tabular CSV and TSV; OKF v0.3 bundles with trust signals and `log.md`; OBO Flat
@@ -161,8 +198,9 @@ Every decoder and every serialiser is self-built; the package has exactly one ru
    `tools/__tests__/test_export_interop.py` and `tools/w3c-rdf-suite.py`; the official W3C
    `json-ld-api` `toRdf` suite in `tools/w3c-jsonld-suite.py` judges JSON-LD input, and the
    `w3c/rdf-tests` SPARQL results suite in `tools/w3c-sparql-results-suite.py` judges the four
-   result decoders, and the official W3C RDFa 1.1 test suite in `tools/rdfa-suite.py` judges the RDFa
-   decoder. They never ship.
+   result decoders, the official W3C RDFa 1.1 test suite in `tools/rdfa-suite.py` judges the RDFa
+   decoder, and the W3C OWL 2 test suite in `tools/owl2-suite.py` judges the Functional-Style and
+   XML decoders against the OWL API's RDF/XML serialisations. They never ship.
 
 If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
 injected port the host supplies, not a runtime dependency added to this package — the same pattern
@@ -170,11 +208,12 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 79 source files, 688 tests (581 ingestion + 107 export), 95/95/95/95
+- `packages/cortex-io` — 84 source files, 753 tests (646 ingestion + 107 export), 95/95/95/95
   per-file coverage or better on every gated file, 100/100/100/100 on the JSON-LD reader, the XML tree
-  reader, the five SPARQL result modules and the six RDFa modules (`text/xml.ts`,
-  `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`, `sparql-csv.ts`, `sparql-tsv.ts`,
-  `rdfa/{types,context,curie,evaluate,literal}.ts`, `adapters/structured/rdfa.ts`).
+  reader, the five SPARQL result modules, the six RDFa modules and the five OWL 2 modules
+  (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`, `sparql-csv.ts`,
+  `sparql-tsv.ts`, `rdfa/{types,context,curie,evaluate,literal}.ts`, `adapters/structured/rdfa.ts`,
+  `owl/{types,rdf,functional,owlxml}.ts`, `adapters/structured/owl.ts`).
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,452/2,484 with zero
   failures.
@@ -188,12 +227,16 @@ injected port the host supplies, not a runtime dependency added to this package 
   187/187, rdfa1.1-role 27/27; 1,111 direct + 6 ASK fallbacks for suite defects; 2 html5lib-tree
   limitations recorded), 388 optional instances excluded by name, 38 query-param variants excluded
   from the pure graph comparison; the committed reading is `cortex-docs/evidence/rdfa-suite.json`.
+- W3C OWL 2 suite (`tools/owl2-suite.py`): **103/103** Functional-Style literals decoded (83
+  premise, 18 conclusion, 2 nonconclusion, 0 refused) and **70/77** RDF/XML counterparts
+  isomorphic, 7 named suite defects, 0 failed (26 cases parsed only); the committed reading is
+  `cortex-docs/evidence/owl2-suite.json`.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
   are portable closures with no `node:` builtin.
-- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 240 files, 537 KiB;
-  7 packages, 1,386 files, 5,742 KiB).
+- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 255 files, 599 KiB;
+  7 packages, 1,401 files, 5,804 KiB).
 
 ## 7. What the merge changed outside the package
 
@@ -201,8 +244,8 @@ injected port the host supplies, not a runtime dependency added to this package 
   references it once; the source imports are unchanged except for the specifier.
 - `tools/`: `entry-guard.mjs` guards all three entries; `install-smoke.mjs` packs seven packages;
   `w3c-rdf-suite.py`, `cortex-ingest.mjs` and the interop fixtures import from the built
-  `cortex-io` entry; the export-census baseline is regenerated with `cortex-io/` paths and the same
-  1,362 orphans in 34 groups; the coverage baseline re-keys the moved files and exempts the new
+  `cortex-io` entry; the export-census baseline is regenerated with `cortex-io/` paths and
+  1,361 orphans in 34 groups; the coverage baseline re-keys the moved files and exempts the new
   root barrel.
 - `packages/cortex-ingestion` and `packages/cortex-export` no longer exist in the tree. Historical
   design documents keep their package names: `docs/DESIGN-INGESTION-AND-PLAYGROUND.md` and

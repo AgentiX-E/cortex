@@ -354,6 +354,8 @@ if (bound.ok) {
 | `rdfxml`     | one per triple (`symbol`)                 | —                                        | RDF/XML 1.1: node and property elements, typed nodes, property attributes, `rdf:about`/`rdf:ID`/`rdf:nodeID`, `rdf:parseType` Resource/Collection/Literal, `rdf:li` numbering, `rdf:ID` reification, `xml:base`/`xml:lang` scoping and namespace inheritance; labels carry the resolved `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; XML and RDF/XML syntax violations refused by name |
 | `jsonld`     | one per RDF quad (`symbol`)               | —                                        | JSON-LD 1.1: context processing (remote contexts through `documents`, `@import`, `@protected`, scoped contexts, every container mapping), expansion (`@value`/`@language`/`@type`/`@list`/`@set`/`@reverse`/`@graph`/`@included`/`@nest`/`@json`), node-map generation and RDF desugaring (lists, i18n datatype or compound-literal direction, RFC 8785 `@json`, generalized RDF on request); labels carry `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage` / `graph`; specification error codes refused as `jsonld: <code>: …` |
 | `rdfa`      | one per triple (`symbol`)                 | —                                        | RDFa 1.1 across HTML4/HTML5/XHTML1/XHTML5/XML/SVG: core + XHTML1 initial contexts, `@prefix`/`@xmlns:`/`@vocab`, CURIE/term/IRI resolution, the §7.5 processing sequence with incomplete triples and `@inlist` lists, `@role` → `xhv:role`, `<base>`/`xml:base`, HTML `@datetime`/`data`/`meter`/`rdf:HTML`, XML/HTML literals; labels carry `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; malformed XML refused, no triples `empty` |
+| `owl-functional` | one per mapped triple (`symbol`)    | —                                        | OWL 2 Functional-Style Syntax: `Prefix(name:=<IRI>)`, `Ontology(...)`/`Import`, `#` comments, string escapes, `^^datatype`/`@lang`, overridable built-in prefixes, tolerant leading `|` in `SubClassOf(| …)`; the W3C OWL 2 Mapping to RDF Graphs turns each axiom into triples (declarations, class and property axioms, class expressions, data ranges and facet restrictions, annotations through `owl:Axiom` reification, split symmetric axioms, negative assertions and n-ary groups); labels carry `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; syntax errors refused as `owl-functional: … at offset N`, empty source `empty` |
+| `owl-xml`    | one per mapped triple (`symbol`)          | —                                        | OWL 2 XML Serialization: every `xsd:anyURI` resolved against the XML Base (inherited `xml:base`), `abbreviatedIRI` only for declared `Prefix`, entity elements carrying exactly one IRI/abbreviatedIRI and no children, `<Literal>` with `xml:lang` or `datatypeIRI` but not both, `FacetRestriction` facet spellings, `<Import>` resolved against the base, root `Ontology` in the OWL namespace; same mapping, chunk contract and labels as `owl-functional`; errors refused as `owl-xml: …` |
 | `obo`        | one per `[Term]`/`[Typedef]`/`[Instance]` stanza (`symbol`), one `block` for the header | stanza tag → raw value | OBO Flat File 1.4: `!` comments, quoted `def`/`synonym` values, `is_a`, `relationship`, `is_obsolete` lifted into labels; unknown stanza, missing/duplicate `id`, unterminated quote or line without a colon refused by name (`at line N`) |
 | `srx`        | one `block` for the `<head>` variables, one per `<result>` row (`row`) | variable name → term value (column order broken by `binding` name; later variables appended) | W3C SPARQL 1.1 Query Results XML: `<sparql>` root with namespace, `<head>`/`<variable>`/`<link>`, `<boolean>` for `ASK`, `<result>`/`<binding>` with `<uri>`, `<bnode>`, `<literal>` (`xml:lang`, `datatype`, RDF 1.2 `its:dir`) and nested `<triple>` (RDF 1.2 triple terms, printed `<<( s p o )>>`); `labels["<var>.kind"]` = `uri`/`bnode`/`literal`/`triple` plus `.datatype`/`.language`/`.direction`; unbound cells are empty strings; malformed XML or structure refused as `srx: <detail>` |
 | `srj`        | one `block` for `head.vars`, one per `results.bindings` entry (`row`) | variable name → term value | W3C SPARQL 1.1 Query Results JSON: `head.vars`/`links`, `boolean` for `ASK`, `results.bindings` terms `{type: uri|bnode|literal|triple, value, "xml:lang", datatype, direction, subject, predicate, object}`; same chunk contract and `.kind`/`.datatype`/`.language`/`.direction` labels as `srx`; `links` are ignored; malformed JSON or structure refused as `srj: <detail>` |
@@ -525,15 +527,15 @@ exposing `base`, `processingMode`, injected `documents`, `expandContext`, `rdfDi
 and XHTML1 initial contexts, `@prefix`/`@xmlns:`/`@vocab`, CURIE/term/IRI resolution, the §7.5
 processing sequence with incomplete triples and `@inlist` lists, `@role` → `xhv:role`,
 `<base>`/`xml:base`, HTML `@datetime` inference and `<data>`/`<meter>` `@value`, `rdf:HTML`,
-XML/HTML literals) anchored to the element that stated each triple, and `obo` reads OBO 1.4 stanzas and the four SPARQL 1.1 result syntaxes
+XML/HTML literals) anchored to the element that stated each triple, and `obo` reads OBO 1.4 stanzas; `owl-functional` parses the OWL 2 Functional-Style Syntax and `owl-xml` the OWL 2 XML Serialization into one shared structural model, and both map it through the W3C OWL 2 Mapping to RDF Graphs into one anchored `symbol` chunk per triple (span = the axiom that stated it); the four SPARQL 1.1 result syntaxes
 (`srx` XML, `srj` JSON, `sparql-csv`, `sparql-tsv`) share one chunk contract over a
 positioned XML tree (`src/ingestion/text/xml.ts`): a `block` header with `variables`, one `row` chunk
 per result with `cells[var]` and per-cell `<var>.kind` (`uri`, `bnode`, `literal`, `triple`) plus
 optional `.datatype`/`.language`/`.direction` labels, triple terms as `<<( s p o )>>`; `ntriples`,
-`nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `srx`, `srj`, `sparql-csv` and `sparql-tsv`
-are exported next to `turtle` as `ntriplesAdapter`, `nquadsAdapter`, `trigAdapter`,
-`rdfxmlAdapter`, `jsonldAdapter`, `rdfaAdapter`, `oboAdapter`, `srxAdapter`, `srjAdapter`,
-`sparqlCsvAdapter` and `sparqlTsvAdapter`:
+`nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`, `owl-xml`, `srx`, `srj`, `sparql-csv` and
+`sparql-tsv` are exported next to `turtle` as `ntriplesAdapter`, `nquadsAdapter`, `trigAdapter`,
+`rdfxmlAdapter`, `jsonldAdapter`, `rdfaAdapter`, `oboAdapter`, `owlFunctionalAdapter`,
+`owlXmlAdapter`, `srxAdapter`, `srjAdapter`, `sparqlCsvAdapter` and `sparqlTsvAdapter`:
 
 ```ts
 import { turtleAdapter } from '@agentix-e/cortex-io';
@@ -731,6 +733,14 @@ plus 6 ASK fallbacks for six suite defects, 1,157 instances in scope (388 option
 processor-graph and vocabulary-expansion instances excluded by name), 38 query-param variants
 excluded from the pure graph comparison and 2 `knownLimitations` (`html5-invalid/0295`,
 `xhtml5-invalid/0295`) that follow html5lib's HTML5 tree construction over invalid markup.
+`tools/owl2-suite.py` reads the W3C OWL 2 test-suite manifest (`evidence/owl2-suite.json`):
+all **103/103** Functional-Style ontology literals decode (83 premise, 18 conclusion,
+2 nonconclusion; 0 refused), and all **77** cases carrying a matching RDF/XML counterpart
+compare isomorphic — **70 passed, 7 named `KNOWN_SUITE_DEFECTS`, 0 failed** (premise 55/60,
+conclusion 14/15, nonconclusion 1/2; 26 cases without a counterpart are parsed only). The
+OWL API serialisation artifacts are normalised on both sides (`rdf:type rdf:List` collection
+typing dropped; `owl:distinctMembers` rewritten to `owl:members`, which the normative mapping
+emits for `DifferentIndividuals` of arity above two).
 
 ### Boundaries
 

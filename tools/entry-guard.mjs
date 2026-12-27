@@ -215,7 +215,10 @@ const PLAN = {
       // recorded as 682.
       // Round 190 added the RDFa 1.1 reader (rdfa/ and the adapter): 79 files, 704,798 B (688 KiB);
       // 688 x 1.08 = 743.0 KiB, recorded as 743.
-      budget: 743 * 1024,
+      // Round 191 added the OWL 2 readers (owl/structural model, Functional-Style, XML serialization,
+      // RDF mapping and two adapters): 84 files, 822,210 B (803 KiB); 803 x 1.08 = 867.2 KiB,
+      // recorded as 867.
+      budget: 867 * 1024,
     },
     {
       entry: 'src/ingestion/index.ts',
@@ -225,9 +228,10 @@ const PLAN = {
       // as 407. Round 188: 46 files, 483,396 B (472 KiB); 472 x 1.08 = 509.8 KiB, recorded as 509.
       // Round 189: 52 files, 525,574 B (513 KiB); 513 x 1.08 = 554.0 KiB, recorded as 554.
       // Round 190: 58 files, 582,867 B (569 KiB); 569 x 1.08 = 614.5 KiB, recorded as 614.
+      // Round 191: 63 files, 700,279 B (683 KiB); 683 x 1.08 = 737.6 KiB, recorded as 737.
       // An accidental dependency (an ONNX runtime or a native driver) is orders of
       // magnitude over this; a node: builtin fails the portable walk before size is consulted.
-      budget: 614 * 1024,
+      budget: 737 * 1024,
     },
     { entry: 'src/export/index.ts', portable: true },
   ],
