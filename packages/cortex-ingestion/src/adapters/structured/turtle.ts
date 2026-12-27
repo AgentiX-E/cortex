@@ -75,13 +75,13 @@ function isIllegalIriCharacter(ch: string): boolean {
 }
 const WORD_CHAR = /[A-Za-z0-9_-]/;
 const NAME_START = /[A-Za-z_]/;
-const BLANK_LABEL = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
-const PUNCTUATION = new Set(['.', ';', ',', '[', ']', '(', ')']);
+const BLANK_LABEL = /^[A-Za-z0-9_](?:[A-Za-z0-9_-]|\.(?=[A-Za-z0-9_-]))*$/;
+const PUNCTUATION = new Set(['.', ';', ',', '[', ']', '(', ')', '{', '}']);
 
 /** Raised by the tokenizer or parser; caught and turned into a named `decode-failed` refusal. */
 class TurtleFailure extends Error {}
 
-type Keyword = '@prefix' | '@base' | 'PREFIX' | 'BASE' | 'a';
+type Keyword = '@prefix' | '@base' | 'PREFIX' | 'BASE' | 'a' | 'GRAPH';
 
 type Token =
   | { readonly kind: 'iri'; readonly value: string; readonly start: number; readonly end: number }
@@ -132,10 +132,9 @@ type KeywordToken = Extract<Token, { kind: 'keyword' }>;
 /** Content sniff: a directive, or a subject followed by a predicate, at the start of the text. */
 function looksLikeTurtle(text: string): boolean {
   const trimmed = text.trimStart();
-  return (
-    /^(?:@prefix\b|@base\b|PREFIX\s|BASE\s)/.test(trimmed) ||
-    /^(?:<[^>\s]+>|_:[A-Za-z0-9_]+)\s+(?:<[^>\s]+>|a\s)/.test(trimmed)
-  );
+  if (/^@(?:prefix|base)\b/.test(trimmed)) return true;
+  if (/^(?:PREFIX|BASE)\s/i.test(trimmed)) return true;
+  return /^(?:<[^>\s]+>|_:[A-Za-z0-9_]+)\s+(?:<[^>\s]+>|a\s)/.test(trimmed);
 }
 
 const detector: FormatDetector = {
@@ -206,6 +205,11 @@ function tokenize(chars: readonly string[]): Token[] {
         }
         if (current === '\\') {
           const escape = readEscape(chars, end, false);
+          if (isIllegalIriCharacter(escape.text)) {
+            throw new TurtleFailure(
+              `escaped character is not allowed in an IRI at code point ${end}`,
+            );
+          }
           value += escape.text;
           end = escape.next;
           continue;
@@ -272,7 +276,15 @@ function tokenize(chars: readonly string[]): Token[] {
         throw new TurtleFailure(`invalid blank node label at code point ${at}`);
       }
       let end = at + 2;
-      while (end < chars.length && WORD_CHAR.test(chars[end] as string)) end += 1;
+      while (end < chars.length) {
+        const current = chars[end] as string;
+        if (WORD_CHAR.test(current) || current === '.') {
+          end += 1;
+          continue;
+        }
+        break;
+      }
+      while (end > at + 2 && chars[end - 1] === '.') end -= 1;
       const label = chars.slice(at + 2, end).join('');
       if (!BLANK_LABEL.test(label)) {
         throw new TurtleFailure(`invalid blank node label at code point ${at}`);
@@ -284,26 +296,33 @@ function tokenize(chars: readonly string[]): Token[] {
     if (ch === ':' || NAME_START.test(ch)) {
       let cursor = at;
       if (ch !== ':') {
-        while (cursor < chars.length && WORD_CHAR.test(chars[cursor] as string)) cursor += 1;
+        while (
+          cursor < chars.length &&
+          (WORD_CHAR.test(chars[cursor] as string) || chars[cursor] === '.')
+        ) {
+          cursor += 1;
+        }
+        while (cursor > at && chars[cursor - 1] === '.') cursor -= 1;
       }
       if (chars[cursor] === ':') {
         let end = cursor + 1;
         while (end < chars.length) {
           const current = chars[end] as string;
-          if (WORD_CHAR.test(current)) {
-            end += 1;
-            continue;
-          }
-          if (current === '.' && WORD_CHAR.test(chars[end + 1] ?? '')) {
+          if (WORD_CHAR.test(current) || current === ':' || current === '.') {
             end += 1;
             continue;
           }
           break;
         }
+        while (end > cursor + 1 && chars[end - 1] === '.') end -= 1;
+        const local = chars.slice(cursor + 1, end).join('');
+        if (local.startsWith('-')) {
+          throw new TurtleFailure(`invalid prefixed name local part at code point ${cursor + 1}`);
+        }
         tokens.push({
           kind: 'pname',
           prefix: chars.slice(at, cursor).join(''),
-          local: chars.slice(cursor + 1, end).join(''),
+          local,
           start: at,
           end,
         });
@@ -311,8 +330,11 @@ function tokenize(chars: readonly string[]): Token[] {
         continue;
       }
       const word = chars.slice(at, cursor).join('');
-      if (word === 'PREFIX' || word === 'BASE') {
-        tokens.push({ kind: 'keyword', value: word, start: at, end: cursor });
+      const upper = word.toUpperCase();
+      if (upper === 'PREFIX' || upper === 'BASE') {
+        tokens.push({ kind: 'keyword', value: upper, start: at, end: cursor });
+      } else if (upper === 'GRAPH') {
+        tokens.push({ kind: 'keyword', value: 'GRAPH', start: at, end: cursor });
       } else if (word === 'a') {
         tokens.push({ kind: 'keyword', value: 'a', start: at, end: cursor });
       } else if (word === 'true' || word === 'false') {
@@ -540,7 +562,7 @@ function parseDirective(p: Parser, keyword: KeywordToken): void {
   if (keyword.value === '@base') expectDot(p, '@base');
 }
 
-function parseStatement(p: Parser): ParsedTriple[] {
+function parseStatement(p: Parser, dotRequired = true): ParsedTriple[] {
   const subject = parseResource(p, 'a subject');
   const triples: ParsedTriple[] = [];
   let statementFirst = true;
@@ -575,11 +597,21 @@ function parseStatement(p: Parser): ParsedTriple[] {
     if (token?.kind !== 'punct' || token.value !== ';') break;
     p.at += 1;
     const next = p.tokens[p.at];
-    if (next?.kind === 'punct' && (next.value === ';' || next.value === '.')) continue;
+    if (next?.kind === 'punct' && (next.value === ';' || next.value === '.' || next.value === '}'))
+      continue;
     parseVerbObjects();
   }
-  expectDot(p, 'the statement');
-  return triples;
+  if (dotRequired) {
+    expectDot(p, 'the statement');
+    return triples;
+  }
+  const after = p.tokens[p.at];
+  if (after?.kind === 'punct' && after.value === '.') {
+    p.at += 1;
+    return triples;
+  }
+  if (after === undefined || (after.kind === 'punct' && after.value === '}')) return triples;
+  fail(`expected "." or "}" after the statement at code point ${after.start}`);
 }
 
 function labelsOf(triple: ParsedTriple): Record<string, string> {
@@ -629,14 +661,15 @@ const decoder: Decoder = {
       labels.add(label);
       return label;
     };
-    const parser: Parser = { tokens, prefixes: new Map(), base: undefined, at: 0, anonymous };
+    const base = ABSOLUTE_IRI.test(blob.ref.uri) ? blob.ref.uri : undefined;
+    const parser: Parser = { tokens, prefixes: new Map(), base, at: 0, anonymous };
     const chunks: NormalisedChunk[] = [];
     const refusals: Refusal[] = [];
     let ordinal = 0;
     while (parser.at < tokens.length) {
       const token = tokens[parser.at] as Token;
       try {
-        if (token.kind === 'keyword' && token.value !== 'a') {
+        if (token.kind === 'keyword' && token.value !== 'a' && token.value !== 'GRAPH') {
           parseDirective(parser, token);
           continue;
         }
@@ -669,3 +702,186 @@ const decoder: Decoder = {
 
 /** The turtle adapter's entry, as registered in the built-in table. */
 export const turtleAdapter: AdapterEntry = { detector, decoder };
+
+/** Content sniff for TriG: a tokenizable document that contains at least one `{` block. */
+function looksLikeTrig(text: string): boolean {
+  try {
+    return tokenize(Array.from(text)).some(
+      (token) => token.kind === 'punct' && token.value === '{',
+    );
+  } catch {
+    return false;
+  }
+}
+
+const trigDetector: FormatDetector = {
+  id: 'trig-detector',
+  version: VERSION,
+  probe(bytes, hint) {
+    if (bytes.length === 0) return emptyProbe();
+    if (hintSays(hint, 'trig', ['.trig'])) return accept('trig', VERSION, 0.95);
+    if (looksLikeTrig(utf8Text(bytes))) return accept('trig', VERSION, 0.9);
+    return mismatch('trig');
+  },
+};
+
+/** Read the graph label of a TriG wrapper: an IRI, a prefixed name or a blank node label. */
+function parseGraphLabel(p: Parser): Term {
+  const token = p.tokens[p.at];
+  if (token === undefined) fail('expected a graph label at end of source');
+  if (token.kind === 'iri' || token.kind === 'pname') {
+    p.at += 1;
+    return iriTerm(p, token);
+  }
+  if (token.kind === 'blank') {
+    p.at += 1;
+    return { kind: 'blank', text: `_:${token.label}` };
+  }
+  if (token.kind === 'punct' && token.value === '[') {
+    p.at += 1;
+    return parseAnonymous(p, token).term;
+  }
+  fail(`expected a graph label at code point ${token.start}`);
+}
+
+/** Consume one `{` after a wrapper keyword or label and return its token. */
+function expectOpenBrace(p: Parser, after: string): Token {
+  const open = p.tokens[p.at];
+  if (open?.kind !== 'punct' || open.value !== '{') {
+    const where = open === undefined ? 'at end of source' : `at code point ${open.start}`;
+    fail(`expected "{" after ${after} ${where}`);
+  }
+  p.at += 1;
+  return open;
+}
+
+/** Parse statements inside one wrapped graph until its closing `}`. */
+function parseWrappedGraph(p: Parser, open: Token): ParsedTriple[] {
+  const triples: ParsedTriple[] = [];
+  while (true) {
+    const token = p.tokens[p.at];
+    if (token === undefined) fail(`unclosed graph block opened at code point ${open.start}`);
+    if (token.kind === 'punct' && token.value === '}') {
+      p.at += 1;
+      return triples;
+    }
+    triples.push(...parseStatement(p, false));
+  }
+}
+
+const trigDecoder: Decoder = {
+  formatId: 'trig',
+  version: VERSION,
+  capabilities: ['span-addressable', 'streaming'],
+  decode(blob): DecodeOutcome {
+    const text = utf8Text(blob.bytes);
+    if (text.trim() === '') {
+      return { chunks: [], refusals: [refuse('empty', 'trig source has no content')] };
+    }
+    const chars = Array.from(text);
+    let tokens: Token[];
+    try {
+      tokens = tokenize(chars);
+    } catch (error) {
+      return {
+        chunks: [],
+        refusals: [refuse('decode-failed', `trig: ${(error as TurtleFailure).message}`)],
+      };
+    }
+    if (tokens.length === 0) {
+      return { chunks: [], refusals: [refuse('empty', 'trig source has no triples')] };
+    }
+    const labels = new Set<string>();
+    for (const token of tokens) {
+      if (token.kind === 'blank') labels.add(token.label);
+    }
+    let anonymousCounter = 0;
+    const anonymous = (): string => {
+      let label: string;
+      do {
+        anonymousCounter += 1;
+        label = `anon${anonymousCounter}`;
+      } while (labels.has(label));
+      labels.add(label);
+      return label;
+    };
+    const base = ABSOLUTE_IRI.test(blob.ref.uri) ? blob.ref.uri : undefined;
+    const parser: Parser = { tokens, prefixes: new Map(), base, at: 0, anonymous };
+    const chunks: NormalisedChunk[] = [];
+    const refusals: Refusal[] = [];
+    let ordinal = 0;
+    const emit = (triples: readonly ParsedTriple[], graph: Term | undefined): void => {
+      for (const triple of triples) {
+        ordinal += 1;
+        chunks.push({
+          id: `triple-${ordinal}`,
+          kind: 'symbol',
+          span: { start: triple.spanStart, end: triple.spanEnd },
+          text: sliceCodePoints(text, triple.spanStart, triple.spanEnd),
+          labels:
+            graph === undefined
+              ? labelsOf(triple)
+              : { ...labelsOf(triple), graph: graph.text, graphKind: graph.kind },
+        });
+      }
+    };
+    while (parser.at < tokens.length) {
+      const token = tokens[parser.at] as Token;
+      try {
+        if (token.kind === 'keyword' && token.value !== 'a' && token.value !== 'GRAPH') {
+          parseDirective(parser, token);
+          continue;
+        }
+        if (token.kind === 'keyword' && token.value === 'GRAPH') {
+          parser.at += 1;
+          const graph = parseGraphLabel(parser);
+          const open = expectOpenBrace(parser, 'GRAPH');
+          emit(parseWrappedGraph(parser, open), graph);
+          continue;
+        }
+        if (token.kind === 'punct' && token.value === '{') {
+          parser.at += 1;
+          emit(parseWrappedGraph(parser, token), undefined);
+          continue;
+        }
+        if (token.kind === 'punct' && token.value === '}') {
+          fail(`unexpected "}" at code point ${token.start}`);
+        }
+        const after = tokens[parser.at + 1];
+        const third = tokens[parser.at + 2];
+        const labeledBlock =
+          (token.kind === 'iri' || token.kind === 'pname' || token.kind === 'blank') &&
+          after?.kind === 'punct' &&
+          after.value === '{';
+        const anonymousBlock =
+          token.kind === 'punct' &&
+          token.value === '[' &&
+          after?.kind === 'punct' &&
+          after.value === ']' &&
+          third?.kind === 'punct' &&
+          third.value === '{';
+        if (labeledBlock || anonymousBlock) {
+          const graph = parseGraphLabel(parser);
+          const open = expectOpenBrace(parser, 'a graph label');
+          emit(parseWrappedGraph(parser, open), graph);
+          continue;
+        }
+        emit(parseStatement(parser), undefined);
+      } catch (error) {
+        refusals.push(refuse('decode-failed', `trig: ${(error as TurtleFailure).message}`));
+        while (parser.at < tokens.length) {
+          const skipped = tokens[parser.at] as Token;
+          parser.at += 1;
+          if (skipped.kind === 'punct' && (skipped.value === '.' || skipped.value === '}')) break;
+        }
+      }
+    }
+    if (chunks.length === 0 && refusals.length === 0) {
+      refusals.push(refuse('empty', 'trig source has no triples'));
+    }
+    return { chunks, refusals };
+  },
+};
+
+/** The TriG adapter's entry, as registered in the built-in table. */
+export const trigAdapter: AdapterEntry = { detector: trigDetector, decoder: trigDecoder };

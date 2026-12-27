@@ -172,6 +172,14 @@ export const EXPORT_CATALOG: Readonly<Record<ExportFormat, ExportFormatInfo>> = 
     variants: ['standard'],
     description: 'OBO Graphs basic JSON: one graph with nodes, edges and basic property values.',
   },
+  'obo-graphs-yaml': {
+    format: 'obo-graphs-yaml',
+    mediaType: 'application/yaml',
+    extension: 'yaml',
+    inputKinds: ['obo'],
+    variants: ['standard'],
+    description: 'OBO Graphs basic YAML: the JSON value tree rendered as block-style YAML.',
+  },
 };
 
 /** The catalog in `EXPORT_FORMATS` order; negotiation's final tie-break is this order. */

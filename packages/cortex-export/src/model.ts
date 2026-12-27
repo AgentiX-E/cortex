@@ -40,6 +40,7 @@ export const EXPORT_FORMATS = [
   'okf',
   'obo',
   'obo-graphs-json',
+  'obo-graphs-yaml',
 ] as const;
 
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
@@ -133,14 +134,58 @@ export type ShaclInput = {
   readonly shapes: readonly ShaclShape[];
 };
 
+/** One OKF v0.3 provenance source; `resource` is the one field a source entry requires. */
+export type OkfSource = {
+  readonly resource: string;
+  readonly id?: string;
+  readonly title?: string;
+  readonly author?: string;
+  readonly usageCount?: number;
+  readonly lastModified?: string;
+};
+
+/** The `usage_window` companion of `sources`: the interval a usage count describes. */
+export type OkfUsageWindow = {
+  readonly from?: string;
+  readonly to?: string;
+};
+
+/** The `generated` trust signal: which actor produced the content, and when. */
+export type OkfGenerated = {
+  readonly by: string;
+  readonly at?: string;
+};
+
+/** One `verified` event: which actor checked the content, and when. */
+export type OkfVerification = {
+  readonly by: string;
+  readonly at: string;
+};
+
+/** OKF v0.3 lifecycle vocabulary: an unknown value is not `stable`. */
+export type OkfStatus = 'draft' | 'stable' | 'deprecated';
+
+/** One dated group of the bundle `log.md`; `date` is `YYYY-MM-DD`, entries are Markdown lines. */
+export type OkfLogEntry = {
+  readonly date: string;
+  readonly entries: readonly string[];
+};
+
 /** One OKF concept file. `type` is the one field OKF v0.3 requires. */
 export type OkfConcept = {
   readonly slug: string;
   readonly type: string;
   readonly title?: string;
   readonly description?: string;
+  readonly resource?: string;
   readonly tags?: readonly string[];
-  readonly sources?: readonly string[];
+  readonly sources?: readonly OkfSource[];
+  readonly usageWindow?: OkfUsageWindow;
+  readonly generated?: OkfGenerated;
+  readonly verified?: readonly OkfVerification[];
+  readonly status?: OkfStatus;
+  readonly supersededBy?: string;
+  readonly staleAfter?: string;
   readonly body: string;
 };
 
@@ -151,6 +196,8 @@ export type OkfInput = {
     readonly description?: string;
     readonly license?: string;
     readonly concepts: readonly OkfConcept[];
+    /** Dated entries for a bundle-root `log.md`; omitted when absent. */
+    readonly log?: readonly OkfLogEntry[];
   };
 };
 

@@ -117,6 +117,8 @@ export type { OntologyReasoning, ReasoningClass, ReasoningProperty } from './rea
 export { reasoningComponent } from './reasoning-view.js';
 
 export { readUpload, uploadComponent } from './upload.js';
+export { convertUpload, toExportInput } from './transfer.js';
+export type { ConvertReading, ConvertRefusal } from './transfer.js';
 export type {
   UploadAccepted,
   UploadKindCount,

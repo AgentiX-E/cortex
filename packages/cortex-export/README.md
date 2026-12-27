@@ -43,7 +43,7 @@ console.log(formats.length);
 
 ## Formats
 
-Twenty formats are exported. Every row carries the media type, extension, accepted input kinds and
+Twenty-one formats are exported. Every row carries the media type, extension, accepted input kinds and
 variants, and `exportMetadata()` returns the same table a host renders in an `OPTIONS` handler or a
 CLI `--list`:
 
@@ -69,6 +69,7 @@ CLI `--list`:
 | `okf` | `text/markdown` | `.md` | `okf` | `standard` |
 | `obo` | `text/obo` | `.obo` | `obo` | `standard` |
 | `obo-graphs-json` | `application/json` | `.json` | `obo` | `standard` |
+| `obo-graphs-yaml` | `application/yaml` | `.yaml` | `obo` | `standard` |
 
 Multi-file formats (OKF bundles) return `files` keyed by relative path, the `entry` path and the
 entry text in `text`; `exportKnowledge` resolves the default variant (`compact` for Turtle and TriG,
@@ -109,9 +110,10 @@ A renderer that cannot write the input throws `ExportError` with a closed `code`
 
 - **RDF 1.1** — Turtle (prefix compaction, `a` / numeric / boolean shorthand, predicate and object
   lists; `compact` writes used prefixes and a base, `full` writes full IRIs), N-Triples, N-Quads,
-  TriG (default graph plus one block per named graph), RDF/XML (striped node elements, generated
-  namespace declarations) and JSON-LD 1.1 expanded (`@id` / `@type` / `@value` / `@language` /
-  `@graph`).
+  TriG (default graph plus one block per named graph; a blank-node graph name is written `_:label`
+  in N-Quads and `_:label { … }` in TriG), RDF/XML (striped node elements, generated namespace
+  declarations, a raw carriage return written `&#13;`) and JSON-LD 1.1 expanded (`@id` / `@type` /
+  `@value` / `@language` / `@graph`).
 - **OWL 2** — Functional Syntax, OWL/XML and Manchester Syntax share one extracted model: ontology
   IRI and imports, entity declarations, subclass / equivalence / disjointness, property
   subproperties, domains, ranges and the seven characteristics, annotations and named individuals.
@@ -128,10 +130,13 @@ A renderer that cannot write the input throws `ExportError` with a closed `code`
   is refused rather than padded.
 - **Open Knowledge Format v0.3** — `index.md` with `okf_version: "0.3"` and bundle metadata plus one
   Markdown file per concept under `concepts/`, every non-index file carrying YAML frontmatter with a
-  non-empty `type`; slugs that could escape the bundle are refused.
+  non-empty `type` and the trust signals (`sources`, `usage_window`, `generated`, `verified`,
+  `status`, `superseded_by`, `stale_after`), plus a `log.md` entry; slugs that could escape the
+  bundle are refused.
 - **OBO** — Flat File 1.4 (header, `[Term]` and `[Typedef]` frames with `id`, `name`, `namespace`,
-  `def`, `synonym`, `is_a`, `relationship`, `is_obsolete`) and OBO Graphs basic JSON (nodes, edges
-  and `meta.basicPropertyValues`); the expressive OWL-axiom level of OBO Graphs is not derived here.
+  `def`, `synonym`, `is_a`, `relationship`, `is_obsolete`), OBO Graphs basic JSON (nodes, edges and
+  `meta.basicPropertyValues`) and the same graph as a YAML block document (`obo-graphs-yaml`); the
+  expressive OWL-axiom level of OBO Graphs is not derived here.
 
 ## Interoperability evidence
 
@@ -140,8 +145,13 @@ than against this package's own tests: rdflib 7.6 parses the Turtle, N-Triples, 
 documents and compares each to the reference graph with `isomorphic`, loads TriG and N-Quads into a
 dataset (default graph and two named graphs), and parses the SPARQL JSON, XML, CSV and TSV results
 with its own result parsers (including a language literal and an unbound cell); PyYAML reads the
-OKF frontmatter; obonet reads the OBO flat file; and a Turtle export is fed back through
-`cortex-ingestion`'s `turtleAdapter` and compared isomorphic to the original graph.
+OKF frontmatter; obonet reads the OBO flat file; PyYAML reads the OBO Graphs YAML; and the Turtle
+export is fed back through `cortex-ingestion`'s `turtleAdapter` (the suite also round-trips
+N-Triples, N-Quads, TriG, RDF/XML and JSON-LD through the matching decoders) and compared
+isomorphic to the original graph. `tools/w3c-rdf-suite.py` additionally writes the W3C RDF 1.1
+suite reading (`evidence/w3c-rdf-suite.json` in `cortex-docs`): 414 eval inputs × six syntaxes,
+413 passed per format for Turtle/N-Triples/N-Quads/TriG/JSON-LD (one empty graph refused) and 387
+passed for RDF/XML (27 refused: non-NCName IRIs, C0 controls, one empty graph), 0 failed.
 
 ## Boundaries
 

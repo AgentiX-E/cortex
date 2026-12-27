@@ -43,7 +43,7 @@ EX = "http://example.org/"
 NODE_ARTIFACTS = r"""
 import { iri, literal } from './packages/cortex-core/dist/ontology/index.js';
 import { exportKnowledge, exportMetadata, negotiate } from './packages/cortex-export/dist/index.js';
-import { turtleAdapter } from './packages/cortex-ingestion/dist/index.js';
+import { ntriplesAdapter, oboAdapter, trigAdapter, turtleAdapter } from './packages/cortex-ingestion/dist/index.js';
 
 const EX = 'http://example.org/';
 const blank = (label) => ({ kind: 'blank', label });
@@ -97,11 +97,27 @@ const okf = exportKnowledge(
           title: 'Monthly Recurring Revenue',
           description: 'Recurring revenue',
           tags: ['finance', 'mrr'],
-          sources: ['https://example.com/mrr'],
+          resource: 'https://example.com/resources/mrr',
+          sources: [
+            {
+              resource: 'https://example.com/mrr',
+              id: 'finance-docs',
+              title: 'Finance docs',
+              author: 'team:finance',
+              usageCount: 12,
+              lastModified: '2026-05-30T00:00:00Z',
+            },
+          ],
+          usageWindow: { from: '2026-06-01T00:00:00Z', to: '2026-06-30T00:00:00Z' },
+          generated: { by: 'reference_agent/deepseek-chat', at: '2026-06-20T22:53:05Z' },
+          verified: [{ by: 'human:ahormati', at: '2026-06-25T09:00:00Z' }],
+          status: 'stable',
+          staleAfter: '2026-09-23T00:00:00Z',
           body: '# MRR\n\nDefinition here.\n',
         },
         { slug: 'playbooks/qbr', type: 'playbook', body: 'Run the quarterly review.' },
       ],
+      log: [{ date: '2026-05-22', entries: ['**Creation**: Established the bundle.'] }],
     },
   },
   'okf',
@@ -124,6 +140,21 @@ const oboDocument = {
   typedefs: [{ id: 'part_of', name: 'part of' }],
 };
 const turtle = exportKnowledge(graph, 'turtle').text;
+const readWith = (adapter, name, text) =>
+  adapter.decoder.decode(
+    { ref: { uri: name, tenant: 'T', workspace: 'W' }, bytes: new TextEncoder().encode(text) },
+    { sourceHash: 'h', graph: 'g' },
+  );
+const decodeRoundtrip = {};
+const decodeTargets = [
+  ['ntriples', ntriplesAdapter, 'x.nt', exportKnowledge(graph, 'ntriples').text],
+  ['trig', trigAdapter, 'x.trig', exportKnowledge(dataset, 'trig').text],
+  ['obo', oboAdapter, 'x.obo', exportKnowledge({ kind: 'obo', document: oboDocument }, 'obo').text],
+];
+for (const [name, adapter, file, text] of decodeTargets) {
+  const outcome = readWith(adapter, file, text);
+  decodeRoundtrip[name] = { chunks: outcome.chunks.length, refusals: outcome.refusals.length };
+}
 const decoded = turtleAdapter.decoder.decode(
   {
     ref: { uri: 'roundtrip.ttl', tenant: 'T', workspace: 'W' },
@@ -154,6 +185,8 @@ console.log(
     okf: { files: okf.files, entry: okf.entry },
     obo: exportKnowledge({ kind: 'obo', document: oboDocument }, 'obo').text,
     oboGraphs: JSON.parse(exportKnowledge({ kind: 'obo', document: oboDocument }, 'obo-graphs-json').text),
+    oboGraphsYaml: exportKnowledge({ kind: 'obo', document: oboDocument }, 'obo-graphs-yaml').text,
+    decodeRoundtrip,
     roundtrip: { turtle, labels: decoded.chunks.map((chunk) => chunk.labels), refusals: decoded.refusals },
     metadata: exportMetadata(),
     negotiated: negotiate('text/turtle', { kind: 'graph' }),
@@ -280,7 +313,12 @@ def frontmatter(text: str) -> dict:
 def test_okf_bundle_contract_index_and_typed_concepts(artifacts: dict) -> None:
     files = artifacts["okf"]["files"]
     assert artifacts["okf"]["entry"] == "index.md"
-    assert set(files) == {"index.md", "concepts/metrics/mrr.md", "concepts/playbooks/qbr.md"}
+    assert set(files) == {
+        "index.md",
+        "concepts/metrics/mrr.md",
+        "concepts/playbooks/qbr.md",
+        "log.md",
+    }
     index = frontmatter(files["index.md"])
     assert index["okf_version"] == "0.3"
     assert index["title"] == "Cortex Notes"
@@ -292,9 +330,30 @@ def test_okf_bundle_contract_index_and_typed_concepts(artifacts: dict) -> None:
         "type": "metric",
         "title": "Monthly Recurring Revenue",
         "description": "Recurring revenue",
+        "resource": "https://example.com/resources/mrr",
+        "sources": [
+            {
+                "resource": "https://example.com/mrr",
+                "id": "finance-docs",
+                "title": "Finance docs",
+                "author": "team:finance",
+                "usage_count": 12,
+                "last_modified": "2026-05-30T00:00:00Z",
+            }
+        ],
+        "usage_window": {
+            "from": "2026-06-01T00:00:00Z",
+            "to": "2026-06-30T00:00:00Z",
+        },
+        "generated": {"by": "reference_agent/deepseek-chat", "at": "2026-06-20T22:53:05Z"},
+        "verified": [{"by": "human:ahormati", "at": "2026-06-25T09:00:00Z"}],
+        "status": "stable",
+        "stale_after": "2026-09-23T00:00:00Z",
         "tags": ["finance", "mrr"],
-        "sources": ["https://example.com/mrr"],
     }
+    assert files["log.md"].startswith("# Directory Update Log\n")
+    assert "## 2026-05-22" in files["log.md"]
+    assert "* **Creation**: Established the bundle." in files["log.md"]
     assert "# Monthly Recurring Revenue" in files["concepts/metrics/mrr.md"]
     assert "Definition here." in files["concepts/metrics/mrr.md"]
     qbr = frontmatter(files["concepts/playbooks/qbr.md"])
@@ -312,6 +371,17 @@ def test_obo_flat_file_parses_with_obonet(artifacts: dict, tmp_path: Path) -> No
     assert graph.nodes["GO:0000002"]["name"] == "obsolete thing"
     assert graph.edges["GO:0000001", "GO:0048308", "is_a"] == {}
     assert graph.edges["GO:0000001", "GO:0007005", "part_of"] == {}
+
+
+def test_obo_graphs_yaml_matches_json(artifacts: dict) -> None:
+    assert yaml.safe_load(artifacts["oboGraphsYaml"]) == artifacts["oboGraphs"]
+
+
+def test_ingestion_decoders_read_back_the_exported_documents(artifacts: dict) -> None:
+    roundtrip = artifacts["decodeRoundtrip"]
+    assert roundtrip["ntriples"] == {"chunks": 7, "refusals": 0}
+    assert roundtrip["trig"] == {"chunks": 9, "refusals": 0}
+    assert roundtrip["obo"] == {"chunks": 4, "refusals": 0}
 
 
 def test_obo_graphs_json_structure(artifacts: dict) -> None:
@@ -365,7 +435,7 @@ def test_turtle_export_decodes_back_through_ingestion(artifacts: dict) -> None:
 
 def test_export_metadata_and_content_negotiation(artifacts: dict) -> None:
     metadata = artifacts["metadata"]
-    assert len(metadata) == 20
+    assert len(metadata) == 21
     assert {row["format"] for row in metadata} == {
         "turtle",
         "ntriples",
@@ -387,6 +457,7 @@ def test_export_metadata_and_content_negotiation(artifacts: dict) -> None:
         "okf",
         "obo",
         "obo-graphs-json",
+        "obo-graphs-yaml",
     }
     for row in metadata:
         assert row["mediaType"] and row["extension"] and row["inputKinds"] and row["variants"]

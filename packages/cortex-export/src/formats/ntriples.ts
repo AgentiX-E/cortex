@@ -11,13 +11,12 @@
  */
 
 import { canonicalQuads, codePointCompare, type Quad } from '@agentix-e/cortex-core/ontology';
-import { iriRef } from '../terms.js';
-import { ntTerm } from '../terms.js';
+import { graphLabelTerm, ntTerm } from '../terms.js';
 import type { Exporter } from '../model.js';
 import { asGraph } from '../guards.js';
 
 function lines(quads: readonly Quad[], graphName?: string): string[] {
-  const name = graphName === undefined ? '' : ` ${iriRef(graphName)}`;
+  const name = graphName === undefined ? '' : ` ${ntTerm(graphLabelTerm(graphName), 'nquads')}`;
   return canonicalQuads(quads).map(
     (quad) =>
       `${ntTerm(quad.s, 'ntriples')} ${ntTerm(quad.p, 'ntriples')} ${ntTerm(quad.o, 'ntriples')}${name} .`,

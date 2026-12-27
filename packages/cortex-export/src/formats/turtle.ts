@@ -11,10 +11,11 @@
  * a triple term or directional language tag is refused by `flatTerm` before anything is emitted.
  */
 
-import { codePointCompare, iri, type Quad } from '@agentix-e/cortex-core/ontology';
+import { codePointCompare, type Quad } from '@agentix-e/cortex-core/ontology';
 import { mergePrefixes } from '../prefixes.js';
 import {
   RDF_TYPE,
+  graphLabelTerm,
   groupQuads,
   iriRef,
   shorthand,
@@ -165,7 +166,7 @@ export const trigExporter: Exporter = {
         .filter((line) => line.length > 0)
         .map((line) => `  ${line}`)
         .join('\n');
-      const name = turtleTerm(iri(named.name), termOptions(graph.render), 'trig');
+      const name = turtleTerm(graphLabelTerm(named.name), termOptions(graph.render), 'trig');
       blocks.push(`${name} {\n${indented}\n}\n`);
     }
     text += blocks.join('\n');

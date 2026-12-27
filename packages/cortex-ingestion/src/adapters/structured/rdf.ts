@@ -1,0 +1,417 @@
+/**
+ * N-Triples and N-Quads adapters: one `symbol` chunk per statement line, anchored to that line.
+ *
+ * ## What a line-oriented RDF file carries as knowledge
+ *
+ * N-Triples and N-Quads are the line format of RDF 1.1: every statement is one subject, one
+ * predicate, one object, an optional graph label (N-Quads only) and a terminating dot, with `#`
+ * comments to end of line. There is no prefix machinery and no shorthand: an IRI is always
+ * `<...>`, a blank node always `_:label`, a literal always `"..."` with an optional `@lang` or
+ * `^^<datatype>` suffix, and `true` is three letters, not a boolean. That narrower grammar is the
+ * point — the lossless document form of a graph — so each line is decoded on its own and a broken
+ * line is refused by name without hiding the lines around it.
+ *
+ * ## Why these two formats share a scanner and not `turtle.ts`
+ *
+ * Sharing the Turtle tokenizer would be wrong in both directions: Turtle accepts prefixes,
+ * numbers, booleans and `a` that these formats forbid, and these formats accept escape and literal
+ * shapes Turtle handles differently. The scanner here reads one line at a time and keeps the
+ * grammar exactly as the RDF 1.1 N-Triples/N-Quads productions define it, with code-point spans
+ * into the decoded text. Whitespace between terms is optional (the suite's `minimal_whitespace`
+ * case writes `<s><p><o>.`), a blank node label may contain internal dots but a trailing dot is the
+ * statement terminator, and an escape that decodes to a character an IRI forbids is refused.
+ * `nquads` differs from `ntriples` only by the optional graph label before the dot; an N-Triples
+ * document that carries a fourth term is refused by name rather than silently accepted.
+ *
+ * ## What is refused by name
+ *
+ * A relative IRI (no base exists in this syntax), a single-quoted or long string, an unterminated
+ * literal or IRI, an illegal character inside an IRI, an unknown escape, a missing dot, trailing
+ * content after the dot, a graph label in N-Triples, a literal graph label, a predicate that is
+ * not an IRI, and any line that does not parse are `decode-failed` refusals named
+ * `ntriples: … at line N` or `nquads: … at line N`. A file with no substantive lines is `empty`.
+ */
+
+import type {
+  AdapterEntry,
+  DecodeOutcome,
+  Decoder,
+  FormatDetector,
+  NormalisedChunk,
+  Refusal,
+} from '../../spi/contracts.js';
+import { sliceCodePoints, splitLines, utf8Text } from '../../text/codepoints.js';
+import { accept, emptyProbe, hintSays, mismatch, refuse } from '../shared.js';
+
+const VERSION = '1';
+
+const ABSOLUTE_IRI = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const HEX_ESCAPE = /^[0-9A-Fa-f]+$/;
+const LANGUAGE_TAG = /^[A-Za-z]+(?:-[A-Za-z0-9]+)*$/;
+const BLANK_START = /[A-Za-z0-9_]/;
+const BLANK_PART = /[A-Za-z0-9_-]/;
+const IRI_FORBIDDEN = new Set(['<', '>', '"', '{', '}', '|', '^', '`']);
+const SHORT_ESCAPES: Readonly<Record<string, string>> = {
+  t: '\t',
+  b: '\b',
+  n: '\n',
+  r: '\r',
+  f: '\f',
+  '"': '"',
+  "'": "'",
+  '\\': '\\',
+};
+
+/** Raised for one line's syntax problem; turned into that line's named refusal. */
+class RdfLineFailure extends Error {}
+
+type RdfTerm = {
+  readonly kind: 'iri' | 'blank' | 'literal';
+  readonly text: string;
+  readonly datatype?: string;
+  readonly language?: string;
+};
+
+type ParsedLine = {
+  readonly subject: RdfTerm;
+  readonly predicate: RdfTerm;
+  readonly object: RdfTerm;
+  readonly graph?: RdfTerm;
+  readonly spanStart: number;
+  readonly spanEnd: number;
+};
+
+function fail(message: string): never {
+  throw new RdfLineFailure(message);
+}
+
+function isIllegalIriCharacter(ch: string): boolean {
+  const code = ch.codePointAt(0) as number;
+  return code <= 0x20 || IRI_FORBIDDEN.has(ch);
+}
+
+/** Read one `\u`/`\U` or (inside strings) short escape starting at `at`. */
+function readEscape(
+  chars: readonly string[],
+  at: number,
+  allowShort: boolean,
+): { readonly text: string; readonly next: number } {
+  const marker = chars[at + 1] as string | undefined;
+  if (marker === undefined) fail(`unterminated escape at code point ${at}`);
+  if (marker === 'u' || marker === 'U') {
+    const length = marker === 'u' ? 4 : 8;
+    const hex = chars.slice(at + 2, at + 2 + length).join('');
+    if (hex.length !== length || !HEX_ESCAPE.test(hex)) {
+      fail(`invalid unicode escape at code point ${at}`);
+    }
+    const code = Number.parseInt(hex, 16);
+    if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) {
+      fail(`invalid code point in escape at code point ${at}`);
+    }
+    return { text: String.fromCodePoint(code), next: at + 2 + length };
+  }
+  const mapped = SHORT_ESCAPES[marker];
+  if (mapped === undefined || !allowShort) {
+    fail(`invalid escape sequence at code point ${at}`);
+  }
+  return { text: mapped, next: at + 2 };
+}
+
+/** Skip spaces and tabs inside one line; returns the next non-space index. */
+function skipSpace(chars: readonly string[], at: number, end: number): number {
+  let index = at;
+  while (index < end && (chars[index] === ' ' || chars[index] === '\t')) index += 1;
+  return index;
+}
+
+function readIri(
+  chars: readonly string[],
+  at: number,
+  end: number,
+): { readonly term: RdfTerm; readonly next: number } {
+  let index = at + 1;
+  let value = '';
+  while (true) {
+    if (index >= end) fail(`unterminated IRI at code point ${at}`);
+    const ch = chars[index] as string;
+    if (ch === '>') {
+      index += 1;
+      break;
+    }
+    if (ch === '\\') {
+      const escape = readEscape(chars, index, false);
+      if (isIllegalIriCharacter(escape.text)) {
+        fail(`escaped character is not allowed in an IRI at code point ${index}`);
+      }
+      value += escape.text;
+      index = escape.next;
+      continue;
+    }
+    if (isIllegalIriCharacter(ch)) {
+      fail(`illegal character in IRI at code point ${index}`);
+    }
+    value += ch;
+    index += 1;
+  }
+  if (!ABSOLUTE_IRI.test(value)) {
+    fail(`relative IRI "${value}" is not allowed in this syntax at code point ${at}`);
+  }
+  return { term: { kind: 'iri', text: value }, next: index };
+}
+
+function readBlank(
+  chars: readonly string[],
+  at: number,
+  end: number,
+): { readonly term: RdfTerm; readonly next: number } {
+  if (chars[at + 1] !== ':') fail(`invalid blank node label at code point ${at}`);
+  let index = at + 2;
+  if (index >= end || !BLANK_START.test(chars[index] as string)) {
+    fail(`invalid blank node label at code point ${at}`);
+  }
+  index += 1;
+  while (index < end) {
+    const ch = chars[index] as string;
+    if (BLANK_PART.test(ch)) {
+      index += 1;
+      continue;
+    }
+    if (ch === '.' && BLANK_PART.test(chars[index + 1] ?? '')) {
+      index += 1;
+      continue;
+    }
+    break;
+  }
+  const label = chars.slice(at + 2, index).join('');
+  return { term: { kind: 'blank', text: `_:${label}` }, next: index };
+}
+
+function readLiteral(
+  chars: readonly string[],
+  at: number,
+  end: number,
+): { readonly term: RdfTerm; readonly next: number } {
+  if (chars[at + 1] === '"' && chars[at + 2] === '"') {
+    fail(`long strings are not supported at code point ${at}`);
+  }
+  let index = at + 1;
+  let value = '';
+  while (true) {
+    if (index >= end) fail(`unterminated string at code point ${at}`);
+    const ch = chars[index] as string;
+    if (ch === '"') {
+      index += 1;
+      break;
+    }
+    if (ch === '\\') {
+      const escape = readEscape(chars, index, true);
+      value += escape.text;
+      index = escape.next;
+      continue;
+    }
+    value += ch;
+    index += 1;
+  }
+  if (index < end && chars[index] === '@') {
+    let tagEnd = index + 1;
+    while (tagEnd < end && chars[tagEnd] !== ' ' && chars[tagEnd] !== '\t') tagEnd += 1;
+    const tag = chars.slice(index + 1, tagEnd).join('');
+    if (!LANGUAGE_TAG.test(tag)) fail(`invalid language tag "@${tag}" at code point ${index}`);
+    return {
+      term: { kind: 'literal', text: value, language: tag },
+      next: tagEnd,
+    };
+  }
+  if (index + 1 < end && chars[index] === '^' && chars[index + 1] === '^') {
+    const datatypeAt = index + 2;
+    if (chars[datatypeAt] !== '<') {
+      fail(`expected a datatype IRI after ^^ at code point ${index}`);
+    }
+    const datatype = readIri(chars, datatypeAt, end);
+    return {
+      term: { kind: 'literal', text: value, datatype: datatype.term.text },
+      next: datatype.next,
+    };
+  }
+  return { term: { kind: 'literal', text: value }, next: index };
+}
+
+function readTerm(
+  chars: readonly string[],
+  at: number,
+  end: number,
+  role: 'subject' | 'predicate' | 'object' | 'graph',
+): { readonly term: RdfTerm; readonly next: number } {
+  if (at >= end) fail(`expected ${role} at end of line`);
+  const ch = chars[at] as string;
+  if (ch === '<') {
+    const read = readIri(chars, at, end);
+    return read;
+  }
+  if (role === 'predicate') fail(`predicate must be an IRI at code point ${at}`);
+  if (ch === '_') return readBlank(chars, at, end);
+  if (role === 'object' && ch === '"') return readLiteral(chars, at, end);
+  fail(`unexpected character "${ch}" where a ${role} was expected at code point ${at}`);
+}
+
+/** Parse one substantive line (no leading comment) into a statement or a named failure. */
+function parseStatementLine(
+  chars: readonly string[],
+  start: number,
+  end: number,
+  allowGraph: boolean,
+): ParsedLine {
+  const subject = readTerm(chars, start, end, 'subject');
+  let at = skipSpace(chars, subject.next, end);
+  const predicate = readTerm(chars, at, end, 'predicate');
+  at = skipSpace(chars, predicate.next, end);
+  const object = readTerm(chars, at, end, 'object');
+  at = skipSpace(chars, object.next, end);
+  let graph: RdfTerm | undefined;
+  if (at < end && chars[at] !== '.') {
+    if (!allowGraph) {
+      fail(`a fourth term appears at code point ${at}, which N-Triples does not allow`);
+    }
+    const fourth = readTerm(chars, at, end, 'graph');
+    graph = fourth.term;
+    at = skipSpace(chars, fourth.next, end);
+  }
+  if (at >= end || chars[at] !== '.') {
+    fail(`expected "." at ${at >= end ? 'end of line' : `code point ${at}`}`);
+  }
+  const spanEnd = at + 1;
+  let tail = skipSpace(chars, spanEnd, end);
+  if (tail < end && chars[tail] === '#') tail = end;
+  if (tail < end) fail(`unexpected content after "." at code point ${tail}`);
+  return {
+    subject: subject.term,
+    predicate: predicate.term,
+    object: object.term,
+    ...(graph === undefined ? {} : { graph }),
+    spanStart: start,
+    spanEnd,
+  };
+}
+
+/** First index in a line that is neither whitespace nor inside a comment, or `undefined` if none. */
+function firstContentIndex(
+  chars: readonly string[],
+  start: number,
+  end: number,
+): number | undefined {
+  let at = start;
+  while (at < end) {
+    const ch = chars[at] as string;
+    if (ch === ' ' || ch === '\t') {
+      at += 1;
+      continue;
+    }
+    if (ch === '#') return undefined;
+    return at;
+  }
+  return undefined;
+}
+
+type Sniff = { readonly ok: true; readonly withGraph: boolean } | { readonly ok: false };
+
+/** Try the first substantive line to tell whether the content looks like NT or NQ. */
+function sniff(text: string, allowGraph: boolean): Sniff {
+  const chars = Array.from(text);
+  for (const line of splitLines(text)) {
+    const start = firstContentIndex(chars, line.startCp, line.endCp);
+    if (start === undefined) continue;
+    try {
+      const parsed = parseStatementLine(chars, start, line.endCp, allowGraph);
+      return { ok: true, withGraph: parsed.graph !== undefined };
+    } catch {
+      return { ok: false };
+    }
+  }
+  return { ok: false };
+}
+
+function labelsOf(statement: ParsedLine): Record<string, string> {
+  return {
+    subject: statement.subject.text,
+    predicate: statement.predicate.text,
+    object: statement.object.text,
+    objectKind: statement.object.kind,
+    ...(statement.object.datatype === undefined
+      ? {}
+      : { objectDatatype: statement.object.datatype }),
+    ...(statement.object.language === undefined
+      ? {}
+      : { objectLanguage: statement.object.language }),
+    ...(statement.graph === undefined
+      ? {}
+      : { graph: statement.graph.text, graphKind: statement.graph.kind }),
+  };
+}
+
+/** Build one adapter over the shared line grammar: `nquads` allows a graph label, `ntriples` does not. */
+function makeAdapter(formatId: 'ntriples' | 'nquads'): AdapterEntry {
+  const extensions = formatId === 'ntriples' ? ['.nt', '.ntriples'] : ['.nq', '.nquads'];
+  const allowGraph = formatId === 'nquads';
+  const detector: FormatDetector = {
+    id: `${formatId}-detector`,
+    version: VERSION,
+    probe(bytes, hint) {
+      if (bytes.length === 0) return emptyProbe();
+      if (hintSays(hint, formatId, extensions)) return accept(formatId, VERSION, 0.95);
+      const found = sniff(utf8Text(bytes), allowGraph);
+      if (!found.ok) return mismatch(formatId);
+      if (allowGraph) {
+        return found.withGraph ? accept(formatId, VERSION, 0.85) : mismatch(formatId);
+      }
+      return accept(formatId, VERSION, 0.85);
+    },
+  };
+  const decoder: Decoder = {
+    formatId,
+    version: VERSION,
+    capabilities: ['span-addressable', 'streaming'],
+    decode(blob): DecodeOutcome {
+      const text = utf8Text(blob.bytes);
+      if (text.trim() === '') {
+        return { chunks: [], refusals: [refuse('empty', `${formatId} source has no content`)] };
+      }
+      const chars = Array.from(text);
+      const chunks: NormalisedChunk[] = [];
+      const refusals: Refusal[] = [];
+      let ordinal = 0;
+      for (const line of splitLines(text)) {
+        const start = firstContentIndex(chars, line.startCp, line.endCp);
+        if (start === undefined) continue;
+        try {
+          const parsed = parseStatementLine(chars, start, line.endCp, allowGraph);
+          ordinal += 1;
+          chunks.push({
+            id: `triple-${ordinal}`,
+            kind: 'symbol',
+            span: { start: parsed.spanStart, end: parsed.spanEnd },
+            text: sliceCodePoints(text, parsed.spanStart, parsed.spanEnd),
+            labels: labelsOf(parsed),
+          });
+        } catch (error) {
+          refusals.push(
+            refuse(
+              'decode-failed',
+              `${formatId}: ${(error as RdfLineFailure).message} at line ${line.index + 1}`,
+            ),
+          );
+        }
+      }
+      if (chunks.length === 0 && refusals.length === 0) {
+        refusals.push(refuse('empty', `${formatId} source has no triples`));
+      }
+      return { chunks, refusals };
+    },
+  };
+  return { detector, decoder };
+}
+
+/** The N-Triples adapter's entry, as registered in the built-in table. */
+export const ntriplesAdapter: AdapterEntry = makeAdapter('ntriples');
+
+/** The N-Quads adapter's entry, as registered in the built-in table. */
+export const nquadsAdapter: AdapterEntry = makeAdapter('nquads');

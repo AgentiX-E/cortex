@@ -78,8 +78,10 @@ export function oboFlatDocument(document: OboInput['document']): string {
 
 type PropertyValue = { readonly pred: string; readonly val: string };
 
-/** The OBO Graphs basic JSON document. */
-export function oboGraphsDocument(document: OboInput['document']): string {
+type YamlValue = string | readonly YamlValue[] | { readonly [key: string]: YamlValue };
+
+/** The OBO Graphs basic model shared by the JSON and YAML writers. */
+function oboGraphsModel(document: OboInput['document']): { readonly [key: string]: YamlValue } {
   if (document.ontology.length === 0 || /\s/.test(document.ontology)) {
     throw new ExportError('invalid-input', 'an OBO ontology name must be a non-empty token');
   }
@@ -116,7 +118,7 @@ export function oboGraphsDocument(document: OboInput['document']): string {
         : {}),
     });
   }
-  const graph = {
+  return {
     graphs: [
       {
         id: `${OBO_PURL}${document.ontology}.owl`,
@@ -125,8 +127,37 @@ export function oboGraphsDocument(document: OboInput['document']): string {
         edges,
       },
     ],
-  };
-  return `${JSON.stringify(graph, null, 2)}\n`;
+  } as { readonly [key: string]: YamlValue };
+}
+
+/** The OBO Graphs basic JSON document. */
+export function oboGraphsDocument(document: OboInput['document']): string {
+  return `${JSON.stringify(oboGraphsModel(document), null, 2)}\n`;
+}
+
+/** Render the value tree as block-style YAML: two-space indents, JSON double-quoted strings. */
+function yamlBlock(value: { readonly [key: string]: YamlValue }, indent: number): string {
+  const pad = ' '.repeat(indent);
+  return Object.entries(value)
+    .map(([key, item]) => {
+      if (typeof item === 'string') return `${pad}${key}: ${JSON.stringify(item)}`;
+      if (Array.isArray(item)) {
+        if (item.length === 0) return `${pad}${key}: []`;
+        const rows = (item as readonly { readonly [key: string]: YamlValue }[]).map((element) => {
+          const inner = yamlBlock(element, indent + 4);
+          const [first, ...rest] = inner.split('\n');
+          return [`${pad}  - ${(first as string).trimStart()}`, ...rest].join('\n');
+        });
+        return `${pad}${key}:\n${rows.join('\n')}`;
+      }
+      return `${pad}${key}:\n${yamlBlock(item as { readonly [key: string]: YamlValue }, indent + 2)}`;
+    })
+    .join('\n');
+}
+
+/** The OBO Graphs basic YAML document. */
+export function oboGraphsYaml(document: OboInput['document']): string {
+  return `${yamlBlock(oboGraphsModel(document), 0)}\n`;
 }
 
 export const oboExporter: Exporter = {
@@ -142,5 +173,13 @@ export const oboGraphsExporter: Exporter = {
   render(input) {
     const text = oboGraphsDocument(asObo(input, 'obo-graphs-json').document);
     return { files: { 'output.json': text }, entry: 'output.json', text };
+  },
+};
+
+export const oboGraphsYamlExporter: Exporter = {
+  format: 'obo-graphs-yaml',
+  render(input) {
+    const text = oboGraphsYaml(asObo(input, 'obo-graphs-yaml').document);
+    return { files: { 'output.yaml': text }, entry: 'output.yaml', text };
   },
 };

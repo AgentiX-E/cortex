@@ -38,7 +38,7 @@ const sampleForKind: Record<InputKind, ExportInput> = {
 describe('export metadata', () => {
   it('lists every format in catalog order with a default variant and extension', () => {
     const rows = exportMetadata();
-    expect(rows).toHaveLength(20);
+    expect(rows).toHaveLength(21);
     expect(rows.map((row) => row.format)).toEqual([...EXPORT_FORMATS]);
     expect(Object.keys(EXPORT_CATALOG)).toEqual([...EXPORT_FORMATS]);
     for (const row of rows) {

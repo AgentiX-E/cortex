@@ -22,7 +22,7 @@ import {
   type Exporter,
   type ResolvedOptions,
 } from './model.js';
-import { oboExporter, oboGraphsExporter } from './formats/obo.js';
+import { oboExporter, oboGraphsExporter, oboGraphsYamlExporter } from './formats/obo.js';
 import { jsonldExporter } from './formats/jsonld.js';
 import { nquadsExporter, ntriplesExporter } from './formats/ntriples.js';
 import { manchesterExporter, owlFunctionalExporter, owlXmlExporter } from './formats/owl.js';
@@ -61,6 +61,7 @@ export const EXPORTERS: Readonly<Record<ExportFormat, Exporter>> = {
   okf: okfExporter,
   obo: oboExporter,
   'obo-graphs-json': oboGraphsExporter,
+  'obo-graphs-yaml': oboGraphsYamlExporter,
 };
 
 /** The catalog as a plain list, in `EXPORT_FORMATS` order. */

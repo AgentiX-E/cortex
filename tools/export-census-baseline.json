@@ -1,10 +1,10 @@
 {
  "note": "Debt ledger for `node tools/export-census.mjs --check`. Records the exports that had no non-test caller when the gate was introduced. This is NOT an allowlist of acceptable orphans: it is a snapshot of an unresolved backlog. The gate fails on any orphan ABSENT from this file, so its only job is to stop new ones appearing silently. Removing an entry requires deleting the export or giving it a caller; adding one requires a reason recorded here. `knownOrphans` holds `pkg: name` keys WITHOUT line numbers, because a line number changes when any unrelated line above it moves; this is the list the checker consults. `locations` maps each key to every file:line that declares it. `groups` carries the rationale, and its `declarationSites` are counted per site, so their total exceeds `knownOrphans.length` by the number of TypeScript overloads: one name, several declaration lines, one identity. `totals.referencedLocally` and `totals.unreferenced` split the orphan count by whether the declaring file still mentions the symbol. They sum to `totals.orphaned`. `orphanClass` maps each key to its class: `referenced-locally` means the symbol has a live call site and only the `export` keyword is unnecessary, `unreferenced` means nothing mentions it anywhere and it is a dead-code candidate. The ledger was rebuilt once to correct the caller matcher, and the size of that correction is the reason it is recorded here. The matcher used to test a symbol's name against each file's raw text, so a name written in a comment counted as a call: `referencedLocally`/`unreferenced` moved 185/48 from 196/16 and 21 exports entered the list the moment comments stopped counting. Every one of the 21 had ONLY comment matches outside its declaring file -- verified by diffing raw-text matches against comment-stripped matches for each. The worst part of the old behaviour was its direction: documenting a symbol silently retired its finding, so the report looked cleanest on the code someone had taken most trouble to explain. `stripComments` in `export-census.ts` now blanks comments before matching while copying string and template literals through verbatim, because template literals hold real calls (`hashText` is called six times that way). TWO FURTHER REBUILDS, and both were instrument defects rather than code changes. **String bodies stopped counting.** A tool that prints the sentence \"Comparability is a five-tuple...\" retired the `Comparability` type from this population -- 396 to 395 -- while no source file imported it: the census matched a symbol's name against raw text, and a printed sentence is text. `stripStringContent` now blanks string bodies and keeps `${...}` substitutions, because a substitution is a call: `hashText` is invoked six times inside template literals and would otherwise read as dead. The six names whose last apparent caller was prose came back -- `Comparability`, `covers`, `Arm`, `Ablation`, `unrun`, `TransformersEmbedding` -- and each is named here so the next reader can check the claim instead of trusting the count. **The line grid was not the file's.** `stripComments` blanked the newlines inside a block comment, so its output carried a different line grid from the file it came from: measured on `export-census.ts`, 909 lines read as 511. Every symbol carries a 1-based line that is read back out of that output, so each line-keyed judgement became a guess -- including the declaration span that decides which lines are allowed to count as a reference, and an out-of-range guard that answered \"no local reference\" for any declaration past the shortened grid. Against the previous ledger 91 of 396 entries changed class, 62 from `unreferenced` to `referenced-locally` and 29 the other way; `referencedLocally`/`unreferenced` moved from 329/66 to 366/36. Four were verified by hand in each direction before the diff was accepted: `clampAwayFromZero` (called at stats.ts:282-294) and `identifierPattern` (called at export-census.ts:344 and :410) are genuinely used inside their own files, while `sinkhorn` (its only in-file mentions are two thrown message strings), `findContradictions`, `consolidate` and `l2Distance` are declared and never used, so their `export` keyword is the only thing to remove. The census now asserts both properties: `stripStringContent` keeps substitutions, and `stripComments` keeps the line count. A THIRD REBUILD, and it moved the population in both directions for the first time in three rounds. Two entries left and each names the import that explains it: `cortex-memory: DECLINE_TOKEN` and `cortex-eval: classifyAggregationKind` are now imported by `tools/mr-failure-census.mjs`, which reads the arm's declines through the product's own predicate and cross-checks the arm's question classifier against the reference pipeline's. One entry arrived, `cortex-memory: ASK_CHANGES_WHEN_DERIVATION`, and it names the same-named thing that used to hide it: nothing did -- it is new, and its reader is `ask-changes.test.ts`. Totals 914 -> 917 exports, 512 -> 516 with a caller, 402 -> 401 orphan sites, 366 -> 364 local, 36 -> 37 nowhere; every one of the five differences is accounted for above, which is the check `13.158.4` asks for before a diff is read. AN ENTRY LEFT, for the first time in four rounds on purpose rather than by rebuild: `cortex-ai: DEFAULT_RETRY_TIMEOUT_MS` was an orphan until §13.227 moved the reader's transport decisions into their own module, which made `cortex-eval` a caller of it -- the deadline the retry budget has to exceed is now read from the package that owns it instead of being copied. Totals 964 -> 964 exports, 549 -> 550 with a caller, 415 -> 414 orphan sites, 375 -> 374 local, 40 nowhere. Every difference is the one symbol, which is the check 13.158.4 asks for before a baseline diff is accepted. ONE ENTRY LEFT AND FIVE ARRIVED, ALL WITH CALLERS (round 91, the per-turn window). `cortex-memory: truncateCodePointSafe` left this ledger because `excerpt.ts` calls it: the window rule needs the same code-point-safe cut for its own fallbacks, so the helper moved out of `prompt.ts` instead of being copied, and `prompt.ts` re-exports it so every existing importer keeps the path it had. A helper two modules call is not an orphan and the census says so. The five new exports -- `excerptAround`, `ELISION`, `TurnWindow`, `contentTokens`, `ContentToken` -- are called by `prompt.ts`, `memory.ts`, `types.ts`, `index.ts` and the two new test files, so none of them enters this list: totals 1166 -> 1171 exports, 700 -> 706 with a caller, 466 -> 465 orphan sites, 420 -> 419 local, 46 nowhere.  ONE ROUND LATER, TWO FEWER EXPORTS AND NO NEW ORPHANS (round 92, the admission census). `cortex-memory: evaluateTurns` and `cortex-memory: ADMISSION_DISTINCT_CAP` were written in this round and removed from the export surface in the same one: the sink travels inside `AdmissionOptions`, so `admitTurns` already returns the turns and writes the counts, and a second entry point returning both would be a second definition of what an admission is. Both were reported as orphans by this gate on the day they were written and neither had a caller outside its own test file, which is the gate doing exactly what it says. The cap stayed as a module-level constant because `distinctSaturated` is the fact a caller needs and the number is documentation. Totals 1171 -> 1173 exports, 706 -> 708 with a caller, 465 orphan sites unchanged, and every difference is accounted for: `AdmissionCensus` and `AdmissionCensusBuilder` arrived because `memory.ts` reads the first as a return type and constructs the second once per instance, so both have a caller; `evaluateTurns` and `ADMISSION_DISTINCT_CAP` never reached a baseline because they were removed in the round that wrote them. THREE NEW EXPORTS AND NO NEW ORPHANS (round 93, the route and the role census). `cortex-memory: RoleCensus` is the return type of `lastRoleCensus()` and the payload the artifact serialises; `cortex-eval: DeliveredRoleCensus` is its structural mirror in the package that cannot import it, read by `benchmark.ts`, `question-record.ts` and `types.ts`; `cortex-eval: RetrievalCaptureVectors` is the intersection `evaluateWithScorerDetailed` returns and `ablation.ts` forwards into `AblationResult`. All three have callers, so none enters this list: totals 1173 -> 1176 exports, 708 -> 711 with a caller, 465 orphan sites unchanged, 419 local, 46 nowhere, and every difference is the three names. A fourth export was written and withdrawn in the same round -- `RetrievalCapture`, the payload a capture hands the callback -- because this gate reported it as an orphan within the hour: the callback type that names it is module-private, so nothing outside needed to name the payload either. Twice in two rounds the gate has now caught an export written in the round that wrote it, which is the argument for running it before a commit rather than after a dispatch. The semantic fact source (§13.375) adds four: `semanticUpdateFrom`, `renderSemanticUpdate`, `updateAppliesTo` and the `SemanticUpdate` type, all consumed by `memory.ts`; totals 1176 -> 1180 exports, 711 -> 715 with a caller, 465 orphan sites unchanged, 419 local, 46 nowhere. Three more exports were written in that round and withdrawn before the commit, again because this gate reported them: `SemanticUpdateInput` (the parameter type of a function whose callers never name it), `AuthorisedRecord` and `SupersessionAuthorisation` (both reached only through `SupersessionVerdict`, whose consumers destructure the fields rather than name the types). Three in one round, after two in the two before it -- the gate is now the single most productive reader in this repository. E2 moved the semantic block's public surface without changing any total: `renderSemanticUpdate` left and `assembleSemanticUpdate` arrived (it renders through `assemble` rather than beside it, so the renderer is reached through the exit), 1180 exports and 715 callers either way, 465 orphan sites unchanged. One more export was written and withdrawn before the commit, and this gate is what reported it: `SemanticBlock`, the return type of that function, which no caller names. That is the fourth round running in which the census caught a symbol the author had just declared. ONE ENTRY LEFT AND TWO ARRIVED, AND THE DEPARTURE IS THE POINT (round 98, E3). `cortex-core: MemoryType` leaves this ledger because `cortex-memory/src/retention.ts` now **reads** it: the eviction ranks a bounded store by `type`, so `semantic` entries are kept by the windows that carried them and `episodic` ones by when they were recorded. Until this round the union had three members, one code path wrote `'episodic'` as a literal, and nothing compared the field — which is why the census listed it here as `referenced-locally` while the package's own docs claimed a taxonomy. The two arrivals, `memoryForUpdate` and `leastRetained`, are called by `memory.ts`, so neither enters this list. Totals 1180 -> 1182 exports, 715 -> 718 with a caller, 465 -> 464 orphan sites, 419 -> 418 local, 46 nowhere; every one of the four differences is accounted for by those three names, which is the check 13.158.4 asks for before a baseline diff is read. `retentionRank` and `Retainable` were written in this round and withdrawn from the export surface in the same one — the first because the ranking and the choice it feeds are one decision, the second because nothing outside names the parameter type — and this gate is what reported both. That is the fifth round running in which the census caught a symbol the author had just declared. ONE FILE MOVED AND NOT ONE TOTAL DID (round 100, the domain placement). `cortex-memory: retention.ts` became `cortex-core: domain/retention.ts`, so `leastRetained` changed package without changing its caller: `packages/cortex-memory/src/memory.ts` still imports it, now through the barrel. Totals 1182 exports, 718 with a caller, 464 orphan sites, 418 local, 46 nowhere -- unchanged on every one of the five. What made the move possible is `MemoryValue.reads`, a required field that gives the rule's second rank element a home in the domain; without it the signature had to carry `{ memory, reads }`, and no census would have noticed, because a parameter is not an export. `semantic-facts.ts` was asked the same question and stayed: it imports `SupersessionVerdict` from `./supersede.js`, whose producer calls a model, so moving it would have put an LLM interface inside the zero-I/O package. Both adjudications are in `docs/AUDIT-SEMANTIC-REACH.md` 14.2 and 14.6, recorded there because the next reader will ask again. TWO NEW CALLERS, AND THE BASELINE MOVED BY EXACTLY TWO (round 102, E6's arm). `applyRequirements` (called by `tools/acceptance-check.mjs`) and `SemanticCarryCensus` (used by `bench-memory-arm.ts`'s fold) are the first exports this ledger has gained without gaining an orphan: 1182 to 1184, 718 to 720, 464 and 418 and 46 unchanged on every other line. The count that did not move is the point. The alternative -- exporting the entry shape `applyRequirements` returns -- was written first, was counted as an orphan within the same round, and was un-exported rather than ledgered, because an export with no caller is a defect unless a roadmap owns it. TWO NEW CALLERS AND NO NEW ORPHANS (round 106, S10's counter). `cortex-memory: TurnWindowCensus` is the return type of `lastTurnWindowCensus()` and the payload `AssembledPrompt.turnWindow` carries; `cortex-eval: DeliveredTurnWindowCensus` is its structural mirror in the package that cannot import it, read by `benchmark.ts` and summed by `bench-memory-arm.ts`. Both have callers: totals 1191 -> 1193 exports, 727 -> 729 with a caller, 464 / 418 / 46 unchanged on every other line, and every difference is the two names. A third export was written and withdrawn in the same round -- `TurnWindowTally`, the mutable accumulator `contentFor` charges -- because it is module-private by construction: a caller that could supply a tally could make the census describe a rendering the reader never saw. THREE ARRIVED AND THREE LEFT IN ONE ROUND, AND THE DEPARTURES ARE THE INTERESTING HALF (round 113, the inline superseded mark). The three that arrived are the mechanism's own surface and each has a reader that the census cannot count: `SUPERSEDED_MARKER` and `SUPERSEDED_COLLAPSED` are the exact strings the acceptance arithmetic is written against -- a run's prompt must be longer than its control's by the first one's length per marked turn -- so a test that restated them would be asserting a copy of the product's decision rather than the decision; `SupersededTurn` is the shape `supersededTurns` returns and no caller names it, because the memory maps it straight into `SupersededMarks`. All three are `referenced-locally`: the module uses them in the function that is its entry point. The three that left are the reason the orphan count did not move: `conflictStatements`, `valueSignature` and `ConflictOptions` had no caller outside `conflict.ts` and its test until `superseded.ts` read them, which is the whole argument for deriving the mark from the statement selection rather than re-selecting beside it -- two selections would have been two populations, and the side block would have printed a pair the mark did not mark. Every difference is accounted for and the totals say so: 1208 -> 1215 exports, 719 -> 726 with a caller, and 489 / 438 / 51 unchanged on every orphan line, which is the check 13.158.4 asks for before a baseline diff is accepted. TWO ARRIVED AND NEITHER IS AN ORPHAN (round 120, the exhausted-quota class). `cortex-ai: isQuotaExhausted` and `cortex-ai: EmbeddingQuotaExhaustedError` are the pair that lets a caller tell 'the provider is busy' from 'the account cannot pay' -- the distinction run `43866639154` needed and could not make, having retried `code 1113` seven times over 127 seconds before throwing away two hours of graded answers. Both are called from `packages/cortex-ai/src/embedding/openai.ts`, so the orphan count does not move: totals 1219 -> 1221 exports, 723 -> 725 with a caller, and 496 / 443 / 53 unchanged on every orphan line, which is the check 13.158.4 asks for before a baseline diff is accepted. The one place the policy can be stated -- `SearchIndexOptions.onEmbedFailure` -- is a field rather than an export, which is why this round moves the surface by two instead of three. FOUR ENTRIES CHANGED PACKAGE AND NOT ONE TOTAL DID (round 121, `#25`, the paired statistics). `cortex-core/src/math/stats.ts` moved to `cortex-eval/src/stats.ts` because the product called one of its twelve functions -- `kahanSum`, through `norm` -- and the harness called the other eleven: the barrel was advertising a paired t-test the product never ran. The four that appear in this ledger are the ones the move had to keep recorded, `clampAwayFromZero`, `degenerateDfPValue`, `logGamma` and `studentTCdf`, each `referenced-locally`: called inside the file that declares them and nowhere else. Their keys changed package while their class and their count did not. The other eight (`mean`, `variance`, `stddev`, `welchTTest`, `binomialCdf`, `wilsonScoreInterval`, `ConfidenceInterval` and the `kahanSum` that stayed behind) had real callers in `cortex-eval` before the move and the same callers after it, which is why they were never here. Totals 1221 exports, 725 with a caller, 496 orphan sites, 443 local, 53 nowhere -- unchanged on every one of the five, and every difference is accounted for by those four keys, which is the check 13.158.4 asks for before a baseline diff is accepted. `kahanSum` did not move: `vector.ts` reduces a magnitude with it, so it stayed at `cortex-core/src/math/kahan.ts` and the moved file imports it rather than carrying a second implementation of one numerical routine. ONE ARRIVED AND IT IS NOT AN ORPHAN (round 124, the registered room default). `cortex-memory: REGISTERED_ROOMS` is the table `assembleMemory` now defaults to, re-exported from the barrel so a deployment can read the budget it is spending and state it explicitly; `assemble.ts` imports it and `assemble-rooms.test.ts` pins it to `tools/arm-config-baseline.json`, so it has callers on both sides. Totals 1221 -> 1222 exports, 725 -> 726 with a caller, and 496 / 443 / 53 unchanged on every orphan line, which is the check 13.158.4 asks for before a baseline diff is accepted. The field that could have been a second export -- a `roomFor(route)` accessor -- was not written: the tests assert the assembled prompt instead, because a public method that exists for a test is a method the product has to keep. TWO ARRIVED AND NEITHER IS AN ORPHAN (round 126, the expansion's route to the product). `cortex-eval: expansionQueryPlan` is what turns the phrases §13.97 already produced into the product's `queryPlan`, and `cortex-eval: assertExpansionReachesRanking` refuses an expansion beside a signal that scores no query against a turn; the first is called by `bench/run-ablation.ts` and the second by the same file, so both have callers. Totals 1224 -> 1226 exports, 726 -> 728 with a caller, and 498 / 445 / 53 unchanged on every orphan line, which is the check 13.158.4 asks for before a baseline diff is accepted. Two more symbols were written and NOT exported: `assertQueryExpansionReached` is called once, from inside `runCortexMemoryArm`, and `ExpansionReach` -- a mutable `{ searched, expanded }` counter -- was removed outright, because the receipt that matters is the product's own `selfIndex.queries` and a second tally would have been free to disagree with it while both looked plausible. The gate reported the first as an orphan within the round that wrote it, which is the seventh time it has done that. The 127th round added seven exports and needed no exception: `OFFLINE_INSTRUMENT_REPLY`, `OFFLINE_INSTRUMENT_VARIABLE`, `OFFLINE_INSTRUMENT_VERDICT`, `offlineInstrumentRequested`, `assertOfflineInstrumentConfiguration` and `assertOfflineInstrumentReached` are called from `llm-factory.ts` and `bench/run-ablation.ts`, and `offlineInstrument` is called by the factory branch that hands it out. Totals 1226 -> 1233 exports, 728 -> 735 with a caller, 498 / 445 / 53 unchanged, and the gate reported two orphans within the round that wrote them: `OfflineInstrument` (a type only the module itself names) was un-exported, and `OFFLINE_INSTRUMENT_VARIABLE` was wired into the banner `bench/run-ablation.ts` prints rather than exempted -- a constant that names the switch belongs in the line that says the switch is on. The 128th round added one export and needed no exception: `TermWeight` is `lexicalRelevance`'s third parameter's type and `SearchIndex` passes one, so it has a caller on the day it is written. Totals 1233 -> 1234 exports, 735 -> 736 with a caller, 498 / 445 / 53 unchanged. The gate refused the round's other new name: `LexicalWeighting` was exported for a caller that turns out not to exist -- every call site writes the literal `'idf'` or `'flat'` -- so it is module-local, the same ruling `WidthPlanReason` is under, and the option's `.d.ts` still states the union. THE 129TH ROUND ADDED ONE EXPORT AND NEEDED NO EXCEPTION: `assertLexicalWeighting` is the refusal `CortexMemory` now makes at assembly as well as inside `SearchIndex`, so it has a caller on the day it is written and the orphan count does not move. Totals 1234 -> 1235 exports, 736 -> 737 with a caller, and 498 / 445 / 53 unchanged on every orphan line, which is the check 13.158.4 asks for before a baseline diff is accepted. It is exported at all because of the finding that produced it: the refusal used to live only in `SearchIndex`'s constructor, and since the index is built per question, a documented option misspelt as `'tf-idf'` surfaced after the first `remember()` -- on a store that may already hold a user's data -- while the typo sat in the `assembleMemory` call two lines above it. Two tests pin the pair: `lexical-weighting-shipped.test.ts` builds both weightings through the public entry point and asserts which turn reaches the reader, and asserts the refusal at assembly. This census also moved 1235 -> 1236 exports with 737 -> 738 callers and the three orphan counts unchanged, on the round that shipped `annotateSessionBoundaries` (13.386): it has a product caller on day one (`CortexMemory`'s multi-session path), so it is the shape the ledger wants -- a capability whose only question is whether the reach is real, not whether anything calls it. THE 134TH ROUND ADDED THREE EXPORTS AND WITHDREW FOUR IN THE ROUND THAT WROTE THEM (C7, resolution layering). `cortex-memory: resolveCappedTurn`, `cortex-memory: DATELINE` and `cortex-memory: ResolutionMode` arrived with callers on day one -- `prompt.ts` renders every capped turn through the first, reads the second to find the dateline it must preserve, and `types.ts`, `assemble.ts` and `index.ts` name the third -- so totals 1236 -> 1239 exports and 738 -> 741 with a caller, with 498 / 445 / 53 unchanged on every orphan line, which is the check 13.158.4 asks for before a baseline diff is accepted. The four that never reached a baseline -- `EvidenceForm`, `ResolutionPlan`, `resolveTurn` and `ResolutionOptions` -- were written as the mechanism's first shape and un-exported in the round that wrote them because this gate reported them: the plan is simply what `resolveCappedTurn` returns and no caller names it, `EvidenceForm` is an internal tag the census never sees, and the ceiling override `ResolutionOptions` carried was deleted along with the export, since a caller able to pass its own ceiling could make the budget describe a rendering the renderer would not produce -- the same ruling `TurnWindowTally` and `SemanticUpdateInput` are under. That is the eighth round running in which the census caught a symbol the author had just declared. THE 135TH ROUND ADDED THREE EXPORTS, ALL WITH CALLERS ON THE DAY THEY WERE WRITTEN (the embedding quota latch). `cortex-eval: latchQuota` is called by the factory that installs it on both backends, `cortex-eval: quotaLatchReading` by the failure path of the memory-arm entry point, and `cortex-eval: EmbeddingLatchReading` is named by `describeFailure`'s signature and by the package index -- so totals 1239 -> 1242 exports, 741 -> 744 with a caller, and 498 / 445 / 53 unchanged on every orphan line. That last number is the one this diff exists to keep still: the latch publishes a reading instead of returning it because the failure record is written outside the scope where the client was built, and a reading is state that cannot be re-derived the way the provenance can. The alternative -- module state read by nobody -- would have shown up here as three orphans, which is how the ninth round running finds a symbol its author had just declared. THE 136TH ROUND ADDED ONE EXPORT AND WITHDREW TWO IN THE ROUND THAT WROTE THEM (the per-form census). `cortex-memory: EvidenceForm` is named by `prompt.ts`'s `chargeTurn` and by the census it produces, so it has a caller on the day it is written: totals 1242 -> 1243 exports, 744 -> 745 with a caller, and 498 / 445 / 53 unchanged on every orphan line, which is the check 13.158.4 asks for before a baseline diff is accepted. The two that never reached a baseline -- `EvidenceFormCensus` and `EvidenceForms` -- were exported for one hour and un-exported when this gate reported them: they are the field types of `TurnWindowCensus.forms`, no caller names them, and the structure is still published through the field that uses it. `cortex-eval`'s mirrors `DeliveredFormCensus` and `DeliveredEvidenceForms` were written module-private in the same round for the same reason, before the gate could ask. That is the tenth round running in which the census found a symbol its author had just declared. THE 138TH ROUND ADDED ONE EXPORT AND IT HAS THREE CALLERS ON THE DAY IT IS WRITTEN (the ordering's precision). `cortex-memory: orderableRelevance` is called by `prompt.ts` twice and by `sessionize.ts` once -- every comparator that orders candidates by the injected relevance signal -- so totals 1243 -> 1244 exports and 745 -> 746 with a caller, with 498 / 445 / 53 unchanged on every orphan line, which is the check 13.158.4 asks for before a baseline diff is accepted. The constant the function rounds to was exported first and this gate reported it within the round: nothing outside the module names the grid, so it is module-local and the resolution is still pinned from the behaviour (`orderableRelevance(1) - orderableRelevance(0)` is 10,000). That is the eleventh round running in which the census found a symbol its author had just declared. THE 145TH ROUND ADDED FOUR EXPORTS AND WITHDREW TWO BEFORE THE BASELINE WAS REBUILT (the artifact's revision). `cortex-eval: readRevision` is called by `bench/run-ablation.ts` and `cortex-eval: RunRevision` is named by `AblationReport.revision` and by the arm's own option type, so both have callers on the day they are written: totals 1250 -> 1252 exports and 754 -> 756 with a caller, with 496 / 443 / 53 unchanged on every orphan line. The two that never reached a baseline -- `compareRevisions` and `RevisionComparison` -- were written as the criterion's implementation and withdrawn when the comparison's home turned out to be `tools/expansion-reading.py`, where the criteria live: a second implementation with no product caller would have been a second place for the three verdicts to drift apart, and this gate is what asked the question. The gate has now reported a symbol its author had just declared in twelve of the last thirteen rounds. THE 150TH ROUND ADDED 25 EXPORTS, ALL WITH CALLERS, AND ONE ENTRY LEFT BECAUSE IT FOUND A CALLER (multi-step retrieval). The new package `cortex-agent` publishes ten functions and fifteen types, and every one of them is referenced from a non-test file on the day it is written: the loop, the parser, the stop rule, the composition and the probe are called by each other and by `packages/cortex-agent/bench/probe-multi-step.ts`, and the option and result types are the declared types of the values those files build. One name left this ledger without any code being deleted: `cortex-memory: SearchHit` was recorded here as an export nothing outside its module names, and `cortex-agent/src/tools.ts` now returns it, so the product's index and the loop's tool agree on one type instead of two structural copies. Totals 1252 -> 1277 exports, 756 -> 782 with a caller, 496 -> 495 orphan sites, 443 -> 442 local, 53 nowhere; every one of the five differences is accounted for by those two facts, which is the check 13.158.4 asks for before a baseline diff is accepted. Nothing was written and withdrawn this round, which is the first time in fourteen rounds: the interface forced the surface to be decided before it was declared, because a type named in a public signature cannot be un-exported without breaking the declaration emit that names it. One correction afterwards, recorded because a ledger that changes without a reason is the defect it exists to catch: `ProviderUsage` was exported from `packages/cortex-eval/src/competitor.ts` and called from `harness.ts`, which moved `totalSymbols` 1282 -> 1283 and left `orphanCount` at 495. That commit did not update the baseline, so the test that recomputes these four numbers had been failing since -- found while verifying an unrelated change under `tools/`, fixed by correcting the number rather than by weakening the check. THE 161ST ROUND ADDED TWO EXPORTS, ONE WITH A CALLER AND ONE WITHOUT, AND THE LEDGER GAINS EXACTLY ONE LINE (the competitor table's shipped row). `cortex-memory: CortexProductProvider` is constructed by `tools/competitor-product.mjs`, which `tools/competitor-harness.mjs` imports, so the class has a non-test caller on the day it is written and does not enter this list. `CortexProductProviderOptions` does: it is the constructor's parameter type, every call site writes an object literal and lets inference name the type, and no file outside the package names it -- the same shape `CortexSessionProviderOptions` has been in since the first adapter. It stays exported because a deployment that stores its wiring in a typed field has to be able to name it, and the census is a snapshot of a backlog rather than a licence to un-export a public option type. Measured after the round: 1285 exported symbols, 795 with a non-test caller, 490 orphan sites -- the two new names and the one new caller are this round's whole difference, and the ledger gained one line rather than two because the class found its caller.",
  "totals": {
-  "exports": 3072,
-  "withCaller": 1727,
-  "orphaned": 1345,
-  "referencedLocally": 1135,
+  "exports": 3089,
+  "withCaller": 1736,
+  "orphaned": 1353,
+  "referencedLocally": 1143,
   "unreferenced": 210
  },
  "groups": [
@@ -1359,7 +1359,7 @@
   {
    "category": "ingestion-spi-surface",
    "count": 24,
-   "rationale": "The SPI of `@agentix-e/cortex-ingestion`, the extraction package landed in round 169. Its 15 types are the contract a host names to implement an adapter (or to receive a bundle); 14 of them are orphaned after round 170 gave `IngestionBundle` a caller: `SourceRef`, `SourceBlob`, `SourceHint`, `SourceConnector`, `DecodeContext`, `NormalisedChunkKind`, `PhysicalAnchor` parameters, `KernelBinding`, `KnowledgeCategory`, `Capability`, `AdapterCapabilityRow`, `RegistryOutcome`, `TelemetrySink`, `IngestionBundle`, `IngestionOutcome` and the catalogue's `ColumnKind` / `ColumnProfile` / `ValueCount`. The census counts lexical references from non-test, non-barrel source files, so a type that appears only in its own signatures and in the public barrel has no caller to count -- the same position `efficiency-frontier-public-api` and `embedding-space-public-api` occupy. The runtime exports all have callers: `ingest` is called by `tools/cortex-ingest.mjs`, the decoders by `registry/builtin.ts`, `anchorFor`/`checkSpanText`/`sourceHash` by `ingest.ts`, `profileTable` by `ingest.ts`, and `createRegistry` by `registry/builtin.ts`. In-tree readers of the types are the 100-test suite (`src/__tests__/`) and the package README; recorded as debt rather than deleted because removing `export` from a type that appears in a published signature would make the signature unnameable, and the day a host wires an adapter or a playground path through this surface, the group shrinks. Update (round 179): the docx widening added the pure archive layer (`src/archive/inflate.ts`, `src/archive/zip.ts`): `InflateOutcome`, `MAX_INFLATED_BYTES`, `ZIP_MAX_ENTRIES`, `ZipEntry`, `ZipRead`, `ZipEntryRead` are the value types of the two internal reader modules, whose functions (`inflateRaw`, `readZip`, `readZipEntry`) are called by `docx.ts` and each other while these names appear only in their own signatures -- the same position the SPI types occupy. They are not re-exported from the package entry: the archive layer is an implementation detail of the decoders, recorded here so the census total stays honest; the day a host-level archive adapter is published they move to a public group. Update (round 180): `xlsx` added `xlsxAdapter` in `src/adapters/structured/xlsx.ts`; the registry calls it like the other nine decoders, so it has a non-test caller and adds no orphan names. Update (round 182): `parquet` added `parquetAdapter` in `src/adapters/structured/parquet.ts`; the registry calls it like the other eleven decoders, so it has a non-test caller and adds no orphan names. Update (round 183): `sql` added `sqlAdapter` in `src/adapters/structured/sql.ts`; the registry calls it like the other twelve decoders, so it has a non-test caller and adds no orphan names. Update (round 184): `turtle` added `turtleAdapter` in `src/adapters/structured/turtle.ts`; the registry calls it like the other thirteen decoders, so it has a non-test caller and adds no orphan names.",
+   "rationale": "The SPI of `@agentix-e/cortex-ingestion`, the extraction package landed in round 169. Its 15 types are the contract a host names to implement an adapter (or to receive a bundle); 14 of them are orphaned after round 170 gave `IngestionBundle` a caller: `SourceRef`, `SourceBlob`, `SourceHint`, `SourceConnector`, `DecodeContext`, `NormalisedChunkKind`, `PhysicalAnchor` parameters, `KernelBinding`, `KnowledgeCategory`, `Capability`, `AdapterCapabilityRow`, `RegistryOutcome`, `TelemetrySink`, `IngestionBundle`, `IngestionOutcome` and the catalogue's `ColumnKind` / `ColumnProfile` / `ValueCount`. The census counts lexical references from non-test, non-barrel source files, so a type that appears only in its own signatures and in the public barrel has no caller to count -- the same position `efficiency-frontier-public-api` and `embedding-space-public-api` occupy. The runtime exports all have callers: `ingest` is called by `tools/cortex-ingest.mjs`, the decoders by `registry/builtin.ts`, `anchorFor`/`checkSpanText`/`sourceHash` by `ingest.ts`, `profileTable` by `ingest.ts`, and `createRegistry` by `registry/builtin.ts`. In-tree readers of the types are the 100-test suite (`src/__tests__/`) and the package README; recorded as debt rather than deleted because removing `export` from a type that appears in a published signature would make the signature unnameable, and the day a host wires an adapter or a playground path through this surface, the group shrinks. Update (round 179): the docx widening added the pure archive layer (`src/archive/inflate.ts`, `src/archive/zip.ts`): `InflateOutcome`, `MAX_INFLATED_BYTES`, `ZIP_MAX_ENTRIES`, `ZipEntry`, `ZipRead`, `ZipEntryRead` are the value types of the two internal reader modules, whose functions (`inflateRaw`, `readZip`, `readZipEntry`) are called by `docx.ts` and each other while these names appear only in their own signatures -- the same position the SPI types occupy. They are not re-exported from the package entry: the archive layer is an implementation detail of the decoders, recorded here so the census total stays honest; the day a host-level archive adapter is published they move to a public group. Update (round 180): `xlsx` added `xlsxAdapter` in `src/adapters/structured/xlsx.ts`; the registry calls it like the other nine decoders, so it has a non-test caller and adds no orphan names. Update (round 182): `parquet` added `parquetAdapter` in `src/adapters/structured/parquet.ts`; the registry calls it like the other eleven decoders, so it has a non-test caller and adds no orphan names. Update (round 183): `sql` added `sqlAdapter` in `src/adapters/structured/sql.ts`; the registry calls it like the other twelve decoders, so it has a non-test caller and adds no orphan names. Update (round 184): `turtle` added `turtleAdapter` in `src/adapters/structured/turtle.ts`; the registry calls it like the other thirteen decoders, so it has a non-test caller and adds no orphan names. Update (round 185): `ntriples`, `nquads`, `obo` and `trig` added four adapters (`ntriplesAdapter`, `nquadsAdapter`, `oboAdapter`, `trigAdapter`) and `rdf.ts`/`obo.ts` are new modules; the registry calls all four like the other fourteen decoders, so they add no orphan names, and the W3C RDF 1.1 suite reading (`tools/w3c-rdf-suite.py`) drives the four decoders through their package entries.",
    "declarationSites": [
     "cortex-ingestion: AdapterCapabilityRow (packages/cortex-ingestion/src/spi/contracts.ts:213)",
     "cortex-ingestion: Capability (packages/cortex-ingestion/src/spi/contracts.ts:30)",
@@ -1431,8 +1431,8 @@
   },
   {
    "category": "playground-surface",
-   "count": 100,
-   "rationale": "The published surface of `@agentix-e/cortex-playground`, landed in round 175 as the E6 portal slice: the closed component catalogue (`COMPONENT_KINDS`, `BADGE_TONES`, `COMPONENT_CATALOGUE`, `escapeHtml`, `validateComponent`, `renderComponent`), the capability-map projection (`CAPABILITY_STATES`, `capabilityTile`, `capabilityTiles`, `capabilityMapComponent`) and the approval token (`APPROVAL_DECISIONS`, `APPROVAL_KIND`, `EMPTY_APPROVAL_STATE`, `signApproval`, `verifyApprovalToken`, `applyApproval`), with the type names a host reads off a verdict, a tile, a problem or a state. A type that appears only in its own signatures, in the public barrel and in the 43-test suite has no caller for the census to count -- the position `ingestion-spi-surface` and `ingestion-assembly-surface` occupy. `renderPortalPage` is the one runtime export whose only caller today is the README's manual example (`manual:check` compiles 11 pages / 92 examples); the other runtime functions have test callers only (`capability-map.test.ts` reads the committed ledger and checks each tile equals its row, `components.test.ts` breaks every refusal kind, `approval.test.ts` replays a token and `portal.test.ts` refuses the page around a refused tile). Recorded as debt rather than deleted because removing `export` from a type a published signature names would make the signature unnameable, and the day a browser route or an MCP surface calls the catalogue and the approval queue the runtime part of this group gains product callers. Update (round 178): the durable queue and the HTTP/SSE transport added the pure queue exports (`APPROVAL_QUEUE_VERSION`, `emptyQueue`, `enqueueApproval`, `parseQueue`/`serialiseQueue`, `resolveApproval`, `pendingApprovals`) and the Node entry's (`openQueueFile`, `createPlaygroundHandler`, `resumeRefusalStatus`, `startPlaygroundServer`, `MAX_BODY_BYTES`), with the type names a host reads off a problem, an outcome or a server option (`ApprovalQueue`, `QueueEntry`, `QueueStatus`, `QueueProblem`, `QueueProblemKind`, `EnqueueOutcome`, `ResolveOutcome`, `ResolvedQueueEntry`, `PlaygroundServerOptions`, `PlaygroundListenOptions`, `RunningPlayground`). `enqueueApproval` and `resolveApproval` are called by `src/node/server.ts`; `parseQueue`, `serialiseQueue` and `emptyQueue` by `src/node/store.ts`; `openQueueFile`, `startPlaygroundServer` and the tile projection by `tools/playground-server.mjs`, which the server suite runs against a real socket. The remaining names are the published contract a host or browser client reads and are exercised by `queue.test.ts`, `store.test.ts` and `server.test.ts` (42 tests added). Update (round 179): memory cards and the dual-store sync added the card model and merge contract (`CARD_REPLICA_VERSION`, `MemoryCard`, `CardStamp`, `CardSeen`, `CardReplica`, `CardDraft`, `CardProblem`, `CardProblemKind`, `CardWriteOutcome`, `ConflictResolution`, `CardConflict`, `SyncReport`, `MergeOutcome`) in `src/cards.ts`. The runtime exports all have product callers (`putCard`, `forgetCard`, `mergeCardReplicas`, `parseCardReplica` are called by `src/node/server.ts`; `parseCardReplicaText`, `serialiseCardReplica`, `emptyCardReplica` by `src/node/card-store.ts`; `cardsComponent` by `src/portal.ts`; `renderCardsPage` by the `GET /cards` route) and the card-store names (`openCardFile`, `CardStore`) by `tools/playground-server.mjs`; the types and the version constant are the contract a browser client or host names and are exercised by `cards.test.ts`, `cards-view.test.ts`, `card-store.test.ts`, `server.test.ts` and `test_playground_server.py` (33 tests added). Update (round 180): the extractive knowledge question added `src/qa.ts` and `src/qa-view.ts` plus the page and route. `askKnowledge` is called by the `POST /api/qa` route and `qaComponent` by `src/portal.ts`; `QA_MIN_TERM_LENGTH`, `QA_MAX_HITS`, `QA_MAX_CITATIONS`, `QaHit` and `QaOutcome` are the published cap constants and result types exercised by `qa.test.ts` and `qa-view.test.ts`, and `renderQaPage` is the host-facing page renderer those tests pin (the server route answers JSON, not the page) -- recorded as orphans rather than deleted because a host embedding the portal renders the same page. Update (round 182): the browser card vault added `src/card-vault.ts`: `openCardVault` is the vault constructor the host page calls, `CARD_VAULT_TABLE` is the default row table, and `CardVaultBackend`, `CardVaultOptions` and `CardVault` are the port and handle types a host names; the census counts lexical references from non-test, non-barrel source files, so these five are recorded as orphans like the rest of the published surface. Two earlier orphans left the list because `card-vault.ts` imports them: `CardWriteOutcome` and `MergeOutcome` are now referenced by the vault method signatures. Update (round 183): the cross-tab lock added `webLockPort`, `CardVaultLock` and `WebLockManagerLike` to `src/card-vault.ts`; the browser probe composes `webLockPort` with `navigator.locks` through the built entry, and the two types describe the lock port in the options and the manager adapter -- recorded as orphans like the rest of the published surface. Update (round 184): the capability map became an export source: `capabilityGraph` in `src/node/server.ts` projects the committed ledger tiles as RDF quads and `GET /api/export` renders that graph through `@agentix-e/cortex-export` with `?format=` / `Accept` content negotiation and `?variant=` selection; `capabilityGraph` is called by the same file's route handler, which the census does not count as a caller (same-file references), and the server suite drives every refusal (unknown format, non-graph format, unknown variant, 406). It is exported so the graph projection can be reused and tested on its own, and recorded here for the same reason `renderPortalPage` is: its callers are an HTTP route in the same module and the tests.",
+   "count": 103,
+   "rationale": "The published surface of `@agentix-e/cortex-playground`, landed in round 175 as the E6 portal slice: the closed component catalogue (`COMPONENT_KINDS`, `BADGE_TONES`, `COMPONENT_CATALOGUE`, `escapeHtml`, `validateComponent`, `renderComponent`), the capability-map projection (`CAPABILITY_STATES`, `capabilityTile`, `capabilityTiles`, `capabilityMapComponent`) and the approval token (`APPROVAL_DECISIONS`, `APPROVAL_KIND`, `EMPTY_APPROVAL_STATE`, `signApproval`, `verifyApprovalToken`, `applyApproval`), with the type names a host reads off a verdict, a tile, a problem or a state. A type that appears only in its own signatures, in the public barrel and in the 43-test suite has no caller for the census to count -- the position `ingestion-spi-surface` and `ingestion-assembly-surface` occupy. `renderPortalPage` is the one runtime export whose only caller today is the README's manual example (`manual:check` compiles 11 pages / 92 examples); the other runtime functions have test callers only (`capability-map.test.ts` reads the committed ledger and checks each tile equals its row, `components.test.ts` breaks every refusal kind, `approval.test.ts` replays a token and `portal.test.ts` refuses the page around a refused tile). Recorded as debt rather than deleted because removing `export` from a type a published signature names would make the signature unnameable, and the day a browser route or an MCP surface calls the catalogue and the approval queue the runtime part of this group gains product callers. Update (round 178): the durable queue and the HTTP/SSE transport added the pure queue exports (`APPROVAL_QUEUE_VERSION`, `emptyQueue`, `enqueueApproval`, `parseQueue`/`serialiseQueue`, `resolveApproval`, `pendingApprovals`) and the Node entry's (`openQueueFile`, `createPlaygroundHandler`, `resumeRefusalStatus`, `startPlaygroundServer`, `MAX_BODY_BYTES`), with the type names a host reads off a problem, an outcome or a server option (`ApprovalQueue`, `QueueEntry`, `QueueStatus`, `QueueProblem`, `QueueProblemKind`, `EnqueueOutcome`, `ResolveOutcome`, `ResolvedQueueEntry`, `PlaygroundServerOptions`, `PlaygroundListenOptions`, `RunningPlayground`). `enqueueApproval` and `resolveApproval` are called by `src/node/server.ts`; `parseQueue`, `serialiseQueue` and `emptyQueue` by `src/node/store.ts`; `openQueueFile`, `startPlaygroundServer` and the tile projection by `tools/playground-server.mjs`, which the server suite runs against a real socket. The remaining names are the published contract a host or browser client reads and are exercised by `queue.test.ts`, `store.test.ts` and `server.test.ts` (42 tests added). Update (round 179): memory cards and the dual-store sync added the card model and merge contract (`CARD_REPLICA_VERSION`, `MemoryCard`, `CardStamp`, `CardSeen`, `CardReplica`, `CardDraft`, `CardProblem`, `CardProblemKind`, `CardWriteOutcome`, `ConflictResolution`, `CardConflict`, `SyncReport`, `MergeOutcome`) in `src/cards.ts`. The runtime exports all have product callers (`putCard`, `forgetCard`, `mergeCardReplicas`, `parseCardReplica` are called by `src/node/server.ts`; `parseCardReplicaText`, `serialiseCardReplica`, `emptyCardReplica` by `src/node/card-store.ts`; `cardsComponent` by `src/portal.ts`; `renderCardsPage` by the `GET /cards` route) and the card-store names (`openCardFile`, `CardStore`) by `tools/playground-server.mjs`; the types and the version constant are the contract a browser client or host names and are exercised by `cards.test.ts`, `cards-view.test.ts`, `card-store.test.ts`, `server.test.ts` and `test_playground_server.py` (33 tests added). Update (round 180): the extractive knowledge question added `src/qa.ts` and `src/qa-view.ts` plus the page and route. `askKnowledge` is called by the `POST /api/qa` route and `qaComponent` by `src/portal.ts`; `QA_MIN_TERM_LENGTH`, `QA_MAX_HITS`, `QA_MAX_CITATIONS`, `QaHit` and `QaOutcome` are the published cap constants and result types exercised by `qa.test.ts` and `qa-view.test.ts`, and `renderQaPage` is the host-facing page renderer those tests pin (the server route answers JSON, not the page) -- recorded as orphans rather than deleted because a host embedding the portal renders the same page. Update (round 182): the browser card vault added `src/card-vault.ts`: `openCardVault` is the vault constructor the host page calls, `CARD_VAULT_TABLE` is the default row table, and `CardVaultBackend`, `CardVaultOptions` and `CardVault` are the port and handle types a host names; the census counts lexical references from non-test, non-barrel source files, so these five are recorded as orphans like the rest of the published surface. Two earlier orphans left the list because `card-vault.ts` imports them: `CardWriteOutcome` and `MergeOutcome` are now referenced by the vault method signatures. Update (round 183): the cross-tab lock added `webLockPort`, `CardVaultLock` and `WebLockManagerLike` to `src/card-vault.ts`; the browser probe composes `webLockPort` with `navigator.locks` through the built entry, and the two types describe the lock port in the options and the manager adapter -- recorded as orphans like the rest of the published surface. Update (round 184): the capability map became an export source: `capabilityGraph` in `src/node/server.ts` projects the committed ledger tiles as RDF quads and `GET /api/export` renders that graph through `@agentix-e/cortex-export` with `?format=` / `Accept` content negotiation and `?variant=` selection; `capabilityGraph` is called by the same file's route handler, which the census does not count as a caller (same-file references), and the server suite drives every refusal (unknown format, non-graph format, unknown variant, 406). It is exported so the graph projection can be reused and tested on its own, and recorded here for the same reason `renderPortalPage` is: its callers are an HTTP route in the same module and the tests. Update (round 185): the upload-to-export transfer added `src/transfer.ts`: `convertUpload` is called by the `POST /api/convert` route and `toExportInput` by `convertUpload` (same-file, so the census does not count it), while `ConvertReading` and `ConvertRefusal` are the result and refusal types a host or the server route names -- exported from the barrel and the node entry and recorded as orphans like the rest of the published surface. The server suite drives the route's four failure shapes and its content negotiation, and `tools/w3c-rdf-suite.py` converts 414 W3C eval result files through `convertUpload`.",
    "declarationSites": [
     "cortex-playground: APPROVAL_INTERRUPT_REASON (packages/cortex-playground/src/agui.ts:200)",
     "cortex-playground: APPROVAL_KIND (packages/cortex-playground/src/approval.ts:30)",
@@ -1470,6 +1470,8 @@
     "cortex-playground: ComponentSpec (packages/cortex-playground/src/components.ts:37)",
     "cortex-playground: ComponentVerdict (packages/cortex-playground/src/components.ts:90)",
     "cortex-playground: ConflictResolution (packages/cortex-playground/src/cards.ts:101)",
+    "cortex-playground: ConvertReading (packages/cortex-playground/src/transfer.ts:35)",
+    "cortex-playground: ConvertRefusal (packages/cortex-playground/src/transfer.ts:29)",
     "cortex-playground: EnqueueOutcome (packages/cortex-playground/src/queue.ts:96)",
     "cortex-playground: FoldOutcome (packages/cortex-playground/src/agui.ts:152)",
     "cortex-playground: FoldedRun (packages/cortex-playground/src/agui.ts:141)",
@@ -1480,12 +1482,12 @@
     "cortex-playground: JsonPatchProblemKind (packages/cortex-playground/src/agui.ts:102)",
     "cortex-playground: JsonValue (packages/cortex-playground/src/agui.ts:37)",
     "cortex-playground: LedgerRow (packages/cortex-playground/src/capability-map.ts:22)",
-    "cortex-playground: MAX_BODY_BYTES (packages/cortex-playground/src/node/server.ts:86)",
+    "cortex-playground: MAX_BODY_BYTES (packages/cortex-playground/src/node/server.ts:87)",
     "cortex-playground: MemoryCard (packages/cortex-playground/src/cards.ts:56)",
     "cortex-playground: PausedRun (packages/cortex-playground/src/agui.ts:194)",
-    "cortex-playground: PlaygroundListenOptions (packages/cortex-playground/src/node/server.ts:71)",
-    "cortex-playground: PlaygroundServerOptions (packages/cortex-playground/src/node/server.ts:61)",
-    "cortex-playground: PortalPage (packages/cortex-playground/src/portal.ts:24)",
+    "cortex-playground: PlaygroundListenOptions (packages/cortex-playground/src/node/server.ts:72)",
+    "cortex-playground: PlaygroundServerOptions (packages/cortex-playground/src/node/server.ts:62)",
+    "cortex-playground: PortalPage (packages/cortex-playground/src/portal.ts:25)",
     "cortex-playground: PropSpec (packages/cortex-playground/src/components.ts:34)",
     "cortex-playground: PropType (packages/cortex-playground/src/components.ts:31)",
     "cortex-playground: QA_MAX_CITATIONS (packages/cortex-playground/src/qa.ts:65)",
@@ -1510,7 +1512,7 @@
     "cortex-playground: ResumeStatus (packages/cortex-playground/src/agui.ts:86)",
     "cortex-playground: RunEnd (packages/cortex-playground/src/agui.ts:136)",
     "cortex-playground: RunOutcome (packages/cortex-playground/src/agui.ts:59)",
-    "cortex-playground: RunningPlayground (packages/cortex-playground/src/node/server.ts:79)",
+    "cortex-playground: RunningPlayground (packages/cortex-playground/src/node/server.ts:80)",
     "cortex-playground: SyncReport (packages/cortex-playground/src/cards.ts:113)",
     "cortex-playground: UploadAccepted (packages/cortex-playground/src/upload.ts:41)",
     "cortex-playground: UploadKindCount (packages/cortex-playground/src/upload.ts:28)",
@@ -1519,18 +1521,19 @@
     "cortex-playground: UploadTable (packages/cortex-playground/src/upload.ts:34)",
     "cortex-playground: WebLockManagerLike (packages/cortex-playground/src/card-vault.ts:69)",
     "cortex-playground: applyJsonPatch (packages/cortex-playground/src/agui.ts:274)",
-    "cortex-playground: capabilityGraph (packages/cortex-playground/src/node/server.ts:186)",
+    "cortex-playground: capabilityGraph (packages/cortex-playground/src/node/server.ts:188)",
     "cortex-playground: capabilityTile (packages/cortex-playground/src/capability-map.ts:74)",
-    "cortex-playground: createPlaygroundHandler (packages/cortex-playground/src/node/server.ts:257)",
+    "cortex-playground: createPlaygroundHandler (packages/cortex-playground/src/node/server.ts:268)",
     "cortex-playground: foldRun (packages/cortex-playground/src/agui.ts:367)",
     "cortex-playground: interruptsOf (packages/cortex-playground/src/agui.ts:523)",
     "cortex-playground: openCardVault (packages/cortex-playground/src/card-vault.ts:137)",
     "cortex-playground: pendingApprovals (packages/cortex-playground/src/queue.ts:189)",
-    "cortex-playground: renderQaPage (packages/cortex-playground/src/portal.ts:152)",
-    "cortex-playground: renderReasoningPage (packages/cortex-playground/src/portal.ts:184)",
-    "cortex-playground: renderUploadPage (packages/cortex-playground/src/portal.ts:93)",
+    "cortex-playground: renderQaPage (packages/cortex-playground/src/portal.ts:161)",
+    "cortex-playground: renderReasoningPage (packages/cortex-playground/src/portal.ts:193)",
+    "cortex-playground: renderUploadPage (packages/cortex-playground/src/portal.ts:102)",
     "cortex-playground: resumeDecision (packages/cortex-playground/src/agui.ts:677)",
-    "cortex-playground: resumeRefusalStatus (packages/cortex-playground/src/node/server.ts:165)",
+    "cortex-playground: resumeRefusalStatus (packages/cortex-playground/src/node/server.ts:166)",
+    "cortex-playground: toExportInput (packages/cortex-playground/src/transfer.ts:139)",
     "cortex-playground: validateComponent (packages/cortex-playground/src/components.ts:213)",
     "cortex-playground: verifyApprovalToken (packages/cortex-playground/src/approval.ts:186)",
     "cortex-playground: webLockPort (packages/cortex-playground/src/card-vault.ts:84)"
@@ -1538,57 +1541,62 @@
   },
   {
    "category": "export-surface",
-   "count": 48,
-   "rationale": "The published surface of `@agentix-e/cortex-export`, the serialisation package landed in round 184. Its runtime entry points all have callers: `exportKnowledge`, `exportMetadata` and `negotiate` are called by `packages/cortex-playground/src/node/server.ts` (`GET /api/export`), `EXPORT_FORMATS` is read by the same route through `exportMetadata()`, `tools/__tests__/test_export_interop.py` drives the dist entry, and `tools/manual-examples.mjs` compiles the package README example. The 48 names here fall into three groups, each in the position `ingestion-spi-surface` and `ingestion-assembly-surface` occupy because the census counts lexical references from non-test, non-barrel source files only. First, the declared shapes a host names to build an input or read a refusal: `NamedGraph`, `SelectRow`, `ShaclNodeKind`, `ShaclProperty`, `ShaclShape`, `SkosConcept`, `OboTypedef`, `RenderedExport`, `ExportErrorCode`, `NegotiatedExport`, `AcceptRange`, `TurtleRenderOptions`, `Characteristic`, `OwlAnnotation`, `OwlClass`, `OwlIndividual`, `OwlModel`, `OwlProperty` and `OwlPropertyKind`. They are the members of `ExportInput` and `ExportArtifact` and of the OWL model an OWL renderer reads; a type that appears only in its own signatures and in the public barrel has no caller to count. Second, the per-format renderers and their helpers: `turtleTriples`, `ntriplesDocument`, `nquadsDocument`, `rdfxmlDocument`, `jsonldDocument`, `renderOwlFunctional`, `renderOwlXml`, `renderOwlManchester`, `extractOwlModel`, `skosDocument`, `skosQuads`, `shaclDocument`, `shaclQuads`, `sparqlJsonDocument`, `sparqlXmlDocument`, `sparqlCsvDocument`, `sparqlTsvDocument`, `csvDocument`, `tsvDocument`, `checkTable`, `okfFiles`, `oboFlatDocument` and `oboGraphsDocument`. Each is called by its module's own `Exporter` entry or by a sibling function in the same file, which the census does not count as a caller, and is exported because the suite drives one syntax rule in isolation -- the `census-tool-public-api` position: TypeScript has no package-private visibility. `EXPORTERS` is the format-to-renderer table `exportKnowledge` reads; it is exported so the registry suite can assert every catalog format has exactly one entry. Third, the shared prefix helpers `DEFAULT_PREFIXES`, `checkPrefixes` and `shortenIri`, which are the prefix map and its validation and shortening used by the Turtle-family renderers and exercised directly by the term and registry tests. Importing `BlankNode` from `@agentix-e/cortex-core/ontology` gives that core type a non-test caller, which is why `cortex-core: BlankNode` left the ledger in this round. Recorded as debt rather than de-exported for the reason `export-surface.test.ts` states: removing `export` from a declaration that appears in a published signature would make the signature unnameable, and the day a host-facing CLI or portal route calls one renderer directly the runtime part of this group gains a product caller.",
+   "count": 53,
+   "rationale": "The published surface of `@agentix-e/cortex-export`, the serialisation package landed in round 184. Its runtime entry points all have callers: `exportKnowledge`, `exportMetadata` and `negotiate` are called by `packages/cortex-playground/src/node/server.ts` (`GET /api/export`), `EXPORT_FORMATS` is read by the same route through `exportMetadata()`, `tools/__tests__/test_export_interop.py` drives the dist entry, and `tools/manual-examples.mjs` compiles the package README example. The 48 names here fall into three groups, each in the position `ingestion-spi-surface` and `ingestion-assembly-surface` occupy because the census counts lexical references from non-test, non-barrel source files only. First, the declared shapes a host names to build an input or read a refusal: `NamedGraph`, `SelectRow`, `ShaclNodeKind`, `ShaclProperty`, `ShaclShape`, `SkosConcept`, `OboTypedef`, `RenderedExport`, `ExportErrorCode`, `NegotiatedExport`, `AcceptRange`, `TurtleRenderOptions`, `Characteristic`, `OwlAnnotation`, `OwlClass`, `OwlIndividual`, `OwlModel`, `OwlProperty` and `OwlPropertyKind`. They are the members of `ExportInput` and `ExportArtifact` and of the OWL model an OWL renderer reads; a type that appears only in its own signatures and in the public barrel has no caller to count. Second, the per-format renderers and their helpers: `turtleTriples`, `ntriplesDocument`, `nquadsDocument`, `rdfxmlDocument`, `jsonldDocument`, `renderOwlFunctional`, `renderOwlXml`, `renderOwlManchester`, `extractOwlModel`, `skosDocument`, `skosQuads`, `shaclDocument`, `shaclQuads`, `sparqlJsonDocument`, `sparqlXmlDocument`, `sparqlCsvDocument`, `sparqlTsvDocument`, `csvDocument`, `tsvDocument`, `checkTable`, `okfFiles`, `oboFlatDocument` and `oboGraphsDocument`. Each is called by its module's own `Exporter` entry or by a sibling function in the same file, which the census does not count as a caller, and is exported because the suite drives one syntax rule in isolation -- the `census-tool-public-api` position: TypeScript has no package-private visibility. `EXPORTERS` is the format-to-renderer table `exportKnowledge` reads; it is exported so the registry suite can assert every catalog format has exactly one entry. Third, the shared prefix helpers `DEFAULT_PREFIXES`, `checkPrefixes` and `shortenIri`, which are the prefix map and its validation and shortening used by the Turtle-family renderers and exercised directly by the term and registry tests. Importing `BlankNode` from `@agentix-e/cortex-core/ontology` gives that core type a non-test caller, which is why `cortex-core: BlankNode` left the ledger in this round. Recorded as debt rather than de-exported for the reason `export-surface.test.ts` states: removing `export` from a declaration that appears in a published signature would make the signature unnameable, and the day a host-facing CLI or portal route calls one renderer directly the runtime part of this group gains a product caller. Update (round 185): OKF v0.3 trust signals added `OkfSource`, `OkfUsageWindow`, `OkfGenerated`, `OkfVerification`, `OkfStatus` and `OkfLogEntry` to `src/model.ts`, and the 21st format added `oboGraphsYaml`/`oboGraphsYamlExporter` beside `oboGraphsDocument` in `src/formats/obo.ts`. The five types appear only in `OkfConcept`/`OkfInput` and in the exporter that serialises them, the same position the earlier value types occupy; `oboGraphsYaml` is the YAML block renderer called by its exporter and the shared `graphLabelTerm` helper (called by the N-Quads and TriG renderers for a `_:label` graph name) has non-test callers, so only the renderer's own export is an orphan.",
    "declarationSites": [
     "cortex-export: AcceptRange (packages/cortex-export/src/negotiate.ts:25)",
-    "cortex-export: Characteristic (packages/cortex-export/src/formats/owl.ts:42)",
+    "cortex-export: Characteristic (packages/cortex-export/src/formats/owl.ts:50)",
     "cortex-export: DEFAULT_PREFIXES (packages/cortex-export/src/prefixes.ts:14)",
-    "cortex-export: EXPORTERS (packages/cortex-export/src/export.ts:38)",
-    "cortex-export: ExportErrorCode (packages/cortex-export/src/model.ts:211)",
-    "cortex-export: NamedGraph (packages/cortex-export/src/model.ts:54)",
+    "cortex-export: EXPORTERS (packages/cortex-export/src/export.ts:43)",
+    "cortex-export: ExportErrorCode (packages/cortex-export/src/model.ts:246)",
+    "cortex-export: NamedGraph (packages/cortex-export/src/model.ts:55)",
     "cortex-export: NegotiatedExport (packages/cortex-export/src/negotiate.ts:32)",
-    "cortex-export: OboTypedef (packages/cortex-export/src/model.ts:173)",
-    "cortex-export: OwlAnnotation (packages/cortex-export/src/formats/owl.ts:72)",
-    "cortex-export: OwlClass (packages/cortex-export/src/formats/owl.ts:81)",
-    "cortex-export: OwlIndividual (packages/cortex-export/src/formats/owl.ts:99)",
-    "cortex-export: OwlModel (packages/cortex-export/src/formats/owl.ts:105)",
-    "cortex-export: OwlProperty (packages/cortex-export/src/formats/owl.ts:89)",
-    "cortex-export: OwlPropertyKind (packages/cortex-export/src/formats/owl.ts:79)",
-    "cortex-export: RenderedExport (packages/cortex-export/src/model.ts:233)",
-    "cortex-export: SelectRow (packages/cortex-export/src/model.ts:75)",
-    "cortex-export: ShaclNodeKind (packages/cortex-export/src/model.ts:109)",
-    "cortex-export: ShaclProperty (packages/cortex-export/src/model.ts:117)",
-    "cortex-export: ShaclShape (packages/cortex-export/src/model.ts:128)",
-    "cortex-export: SkosConcept (packages/cortex-export/src/model.ts:88)",
-    "cortex-export: TermRender (packages/cortex-export/src/terms.ts:164)",
-    "cortex-export: TurtleRenderOptions (packages/cortex-export/src/formats/turtle.ts:23)",
+    "cortex-export: OboTypedef (packages/cortex-export/src/model.ts:215)",
+    "cortex-export: OkfGenerated (packages/cortex-export/src/model.ts:154)",
+    "cortex-export: OkfStatus (packages/cortex-export/src/model.ts:166)",
+    "cortex-export: OkfUsageWindow (packages/cortex-export/src/model.ts:148)",
+    "cortex-export: OkfVerification (packages/cortex-export/src/model.ts:160)",
+    "cortex-export: OwlAnnotation (packages/cortex-export/src/formats/owl.ts:80)",
+    "cortex-export: OwlClass (packages/cortex-export/src/formats/owl.ts:89)",
+    "cortex-export: OwlIndividual (packages/cortex-export/src/formats/owl.ts:107)",
+    "cortex-export: OwlModel (packages/cortex-export/src/formats/owl.ts:113)",
+    "cortex-export: OwlProperty (packages/cortex-export/src/formats/owl.ts:97)",
+    "cortex-export: OwlPropertyKind (packages/cortex-export/src/formats/owl.ts:87)",
+    "cortex-export: RenderedExport (packages/cortex-export/src/model.ts:268)",
+    "cortex-export: SelectRow (packages/cortex-export/src/model.ts:76)",
+    "cortex-export: ShaclNodeKind (packages/cortex-export/src/model.ts:110)",
+    "cortex-export: ShaclProperty (packages/cortex-export/src/model.ts:113)",
+    "cortex-export: ShaclShape (packages/cortex-export/src/model.ts:124)",
+    "cortex-export: SkosConcept (packages/cortex-export/src/model.ts:89)",
+    "cortex-export: TermRender (packages/cortex-export/src/terms.ts:194)",
+    "cortex-export: TurtleRenderOptions (packages/cortex-export/src/formats/turtle.ts:33)",
     "cortex-export: checkPrefixes (packages/cortex-export/src/prefixes.ts:32)",
-    "cortex-export: checkTable (packages/cortex-export/src/formats/tabular.ts:27)",
-    "cortex-export: csvDocument (packages/cortex-export/src/formats/tabular.ts:40)",
-    "cortex-export: extractOwlModel (packages/cortex-export/src/formats/owl.ts:168)",
-    "cortex-export: jsonldDocument (packages/cortex-export/src/formats/jsonld.ts:73)",
+    "cortex-export: checkTable (packages/cortex-export/src/formats/tabular.ts:31)",
+    "cortex-export: csvDocument (packages/cortex-export/src/formats/tabular.ts:44)",
+    "cortex-export: extractOwlModel (packages/cortex-export/src/formats/owl.ts:179)",
+    "cortex-export: jsonldDocument (packages/cortex-export/src/formats/jsonld.ts:82)",
     "cortex-export: nquadsDocument (packages/cortex-export/src/formats/ntriples.ts:33)",
     "cortex-export: ntriplesDocument (packages/cortex-export/src/formats/ntriples.ts:27)",
-    "cortex-export: oboFlatDocument (packages/cortex-export/src/formats/obo.ts:57)",
-    "cortex-export: oboGraphsDocument (packages/cortex-export/src/formats/obo.ts:81)",
-    "cortex-export: okfFiles (packages/cortex-export/src/formats/okf.ts:70)",
+    "cortex-export: oboFlatDocument (packages/cortex-export/src/formats/obo.ts:58)",
+    "cortex-export: oboGraphsDocument (packages/cortex-export/src/formats/obo.ts:134)",
+    "cortex-export: oboGraphsYaml (packages/cortex-export/src/formats/obo.ts:159)",
+    "cortex-export: okfFiles (packages/cortex-export/src/formats/okf.ts:230)",
     "cortex-export: parseAccept (packages/cortex-export/src/negotiate.ts:43)",
-    "cortex-export: rdfxmlDocument (packages/cortex-export/src/formats/rdfxml.ts:101)",
-    "cortex-export: renderOwlFunctional (packages/cortex-export/src/formats/owl.ts:306)",
-    "cortex-export: renderOwlManchester (packages/cortex-export/src/formats/owl.ts:470)",
-    "cortex-export: renderOwlXml (packages/cortex-export/src/formats/owl.ts:368)",
-    "cortex-export: shaclDocument (packages/cortex-export/src/formats/shacl.ts:66)",
+    "cortex-export: rdfxmlDocument (packages/cortex-export/src/formats/rdfxml.ts:104)",
+    "cortex-export: renderOwlFunctional (packages/cortex-export/src/formats/owl.ts:321)",
+    "cortex-export: renderOwlManchester (packages/cortex-export/src/formats/owl.ts:516)",
+    "cortex-export: renderOwlXml (packages/cortex-export/src/formats/owl.ts:393)",
+    "cortex-export: shaclDocument (packages/cortex-export/src/formats/shacl.ts:72)",
     "cortex-export: shaclQuads (packages/cortex-export/src/formats/shacl.ts:33)",
-    "cortex-export: shortenIri (packages/cortex-export/src/terms.ts:121)",
-    "cortex-export: skosDocument (packages/cortex-export/src/formats/skos.ts:77)",
+    "cortex-export: shortenIri (packages/cortex-export/src/terms.ts:145)",
+    "cortex-export: skosDocument (packages/cortex-export/src/formats/skos.ts:101)",
     "cortex-export: skosQuads (packages/cortex-export/src/formats/skos.ts:30)",
-    "cortex-export: sparqlCsvDocument (packages/cortex-export/src/formats/sparql.ts:123)",
+    "cortex-export: sparqlCsvDocument (packages/cortex-export/src/formats/sparql.ts:134)",
     "cortex-export: sparqlJsonDocument (packages/cortex-export/src/formats/sparql.ts:49)",
-    "cortex-export: sparqlTsvDocument (packages/cortex-export/src/formats/sparql.ts:136)",
-    "cortex-export: sparqlXmlDocument (packages/cortex-export/src/formats/sparql.ts:88)",
-    "cortex-export: tsvDocument (packages/cortex-export/src/formats/tabular.ts:48)",
-    "cortex-export: turtleTriples (packages/cortex-export/src/formats/turtle.ts:59)"
+    "cortex-export: sparqlTsvDocument (packages/cortex-export/src/formats/sparql.ts:147)",
+    "cortex-export: sparqlXmlDocument (packages/cortex-export/src/formats/sparql.ts:96)",
+    "cortex-export: tsvDocument (packages/cortex-export/src/formats/tabular.ts:52)",
+    "cortex-export: turtleTriples (packages/cortex-export/src/formats/turtle.ts:74)"
    ]
   }
  ],
@@ -2555,6 +2563,10 @@
   "cortex-export: NamedGraph",
   "cortex-export: NegotiatedExport",
   "cortex-export: OboTypedef",
+  "cortex-export: OkfGenerated",
+  "cortex-export: OkfStatus",
+  "cortex-export: OkfUsageWindow",
+  "cortex-export: OkfVerification",
   "cortex-export: OwlAnnotation",
   "cortex-export: OwlClass",
   "cortex-export: OwlIndividual",
@@ -2578,6 +2590,7 @@
   "cortex-export: ntriplesDocument",
   "cortex-export: oboFlatDocument",
   "cortex-export: oboGraphsDocument",
+  "cortex-export: oboGraphsYaml",
   "cortex-export: okfFiles",
   "cortex-export: parseAccept",
   "cortex-export: rdfxmlDocument",
@@ -2851,6 +2864,8 @@
   "cortex-playground: ComponentSpec",
   "cortex-playground: ComponentVerdict",
   "cortex-playground: ConflictResolution",
+  "cortex-playground: ConvertReading",
+  "cortex-playground: ConvertRefusal",
   "cortex-playground: EnqueueOutcome",
   "cortex-playground: FoldOutcome",
   "cortex-playground: FoldedRun",
@@ -2912,6 +2927,7 @@
   "cortex-playground: renderUploadPage",
   "cortex-playground: resumeDecision",
   "cortex-playground: resumeRefusalStatus",
+  "cortex-playground: toExportInput",
   "cortex-playground: validateComponent",
   "cortex-playground: verifyApprovalToken",
   "cortex-playground: webLockPort",
@@ -3902,6 +3918,10 @@
   "cortex-export: NamedGraph": "referenced-locally",
   "cortex-export: NegotiatedExport": "referenced-locally",
   "cortex-export: OboTypedef": "referenced-locally",
+  "cortex-export: OkfGenerated": "referenced-locally",
+  "cortex-export: OkfStatus": "referenced-locally",
+  "cortex-export: OkfUsageWindow": "referenced-locally",
+  "cortex-export: OkfVerification": "referenced-locally",
   "cortex-export: OwlAnnotation": "referenced-locally",
   "cortex-export: OwlClass": "referenced-locally",
   "cortex-export: OwlIndividual": "referenced-locally",
@@ -3925,6 +3945,7 @@
   "cortex-export: ntriplesDocument": "referenced-locally",
   "cortex-export: oboFlatDocument": "referenced-locally",
   "cortex-export: oboGraphsDocument": "referenced-locally",
+  "cortex-export: oboGraphsYaml": "referenced-locally",
   "cortex-export: okfFiles": "referenced-locally",
   "cortex-export: parseAccept": "referenced-locally",
   "cortex-export: rdfxmlDocument": "referenced-locally",
@@ -4198,6 +4219,8 @@
   "cortex-playground: ComponentSpec": "referenced-locally",
   "cortex-playground: ComponentVerdict": "referenced-locally",
   "cortex-playground: ConflictResolution": "referenced-locally",
+  "cortex-playground: ConvertReading": "referenced-locally",
+  "cortex-playground: ConvertRefusal": "referenced-locally",
   "cortex-playground: EnqueueOutcome": "referenced-locally",
   "cortex-playground: FoldOutcome": "referenced-locally",
   "cortex-playground: FoldedRun": "referenced-locally",
@@ -4259,6 +4282,7 @@
   "cortex-playground: renderUploadPage": "unreferenced",
   "cortex-playground: resumeDecision": "unreferenced",
   "cortex-playground: resumeRefusalStatus": "referenced-locally",
+  "cortex-playground: toExportInput": "referenced-locally",
   "cortex-playground: validateComponent": "referenced-locally",
   "cortex-playground: verifyApprovalToken": "referenced-locally",
   "cortex-playground: webLockPort": "unreferenced",
@@ -7153,82 +7177,94 @@
    "packages/cortex-export/src/negotiate.ts:25"
   ],
   "cortex-export: Characteristic": [
-   "packages/cortex-export/src/formats/owl.ts:42"
+   "packages/cortex-export/src/formats/owl.ts:50"
   ],
   "cortex-export: DEFAULT_PREFIXES": [
    "packages/cortex-export/src/prefixes.ts:14"
   ],
   "cortex-export: EXPORTERS": [
-   "packages/cortex-export/src/export.ts:38"
+   "packages/cortex-export/src/export.ts:43"
   ],
   "cortex-export: ExportErrorCode": [
-   "packages/cortex-export/src/model.ts:211"
+   "packages/cortex-export/src/model.ts:246"
   ],
   "cortex-export: NamedGraph": [
-   "packages/cortex-export/src/model.ts:54"
+   "packages/cortex-export/src/model.ts:55"
   ],
   "cortex-export: NegotiatedExport": [
    "packages/cortex-export/src/negotiate.ts:32"
   ],
   "cortex-export: OboTypedef": [
-   "packages/cortex-export/src/model.ts:173"
+   "packages/cortex-export/src/model.ts:215"
+  ],
+  "cortex-export: OkfGenerated": [
+   "packages/cortex-export/src/model.ts:154"
+  ],
+  "cortex-export: OkfStatus": [
+   "packages/cortex-export/src/model.ts:166"
+  ],
+  "cortex-export: OkfUsageWindow": [
+   "packages/cortex-export/src/model.ts:148"
+  ],
+  "cortex-export: OkfVerification": [
+   "packages/cortex-export/src/model.ts:160"
   ],
   "cortex-export: OwlAnnotation": [
-   "packages/cortex-export/src/formats/owl.ts:72"
+   "packages/cortex-export/src/formats/owl.ts:80"
   ],
   "cortex-export: OwlClass": [
-   "packages/cortex-export/src/formats/owl.ts:81"
-  ],
-  "cortex-export: OwlIndividual": [
-   "packages/cortex-export/src/formats/owl.ts:99"
-  ],
-  "cortex-export: OwlModel": [
-   "packages/cortex-export/src/formats/owl.ts:105"
-  ],
-  "cortex-export: OwlProperty": [
    "packages/cortex-export/src/formats/owl.ts:89"
   ],
+  "cortex-export: OwlIndividual": [
+   "packages/cortex-export/src/formats/owl.ts:107"
+  ],
+  "cortex-export: OwlModel": [
+   "packages/cortex-export/src/formats/owl.ts:113"
+  ],
+  "cortex-export: OwlProperty": [
+   "packages/cortex-export/src/formats/owl.ts:97"
+  ],
   "cortex-export: OwlPropertyKind": [
-   "packages/cortex-export/src/formats/owl.ts:79"
+   "packages/cortex-export/src/formats/owl.ts:87"
   ],
   "cortex-export: RenderedExport": [
-   "packages/cortex-export/src/model.ts:233"
+   "packages/cortex-export/src/model.ts:268"
   ],
   "cortex-export: SelectRow": [
-   "packages/cortex-export/src/model.ts:75"
+   "packages/cortex-export/src/model.ts:76"
   ],
   "cortex-export: ShaclNodeKind": [
-   "packages/cortex-export/src/model.ts:109"
+   "packages/cortex-export/src/model.ts:110"
   ],
   "cortex-export: ShaclProperty": [
-   "packages/cortex-export/src/model.ts:117"
+   "packages/cortex-export/src/model.ts:113"
   ],
   "cortex-export: ShaclShape": [
-   "packages/cortex-export/src/model.ts:128"
+   "packages/cortex-export/src/model.ts:124"
   ],
   "cortex-export: SkosConcept": [
-   "packages/cortex-export/src/model.ts:88"
+   "packages/cortex-export/src/model.ts:89"
   ],
   "cortex-export: TermRender": [
-   "packages/cortex-export/src/terms.ts:164"
+   "packages/cortex-export/src/terms.ts:194"
   ],
   "cortex-export: TurtleRenderOptions": [
-   "packages/cortex-export/src/formats/turtle.ts:23"
+   "packages/cortex-export/src/formats/turtle.ts:33"
   ],
   "cortex-export: checkPrefixes": [
    "packages/cortex-export/src/prefixes.ts:32"
   ],
   "cortex-export: checkTable": [
-   "packages/cortex-export/src/formats/tabular.ts:27"
+   "packages/cortex-export/src/formats/tabular.ts:31"
   ],
   "cortex-export: csvDocument": [
-   "packages/cortex-export/src/formats/tabular.ts:40"
+   "packages/cortex-export/src/formats/tabular.ts:44"
   ],
   "cortex-export: extractOwlModel": [
-   "packages/cortex-export/src/formats/owl.ts:168"
+   "packages/cortex-export/src/formats/owl.ts:179"
   ],
   "cortex-export: jsonldDocument": [
-   "packages/cortex-export/src/formats/jsonld.ts:73"
+   "packages/cortex-export/src/formats/jsonld.ts:82"
   ],
   "cortex-export: nquadsDocument": [
    "packages/cortex-export/src/formats/ntriples.ts:33"
@@ -7237,61 +7273,64 @@
    "packages/cortex-export/src/formats/ntriples.ts:27"
   ],
   "cortex-export: oboFlatDocument": [
-   "packages/cortex-export/src/formats/obo.ts:57"
+   "packages/cortex-export/src/formats/obo.ts:58"
   ],
   "cortex-export: oboGraphsDocument": [
-   "packages/cortex-export/src/formats/obo.ts:81"
+   "packages/cortex-export/src/formats/obo.ts:134"
+  ],
+  "cortex-export: oboGraphsYaml": [
+   "packages/cortex-export/src/formats/obo.ts:159"
   ],
   "cortex-export: okfFiles": [
-   "packages/cortex-export/src/formats/okf.ts:70"
+   "packages/cortex-export/src/formats/okf.ts:230"
   ],
   "cortex-export: parseAccept": [
    "packages/cortex-export/src/negotiate.ts:43"
   ],
   "cortex-export: rdfxmlDocument": [
-   "packages/cortex-export/src/formats/rdfxml.ts:101"
+   "packages/cortex-export/src/formats/rdfxml.ts:104"
   ],
   "cortex-export: renderOwlFunctional": [
-   "packages/cortex-export/src/formats/owl.ts:306"
+   "packages/cortex-export/src/formats/owl.ts:321"
   ],
   "cortex-export: renderOwlManchester": [
-   "packages/cortex-export/src/formats/owl.ts:470"
+   "packages/cortex-export/src/formats/owl.ts:516"
   ],
   "cortex-export: renderOwlXml": [
-   "packages/cortex-export/src/formats/owl.ts:368"
+   "packages/cortex-export/src/formats/owl.ts:393"
   ],
   "cortex-export: shaclDocument": [
-   "packages/cortex-export/src/formats/shacl.ts:66"
+   "packages/cortex-export/src/formats/shacl.ts:72"
   ],
   "cortex-export: shaclQuads": [
    "packages/cortex-export/src/formats/shacl.ts:33"
   ],
   "cortex-export: shortenIri": [
-   "packages/cortex-export/src/terms.ts:121"
+   "packages/cortex-export/src/terms.ts:145"
   ],
   "cortex-export: skosDocument": [
-   "packages/cortex-export/src/formats/skos.ts:77"
+   "packages/cortex-export/src/formats/skos.ts:101"
   ],
   "cortex-export: skosQuads": [
    "packages/cortex-export/src/formats/skos.ts:30"
   ],
   "cortex-export: sparqlCsvDocument": [
-   "packages/cortex-export/src/formats/sparql.ts:123"
+   "packages/cortex-export/src/formats/sparql.ts:134"
   ],
   "cortex-export: sparqlJsonDocument": [
    "packages/cortex-export/src/formats/sparql.ts:49"
   ],
   "cortex-export: sparqlTsvDocument": [
-   "packages/cortex-export/src/formats/sparql.ts:136"
+   "packages/cortex-export/src/formats/sparql.ts:147"
   ],
   "cortex-export: sparqlXmlDocument": [
-   "packages/cortex-export/src/formats/sparql.ts:88"
+   "packages/cortex-export/src/formats/sparql.ts:96"
   ],
   "cortex-export: tsvDocument": [
-   "packages/cortex-export/src/formats/tabular.ts:48"
+   "packages/cortex-export/src/formats/tabular.ts:52"
   ],
   "cortex-export: turtleTriples": [
-   "packages/cortex-export/src/formats/turtle.ts:59"
+   "packages/cortex-export/src/formats/turtle.ts:74"
   ],
   "cortex-ingestion: AdapterCapabilityRow": [
    "packages/cortex-ingestion/src/spi/contracts.ts:213"
@@ -8061,6 +8100,12 @@
   "cortex-playground: ConflictResolution": [
    "packages/cortex-playground/src/cards.ts:101"
   ],
+  "cortex-playground: ConvertReading": [
+   "packages/cortex-playground/src/transfer.ts:35"
+  ],
+  "cortex-playground: ConvertRefusal": [
+   "packages/cortex-playground/src/transfer.ts:29"
+  ],
   "cortex-playground: EnqueueOutcome": [
    "packages/cortex-playground/src/queue.ts:96"
   ],
@@ -8092,7 +8137,7 @@
    "packages/cortex-playground/src/capability-map.ts:22"
   ],
   "cortex-playground: MAX_BODY_BYTES": [
-   "packages/cortex-playground/src/node/server.ts:86"
+   "packages/cortex-playground/src/node/server.ts:87"
   ],
   "cortex-playground: MemoryCard": [
    "packages/cortex-playground/src/cards.ts:56"
@@ -8101,13 +8146,13 @@
    "packages/cortex-playground/src/agui.ts:194"
   ],
   "cortex-playground: PlaygroundListenOptions": [
-   "packages/cortex-playground/src/node/server.ts:71"
+   "packages/cortex-playground/src/node/server.ts:72"
   ],
   "cortex-playground: PlaygroundServerOptions": [
-   "packages/cortex-playground/src/node/server.ts:61"
+   "packages/cortex-playground/src/node/server.ts:62"
   ],
   "cortex-playground: PortalPage": [
-   "packages/cortex-playground/src/portal.ts:24"
+   "packages/cortex-playground/src/portal.ts:25"
   ],
   "cortex-playground: PropSpec": [
    "packages/cortex-playground/src/components.ts:34"
@@ -8182,7 +8227,7 @@
    "packages/cortex-playground/src/agui.ts:59"
   ],
   "cortex-playground: RunningPlayground": [
-   "packages/cortex-playground/src/node/server.ts:79"
+   "packages/cortex-playground/src/node/server.ts:80"
   ],
   "cortex-playground: SyncReport": [
    "packages/cortex-playground/src/cards.ts:113"
@@ -8209,13 +8254,13 @@
    "packages/cortex-playground/src/agui.ts:274"
   ],
   "cortex-playground: capabilityGraph": [
-   "packages/cortex-playground/src/node/server.ts:186"
+   "packages/cortex-playground/src/node/server.ts:188"
   ],
   "cortex-playground: capabilityTile": [
    "packages/cortex-playground/src/capability-map.ts:74"
   ],
   "cortex-playground: createPlaygroundHandler": [
-   "packages/cortex-playground/src/node/server.ts:257"
+   "packages/cortex-playground/src/node/server.ts:268"
   ],
   "cortex-playground: foldRun": [
    "packages/cortex-playground/src/agui.ts:367"
@@ -8230,19 +8275,22 @@
    "packages/cortex-playground/src/queue.ts:189"
   ],
   "cortex-playground: renderQaPage": [
-   "packages/cortex-playground/src/portal.ts:152"
+   "packages/cortex-playground/src/portal.ts:161"
   ],
   "cortex-playground: renderReasoningPage": [
-   "packages/cortex-playground/src/portal.ts:184"
+   "packages/cortex-playground/src/portal.ts:193"
   ],
   "cortex-playground: renderUploadPage": [
-   "packages/cortex-playground/src/portal.ts:93"
+   "packages/cortex-playground/src/portal.ts:102"
   ],
   "cortex-playground: resumeDecision": [
    "packages/cortex-playground/src/agui.ts:677"
   ],
   "cortex-playground: resumeRefusalStatus": [
-   "packages/cortex-playground/src/node/server.ts:165"
+   "packages/cortex-playground/src/node/server.ts:166"
+  ],
+  "cortex-playground: toExportInput": [
+   "packages/cortex-playground/src/transfer.ts:139"
   ],
   "cortex-playground: validateComponent": [
    "packages/cortex-playground/src/components.ts:213"

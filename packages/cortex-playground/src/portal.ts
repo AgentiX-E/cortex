@@ -8,6 +8,7 @@
  * escaped away.
  */
 
+import { exportMetadata } from '@agentix-e/cortex-export';
 import { capabilityMapComponent } from './capability-map.js';
 import type { CapabilityTile } from './capability-map.js';
 import type { CardReplica } from './cards.js';
@@ -85,7 +86,15 @@ export function renderPortalPage(page: PortalPage): string {
   }
   const notes = (page.notes ?? []).map((note) => `<li>${escapeHtml(note)}</li>`).join('');
   const aside = notes.length > 0 ? `<aside class="pg-notes"><ul>${notes}</ul></aside>` : '';
-  const body = `<main class="pg-portal"><h1>${escapeHtml(page.title)}</h1>${map.html}${aside}</main>`;
+  const links = exportMetadata()
+    .filter((row) => row.inputKinds.includes('graph'))
+    .map(
+      (row) =>
+        `<a href="/api/export?format=${escapeHtml(row.format)}">${escapeHtml(row.format)}</a>`,
+    )
+    .join(' · ');
+  const exportNav = `<nav class="pg-export"><h2>Export the capability graph</h2><p>${links}</p></nav>`;
+  const body = `<main class="pg-portal"><h1>${escapeHtml(page.title)}</h1>${map.html}${aside}${exportNav}</main>`;
   return documentOf(page.title, body);
 }
 

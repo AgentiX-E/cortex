@@ -5,9 +5,10 @@ idempotent human approvals, the AG-UI run surface that carries an approval pause
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
 person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
-warnings), and — on the `./node` subpath — a file backed approval queue and card store plus an
-HTTP/SSE server that serves the capability map, upload readings, the memory-card replica, knowledge
-questions, ontology reasoning and the two approval routes.
+warnings), an upload-to-export conversion route, and — on the `./node` subpath — a file backed
+approval queue and card store plus an HTTP/SSE server that serves the capability map, upload
+readings, the memory-card replica, knowledge questions, ontology reasoning, upload conversion and
+the two approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
 certificate. This package is the human-facing side of that pipeline. It does not judge anything: it
@@ -98,7 +99,9 @@ escaped. Nodes may not nest deeper than four levels and a tree may not carry mor
 `cap-<index>`, `label` is the row's capability, `state`/`gated` come from the state cell, `checks`
 are the four tick cells and `site` is the row's site. `capabilityMapComponent` turns tiles into the
 `panel` + `badge` tree, so the rendered HTML and the ledger row are the same fact.
-`renderPortalPage` prints a standalone page with a denying Content Security Policy and no script.
+`renderPortalPage` prints a standalone page with a denying Content Security Policy and no script;
+its `<nav class="pg-export">` lists one `/api/export?format=<fmt>` link per graph-input export
+format from `exportMetadata()`.
 
 `signApproval` seals an `approval`-tagged payload with `signEvidence` (HMAC-SHA256 over canonical
 JSON); `verifyApprovalToken` checks shape, kind and signature with named problems; `applyApproval`
@@ -190,9 +193,10 @@ through `<file>.tmp` plus a rename — and the HTTP server. `createPlaygroundHan
 the request handler; `startPlaygroundServer(options)` listens (port 0 by default) and returns
 `{ url, port, close }`. Routes: `GET /` capability-map page, `GET /api/capabilities` tiles,
 `POST /api/upload?name=FILE` reading, `GET /api/approvals` entries, `POST /api/approvals` pause run
-streamed as AG-UI SSE, and `POST /api/approvals/:id/decisions` resumed run streamed after
-`validateResume` and `resolveApproval`, and `GET /api/export` renders the capability map as an
-exported document. The root entry stays portable: it reaches no `node:` builtin.
+streamed as AG-UI SSE, `POST /api/approvals/:id/decisions` resumed run streamed after
+`validateResume` and `resolveApproval`, `POST /api/convert?name=` converts an uploaded file to an
+export format, and `GET /api/export` renders the capability map as an exported document. The root
+entry stays portable: it reaches no `node:` builtin.
 
 ```ts
 import { emptyQueue, enqueueApproval, resolveApproval } from '@agentix-e/cortex-playground';
@@ -241,6 +245,20 @@ const tiles: readonly CapabilityTile[] = [];
 const graph = capabilityGraph(tiles);
 console.log(graph.quads.length);
 ```
+
+### Upload-to-export conversion
+
+`convertUpload(fileName, bytes)` runs an uploaded file through the same `ingest` the upload reading
+uses, then `toExportInput(chunks)` maps the decoded chunks onto the `cortex-export` input: row
+chunks with cells become a `TableInput` (columns in first-seen order); symbol chunks carrying
+`subject`, `predicate` and `object` labels become a `GraphInput`, rebuilding blank nodes and
+typed/tagged literals as core `Term`s and keeping a `graph` label as a named graph; any other mix
+is refused with `not-representable`. `POST /api/convert?name=` applies that conversion and
+negotiates the output from `?format=` or the `Accept` header, answering the exported artifact with
+`content-type`, `content-disposition: inline; filename="converted.<ext>"`,
+`x-cortex-export-format`, `x-cortex-export-variant` and `x-cortex-export-source`. A bad name,
+unknown format, input-kind mismatch or wrong variant is a named 400, a refused upload 422, an
+unmatchable `Accept` 406; a missing `Accept` header is treated as `*/*`.
 
 `node tools/playground-server.mjs [--port N] [--queue FILE]` starts the same server over the
 committed capability ledger: it prints the listening URL, reads `CORTEX_APPROVAL_KEY` (falling back

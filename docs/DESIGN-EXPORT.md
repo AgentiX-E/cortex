@@ -1,12 +1,14 @@
 # Export: values to exchange syntaxes, and one catalog for content negotiation
 
-**Status:** round 184. `packages/cortex-export` is the second carrier package beside
+**Status:** round 185. `packages/cortex-export` is the second carrier package beside
 `cortex-ingestion`: ingestion turns bytes into anchored chunks and ontology values, this package
-turns those values back into text another tool can read. It exports twenty formats through one
+turns those values back into text another tool can read. It exports twenty-one formats through one
 entry (`exportKnowledge`), publishes the catalog it dispatches on (`exportMetadata`) and answers
 HTTP content negotiation over that same catalog (`negotiate`). `cortex-playground` joins it with
-`GET /api/export`, which serialises the capability map. The Chinese plan and its progress record
-are in `cortex-docs` (`docs/PLAN-INGESTION-PLAYGROUND.md` §36–§38).
+`GET /api/export`, which serialises the capability map, and `POST /api/convert`, which ingests one
+upload and exports the result. The W3C RDF 1.1 suite reading (`tools/w3c-rdf-suite.py`) reads every
+eval result of the five suites back through six of these writers. The Chinese plan and its progress
+record are in `cortex-docs` (`docs/PLAN-INGESTION-PLAYGROUND.md` §36–§40).
 
 ## 1. What this document decides
 
@@ -59,15 +61,15 @@ parseAccept(header)                                     : readonly AcceptRange[]
 
 ## 3. The format matrix
 
-Twenty formats, in catalog (and negotiation tie-break) order:
+Twenty-one formats, in catalog (and negotiation tie-break) order:
 
 | format | media type | extension | input kind(s) | variants | notes |
 |---|---|---|---|---|---|
 | `turtle` | `text/turtle` | `.ttl` | `graph` | `compact`, `full` | RDF 1.1 Turtle; `compact` writes used prefixes and `a`/numeric/boolean shorthand, `full` writes full IRIs |
 | `ntriples` | `application/n-triples` | `.nt` | `graph` | `standard` | RDF 1.1 N-Triples, one triple per line, full IRIs, rounded-trip safe escaping |
-| `nquads` | `application/n-quads` | `.nq` | `graph` | `standard` | N-Triples lines with the graph name last for named graphs |
-| `trig` | `application/trig` | `.trig` | `graph` | `compact`, `full` | default graph block plus one `<graph> { … }` block per named graph |
-| `rdfxml` | `application/rdf+xml` | `.rdf` | `graph` | `standard` | RDF 1.1 XML: striped node elements, predicate NCName constraint, `rdf:datatype` written as a full IRI |
+| `nquads` | `application/n-quads` | `.nq` | `graph` | `standard` | N-Triples lines with the graph name last for named graphs; a `_:label` graph name is written as a blank node |
+| `trig` | `application/trig` | `.trig` | `graph` | `compact`, `full` | default graph block plus one `<graph> { … }` or `_:label { … }` block per named graph |
+| `rdfxml` | `application/rdf+xml` | `.rdf` | `graph` | `standard` | RDF 1.1 XML: striped node elements, predicate NCName constraint, `rdf:datatype` written as a full IRI, a carriage return escaped as `&#13;` so XML line-end normalisation cannot change a literal |
 | `jsonld` | `application/ld+json` | `.jsonld` | `graph` | `expanded` | JSON-LD 1.1 expanded form; named graphs under `@graph` |
 | `owl-functional` | `text/owl-functional` | `.ofn` | `graph` | `standard` | OWL 2 Functional-Style Syntax over the extracted OWL subset |
 | `owl-xml` | `application/owl+xml` | `.owl` | `graph` | `standard` | OWL 2 XML Serialization, `IRI="…"` in full |
@@ -80,9 +82,10 @@ Twenty formats, in catalog (and negotiation tie-break) order:
 | `sparql-tsv` | `text/tab-separated-values` | `.tsv` | `select` | `standard` | header with `?`, Turtle term syntax, LF |
 | `csv` | `text/csv` | `.csv` | `table` | `standard` | RFC 4180 CSV, CRLF, quoted fields |
 | `tsv` | `text/tab-separated-values` | `.tsv` | `table` | `standard` | escaped tab-separated rows |
-| `okf` | `text/markdown` | `.md` | `okf` | `standard` | Open Knowledge Format v0.3 bundle (`index.md` + `concepts/<slug>.md`) |
+| `okf` | `text/markdown` | `.md` | `okf` | `standard` | Open Knowledge Format v0.3 bundle (`index.md` + `concepts/<slug>.md` + optional `log.md`), with the full trust signals listed below |
 | `obo` | `text/obo` | `.obo` | `obo` | `standard` | OBO Flat File Format 1.4 (`[Term]` / `[Typedef]` frames) |
 | `obo-graphs-json` | `application/json` | `.json` | `obo` | `standard` | OBO Graphs basic JSON (nodes, edges, `meta.basicPropertyValues`) |
+| `obo-graphs-yaml` | `application/yaml` | `.yaml` | `obo` | `standard` | the same OBO Graphs basic model as block-style YAML (PyYAML `safe_load` reads it back to the JSON value tree) |
 
 Writers state their subsets at the top of their module rather than approximating:
 
@@ -111,9 +114,16 @@ Writers state their subsets at the top of their module rather than approximating
 - **OKF v0.3.** `index.md` carries `okf_version: "0.3"` and optional bundle `title` /
   `description` / `license` plus one Markdown link per concept; each concept file under
   `concepts/` carries frontmatter with a non-empty `type` (the one field OKF requires), optional
-  `title` / `description` / `tags` / `sources`, and the Markdown body. A slug that is not a safe
-  relative path (`..`, backslash, leading `.`) or repeated is refused with `invalid-input`. The
-  writer emits no `log.md`.
+  `title` / `description` / `tags` / `resource`, and the manifest's trust signals in fixed order:
+  `sources` as a mapping list (`resource` required; optional `id`, `title`, `author`,
+  `usage_count`, `last_modified`), `usage_window: { from, to }`, `generated: { by, at? }`,
+  `verified: [{ by, at }]` (one event is written as a single mapping), `status:
+  draft|stable|deprecated`, `superseded_by` and `stale_after`. Empty `sources` or `verified` lists
+  are omitted; an empty `resource`, an invalid status, an invalid timestamp, a `usage_window`
+  without either bound, a path escaping the bundle and a `log` group without date or entries are
+  refused with `invalid-input`. `OkfInput.bundle.log` writes `log.md` (no frontmatter, `##
+  YYYY-MM-DD` newest first, one `* …` line per entry). A slug that is not a safe relative path
+  (`..`, backslash, leading `.`) or repeated is refused with `invalid-input`.
 - **OBO.** Flat File 1.4 header (`format-version: 1.4`, optional `data-version`, `ontology`) and
   blank-line separated `[Term]` / `[Typedef]` frames with `id`, `name`, `namespace`, `def`,
   `synonym … EXACT []`, `is_a`, `relationship` and `is_obsolete: true`; a newline inside a value is
@@ -148,9 +158,9 @@ and answers named 400/406 problems rather than a partial document.
 
 ## 5. External evidence and interoperability
 
-The package's own suite is 7 test files / 99 tests at 100% on statements, branches, functions and
+The package's own suite is 7 test files / 107 tests at 100% on statements, branches, functions and
 lines for every executable file (the barrel has nothing to execute). Independent verification is
-`tools/__tests__/test_export_interop.py` (13 tests), which drives the built dist entry through a Node
+`tools/__tests__/test_export_interop.py` (15 tests), which drives the built dist entry through a Node
 script and reads its output with other projects' parsers:
 
 | Artifact | Independent reader | Assertion |
@@ -159,14 +169,30 @@ script and reads its output with other projects' parsers:
 | TriG, N-Quads | rdflib 7.6 `Dataset.parse` | default graph and both named graphs (`g1`, `g2`) isomorphic to expected |
 | SPARQL JSON / XML (SELECT + ASK) | rdflib `jsonresults` / `xmlresults` result parsers | 4 rows × 6 variables, datatype/language/unbound carried, ASK false |
 | SPARQL TSV / CSV | `csv.reader` | TSV preserves terms and unbound cells; CSV is lossy as the spec states |
-| OKF bundle | PyYAML (`yaml.safe_load` on each frontmatter) | `okf_version: "0.3"`, bundle metadata, each concept's non-empty `type`, index links |
+| OKF bundle | PyYAML (`yaml.safe_load` on each frontmatter) | `okf_version: "0.3"`, bundle metadata, each concept's non-empty `type`, index links, `log.md`, and every trust field (`sources` mapping, `usage_window`, `generated`, `verified`, `status`, `stale_after`) |
 | OBO flat file | obonet 1.4 `read_obo` | nodes `GO:0000001` / `GO:0000002`, edges `is_a` / `part_of`, obsolete typedef |
-| Turtle export → ingestion | `cortex-ingestion`'s `turtleAdapter` | labels rebuild the graph and it is isomorphic to the parsed Turtle document |
+| OBO Graphs YAML | PyYAML `safe_load` | equals `obo-graphs-json`'s parsed value tree |
+| N-Triples / TriG / OBO export → ingestion | `cortex-ingestion`'s `ntriples`, `trig`, `obo` and `turtle` decoders | the decoded chunks carry labels and zero refusals |
 
-`obonet>=1.4,<2` was added to `tools/requirements-dev.txt` for that test. What is **not** claimed:
-the W3C RDF 1.1, JSON-LD 1.1, SPARQL 1.1 or OWL 2 test suites are not run against the writers; the
-interop test is a representative vector plus isomorphism against independent parsers, not
-conformance-suite coverage.
+`obonet>=1.4,<2` was added to `tools/requirements-dev.txt` for that test.
+
+### 5.1 The W3C RDF 1.1 suite reading
+
+`tools/w3c-rdf-suite.py` reads `w3c/rdf-tests` `rdf/rdf11` (414 expected `.nt`/`.nq` results across
+the five syntax suites `rdf-turtle`, `rdf-trig`, `rdf-xml`, `rdf-n-triples` and `rdf-n-quads`), feeds each through `cortex-playground`'s `convertUpload` into
+this package, writes the six RDF syntaxes and parses each back with `rdflib` to compare against the
+original graph (default graph isomorphic; IRI-named graphs by name; blank-named graphs as canonical
+content). Reading at round 185 (also `cortex-docs/evidence/w3c-rdf-suite.json`):
+
+| writer | passed | refused by name | failed |
+|---|---|---|---|
+| `turtle`, `ntriples`, `nquads`, `trig`, `jsonld` | 413 / 414 | 1 (empty graph: `convertUpload` refuses a source with no triples) | 0 |
+| `rdfxml` | 387 / 414 | 27 (8 predicate IRIs whose local part is not an NCName, 18 C0 controls XML 1.0 cannot carry, 1 empty graph) | 0 |
+
+The refusals are the named limits of XML 1.0 and of the ingest contract, not round-trip errors. What
+is **not** claimed: this is not a writer conformance suite for RDF/XML input (there is no RDF/XML
+decoder yet) and JSON-LD is only expanded; the SPARQL 1.1 and OWL 2 suites are not run against the
+writers.
 
 ## 6. Why not a dependency
 
@@ -193,15 +219,32 @@ validates against the row, and without `?format=` the `Accept` header is negotia
 graph (e.g. `sparql-json` or `okf`), an unknown variant and an unacceptable `Accept` are named
 400/406 problems. The root entry stays portable; the export dependency is on the Node subpath.
 
-## 8. Status after round 184
+`POST /api/convert?name=<file>[&format=…][&variant=…]` closes the upload-to-export loop:
+`convertUpload` (in `src/transfer.ts`) runs one upload through `ingest`, maps the chunks to an
+export input (`row` chunks with cells → `TableInput`; `symbol` chunks with `subject`, `predicate`,
+`object`, `objectKind` labels → `GraphInput`, a `graph` label becoming a named graph) and refuses
+anything that is neither by name (`not-representable`; ingest refusals keep their own reason). The
+route validates the format against `kind`, negotiates the `Accept` header when `format` is absent,
+defaults the variant to the row's first and answers `x-cortex-export-source` (the detected format)
+beside the export headers; a missing `name`, unknown format, kind mismatch or unknown variant is 400,
+no matching `Accept` 406, and a refused upload 422. The portal page links the graph exports beneath
+its navigation (`<nav class="pg-export">`).
 
-- `cortex-export`: 20 formats, 99 tests / 7 files, 100×4; `install-smoke` packs it (8 packages,
-  1,311 files, 5,506 KiB; export 63 files, 81 KiB) and `entry-guard` guards its root as portable.
-- `cortex-ingestion`: `turtle` is the fourteenth built-in decoder (310 tests / 27 files, 100×4).
-- `cortex-playground`: `GET /api/export` and `capabilityGraph` added (211 tests / 17 files, 100×4).
-- Not yet: W3C/JSON-LD/OWL conformance suites; JSON-LD compact/context forms; OWL restrictions and
-  class expressions in the three structural syntaxes; OBO qualifiers, alt ids, xrefs, `log.md` for
-  OKF; OBO Graphs YAML and expressive level; RDF 1.2 triple-term syntax; Turtle lists and nested
-  blank-node property lists (refused by name); other ontology decoders in `cortex-ingestion`
-  (N-Triples, N-Quads, TriG, RDF/XML, JSON-LD, RDFa, OWL, OBO, SKOS, SHACL, SPARQL results,
-  R2RML, RIF/SWRL, Topic Maps, RuleML, BioPAX, Common Logic); an export viewer in the portal.
+## 8. Status after round 185
+
+- `cortex-export`: 21 formats (`obo-graphs-yaml` added), OKF v0.3 trust signals and `log.md`,
+  blank-node graph names written as `_:label` in N-Quads/TriG, carriage return escaped in RDF/XML,
+  107 tests / 7 files, 100×4; `test_export_interop.py` 15 tests; W3C suite reading 413/414 passed
+  per RDF syntax and 387 passed / 27 named refusals for RDF/XML (§5.1).
+- `cortex-ingestion`: four more decoders (`ntriples`, `nquads`, `trig`, `obo`; 18 built-in formats;
+  340 tests / 30 files, 100×4). The W3C reading is 70/70 N-Triples, 87/87 N-Quads, 239/313 Turtle
+  and 280/357 TriG; every negative syntax case passes on all four suites. Remaining Turtle/TriG
+  eval failures are the documented unsupported subsets (long strings, property lists `[ … ]`,
+  collections `( … )`, prefixed-name escapes, absolute-path IRIs, full RFC 3986 resolution).
+- `cortex-playground`: `convertUpload`/`toExportInput`, `POST /api/convert`, portal export links
+  (224 tests / 18 files, 100×4).
+- Not yet: Turtle/TriG long strings, blank-node property lists, collections, PN_LOCAL escapes and
+  full RFC 3986 base resolution; RDF/XML, JSON-LD, RDFa, OWL, SKOS, SHACL, SPARQL-result decoders;
+  JSON-LD compact/context forms; OWL restrictions and class expressions in the three structural
+  syntaxes; OBO qualifiers, alt ids, xrefs and the expressive level; RDF 1.2 triple-term syntax;
+  an export viewer UI in the portal; SPARQL 1.1 and OWL 2 conformance suites.

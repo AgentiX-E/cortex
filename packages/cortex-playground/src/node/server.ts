@@ -49,6 +49,7 @@ import type { Passage } from '../qa.js';
 import { reasonOntology } from '../reasoning.js';
 import type { OntologyReasoning } from '../reasoning.js';
 import { readUpload } from '../upload.js';
+import { convertUpload } from '../transfer.js';
 import { enqueueApproval, resolveApproval } from '../queue.js';
 import type { CardStore } from './card-store.js';
 import type { QueueStore } from './store.js';
@@ -336,6 +337,65 @@ export function createPlaygroundHandler(
         throw new HttpProblem(400, (error as Error).message);
       }
       sendJson(res, 200, { reasoning });
+      return;
+    }
+    if (method === 'POST' && path === '/api/convert') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'convert needs a non-blank name query parameter');
+      }
+      const converted = await convertUpload(name, new Uint8Array(await readBody(req)));
+      if (!converted.ok) {
+        const detail = converted.refusals
+          .map((refusal) => `${refusal.reason}: ${refusal.detail}`)
+          .join('; ');
+        throw new HttpProblem(422, `convert refused: ${detail}`);
+      }
+      const requestedFormat = url.searchParams.get('format');
+      let row: ExportFormatInfo;
+      if (requestedFormat === null) {
+        const negotiated = negotiate(req.headers.accept ?? '*/*', { kind: converted.kind });
+        if (negotiated === undefined) {
+          throw new HttpProblem(
+            406,
+            `no export format matches the Accept header for the converted ${converted.kind} input`,
+          );
+        }
+        row = EXPORT_ROWS.get(negotiated.format) as ExportFormatInfo;
+      } else {
+        const found = EXPORT_ROWS.get(requestedFormat);
+        if (found === undefined) {
+          throw new HttpProblem(
+            400,
+            `format "${requestedFormat}" is not exported by cortex-export`,
+          );
+        }
+        row = found;
+      }
+      if (!row.inputKinds.includes(converted.kind)) {
+        throw new HttpProblem(
+          400,
+          `format "${row.format}" needs the "${row.inputKinds.join('/')}" input kind, the upload converted to "${converted.kind}"`,
+        );
+      }
+      const requestedVariant = url.searchParams.get('variant') ?? row.variants[0];
+      if (!row.variants.includes(requestedVariant as string)) {
+        throw new HttpProblem(
+          400,
+          `format "${row.format}" has no variant "${requestedVariant}" (known: ${row.variants.join(', ')})`,
+        );
+      }
+      const artifact = exportKnowledge(converted.input, row.format, {
+        variant: requestedVariant as string,
+      });
+      res.writeHead(200, {
+        'content-type': artifact.mediaType,
+        'content-disposition': `inline; filename="converted.${artifact.extension}"`,
+        'x-cortex-export-format': artifact.format,
+        'x-cortex-export-variant': artifact.variant,
+        'x-cortex-export-source': converted.formatId,
+      });
+      res.end(artifact.text);
       return;
     }
     if (method === 'GET' && path === '/api/export') {

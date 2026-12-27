@@ -28,9 +28,12 @@ export function xmlEscape(value: string): string {
       `text contains U+${code.toString(16).toUpperCase().padStart(4, '0')}, which XML 1.0 cannot carry`,
     );
   }
+  // A raw carriage return is normalised to LF by every XML 1.0 parser (section 2.11), which would
+  // silently change a literal; the character reference keeps the code point intact.
   return value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;');
+    .replaceAll('"', '&quot;')
+    .replaceAll('\r', '&#13;');
 }

@@ -821,3 +821,164 @@ describe('capability export route', () => {
     expect(response.body).toContain('a cx:Capability');
   });
 });
+
+describe('upload convert route', () => {
+  it('converts a CSV upload into CSV and a Turtle upload into the negotiated RDF syntax', async () => {
+    const { server } = await serve();
+    const csv = await fetch(`${server.url}/api/convert?name=people.csv&format=csv`, {
+      method: 'POST',
+      body: 'name,age\nAlice,30\nBob,25\n',
+    });
+    expect(csv.status).toBe(200);
+    expect(csv.headers.get('content-type')).toBe('text/csv');
+    expect(csv.headers.get('content-disposition')).toBe('inline; filename="converted.csv"');
+    expect(csv.headers.get('x-cortex-export-format')).toBe('csv');
+    expect(csv.headers.get('x-cortex-export-variant')).toBe('standard');
+    expect(csv.headers.get('x-cortex-export-source')).toBe('csv');
+    const csvText = await csv.text();
+    expect(csvText).toContain('name,age');
+    expect(csvText).toContain('Alice,30');
+
+    const turtle = '@prefix ex: <http://x/> .\nex:s ex:p "o" .\n';
+    const rdfxml = await fetch(`${server.url}/api/convert?name=data.ttl`, {
+      method: 'POST',
+      headers: { accept: 'text/turtle;q=0.1, application/rdf+xml;q=0.9' },
+      body: turtle,
+    });
+    expect(rdfxml.status).toBe(200);
+    expect(rdfxml.headers.get('x-cortex-export-format')).toBe('rdfxml');
+    expect(rdfxml.headers.get('x-cortex-export-source')).toBe('turtle');
+    expect(await rdfxml.text()).toContain('<rdf:RDF');
+
+    const full = await fetch(`${server.url}/api/convert?name=data.ttl&format=turtle&variant=full`, {
+      method: 'POST',
+      body: turtle,
+    });
+    expect(full.status).toBe(200);
+    expect(full.headers.get('x-cortex-export-variant')).toBe('full');
+    const fullText = await full.text();
+    expect(fullText).not.toContain('@prefix');
+    expect(fullText).toContain('<http://x/s>');
+  });
+
+  it('treats a missing Accept header on a convert as any media type', async () => {
+    const { server } = await serve();
+    const response = await new Promise<{
+      status: number;
+      body: string;
+      type: string;
+      format: string;
+    }>((resolve, reject) => {
+      import('node:http').then(({ request }) => {
+        const req = request(
+          `${server.url}/api/convert?name=data.ttl`,
+          { method: 'POST' },
+          (res) => {
+            let body = '';
+            res.on('data', (chunk) => (body += chunk));
+            res.on('end', () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                body,
+                type: String(res.headers['content-type']),
+                format: String(res.headers['x-cortex-export-format']),
+              }),
+            );
+          },
+        );
+        req.on('error', reject);
+        req.end('@prefix ex: <http://x/> .\nex:s ex:p "o" .\n');
+      });
+    });
+    expect(response.status).toBe(200);
+    expect(response.type).toBe('text/turtle');
+    expect(response.format).toBe('turtle');
+    expect(response.body).toContain('<http://x/s> <http://x/p> "o" .');
+  });
+
+  it('keeps named graphs from a TriG upload when exporting to TriG', async () => {
+    const { server } = await serve();
+    const trig = await fetch(`${server.url}/api/convert?name=data.trig&format=trig`, {
+      method: 'POST',
+      body: '<http://x/g> { <http://x/s> <http://x/p> "o" }\n',
+    });
+    expect(trig.status).toBe(200);
+    expect(trig.headers.get('content-type')).toBe('application/trig');
+    expect(trig.headers.get('x-cortex-export-source')).toBe('trig');
+    const text = await trig.text();
+    expect(text).toContain('<http://x/g> {');
+    expect(text).toContain('"o"');
+  });
+
+  it('refuses a missing name, unknown format, kind mismatch, bad variant and unmatched Accept', async () => {
+    const { server } = await serve();
+    const noName = await fetch(`${server.url}/api/convert?format=csv`, {
+      method: 'POST',
+      body: 'a\n1\n',
+    });
+    expect(noName.status).toBe(400);
+    expect(await noName.json()).toEqual({
+      error: 'convert needs a non-blank name query parameter',
+    });
+
+    const unknown = await fetch(`${server.url}/api/convert?name=a.csv&format=unknown`, {
+      method: 'POST',
+      body: 'a\n1\n',
+    });
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toEqual({
+      error: 'format "unknown" is not exported by cortex-export',
+    });
+
+    const mismatch = await fetch(`${server.url}/api/convert?name=a.csv&format=turtle`, {
+      method: 'POST',
+      body: 'a\n1\n',
+    });
+    expect(mismatch.status).toBe(400);
+    expect(await mismatch.json()).toEqual({
+      error: 'format "turtle" needs the "graph" input kind, the upload converted to "table"',
+    });
+
+    const turtle = '@prefix ex: <http://x/> .\nex:s ex:p "o" .\n';
+    const variant = await fetch(
+      `${server.url}/api/convert?name=a.ttl&format=turtle&variant=fancy`,
+      {
+        method: 'POST',
+        body: turtle,
+      },
+    );
+    expect(variant.status).toBe(400);
+    expect(await variant.json()).toEqual({
+      error: 'format "turtle" has no variant "fancy" (known: compact, full)',
+    });
+
+    const accept = await fetch(`${server.url}/api/convert?name=a.csv`, {
+      method: 'POST',
+      headers: { accept: 'image/png' },
+      body: 'a\n1\n',
+    });
+    expect(accept.status).toBe(406);
+    expect(await accept.json()).toEqual({
+      error: 'no export format matches the Accept header for the converted table input',
+    });
+  });
+
+  it('answers 422 for an upload the decoders refuse or cannot represent', async () => {
+    const { server } = await serve();
+    const empty = await fetch(`${server.url}/api/convert?name=empty.csv&format=csv`, {
+      method: 'POST',
+      body: new Uint8Array(),
+    });
+    expect(empty.status).toBe(422);
+    const emptyBody = (await empty.json()) as { error: string };
+    expect(emptyBody.error).toContain('convert refused: empty:');
+
+    const notes = await fetch(`${server.url}/api/convert?name=notes.md&format=csv`, {
+      method: 'POST',
+      body: '# Title\n\nSome prose.\n',
+    });
+    expect(notes.status).toBe(422);
+    const notesBody = (await notes.json()) as { error: string };
+    expect(notesBody.error).toContain('not-representable');
+  });
+});

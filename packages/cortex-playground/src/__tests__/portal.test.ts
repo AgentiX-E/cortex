@@ -28,6 +28,10 @@ describe('renderPortalPage', () => {
     expect(html).toContain('Cortex capability map');
     expect(html).toContain('cap-1 write value gate</span>');
     expect(html).toContain('cap-5 inline superseded rendering (gated)</span>');
+    expect(html).toContain('<nav class="pg-export"><h2>Export the capability graph</h2>');
+    expect(html).toContain('<a href="/api/export?format=turtle">turtle</a>');
+    expect(html).toContain('<a href="/api/export?format=rdfxml">rdfxml</a>');
+    expect(html).not.toContain('/api/export?format=sparql-json');
     expect(html).not.toContain('<script');
     expect(html).not.toContain('<aside');
   });

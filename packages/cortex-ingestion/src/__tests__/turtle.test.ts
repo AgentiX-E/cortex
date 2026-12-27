@@ -292,6 +292,89 @@ ex:s ex:p "tab\there\nline\u0041\U0001F600\\\"\'\b\f\r" , 'single\ttab' ,
     ]);
   });
 
+  it('accepts internal dots and colons in prefixed names and dots in blank labels', () => {
+    const text =
+      '@prefix e.g: <http://x/> .\n' +
+      '@prefix : <http://d/> .\n' +
+      'e.g:s.1 e.g:p e.g:o..2 .\n' +
+      ':a:b:c :::: :3.s .\n' +
+      '_:b.0 :p :o.1 .\n';
+    const outcome = decoder.decode(blobOf(text), ctx);
+    expect(outcome.refusals).toEqual([]);
+    expect(outcome.chunks.map((chunk) => chunk.labels)).toEqual([
+      {
+        subject: 'http://x/s.1',
+        predicate: 'http://x/p',
+        object: 'http://x/o..2',
+        objectKind: 'iri',
+      },
+      {
+        subject: 'http://d/a:b:c',
+        predicate: 'http://d/:::',
+        object: 'http://d/3.s',
+        objectKind: 'iri',
+      },
+      {
+        subject: '_:b.0',
+        predicate: 'http://d/p',
+        object: 'http://d/o.1',
+        objectKind: 'iri',
+      },
+    ]);
+  });
+
+  it('reads SPARQL keywords case-insensitively and seeds the base from an absolute source uri', () => {
+    const text = 'pReFiX ex: <http://x/>\nBaSe <http://b.example/dir/>\n<s> ex:p <o> .\n';
+    const blob: SourceBlob = {
+      ref: { uri: 'https://w3c.example/dir/doc.ttl', tenant: 'T', workspace: 'W' },
+      bytes: bytesOf('prefix ex: <http://x/>\n<s> ex:p <o> .\n'),
+    };
+    const outcome = decoder.decode(blob, ctx);
+    expect(outcome.refusals).toEqual([]);
+    expect(outcome.chunks[0]?.labels).toEqual({
+      subject: 'https://w3c.example/dir/s',
+      predicate: 'http://x/p',
+      object: 'https://w3c.example/dir/o',
+      objectKind: 'iri',
+    });
+    const overridden = decoder.decode(
+      {
+        ref: { uri: 'https://w3c.example/dir/doc.ttl', tenant: 'T', workspace: 'W' },
+        bytes: bytesOf(text),
+      },
+      ctx,
+    );
+    expect(overridden.refusals).toEqual([]);
+    expect(overridden.chunks[0]?.labels).toMatchObject({
+      subject: 'http://b.example/dir/s',
+      object: 'http://b.example/dir/o',
+    });
+  });
+
+  it('refuses a dash-start local part and an IRI escape that decodes to a forbidden character', () => {
+    expect(decoder.decode(blobOf('@prefix ex: <http://x/> .\nex:-x ex:p ex:o .'), ctx)).toEqual({
+      chunks: [],
+      refusals: [
+        {
+          reason: 'decode-failed',
+          detail: expect.stringContaining(
+            'turtle: invalid prefixed name local part at code point 29',
+          ) as string,
+        },
+      ],
+    });
+    for (const escape of ['\\u0020', '\\u003C', '\\u003E']) {
+      const outcome = decoder.decode(blobOf(`<http://x/${escape}> <p> <o> .`), ctx);
+      expect(outcome.chunks).toEqual([]);
+      expect(outcome.refusals[0]).toEqual({
+        reason: 'decode-failed',
+        detail: expect.stringContaining(
+          'turtle: escaped character is not allowed in an IRI at code point 10',
+        ) as string,
+      });
+    }
+  });
+
   it('reports empty sources when there is no content, no tokens or no triples', () => {
     expect(decoder.decode(blobOf('  \n\t'), ctx)).toEqual({
       chunks: [],
@@ -452,6 +535,9 @@ ex:s ex:p "tab\there\nline\u0041\U0001F600\\\"\'\b\f\r" , 'single\ttab' ,
       { source: '"\\uD800"', message: 'invalid code point in escape at code point 1' },
       { source: '"\\U00110000"', message: 'invalid code point in escape at code point 1' },
       { source: '_x', message: 'invalid blank node label at code point 0' },
+      { source: '<urn:s> <urn:p> _: .', message: 'invalid blank node label at code point 16' },
+      { source: 'ex. <urn:p> <urn:o> .', message: 'unexpected word "ex" at code point 0' },
+      { source: '_:b.', message: 'expected a predicate at code point 3' },
       { source: '_ :', message: 'invalid blank node label at code point 0' },
       { source: '_:-x', message: 'invalid blank node label at code point 0' },
       { source: 'foo', message: 'unexpected word "foo" at code point 0' },

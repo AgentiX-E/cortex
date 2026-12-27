@@ -1,5 +1,5 @@
 /**
- * The built-in adapter table: the fourteen formats this slice decodes.
+ * The built-in adapter table: the eighteen formats this slice decodes.
  *
  * They are registered through the same `createRegistry` a host would use, with the same validation
  * and the same collision rules — no shortcut for built-ins, so an adapter added here cannot have a
@@ -8,12 +8,14 @@
 
 import type { AdapterRegistryLike } from '../spi/contracts.js';
 import { csvAdapter } from '../adapters/structured/csv.js';
+import { nquadsAdapter, ntriplesAdapter } from '../adapters/structured/rdf.js';
+import { oboAdapter } from '../adapters/structured/obo.js';
 import { docxAdapter } from '../adapters/structured/docx.js';
 import { emlAdapter } from '../adapters/structured/eml.js';
 import { jsonlAdapter } from '../adapters/structured/jsonl.js';
 import { parquetAdapter } from '../adapters/structured/parquet.js';
 import { sqlAdapter } from '../adapters/structured/sql.js';
-import { turtleAdapter } from '../adapters/structured/turtle.js';
+import { trigAdapter, turtleAdapter } from '../adapters/structured/turtle.js';
 import { pdfAdapter } from '../adapters/structured/pdf.js';
 import { tsvAdapter } from '../adapters/structured/tsv.js';
 import { xmlAdapter } from '../adapters/structured/xml.js';
@@ -40,5 +42,9 @@ export function createBuiltinRegistry(): AdapterRegistryLike {
     parquetAdapter,
     sqlAdapter,
     turtleAdapter,
+    ntriplesAdapter,
+    nquadsAdapter,
+    trigAdapter,
+    oboAdapter,
   ]);
 }

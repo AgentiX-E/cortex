@@ -345,7 +345,11 @@ if (bound.ok) {
 | `pdf`        | one per page that carries text (`role: page`, `page: N`) | —                           | `%PDF-` header, object scan and object streams, page-tree order, `ASCII85Decode` / `FlateDecode` chains, text operators with `ToUnicode` CMap (Latin-1 fallback); encrypted, malformed or text-free documents refused (the last as `empty`) |
 | `parquet`    | one per row (`role: row`, `id: row-N`)    | column name → printed value (`null` for undefined) | `PAR1` magic, Thrift Compact footer, flat schema, `PLAIN` and dictionary values, `UNCOMPRESSED` / `SNAPPY` / `GZIP`; nested, repeated or `INT96` columns, Data Page V2 and other codecs refused by name |
 | `sql`        | one per statement (`symbol` for `CREATE`, `block` for `COMMENT ON`) | `CREATE TABLE`: column name → declaration text; view: name, query; index: name, table, columns, unique; enum: name, values; comment: target, comment | SQL DDL (`CREATE TABLE` / `VIEW` / `INDEX` / `TYPE … AS ENUM`, `COMMENT ON`); quoted identifiers, `--` and `/* */` comments; unsupported (`INSERT`, `SELECT`, `ALTER`, `DROP`, …) or malformed statements refused by name per statement |
-| `turtle`     | one per triple (`symbol`)                 | —                                        | `@prefix`/`@base` and SPARQL `PREFIX`/`BASE`, IRIREF escapes, prefixed names, `a`, `;`, `,`, blank nodes and empty `[]`, short strings, `^^` datatypes, language tags, numeric/boolean literals; labels carry the resolved `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; long strings, collections, property lists and malformed statements refused by name |
+| `turtle`     | one per triple (`symbol`)                 | —                                        | `@prefix`/`@base` and case-insensitive SPARQL `PREFIX`/`BASE`, IRIREF escapes checked against forbidden characters, prefixed names with internal `.`/`:`, `a`, `;`, `,`, blank nodes (internal dots) and empty `[]`, short strings, `^^` datatypes, language tags, numeric/boolean literals, a base seeded from an absolute source URI; labels carry the resolved `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; long strings, collections, property lists and malformed statements refused by name |
+| `ntriples`   | one per statement line (`symbol`)         | —                                        | `<iri>`, `_:label`, `"literal"` with `@lang`/`^^<datatype>`, optional whitespace between terms, internal dots in blank labels, `\u`/`\U` escapes; relative IRI, literal or non-IRI predicate, missing dot, trailing content and graph labels refused by name (`at line N`) |
+| `nquads`     | one per statement line (`symbol`)         | —                                        | the N-Triples grammar plus an optional `<iri>` or `_:label` graph label recorded as `graph` / `graphKind` labels; a literal graph label refused by name |
+| `trig`       | one per triple (`symbol`)                 | —                                        | the Turtle subset plus `GRAPH label { … }`, `label { … }` and `[] { … }` blocks (`graph` / `graphKind` labels), `GRAPH` without a label refused, unclosed block refused at the opening brace, trailing `;` before `}` accepted |
+| `obo`        | one per `[Term]`/`[Typedef]`/`[Instance]` stanza (`symbol`), one `block` for the header | stanza tag → raw value | OBO Flat File 1.4: `!` comments, quoted `def`/`synonym` values, `is_a`, `relationship`, `is_obsolete` lifted into labels; unknown stanza, missing/duplicate `id`, unterminated quote or line without a colon refused by name (`at line N`) |
 
 `html` chunks keep the raw inner markup their span names, so the evidence can be re-read; the words
 a reader sees come from `visibleText`:
@@ -501,7 +505,10 @@ chunk's labels carry the resolved `subject`, `predicate`, `object`, `objectKind`
 `[]` is a fresh blank node; `()`, `[ … ]` property lists, `"""…"""` long strings and relative
 paths beyond simple base prefixing are refused by name. A failing statement is refused as a unit and
 decoding resumes after its `.`; a tokenizer failure refuses the whole source because no later offset
-can be trusted:
+can be trusted. `ntriples`/`nquads` share a line scanner with optional whitespace, `trig` adds
+graph wrappers (`GRAPH label { … }`, `label { … }`, `[] { … }`) and `obo` reads OBO 1.4 stanzas;
+`ntriples`, `nquads`, `trig` and `obo` are exported next to `turtle` as `ntriplesAdapter`,
+`nquadsAdapter`, `trigAdapter` and `oboAdapter`:
 
 ```ts
 import { turtleAdapter } from '@agentix-e/cortex-ingestion';

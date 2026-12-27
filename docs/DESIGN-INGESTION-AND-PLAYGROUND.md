@@ -1,6 +1,6 @@
 # Ingestion and playground: extraction as a carrier, judgement in the kernel, a portal over both
 
-**Status:** the planned slices landed through round 184. Round 169: `@agentix-e/cortex-ingestion` exists as
+**Status:** the planned slices landed through round 185. Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -112,7 +112,11 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `pdf`        | one block per page that carries text (`role: page`, `page` label) | —                                         | non-PDF header, encryption, unresolved reference, malformed object/stream/dictionary/CMap/filter (decode-failed); page tree with a cycle or missing page; no text at all (`empty`) |
 | `parquet`    | one row per row-group row (`role: row`, `id: row-N`) | column name → printed value                | missing `PAR1` magic; nested, repeated or INT96 columns; external column files; non-PLAIN dictionary pages; Data Page V2; unsupported encoding or codec; malformed Thrift, RLE, Snappy or gzip (named) |
 | `sql`        | one chunk per statement (`symbol` for `CREATE`, `block` for `COMMENT ON`) | `CREATE TABLE`: column name → declaration text; view: name, query (and columns); index: name, table, columns, unique; enum: name, values; comment: target, comment | unsupported statement (`INSERT`, `SELECT`, `ALTER`, `DROP`, …) and every malformed statement, refused by name while other statements still decode |
-| `turtle`     | one `symbol` chunk per triple | — | `@prefix`/`@base` and SPARQL `PREFIX`/`BASE`, IRIREF with `\u`/`\U` escapes, prefixed names, `a`, `;`, `,`, blank node labels, empty `[]`, short single/double-quoted strings, `^^` datatypes, language tags, numeric and boolean literals; long strings, `[ … ]` property lists, collections and malformed statements refused by name |
+| `turtle`     | one `symbol` chunk per triple | — | `@prefix`/`@base` and case-insensitive SPARQL `PREFIX`/`BASE`, IRIREF with `\u`/`\U` escapes, prefixed names with internal `.`/`:`, `a`, `;`, `,`, blank node labels with internal dots, empty `[]`, short single/double-quoted strings, `^^` datatypes, language tags, numeric and boolean literals, base seeded from `ref.uri`; long strings, `[ … ]` property lists, collections and malformed statements refused by name |
+| `ntriples`   | one `symbol` chunk per statement line | — | `<iri>`, `_:label`, `"literal"` with `@lang`/`^^<datatype>`, optional whitespace, `\u`/`\U` escapes; relative IRI, literal or non-IRI predicate, missing dot, trailing content, graph label refused by name (`at line N`) |
+| `nquads`     | one `symbol` chunk per statement line | — | the N-Triples grammar plus an optional `<iri>`/`_:label` graph label (`graph`, `graphKind` labels); a literal graph label refused by name |
+| `trig`       | one `symbol` chunk per triple | — | the Turtle subset plus `GRAPH label { … }`, `label { … }` and `[] { … }` blocks (`graph`, `graphKind` labels), `GRAPH` with no label refused, unclosed block refused at the opening brace |
+| `obo`        | one `symbol` chunk per `[Term]`/`[Typedef]`/`[Instance]` stanza, one `block` for the header | stanza tag → raw value | unknown stanza, missing/duplicate `id`, unterminated quote, non-quoted `def`/`synonym`, targetless `relationship`, line without a colon (`at line N`) |
 
 `csv` and `tsv` are one implementation (`createDelimitedAdapter`): the format is a declaration of
 name, delimiter and extensions. `html` keeps the raw inner markup as the chunk's text because the
@@ -229,25 +233,66 @@ columns, index and view names.
 
 `turtle` is the fourteenth decoder: a Turtle 1.1 subset kept on code points, one `symbol` chunk per
 triple. The tokenizer handles comments, IRIREF (with `\u`/`\U` escapes checked for range and
-surrogates), prefixed names (a trailing `.` is not part of the local name), blank node labels, short
-strings with escapes, language tags, `^^` datatypes, numeric literals classified as
-`xsd:integer`/`xsd:decimal`/`xsd:double`, booleans, `a`, `@prefix`/`@base` and the SPARQL-style
-`PREFIX`/`BASE`, and the punctuation `. ; , [ ] ( )`. Prefix maps resolve each prefixed name; a
-relative IRI resolves against the last `@base` by simple prefix replacement (a base path other than
-a trailing replacement, an absolute-path IRI and a relative IRI without a base are refused by name).
-A statement becomes one chunk per predicate-object pair with `labels { subject, predicate, object,
-objectKind?, objectDatatype?, objectLanguage? }` — `objectKind` is `iri`, `blank` or `literal`, and
-the span covers the subject through the object for the first triple of a block, the predicate
-through the object after `;`, and the object alone after `,`, with `text` equal to the code-point
-slice. A failing statement is refused as a unit (`decode-failed 'turtle: …'`) and decoding resumes
-after its `.`; a tokenizer failure refuses the whole source; a source with no triples is `empty`.
-Not supported and refused by name: long strings (`"""`/`'''`), `[ … ]` property lists (only the
-empty `[]` anonymous node is accepted), collections `( … )`, a literal subject, an unknown prefix
-and malformed escapes. RDF semantics beyond the surface — blank node identity across documents,
-language-tag normalisation, datatype validation and full RFC 3986 base resolution — stay in
-`cortex-core`. Measured by `turtle.test.ts` (12 tests) and `test_export_interop.py`, which feeds a
-Turtle export from `cortex-export` back through the decoder and compares the rebuilt graph to
-rdflib's parse of the same document; rdflib also parses the export itself and asserts isomorphism.
+surrogates, and a decoded character that an IRI forbids refused by code point), prefixed names
+(internal `.` and `:` allowed, a trailing `.` is not part of the local name, a `-`-leading local
+part refused by code point), blank node labels (internal dots allowed, the trailing dot of a
+statement is a terminator), short strings with escapes, language tags, `^^` datatypes, numeric
+literals classified as `xsd:integer`/`xsd:decimal`/`xsd:double`, booleans, `a`, `@prefix`/`@base`
+and the case-insensitive SPARQL-style `PREFIX`/`BASE`, and the punctuation `. ; , [ ] ( )`. Prefix
+maps resolve each prefixed name; a relative IRI resolves against the last `@base` by simple prefix
+replacement (a base path other than a trailing replacement, an absolute-path IRI and a relative IRI
+without a base are refused by name); the base is seeded from the source `ref.uri` when it is an
+absolute IRI (the retrieval IRI, per the W3C test suite). A statement becomes one chunk per
+predicate-object pair with `labels { subject, predicate, object, objectKind?, objectDatatype?,
+objectLanguage? }` — `objectKind` is `iri`, `blank` or `literal`, and the span covers the subject
+through the object for the first triple of a block, the predicate through the object after `;`, and
+the object alone after `,`, with `text` equal to the code-point slice. A failing statement is
+refused as a unit (`decode-failed 'turtle: …'`) and decoding resumes after its `.`; a tokenizer
+failure refuses the whole source; a source with no triples is `empty`. Not supported and refused by
+name: long strings (`"""`/`'''`), `[ … ]` property lists (only the empty `[]` anonymous node is
+accepted), collections `( … )`, a literal subject, an unknown prefix and malformed escapes. RDF
+semantics beyond the surface — blank node identity across documents, language-tag normalisation,
+datatype validation and full RFC 3986 base resolution — stay in `cortex-core`. Measured by
+`turtle.test.ts` (15 tests) and `test_export_interop.py`, which feeds a Turtle export from
+`cortex-export` back through the decoder and compares the rebuilt graph to rdflib's parse of the
+same document; rdflib also parses the export itself and asserts isomorphism.
+
+`ntriples` and `nquads` are the fifteenth and sixteenth decoders: the line-oriented RDF 1.1
+statement syntax, one `symbol` chunk per statement line anchored to that line. A shared scanner
+(knowing no prefixes, numbers, booleans or `a`) reads `<iri>`, `_:label`, `"literal"` with
+`@lang`/`^^<datatype>`, escapes decoded with `\u`/`\U` range checks and an IRI-forbidden decoded
+character refused by code point; whitespace between terms is optional (the suite's
+`minimal_whitespace` writes `<s><p><o>.`), a blank node label may carry internal dots with the
+trailing dot acting as the terminator, and a line without a terminating dot, trailing content after
+it, a relative IRI, a literal or non-IRI predicate, a graph label in N-Triples or a literal graph
+label is a named `decode-failed` refusal (`ntriples: … at line N`, `nquads: … at line N`). `nquads`
+adds the optional graph label (`<iri>` or `_:label`) before the dot and records it in the chunk
+labels (`graph`, `graphKind`); one `symbol` chunk per substantive line, ids `triple-N`, labels
+`{ subject, predicate, object, objectKind?, objectDatatype?, objectLanguage?, graph?, graphKind? }`.
+A document with no substantive lines is `empty`. Measured by `rdf.test.ts` (11 tests) and the W3C
+suite reading below.
+
+`trig` is the seventeenth decoder: TriG 1.1, the Turtle grammar with graph wrappers. A document is
+triples in the default graph plus named blocks — `GRAPH label { … }` (`label` an IRI, prefixed name,
+blank node label or `[]` anonymous node), `label { … }` and `[] { … }` — where `GRAPH` may only
+carry an explicit label (`GRAPH { … }` is refused by name, as the specification requires). Each
+triple chunk carries `graph`/`graphKind` when it came from a wrapper, ids are `triple-N`, a block
+closes on `}` with the last statement's `.` optional, a trailing `;` before `}` is legal, and an
+unclosed block is refused at the opening brace's code point. Directives, prefixes, base seeding from
+`ref.uri` and the rest of the Turtle subset are shared with `turtle`. Measured by `trig.test.ts`
+(8 tests) and the W3C suite reading.
+
+`obo` is the eighteenth decoder: OBO Flat File 1.4, one `symbol` chunk per `[Term]`/`[Typedef]`/
+`[Instance]` stanza plus one `block` chunk for the header, each anchored to the lines that stated
+it. The header's `tag: value` lines become one `block` chunk (labels `ontology?`, `formatVersion?`,
+`dataVersion?`); inside a stanza each tag is kept in `cells` and the identity and edges are lifted
+into labels (`role`, `id`, `name?`, `namespace?`, `definition?`, `synonyms?`, `isA?`,
+`relationships?`, `obsolete?`), ids `<role>-<id>`. A `!` comment outside quotes is dropped, quoted
+values honour `\"`/`\\`, and an unknown stanza, missing or duplicate `id`, unterminated quoted
+value, non-quoted `def`/`synonym`, targetless `relationship` or line without a colon is a
+`decode-failed` refusal named `obo: … at line N`. `property_value`, `xref`, `subset`, `alt_id`,
+`replaced_by` and `consider` are preserved in cells without semantics, and no OWL mapping is
+attempted. Measured by `obo.test.ts` (8 tests) and `test_export_interop.py` through obonet.
 
 Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
 `span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
@@ -938,6 +983,36 @@ background sync, no encryption at rest, no lock timeout, `steal` or liveness que
 uses only the exclusive request form, relies on the browser to release a closed tab's lock), and no
 linking of cards to `cortex-memory` records.
 
+### 7.9 Upload-to-export conversion, as wired in round 185
+
+**What it does.** `src/transfer.ts` answers "can I take that uploaded knowledge elsewhere?"
+without a second parser: `convertUpload(fileName, bytes)` runs the same `ingest` the upload
+reading uses, then `toExportInput(chunks)` maps the decoded chunks to `cortex-export`'s
+discriminated input. Row chunks with cells become a `TableInput` (columns in first-seen order, a
+missing cell an empty string); symbol chunks whose labels carry `subject`, `predicate` and `object`
+become a `GraphInput`, rebuilding blank nodes and typed/tagged literals as core `Term`s and keeping
+a `graph` label as a named graph (so a TriG upload round-trips its graph names); a mix of table and
+graph chunks, or any chunk shape that is neither, is refused with the portal's own
+`not-representable` rather than guessed into a shape it is not. An ingestion refusal is passed
+through with its reason and detail; a blank name or a non-`Uint8Array` body throws (the same
+contract as `readUpload`). The module is pure apart from the `ingest` call.
+
+**Route and navigation.** `POST /api/convert?name=` takes the raw file bytes (the same 1 MiB body
+cap), negotiates the export format from `?format=` or the `Accept` header, and answers with the
+`cortex-export` artifact: `content-type`, `content-disposition: inline; filename="converted.<ext>"`,
+`x-cortex-export-format`, `x-cortex-export-variant` and `x-cortex-export-source` (the decoder
+format id). A missing or blank name, an unknown format, a format that does not accept the converted
+input kind, an unknown or wrong variant answer 400; an ingestion or `not-representable` refusal 422
+with the joined reasons; a `Accept` no format matches 406; a missing `Accept` header is treated as
+`*/*` (the `req.headers.accept ?? '*/*'` default). The portal page's `<nav class="pg-export">`
+lists one `/api/export?format=<fmt>` link per graph-input format from `exportMetadata()`.
+
+**External frame (cited as the frame, not a benchmark).** The same export catalogue as
+`docs/DESIGN-EXPORT.md` (§2 negotiation, §3 formats); HTTP content negotiation per RFC 9110
+(`Accept`, `q`, `406`). **What this is still not.** No conversion between output formats beyond
+re-reading the uploaded source, no table-to-graph lifting, no multi-file batch conversion, no
+client-side conversion in the single-file app.
+
 ## 8. What we deliberately do not replicate
 
 1. Product shells of competitors (four subsystems, nine client adapters, deployment orchestration).
@@ -1126,3 +1201,56 @@ question is the portal's floor until the LLM proposer path is wired.
   reading-order reconstruction and further stream filters, and non-identity transfer encodings in
   `eml`; stemming and cross-passage synthesis for questions; an OWL RL rule engine or external
   reasoner behind the reasoning view.
+
+## 11. Status after round 185
+
+- Packages: `packages/cortex-ingestion` — 340 tests / 30 files, 100% on every executable file
+  (eighteen built-in decoders: `turtle` 15 tests, `ntriples`+`nquads` 11 in `rdf.test.ts`, `trig` 8,
+  `obo` 8 added this round; the SPI surface is unchanged and the four new adapters register through
+  the same `createRegistry` path as a host adapter); `cortex-core` — unchanged this round;
+  `packages/cortex-export` — 107 tests / 7 files, 100% on statements, branches, functions and lines
+  (`terms`, `rdf`, `owl`, `vocab`, `results`, `documents`, `registry`; the barrel `index.ts` is
+  nothing-to-execute); twenty-one formats and the negotiation catalog, with `docs/DESIGN-EXPORT.md`
+  as its design. `packages/cortex-playground` — 224 tests / 18 files (`transfer.test.ts` 8,
+  `server.test.ts` 33, the missing-`Accept` convert test added this round), 100% on statements,
+  branches, functions and lines for all executable modules; the two barrels are recorded as
+  nothing-to-execute.
+- Decoders added: `ntriples`/`nquads` (RDF 1.1 line grammar: optional whitespace, internal dots in
+  blank labels, escape-decoded IRI character check, graph label recorded as `graph`/`graphKind`);
+  `turtle` gained case-insensitive SPARQL directives, prefixed names with internal `.`/`:`,
+  blank-node internal dots, a base seeded from an absolute `ref.uri`, IRI escape checks and a
+  trailing `;` before `}`; `trig` adds `GRAPH label { … }`, `label { … }` and `[] { … }` blocks,
+  refuses `GRAPH { … }` and unclosed blocks, and seeds the base from `ref.uri`; `obo` reads OBO
+  Flat File 1.4 stanzas and the header block with named refusals.
+- Export added: `obo-graphs-yaml` (a YAML block renderer next to `obo-graphs-json`), blank-node
+  graph names in N-Quads (`_:label`) and TriG (`_:label { … }`), XML `&#13;` for a raw carriage
+  return, OKF v0.3 trust signals (`sources`, `usage_window`, `generated`, `verified`, `status`,
+  `superseded_by`, `stale_after`) and a `log.md` entry — twenty-one formats in total.
+- W3C RDF 1.1 suite reading (`tools/w3c-rdf-suite.py`, committed as `evidence/w3c-rdf-suite.json`
+  in `cortex-docs`): decoding 676/827 across the four syntaxes — `rdf-n-triples` 70/70 (41
+  positive / 29 negative), `rdf-n-quads` 87/87 (53/34), `rdf-turtle` 239/313 (58/74 positive,
+  94/94 negative, 87/145 eval), `rdf-trig` 280/357 (74/99 positive, 115/115 negative, 91/143 eval).
+  The remaining Turtle failures are named clusters: `only an empty [] blank node is supported`
+  (property lists), `long strings are not supported`, `collections are not supported`, a prefixed
+  name character (`unexpected character "…"`), `expected a subject` and `absolute-path IRI`.
+  Export round-trip over the 414 eval input files × six syntaxes: `turtle`, `ntriples`, `nquads`,
+  `trig` and `jsonld` each 413 passed / 1 refused (the empty graph), 0 failed; `rdfxml` 387 passed
+  / 27 refused (8 IRIs that are not NCNames, 18 C0 control characters, 1 empty graph), 0 failed;
+  2452/2484 overall. The suite is a reading, not a claim of full W3C conformance: long strings,
+  property lists, collections, `@base` path resolution and `owl:sameAs`/datatype canonicalisation
+  stay named gaps.
+- Tool surface: `POST /api/convert?name=` converts an uploaded file through `ingest → toExportInput
+  → exportKnowledge` with `?format=`/`Accept` negotiation, `x-cortex-export-source` and named
+  400/406/422 refusals; the portal page carries `<nav class="pg-export">` with one link per
+  graph-input export format.
+- Gates: `manual:check` 12 pages / 110 examples; `install-smoke` 8 packages / 1,320 files / 5,547
+  KiB (export 63 files 89 KiB, ingestion 117 files 267 KiB, playground 66 files 142 KiB);
+  coverage gate 404 files on four dimensions (28 exempt, 0 ratcheted); export census 1,353 known
+  orphans in 34 groups; docs crosscheck 82/83 (1 skipped); capability ledger 44 rows, 0 gap;
+  `pnpm check` exit 0.
+- Not yet: long strings, `[ … ]` property lists, collections `( … )`, full RFC 3986 base resolution
+  and prefixed-name character coverage in Turtle/TriG; RDF/XML, RDFa, OWL Functional, OWL/XML,
+  SKOS, SPARQL results, SHACL, RIF/SWRL, R2RML, Common Logic/KIF, Topic Maps XTM, RuleML, BioPAX
+  and OBO Graphs input decoders; DSN, Wiki, CodeGraph and plan-trace decoders; upload-to-export
+  conversion beyond re-reading the uploaded source and table-to-graph lifting; server
+  authentication and multi-tenant isolation; the LLM proposer path and generative answers.

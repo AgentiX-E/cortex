@@ -14,7 +14,7 @@ const bundle: OkfInput = {
         title: 'Monthly Recurring Revenue',
         description: 'Recurring revenue',
         tags: ['finance', 'mrr'],
-        sources: ['https://example.com/mrr'],
+        sources: [{ resource: 'https://example.com/mrr' }],
         body: '# MRR\n\nDefinition here.\n\n',
       },
       { slug: 'playbooks/qbr', type: 'playbook', body: 'Run the quarterly review.' },
@@ -58,9 +58,9 @@ describe('OKF export', () => {
         'type: "metric"',
         'title: "Monthly Recurring Revenue"',
         'description: "Recurring revenue"',
-        'tags: ["finance", "mrr"]',
         'sources:',
-        '  - "https://example.com/mrr"',
+        '  - resource: "https://example.com/mrr"',
+        'tags: ["finance", "mrr"]',
         '---',
         '',
         '# Monthly Recurring Revenue',
@@ -370,5 +370,342 @@ describe('OBO Graphs JSON export', () => {
     expect(() =>
       exportKnowledge({ kind: 'table', columns: [], rows: [] }, 'obo-graphs-json'),
     ).toThrow('the obo-graphs-json exporter reads an obo input');
+  });
+});
+
+describe('OKF trust signals and log', () => {
+  it('writes sources, usage_window, generated, verified, status and lifecycle fields', () => {
+    const artifact = exportKnowledge(
+      {
+        kind: 'okf',
+        bundle: {
+          title: 'Trusted bundle',
+          log: [
+            {
+              date: '2026-05-22',
+              entries: ['**Update**: Added a metric.', '**Creation**: First cut.'],
+            },
+            { date: '2026-05-15', entries: ['**Initialization**: Bundle created.'] },
+          ],
+          concepts: [
+            {
+              slug: 'metrics/mrr',
+              type: 'metric',
+              title: 'MRR',
+              description: 'Recurring revenue',
+              resource: 'https://example.com/resources/mrr',
+              tags: ['finance'],
+              sources: [
+                {
+                  resource: 'https://example.com/schema',
+                  id: 'ga4-schema',
+                  title: 'GA4 schema',
+                  author: 'team:ga4-docs',
+                  usageCount: 5000,
+                  lastModified: '2026-05-30T00:00:00Z',
+                },
+                { resource: 'queries/mrr.sql' },
+              ],
+              usageWindow: { from: '2026-06-01T00:00:00Z', to: '2026-06-30' },
+              generated: { by: 'reference_agent/gemini-2.5-pro', at: '2026-06-20T22:53:05Z' },
+              verified: [
+                { by: 'human:ahormati', at: '2026-06-25T09:00:00Z' },
+                { by: 'process:finance-nightly', at: '2026-06-26T02:00:00Z' },
+              ],
+              status: 'deprecated',
+              supersededBy: '/metrics/gross-margin.md',
+              staleAfter: '2026-09-23T00:00:00Z',
+              body: 'Definition.',
+            },
+          ],
+        },
+      },
+      'okf',
+    );
+    expect(artifact.files['concepts/metrics/mrr.md']).toBe(
+      [
+        '---',
+        'type: "metric"',
+        'title: "MRR"',
+        'description: "Recurring revenue"',
+        'resource: "https://example.com/resources/mrr"',
+        'sources:',
+        '  - resource: "https://example.com/schema"',
+        '    id: "ga4-schema"',
+        '    title: "GA4 schema"',
+        '    author: "team:ga4-docs"',
+        '    usage_count: 5000',
+        '    last_modified: "2026-05-30T00:00:00Z"',
+        '  - resource: "queries/mrr.sql"',
+        'usage_window:',
+        '  from: "2026-06-01T00:00:00Z"',
+        '  to: "2026-06-30"',
+        'generated:',
+        '  by: "reference_agent/gemini-2.5-pro"',
+        '  at: "2026-06-20T22:53:05Z"',
+        'verified:',
+        '  - by: "human:ahormati"',
+        '    at: "2026-06-25T09:00:00Z"',
+        '  - by: "process:finance-nightly"',
+        '    at: "2026-06-26T02:00:00Z"',
+        'status: deprecated',
+        'superseded_by: "/metrics/gross-margin.md"',
+        'stale_after: "2026-09-23T00:00:00Z"',
+        'tags: ["finance"]',
+        '---',
+        '',
+        '# MRR',
+        '',
+        'Definition.',
+        '',
+      ].join('\n'),
+    );
+    expect(artifact.files['log.md']).toBe(
+      [
+        '# Directory Update Log',
+        '',
+        '## 2026-05-22',
+        '* **Update**: Added a metric.',
+        '* **Creation**: First cut.',
+        '',
+        '## 2026-05-15',
+        '* **Initialization**: Bundle created.',
+        '',
+      ].join('\n'),
+    );
+    expect(artifact.entry).toBe('index.md');
+  });
+
+  it('omits empty verified lists, single-sided usage windows and optional generated timestamps', () => {
+    const artifact = exportKnowledge(
+      {
+        kind: 'okf',
+        bundle: {
+          concepts: [
+            {
+              slug: 'a',
+              type: 'note',
+              sources: [],
+              verified: [],
+              usageWindow: { to: '2026-06-30' },
+              generated: { by: 'agent/v1' },
+              status: 'stable',
+              body: 'x',
+            },
+            { slug: 'b', type: 'note', usageWindow: { from: '2026-06-01' }, body: 'y' },
+          ],
+        },
+      },
+      'okf',
+    );
+    const file = artifact.files['concepts/a.md'] ?? '';
+    expect(artifact.files['concepts/b.md']).toContain('usage_window:\n  from: "2026-06-01"');
+    expect(file).not.toContain('sources:');
+    expect(file).not.toContain('verified:');
+    expect(file).toContain('usage_window:\n  to: "2026-06-30"');
+    expect(file).toContain('generated:\n  by: "agent/v1"');
+    expect(file).toContain('status: stable');
+    expect(artifact.files['log.md']).toBeUndefined();
+  });
+
+  it('refuses invalid trust signals and log shapes by name', () => {
+    const conceptOf = (extra: Record<string, unknown>) => ({
+      kind: 'okf' as const,
+      bundle: {
+        concepts: [{ slug: 'c', type: 'note', body: 'x', ...extra }],
+      },
+    });
+    const cases: { input: unknown; error: string }[] = [
+      { input: conceptOf({ resource: '  ' }), error: 'concept "c" has an empty resource' },
+      {
+        input: conceptOf({ sources: [{ resource: ' ' }] }),
+        error: 'a source of concept "c" has an empty resource',
+      },
+      {
+        input: conceptOf({ sources: [{ resource: 'r', lastModified: 'yesterday' }] }),
+        error: 'sources[].last_modified "yesterday" is not an RFC 3339 date or date-time',
+      },
+      {
+        input: conceptOf({ usageWindow: {} }),
+        error: 'the usage_window of concept "c" names neither from nor to',
+      },
+      {
+        input: conceptOf({ usageWindow: { from: 'soon' } }),
+        error: 'usage_window.from "soon" is not an RFC 3339 date or date-time',
+      },
+      {
+        input: conceptOf({ usageWindow: { to: 'later' } }),
+        error: 'usage_window.to "later" is not an RFC 3339 date or date-time',
+      },
+      {
+        input: conceptOf({ generated: { by: ' ' } }),
+        error: 'generated.by of concept "c" must be non-empty',
+      },
+      {
+        input: conceptOf({ generated: { by: 'a', at: 'now' } }),
+        error: 'generated.at "now" is not an RFC 3339 date or date-time',
+      },
+      {
+        input: conceptOf({ verified: [{ by: ' ', at: '2026-06-25' }] }),
+        error: 'a verified event of concept "c" needs a non-empty by and at',
+      },
+      {
+        input: conceptOf({ verified: [{ by: 'a', at: ' ' }] }),
+        error: 'a verified event of concept "c" needs a non-empty by and at',
+      },
+      {
+        input: conceptOf({ verified: [{ by: 'a', at: 'someday' }] }),
+        error: 'verified[].at "someday" is not an RFC 3339 date or date-time',
+      },
+      {
+        input: conceptOf({ status: 'published' }),
+        error: 'status "published" is not draft, stable or deprecated',
+      },
+      { input: conceptOf({ supersededBy: ' ' }), error: 'superseded_by " " is not a safe path' },
+      {
+        input: conceptOf({ supersededBy: 'a/../b' }),
+        error: 'superseded_by "a/../b" is not a safe path',
+      },
+      {
+        input: conceptOf({ supersededBy: 'a\\b' }),
+        error: 'superseded_by "a\\b" is not a safe path',
+      },
+      {
+        input: conceptOf({ supersededBy: 'a//b' }),
+        error: 'superseded_by "a//b" is not a safe path',
+      },
+      {
+        input: conceptOf({ staleAfter: 'later' }),
+        error: 'stale_after "later" is not an RFC 3339 date or date-time',
+      },
+      {
+        input: { kind: 'okf', bundle: { concepts: [], log: [] } },
+        error: 'log must carry at least one dated group',
+      },
+      {
+        input: {
+          kind: 'okf',
+          bundle: { concepts: [], log: [{ date: '2026/05/22', entries: ['x'] }] },
+        },
+        error: 'log date "2026/05/22" is not YYYY-MM-DD',
+      },
+      {
+        input: {
+          kind: 'okf',
+          bundle: { concepts: [], log: [{ date: '2026-05-22', entries: [] }] },
+        },
+        error: 'log group "2026-05-22" has no entries',
+      },
+      {
+        input: {
+          kind: 'okf',
+          bundle: { concepts: [], log: [{ date: '2026-05-22', entries: ['  '] }] },
+        },
+        error: 'a log entry for "2026-05-22" must be one non-blank line',
+      },
+      {
+        input: {
+          kind: 'okf',
+          bundle: { concepts: [], log: [{ date: '2026-05-22', entries: ['a\nb'] }] },
+        },
+        error: 'a log entry for "2026-05-22" must be one non-blank line',
+      },
+    ];
+    for (const entry of cases) {
+      expect(() => exportKnowledge(entry.input as never, 'okf')).toThrow(entry.error);
+    }
+  });
+});
+
+describe('OBO Graphs YAML export', () => {
+  it('writes the same basic graph as block-style YAML', () => {
+    const artifact = exportKnowledge(obo, 'obo-graphs-yaml');
+    expect(artifact.mediaType).toBe('application/yaml');
+    expect(artifact.extension).toBe('yaml');
+    expect(artifact.entry).toBe('output.yaml');
+    expect(artifact.text).toBe(
+      [
+        'graphs:',
+        '  - id: "http://purl.obolibrary.org/obo/go.owl"',
+        '    meta:',
+        '      version: "2026-12-27"',
+        '    nodes:',
+        '      - id: "GO:0000001"',
+        '        lbl: "mitochondrion inheritance"',
+        '        type: "CLASS"',
+        '        meta:',
+        '          basicPropertyValues:',
+        '            - pred: "http://www.geneontology.org/formats/oboInOwl#hasOBONamespace"',
+        '              val: "biological_process"',
+        '            - pred: "http://purl.obolibrary.org/obo/IAO_0000115"',
+        '              val: "The distribution of \\"mitochondria\\""',
+        '            - pred: "http://www.geneontology.org/formats/oboInOwl#hasExactSynonym"',
+        '              val: "mitochondrial inheritance"',
+        '      - id: "GO:0000002"',
+        '        lbl: "obsolete thing"',
+        '        type: "CLASS"',
+        '        meta:',
+        '          basicPropertyValues:',
+        '            - pred: "http://www.w3.org/2002/07/owl#deprecated"',
+        '              val: "true"',
+        '      - id: "GO:0000003"',
+        '        lbl: "minimal"',
+        '        type: "CLASS"',
+        '      - id: "part_of"',
+        '        lbl: "part of"',
+        '        type: "PROPERTY"',
+        '      - id: "regulates"',
+        '        type: "PROPERTY"',
+        '      - id: "old_rel"',
+        '        lbl: "old relation"',
+        '        type: "PROPERTY"',
+        '        meta:',
+        '          basicPropertyValues:',
+        '            - pred: "http://www.w3.org/2002/07/owl#deprecated"',
+        '              val: "true"',
+        '    edges:',
+        '      - subj: "GO:0000001"',
+        '        pred: "is_a"',
+        '        obj: "GO:0048308"',
+        '      - subj: "GO:0000001"',
+        '        pred: "part_of"',
+        '        obj: "GO:0007005"',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('renders empty node and edge lists and omits meta without a data version', () => {
+    const artifact = exportKnowledge(
+      { kind: 'obo', document: { ontology: 'go', terms: [] } },
+      'obo-graphs-yaml',
+    );
+    expect(artifact.text).toBe(
+      [
+        'graphs:',
+        '  - id: "http://purl.obolibrary.org/obo/go.owl"',
+        '    nodes: []',
+        '    edges: []',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('refuses an invalid ontology or term id and a non-obo input', () => {
+    expect(() =>
+      exportKnowledge(
+        { kind: 'obo', document: { ontology: 'bad name', terms: [] } },
+        'obo-graphs-yaml',
+      ),
+    ).toThrow('an OBO ontology name must be a non-empty token');
+    expect(() =>
+      exportKnowledge(
+        { kind: 'obo', document: { ontology: 'go', terms: [{ id: 'a b', name: 'n' }] } },
+        'obo-graphs-yaml',
+      ),
+    ).toThrow('the term id "a b" must be a non-empty token');
+    expect(() =>
+      exportKnowledge({ kind: 'table', columns: [], rows: [] }, 'obo-graphs-yaml'),
+    ).toThrow('the obo-graphs-yaml exporter reads an obo input');
   });
 });

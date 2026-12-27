@@ -57,6 +57,13 @@ export function flatTerm(term: Term, exporter: string): Iri | Literal | BlankNod
   return term;
 }
 
+/** A named graph's label: `_:label` is a blank-node graph name, anything else an IRI. */
+export function graphLabelTerm(name: string): Iri | BlankNode {
+  return name.startsWith('_:')
+    ? { kind: 'blank', label: name.slice(2) }
+    : { kind: 'iri', value: name };
+}
+
 /** Backslash, quote, newline, carriage return, tab and the two control escapes databases emit. */
 export function escapeString(value: string): string {
   let out = '';

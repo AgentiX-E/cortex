@@ -147,6 +147,14 @@ describe('trig', () => {
     expect(exportKnowledge({ kind: 'graph', quads: [] }, 'trig').text).toBe('');
   });
 
+  it('writes a blank-node graph name as a blank node block', () => {
+    const blankNamed = [
+      { name: '_:b1', quads: [{ s: iri(EX + 'x'), p: iri(EX + 'p'), o: literal('y') }] },
+    ];
+    const text = exportKnowledge({ kind: 'graph', quads: [], graphs: blankNamed }, 'trig').text;
+    expect(text).toBe('_:b1 {\n  <http://example.org/x> <http://example.org/p> "y" .\n}\n');
+  });
+
   it('supports the full variant and a direct renderer call', () => {
     const artifact = trigExporter.render(graphInput({ graphs: named.slice(0, 1) }), {
       variant: 'full',
@@ -172,6 +180,26 @@ describe('ntriples and nquads', () => {
     expect(text).toContain(`<${EX}alice> <${EX}note> "bonjour"@fr .`);
     expect(text).toContain(`<${EX}alice> <${EX}name> "Alice \\"A\\"" .`);
     expect(exportKnowledge({ kind: 'graph', quads: [] }, 'ntriples').text).toBe('');
+  });
+
+  it('writes a blank-node graph name as a blank node label in N-Quads', () => {
+    const text = exportKnowledge(
+      {
+        kind: 'graph',
+        quads: [],
+        graphs: [
+          { name: '_:b1', quads: [{ s: iri(EX + 'x'), p: iri(EX + 'p'), o: literal('y') }] },
+        ],
+      },
+      'nquads',
+    ).text;
+    expect(text).toBe('<http://example.org/x> <http://example.org/p> "y" _:b1 .\n');
+    expect(() =>
+      exportKnowledge(
+        { kind: 'graph', quads: [], graphs: [{ name: '_:bad label', quads: [] }] },
+        'nquads',
+      ),
+    ).toThrow('blank node label "bad label" is not a legal label');
   });
 
   it('writes N-Quads with graph names sorted after default-graph lines', () => {
@@ -277,6 +305,9 @@ describe('rdfxml', () => {
     expect(
       rdfxmlDocument([{ s: iri(EX + 's'), p: iri(EX + 'p'), o: literal('a\tb\nc') }], prefixes),
     ).toContain('a\tb\nc');
+    expect(
+      rdfxmlDocument([{ s: iri(EX + 's'), p: iri(EX + 'p'), o: literal('a\rb') }], prefixes),
+    ).toContain('a&#13;b');
     expect(() =>
       rdfxmlDocument([{ s: b0('1bad'), p: iri(EX + 'p'), o: literal('x') }], prefixes),
     ).toThrow('blank node label "1bad" is not an XML NCName');
