@@ -152,7 +152,7 @@ describe('playground HTTP server', () => {
         hasDetector: boolean;
       }[];
     };
-    expect(payload.formats).toHaveLength(27);
+    expect(payload.formats).toHaveLength(29);
     const rdfa = payload.formats.find((row) => row.formatId === 'rdfa');
     expect(rdfa).toEqual({
       formatId: 'rdfa',
@@ -172,6 +172,22 @@ describe('playground HTTP server', () => {
         hasBinding: false,
       });
     }
+    expect(payload.formats.find((row) => row.formatId === 'codegraph')).toEqual({
+      formatId: 'codegraph',
+      version: '1',
+      capabilities: ['span-addressable', 'qualified-names'],
+      hasDetector: true,
+      hasConnector: false,
+      hasBinding: false,
+    });
+    expect(payload.formats.find((row) => row.formatId === 'agent-trace')).toEqual({
+      formatId: 'agent-trace',
+      version: '1',
+      capabilities: ['span-addressable', 'stable-row-id'],
+      hasDetector: true,
+      hasConnector: false,
+      hasBinding: false,
+    });
     expect(payload.formats.every((row) => row.hasDetector)).toBe(true);
   });
 

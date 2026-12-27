@@ -356,6 +356,8 @@ if (bound.ok) {
 | `rdfa`      | one per triple (`symbol`)                 | —                                        | RDFa 1.1 across HTML4/HTML5/XHTML1/XHTML5/XML/SVG: core + XHTML1 initial contexts, `@prefix`/`@xmlns:`/`@vocab`, CURIE/term/IRI resolution, the §7.5 processing sequence with incomplete triples and `@inlist` lists, `@role` → `xhv:role`, `<base>`/`xml:base`, HTML `@datetime`/`data`/`meter`/`rdf:HTML`, XML/HTML literals; labels carry `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; malformed XML refused, no triples `empty` |
 | `owl-functional` | one per mapped triple (`symbol`)    | —                                        | OWL 2 Functional-Style Syntax: `Prefix(name:=<IRI>)`, `Ontology(...)`/`Import`, `#` comments, string escapes, `^^datatype`/`@lang`, overridable built-in prefixes, tolerant leading `|` in `SubClassOf(| …)`; the W3C OWL 2 Mapping to RDF Graphs turns each axiom into triples (declarations, class and property axioms, class expressions, data ranges and facet restrictions, annotations through `owl:Axiom` reification, split symmetric axioms, negative assertions and n-ary groups); labels carry `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; syntax errors refused as `owl-functional: … at offset N`, empty source `empty` |
 | `owl-xml`    | one per mapped triple (`symbol`)          | —                                        | OWL 2 XML Serialization: every `xsd:anyURI` resolved against the XML Base (inherited `xml:base`), `abbreviatedIRI` only for declared `Prefix`, entity elements carrying exactly one IRI/abbreviatedIRI and no children, `<Literal>` with `xml:lang` or `datatypeIRI` but not both, `FacetRestriction` facet spellings, `<Import>` resolved against the base, root `Ontology` in the OWL namespace; same mapping, chunk contract and labels as `owl-functional`; errors refused as `owl-xml: …` |
+| `codegraph`  | one per node and per edge (`symbol`), one `block` for the header | — | Neutral code-graph envelope v1 (`schemaVersion: 1`): optional header (`generatedBy`/`language`/`repo`/`revision`/`generatedAt`), `nodes[]` and `edges[]`; one anchored chunk per source object (`text === slice`), labels carry `graphElement` (`header`/`node`/`edge`), node identity/kind/location/signature/doc or edge endpoints/kind/`resolution`/`confidence`/`resolvedBy`/`callSite*`, plus `repo`/`revision`; document defects refused as `codegraph: …`, bad units refused individually, empty source or no units `empty` |
+| `agent-trace` | one per span (`row`), one `block` header for JSON documents | `ordinal`/`traceId`/`spanId`/`parentSpanId`/`operation`/`status`/`durationMs` | OpenTelemetry GenAI spans in OTLP JSON (`resourceSpans[].scopeSpans[].spans[]`), neutral envelope v1 (`traceId` + `spans[]`) or flat JSONL; header counts spans/traces/errors/orphans, sums tokens, spans wall-clock duration and reports `contentOmitted`; content attributes (`gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, `input.value`, …) are counted but never copied into labels or cells; every unit is `contentLevel=metadata` with the raw span text anchored by its span; missing parents set `orphan=true`; document defects and unparsable lines refused as `agent-trace: …`, bad spans refused individually |
 | `obo`        | one per `[Term]`/`[Typedef]`/`[Instance]` stanza (`symbol`), one `block` for the header | stanza tag → raw value | OBO Flat File 1.4: `!` comments, quoted `def`/`synonym` values, `is_a`, `relationship`, `is_obsolete` lifted into labels; unknown stanza, missing/duplicate `id`, unterminated quote or line without a colon refused by name (`at line N`) |
 | `srx`        | one `block` for the `<head>` variables, one per `<result>` row (`row`) | variable name → term value (column order broken by `binding` name; later variables appended) | W3C SPARQL 1.1 Query Results XML: `<sparql>` root with namespace, `<head>`/`<variable>`/`<link>`, `<boolean>` for `ASK`, `<result>`/`<binding>` with `<uri>`, `<bnode>`, `<literal>` (`xml:lang`, `datatype`, RDF 1.2 `its:dir`) and nested `<triple>` (RDF 1.2 triple terms, printed `<<( s p o )>>`); `labels["<var>.kind"]` = `uri`/`bnode`/`literal`/`triple` plus `.datatype`/`.language`/`.direction`; unbound cells are empty strings; malformed XML or structure refused as `srx: <detail>` |
 | `srj`        | one `block` for `head.vars`, one per `results.bindings` entry (`row`) | variable name → term value | W3C SPARQL 1.1 Query Results JSON: `head.vars`/`links`, `boolean` for `ASK`, `results.bindings` terms `{type: uri|bnode|literal|triple, value, "xml:lang", datatype, direction, subject, predicate, object}`; same chunk contract and `.kind`/`.datatype`/`.language`/`.direction` labels as `srx`; `links` are ignored; malformed JSON or structure refused as `srj: <detail>` |
@@ -527,15 +529,19 @@ exposing `base`, `processingMode`, injected `documents`, `expandContext`, `rdfDi
 and XHTML1 initial contexts, `@prefix`/`@xmlns:`/`@vocab`, CURIE/term/IRI resolution, the §7.5
 processing sequence with incomplete triples and `@inlist` lists, `@role` → `xhv:role`,
 `<base>`/`xml:base`, HTML `@datetime` inference and `<data>`/`<meter>` `@value`, `rdf:HTML`,
-XML/HTML literals) anchored to the element that stated each triple, and `obo` reads OBO 1.4 stanzas; `owl-functional` parses the OWL 2 Functional-Style Syntax and `owl-xml` the OWL 2 XML Serialization into one shared structural model, and both map it through the W3C OWL 2 Mapping to RDF Graphs into one anchored `symbol` chunk per triple (span = the axiom that stated it); the four SPARQL 1.1 result syntaxes
+XML/HTML literals) anchored to the element that stated each triple, and `obo` reads OBO 1.4 stanzas;
+`codegraph` reads the neutral code-graph envelope v1 (nodes and edges as anchored `symbol` chunks),
+`agent-trace` reads OTel GenAI spans as `row` chunks from OTLP JSON, the neutral envelope or JSONL
+with metadata-only labels; `owl-functional` parses the OWL 2 Functional-Style Syntax and `owl-xml` the OWL 2 XML Serialization into one shared structural model, and both map it through the W3C OWL 2 Mapping to RDF Graphs into one anchored `symbol` chunk per triple (span = the axiom that stated it); the four SPARQL 1.1 result syntaxes
 (`srx` XML, `srj` JSON, `sparql-csv`, `sparql-tsv`) share one chunk contract over a
 positioned XML tree (`src/ingestion/text/xml.ts`): a `block` header with `variables`, one `row` chunk
 per result with `cells[var]` and per-cell `<var>.kind` (`uri`, `bnode`, `literal`, `triple`) plus
 optional `.datatype`/`.language`/`.direction` labels, triple terms as `<<( s p o )>>`; `ntriples`,
-`nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`, `owl-xml`, `srx`, `srj`, `sparql-csv` and
-`sparql-tsv` are exported next to `turtle` as `ntriplesAdapter`, `nquadsAdapter`, `trigAdapter`,
-`rdfxmlAdapter`, `jsonldAdapter`, `rdfaAdapter`, `oboAdapter`, `owlFunctionalAdapter`,
-`owlXmlAdapter`, `srxAdapter`, `srjAdapter`, `sparqlCsvAdapter` and `sparqlTsvAdapter`:
+`nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`, `owl-xml`, `codegraph`,
+`agent-trace`, `srx`, `srj`, `sparql-csv` and `sparql-tsv` are exported next to `turtle` as
+`ntriplesAdapter`, `nquadsAdapter`, `trigAdapter`, `rdfxmlAdapter`, `jsonldAdapter`, `rdfaAdapter`,
+`oboAdapter`, `owlFunctionalAdapter`, `owlXmlAdapter`, `codegraphAdapter`, `agentTraceAdapter`,
+`srxAdapter`, `srjAdapter`, `sparqlCsvAdapter` and `sparqlTsvAdapter`:
 
 ```ts
 import { turtleAdapter } from '@agentix-e/cortex-io';
@@ -740,7 +746,15 @@ compare isomorphic — **70 passed, 7 named `KNOWN_SUITE_DEFECTS`, 0 failed** (p
 conclusion 14/15, nonconclusion 1/2; 26 cases without a counterpart are parsed only). The
 OWL API serialisation artifacts are normalised on both sides (`rdf:type rdf:List` collection
 typing dropped; `owl:distinctMembers` rewritten to `owl:members`, which the normative mapping
-emits for `DifferentIndividuals` of arity above two).
+emits for `DifferentIndividuals` of arity above two). Neither derived input has an official
+conformance suite, so `tools/derived-inputs-suite.py` replaces one with third-party fixtures — a
+code graph exported from a real `@colbymchenry/codegraph@1.6.7` index by
+`tools/codegraph-export.py`, and an OTel trace serialised by the OpenTelemetry JS SDK's
+`JsonTraceSerializer` plus a flat JSONL projection — and structural read-back of the decoded
+chunks against an independent parse: **3 fixtures, 29 chunks, 0 refusals, 0 span-contract
+violations, isomorphic** (`evidence/derived-inputs.json` in `cortex-docs`). The OTLP and JSONL
+forms produce identical span labels; content attributes are counted as `contentOmitted` (2 in the
+OTLP fixture) and never appear in labels or cells.
 
 ### Boundaries
 

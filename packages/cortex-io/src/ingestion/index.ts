@@ -130,6 +130,8 @@ export { trigAdapter, turtleAdapter } from './adapters/structured/turtle.js';
 export { nquadsAdapter, ntriplesAdapter } from './adapters/structured/rdf.js';
 export { oboAdapter } from './adapters/structured/obo.js';
 export { owlFunctionalAdapter, owlXmlAdapter } from './adapters/structured/owl.js';
+export { codegraphAdapter } from './adapters/structured/codegraph.js';
+export { agentTraceAdapter } from './adapters/structured/agent-trace.js';
 export { rdfxmlAdapter } from './adapters/structured/rdfxml.js';
 export { jsonldAdapter, decodeJsonLd } from './adapters/structured/jsonld.js';
 export { rdfaAdapter } from './adapters/structured/rdfa.js';

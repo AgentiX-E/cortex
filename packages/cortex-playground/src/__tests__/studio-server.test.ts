@@ -83,6 +83,8 @@ describe('studio routes', () => {
     expect(html).toContain('<li>rdfa</li>');
     expect(html).toContain('<li>owl-functional</li>');
     expect(html).toContain('<li>owl-xml</li>');
+    expect(html).toContain('<li>codegraph</li>');
+    expect(html).toContain('<li>agent-trace</li>');
     expect(html).not.toContain('<script');
   });
 

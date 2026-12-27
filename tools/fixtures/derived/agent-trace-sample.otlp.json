@@ -1,0 +1,194 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {
+            "key": "service.name",
+            "value": {
+              "stringValue": "cortex-agent-demo"
+            }
+          }
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {
+            "name": "cortex-demo-agent",
+            "version": "1.0.0"
+          },
+          "spans": [
+            {
+              "traceId": "82e980f5944207a25e5aee91cc24a80c",
+              "spanId": "a1c478673ab7d6ae",
+              "parentSpanId": "3fe93291c785f49a",
+              "name": "chat deepseek-chat",
+              "kind": 1,
+              "startTimeUnixNano": "1798400101334000000",
+              "endTimeUnixNano": "1798400101334129556",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.request.model",
+                  "value": {
+                    "stringValue": "deepseek-chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.model",
+                  "value": {
+                    "stringValue": "deepseek-chat"
+                  }
+                },
+                {
+                  "key": "gen_ai.response.finish_reasons",
+                  "value": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "stop"
+                        }
+                      ]
+                    }
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.input_tokens",
+                  "value": {
+                    "intValue": 128
+                  }
+                },
+                {
+                  "key": "gen_ai.usage.output_tokens",
+                  "value": {
+                    "intValue": 42
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 257
+            },
+            {
+              "traceId": "82e980f5944207a25e5aee91cc24a80c",
+              "spanId": "6ba2c1e10e9fc2bf",
+              "parentSpanId": "3fe93291c785f49a",
+              "name": "execute_tool codegraph_search",
+              "kind": 1,
+              "startTimeUnixNano": "1798400101335000000",
+              "endTimeUnixNano": "1798400101335021900",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "execute_tool"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.name",
+                  "value": {
+                    "stringValue": "codegraph_search"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.id",
+                  "value": {
+                    "stringValue": "call_01"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.arguments",
+                  "value": {
+                    "stringValue": "{\"query\":\"run\"}"
+                  }
+                },
+                {
+                  "key": "gen_ai.tool.call.result",
+                  "value": {
+                    "stringValue": "[{\"symbol\":\"run\",\"file\":\"src/app.ts\"}]"
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 257
+            },
+            {
+              "traceId": "82e980f5944207a25e5aee91cc24a80c",
+              "spanId": "21b8e6893902ee2c",
+              "parentSpanId": "3fe93291c785f49a",
+              "name": "retrieval memory.recall",
+              "kind": 1,
+              "startTimeUnixNano": "1798400101335000000",
+              "endTimeUnixNano": "1798400101335040439",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "retrieval"
+                  }
+                },
+                {
+                  "key": "gen_ai.data_source.id",
+                  "value": {
+                    "stringValue": "memory-cards"
+                  }
+                },
+                {
+                  "key": "error.type",
+                  "value": {
+                    "stringValue": "vector_index_unavailable"
+                  }
+                }
+              ],
+              "status": {
+                "code": 2,
+                "message": "vector index offline"
+              },
+              "flags": 257
+            },
+            {
+              "traceId": "82e980f5944207a25e5aee91cc24a80c",
+              "spanId": "3fe93291c785f49a",
+              "name": "invoke_agent",
+              "kind": 1,
+              "startTimeUnixNano": "1798400101334000000",
+              "endTimeUnixNano": "1798400101334939095",
+              "attributes": [
+                {
+                  "key": "gen_ai.operation.name",
+                  "value": {
+                    "stringValue": "invoke_agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.name",
+                  "value": {
+                    "stringValue": "cortex-qa-agent"
+                  }
+                },
+                {
+                  "key": "gen_ai.agent.id",
+                  "value": {
+                    "stringValue": "agent-01"
+                  }
+                },
+                {
+                  "key": "gen_ai.conversation.id",
+                  "value": {
+                    "stringValue": "conv-7f3a"
+                  }
+                }
+              ],
+              "status": {},
+              "flags": 257
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

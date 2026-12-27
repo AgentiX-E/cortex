@@ -1,6 +1,6 @@
 # Cortex IO: one exchange package, two directions, one contract
 
-**Status:** round 191. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+**Status:** round 192. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
 and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
 the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
 root barrel re-exports both. The public symbols are unchanged; the only contract change is the
@@ -27,7 +27,15 @@ W3C OWL 2 Mapping to RDF Graphs (`src/ingestion/owl/rdf.ts`) into one anchored `
 triple; the W3C OWL 2 test suite reads **103/103** Functional-Style literals decoded and **70/77**
 RDF/XML counterparts isomorphic with 7 named suite defects and 0 unexplained failures. The same
 round publishes the design analysis for the two derived-knowledge inputs still on the template,
-CodeGraph and agent behaviour traces (`docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`).
+CodeGraph and agent behaviour traces (`docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`). Round 192 adds
+the twenty-eighth and twenty-ninth built-in decoders, `codegraph` (neutral code-graph envelope v1)
+and `agent-trace` (OpenTelemetry GenAI OTLP JSON, neutral trace envelope v1 and flat JSONL spans):
+code-graph nodes and edges become anchored `symbol` chunks and trace spans become `row` chunks with
+metadata-only labels (`contentLevel=metadata`; content attributes are counted in `contentOmitted`
+and never copied); neither format has an official conformance suite, so acceptance rests on
+third-party fixtures (`@colbymchenry/codegraph@1.6.7` export and OpenTelemetry JS SDK OTLP JSON)
+plus structural read-back — **3 fixtures, 29 chunks, 0 refusals, 0 span-contract violations,
+isomorphic** (`tools/derived-inputs-suite.py`, `evidence/derived-inputs.json`).
 
 ## 1. Why one package instead of two
 
@@ -53,8 +61,9 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the twenty-seven built-ins) |
-| `src/ingestion/adapters/` | The twenty-seven built-in decoders |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the twenty-nine built-ins) |
+| `src/ingestion/adapters/` | The twenty-nine built-in decoders |
+| `src/ingestion/derived/` | Positioned readers for the derived inputs: shared JSON value helpers, the CodeGraph envelope reader and the agent-trace JSON/OTLP/JSONL reader |
 | `src/ingestion/owl/` | The shared OWL 2 structural model, Functional-Style and XML serialization parsers, and the OWL 2 Mapping to RDF Graphs mapper |
 | `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution, the positioned XML tree reader and the positioned RFC 8259 JSON reader |
 | `src/ingestion/assembly/` | The gates: learning, grounding, ontology, consistency, closure, shapes, query, certificate |
@@ -70,7 +79,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`, `owl-xml`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -83,18 +92,19 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — twenty-seven built-in formats.** Twenty-five input families are in scope for the product
+**Input — twenty-nine built-in formats.** Twenty-five input families are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
 (CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
-traces and Open Knowledge Format. Ten are implemented as graph/ontology decoders (`turtle`,
-`ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`, `owl-xml`), four
-as SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus
-formats (`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`,
-`pdf`, `parquet`, `sql`) cover the table and document side — twenty-seven built-in decoders in
-total. The two derived-knowledge families still unimplemented, CodeGraph and agent behaviour
-traces, have a published design analysis in `docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`.
+traces and Open Knowledge Format. Twelve are implemented as graph/ontology/derived decoders
+(`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`,
+`owl-xml`, `codegraph`, `agent-trace`), four as SPARQL 1.1 result decoders (`srx`, `srj`,
+`sparql-csv`, `sparql-tsv`), and thirteen general corpus formats (`csv`, `tsv`, `jsonl`, `markdown`,
+`transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`) cover the table and
+document side — twenty-nine built-in decoders in total. The two derived-knowledge families,
+CodeGraph and agent behaviour traces, ship as `codegraph` and `agent-trace`; their meaning and
+boundaries remain documented in `docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`.
 
 **JSON-LD input.** `jsonld` expands a JSON-LD 1.1 document against local, remote and scoped contexts
 and projects it to RDF quads, then normalises those quads onto the same positioned-chunk contract as
@@ -174,6 +184,40 @@ for the 77 cases carrying an RDF/XML counterpart, 70 are graph-isomorphic, 7 are
 `KNOWN_SUITE_DEFECTS` (mismatches inside the suite's own RDF/XML oracle or a literal rdflib cannot
 parse) and 0 fail; the 26 cases without a counterpart are parsed only.
 
+**CodeGraph and agent-trace input.** `codegraph` reads the neutral code-graph envelope v1:
+`schemaVersion: 1`, optional header fields (`generatedBy`, `language`, `repo`, `revision`,
+`generatedAt`) and `nodes[]`/`edges[]` carrying stable ids, qualified names, kinds, locations,
+signatures/docs, edge `source`/`target`/`kind`, `resolution` (`exact` or `heuristic`), `confidence`,
+`resolvedBy` and an optional call site. Document-level defects (non-object root, unsupported
+`schemaVersion`, non-array `nodes`/`edges`, duplicate node id, `endLine` before `startLine`, wrong
+field types) are `decode-failed` prefixed `codegraph:`; a bad node or edge becomes its own refusal
+while the remaining units decode. The adapter emits one `block` header plus one `symbol` chunk per
+node and per edge, each chunk spanning the source object exactly (`text === slice`), with
+`graphElement` (`header`/`node`/`edge`) and typed labels (`symbolId`, `qualifiedName`, `kind`,
+`language`, `file`, line/column ranges, `signature`, `doc`; edges add `source`, `target`, `kind`,
+`resolution`, `confidence`, `resolvedBy`, `callSiteFile`/`callSiteStartLine`/`callSiteStartColumn`),
+plus `repo`/`revision` on every unit. Detection is extension hint `.codegraph.json`/`.cg.json` or a
+content check requiring `schemaVersion` with `nodes` and `edges` (0.93, above trigger 0.90).
+
+`agent-trace` reads OpenTelemetry GenAI spans in three shapes through one reader: OTLP JSON
+(`resourceSpans[].scopeSpans[].spans[]` with typed attribute values, nanosecond string timestamps
+and `status.code` 0/1/2), the neutral trace envelope v1 (`traceId`, optional `conversationId`,
+`agent`, `startedAt`, `outcome`, `spans[]` with plain attribute objects and string status) and flat
+JSONL (one span per non-blank line). Spans become `row` chunks whose `cells` carry `ordinal`,
+`traceId`, `spanId`, `parentSpanId`, `operation`, `status` and `durationMs`; `labels` carry
+`traceElement=span`, `contentLevel=metadata`, name, operation, status and optional model, agent,
+tool, error type, token counts, duration and `orphan=true` when a named parent is absent from the
+span set. JSON documents also emit a `trace-header` `block` counting spans, traces, errors and
+orphans, summing tokens and wall-clock duration, and counting omitted content attributes; the
+content attributes themselves (`gen_ai.input.messages`, `gen_ai.output.messages`,
+`gen_ai.tool.call.arguments`, `input.value`, …) are never copied into labels or cells, and their
+count is reported as `contentOmitted`. The raw span text stays addressable through the chunk
+span. Document defects and unparsable lines are refused `agent-trace: …`; a bad span is refused
+individually; an empty source or no spans is `empty`. Detection is extension hint 0.96
+(`.agent-trace.json`/`.agent-trace.jsonl`/`.trace.json`/`.trace.jsonl`), JSONL content 0.96
+(beating the generic `jsonl` detector at 0.70) or JSON/OTLP content 0.93. `tools/derived-inputs-suite.py`
+decodes the three third-party fixtures and reads them back isomerically.
+
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
 XML, CSV and TSV; tabular CSV and TSV; OKF v0.3 bundles with trust signals and `log.md`; OBO Flat
@@ -199,8 +243,11 @@ Every decoder and every serialiser is self-built; the package has exactly one ru
    `json-ld-api` `toRdf` suite in `tools/w3c-jsonld-suite.py` judges JSON-LD input, and the
    `w3c/rdf-tests` SPARQL results suite in `tools/w3c-sparql-results-suite.py` judges the four
    result decoders, the official W3C RDFa 1.1 test suite in `tools/rdfa-suite.py` judges the RDFa
-   decoder, and the W3C OWL 2 test suite in `tools/owl2-suite.py` judges the Functional-Style and
-   XML decoders against the OWL API's RDF/XML serialisations. They never ship.
+   decoder, the W3C OWL 2 test suite in `tools/owl2-suite.py` judges the Functional-Style and
+   XML decoders against the OWL API's RDF/XML serialisations, and `tools/derived-inputs-suite.py`
+   reads back the `codegraph` and `agent-trace` decoders against fixtures produced by
+   `@colbymchenry/codegraph` and the OpenTelemetry JS SDK plus an independent Python parse of the
+   source. They never ship.
 
 If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
 injected port the host supplies, not a runtime dependency added to this package — the same pattern
@@ -208,12 +255,14 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 84 source files, 753 tests (646 ingestion + 107 export), 95/95/95/95
+- `packages/cortex-io` — 89 source files, 794 tests (687 ingestion + 107 export), 95/95/95/95
   per-file coverage or better on every gated file, 100/100/100/100 on the JSON-LD reader, the XML tree
-  reader, the five SPARQL result modules, the six RDFa modules and the five OWL 2 modules
-  (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`, `sparql-csv.ts`,
-  `sparql-tsv.ts`, `rdfa/{types,context,curie,evaluate,literal}.ts`, `adapters/structured/rdfa.ts`,
-  `owl/{types,rdf,functional,owlxml}.ts`, `adapters/structured/owl.ts`).
+  reader, the five SPARQL result modules, the six RDFa modules, the five OWL 2 modules and the five
+  derived-input modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
+  `sparql-csv.ts`, `sparql-tsv.ts`, `rdfa/{types,context,curie,evaluate,literal}.ts`,
+  `adapters/structured/rdfa.ts`, `owl/{types,rdf,functional,owlxml}.ts`,
+  `adapters/structured/owl.ts`, `derived/{support,codegraph,trace}.ts`,
+  `adapters/structured/{codegraph,agent-trace}.ts`).
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,452/2,484 with zero
   failures.
@@ -231,12 +280,19 @@ injected port the host supplies, not a runtime dependency added to this package 
   premise, 18 conclusion, 2 nonconclusion, 0 refused) and **70/77** RDF/XML counterparts
   isomorphic, 7 named suite defects, 0 failed (26 cases parsed only); the committed reading is
   `cortex-docs/evidence/owl2-suite.json`.
+- Derived-input read-back (`tools/derived-inputs-suite.py`, committed as
+  `evidence/derived-inputs.json` in `cortex-docs`): 3 third-party fixtures — `codegraph-sample.json`
+  (7 nodes, 12 edges, 20 chunks, provenance `@colbymchenry/codegraph@1.6.7`), the OTel OTLP JSON
+  trace (4 spans, 5 chunks, duration 1.04 ms, 2 content attributes omitted) and its JSONL projection
+  (4 rows, 4 chunks) — decode with **29 chunks, 0 refusals, 0 span-contract violations**, and every
+  label/cell set reconstructs its source (isomorphic; OTLP and JSONL span labels are identical).
+  `test_derived_inputs.py` (17 tests) pins the reading and its helper rules.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
   are portable closures with no `node:` builtin.
-- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 255 files, 599 KiB;
-  7 packages, 1,401 files, 5,804 KiB).
+- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 270 files, 639 KiB;
+  7 packages, 1,416 files, 5,843 KiB).
 
 ## 7. What the merge changed outside the package
 

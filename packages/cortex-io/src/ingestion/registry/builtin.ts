@@ -1,5 +1,5 @@
 /**
- * The built-in adapter table: the twenty-seven formats this slice decodes.
+ * The built-in adapter table: the twenty-nine formats this slice decodes.
  *
  * They are registered through the same `createRegistry` a host would use, with the same validation
  * and the same collision rules — no shortcut for built-ins, so an adapter added here cannot have a
@@ -11,6 +11,8 @@ import { csvAdapter } from '../adapters/structured/csv.js';
 import { nquadsAdapter, ntriplesAdapter } from '../adapters/structured/rdf.js';
 import { oboAdapter } from '../adapters/structured/obo.js';
 import { owlFunctionalAdapter, owlXmlAdapter } from '../adapters/structured/owl.js';
+import { codegraphAdapter } from '../adapters/structured/codegraph.js';
+import { agentTraceAdapter } from '../adapters/structured/agent-trace.js';
 import { docxAdapter } from '../adapters/structured/docx.js';
 import { emlAdapter } from '../adapters/structured/eml.js';
 import { jsonlAdapter } from '../adapters/structured/jsonl.js';
@@ -63,5 +65,7 @@ export function createBuiltinRegistry(): AdapterRegistryLike {
     oboAdapter,
     owlFunctionalAdapter,
     owlXmlAdapter,
+    codegraphAdapter,
+    agentTraceAdapter,
   ]);
 }

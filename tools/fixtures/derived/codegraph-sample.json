@@ -1,0 +1,210 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "@colbymchenry/codegraph@1.6.7",
+  "repo": "cortex-codegraph-fixture",
+  "revision": "8dd6a80",
+  "generatedAt": "2026-12-27T19:40:00Z",
+  "nodes": [
+    {
+      "id": "file:src/app.ts",
+      "qualifiedName": "src/app.ts",
+      "kind": "file",
+      "language": "typescript",
+      "file": "src/app.ts",
+      "startLine": 1,
+      "endLine": 12,
+      "startColumn": 0,
+      "endColumn": 0
+    },
+    {
+      "id": "file:src/math.ts",
+      "qualifiedName": "src/math.ts",
+      "kind": "file",
+      "language": "typescript",
+      "file": "src/math.ts",
+      "startLine": 1,
+      "endLine": 10,
+      "startColumn": 0,
+      "endColumn": 0
+    },
+    {
+      "id": "function:4ef700abd73e130f14248a6b8de7d7f7",
+      "qualifiedName": "invoiceTotal",
+      "kind": "function",
+      "language": "typescript",
+      "file": "src/app.ts",
+      "startLine": 3,
+      "endLine": 7,
+      "startColumn": 7,
+      "endColumn": 1,
+      "signature": "(items: number[]): number"
+    },
+    {
+      "id": "function:6fb90437a8ddf09eb7adc6b77df41ca2",
+      "qualifiedName": "scaledTotal",
+      "kind": "function",
+      "language": "typescript",
+      "file": "src/app.ts",
+      "startLine": 9,
+      "endLine": 11,
+      "startColumn": 7,
+      "endColumn": 1,
+      "signature": "(items: number[], factor: number): number"
+    },
+    {
+      "id": "function:cce15011e0125d59f6bef014ae79c04f",
+      "qualifiedName": "add",
+      "kind": "function",
+      "language": "typescript",
+      "file": "src/math.ts",
+      "startLine": 1,
+      "endLine": 3,
+      "startColumn": 7,
+      "endColumn": 1,
+      "signature": "(a: number, b: number): number"
+    },
+    {
+      "id": "function:eee6541f7f43fed36391c2b16d0d0ee4",
+      "qualifiedName": "multiply",
+      "kind": "function",
+      "language": "typescript",
+      "file": "src/math.ts",
+      "startLine": 5,
+      "endLine": 9,
+      "startColumn": 7,
+      "endColumn": 1,
+      "signature": "(a: number, b: number): number"
+    },
+    {
+      "id": "import:4ec14e7f870d20bf811e565c9993468c",
+      "qualifiedName": "./math",
+      "kind": "import",
+      "language": "typescript",
+      "file": "src/app.ts",
+      "startLine": 1,
+      "endLine": 1,
+      "startColumn": 0,
+      "endColumn": 39,
+      "signature": "import { add, multiply } from './math';"
+    }
+  ],
+  "edges": [
+    {
+      "source": "file:src/app.ts",
+      "target": "import:4ec14e7f870d20bf811e565c9993468c",
+      "kind": "contains"
+    },
+    {
+      "source": "file:src/app.ts",
+      "target": "function:4ef700abd73e130f14248a6b8de7d7f7",
+      "kind": "contains"
+    },
+    {
+      "source": "file:src/app.ts",
+      "target": "function:6fb90437a8ddf09eb7adc6b77df41ca2",
+      "kind": "contains"
+    },
+    {
+      "source": "file:src/math.ts",
+      "target": "function:cce15011e0125d59f6bef014ae79c04f",
+      "kind": "contains"
+    },
+    {
+      "source": "file:src/math.ts",
+      "target": "function:eee6541f7f43fed36391c2b16d0d0ee4",
+      "kind": "contains"
+    },
+    {
+      "source": "file:src/app.ts",
+      "target": "file:src/math.ts",
+      "kind": "imports",
+      "resolution": "exact",
+      "resolvedBy": "import",
+      "confidence": 0.9,
+      "callSite": {
+        "file": "src/app.ts",
+        "startLine": 1,
+        "startColumn": 0
+      }
+    },
+    {
+      "source": "file:src/app.ts",
+      "target": "function:cce15011e0125d59f6bef014ae79c04f",
+      "kind": "imports",
+      "resolution": "exact",
+      "resolvedBy": "import",
+      "confidence": 0.9,
+      "callSite": {
+        "file": "src/app.ts",
+        "startLine": 1,
+        "startColumn": 9
+      }
+    },
+    {
+      "source": "file:src/app.ts",
+      "target": "function:eee6541f7f43fed36391c2b16d0d0ee4",
+      "kind": "imports",
+      "resolution": "exact",
+      "resolvedBy": "import",
+      "confidence": 0.9,
+      "callSite": {
+        "file": "src/app.ts",
+        "startLine": 1,
+        "startColumn": 14
+      }
+    },
+    {
+      "source": "function:4ef700abd73e130f14248a6b8de7d7f7",
+      "target": "function:cce15011e0125d59f6bef014ae79c04f",
+      "kind": "calls",
+      "resolution": "exact",
+      "resolvedBy": "import",
+      "confidence": 0.9,
+      "callSite": {
+        "file": "src/app.ts",
+        "startLine": 5,
+        "startColumn": 36
+      }
+    },
+    {
+      "source": "function:6fb90437a8ddf09eb7adc6b77df41ca2",
+      "target": "function:eee6541f7f43fed36391c2b16d0d0ee4",
+      "kind": "calls",
+      "resolution": "exact",
+      "resolvedBy": "import",
+      "confidence": 0.9,
+      "callSite": {
+        "file": "src/app.ts",
+        "startLine": 10,
+        "startColumn": 9
+      }
+    },
+    {
+      "source": "function:6fb90437a8ddf09eb7adc6b77df41ca2",
+      "target": "function:4ef700abd73e130f14248a6b8de7d7f7",
+      "kind": "calls",
+      "resolution": "exact",
+      "resolvedBy": "exact-match",
+      "confidence": 0.9,
+      "callSite": {
+        "file": "src/app.ts",
+        "startLine": 10,
+        "startColumn": 18
+      }
+    },
+    {
+      "source": "function:eee6541f7f43fed36391c2b16d0d0ee4",
+      "target": "function:cce15011e0125d59f6bef014ae79c04f",
+      "kind": "calls",
+      "resolution": "exact",
+      "resolvedBy": "exact-match",
+      "confidence": 0.9,
+      "callSite": {
+        "file": "src/math.ts",
+        "startLine": 7,
+        "startColumn": 41
+      }
+    }
+  ],
+  "language": "typescript"
+}

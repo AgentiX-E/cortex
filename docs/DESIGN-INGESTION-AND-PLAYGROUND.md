@@ -4,7 +4,7 @@
 `cortex-export` into one exchange package, `@agentix-e/cortex-io` (`packages/cortex-io/src/ingestion/`
 and `packages/cortex-io/src/export/`), with the same public symbols on its root barrel and on the
 `./ingestion` and `./export` subpaths. The ingestion and portal slices below are unchanged in content;
-references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 169: `@agentix-e/cortex-ingestion` exists as
+references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 192: the two derived inputs join the registry — `codegraph` (neutral code-graph envelope v1) and `agent-trace` (OTel GenAI OTLP JSON, neutral envelope v1 and flat JSONL) — and the read-back suite decodes 3 third-party fixtures with 29 chunks, 0 refusals and 0 span-contract violations (§4, §12). Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -126,6 +126,8 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `rdfa`       | one `symbol` chunk per triple | `subject`/`predicate`/`object`/`objectKind` (+ `objectDatatype`/`objectLanguage` when present) | RDFa 1.1 over HTML4/HTML5/XHTML1/XHTML5/XML/SVG: core + XHTML1 initial contexts, `@prefix`/`@xmlns:`/`@vocab`, CURIE/term/IRI resolution, the §7.5 processing sequence, incomplete triples, `@inlist` lists, `@role` → `xhv:role`, `<base>`/`xml:base`, HTML `@datetime`/`data`/`meter`/`rdf:HTML`, XML/HTML literals; malformed XML refused (`decode-failed`), unresolvable references skipped, no triples `empty` |
 | `owl-functional` | one `symbol` chunk per mapped triple | `subject`/`predicate`/`object`/`objectKind` (+ `objectDatatype`/`objectLanguage` when present) | OWL 2 Functional-Style Syntax: `Prefix(name:=<IRI>)`, `Ontology(...)`/`Import`, `#` comments, escapes, `^^`/`@lang`, overridable built-in prefixes, tolerant `SubClassOf(| …)`; W3C OWL 2 Mapping to RDF Graphs (Table 1, `owl:Axiom` annotations, split symmetric axioms, negative assertions, n-ary groups, facet lists); syntax error refused `owl-functional: … at offset N`, empty source `empty` |
 | `owl-xml`    | one `symbol` chunk per mapped triple | same labels as `owl-functional` | OWL 2 XML Serialization: `xsd:anyURI` against inherited XML Base, `abbreviatedIRI` only for declared `Prefix`, entity elements with one IRI/abbreviatedIRI and no children, `Literal` language XOR datatype, `FacetRestriction` spellings, `<Import>` base-resolved, root `Ontology` in the OWL namespace; same mapping and chunk contract; errors refused `owl-xml: …` |
+| `codegraph` | one `symbol` chunk per node and per edge, one `block` for the header | node: `symbolId`/`qualifiedName`/`kind`/`language`/`file`/line and column ranges/`signature`/`doc`; edge: `source`/`target`/`kind`/`resolution`/`confidence`/`resolvedBy`/`callSite*` | Neutral code-graph envelope v1 (`schemaVersion: 1`): optional header (`generatedBy`/`language`/`repo`/`revision`/`generatedAt`), `nodes[]` and `edges[]`; document defects (non-object root, unsupported `schemaVersion`, non-array `nodes`/`edges`, duplicate id, `endLine` before `startLine`, wrong field types) refused `codegraph: …`; a bad node/edge refused individually; success labels carry `graphElement` (`header`/`node`/`edge`) and `repo`/`revision`; empty source or no units `empty` |
+| `agent-trace` | one `row` per span, one `block` header for JSON documents | `ordinal`/`traceId`/`spanId`/`parentSpanId`/`operation`/`status`/`durationMs` | OpenTelemetry GenAI spans in OTLP JSON (`resourceSpans[].scopeSpans[].spans[]`), neutral envelope v1 (`traceId` + `spans[]`) or flat JSONL (one span per line); header counts spans/traces/errors/orphans, sums tokens, spans wall-clock duration and reports `contentOmitted`; a `parentSpanId` absent from the span set sets `orphan=true`; content attributes (`gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, `input.value`, …) are never copied into labels/cells, only counted; every unit is `contentLevel=metadata` and keeps raw span text as the anchored slice; document defects and unparsable lines refused `agent-trace: …`, bad spans refused individually; empty source or no spans `empty` |
 | `srx`        | one `block` for the `<head>` variables, one `row` chunk per `<result>` | variable name → term text; per-cell `<var>.kind` (`uri`/`bnode`/`literal`/`triple`) + `.datatype`/`.language`/`.direction` | W3C SPARQL 1.1 XML results: `<sparql>` root, `<head>`/`<variable>`/`<link>`, `<boolean>` for `ASK`, `<binding>` with `<uri>`/`<bnode>`/`<literal>`/nested `<triple>` (RDF 1.2, printed `<<( s p o )>>`); malformed XML or structure refused as `srx: <detail>` (unclosed element named from the stack) |
 | `srj`        | one `block` for `head.vars`, one `row` chunk per `results.bindings` entry | same shape and labels as `srx` | W3C SPARQL 1.1 JSON results: `head.vars`/`links`, `boolean` for `ASK`, terms `{type: uri|bnode|literal|triple, value, "xml:lang", datatype, direction, subject, predicate, object}`; malformed JSON or structure refused as `srj: <detail>` (`missing binding "x".value`, `binding "x".subject must be an object`) |
 | `sparql-csv` | one `block` for the header line, one `row` chunk per data line | variable name → raw cell text (no kind labels: CSV carries no term types) | SPARQL 1.1 CSV results: header names without `?`/`$`, RFC 4180 quoting, blank cells empty; wrong-width line or unclosed quote refused per line; content confidence 0.65 so a generic `.csv` table is not claimed (format hint 0.99) |
@@ -844,12 +846,12 @@ default) and returns `{ url, port, close }`. Routes:
 | --- | --- |
 | `GET /` | the capability-map page (`renderPortalPage`, denying CSP) |
 | `GET /api/capabilities` | `{ tiles }` |
-| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (27 input formats with version, capabilities, detector/connector/binding flags) |
+| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (29 input formats with version, capabilities, detector/connector/binding flags) |
 | `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
 | `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
-| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 27 built-in input formats |
+| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 29 built-in input formats |
 | `POST /upload` | multipart form (one `file` part) → `readUpload` → HTML extraction page; a blank part renders the same refusal as `POST /api/upload` |
 | `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
 
@@ -1125,8 +1127,8 @@ JSON error used by the `/api/*` routes; a successful conversion answers the same
 `*/*`.
 
 Round 190 gives the same page and API the extraction side's capability list: `GET /api/formats`
-returns the built-in registry's `capabilities()` rows (all 27 input formats with version,
-capabilities and detector/connector/binding flags), and `renderStudioPage` prints the 27 input
+returns the built-in registry's `capabilities()` rows (all 29 input formats with version,
+capabilities and detector/connector/binding flags), and `renderStudioPage` prints the 29 input
 format ids as a no-script list between the upload and convert forms. Both read the same registry
 `ingest` resolves against, so a format added to the built-in table appears in the API, the page and
 the CLI without a second manifest; values are escaped like every other interpolation on the page.
@@ -1520,3 +1522,39 @@ question is the portal's floor until the LLM proposer path is wired.
   Graphs JSON/YAML input, OKF and DSN/Wiki/CodeGraph/plan-trace input decoders (14 of the 24
   template families remain); server authentication and multi-tenant isolation; table-to-graph
   lifting and batch conversion; the LLM proposer path and generative answers.
+
+## 12. Status after round 192
+
+- Packages: `cortex-io` — 89 source files, 794 tests (687 ingestion / 107 export) in 61 test files,
+  per-file coverage ≥95 on all four dimensions (package mean 99.93/99.71/100.00/99.94), the five new
+  modules (`derived/{support,codegraph,trace}.ts`, `adapters/structured/{codegraph,agent-trace}.ts`)
+  at 100/100/100/100; 41 new tests in three files (`derived-support` 4, `codegraph` 16,
+  `agent-trace` 21); `codegraphAdapter` and `agentTraceAdapter` registered after `owl-xml` as the
+  28th and 29th built-in formats and exported from `src/ingestion/index.ts`; the three derived
+  readers stay module-private where only tests named them (`parseTrace` is the public entry).
+  `cortex-playground` — 248 tests in 21 test files, `/api/formats` and `/studio` assertions extended
+  to 29 formats (`codegraph` with `qualified-names`, `agent-trace` with `stable-row-id`); whole tree
+  11,710 tests in 621 files across seven packages.
+- Derived-input read-back (`tools/derived-inputs-suite.py`, committed as
+  `evidence/derived-inputs.json` in `cortex-docs`): **3 fixtures, 29 chunks, 0 refusals, 0
+  span-contract violations, isomorphic** — `codegraph-sample.json` (7 nodes, 12 edges, 19 anchored
+  source objects, provenance `@colbymchenry/codegraph@1.6.7`, repo `cortex-codegraph-fixture`,
+  revision `8dd6a80`; detected at 0.93 over `trig` 0.90), `agent-trace-sample.otlp.json` (4 spans,
+  4 rows + 1 header, duration 1.04 ms, 2 content attributes omitted, provenance
+  `cortex-agent-demo` / `cortex-demo-agent@1.0.0`; detected at 0.93) and
+  `agent-trace-sample.jsonl` (4 rows, no header; detected at 0.96 over `trig` 0.90 and `jsonl`
+  0.70); OTLP and JSONL span labels are identical. `test_derived_inputs.py` (17 tests) pins the
+  helpers and the reading; no official conformance suite exists for either format, so third-party
+  fixtures plus structural read-back replace one. W3C RDF 1.1 993/993, JSON-LD 468/468, SPARQL
+  results 527/527, RDFa 1,117/1,119 and OWL 2 103/103 (70/77) are unchanged.
+- Gates: `coverage:gate` 436 files on four dimensions (29 exempt, 0 ratcheted); export census 3,244
+  exports / 1,883 with caller / 1,361 orphans in 34 groups (baseline rebuilt, no new orphans); `entry-guard` budgets
+  867 KiB (`src/index.ts`) and 737 KiB (`src/ingestion/index.ts`); `install-smoke` 7 packages /
+  1,416 files / 5,843 KiB (`cortex-io` 270 files, 639 KiB); `manual:check` 11 pages / 110 examples;
+  `test:tools` 4,757 passed / 50 skipped / 331 subtests; `pnpm check` pending after documentation
+  sync.
+- Not yet: OBO Graphs JSON/YAML input, SKOS, SHACL, RIF/SWRL, R2RML, Common Logic/KIF, Topic Maps
+  XTM, RuleML, BioPAX, OKF, DSN and Wiki input decoders (12 of the 24 template families remain);
+  an explicit content opt-in for trace bodies (metadata-only is the implemented default); exporters
+  besides the `@colbymchenry/codegraph` SQLite helper and OTel OTLP/JSONL; server authentication and
+  multi-tenant isolation; table-to-graph lifting, batch conversion and the LLM proposer path.
