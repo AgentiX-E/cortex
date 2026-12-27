@@ -24,6 +24,7 @@ describe('package barrel', () => {
     expect(barrel.pdfAdapter.decoder).toBeDefined();
     expect(barrel.parquetAdapter.decoder).toBeDefined();
     expect(barrel.sqlAdapter.decoder).toBeDefined();
+    expect(barrel.turtleAdapter.decoder).toBeDefined();
     expect(barrel.xmlAdapter.decoder).toBeDefined();
     expect(barrel.emlAdapter.decoder).toBeDefined();
   });

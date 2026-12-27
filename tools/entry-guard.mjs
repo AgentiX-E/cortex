@@ -193,6 +193,10 @@ const PLAN = {
     { entry: 'src/index.ts', portable: true },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],
+  // The export package is a pure serialiser layer: JSON-in, text-out, no clock, no I/O, no
+  // `node:` builtin. The root entry is what a browser portal or a server route imports, so the
+  // portable walk is the contract a browser bundle can rely on as well.
+  'packages/cortex-export': [{ entry: 'src/index.ts', portable: true }],
   'packages/cortex-storage': [
     { entry: 'src/index.ts', portable: true },
     // The browser entries are guarded as well, and more strictly than by name: they must not reach

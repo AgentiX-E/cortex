@@ -722,3 +722,102 @@ describe('ontology reasoning route', () => {
     }
   });
 });
+
+describe('capability export route', () => {
+  it('exports the capability map as Turtle negotiated from Accept by default', async () => {
+    const { server } = await serve();
+    const response = await fetch(`${server.url}/api/export`, {
+      headers: { accept: 'text/turtle' },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/turtle');
+    expect(response.headers.get('content-disposition')).toBe('inline; filename="output.ttl"');
+    expect(response.headers.get('x-cortex-export-format')).toBe('turtle');
+    expect(response.headers.get('x-cortex-export-variant')).toBe('compact');
+    const text = await response.text();
+    expect(text).toContain('@prefix cx: <https://cortex.local/vocab#> .');
+    expect(text).toContain('a cx:Capability');
+    expect(text).toContain('"write value gate"');
+    expect(text).toContain('cx:state "product"');
+    expect(text).toContain('cx:gated false');
+    expect(text).toContain('cx:d1 true');
+    expect(text).toContain('cx:d3 false');
+    expect(text).toContain('cx:site "packages/cortex-core/src/value/value.ts"');
+  });
+
+  it('honours an explicit format and variant and negotiates by q value', async () => {
+    const { server } = await serve();
+    const full = await fetch(`${server.url}/api/export?format=turtle&variant=full`);
+    expect(full.status).toBe(200);
+    expect(full.headers.get('x-cortex-export-variant')).toBe('full');
+    const fullText = await full.text();
+    expect(fullText).not.toContain('@prefix');
+    expect(fullText).toContain('<https://cortex.local/capability/cap-1>');
+    expect(fullText).toContain('<https://cortex.local/vocab#Capability>');
+
+    const negotiated = await fetch(`${server.url}/api/export`, {
+      headers: { accept: 'application/rdf+xml;q=0.9, text/turtle;q=0.1' },
+    });
+    expect(negotiated.status).toBe(200);
+    expect(negotiated.headers.get('x-cortex-export-format')).toBe('rdfxml');
+    expect(negotiated.headers.get('content-type')).toBe('application/rdf+xml');
+    expect(await negotiated.text()).toContain('<rdf:RDF');
+
+    const ntriples = await fetch(`${server.url}/api/export?format=ntriples`);
+    expect(ntriples.status).toBe(200);
+    expect(ntriples.headers.get('content-type')).toBe('application/n-triples');
+    expect(await ntriples.text()).toContain('"write value gate" .');
+  });
+
+  it('refuses an unknown format, a non-graph format, an unknown variant and an unmatched Accept', async () => {
+    const { server } = await serve();
+    const unknown = await fetch(`${server.url}/api/export?format=unknown`);
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toEqual({
+      error: 'format "unknown" is not exported by cortex-export',
+    });
+
+    const nonGraph = await fetch(`${server.url}/api/export?format=sparql-json`);
+    expect(nonGraph.status).toBe(400);
+    expect(await nonGraph.json()).toEqual({
+      error:
+        'format "sparql-json" needs the "select/ask" input kind, the capability map produces a graph',
+    });
+
+    const variant = await fetch(`${server.url}/api/export?format=turtle&variant=fancy`);
+    expect(variant.status).toBe(400);
+    expect(await variant.json()).toEqual({
+      error: 'format "turtle" has no variant "fancy" (known: compact, full)',
+    });
+
+    const accept = await fetch(`${server.url}/api/export`, { headers: { accept: 'image/png' } });
+    expect(accept.status).toBe(406);
+    expect(await accept.json()).toEqual({ error: 'no export format matches the Accept header' });
+  });
+
+  it('treats a missing Accept header as any media type and picks the first graph format', async () => {
+    const { server } = await serve();
+    const response = await new Promise<{ status: number; body: string; type: string }>(
+      (resolve, reject) => {
+        import('node:http').then(({ request }) => {
+          const req = request(`${server.url}/api/export`, { method: 'GET' }, (res) => {
+            let body = '';
+            res.on('data', (chunk) => (body += chunk));
+            res.on('end', () =>
+              resolve({
+                status: res.statusCode ?? 0,
+                body,
+                type: String(res.headers['content-type']),
+              }),
+            );
+          });
+          req.on('error', reject);
+          req.end();
+        });
+      },
+    );
+    expect(response.status).toBe(200);
+    expect(response.type).toBe('text/turtle');
+    expect(response.body).toContain('a cx:Capability');
+  });
+});

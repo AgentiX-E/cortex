@@ -190,7 +190,7 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
         timeout=300,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert 'manual:check ok -- 11 page(s)' in result.stdout
+    assert 'manual:check ok -- 12 page(s)' in result.stdout
     # 78 before the ontology subpath recipe in the manual and its README example, 80 after;
     # 81 with the asset-directory recipe in section 6.14.3; 85 with the four opt-in layer recipes
     # (session summaries, L3 trace, model summariser and the L2 scene navigation); 86 with the
@@ -208,5 +208,7 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
     # and the ontology reasoning example in the cortex-playground README (round 181); 105 with the
     # parquet example in the cortex-ingestion README and the browser card vault example in the
     # cortex-playground README (round 182); 107 with the sql example in the cortex-ingestion README
-    # and the locked card vault example in the cortex-playground README (round 183).
-    assert '107 example(s) compiled' in result.stdout
+    # and the locked card vault example in the cortex-playground README (round 183); 110 with the
+    # cortex-export README example (the twelfth page), the turtle example in the cortex-ingestion
+    # README and the capability export example in the cortex-playground README (round 184).
+    assert '110 example(s) compiled' in result.stdout

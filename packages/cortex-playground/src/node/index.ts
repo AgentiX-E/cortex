@@ -15,6 +15,7 @@ export { openCardFile } from './card-store.js';
 export type { CardStore } from './card-store.js';
 export {
   MAX_BODY_BYTES,
+  capabilityGraph,
   createPlaygroundHandler,
   resumeRefusalStatus,
   startPlaygroundServer,

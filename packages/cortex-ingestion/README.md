@@ -345,6 +345,7 @@ if (bound.ok) {
 | `pdf`        | one per page that carries text (`role: page`, `page: N`) | —                           | `%PDF-` header, object scan and object streams, page-tree order, `ASCII85Decode` / `FlateDecode` chains, text operators with `ToUnicode` CMap (Latin-1 fallback); encrypted, malformed or text-free documents refused (the last as `empty`) |
 | `parquet`    | one per row (`role: row`, `id: row-N`)    | column name → printed value (`null` for undefined) | `PAR1` magic, Thrift Compact footer, flat schema, `PLAIN` and dictionary values, `UNCOMPRESSED` / `SNAPPY` / `GZIP`; nested, repeated or `INT96` columns, Data Page V2 and other codecs refused by name |
 | `sql`        | one per statement (`symbol` for `CREATE`, `block` for `COMMENT ON`) | `CREATE TABLE`: column name → declaration text; view: name, query; index: name, table, columns, unique; enum: name, values; comment: target, comment | SQL DDL (`CREATE TABLE` / `VIEW` / `INDEX` / `TYPE … AS ENUM`, `COMMENT ON`); quoted identifiers, `--` and `/* */` comments; unsupported (`INSERT`, `SELECT`, `ALTER`, `DROP`, …) or malformed statements refused by name per statement |
+| `turtle`     | one per triple (`symbol`)                 | —                                        | `@prefix`/`@base` and SPARQL `PREFIX`/`BASE`, IRIREF escapes, prefixed names, `a`, `;`, `,`, blank nodes and empty `[]`, short strings, `^^` datatypes, language tags, numeric/boolean literals; labels carry the resolved `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; long strings, collections, property lists and malformed statements refused by name |
 
 `html` chunks keep the raw inner markup their span names, so the evidence can be re-read; the words
 a reader sees come from `visibleText`:
@@ -490,6 +491,32 @@ const ddl = sqlAdapter.decoder?.decode(
 );
 const table = ddl?.chunks[0]?.labels?.['name'];
 void table;
+```
+
+`turtle` reads a Turtle 1.1 subset into one `symbol` chunk per triple, anchored to the exact code
+points that stated it: `@prefix`/`PREFIX` maps a prefixed name to its IRI, `a` is `rdf:type`,
+`;` starts another predicate of the same subject, `,` another object of the same predicate, and the
+chunk's labels carry the resolved `subject`, `predicate`, `object`, `objectKind` (`iri`, `blank` or
+`literal`) plus `objectDatatype` / `objectLanguage` for typed and language-tagged literals. Empty
+`[]` is a fresh blank node; `()`, `[ … ]` property lists, `"""…"""` long strings and relative
+paths beyond simple base prefixing are refused by name. A failing statement is refused as a unit and
+decoding resumes after its `.`; a tokenizer failure refuses the whole source because no later offset
+can be trusted:
+
+```ts
+import { turtleAdapter } from '@agentix-e/cortex-ingestion';
+
+const ttl = turtleAdapter.decoder?.decode(
+  {
+    ref: { uri: 'catalog.ttl', tenant: 'T', workspace: 'W' },
+    bytes: new TextEncoder().encode(
+      '@prefix ex: <http://example.org/> .\nex:enzyme a ex:Class ; ex:label "kinase"@en .\n',
+    ),
+  },
+  { sourceHash: 'h', graph: 'g' },
+);
+const kind = ttl?.chunks[0]?.labels?.['objectKind'];
+void kind;
 ```
 
 ## Adapters as a contract

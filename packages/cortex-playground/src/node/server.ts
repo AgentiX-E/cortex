@@ -35,6 +35,8 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import type { ExportFormatInfo, GraphInput } from '@agentix-e/cortex-export';
+import { exportKnowledge, exportMetadata, negotiate } from '@agentix-e/cortex-export';
 import { approvalInterrupt, pauseForApproval, validateResume } from '../agui.js';
 import type { AguiEvent, ResumeInput } from '../agui.js';
 import type { ApprovalDecision } from '../approval.js';
@@ -164,6 +166,98 @@ export function resumeRefusalStatus(kind: string): number {
   return kind === 'expired' ? 410 : 400;
 }
 
+/** The IRI namespace and vocabulary the capability-map export writes. */
+const CAPABILITY_IRI = 'https://cortex.local/capability/';
+const CAPABILITY_VOCAB = 'https://cortex.local/vocab#';
+const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+const RDFS_NS = 'http://www.w3.org/2000/01/rdf-schema#';
+const RDFS_LABEL = `${RDFS_NS}label`;
+const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
+const XSD_BOOLEAN = 'http://www.w3.org/2001/XMLSchema#boolean';
+
+type GraphQuad = GraphInput['quads'][number];
+
+/**
+ * Project the portal's capability tiles into one RDF graph.
+ *
+ * Every tile becomes one `cx:Capability` resource: its label, state, gate flag, the four ledger
+ * checks and the source site. The graph is the same data the portal page draws, in a form the
+ * export package can serialise as Turtle, RDF/XML, JSON-LD, OWL or N-Triples.
+ */
+export function capabilityGraph(tiles: readonly CapabilityTile[]): GraphInput {
+  const iriTerm = (value: string): GraphQuad['s'] => ({ kind: 'iri', value });
+  const text = (value: string): GraphQuad['o'] => ({
+    kind: 'literal',
+    value,
+    datatype: XSD_STRING,
+  });
+  const bool = (value: boolean): GraphQuad['o'] => ({
+    kind: 'literal',
+    value: value ? 'true' : 'false',
+    datatype: XSD_BOOLEAN,
+  });
+  const quads: GraphQuad[] = [];
+  for (const tile of tiles) {
+    const subject = iriTerm(`${CAPABILITY_IRI}${encodeURIComponent(tile.id)}`);
+    const add = (predicate: string, object: GraphQuad['o']): void => {
+      quads.push({ s: subject, p: iriTerm(predicate), o: object });
+    };
+    add(RDF_TYPE, iriTerm(`${CAPABILITY_VOCAB}Capability`));
+    add(RDFS_LABEL, text(tile.label));
+    add(`${CAPABILITY_VOCAB}state`, text(tile.state));
+    add(`${CAPABILITY_VOCAB}gated`, bool(tile.gated));
+    add(`${CAPABILITY_VOCAB}d1`, bool(tile.checks.d1));
+    add(`${CAPABILITY_VOCAB}d2`, bool(tile.checks.d2));
+    add(`${CAPABILITY_VOCAB}d3`, bool(tile.checks.d3));
+    add(`${CAPABILITY_VOCAB}d4`, bool(tile.checks.d4));
+    add(`${CAPABILITY_VOCAB}site`, text(tile.site));
+  }
+  return {
+    kind: 'graph',
+    quads,
+    prefixes: { cx: CAPABILITY_VOCAB, rdfs: RDFS_NS },
+  };
+}
+
+const EXPORT_ROWS = new Map<string, ExportFormatInfo>(
+  exportMetadata().map((row) => [row.format, row]),
+);
+
+/** Pick the requested export format, or negotiate one from the Accept header. */
+function resolveExport(
+  url: URL,
+  accept: string | undefined,
+): { row: ExportFormatInfo; variant: string } {
+  const requested = url.searchParams.get('format');
+  let requestedRow: ExportFormatInfo | undefined;
+  if (requested === null) {
+    const negotiated = negotiate(accept ?? '*/*', { kind: 'graph' });
+    if (negotiated === undefined) {
+      throw new HttpProblem(406, 'no export format matches the Accept header');
+    }
+    requestedRow = EXPORT_ROWS.get(negotiated.format) as ExportFormatInfo;
+  } else {
+    requestedRow = EXPORT_ROWS.get(requested);
+    if (requestedRow === undefined) {
+      throw new HttpProblem(400, `format "${requested}" is not exported by cortex-export`);
+    }
+  }
+  if (!requestedRow.inputKinds.includes('graph')) {
+    throw new HttpProblem(
+      400,
+      `format "${requestedRow.format}" needs the "${requestedRow.inputKinds.join('/')}" input kind, the capability map produces a graph`,
+    );
+  }
+  const requestedVariant = url.searchParams.get('variant') ?? requestedRow.variants[0];
+  if (!requestedRow.variants.includes(requestedVariant as string)) {
+    throw new HttpProblem(
+      400,
+      `format "${requestedRow.format}" has no variant "${requestedVariant}" (known: ${requestedRow.variants.join(', ')})`,
+    );
+  }
+  return { row: requestedRow, variant: requestedVariant as string };
+}
+
 /**
  * Build the request handler for one portal.
  *
@@ -242,6 +336,20 @@ export function createPlaygroundHandler(
         throw new HttpProblem(400, (error as Error).message);
       }
       sendJson(res, 200, { reasoning });
+      return;
+    }
+    if (method === 'GET' && path === '/api/export') {
+      const chosen = resolveExport(url, req.headers.accept);
+      const artifact = exportKnowledge(capabilityGraph(tiles), chosen.row.format, {
+        variant: chosen.variant,
+      });
+      res.writeHead(200, {
+        'content-type': artifact.mediaType,
+        'content-disposition': `inline; filename="${artifact.entry}"`,
+        'x-cortex-export-format': artifact.format,
+        'x-cortex-export-variant': artifact.variant,
+      });
+      res.end(artifact.text);
       return;
     }
     if (cards !== undefined) {

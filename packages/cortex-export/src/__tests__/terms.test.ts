@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest';
+import { iri, literal, type Quad, type Term } from '@agentix-e/cortex-core/ontology';
+import {
+  blankTerm,
+  escapeString,
+  flatTerm,
+  groupQuads,
+  iriRef,
+  ntTerm,
+  qnameLocal,
+  shorthand,
+  sparqlCsvTerm,
+  tsvTerm,
+  turtlePrefixed,
+  turtleTerm,
+} from '../terms.js';
+import { ExportError } from '../model.js';
+import { checkPrefixes, mergePrefixes } from '../prefixes.js';
+
+const EX = 'http://example.org/';
+const XSD = 'http://www.w3.org/2001/XMLSchema#';
+const RDF_LANG = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString';
+
+const lang = (value: string, language: string): Term => ({
+  kind: 'literal',
+  value,
+  datatype: RDF_LANG,
+  language,
+});
+
+describe('prefix validation', () => {
+  it('merges caller prefixes over the defaults and keeps the defaults otherwise', () => {
+    expect(mergePrefixes(undefined)['rdf']).toBe('http://www.w3.org/1999/02/22-rdf-syntax-ns#');
+    const merged = mergePrefixes({ ex: EX });
+    expect(merged['ex']).toBe(EX);
+    expect(merged['owl']).toBe('http://www.w3.org/2002/07/owl#');
+  });
+
+  it('refuses a prefix name that is not an NCName and an empty namespace', () => {
+    expect(() => checkPrefixes({ '1bad': EX })).toThrow(ExportError);
+    try {
+      checkPrefixes({ '1bad': EX });
+    } catch (error) {
+      expect((error as ExportError).code).toBe('invalid-input');
+      expect((error as Error).message).toContain('prefix name "1bad" is not a legal prefix');
+    }
+    expect(() => mergePrefixes({ ex: '' })).toThrow('prefix "ex" has an empty namespace');
+  });
+});
+
+describe('term escaping', () => {
+  it('escapes every control escape and non-ASCII control C1 ranges', () => {
+    expect(escapeString('a\\b"c\nd\re\tf\bg\fh')).toBe('a\\\\b\\"c\\nd\\re\\tf\\bg\\fh');
+    expect(escapeString('\u0001')).toBe('\\u0001');
+    expect(escapeString('\u0085')).toBe('\\u0085');
+    expect(escapeString('é 😀')).toBe('é 😀');
+  });
+
+  it('writes forbidden IRI characters as code point escapes and keeps the rest', () => {
+    expect(iriRef('http://example.org/a b')).toBe('<http://example.org/a\\u0020b>');
+    expect(iriRef('http://example.org/a<>"{}|^`\\')).toBe(
+      '<http://example.org/a\\u003C\\u003E\\u0022\\u007B\\u007D\\u007C\\u005E\\u0060\\u005C>',
+    );
+    expect(iriRef('http://example.org/é')).toBe('<http://example.org/é>');
+  });
+
+  it('refuses a blank node label that would not parse, and accepts a legal one', () => {
+    expect(blankTerm({ kind: 'blank', label: 'b0' })).toBe('_:b0');
+    expect(() => blankTerm({ kind: 'blank', label: 'has space' })).toThrow(
+      'blank node label "has space" is not a legal label',
+    );
+    expect(() => blankTerm({ kind: 'blank', label: 'trail.' })).toThrow('not a legal label');
+  });
+
+  it('checks XML NCName local parts', () => {
+    expect(qnameLocal('name')).toBe(true);
+    expect(qnameLocal('a-b.c_1')).toBe(true);
+    expect(qnameLocal('1name')).toBe(false);
+    expect(qnameLocal('has space')).toBe(false);
+    expect(qnameLocal('trail.')).toBe(false);
+  });
+
+  it('shortens IRIs at the longest namespace boundary only when the local part fits', () => {
+    const prefixes = { a: 'http://example.org/', b: 'http://example.org/ns/' };
+    expect(turtlePrefixed('http://example.org/ns/thing', prefixes)).toBe('b:thing');
+    expect(turtlePrefixed('http://example.org/other', prefixes)).toBe('a:other');
+    expect(turtlePrefixed('http://example.org/x y', prefixes)).toBe(
+      '<http://example.org/x\\u0020y>',
+    );
+    expect(turtlePrefixed('http://example.org/trail.', prefixes)).toBe(
+      '<http://example.org/trail.>',
+    );
+    expect(turtlePrefixed('http://elsewhere.org/x', prefixes)).toBe('<http://elsewhere.org/x>');
+    // A shorter namespace that matches after a longer one must not win.
+    expect(turtlePrefixed('http://example.org/ns/a', prefixes)).toBe('b:a');
+    // The loop skips a namespace whose match is shorter than the best so far.
+    expect(turtlePrefixed('http://example.org/ns/b/c', prefixes)).toBe(
+      '<http://example.org/ns/b/c>',
+    );
+  });
+});
+
+describe('term kinds', () => {
+  it('refuses RDF 1.2 triple terms and directional literals with unsupported-term', () => {
+    const directed: Term = {
+      kind: 'literal',
+      value: 'x',
+      datatype: RDF_LANG,
+      language: 'ar',
+      direction: 'rtl',
+    };
+    const triple: Term = {
+      kind: 'triple',
+      subject: iri(EX),
+      predicate: iri(EX + 'p'),
+      object: iri(EX + 'o'),
+    };
+    expect(() => flatTerm(directed, 'turtle')).toThrow(
+      'directional language literals (RDF 1.2) are not written by the turtle exporter',
+    );
+    expect(() => flatTerm(triple, 'turtle')).toThrow(
+      'triple terms are not written by the turtle exporter',
+    );
+    expect(flatTerm(iri(EX), 'turtle')).toEqual(iri(EX));
+    try {
+      flatTerm(triple, 'turtle');
+    } catch (error) {
+      expect((error as ExportError).code).toBe('unsupported-term');
+    }
+  });
+
+  it('offers numeric and boolean shorthand only for matching lexical forms', () => {
+    expect(shorthand(literal('42', `${XSD}integer`))).toBe('42');
+    expect(shorthand(literal('01', `${XSD}integer`))).toBe('01');
+    expect(shorthand(literal('x', `${XSD}integer`))).toBeUndefined();
+    expect(shorthand(literal('-1.5', `${XSD}decimal`))).toBe('-1.5');
+    expect(shorthand(literal('1', `${XSD}decimal`))).toBeUndefined();
+    expect(shorthand(literal('1.5e3', `${XSD}double`))).toBe('1.5e3');
+    expect(shorthand(literal('1e', `${XSD}double`))).toBeUndefined();
+    expect(shorthand(literal('true', `${XSD}boolean`))).toBe('true');
+    expect(shorthand(literal('false', `${XSD}boolean`))).toBe('false');
+    expect(shorthand(literal('yes', `${XSD}boolean`))).toBeUndefined();
+    expect(shorthand(literal('text'))).toBeUndefined();
+  });
+
+  it('renders Turtle terms with and without compaction', () => {
+    const compact = {
+      iri: (v: string) => turtlePrefixed(v, { ex: EX, xsd: XSD }),
+      compactLiterals: true,
+    };
+    const full = { iri: iriRef, compactLiterals: false };
+    expect(turtleTerm(iri(EX + 'a'), compact, 'turtle')).toBe('ex:a');
+    expect(turtleTerm({ kind: 'blank', label: 'b0' }, compact, 'turtle')).toBe('_:b0');
+    expect(turtleTerm(literal('text'), compact, 'turtle')).toBe('"text"');
+    expect(turtleTerm(lang('bonjour', 'fr'), compact, 'turtle')).toBe('"bonjour"@fr');
+    expect(turtleTerm(literal('30', `${XSD}integer`), compact, 'turtle')).toBe('30');
+    expect(turtleTerm(literal('30', `${XSD}integer`), full, 'turtle')).toBe(
+      `"30"^^<${XSD}integer>`,
+    );
+    expect(turtleTerm(literal('01', `${XSD}integer`), compact, 'turtle')).toBe('01');
+    expect(turtleTerm(literal('thirty', `${XSD}integer`), compact, 'turtle')).toBe(
+      '"thirty"^^xsd:integer',
+    );
+    expect(turtleTerm(literal('10', `${XSD}decimal`), compact, 'turtle')).toBe('"10"^^xsd:decimal');
+  });
+
+  it('renders N-Triples terms with explicit datatypes and no shorthand', () => {
+    expect(ntTerm(iri(EX + 'a'), 'ntriples')).toBe(`<${EX}a>`);
+    expect(ntTerm({ kind: 'blank', label: 'b0' }, 'ntriples')).toBe('_:b0');
+    expect(ntTerm(literal('text'), 'ntriples')).toBe('"text"');
+    expect(ntTerm(lang('bonjour', 'fr'), 'ntriples')).toBe('"bonjour"@fr');
+    expect(ntTerm(literal('30', `${XSD}integer`), 'ntriples')).toBe(`"30"^^<${XSD}integer>`);
+  });
+
+  it('renders TSV terms with shorthand and SPARQL CSV terms as plain strings', () => {
+    expect(tsvTerm(iri(EX + 'a'))).toBe(`<${EX}a>`);
+    expect(tsvTerm({ kind: 'blank', label: 'b0' })).toBe('_:b0');
+    expect(tsvTerm(literal('text'))).toBe('"text"');
+    expect(tsvTerm(lang('bonjour', 'fr'))).toBe('"bonjour"@fr');
+    expect(tsvTerm(literal('30', `${XSD}integer`))).toBe('30');
+    expect(tsvTerm(literal('thirty', `${XSD}integer`))).toBe(`"thirty"^^<${XSD}integer>`);
+    expect(sparqlCsvTerm(iri(EX + 'a'))).toBe(`${EX}a`);
+    expect(sparqlCsvTerm({ kind: 'blank', label: 'b0' })).toBe('_:b0');
+    expect(sparqlCsvTerm(literal('text'))).toBe('text');
+  });
+});
+
+describe('canonical grouping', () => {
+  it('groups quads by subject and predicate in canonical order regardless of input order', () => {
+    const quads: Quad[] = [
+      { s: iri(EX + 'b'), p: iri(EX + 'p'), o: literal('2') },
+      { s: iri(EX + 'a'), p: iri(EX + 'p2'), o: literal('y') },
+      { s: iri(EX + 'a'), p: iri(EX + 'p1'), o: literal('x') },
+      { s: iri(EX + 'a'), p: iri(EX + 'p1'), o: literal('w') },
+    ];
+    const forward = groupQuads(quads);
+    const backward = groupQuads([...quads].reverse());
+    expect(forward).toEqual(backward);
+    expect(forward).toHaveLength(2);
+    expect(forward[0]?.subject).toEqual(iri(EX + 'a'));
+    expect(forward[0]?.predicates.map((entry) => entry.predicate)).toEqual([
+      iri(EX + 'p1'),
+      iri(EX + 'p2'),
+    ]);
+    expect(forward[0]?.predicates[0]?.objects).toEqual([literal('w'), literal('x')]);
+    expect(groupQuads([])).toEqual([]);
+  });
+});

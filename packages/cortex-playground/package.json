@@ -52,6 +52,7 @@
   },
   "dependencies": {
     "@agentix-e/cortex-core": "workspace:*",
+    "@agentix-e/cortex-export": "workspace:*",
     "@agentix-e/cortex-ingestion": "workspace:*"
   },
   "devDependencies": {

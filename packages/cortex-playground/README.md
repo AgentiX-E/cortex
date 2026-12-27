@@ -191,7 +191,8 @@ the request handler; `startPlaygroundServer(options)` listens (port 0 by default
 `{ url, port, close }`. Routes: `GET /` capability-map page, `GET /api/capabilities` tiles,
 `POST /api/upload?name=FILE` reading, `GET /api/approvals` entries, `POST /api/approvals` pause run
 streamed as AG-UI SSE, and `POST /api/approvals/:id/decisions` resumed run streamed after
-`validateResume` and `resolveApproval`. The root entry stays portable: it reaches no `node:` builtin.
+`validateResume` and `resolveApproval`, and `GET /api/export` renders the capability map as an
+exported document. The root entry stays portable: it reaches no `node:` builtin.
 
 ```ts
 import { emptyQueue, enqueueApproval, resolveApproval } from '@agentix-e/cortex-playground';
@@ -222,6 +223,23 @@ if (asked.ok) {
 const store = openQueueFile('/tmp/cortex-playground-queue.json');
 const server = await startPlaygroundServer({ tiles: [], approvalKey: 'host-held-key', store });
 await server.close();
+```
+
+`capabilityGraph(tiles)` projects the capability tiles into a graph (one typed, labelled node per
+capability with its state, gate and dimension values); `GET /api/export` serves that graph through
+`@agentix-e/cortex-export` with `?format=` or `Accept` content negotiation (RFC 9110, including the
+SKOS/SHACL `profile` parameter) and `?variant=` selection — a `graph` format such as `turtle`,
+`ntriples`, `rdfxml`, `jsonld`, `trig`, `nquads`, `owl-functional`, `owl-xml` or `manchester`.
+An unknown format, a non-graph format, an unknown variant or an unacceptable `Accept` answers a
+named 400/406 problem instead of a partial document:
+
+```ts
+import { capabilityGraph } from '@agentix-e/cortex-playground/node';
+import type { CapabilityTile } from '@agentix-e/cortex-playground';
+
+const tiles: readonly CapabilityTile[] = [];
+const graph = capabilityGraph(tiles);
+console.log(graph.quads.length);
 ```
 
 `node tools/playground-server.mjs [--port N] [--queue FILE]` starts the same server over the

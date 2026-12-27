@@ -50,3 +50,9 @@ PyYAML>=6,<7
 # exercise a real conversion rather than injecting a fake parser for it.
 rdflib>=7.5,<8
 pyoxigraph>=0.5,<0.6
+
+# OBO Flat File parser for `tools/__tests__/test_export_interop.py`: the test writes the `.obo`
+# document produced by `cortex-export` and reads it back with a foreign implementation (`obonet`)
+# rather than asserting our own text shape. Declared, not skipped, for the same reason as the
+# writers above.
+obonet>=1.4,<2

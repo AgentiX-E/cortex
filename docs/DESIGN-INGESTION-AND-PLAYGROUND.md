@@ -1,6 +1,6 @@
 # Ingestion and playground: extraction as a carrier, judgement in the kernel, a portal over both
 
-**Status:** thirteen slices landed through round 183. Round 169: `@agentix-e/cortex-ingestion` exists as
+**Status:** the planned slices landed through round 184. Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -22,7 +22,11 @@ decoders (§4). Round 181: the ontology reasoning view lands in the portal (§7.
 built-in decoders (§4). Round 182: the browser card vault lands in the portal (§7.8) with a real
 Chromium probe across a restart and a server sync, closing E11, and `parquet` joins the built-in
 decoders (§4). Round 183: the cross-tab card vault lock lands in the portal (§7.8) closing E12, and
-`sql` joins the built-in decoders (§4).
+`sql` joins the built-in decoders (§4). Round 184: `@agentix-e/cortex-export` lands its first
+slice — twenty serialisers (RDF 1.1, OWL 2 three syntaxes, SKOS, SHACL, SPARQL results four formats,
+CSV/TSV, OKF v0.3, OBO 1.4 and OBO Graphs JSON), the export catalog and RFC 9110/6906 content
+negotiation (`docs/DESIGN-EXPORT.md`); `turtle` joins the built-in decoders (§4); and the portal
+serves `GET /api/export` over the capability map (§10).
 The Chinese plan and its progress table are in `cortex-docs` (`docs/PLAN-INGESTION-PLAYGROUND.md`).
 
 ## 1. What this document decides
@@ -108,6 +112,7 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `pdf`        | one block per page that carries text (`role: page`, `page` label) | —                                         | non-PDF header, encryption, unresolved reference, malformed object/stream/dictionary/CMap/filter (decode-failed); page tree with a cycle or missing page; no text at all (`empty`) |
 | `parquet`    | one row per row-group row (`role: row`, `id: row-N`) | column name → printed value                | missing `PAR1` magic; nested, repeated or INT96 columns; external column files; non-PLAIN dictionary pages; Data Page V2; unsupported encoding or codec; malformed Thrift, RLE, Snappy or gzip (named) |
 | `sql`        | one chunk per statement (`symbol` for `CREATE`, `block` for `COMMENT ON`) | `CREATE TABLE`: column name → declaration text; view: name, query (and columns); index: name, table, columns, unique; enum: name, values; comment: target, comment | unsupported statement (`INSERT`, `SELECT`, `ALTER`, `DROP`, …) and every malformed statement, refused by name while other statements still decode |
+| `turtle`     | one `symbol` chunk per triple | — | `@prefix`/`@base` and SPARQL `PREFIX`/`BASE`, IRIREF with `\u`/`\U` escapes, prefixed names, `a`, `;`, `,`, blank node labels, empty `[]`, short single/double-quoted strings, `^^` datatypes, language tags, numeric and boolean literals; long strings, `[ … ]` property lists, collections and malformed statements refused by name |
 
 `csv` and `tsv` are one implementation (`createDelimitedAdapter`): the format is a declaration of
 name, delimiter and extensions. `html` keeps the raw inner markup as the chunk's text because the
@@ -221,6 +226,28 @@ parenthesis; type parameters, defaults and generated expressions beyond the cons
 and `CREATE TYPE` forms other than `AS ENUM`. SQLite is the interoperability witness:
 `test_sql_interop.py` runs the same schema through `sqlite3` and the CLI and compares table names,
 columns, index and view names.
+
+`turtle` is the fourteenth decoder: a Turtle 1.1 subset kept on code points, one `symbol` chunk per
+triple. The tokenizer handles comments, IRIREF (with `\u`/`\U` escapes checked for range and
+surrogates), prefixed names (a trailing `.` is not part of the local name), blank node labels, short
+strings with escapes, language tags, `^^` datatypes, numeric literals classified as
+`xsd:integer`/`xsd:decimal`/`xsd:double`, booleans, `a`, `@prefix`/`@base` and the SPARQL-style
+`PREFIX`/`BASE`, and the punctuation `. ; , [ ] ( )`. Prefix maps resolve each prefixed name; a
+relative IRI resolves against the last `@base` by simple prefix replacement (a base path other than
+a trailing replacement, an absolute-path IRI and a relative IRI without a base are refused by name).
+A statement becomes one chunk per predicate-object pair with `labels { subject, predicate, object,
+objectKind?, objectDatatype?, objectLanguage? }` — `objectKind` is `iri`, `blank` or `literal`, and
+the span covers the subject through the object for the first triple of a block, the predicate
+through the object after `;`, and the object alone after `,`, with `text` equal to the code-point
+slice. A failing statement is refused as a unit (`decode-failed 'turtle: …'`) and decoding resumes
+after its `.`; a tokenizer failure refuses the whole source; a source with no triples is `empty`.
+Not supported and refused by name: long strings (`"""`/`'''`), `[ … ]` property lists (only the
+empty `[]` anonymous node is accepted), collections `( … )`, a literal subject, an unknown prefix
+and malformed escapes. RDF semantics beyond the surface — blank node identity across documents,
+language-tag normalisation, datatype validation and full RFC 3986 base resolution — stay in
+`cortex-core`. Measured by `turtle.test.ts` (12 tests) and `test_export_interop.py`, which feeds a
+Turtle export from `cortex-export` back through the decoder and compares the rebuilt graph to
+rdflib's parse of the same document; rdflib also parses the export itself and asserts isomorphism.
 
 Every chunk's `text` is the exact code-point substring its `span` names. `checkSpanText` enforces
 `span.end - span.start === codePointLength(text)` at the ingest boundary, and `ingest` refuses a
@@ -980,28 +1007,39 @@ ON` statements, refuses an `INSERT` without hiding the table before it and refus
 constraint by name. The remaining portal surface (server authentication) stays open; the extractive
 question is the portal's floor until the LLM proposer path is wired.
 
-## 10. Status after round 183
+## 10. Status after round 184
 
-- Packages: `packages/cortex-ingestion` — 298 tests / 26 files, 100% on every executable file
-  (thirteen built-in decoders; the `sql` decoder added this round, `sql.test.ts` 27);
+- Packages: `packages/cortex-ingestion` — 310 tests / 27 files, 100% on every executable file
+  (fourteen built-in decoders; the `turtle` decoder added this round, `turtle.test.ts` 12);
   `cortex-core` — 114 files / 2,731 tests, kernel manifest 73 guaranteed exports and 124 capability
-  rows. `packages/cortex-playground` — 207 tests / 17 files (`card-vault.test.ts` 25, the
-  cross-tab lock tests added this round; the `server.test.ts` approval tests pin their clock at
-  `2026-12-26T12:00:00Z` so an expiry that passed on the wall clock cannot fail a decision that is
-  meant to be valid; `reasoning.test.ts` 10, `reasoning-view.test.ts` 6, `server.test.ts` 22,
+  rows. `packages/cortex-export` — 99 tests / 7 files, 100% on statements, branches, functions
+  and lines for every executable module (`terms`, `rdf`, `owl`, `vocab`, `results`, `documents`,
+  `registry`; the barrel `index.ts` is nothing-to-execute); twenty formats and the negotiation
+  catalog, with `docs/DESIGN-EXPORT.md` as its design. `packages/cortex-playground` — 211 tests /
+  17 files (`server.test.ts` 26, the four export-route tests added this round; the approval tests
+  pin their clock at `2026-12-26T12:00:00Z` so an expiry that passed on the wall clock cannot fail
+  a decision that is meant to be valid; `reasoning.test.ts` 10, `reasoning-view.test.ts` 6,
   `qa.test.ts` 9, `qa-view.test.ts` 5, `cards.test.ts` 20, `cards-view.test.ts` 4,
   `card-store.test.ts` 5, `queue.test.ts` 24, `store.test.ts` 5, `upload.test.ts` 13,
   `agui.test.ts` 16, `approval.test.ts` 16, `capability-map.test.ts` 6, `components.test.ts` 18,
-  `portal.test.ts` 3), 100% on statements, branches, functions and lines for all executable modules;
-  the two barrels `index.ts` and `src/node/index.ts` are recorded as nothing-to-execute.
+  `card-vault.test.ts` 25, `portal.test.ts` 3), 100% on statements, branches, functions and lines
+  for all executable modules; the two barrels `index.ts` and `src/node/index.ts` are recorded as
+  nothing-to-execute.
 - Transport: `@agentix-e/cortex-playground/node` (a Node-only subpath, guarded as a control entry by
   `entry-guard.mjs`; the root entry stays portable) exposes `openQueueFile`, `openCardFile`,
-  `createPlaygroundHandler` and `startPlaygroundServer`. The HTTP routes are `GET /`,
-  `GET /api/capabilities`, `POST /api/upload?name=`, `POST /api/qa`, `POST /api/reasoning`,
-  `GET /api/approvals`, `POST /api/approvals` (pause, SSE), `POST /api/approvals/:id/decisions`
-  (resume, SSE) and, when a card store is wired, `GET /cards`, `GET /api/cards`, `POST /api/cards`,
-  `POST /api/cards/forget` and `POST /api/cards/sync`; bodies cap at 1 MiB; approval and card files
-  are written through `<file>.tmp` + rename (`node/io.ts`) and parsed back with named errors.
+  `capabilityGraph`, `createPlaygroundHandler` and `startPlaygroundServer`. The HTTP routes are
+  `GET /`, `GET /api/capabilities`, `GET /api/export` (the capability map as an exported document:
+  `?format=` or `Accept` negotiation, `?variant=`), `POST /api/upload?name=`, `POST /api/qa`,
+  `POST /api/reasoning`, `GET /api/approvals`, `POST /api/approvals` (pause, SSE),
+  `POST /api/approvals/:id/decisions` (resume, SSE) and, when a card store is wired, `GET /cards`,
+  `GET /api/cards`, `POST /api/cards`, `POST /api/cards/forget` and `POST /api/cards/sync`; bodies
+  cap at 1 MiB; approval and card files are written through `<file>.tmp` + rename (`node/io.ts`)
+  and parsed back with named errors. `capabilityGraph(tiles)` writes one `cx:Capability`
+  (`https://cortex.local/capability/<id>`) per tile with `rdf:type`, `rdfs:label`, `cx:state`,
+  `cx:gated`, `cx:d1`–`cx:d4` and `cx:site`; the export route answers `content-type`,
+  `content-disposition`, `x-cortex-export-format` and `x-cortex-export-variant`, and refuses an
+  unknown format, a non-graph format, an unknown variant (400) or an unacceptable `Accept` (406)
+  by name.
 - Ontology reasoning: `reasoning.ts` computes each class's `subClassOf` ancestors (iterative walk
   with a `seen` set, cycles reported in `cyclic` and not counted as self-ancestry), inherited
   properties whose `domain` is the class or an ancestor, the `links` total and the `undeclared`
@@ -1063,20 +1101,25 @@ question is the portal's floor until the LLM proposer path is wired.
   `test_parquet_interop.py` runs it over four pyarrow-written files (uncompressed PLAIN, Snappy
   with dictionaries and nulls, gzip across several row groups, and a truncated footer refused by
   name), and `test_sql_interop.py` runs one DDL schema through SQLite and the CLI and compares the
-  tables, columns, index and view names.
-- Export census: the published playground and ingestion names are the `playground-surface` and
-  `ingestion-*` debt groups; the totals are 1,297 orphans in 33 groups (three new names this round:
-  `CardVaultLock`, `WebLockManagerLike` and `webLockPort`, recorded in the `playground-surface`
-  rationale, while no name left the list); every new runtime export has a caller in the suite, a
-  package README example, a tool, or its recorded rationale.
-- Gates: `manual:check` 11 pages / 107 examples; `install-smoke` 7 packages / 1,245 files / 5,405 KiB
-  (ingestion 108 files 226 KiB, playground 63 files 131 KiB); coverage gate 381 files on four
-  dimensions (27 exempt, 0 ratcheted); capability ledger 44 rows, 0 gap; `pnpm check` exit 0.
+  tables, columns, index and view names, and `test_export_interop.py` reads the twenty-format
+  export through rdflib (graph isomorphism for four RDF syntaxes, datasets for TriG/N-Quads,
+  result parsers for SPARQL JSON/XML/CSV/TSV), PyYAML (OKF frontmatter) and obonet (OBO flat
+  file), then feeds the Turtle export back through `turtleAdapter` for an isomorphic round-trip.
+- Export census: the published export, playground and ingestion names are the `export-surface`,
+  `playground-surface` and `ingestion-*` debt groups; the totals are 1,345 orphans in 34 groups
+  (48 new names in the new `export-surface` group — the export value types and per-format
+  renderers — plus `capabilityGraph` in `playground-surface`; `cortex-core: BlankNode` left the
+  list because the export package imports it); every new runtime export has a caller in the suite,
+  a package README example, a tool, or its recorded rationale.
+- Gates: `manual:check` 12 pages / 110 examples; `install-smoke` 8 packages / 1,311 files / 5,506
+  KiB (export 63 files 81 KiB, ingestion 111 files 242 KiB, playground 63 files 135 KiB);
+  coverage gate 401 files on four dimensions (28 exempt, 0 ratcheted); capability ledger 44 rows,
+  0 gap; `pnpm check` exit 0.
 - Not yet: cross-device transport, encryption at rest and linking cards to `cortex-memory` records
   (the browser vault persists one replica locally, locks one row across tabs and syncs over HTTP);
   a lock timeout, `steal` or liveness query on the Web Locks port; authentication or multi-tenant
   isolation on the server; resumable streams (a dropped SSE stream is re-run under a new run id,
-  per AG-UI); the LLM proposer path and generative answers; decoders beyond the thirteen built-in
+  per AG-UI); the LLM proposer path and generative answers; decoders beyond the fourteen built-in
   formats (DSN, Wiki, CodeGraph, plan traces), SQL statements other than `CREATE`/`COMMENT ON`
   (ALTER, DROP, SELECT, CTAS, PL/pgSQL bodies), Parquet nested schemas, repeated columns, Data Page
   V2, INT96 and codecs beyond UNCOMPRESSED/SNAPPY/GZIP, PDF font programs, geometric
