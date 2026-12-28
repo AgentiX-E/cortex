@@ -190,7 +190,16 @@ const PLAN = {
   // entry, which is expected to reach `node:http` -- a clean report there would mean the walk
   // stopped following the relative imports.
   'packages/cortex-playground': [
-    { entry: 'src/index.ts', portable: true },
+    // The root barrel is portable (no `node:` builtin, no server-only module) and until round 198 it
+    // stayed under the default 300 KiB budget without naming one. Round 199 added the XTM topic-map
+    // inspection (the projection, the view component, the page renderer, the studio form and the
+    // route wiring) and the closure crossed that default at 312,479 B (305 KiB); by the same 1.08
+    // headroom rule the other entries use, 305 x 1.08 = 329.4 KiB, recorded as 329.
+    {
+      entry: 'src/index.ts',
+      portable: true,
+      budget: 329 * 1024,
+    },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],
   // The io package is the pure exchange layer: bytes-in-chunks-out and values-in-text-out, no
@@ -230,8 +239,10 @@ const PLAN = {
       // 104 files, 1,071,688 B (1046 KiB); 1046 x 1.08 = 1,129.68 KiB, recorded as 1129.
       // Round 198 added the SWRL rule reader (three concrete syntaxes, shared canonical AST,
       // safeness checks) and its adapter: 106 files, 1,114,331 B (1088 KiB);
-      // 1088 x 1.08 = 1,175.04 KiB, recorded as 1175.
-      budget: 1175 * 1024,
+      // 1088 x 1.08 = 1,175.04 KiB, recorded as 1175. Round 199 added the XTM topic-map reader
+      // (`topicmaps/xtm.ts`) and its adapter: 108 files, 1,153,786 B (1,126 KiB);
+      // 1126 x 1.08 = 1,216.08 KiB, recorded as 1216.
+      budget: 1216 * 1024,
     },
     {
       entry: 'src/ingestion/index.ts',
@@ -249,9 +260,11 @@ const PLAN = {
       // Round 197 added the RIF rule reader and its adapter: 83 files, 949,759 B (927 KiB);
       // 927 x 1.08 = 1001.16 KiB, recorded as 1001. Round 198 added the SWRL rule reader and
       // its adapter: 85 files, 992,402 B (969 KiB); 969 x 1.08 = 1046.52 KiB, recorded as 1046.
+      // Round 199 added the XTM topic-map reader and its adapter: 87 files, 1,031,857 B (1,007 KiB);
+      // 1007 x 1.08 = 1,087.56 KiB, recorded as 1087.
       // An accidental dependency (an ONNX runtime or a native driver) is orders of
       // magnitude over this; a node: builtin fails the portable walk before size is consulted.
-      budget: 1046 * 1024,
+      budget: 1087 * 1024,
     },
     { entry: 'src/export/index.ts', portable: true },
   ],

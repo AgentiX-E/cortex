@@ -30,6 +30,17 @@ import type {
   RifTermView,
 } from './rif.js';
 import { swrlComponent } from './swrl-view.js';
+import { xtmComponent } from './xtm-view.js';
+import type {
+  XtmAssociationView,
+  XtmNameView,
+  XtmOccurrenceView,
+  XtmReading,
+  XtmRefView,
+  XtmRoleView,
+  XtmTopicView,
+  XtmVariantView,
+} from './xtm.js';
 import type {
   SwrlAtomView,
   SwrlLitView,
@@ -977,4 +988,144 @@ export function renderSwrlPage(reading: SwrlReading): string {
   const body =
     '<main class="pg-portal">' + `<h1>SWRL rules</h1>${file}${view.html}${content}` + '</main>';
   return documentOf(`Cortex playground — SWRL rules: ${reading.fileName}`, body);
+}
+
+function xtmRefText(ref: XtmRefView): string {
+  if (ref.k === 'si') return `subject identifier <${ref.v}>`;
+  if (ref.k === 'sl') return `subject locator <${ref.v}>`;
+  return `<${ref.v}>`;
+}
+
+function xtmRefsText(refs: readonly XtmRefView[]): string {
+  return refs.map(xtmRefText).join(', ');
+}
+
+function xtmCodeList(values: readonly string[]): string {
+  return values.map((value) => `<code>${escapeHtml(value)}</code>`).join(', ');
+}
+
+function xtmVariantText(variant: XtmVariantView): string {
+  return `${JSON.stringify(variant.value)} (${variant.datatype}) [${xtmRefsText(variant.scope)}]`;
+}
+
+function xtmNameText(name: XtmNameView): string {
+  const notes: string[] = [];
+  if (name.types.length > 0) notes.push(`type: ${xtmRefsText(name.types)}`);
+  if (name.scope.length > 0) notes.push(`scope: ${xtmRefsText(name.scope)}`);
+  const head = JSON.stringify(name.value);
+  return notes.length === 0 ? head : `${head} (${notes.join('; ')})`;
+}
+
+function xtmOccurrenceText(occurrence: XtmOccurrenceView): string {
+  const notes = [`datatype: ${occurrence.datatype}`, `type: ${xtmRefsText(occurrence.types)}`];
+  if (occurrence.scope.length > 0) notes.push(`scope: ${xtmRefsText(occurrence.scope)}`);
+  return `${JSON.stringify(occurrence.value)} (${notes.join('; ')})`;
+}
+
+function xtmTopicCard(topic: XtmTopicView): string {
+  const title =
+    topic.id === undefined ? '' : ` <span class="pg-kind">id ${escapeHtml(topic.id)}</span>`;
+  const rows: string[] = [];
+  if (topic.itemIdentities.length > 0) {
+    rows.push(`<dt>item identities</dt><dd>${xtmCodeList(topic.itemIdentities)}</dd>`);
+  }
+  if (topic.subjectIdentifiers.length > 0) {
+    rows.push(`<dt>subject identifiers</dt><dd>${xtmCodeList(topic.subjectIdentifiers)}</dd>`);
+  }
+  if (topic.subjectLocators.length > 0) {
+    rows.push(`<dt>subject locators</dt><dd>${xtmCodeList(topic.subjectLocators)}</dd>`);
+  }
+  if (topic.types.length > 0) {
+    rows.push(`<dt>types</dt><dd>${escapeHtml(xtmRefsText(topic.types))}</dd>`);
+  }
+  if (topic.names.length > 0) {
+    const items = topic.names
+      .map((name) => {
+        const variants =
+          name.variants.length === 0
+            ? ''
+            : '<ul class="pg-xtm-variants">' +
+              name.variants
+                .map((variant) => `<li>${escapeHtml(xtmVariantText(variant))}</li>`)
+                .join('') +
+              '</ul>';
+        return `<li>${escapeHtml(xtmNameText(name))}${variants}</li>`;
+      })
+      .join('');
+    rows.push(`<dt>names</dt><dd><ul class="pg-xtm-names">${items}</ul></dd>`);
+  }
+  if (topic.occurrences.length > 0) {
+    const items = topic.occurrences
+      .map((occurrence) => `<li>${escapeHtml(xtmOccurrenceText(occurrence))}</li>`)
+      .join('');
+    rows.push(`<dt>occurrences</dt><dd><ul class="pg-xtm-occurrences">${items}</ul></dd>`);
+  }
+  return (
+    `<section class="pg-xtm-card"><h3 class="pg-xtm-title">Topic ${escapeHtml(String(topic.ordinal))}` +
+    `${title}</h3><dl class="pg-xtm-fields">${rows.join('')}</dl></section>`
+  );
+}
+
+function xtmRoleText(role: XtmRoleView): string {
+  return `${xtmRefsText(role.types)} → ${xtmRefText(role.player)}`;
+}
+
+function xtmAssociationCard(association: XtmAssociationView): string {
+  const rows: string[] = [`<dt>types</dt><dd>${escapeHtml(xtmRefsText(association.types))}</dd>`];
+  if (association.scope.length > 0) {
+    rows.push(`<dt>scope</dt><dd>${escapeHtml(xtmRefsText(association.scope))}</dd>`);
+  }
+  const roles = association.roles
+    .map((role) => `<li>${escapeHtml(xtmRoleText(role))}</li>`)
+    .join('');
+  rows.push(`<dt>roles</dt><dd><ul class="pg-xtm-roles">${roles}</ul></dd>`);
+  return (
+    `<section class="pg-xtm-card"><h3 class="pg-xtm-title">Association ${escapeHtml(String(association.ordinal))}` +
+    `</h3><dl class="pg-xtm-fields">${rows.join('')}</dl></section>`
+  );
+}
+
+function xtmDocumentSection(reading: Extract<XtmReading, { ok: true }>): string {
+  const fields: string[] = [];
+  if (reading.itemIdentities.length > 0) {
+    fields.push(`<dt>item identities</dt><dd>${xtmCodeList(reading.itemIdentities)}</dd>`);
+  }
+  if (reading.mergeMaps.length > 0) {
+    fields.push(`<dt>merge maps</dt><dd>${xtmCodeList(reading.mergeMaps)}</dd>`);
+  }
+  if (fields.length === 0) return '';
+  return `<h2>Topic map</h2><dl class="pg-xtm-fields">${fields.join('')}</dl>`;
+}
+
+/**
+ * Render one XTM reading to HTML: the summary panel, the document item identities and merge maps,
+ * one card per topic (identities, types, names with variants, occurrences) and one card per
+ * association (types, scope, roles), plus any remaining refusals. Every field value is escaped as
+ * text. A reading without topics or associations or a refused upload shows its empty state.
+ */
+export function renderXtmPage(reading: XtmReading): string {
+  const view = renderComponent(xtmComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the xtm view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The file did not decode.</p>' + refusalList(reading.refusals);
+  } else {
+    const topics =
+      reading.topics.length === 0
+        ? '<p class="pg-empty">No topic was decoded.</p>'
+        : `<h2>Topics</h2><div class="pg-xtm-topics">${reading.topics.map(xtmTopicCard).join('')}</div>`;
+    const associations =
+      reading.associations.length === 0
+        ? '<p class="pg-empty">No association was decoded.</p>'
+        : `<h2>Associations</h2><div class="pg-xtm-associations">${reading.associations.map(xtmAssociationCard).join('')}</div>`;
+    content = xtmDocumentSection(reading) + topics + associations + refusalList(reading.refusals);
+  }
+  const body =
+    '<main class="pg-portal">' + `<h1>XTM topic map</h1>${file}${view.html}${content}` + '</main>';
+  return documentOf(`Cortex playground — XTM topic map: ${reading.fileName}`, body);
 }

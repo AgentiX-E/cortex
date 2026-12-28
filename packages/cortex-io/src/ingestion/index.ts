@@ -161,6 +161,20 @@ export type {
   SwrlSyntax,
   SwrlVar,
 } from './rules/swrl.js';
+export { xtmAdapter } from './adapters/structured/xtm.js';
+export { looksLikeXtm, readXtm } from './topicmaps/xtm.js';
+export type {
+  XtmAssociation,
+  XtmDocument,
+  XtmName,
+  XtmOccurrence,
+  XtmRef,
+  XtmRefKind,
+  XtmRole,
+  XtmTopic,
+  XtmVariant,
+  XtmVersion,
+} from './topicmaps/xtm.js';
 export { rdfxmlAdapter } from './adapters/structured/rdfxml.js';
 export { jsonldAdapter, decodeJsonLd } from './adapters/structured/jsonld.js';
 export { rdfaAdapter } from './adapters/structured/rdfa.js';

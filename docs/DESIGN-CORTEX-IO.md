@@ -99,6 +99,17 @@ literal), checks safeness (`unsafe variable ?x`) and an empty head, and `src/ing
 emits one `symbol` chunk per accepted rule; the 9 official submission files plus 20 constructed cases
 and 3 probes read back as 21 decoded files and 25 rules with 0 span-contract violations, the 3
 syntaxes consistent, 32/32 detected, 12 refusals by name and 0 non-SWRL claims among 80 probes (§4, §6).
+Round 199 adds the thirty-seventh built-in decoder, `xtm` (Topic Maps XML 2.0/2.1,
+ISO/IEC 13250-3): `src/ingestion/topicmaps/xtm.ts` reads both versions over the positioned XML
+tree — document-level `itemIdentity`/`mergeMap`/`reifier`, XTM 2.0 `topic@id` and `#fragment`
+references against XTM 2.1 `subjectIdentifierRef`/`subjectLocatorRef`/`reifier` elements, names
+with variants, occurrences (`resourceRef`/`resourceData`, `xsd:string` default, `xsd:anyURI`
+resolved against the document IRI, `xsd:anyType` refused), associations and roles — validates
+item-identifier conflicts, topic identity unions, `reifier` uniqueness and strict variant scopes,
+folds equivalent statements, and `src/ingestion/adapters/structured/xtm.ts` emits the `topicmap`
+block, one `symbol` per topic and per association; the `heuer/cxtm` corpus reads back as 176
+fixture files (161 valid, 13 invalid, 2 probes) with 161/161 oracle-equal documents, 13/13
+refusals by name and 0 span-contract violations (§4, §6).
 
 ## 1. Why one package instead of two
 
@@ -124,10 +135,11 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-six built-ins) |
-| `src/ingestion/adapters/` | The thirty-six built-in decoders |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-seven built-ins) |
+| `src/ingestion/adapters/` | The thirty-seven built-in decoders |
 | `src/ingestion/rdf/` | The shared positioned Turtle reader, the R2RML mapping reader, the SKOS vocabulary reader with entailments, the SHACL shapes reader and the shared vocabulary probes for both domain projections |
 | `src/ingestion/rules/` | The rule readers: the RIF Core reader (Presentation Syntax lexer and parser, RIF/XML front-end, canonical formula tree, safeness and free-variable checks) and the SWRL reader (XML, RDF and human-readable syntaxes over one canonical atom tree, safeness and class-description checks) |
+| `src/ingestion/topicmaps/` | The XTM reader: positioned XML tree over XTM 2.0/2.1, identity unions (item identifiers, subject identifiers, subject locators), names/variants/occurrences/associations, statement-signature folding and reifier/scope checks |
 | `src/ingestion/derived/` | Positioned readers for the derived inputs: shared JSON value helpers, the CodeGraph envelope reader, the agent-trace JSON/OTLP/JSONL reader and the OBO Graphs document reader |
 | `src/ingestion/owl/` | The shared OWL 2 structural model, Functional-Style and XML serialization parsers, and the OWL 2 Mapping to RDF Graphs mapper |
 | `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution, the positioned XML tree reader, the positioned RFC 8259 JSON reader, the block-subset YAML reader and the OKF v0.3 concept reader |
@@ -144,7 +156,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -157,17 +169,17 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — thirty-six built-in formats.** Twenty-five input families are in scope for the product
+**Input — thirty-seven built-in formats.** Twenty-five input families are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
 (CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
-traces and Open Knowledge Format. Nineteen are implemented as graph/ontology/derived decoders
+traces and Open Knowledge Format. Twenty are implemented as graph/ontology/derived decoders
 (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`,
-`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`), four as SPARQL
+`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`), four as SPARQL
 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus
 formats (`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`,
-`pdf`, `parquet`, `sql`) cover the table and document side — thirty-six built-in decoders in
+`pdf`, `parquet`, `sql`) cover the table and document side — thirty-seven built-in decoders in
 total. The two derived-knowledge families,
 CodeGraph and agent behaviour traces, ship as `codegraph` and `agent-trace`; their meaning and
 boundaries remain documented in `docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`.
@@ -464,6 +476,36 @@ span-contract violations, 21/21 oracle-equal and 32/32 detected, 12 refusals by 
 three upstream examples that use an unsupported class description or violate safeness, 3 syntaxes
 consistent and 0 non-SWRL claims among 80 probes — `tools/swrl-suite.py`, `evidence/swrl.json`.
 
+**XTM input.** `xtm` reads Topic Maps XML 2.0/2.1 (ISO/IEC 13250-3) over the positioned XML tree
+(`src/ingestion/topicmaps/xtm.ts`). The root `topicMap` requires a `version` of `2.0` or `2.1`,
+optional `reifier`/`itemIdentity` children and `mergeMap` children before any topic or association;
+a `mergeMap` is recorded by href and never loaded. In XTM 2.0 a topic must carry an `id` (an XML
+ID) and a topic reference `href` must include a `#` fragment; XTM 2.1 adds the
+`subjectIdentifierRef`, `subjectLocatorRef` and `reifier` elements, and a topic has exactly one of
+the four identity forms (`id`, item identifier, subject identifier, subject locator). Topics carry
+names (each with an optional type, scope and variants), occurrences (`resourceRef` or
+`resourceData`, the datatype defaulting to `xsd:string`, `xsd:anyURI` resolved against the document
+IRI and `xsd:anyType` refused), types (`instanceOf`) and scopes; associations carry types, scope
+and roles. Topics are unified by item identifiers, ids, subject identifiers and subject locators
+(union-find), item identifiers shared across kinds are refused (`item identifier "…" is shared by
+a topic map and a topic`), `reifier` names must be unique over the folded statements, a variant
+scope must be a strict superset of its name scope, equivalent names/variants/occurrences/roles/
+associations fold by signature, and every structural defect is refused as `xtm: …` rather than
+thrown. `src/ingestion/adapters/structured/xtm.ts` emits the `topicmap` block (the root open tag)
+and one `symbol` chunk per topic (`topic-N`) and per association (`association-N`) sorted by span
+start, with `xtmElement`, `xtmVersion`, optional `xtmId`/`xtmIndex` and the compact JSON lists
+`xtmItemIdentities`, `xtmMergeMaps`, `xtmSubjectIdentifiers`, `xtmSubjectLocators`, `xtmTypes`,
+`xtmNames`, `xtmOccurrences`, `xtmRoles`, `xtmScope`. The detector scores a `.xtm` hint at 0.97 and
+the XTM namespace declaration on a `topicMap` root at 0.96; XTM 1.0 (another namespace) and plain
+XML stay theirs. Acceptance reads the `heuer/cxtm` corpus — 176 files (161 valid, 13 invalid, 2
+probes): 161/161 valid documents decode to 146 topics and 46 associations (57 names, 24 variants,
+25 occurrences, 74 roles, 36 subject identifiers, 11 subject locators, 32 item identities, 13
+merge maps) with 0 span/id/order/label violations and 161/161 equal to an independent ElementTree
+oracle, 13/13 invalid documents refused by name, 176/176 SHA-256 matched, 161/161 detected by
+content and 149 by name hint (the 12 extensionless `.sub` documents carry no hint), and 0 of 82
+non-XTM probes claimed — `tools/xtm-suite.py`, `evidence/xtm.json`. Known limits: no full TMDM
+merge (`mergeMap` is not loaded), no `xsd:anyType`, no CXTM canonical numbering and no XTM 1.0.
+
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
 XML, CSV and TSV; tabular CSV and TSV; OKF v0.3 bundles with trust signals and `log.md`; OBO Flat
@@ -501,7 +543,9 @@ Every decoder and every serialiser is self-built; the package has exactly one ru
    `tools/okf-suite.py` independently of the `okf` decoder, and `rdflib` parses and projects the 63
 W3C R2RML mapping documents in `tools/r2rml-suite.py` independently of the `r2rml` reader, and
 `tools/swrl-suite.py` projects the 9 official SWRL files and 20 constructed cases with an independent
-Python `ElementTree` projection. They never ship.
+Python `ElementTree` projection, and `tools/xtm-suite.py` projects the 161 valid `heuer/cxtm`
+documents with an independent `ElementTree` oracle (an external corpus, not a W3C suite; no npm
+XTM parser is added, so `xtm` is self-built like the rest of the package). They never ship.
 
 If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
 injected port the host supplies, not a runtime dependency added to this package — the same pattern
@@ -509,9 +553,9 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 106 source files, 971 tests (864 ingestion + 107 export) in 70 test
+- `packages/cortex-io` — 108 source files, 1,004 tests (897 ingestion + 107 export) in 71 test
   files, 95/95/95/95 per-file coverage or better on every gated file (package mean
-  99.93/99.74/100.00/99.94), 100/100/100/100 on the JSON-LD reader, the XML tree
+  99.93/99.74/100.00/99.95), 100/100/100/100 on the JSON-LD reader, the XML tree
   reader, the five SPARQL result modules, the six RDFa modules, the five OWL 2 modules, the five
   derived-input modules, the six RDF/SKOS/SHACL modules, the three OBO Graphs modules, the three
   OKF modules and the two rule modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
@@ -519,8 +563,8 @@ injected port the host supplies, not a runtime dependency added to this package 
   `adapters/structured/rdfa.ts`, `owl/{types,rdf,functional,owlxml}.ts`,
   `adapters/structured/owl.ts`, `derived/{support,codegraph,trace,obographs}.ts`,
   `adapters/structured/{codegraph,agent-trace,obo-graphs}.ts`,
-  `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,r2rml,shacl,okf,swrl}.ts`,
-  `ingestion/rules/swrl.ts`, `text/{yaml,okf}.ts`; `ingestion/rdf/r2rml.ts` at 99.4/97.43/100/100, the uncovered branches
+  `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,r2rml,shacl,okf,swrl,xtm}.ts`,
+  `ingestion/rules/swrl.ts`, `ingestion/topicmaps/xtm.ts`, `text/{yaml,okf}.ts`; `ingestion/rdf/r2rml.ts` at 99.4/97.43/100/100, the uncovered branches
   defensive checks unreachable after the earlier refusals fire).
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,452/2,484 with zero
@@ -592,14 +636,24 @@ injected port the host supplies, not a runtime dependency added to this package 
   syntaxes consistent, 32/32 detected (31 name hints, 31 content, 31 claimed by `swrl`), 0 non-SWRL
   claims among 80 probes, 2/2 positive probes and 0 order/id/label mismatches.
   `tools/__tests__/test_swrl_suite.py` (13 tests) pins the helpers, the oracle and the reading.
+- XTM read-back (`tools/xtm-suite.py`, committed as `evidence/xtm.json` in `cortex-docs`): the
+  `heuer/cxtm` corpus, 176 files (161 valid, 13 invalid, 2 probes), 176/176 sha256 matched; the 161
+  valid documents decode to **146 topics and 46 associations (57 names, 24 variants, 25
+  occurrences, 74 roles, 36 subject identifiers, 11 subject locators, 32 item identities, 13 merge
+  maps)**, 0 span/id/order/label violations, 161/161 oracle-equal, the 13 invalid documents refused
+  by name (13/13), 161/161 detected by content and 149 by name hint (12 extensionless `.sub`
+  documents have none), 161/161 claimed by `xtm`, 0 non-XTM claims among 82 probes.
+  `tools/__tests__/test_xtm_suite.py` (8 tests) pins the helpers, the oracle and the reading.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
-  are portable closures with no `node:` builtin; round 198 rebudgets the first two by the 1.08 rule
-  from the new readings — `src/index.ts` 106 files, 1,114,331 B (1088 KiB) → 1,175 KiB, and
-  `src/ingestion/index.ts` 85 files, 992,402 B (969 KiB) → 1,046 KiB.
-- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 321 files, 812 KiB;
-  `cortex-playground` 111 files, 244 KiB; 7 packages, 1,506 files, 6,105 KiB).
+  are portable closures with no `node:` builtin; round 199 rebudgets the first two by the 1.08 rule
+  from the new readings — `src/index.ts` 108 files, 1,153,786 B (1,126 KiB) → 1,216 KiB, and
+  `src/ingestion/index.ts` 87 files, 1,031,857 B (1,007 KiB) → 1,087 KiB (the playground root
+  entry crosses its 300 KiB default at 312,479 B and records 329 KiB; `src/node/index.ts` is a
+  control entry and carries no budget).
+- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 327 files, 838 KiB;
+  `cortex-playground` 117 files, 256 KiB; 7 packages, 1,518 files, 6,145 KiB).
 
 ## 7. What the merge changed outside the package
 
@@ -615,8 +669,8 @@ injected port the host supplies, not a runtime dependency added to this package 
   with the export model's `OkfVerification`; round 196: 1,388 orphans after the R2RML reader's
   `R2rmlMapping` and the portal's nine R2RML surface names; round 197: 1,400 orphans after the
   RIF reader and portal surface; round 198: 1,411 orphans after the SWRL reader and portal
-  surface); the coverage baseline re-keys the moved files and exempts the new
-  root barrel.
+  surface; round 199: 1,422 orphans after the XTM reader and portal surface); the coverage baseline
+  re-keys the moved files and exempts the new root barrel.
 - `packages/cortex-ingestion` and `packages/cortex-export` no longer exist in the tree. Historical
   design documents keep their package names: `docs/DESIGN-INGESTION-AND-PLAYGROUND.md` and
   `docs/DESIGN-EXPORT.md` describe the two halves, which now live at `src/ingestion/` and

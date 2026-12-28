@@ -1,0 +1,2 @@
+Topic maps are a standard for representing knowledge about topics and the relationships between them.
+This prose mentions the topic name and associations but is not an XTM document.

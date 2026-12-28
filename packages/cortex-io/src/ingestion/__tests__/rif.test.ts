@@ -1271,7 +1271,7 @@ describe('rif registry', () => {
       hasConnector: false,
       hasBinding: false,
     });
-    expect(registry.capabilities()).toHaveLength(36);
+    expect(registry.capabilities()).toHaveLength(37);
     const named = await ingest(
       { uri: 'rules.rifps', tenant: 'T', workspace: 'W' },
       { readSource: async () => bytesOf(PS) },

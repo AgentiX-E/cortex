@@ -1008,7 +1008,7 @@ describe('swrl registry', () => {
       hasConnector: false,
       hasBinding: false,
     });
-    expect(registry.capabilities()).toHaveLength(36);
+    expect(registry.capabilities()).toHaveLength(37);
     expect(registry.detectors().map((row) => row.id)).toContain('swrl-detector');
 
     const xml = ontology(imp(MINI_BODY, MINI_HEAD));

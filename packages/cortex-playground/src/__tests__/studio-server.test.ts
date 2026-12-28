@@ -765,6 +765,114 @@ describe('swrl routes', () => {
   });
 });
 
+const XTM_NS = 'http://www.topicmaps.org/xtm/';
+const XTM_DOC =
+  `<topicMap xmlns="${XTM_NS}" version="2.1">` +
+  '<topic id="t"><name><value>Alpha</value></name></topic>' +
+  '<association><type><topicRef href="#at"/></type>' +
+  '<role><type><topicRef href="#rt"/></type><topicRef href="#t"/></role>' +
+  '</association></topicMap>';
+
+describe('xtm routes', () => {
+  it('serves the no-script XTM form and reads a multipart upload', async () => {
+    const server = await serve();
+    const page = await fetch(`${server.url}/xtm`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const formHtml = await page.text();
+    expect(formHtml).toContain('action="/xtm"');
+    expect(formHtml).toContain('<input type="file" name="file" required>');
+    expect(formHtml).not.toContain('<script');
+
+    const form = new FormData();
+    form.set('file', new Blob([XTM_DOC], { type: 'text/xml' }), 'map.xtm');
+    const response = await fetch(`${server.url}/xtm`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await response.text();
+    expect(html).toContain('<h1>XTM topic map</h1>');
+    expect(html).toContain('<p class="pg-file">map.xtm</p>');
+    expect(html).toContain(
+      '<h3 class="pg-xtm-title">Topic 1 <span class="pg-kind">id t</span></h3>',
+    );
+    expect(html).toContain('&quot;Alpha&quot;');
+    expect(html).toContain('<h3 class="pg-xtm-title">Association 1</h3>');
+    expect(html).toContain('<li>&lt;#rt&gt; → &lt;#t&gt;</li>');
+  });
+
+  it('shows the empty state for a non-XTM upload and refuses a missing file', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set('file', new Blob([TURTLE], { type: 'text/turtle' }), 'plain.ttl');
+    const plain = await fetch(`${server.url}/xtm`, { method: 'POST', body: form });
+    expect(plain.status).toBe(200);
+    const html = await plain.text();
+    expect(html).toContain('No topic was decoded.');
+    expect(html).toContain('No association was decoded.');
+
+    const missing = await postRaw(`${server.url}/xtm`, rawForm(rawPart('note', 'x')));
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { error: string }).error).toBe(
+      'the form needs a "file" field',
+    );
+  });
+
+  it('answers the JSON xtm route for bytes and refuses a blank name', async () => {
+    const server = await serve();
+    const ok = await fetch(`${server.url}/api/xtm?name=${encodeURIComponent('map.xtm')}`, {
+      method: 'POST',
+      body: XTM_DOC,
+    });
+    expect(ok.status).toBe(200);
+    const payload = (await ok.json()) as {
+      xtm: {
+        ok: boolean;
+        fileName: string;
+        formatId: string;
+        version?: string;
+        topics: { ordinal: number; id?: string; names: { value: string }[] }[];
+        associations: { ordinal: number; roles: { player: { k: string; v: string } }[] }[];
+      };
+    };
+    expect(payload.xtm.ok).toBe(true);
+    expect(payload.xtm.fileName).toBe('map.xtm');
+    expect(payload.xtm.formatId).toBe('xtm');
+    expect(payload.xtm.version).toBe('2.1');
+    expect(payload.xtm.topics[0]).toMatchObject({
+      ordinal: 1,
+      id: 't',
+      subjectIdentifiers: [],
+      names: [{ value: 'Alpha' }],
+    });
+    expect(payload.xtm.associations[0]).toMatchObject({
+      ordinal: 1,
+      roles: [{ player: { k: 'topic', v: '#t' } }],
+    });
+
+    const refused = await fetch(`${server.url}/api/xtm?name=bad.xtm`, {
+      method: 'POST',
+      body: `<topicMap xmlns="${XTM_NS}" version="2.0"><topic/></topicMap>`,
+    });
+    expect(refused.status).toBe(200);
+    const refusedPayload = (await refused.json()) as {
+      xtm: { ok: boolean; refusals: { reason: string }[] };
+    };
+    expect(refusedPayload.xtm.ok).toBe(false);
+    expect(refusedPayload.xtm.refusals[0]?.reason).toBe('decode-failed');
+
+    for (const query of ['', '?name=', '?name=%20']) {
+      const bad = await fetch(`${server.url}/api/xtm${query}`, {
+        method: 'POST',
+        body: 'x',
+      });
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toBe(
+        'xtm needs a non-blank name query parameter',
+      );
+    }
+  });
+});
+
 const R2RML_DOC = [
   '@prefix rr: <http://www.w3.org/ns/r2rml#> .',
   '@prefix ex: <http://example.org/> .',

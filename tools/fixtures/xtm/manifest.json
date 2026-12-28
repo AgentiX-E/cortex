@@ -1,0 +1,1064 @@
+{
+  "source": "CXTM test suite: xtm2 and xtm21 directories of https://github.com/heuer/cxtm (commit cd165b150176c1d6842b37be9cc9051b40d4996b, public domain)",
+  "valid": [
+    "xtm2/in/association-binary-duplicate.xtm",
+    "xtm2/in/association-binary.xtm",
+    "xtm2/in/association-duplicate-iid.xtm",
+    "xtm2/in/association-duplicate-iid2.xtm",
+    "xtm2/in/association-duplicate-iid3.xtm",
+    "xtm2/in/association-duplicate-reified.xtm",
+    "xtm2/in/association-duplicate-reified2.xtm",
+    "xtm2/in/association-duplicate-reified3.xtm",
+    "xtm2/in/association-duplicate-reified4.xtm",
+    "xtm2/in/association-duplicate-role.xtm",
+    "xtm2/in/association-instanceof-duplicate.xtm",
+    "xtm2/in/association-instanceof-scope.xtm",
+    "xtm2/in/association-reifier.xtm",
+    "xtm2/in/association-scope.xtm",
+    "xtm2/in/association-ternary.xtm",
+    "xtm2/in/association.xtm",
+    "xtm2/in/empty.xtm",
+    "xtm2/in/itemid-association.xtm",
+    "xtm2/in/itemid-duplicate.xtm",
+    "xtm2/in/itemid-fragment.xtm",
+    "xtm2/in/itemid-name.xtm",
+    "xtm2/in/itemid-occurrence.xtm",
+    "xtm2/in/itemid-relative.xtm",
+    "xtm2/in/itemid-role.xtm",
+    "xtm2/in/itemid-tm.xtm",
+    "xtm2/in/itemid-variant.xtm",
+    "xtm2/in/itemid.xtm",
+    "xtm2/in/merge-itemid-with-association.xtm",
+    "xtm2/in/merge-itemid-with-names.xtm",
+    "xtm2/in/merge-itemid-with-occurrences.xtm",
+    "xtm2/in/merge-itemid-with-types.xtm",
+    "xtm2/in/merge-itemid-with-variants.xtm",
+    "xtm2/in/merge-itemid.xtm",
+    "xtm2/in/merge-subjid.xtm",
+    "xtm2/in/merge-subjloc.xtm",
+    "xtm2/in/merge-three-way.xtm",
+    "xtm2/in/mergemap-itemid.sub",
+    "xtm2/in/mergemap-itemid.xtm",
+    "xtm2/in/mergemap-loop.sub",
+    "xtm2/in/mergemap-loop.xtm",
+    "xtm2/in/mergemap-merge.sub",
+    "xtm2/in/mergemap-merge.xtm",
+    "xtm2/in/mergemap-ontopia-issue-28-2.sub",
+    "xtm2/in/mergemap-ontopia-issue-28-2.xtm",
+    "xtm2/in/mergemap-ontopia-issue-28.sub",
+    "xtm2/in/mergemap-ontopia-issue-28.xtm",
+    "xtm2/in/mergemap-tm-reifier.sub",
+    "xtm2/in/mergemap-tm-reifier.xtm",
+    "xtm2/in/mergemap.sub",
+    "xtm2/in/mergemap.xtm",
+    "xtm2/in/name-duplicate-iid.xtm",
+    "xtm2/in/name-duplicate-merge.xtm",
+    "xtm2/in/name-duplicate-reified.xtm",
+    "xtm2/in/name-duplicate-reified2.xtm",
+    "xtm2/in/name-duplicate-reified3.xtm",
+    "xtm2/in/name-duplicate-reified4.xtm",
+    "xtm2/in/name-duplicate.xtm",
+    "xtm2/in/name-escaping.xtm",
+    "xtm2/in/name-reifier.xtm",
+    "xtm2/in/name-scope-duplicate-merged.xtm",
+    "xtm2/in/name-scope-duplicate.xtm",
+    "xtm2/in/name-scope-multiple.xtm",
+    "xtm2/in/name-scope.xtm",
+    "xtm2/in/name-type-after-bad.xtm",
+    "xtm2/in/name-type-after.xtm",
+    "xtm2/in/name-type-before.xtm",
+    "xtm2/in/name-type-scope.xtm",
+    "xtm2/in/name-type.xtm",
+    "xtm2/in/name-unicode.xtm",
+    "xtm2/in/name.xtm",
+    "xtm2/in/occurrence-datatype-unknown.xtm",
+    "xtm2/in/occurrence-duplicate-iid.xtm",
+    "xtm2/in/occurrence-duplicate-iid2.xtm",
+    "xtm2/in/occurrence-duplicate-reifier.xtm",
+    "xtm2/in/occurrence-duplicate.xtm",
+    "xtm2/in/occurrence-reifier.xtm",
+    "xtm2/in/occurrence-resourcedata-uri-relative.xtm",
+    "xtm2/in/occurrence-resourcedata-uri.xtm",
+    "xtm2/in/occurrence-resourceref-relative.xtm",
+    "xtm2/in/occurrence-resourceref.xtm",
+    "xtm2/in/occurrence-scope-duplicate-merged.xtm",
+    "xtm2/in/occurrence-scope-duplicate.xtm",
+    "xtm2/in/occurrence-scope.xtm",
+    "xtm2/in/occurrence.xtm",
+    "xtm2/in/role-duplicate-iid.xtm",
+    "xtm2/in/role-duplicate-iid2.xtm",
+    "xtm2/in/role-duplicate-reified.xtm",
+    "xtm2/in/role-duplicate-reified2.xtm",
+    "xtm2/in/role-duplicate-reified3.xtm",
+    "xtm2/in/role-duplicate-reified4.xtm",
+    "xtm2/in/role-reifier.xtm",
+    "xtm2/in/subjid-duplicate.xtm",
+    "xtm2/in/subjid-escaping.xtm",
+    "xtm2/in/subjid-escaping2.xtm",
+    "xtm2/in/subjid-fragment.xtm",
+    "xtm2/in/subjid-relative.xtm",
+    "xtm2/in/subjid-sameas-itemid.xtm",
+    "xtm2/in/subjid.xtm",
+    "xtm2/in/subjloc-duplicate.xtm",
+    "xtm2/in/subjloc-fragment.xtm",
+    "xtm2/in/subjloc-multiple.xtm",
+    "xtm2/in/subjloc-relative.xtm",
+    "xtm2/in/subjloc.xtm",
+    "xtm2/in/tm-reifier.xtm",
+    "xtm2/in/topic-type-duplicate.xtm",
+    "xtm2/in/topic-type.xtm",
+    "xtm2/in/topic.xtm",
+    "xtm2/in/variant-datatype-unknown.xtm",
+    "xtm2/in/variant-duplicate-iid.xtm",
+    "xtm2/in/variant-duplicate-reifier.xtm",
+    "xtm2/in/variant-duplicate-reifier2.xtm",
+    "xtm2/in/variant-duplicate.xtm",
+    "xtm2/in/variant-inherit.xtm",
+    "xtm2/in/variant-reifier.xtm",
+    "xtm2/in/variant-resourcedata-uri.xtm",
+    "xtm2/in/variant-resourceref-relative.xtm",
+    "xtm2/in/variant-resourceref.xtm",
+    "xtm2/in/variant-scope-duplicate.xtm",
+    "xtm2/in/variant-scope-multiple.xtm",
+    "xtm2/in/variant.xtm",
+    "xtm21/in/association-reifier-element-sid.xtm",
+    "xtm21/in/association-reifier-element-slo.xtm",
+    "xtm21/in/association-reifier-element-topicref.xtm",
+    "xtm21/in/mergemap-ontopia-issue-28-2.sub",
+    "xtm21/in/mergemap-ontopia-issue-28-2.xtm",
+    "xtm21/in/mergemap-ontopia-issue-28.sub",
+    "xtm21/in/mergemap-ontopia-issue-28.xtm",
+    "xtm21/in/mergemap-tm-reifier-element-sid.sub",
+    "xtm21/in/mergemap-tm-reifier-element-slo.sub",
+    "xtm21/in/mergemap-tm-reifier-element-topicref.sub",
+    "xtm21/in/mergemap-tm-reifier-element.xtm",
+    "xtm21/in/name-reifier-element-sid.xtm",
+    "xtm21/in/name-reifier-element-slo.xtm",
+    "xtm21/in/name-reifier-element-topicref.xtm",
+    "xtm21/in/occurrence-reifier-element-sid.xtm",
+    "xtm21/in/occurrence-reifier-element-slo.xtm",
+    "xtm21/in/occurrence-reifier-element-topicref.xtm",
+    "xtm21/in/role-reifier-element-sid.xtm",
+    "xtm21/in/role-reifier-element-slo.xtm",
+    "xtm21/in/role-reifier-element-topicref.xtm",
+    "xtm21/in/tm-reifier-element-sid.xtm",
+    "xtm21/in/tm-reifier-element-slo.xtm",
+    "xtm21/in/tm-reifier-element-topicref.xtm",
+    "xtm21/in/tmapix-writer-omit-default-name-type-iid.xtm",
+    "xtm21/in/tmapix-writer-omit-default-name-type-name.xtm",
+    "xtm21/in/topic-merge-sid-eq-iid.xtm",
+    "xtm21/in/topic-merge-sid-eq-iid2.xtm",
+    "xtm21/in/topic-no-id-iid.xtm",
+    "xtm21/in/topic-no-id-sid.xtm",
+    "xtm21/in/topic-no-id-slo.xtm",
+    "xtm21/in/topic-type-element-sid.xtm",
+    "xtm21/in/topic-type-element-slo.xtm",
+    "xtm21/in/topic-type-multiple-elements.xtm",
+    "xtm21/in/topic-type-multiple-elements2.xtm",
+    "xtm21/in/topic-type-multiple-elements3.xtm",
+    "xtm21/in/topic-type-multiple-elements4.xtm",
+    "xtm21/in/topicref-no-fragment-id.xtm",
+    "xtm21/in/variant-reifier-element-sid.xtm",
+    "xtm21/in/variant-reifier-element-slo.xtm",
+    "xtm21/in/variant-reifier-element-topicref.xtm",
+    "xtm21/in/xtm-issue-2857.xtm"
+  ],
+  "invalid": [
+    "xtm2/invalid/id-invalid.xtm",
+    "xtm2/invalid/itemid-collision.xtm",
+    "xtm2/invalid/no-version.xtm",
+    "xtm2/invalid/reifier-collision.xtm",
+    "xtm2/invalid/reifier-elem-in-2.0.xtm",
+    "xtm2/invalid/role-duplicate-reified.xtm",
+    "xtm2/invalid/subjid-ref-in-2.0.xtm",
+    "xtm2/invalid/subjloc-ref-in-2.0.xtm",
+    "xtm2/invalid/topic-no-id.xtm",
+    "xtm2/invalid/topicref-no-fragment-id.xtm",
+    "xtm2/invalid/variant-missing-scope-duplicate.xtm",
+    "xtm21/invalid/reifier-el-and-attr.xtm",
+    "xtm21/invalid/topic-no-identity.xtm"
+  ],
+  "probes": ["probes/plain.txt", "probes/xtm10.xml"],
+  "files": [
+    {
+      "path": "probes/plain.txt",
+      "bytes": 182,
+      "sha256": "fa47e6a632635a7ddc8e1065b7e94286d046b7a152c2ca3220ab5468deeefa28"
+    },
+    {
+      "path": "probes/xtm10.xml",
+      "bytes": 357,
+      "sha256": "a9ed1ab1c2c88deba95fd8237fe6bcd8b5cf2e2cc482a112c3a2e385f65f8d43"
+    },
+    {
+      "path": "xtm2/in/association-binary-duplicate.xtm",
+      "bytes": 743,
+      "sha256": "acdf14eeadbae80a6d4805650a02643e74b70247310b4b412a4286af97df1bde"
+    },
+    {
+      "path": "xtm2/in/association-binary.xtm",
+      "bytes": 409,
+      "sha256": "5882a4825609ed9a6403a460c03b7dd1fdc4820e1e83c3b0e23d73924fc9e284"
+    },
+    {
+      "path": "xtm2/in/association-duplicate-iid.xtm",
+      "bytes": 585,
+      "sha256": "64273c7327cced757bfadc2043d902a0bb6d2271be45330893c957b9d825a359"
+    },
+    {
+      "path": "xtm2/in/association-duplicate-iid2.xtm",
+      "bytes": 630,
+      "sha256": "f6e6a6ffafed8030408480c49294dbed17c2cffba43467e2e4d836425e5aea0c"
+    },
+    {
+      "path": "xtm2/in/association-duplicate-iid3.xtm",
+      "bytes": 630,
+      "sha256": "45f47b48fa8221154c9fa560d4eeaccd7d095fcf579bc5cf501e4dab5c716072"
+    },
+    {
+      "path": "xtm2/in/association-duplicate-reified.xtm",
+      "bytes": 796,
+      "sha256": "29c57bf6921b51d8081895136613e4361c7846b9fd89c8ee7aa5412ccdaa832d"
+    },
+    {
+      "path": "xtm2/in/association-duplicate-reified2.xtm",
+      "bytes": 836,
+      "sha256": "b4feebd2d10d49893c5375148f634b3cb703878d57f9c35a86ffbea7ba796dd6"
+    },
+    {
+      "path": "xtm2/in/association-duplicate-reified3.xtm",
+      "bytes": 836,
+      "sha256": "b4feebd2d10d49893c5375148f634b3cb703878d57f9c35a86ffbea7ba796dd6"
+    },
+    {
+      "path": "xtm2/in/association-duplicate-reified4.xtm",
+      "bytes": 836,
+      "sha256": "41f165cdd3e3d6d17a8e07bc06ab4e30d6bf3520482e9cf3830ea8897a3980ed"
+    },
+    {
+      "path": "xtm2/in/association-duplicate-role.xtm",
+      "bytes": 651,
+      "sha256": "154803ddad478a5ebd39392981bf6d1c4dea3a77502f8402e7c73208b3d0b805"
+    },
+    {
+      "path": "xtm2/in/association-instanceof-duplicate.xtm",
+      "bytes": 862,
+      "sha256": "ff8d86b04d3ef1591217ed5cf1b229416875b4bec023e083fdcaeea82e74f36d"
+    },
+    {
+      "path": "xtm2/in/association-instanceof-scope.xtm",
+      "bytes": 820,
+      "sha256": "08dc0dabb82612999500e60de342e5f11d502eef9b2fdbf55780b837299d36c0"
+    },
+    {
+      "path": "xtm2/in/association-reifier.xtm",
+      "bytes": 304,
+      "sha256": "2a2bf470bd090595d5641d4f52c8302b5d11836b46573eba3b2e5524054f50ad"
+    },
+    {
+      "path": "xtm2/in/association-scope.xtm",
+      "bytes": 473,
+      "sha256": "23526b5a061e9005ccbf4be9f97268f9157622c174ddfe41447ea4c447f223d8"
+    },
+    {
+      "path": "xtm2/in/association-ternary.xtm",
+      "bytes": 530,
+      "sha256": "5841c6d69aaa9d69c24cd1deb76d0c1fc1f4fe6b7db989e29bafc56880cc6067"
+    },
+    {
+      "path": "xtm2/in/association.xtm",
+      "bytes": 285,
+      "sha256": "eb9bcb61de768f78cf86cf5b27ec190db3a0f038b896ce26e593b5c8c006211b"
+    },
+    {
+      "path": "xtm2/in/empty.xtm",
+      "bytes": 76,
+      "sha256": "b40e5d02289f58917df1ed5b0837ead0d7aab819fdf373c490e4c36f43d9f9b8"
+    },
+    {
+      "path": "xtm2/in/itemid-association.xtm",
+      "bytes": 330,
+      "sha256": "84bab9293e36833083bafefe79e1cde8e9eea863835fb5fb9c7acadc7570e043"
+    },
+    {
+      "path": "xtm2/in/itemid-duplicate.xtm",
+      "bytes": 141,
+      "sha256": "de03c886bc3559bfbbbba3efd99f737d21dd98274337a6e6d20249bd2be15ab4"
+    },
+    {
+      "path": "xtm2/in/itemid-fragment.xtm",
+      "bytes": 142,
+      "sha256": "8d91a15a7c8a5c409ef64ac089f9b713812e80f1899c0750aff8bb22cd16c183"
+    },
+    {
+      "path": "xtm2/in/itemid-name.xtm",
+      "bytes": 196,
+      "sha256": "95d64ef5047e6b8e21ac956abc44a8d02d18163b1fe50980d4e382fa67f73776"
+    },
+    {
+      "path": "xtm2/in/itemid-occurrence.xtm",
+      "bytes": 310,
+      "sha256": "d82e646bf4b07c45688e8021df590bef051f6c05803002650edfa5c88ed6af0e"
+    },
+    {
+      "path": "xtm2/in/itemid-relative.xtm",
+      "bytes": 160,
+      "sha256": "eb184bf6d43b30c4948c83939f712a6533ebf66e9051810eb1022de53ce917e9"
+    },
+    {
+      "path": "xtm2/in/itemid-role.xtm",
+      "bytes": 325,
+      "sha256": "8bf5733fdbeb84f840bbea37b7b2e0045dcbc85d6af3a18e64f6dfeebb3f599c"
+    },
+    {
+      "path": "xtm2/in/itemid-tm.xtm",
+      "bytes": 117,
+      "sha256": "921633cbcdec8fa25e2fff57cb40d13eca8e351bfb5cbc12d162c404821a34da"
+    },
+    {
+      "path": "xtm2/in/itemid-variant.xtm",
+      "bytes": 351,
+      "sha256": "73cd8cd0cea5d56f990f0653428b0cb954d730f2c2785f95cd5a0979d05dc9e3"
+    },
+    {
+      "path": "xtm2/in/itemid.xtm",
+      "bytes": 160,
+      "sha256": "aeb88fc3bb3f40f2621e330b114d81520160e8245018357d08956e3f3090f80b"
+    },
+    {
+      "path": "xtm2/in/merge-itemid-with-association.xtm",
+      "bytes": 915,
+      "sha256": "7788325eecbe025e65cf2f39fd1fda8e7807b0a161f37f59efe8b761c692a902"
+    },
+    {
+      "path": "xtm2/in/merge-itemid-with-names.xtm",
+      "bytes": 350,
+      "sha256": "adc98c4380106b6b42f19142845044075f0dcb5d7c69e5fca0bcd8b754e7c6ba"
+    },
+    {
+      "path": "xtm2/in/merge-itemid-with-occurrences.xtm",
+      "bytes": 541,
+      "sha256": "61fc8a202c0fc6befb20683ba36a88e2e343f0c19d35fae7f3f3fda80274fe17"
+    },
+    {
+      "path": "xtm2/in/merge-itemid-with-types.xtm",
+      "bytes": 394,
+      "sha256": "59e09290227949b321090efb2e18d51d4c3989ffbfef043183ffe3eb3a7c1ffc"
+    },
+    {
+      "path": "xtm2/in/merge-itemid-with-variants.xtm",
+      "bytes": 641,
+      "sha256": "1712d72a0f3d908a259c539c13197af5e0d405a1572bbfd865aed8603b1edb45"
+    },
+    {
+      "path": "xtm2/in/merge-itemid.xtm",
+      "bytes": 246,
+      "sha256": "365c9ef953b195cdc54cef6e5ce75959530212f7e3f458c2b3597c951e232937"
+    },
+    {
+      "path": "xtm2/in/merge-subjid.xtm",
+      "bytes": 256,
+      "sha256": "c5626addd6c81aef44b1ac30d4dafa4bbe7402d36020ace2b6c770c403b3f41a"
+    },
+    {
+      "path": "xtm2/in/merge-subjloc.xtm",
+      "bytes": 250,
+      "sha256": "e7d9f6f200c3f8dfff1e7b0b62a26ed2d51f53c99925a774f684ff1e7056f7d8"
+    },
+    {
+      "path": "xtm2/in/merge-three-way.xtm",
+      "bytes": 222,
+      "sha256": "79f9c11f0549b104e929750cd57acd79a84c10a9f61349653977dfe0b0df48b8"
+    },
+    {
+      "path": "xtm2/in/mergemap-itemid.sub",
+      "bytes": 151,
+      "sha256": "20cfc5dafa42543648b9f3ee4f41434f56f7fe7679afb0f4a1c870bde2415c01"
+    },
+    {
+      "path": "xtm2/in/mergemap-itemid.xtm",
+      "bytes": 148,
+      "sha256": "23de617d6e201374ec3f9c12e02be88bc555dd7dbcd262e854c8e9a3f96966d1"
+    },
+    {
+      "path": "xtm2/in/mergemap-loop.sub",
+      "bytes": 150,
+      "sha256": "94e4a9ac5ea85c2f5025cf8feff5e8eb62f5981795b0d19a8a64af1b2f69835c"
+    },
+    {
+      "path": "xtm2/in/mergemap-loop.xtm",
+      "bytes": 150,
+      "sha256": "033f5191ccfa3af9382a9cc6c47720f9b63b990f9485f10c3d2ac8d113b1cedb"
+    },
+    {
+      "path": "xtm2/in/mergemap-merge.sub",
+      "bytes": 159,
+      "sha256": "aa5584c4322118b01e094161eeab8f5daae58b8c2f4302767150997e9ad51ace"
+    },
+    {
+      "path": "xtm2/in/mergemap-merge.xtm",
+      "bytes": 231,
+      "sha256": "cf2a907f3e0c48e7b2e6f38076a6a691000a6fe7c0008f03d20d6779c85b07ad"
+    },
+    {
+      "path": "xtm2/in/mergemap-ontopia-issue-28-2.sub",
+      "bytes": 254,
+      "sha256": "3c5cf3b046a83c378c263591ae4dd6497e6b8cfe2d458b0dc9b04c1a3ae4568e"
+    },
+    {
+      "path": "xtm2/in/mergemap-ontopia-issue-28-2.xtm",
+      "bytes": 227,
+      "sha256": "2ad4bef5fcb52ee6043227dbd9e976454e707d572db0ca1764a994619b0a3afe"
+    },
+    {
+      "path": "xtm2/in/mergemap-ontopia-issue-28.sub",
+      "bytes": 178,
+      "sha256": "9d828998d762981ea8b85d5b58e11154094293456b1856b17b13082293fa2a2e"
+    },
+    {
+      "path": "xtm2/in/mergemap-ontopia-issue-28.xtm",
+      "bytes": 301,
+      "sha256": "5358844b0dec89eb6f831435dad510bbb857f94e8f91e8c5b728d6c8a542c328"
+    },
+    {
+      "path": "xtm2/in/mergemap-tm-reifier.sub",
+      "bytes": 94,
+      "sha256": "092abcbbaef0cdbd0e3629708b25c5a5b07a8bf47d94cccb56f116fdd7585c9e"
+    },
+    {
+      "path": "xtm2/in/mergemap-tm-reifier.xtm",
+      "bytes": 156,
+      "sha256": "5aa48f352515b1b81d5532a31eb45fd39e470fbbadf1634103e7f5ce93f738b0"
+    },
+    {
+      "path": "xtm2/in/mergemap.sub",
+      "bytes": 111,
+      "sha256": "ff7fb91c0a3966ba553262f44d5658c4fd3917042fb58effb6bb6e09d1d6154b"
+    },
+    {
+      "path": "xtm2/in/mergemap.xtm",
+      "bytes": 145,
+      "sha256": "4d71b38ccd24b010e4834edbc6c7572aa1fb9ba7eb5d4efb639685e6f3ad95f5"
+    },
+    {
+      "path": "xtm2/in/name-duplicate-iid.xtm",
+      "bytes": 285,
+      "sha256": "b878a68cb4c2eaaae70cb8c587fc5110392dece181e064b523831e685654cfdf"
+    },
+    {
+      "path": "xtm2/in/name-duplicate-merge.xtm",
+      "bytes": 417,
+      "sha256": "4a3693ba31c308a40491cb292bb3ed8d49366d178c40e9b608d6691acecf68f8"
+    },
+    {
+      "path": "xtm2/in/name-duplicate-reified.xtm",
+      "bytes": 251,
+      "sha256": "ca99c45dd6515c620038860ffb7977fef88170d7fce85cfe536c4162470d3edb"
+    },
+    {
+      "path": "xtm2/in/name-duplicate-reified2.xtm",
+      "bytes": 397,
+      "sha256": "27784c98583ec549d0572ad655fd052598525918f0aaa956bf4a4c8dab186ebb"
+    },
+    {
+      "path": "xtm2/in/name-duplicate-reified3.xtm",
+      "bytes": 286,
+      "sha256": "454f3dd3f062f5cd2569f043ea87a9e9f3c571087c7999e4508f834ac94131ff"
+    },
+    {
+      "path": "xtm2/in/name-duplicate-reified4.xtm",
+      "bytes": 286,
+      "sha256": "562d1f8f781ff394d3c699046d727b03e38426eb78c231f830bf7edc1bf90207"
+    },
+    {
+      "path": "xtm2/in/name-duplicate.xtm",
+      "bytes": 211,
+      "sha256": "5024f457e912925ded85d02149fb5d80da53f1d2588add3170c25601de1c5289"
+    },
+    {
+      "path": "xtm2/in/name-escaping.xtm",
+      "bytes": 170,
+      "sha256": "6b7af035336ada40cb47b8ddde06cac44a77f9410568ff5b49cdc61325b794a5"
+    },
+    {
+      "path": "xtm2/in/name-reifier.xtm",
+      "bytes": 180,
+      "sha256": "6c7bc5c3ed096994578b40f7cf42d0509a4e1c6f5655e7b59abedd3bd851a44c"
+    },
+    {
+      "path": "xtm2/in/name-scope-duplicate-merged.xtm",
+      "bytes": 325,
+      "sha256": "043e54de5da62a74cb132d6a022593612461faa6fcee55e552703a239672e0c7"
+    },
+    {
+      "path": "xtm2/in/name-scope-duplicate.xtm",
+      "bytes": 265,
+      "sha256": "4bfc5ce2e6c9addc5aa4c384728542dc50111911d34a923732746c2764df8d51"
+    },
+    {
+      "path": "xtm2/in/name-scope-multiple.xtm",
+      "bytes": 262,
+      "sha256": "fefe14d0d9689dfcb25d1a660a16ed0b950105cb8a71863a071ffc813cf7aaee"
+    },
+    {
+      "path": "xtm2/in/name-scope.xtm",
+      "bytes": 227,
+      "sha256": "44b14ba5da4048c383a337ef1f15d18cf5d5d718ffe848bf3811eefac4090224"
+    },
+    {
+      "path": "xtm2/in/name-type-after-bad.xtm",
+      "bytes": 366,
+      "sha256": "d12d013cee9199e41a8fa1f7a6e142856863879aade95ab4bd31c6ae5e5cfcaa"
+    },
+    {
+      "path": "xtm2/in/name-type-after.xtm",
+      "bytes": 280,
+      "sha256": "d150a73d82add96a8c5e273596565470ee717fcbd6c34403af5a19f9cfb9d6ce"
+    },
+    {
+      "path": "xtm2/in/name-type-before.xtm",
+      "bytes": 280,
+      "sha256": "f638ad087c106a303ccc353716b7a4d0c43624386add15ff8060ca0d9f0c615b"
+    },
+    {
+      "path": "xtm2/in/name-type-scope.xtm",
+      "bytes": 310,
+      "sha256": "4ba8f4cdcf1e40e8ac76b5c3bec6883faa18bd1fb955e94450bf3cee1060fb72"
+    },
+    {
+      "path": "xtm2/in/name-type.xtm",
+      "bytes": 244,
+      "sha256": "220887ad8ae950560f5860056e034f019c5b057b1fd52e78fdca5892550f94a0"
+    },
+    {
+      "path": "xtm2/in/name-unicode.xtm",
+      "bytes": 172,
+      "sha256": "f273f3ce56b952d8914596eb1ca18861759ee8b7d0c4d13194f8838d9b6d752a"
+    },
+    {
+      "path": "xtm2/in/name.xtm",
+      "bytes": 161,
+      "sha256": "9371957f79b2feccabdba82ddff327bd3e951a46ae99853a98de068922c8261e"
+    },
+    {
+      "path": "xtm2/in/occurrence-datatype-unknown.xtm",
+      "bytes": 284,
+      "sha256": "188106858bd8e5c79c43c06c7fc7c23bdcf285f6a1fad1b1f73675bf9e79ee3e"
+    },
+    {
+      "path": "xtm2/in/occurrence-duplicate-iid.xtm",
+      "bytes": 511,
+      "sha256": "1c83401ece1380f278f75405cba705636fe5f1184019cb070e3d8c0bb4398e68"
+    },
+    {
+      "path": "xtm2/in/occurrence-duplicate-iid2.xtm",
+      "bytes": 543,
+      "sha256": "6745fa2eaaf2e1ecca9e13ecee53af7774b26c96d9cfb41ca820a5cbc03a79e1"
+    },
+    {
+      "path": "xtm2/in/occurrence-duplicate-reifier.xtm",
+      "bytes": 459,
+      "sha256": "d227a856aee410b26bf3ae4f0c4b29690e7c1bfab7aaea24ed83d873cd855419"
+    },
+    {
+      "path": "xtm2/in/occurrence-duplicate.xtm",
+      "bytes": 421,
+      "sha256": "b64778cc3ffaa7dd56588673061d5fc97b6c8335365332b9e3df55ea921cb976"
+    },
+    {
+      "path": "xtm2/in/occurrence-reifier.xtm",
+      "bytes": 284,
+      "sha256": "0b1a23513d3fe8967864288afa179f978c65608a7419d4864e6b6716e935e96a"
+    },
+    {
+      "path": "xtm2/in/occurrence-resourcedata-uri-relative.xtm",
+      "bytes": 303,
+      "sha256": "c112bd50f8d036320bd28646bba0eabaf68d5c6c55c20e8213075bc0ff4530a7"
+    },
+    {
+      "path": "xtm2/in/occurrence-resourcedata-uri.xtm",
+      "bytes": 347,
+      "sha256": "4ae5179b5b337970b7f82a905316c4dd47e0bc0fc4096227746328ebef2a28f2"
+    },
+    {
+      "path": "xtm2/in/occurrence-resourceref-relative.xtm",
+      "bytes": 245,
+      "sha256": "80401925888a47b161b12c0c94f8d728d8a0036845619f1cd080736f675cddb5"
+    },
+    {
+      "path": "xtm2/in/occurrence-resourceref.xtm",
+      "bytes": 268,
+      "sha256": "e7b7112b6dfb9aaf10cb444d1b5055b7f062ce03c13a9c0c3823787ebd0ae936"
+    },
+    {
+      "path": "xtm2/in/occurrence-scope-duplicate-merged.xtm",
+      "bytes": 611,
+      "sha256": "564ddf41b00a6e36bc9129469a436b09ebad3d77e95c377cdc0205a9f3521170"
+    },
+    {
+      "path": "xtm2/in/occurrence-scope-duplicate.xtm",
+      "bytes": 366,
+      "sha256": "dcf840cf97969fa9a874f007dd5c45ac67159b57dd36d2cd1c1a2e5483072b7e"
+    },
+    {
+      "path": "xtm2/in/occurrence-scope.xtm",
+      "bytes": 330,
+      "sha256": "64c3fb187a75d4111e571009197d4da44577a61d9fa7b9322606f9e21c016efa"
+    },
+    {
+      "path": "xtm2/in/occurrence.xtm",
+      "bytes": 265,
+      "sha256": "58d840b3c679b7f53a22f034632f0ae7cb1289da397b6428a8728c94c5580e1b"
+    },
+    {
+      "path": "xtm2/in/role-duplicate-iid.xtm",
+      "bytes": 483,
+      "sha256": "b216b7b00ec98940d9b8d2755796daa62f130613a3801187d1798f2e2994e509"
+    },
+    {
+      "path": "xtm2/in/role-duplicate-iid2.xtm",
+      "bytes": 575,
+      "sha256": "b2fa3ee2be81f856ed93c011b94fb157a0672487a709d521b7c99cf04eb46aff"
+    },
+    {
+      "path": "xtm2/in/role-duplicate-reified.xtm",
+      "bytes": 534,
+      "sha256": "8bebe72137f0607f33a1b0885f7ac48178a99972905939701555d2749abaa6c5"
+    },
+    {
+      "path": "xtm2/in/role-duplicate-reified2.xtm",
+      "bytes": 442,
+      "sha256": "b10538b3053c33f07a0fa2f4b910c9cf6b46381062b4568c17225f946966e700"
+    },
+    {
+      "path": "xtm2/in/role-duplicate-reified3.xtm",
+      "bytes": 776,
+      "sha256": "2fee0b893c3fa3b678642b92f9476d29acf4a03cb345282d4fdb4e23c6543393"
+    },
+    {
+      "path": "xtm2/in/role-duplicate-reified4.xtm",
+      "bytes": 816,
+      "sha256": "6add0a8f30ae6f2160dd89121fb27d0d110d561774dbc8258d57ede17043379f"
+    },
+    {
+      "path": "xtm2/in/role-reifier.xtm",
+      "bytes": 304,
+      "sha256": "c4b60a8856dd18c515dfc23bb1d6bc158530816110dc56b62d10a74cb4e6f919"
+    },
+    {
+      "path": "xtm2/in/subjid-duplicate.xtm",
+      "bytes": 191,
+      "sha256": "ede80c9c329997c17c4422bdd02cd60a2c9bae6ebc88905d47e18f8f40df5272"
+    },
+    {
+      "path": "xtm2/in/subjid-escaping.xtm",
+      "bytes": 177,
+      "sha256": "88d6dd1eb9853a8dd64f471fa73d8cb83ea93e9f23ac204b0afce009c7924cde"
+    },
+    {
+      "path": "xtm2/in/subjid-escaping2.xtm",
+      "bytes": 179,
+      "sha256": "c1501dfceb8bc8b3f5bced3a8014e2ad0fb07a24b2481d97bacbb5c87305f52c"
+    },
+    {
+      "path": "xtm2/in/subjid-fragment.xtm",
+      "bytes": 184,
+      "sha256": "0494cfd57abc7c74b0540f16126f7e3f263bfc02c633071aa715dadd317cd455"
+    },
+    {
+      "path": "xtm2/in/subjid-relative.xtm",
+      "bytes": 149,
+      "sha256": "a4382629022bb3622bf8de49aebf4f8cc2b1322a407e60ec5941eecd95a7f670"
+    },
+    {
+      "path": "xtm2/in/subjid-sameas-itemid.xtm",
+      "bytes": 222,
+      "sha256": "906f9b41356fb1f836ad4b357383b9831cc0ac79c5cae2c65b8c1f8d1b4b8cd7"
+    },
+    {
+      "path": "xtm2/in/subjid.xtm",
+      "bytes": 165,
+      "sha256": "eb5180db0f6e4b6607cb77c8bdd07008f4ff623a397f05a9ed68089232ea5c05"
+    },
+    {
+      "path": "xtm2/in/subjloc-duplicate.xtm",
+      "bytes": 185,
+      "sha256": "b29fb45c977c6fdb5cb5a74d4551c2ba19537d837aee57f28fb7e75319eaf19c"
+    },
+    {
+      "path": "xtm2/in/subjloc-fragment.xtm",
+      "bytes": 143,
+      "sha256": "dfdd314cf01305e089d28952256319752224a65f80a50dc3805241e8766ec3fc"
+    },
+    {
+      "path": "xtm2/in/subjloc-multiple.xtm",
+      "bytes": 219,
+      "sha256": "590e9c591f1ad7d076fd165a00ee7123911026794a014df3bc1538e3502b4aea"
+    },
+    {
+      "path": "xtm2/in/subjloc-relative.xtm",
+      "bytes": 146,
+      "sha256": "431f4fbba958ef4d94b7ff6e0caea6dae25b4c029c47eda3e0e5cbc5166c00be"
+    },
+    {
+      "path": "xtm2/in/subjloc.xtm",
+      "bytes": 162,
+      "sha256": "c6b8ce542fbe8b3250780c5100f56c439dc64b276de257694f1e0a7a05d88786"
+    },
+    {
+      "path": "xtm2/in/tm-reifier.xtm",
+      "bytes": 94,
+      "sha256": "092abcbbaef0cdbd0e3629708b25c5a5b07a8bf47d94cccb56f116fdd7585c9e"
+    },
+    {
+      "path": "xtm2/in/topic-type-duplicate.xtm",
+      "bytes": 206,
+      "sha256": "394740e8e5dc1c527a676211371a71e5c6460e97d34e16cc7cfa7ca4dfff02cc"
+    },
+    {
+      "path": "xtm2/in/topic-type.xtm",
+      "bytes": 173,
+      "sha256": "4187dc53b4604dba84e51213c09b59474b7447a3171aeffc2dff7415e1f62159"
+    },
+    {
+      "path": "xtm2/in/topic.xtm",
+      "bytes": 111,
+      "sha256": "ff7fb91c0a3966ba553262f44d5658c4fd3917042fb58effb6bb6e09d1d6154b"
+    },
+    {
+      "path": "xtm2/in/variant-datatype-unknown.xtm",
+      "bytes": 340,
+      "sha256": "180e23d77c902891c85ff58e3d88a7759dfb6ec59d5788c9bc115f438b515566"
+    },
+    {
+      "path": "xtm2/in/variant-duplicate-iid.xtm",
+      "bytes": 543,
+      "sha256": "33bad7a941744e476b2facc1a89ab8a7cea1efe063a5869c211cc9053ea6f879"
+    },
+    {
+      "path": "xtm2/in/variant-duplicate-reifier.xtm",
+      "bytes": 493,
+      "sha256": "62d364191cf06854be9a683956c30f5bf5282d7c89f604ccc2923bf8b4738653"
+    },
+    {
+      "path": "xtm2/in/variant-duplicate-reifier2.xtm",
+      "bytes": 543,
+      "sha256": "87b740c6ec7d11b485b223cb5c28807bce9259d04c2d586ea557e6cd10c3faf4"
+    },
+    {
+      "path": "xtm2/in/variant-duplicate.xtm",
+      "bytes": 455,
+      "sha256": "e256a746059346bf0779d42bbc9c72089edb44833507d5e5a7b21bae742dee06"
+    },
+    {
+      "path": "xtm2/in/variant-inherit.xtm",
+      "bytes": 372,
+      "sha256": "ca041e98ef6f7ecde47a8ca6fcda2bc764cd01cd4d0f2c912ab73daf7892eeef"
+    },
+    {
+      "path": "xtm2/in/variant-reifier.xtm",
+      "bytes": 326,
+      "sha256": "59fc86dbefd9b8c647baff6d88bbc0768bb0a4abfc510f5eef4d391ee312d87f"
+    },
+    {
+      "path": "xtm2/in/variant-resourcedata-uri.xtm",
+      "bytes": 405,
+      "sha256": "9bfd355a4f3f4a8c5a1d9ca7af842e1f9330d10f0b0a3be6b4606f614b2c8ba0"
+    },
+    {
+      "path": "xtm2/in/variant-resourceref-relative.xtm",
+      "bytes": 311,
+      "sha256": "7eac62ef6eb43dd582f6bdf2810529161bcbec2cb6704ffed1c7a5b20515ef4e"
+    },
+    {
+      "path": "xtm2/in/variant-resourceref.xtm",
+      "bytes": 324,
+      "sha256": "3ef9cc70f8738b2729d446c4e685bd9a60d39ecef7c222cb2932a307791008ad"
+    },
+    {
+      "path": "xtm2/in/variant-scope-duplicate.xtm",
+      "bytes": 345,
+      "sha256": "949b3c8917bab79ad450567a011e78007bc36631d4d918c8ee70ce6a6ce653cf"
+    },
+    {
+      "path": "xtm2/in/variant-scope-multiple.xtm",
+      "bytes": 343,
+      "sha256": "27bad5bbd96149964923ef11a9ff0b024461d9e13c6ba151e2f22dc78ab73fd5"
+    },
+    {
+      "path": "xtm2/in/variant.xtm",
+      "bytes": 307,
+      "sha256": "b69e6c1143e087133a2c8016f1cd656e7a1e138dd5dc82bb55ca6e049203806a"
+    },
+    {
+      "path": "xtm2/invalid/id-invalid.xtm",
+      "bytes": 108,
+      "sha256": "13946473b901713300567dd3962474aaf72ac4f87b482ad7da1f92254bc89104"
+    },
+    {
+      "path": "xtm2/invalid/itemid-collision.xtm",
+      "bytes": 211,
+      "sha256": "b6ac27e6ba2699fd9904b9b6e66ffd9a7d390b9aa4bc80595ad9b8b64365f8f4"
+    },
+    {
+      "path": "xtm2/invalid/no-version.xtm",
+      "bytes": 61,
+      "sha256": "8eb0f23b5a3d2d035de5c34c46526a2b0c10a714c46b9853c9fc4496c648367f"
+    },
+    {
+      "path": "xtm2/invalid/reifier-collision.xtm",
+      "bytes": 353,
+      "sha256": "996e58f002d295cc40d75a228a8ed4feedac42d2b3e2ee253a147445ea6e8c1e"
+    },
+    {
+      "path": "xtm2/invalid/reifier-elem-in-2.0.xtm",
+      "bytes": 220,
+      "sha256": "4603510ceeb992ea0b2ea4e57804aeca81a8efbe933efd0bb4c663109814bf5e"
+    },
+    {
+      "path": "xtm2/invalid/role-duplicate-reified.xtm",
+      "bytes": 672,
+      "sha256": "9bd58801d2fab5e045909c0783e4e0014d7e0979d9175ae8831c9f26b71ca79f"
+    },
+    {
+      "path": "xtm2/invalid/subjid-ref-in-2.0.xtm",
+      "bytes": 207,
+      "sha256": "046563a64f72b16842d3bd4d6c91e64802f898f353fd4936ea9bf8cf8e0bb033"
+    },
+    {
+      "path": "xtm2/invalid/subjloc-ref-in-2.0.xtm",
+      "bytes": 200,
+      "sha256": "f91ec8888adeb1f80bc06203f9f750202233e8a6c919d559741ed2793b4e382e"
+    },
+    {
+      "path": "xtm2/invalid/topic-no-id.xtm",
+      "bytes": 155,
+      "sha256": "7321a5abd569a87a4fb2e38d697e7ef044fdd90f3f41e23cd8a8ba4ab4aa9691"
+    },
+    {
+      "path": "xtm2/invalid/topicref-no-fragment-id.xtm",
+      "bytes": 505,
+      "sha256": "28cae9d7c4ecd1b2b91cf51c890766fa57c2cdc09ae34444c8c987b714bdcaa5"
+    },
+    {
+      "path": "xtm2/invalid/variant-missing-scope-duplicate.xtm",
+      "bytes": 404,
+      "sha256": "91a6ec6e0d36c0b5e996969a3cebaef074417d44804de87487603aa80c6c922d"
+    },
+    {
+      "path": "xtm21/in/association-reifier-element-sid.xtm",
+      "bytes": 360,
+      "sha256": "436e617632193d1e5e0be971f0781d999903205fdff8cf9e79aebc2cd01ab706"
+    },
+    {
+      "path": "xtm21/in/association-reifier-element-slo.xtm",
+      "bytes": 357,
+      "sha256": "7dc504cc976e7b5dec40d8a323ff0bb0746f4480965d2fddd2d04d79860e7c09"
+    },
+    {
+      "path": "xtm21/in/association-reifier-element-topicref.xtm",
+      "bytes": 348,
+      "sha256": "b78f4058a775e51c5d2eb6f8fcce122141af2bbb8ad3b4d4c539b90f58d65539"
+    },
+    {
+      "path": "xtm21/in/mergemap-ontopia-issue-28-2.sub",
+      "bytes": 239,
+      "sha256": "72a0f3e6a27034244bf62e4b8af87da791f19090cfa843f32a2c5bcd7a180b04"
+    },
+    {
+      "path": "xtm21/in/mergemap-ontopia-issue-28-2.xtm",
+      "bytes": 216,
+      "sha256": "f6cbd5841425c1addb4b48ae3b8bad3c5f5824cbfaf9ecd4cf6871566046176c"
+    },
+    {
+      "path": "xtm21/in/mergemap-ontopia-issue-28.sub",
+      "bytes": 163,
+      "sha256": "c3140a895ca836df6438bc4c8a1176887d4d94237e0a842ec61f54bafc9a1a89"
+    },
+    {
+      "path": "xtm21/in/mergemap-ontopia-issue-28.xtm",
+      "bytes": 290,
+      "sha256": "861a3a256adf768f018abc52f39795b99774dcf23e3523e2d96a688d2e4db9e2"
+    },
+    {
+      "path": "xtm21/in/mergemap-tm-reifier-element-sid.sub",
+      "bytes": 148,
+      "sha256": "2d85f0ac10b43dfa1f3abb8bfefca2440e6ad35a5c1cd47ca3c7879c99c11cde"
+    },
+    {
+      "path": "xtm21/in/mergemap-tm-reifier-element-slo.sub",
+      "bytes": 145,
+      "sha256": "86355fd5d81fce6a94a6b9dd71d645240b0a1c23378af6c815a4a9748d855831"
+    },
+    {
+      "path": "xtm21/in/mergemap-tm-reifier-element-topicref.sub",
+      "bytes": 141,
+      "sha256": "27677732d7b6c774739b0ee66ab60fee32bd1dc651cfcb6774f584c281a4694c"
+    },
+    {
+      "path": "xtm21/in/mergemap-tm-reifier-element.xtm",
+      "bytes": 432,
+      "sha256": "a43aab71463432b37c2ac326402ffdb2b955828efc7d8b4ef12db7fecbc13411"
+    },
+    {
+      "path": "xtm21/in/name-reifier-element-sid.xtm",
+      "bytes": 238,
+      "sha256": "caf398de30fe7436c71837e66f1d03dd99564f8717ed26263f1ff1b5332f2be9"
+    },
+    {
+      "path": "xtm21/in/name-reifier-element-slo.xtm",
+      "bytes": 235,
+      "sha256": "14d35d50069243b3fa62a0afbc662d3f73d94b51b6b92c43d9ffe9871eb6cae9"
+    },
+    {
+      "path": "xtm21/in/name-reifier-element-topicref.xtm",
+      "bytes": 226,
+      "sha256": "8d76cd8c5cbb8fe28193b129e006c27c35d80586e86cc03b7db6be547090689f"
+    },
+    {
+      "path": "xtm21/in/occurrence-reifier-element-sid.xtm",
+      "bytes": 344,
+      "sha256": "2aebbbdf9b46c2ca1f7041b760de2d30849145271b4678470ca0da8e262fe97c"
+    },
+    {
+      "path": "xtm21/in/occurrence-reifier-element-slo.xtm",
+      "bytes": 341,
+      "sha256": "f8b73894ae29c061ab6909216b93a6702a04c075006dbbcd395d3152d50e50ee"
+    },
+    {
+      "path": "xtm21/in/occurrence-reifier-element-topicref.xtm",
+      "bytes": 332,
+      "sha256": "501d5e3e6146dea93c22d94786aae5895af5bb56f246a3bca85d8fd2286a38fa"
+    },
+    {
+      "path": "xtm21/in/role-reifier-element-sid.xtm",
+      "bytes": 366,
+      "sha256": "80351a730e5725c3f66d6300448ff238a9c40b53d4d3c3ea31419b000f35b5ad"
+    },
+    {
+      "path": "xtm21/in/role-reifier-element-slo.xtm",
+      "bytes": 363,
+      "sha256": "99b29d5689f1d2fb0978371153ef89726416a34ce56e748ec6c3c87cfad0bd2c"
+    },
+    {
+      "path": "xtm21/in/role-reifier-element-topicref.xtm",
+      "bytes": 354,
+      "sha256": "1f5d53e0a65905069644fdfd1d7e2478e70d9f7bbdb9867e05e8578c07091d38"
+    },
+    {
+      "path": "xtm21/in/tm-reifier-element-sid.xtm",
+      "bytes": 144,
+      "sha256": "a432c5c3a38aad64b5358101d2096170c16a1249853a1cc593600f90834b27f0"
+    },
+    {
+      "path": "xtm21/in/tm-reifier-element-slo.xtm",
+      "bytes": 141,
+      "sha256": "2ea1bb5c0d54319eeb75de5ae7a7c15a095098778c80cc7cd064bdb99d01fffb"
+    },
+    {
+      "path": "xtm21/in/tm-reifier-element-topicref.xtm",
+      "bytes": 132,
+      "sha256": "b63eb7ab0bbb200890c8965711e6b423c11bd0e379a99660f3fe4f137b4f6732"
+    },
+    {
+      "path": "xtm21/in/tmapix-writer-omit-default-name-type-iid.xtm",
+      "bytes": 214,
+      "sha256": "f38ad445d9d08c63e003801be91933e4a22fea905c93d7dd9bf66ed2b793bcdc"
+    },
+    {
+      "path": "xtm21/in/tmapix-writer-omit-default-name-type-name.xtm",
+      "bytes": 260,
+      "sha256": "8b09df7255ea078c9be67f3408695564946a747309f7d2a227cf052f5e3b325e"
+    },
+    {
+      "path": "xtm21/in/topic-merge-sid-eq-iid.xtm",
+      "bytes": 327,
+      "sha256": "f551e202ca534cd34c4bbea431c50209437c5772d2629dfbccc64c8b39157119"
+    },
+    {
+      "path": "xtm21/in/topic-merge-sid-eq-iid2.xtm",
+      "bytes": 327,
+      "sha256": "dd28e2c3d14b30293c05bea8c872f86ef49e62aca1ae5a76c6c22e35b5648385"
+    },
+    {
+      "path": "xtm21/in/topic-no-id-iid.xtm",
+      "bytes": 149,
+      "sha256": "7500fbdee8e7c6b15fbaa9cbb5d13be6861670d99664be595fcbe6b76bd14cd7"
+    },
+    {
+      "path": "xtm21/in/topic-no-id-sid.xtm",
+      "bytes": 154,
+      "sha256": "733a1a5ff80970e62dca8c777e929ae76e8bd99054b31c2bf9a67eab7234d8cb"
+    },
+    {
+      "path": "xtm21/in/topic-no-id-slo.xtm",
+      "bytes": 151,
+      "sha256": "e45728935da1747c1dcb28d13ef73732d70802f660e9878cb2549a4be9013a3f"
+    },
+    {
+      "path": "xtm21/in/topic-type-element-sid.xtm",
+      "bytes": 185,
+      "sha256": "1534ceac86e09d54d6d5d8c7dd4a9df9a8aa61c91a8b4790bd91b6f7a1c858a1"
+    },
+    {
+      "path": "xtm21/in/topic-type-element-slo.xtm",
+      "bytes": 182,
+      "sha256": "f5ba697f3ccbced1a871c18fdf06d14c1ec9247d6c4720047e6311ab3f294c43"
+    },
+    {
+      "path": "xtm21/in/topic-type-multiple-elements.xtm",
+      "bytes": 262,
+      "sha256": "3754917c5dcec390ebe060e0045164c5d953fab74e0983892ce411c42e22ead3"
+    },
+    {
+      "path": "xtm21/in/topic-type-multiple-elements2.xtm",
+      "bytes": 307,
+      "sha256": "8b19dc3023ceb851fb089c029cd47f942757c8ec2c64c43904f9ecdac3be9450"
+    },
+    {
+      "path": "xtm21/in/topic-type-multiple-elements3.xtm",
+      "bytes": 307,
+      "sha256": "8b19dc3023ceb851fb089c029cd47f942757c8ec2c64c43904f9ecdac3be9450"
+    },
+    {
+      "path": "xtm21/in/topic-type-multiple-elements4.xtm",
+      "bytes": 304,
+      "sha256": "5475b80e23137fbd9bf9d806fe4913114b10f9bc4aeb084b5e95f7f0412b6541"
+    },
+    {
+      "path": "xtm21/in/topicref-no-fragment-id.xtm",
+      "bytes": 528,
+      "sha256": "11f2d287c2fe75df9391597ff74ed3a092f2f94d78eecce3631d15c54d87a45f"
+    },
+    {
+      "path": "xtm21/in/variant-reifier-element-sid.xtm",
+      "bytes": 392,
+      "sha256": "552e45037cd2229f5a2dc50c027004f91ede6aaea35817e65db2c7865bf50d6f"
+    },
+    {
+      "path": "xtm21/in/variant-reifier-element-slo.xtm",
+      "bytes": 389,
+      "sha256": "00d62c67c3b8a2ba3e4ef63459619a4e0b5d89e63d47a20701a3d93aae6d5784"
+    },
+    {
+      "path": "xtm21/in/variant-reifier-element-topicref.xtm",
+      "bytes": 380,
+      "sha256": "5cfd3ec40b0097567ccc6c015ca170afa620e3a25466126bf702303fd289c053"
+    },
+    {
+      "path": "xtm21/in/xtm-issue-2857.xtm",
+      "bytes": 180,
+      "sha256": "5a4ee746ecbd6aa08eaa772bbc2780e165252fbe168ba860b2641938287f2eff"
+    },
+    {
+      "path": "xtm21/invalid/reifier-el-and-attr.xtm",
+      "bytes": 168,
+      "sha256": "181df8056898ab84747729b3e3f3a07697ec8b27e969776193f5139ddaed0a94"
+    },
+    {
+      "path": "xtm21/invalid/topic-no-identity.xtm",
+      "bytes": 84,
+      "sha256": "297b5fd2a6a999c661d58a128c95fd9ada48b190e036e86ed42f9bd11ca72ffd"
+    }
+  ]
+}

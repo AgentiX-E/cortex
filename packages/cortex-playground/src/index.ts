@@ -76,6 +76,7 @@ export {
   renderShapesPage,
   renderUploadPage,
   renderVocabularyPage,
+  renderXtmPage,
 } from './portal.js';
 export type { PortalPage } from './portal.js';
 export {
@@ -88,6 +89,7 @@ export {
   renderStudioErrorPage,
   renderStudioPage,
   renderVocabularyFormPage,
+  renderXtmFormPage,
 } from './studio.js';
 export type { StudioPageOptions } from './studio.js';
 
@@ -175,6 +177,22 @@ export type {
   SwrlVarView,
 } from './swrl.js';
 export { swrlComponent } from './swrl-view.js';
+
+export { readXtm, xtmOf } from './xtm.js';
+export type {
+  XtmAssociationView,
+  XtmNameView,
+  XtmOccurrenceView,
+  XtmProjection,
+  XtmReading,
+  XtmRefKindView,
+  XtmRefView,
+  XtmRoleView,
+  XtmTopicView,
+  XtmVariantView,
+  XtmVersionView,
+} from './xtm.js';
+export { xtmComponent } from './xtm-view.js';
 
 export { readShapes, shapesOf } from './shapes.js';
 export type { ShaclShapeView, ShapeParameter, ShapesProjection, ShapesReading } from './shapes.js';

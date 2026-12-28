@@ -4,7 +4,7 @@
 `cortex-export` into one exchange package, `@agentix-e/cortex-io` (`packages/cortex-io/src/ingestion/`
 and `packages/cortex-io/src/export/`), with the same public symbols on its root barrel and on the
 `./ingestion` and `./export` subpaths. The ingestion and portal slices below are unchanged in content;
-references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 192: the two derived inputs join the registry — `codegraph` (neutral code-graph envelope v1) and `agent-trace` (OTel GenAI OTLP JSON, neutral envelope v1 and flat JSONL) — and the read-back suite decodes 3 third-party fixtures with 29 chunks, 0 refusals and 0 span-contract violations (§4, §12). Round 193: the SKOS and SHACL domain projections join the registry as `skos` and `shacl` over a shared positioned Turtle reader, and `tools/skos-shacl-suite.py` reads 8 Skosmos vocabularies plus the W3C SHACL core and SHACL 1.2 core suites (§4, §12). Round 194: the OBO Graphs decoder `obo-graphs` joins the registry over a block-subset YAML reader and a positioned document reader, `tools/obographs-suite.py` reads the seven official geneontology/obographs JSON/YAML example pairs, and the playground gains SKOS vocabulary and SHACL shape inspection pages and routes (§4, §7.10, §13). Round 195: the Open Knowledge Format input decoder `okf` joins the registry over an extended YAML reader (single-line flow collections, folded plain scalars across lines) and reads the 86 official OKF v0.3 bundle documents (59 concepts, 27 index/log files) with 316 chunks, 0 concept refusals and 59/59 isomorphic labels, and the playground gains an OKF concept inspection page and routes (§4, §7.11, §14). Round 196: the R2RML mapping decoder `r2rml` joins the registry over the positioned Turtle reader, reads the W3C RDB2RDF R2RML test-case mappings (63 documents: 57 decoded, 6 structurally refused by name, 69 triple maps, 57/57 label-equal to an independent rdflib projection), and the playground gains an R2RML mapping page with a CSV table-to-graph lift and their routes (§4, §7.12, §16). Round 197: the RIF Core rule decoder `rif` joins the registry over a positioned Presentation Syntax reader and a RIF/XML front-end (internal DTD entities), reads the W3C RIF Core v1.22 test corpus (245 files: 77 RIF/XML and 54 Presentation files, including 21 fragments composed in the sibling premise's scope, projecting equal to an independent ElementTree oracle, 3 NegativeSyntaxTest inputs refused by name in both syntaxes, 160/160 hint detection), and the playground gains a RIF rules inspection page and their routes (§4, §7.13, §17). Round 198: the SWRL rule decoder `swrl` joins the registry over the XML, RDF and human-readable concrete syntaxes (W3C Member Submission 2004-05-21), reads the 9 official submission files plus 20 constructed cases and 3 probes (21 decoded, 25 rules, 12 refusals by name, 3 syntaxes consistent, 0 non-SWRL claims), and the playground gains a SWRL rules inspection page and their routes (§4, §7.14, §18). Round 169: `@agentix-e/cortex-ingestion` exists as
+references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 192: the two derived inputs join the registry — `codegraph` (neutral code-graph envelope v1) and `agent-trace` (OTel GenAI OTLP JSON, neutral envelope v1 and flat JSONL) — and the read-back suite decodes 3 third-party fixtures with 29 chunks, 0 refusals and 0 span-contract violations (§4, §12). Round 193: the SKOS and SHACL domain projections join the registry as `skos` and `shacl` over a shared positioned Turtle reader, and `tools/skos-shacl-suite.py` reads 8 Skosmos vocabularies plus the W3C SHACL core and SHACL 1.2 core suites (§4, §12). Round 194: the OBO Graphs decoder `obo-graphs` joins the registry over a block-subset YAML reader and a positioned document reader, `tools/obographs-suite.py` reads the seven official geneontology/obographs JSON/YAML example pairs, and the playground gains SKOS vocabulary and SHACL shape inspection pages and routes (§4, §7.10, §13). Round 195: the Open Knowledge Format input decoder `okf` joins the registry over an extended YAML reader (single-line flow collections, folded plain scalars across lines) and reads the 86 official OKF v0.3 bundle documents (59 concepts, 27 index/log files) with 316 chunks, 0 concept refusals and 59/59 isomorphic labels, and the playground gains an OKF concept inspection page and routes (§4, §7.11, §14). Round 196: the R2RML mapping decoder `r2rml` joins the registry over the positioned Turtle reader, reads the W3C RDB2RDF R2RML test-case mappings (63 documents: 57 decoded, 6 structurally refused by name, 69 triple maps, 57/57 label-equal to an independent rdflib projection), and the playground gains an R2RML mapping page with a CSV table-to-graph lift and their routes (§4, §7.12, §16). Round 197: the RIF Core rule decoder `rif` joins the registry over a positioned Presentation Syntax reader and a RIF/XML front-end (internal DTD entities), reads the W3C RIF Core v1.22 test corpus (245 files: 77 RIF/XML and 54 Presentation files, including 21 fragments composed in the sibling premise's scope, projecting equal to an independent ElementTree oracle, 3 NegativeSyntaxTest inputs refused by name in both syntaxes, 160/160 hint detection), and the playground gains a RIF rules inspection page and their routes (§4, §7.13, §17). Round 198: the SWRL rule decoder `swrl` joins the registry over the XML, RDF and human-readable concrete syntaxes (W3C Member Submission 2004-05-21), reads the 9 official submission files plus 20 constructed cases and 3 probes (21 decoded, 25 rules, 12 refusals by name, 3 syntaxes consistent, 0 non-SWRL claims), and the playground gains a SWRL rules inspection page and their routes (§4, §7.14, §18). Round 199: the XTM topic-map decoder `xtm` joins the registry over the positioned XML tree (Topic Maps XML 2.0/2.1, ISO/IEC 13250-3: identity unions, item-identifier conflicts, reifier uniqueness, strict variant scopes, folded equivalent statements), reads the `heuer/cxtm` corpus (176 files: 161 valid, 13 invalid, 2 probes; 161/161 oracle-equal, 13/13 refusals by name, 0 span/id/order/label violations) and the playground gains an XTM topic-map inspection page and their routes (§4, §7.15, §19). Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -133,12 +133,24 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `okf` | one `block` concept chunk (the frontmatter span), one `symbol` chunk per `sources[]` entry, one `block` per body region (`preamble` or `section-M`) | concept: `okfElement`/`okfType`/`trustTier` + optional `title`/`description`/`resource`/`tags`/`status`/`supersededBy`/`staleAfter`/`generatedBy`/`generatedAt`/`verifiedBy`/`verifiedAt`/`runtime`/`parameters`/`computation`/`executorResource`/`executorReceipt`/`attesterResource`/`usageFrom`/`usageTo`; source: `sourceIndex`/`sourceResource` + optional `sourceId`/`sourceTitle`/`sourceAuthor`/`sourceUsageCount`/`sourceLastModified`/`sourceUsageFrom`/`sourceUsageTo`; region: `region`/`link` or `heading`/`level`/`links` | OKF v0.3 frontmatter (first-line `---`, next `---`, YAML mapping, `type` required, duplicate keys refused) over `src/ingestion/text/yaml.ts` (single-line flow collections now supported, plain scalars fold across deeper-indented continuation lines); §5 provenance/trust/lifecycle fields, §11.2 scalar-as-list coercion for `tags`/`sources`/`verified`/`parameters` (`tags` never split on commas), RFC 3339 date or offset date-time timestamps, trust tier `unverified`/`machine-confirmed`/`human-reviewed`, `sources[]` entries missing a `resource` refused individually and kept in ordinal order; body split into `preamble` and `# … ######` sections with `[text](target)` link targets (fragments dropped, images and reference-style links excluded); `index.md`/`log.md` and any file without an OKF frontmatter concept are not claimed (`okf` content 0.97, `.okf.md` hint 0.98) |
 | `rif` | one `symbol` chunk for the directive block (`rifElement=directives`) and one per accepted sentence (`rifElement=rule` or `fact`) | directives: `rifSyntax`, `rifPrefixes`/`rifImports` as compact JSON, optional `rifBase`; sentence: `rifIndex`, `rifQuantifier`, optional `rifVariables`, `rifSyntax`, `rifHead`/`rifBody` (rule) or `rifFormula` (fact) as compact JSON | RIF Core (W3C Recommendation 2013-02-05) in both concrete syntaxes: Presentation Syntax (positioned lexer and recursive-descent parser) and RIF/XML over `parseXml` with internal DTD entity declarations (`&rif;`/`&xs;`/`&rdf;`), one canonical formula tree for both; implicit RIF-DTB §2.2.2 prefixes (`xs`/`rdf`/`rif`/`func`/`pred`), repeated declaration and reserved prefix rebinding refused, `Base` resolution, safeness and free-variable checks against the §6.1 binding patterns (`pred:iri-string` `(b,u)`/`(u,b)`, `pred:list-contains` `(b,u)`); `.rifps`/`.rifxml`/`.rif` hint 0.97, RIF root bound to the RIF namespace or a Presentation `Document(` after comments 0.96; test metadata XML, RDF and Turtle files stay theirs |
 | `swrl` | one `symbol` chunk per accepted rule (`swrlElement=rule`) | `swrlIndex`, `swrlSyntax` (`xml`/`rdf`/`presentation`), `swrlHead`/`swrlBody` as compact JSON atom arrays, optional `swrlVariables` (space-separated) and `swrlName` | SWRL (W3C Member Submission 2004-05-21) in its three concrete syntaxes: XML (`swrlx:Ontology`, `ruleml:imp`, `_body`/`_head`, `_rlab/@href` rule names, `classAtom`/`datarangeAtom`/`individualPropertyAtom`/`datavaluedPropertyAtom`/`sameIndividualAtom`/`differentIndividualsAtom`/`builtinAtom`), RDF (`swrl:Imp`, the six atom classes, `swrl:Variable`, `rdf:parseType="Collection"` or explicit `swrl:AtomList`) over RDF/XML or Turtle, and the human-readable syntax (`a ∧ b -> c`, `→`/`⇒`, `?x`, `<IRI>`, `swrlb:`, literals); one canonical atom tree (`class`/`range`/`object`/`data`/`same`/`different`/`builtin`), safeness (`unsafe variable ?x`) and empty-head refusals, unsupported class descriptions refused by name while other rules are kept, rule names resolved against the base IRI, no document block; `.swrl`/`.swrlx` hint 0.97, content 0.96; test metadata, OWL documents and plain RDF/XML stay theirs |
+| `xtm` | one `block` for the topic map root (`topicMap`), one `symbol` per `<topic>` (`topic-N`) and per `<association>` (`association-N`) | `xtmElement`, `xtmVersion`, optional `xtmId`; `xtmItemIdentities`/`xtmMergeMaps`/`xtmSubjectIdentifiers`/`xtmSubjectLocators`/`xtmTypes`/`xtmNames`/`xtmOccurrences`/`xtmRoles`/`xtmScope` as compact JSON, optional `xtmIndex` | Topic Maps XML 2.0/2.1 (ISO/IEC 13250-3) over the positioned XML reader: `topicMap@version` (`2.0`/`2.1`), document-level `itemIdentity`/`mergeMap`/`reifier` (mergeMap recorded, not loaded), XTM 2.0 `topic@id` with `#fragment` topic references against XTM 2.1 `subjectIdentifierRef`/`subjectLocatorRef`/`reifier` elements, names with variants, occurrences (`resourceRef`/`resourceData`, `xsd:string` default, `xsd:anyURI` resolved against the document IRI, `xsd:anyType` refused), associations and roles; ID and `reifier` uniqueness, item-identifier conflicts refused (`item identifier "…" is shared by …`), equivalent statements folded, variant scope required to be a strict superset of its name scope; `.xtm` hint 0.97, content 0.96; XTM 1.0 (another namespace) and plain XML stay theirs |
 | `codegraph` | one `symbol` chunk per node and per edge, one `block` for the header | node: `symbolId`/`qualifiedName`/`kind`/`language`/`file`/line and column ranges/`signature`/`doc`; edge: `source`/`target`/`kind`/`resolution`/`confidence`/`resolvedBy`/`callSite*` | Neutral code-graph envelope v1 (`schemaVersion: 1`): optional header (`generatedBy`/`language`/`repo`/`revision`/`generatedAt`), `nodes[]` and `edges[]`; document defects (non-object root, unsupported `schemaVersion`, non-array `nodes`/`edges`, duplicate id, `endLine` before `startLine`, wrong field types) refused `codegraph: …`; a bad node/edge refused individually; success labels carry `graphElement` (`header`/`node`/`edge`) and `repo`/`revision`; empty source or no units `empty` |
 | `agent-trace` | one `row` per span, one `block` header for JSON documents | `ordinal`/`traceId`/`spanId`/`parentSpanId`/`operation`/`status`/`durationMs` | OpenTelemetry GenAI spans in OTLP JSON (`resourceSpans[].scopeSpans[].spans[]`), neutral envelope v1 (`traceId` + `spans[]`) or flat JSONL (one span per line); header counts spans/traces/errors/orphans, sums tokens, spans wall-clock duration and reports `contentOmitted`; a `parentSpanId` absent from the span set sets `orphan=true`; content attributes (`gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, `input.value`, …) are never copied into labels/cells, only counted; every unit is `contentLevel=metadata` and keeps raw span text as the anchored slice; document defects and unparsable lines refused `agent-trace: …`, bad spans refused individually; empty source or no spans `empty` |
 | `srx`        | one `block` for the `<head>` variables, one `row` chunk per `<result>` | variable name → term text; per-cell `<var>.kind` (`uri`/`bnode`/`literal`/`triple`) + `.datatype`/`.language`/`.direction` | W3C SPARQL 1.1 XML results: `<sparql>` root, `<head>`/`<variable>`/`<link>`, `<boolean>` for `ASK`, `<binding>` with `<uri>`/`<bnode>`/`<literal>`/nested `<triple>` (RDF 1.2, printed `<<( s p o )>>`); malformed XML or structure refused as `srx: <detail>` (unclosed element named from the stack) |
 | `srj`        | one `block` for `head.vars`, one `row` chunk per `results.bindings` entry | same shape and labels as `srx` | W3C SPARQL 1.1 JSON results: `head.vars`/`links`, `boolean` for `ASK`, terms `{type: uri|bnode|literal|triple, value, "xml:lang", datatype, direction, subject, predicate, object}`; malformed JSON or structure refused as `srj: <detail>` (`missing binding "x".value`, `binding "x".subject must be an object`) |
 | `sparql-csv` | one `block` for the header line, one `row` chunk per data line | variable name → raw cell text (no kind labels: CSV carries no term types) | SPARQL 1.1 CSV results: header names without `?`/`$`, RFC 4180 quoting, blank cells empty; wrong-width line or unclosed quote refused per line; content confidence 0.65 so a generic `.csv` table is not claimed (format hint 0.99) |
 | `sparql-tsv` | one `block` for the `?var` header line, one `row` chunk per data line | variable name → canonical term text; per-cell `<var>.kind` + `.datatype`/`.language`/`.direction` | SPARQL 1.1 TSV results: `?`/`$` header names, TSV-escaped SPARQL terms (IRI, `_:bnode`, quoted literal with `^^<dt>`/`@lang`/`--dir`, numeric and boolean shorthand); per-line refusal names the column and the offending term |
+
+`xtm` reads Topic Maps XML over the positioned XML tree (`src/ingestion/text/xml.ts`): the root requires a
+`version` of `2.0` or `2.1`; topics are unified by item identifier, id, subject identifier and
+subject locator (union-find) and the four identity forms are validated per version (XTM 2.0 needs an
+XML `id` and `#fragment` references; 2.1 adds the `subjectIdentifierRef`/`subjectLocatorRef`/`reifier`
+elements and allows exactly one identity); names with variants, occurrences with
+`resourceRef`/`resourceData`, types, scopes, associations and roles are validated and folded by
+statement signature, `reifier` names must be unique after folding, and an item identifier shared
+across kinds or a variant scope that is not a strict superset of its name's scope is refined by name
+(`xtm: …`). The chunk contract follows the ordered source: the `topicmap` block covers the root open
+tag and the `topic-N`/`association-N` symbols are sorted by span start.
 
 `csv` and `tsv` are one implementation (`createDelimitedAdapter`): the format is a declaration of
 name, delimiter and extensions. `html` keeps the raw inner markup as the chunk's text because the
@@ -853,12 +865,12 @@ default) and returns `{ url, port, close }`. Routes:
 | --- | --- |
 | `GET /` | the capability-map page (`renderPortalPage`, denying CSP) |
 | `GET /api/capabilities` | `{ tiles }` |
-| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (36 input formats with version, capabilities, detector/connector/binding flags) |
+| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (37 input formats with version, capabilities, detector/connector/binding flags) |
 | `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
 | `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
-| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 36 built-in input formats |
+| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 37 built-in input formats |
 | `POST /upload` | multipart form (one `file` part) → `readUpload` → HTML extraction page; a blank part renders the same refusal as `POST /api/upload` |
 | `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
 | `GET /vocabulary` | the no-script SKOS vocabulary form page (`renderVocabularyFormPage`, `form-action 'self'`) |
@@ -873,12 +885,15 @@ default) and returns `{ url, port, close }`. Routes:
 | `POST /rif` | multipart form (one `file` part) → `readRif` → HTML RIF rules page (`renderRifPage`) |
 | `GET /swrl` | the no-script SWRL rules form page (`renderSwrlFormPage`, `form-action 'self'`) |
 | `POST /swrl` | multipart form (one `file` part) → `readSwrl` → HTML SWRL rules page (`renderSwrlPage`) |
+| `GET /xtm` | the no-script XTM topic-map form page (`renderXtmFormPage`, `form-action 'self'`) |
+| `POST /xtm` | multipart form (one `file` part) → `readXtm` → HTML XTM topic-map page (`renderXtmPage`) |
 | `POST /api/vocabulary?name=…` | body bytes → `readVocabulary(name, bytes)` → `{ vocabulary }`; a missing or blank name is 400 |
 | `POST /api/shapes?name=…` | body bytes → `readShapes(name, bytes)` → `{ shapes }`; a missing or blank name is 400 |
 | `POST /api/r2rml?name=…` | body bytes → `readR2rml(name, bytes)` → `{ r2rml }`; a missing or blank name is 400 (`r2rml needs a non-blank name query parameter`) |
 | `POST /api/okf?name=…` | body bytes → `readOkf(name, bytes)` → `{ okf }`; a missing or blank name is 400 (`okf needs a non-blank name query parameter`) |
 | `POST /api/rif?name=…` | body bytes → `readRif(name, bytes)` → `{ rif }`; a missing or blank name is 400 (`rif needs a non-blank name query parameter`) |
 | `POST /api/swrl?name=…` | body bytes → `readSwrl(name, bytes)` → `{ swrl }`; a missing or blank name is 400 (`swrl needs a non-blank name query parameter`) |
+| `POST /api/xtm?name=…` | body bytes → `readXtm(name, bytes)` → `{ xtm }`; a missing or blank name is 400 (`xtm needs a non-blank name query parameter`) |
 
 Both approval routes answer `content-type: text/event-stream`, with one `data: <event>` line per
 event, LF framing and the response closed after the terminal event — the framing of the AG-UI HTTP
@@ -1377,6 +1392,46 @@ not.** No W3C conformance suite exists for SWRL (Member Submission level); no ru
 DL-safe reasoning, no OWL class-description expressions as atom predicates (named classes and
 datatypes only, unsupported descriptions refused by name), no SWRL-FOL, no reasoner integration, no
 rule editor, and no authentication or multi-tenant isolation on the routes.
+
+### 7.15 XTM topic maps inspection, as wired in round 199
+
+**What it does.** `src/xtm.ts` projects the `xtm` decoder labels into one reading. `xtmOf(chunks)`
+returns `{ version?, itemIdentities, mergeMaps, topics, associations, otherChunks }`: each topic
+carries its ordinal, optional id, item identities, subject identifiers, subject locators, types,
+names (value, optional type and scope, variants with their value, datatype and scope) and
+occurrences (value, datatype, optional type and scope); each association carries its ordinal,
+types, scope and roles (types and player). References are `{ k: 'topic' | 'si' | 'sl', v }` so a
+label can name a topic either by its `topic-N` index, by a subject identifier or by a subject
+locator. `xtmOf` validates every shape with exact keys and throws named errors for a malformed
+label, an unknown reference kind, an unknown version, a duplicate `topicMap` chunk, an unknown or
+duplicate `topic`/`association` index, and a construct with a blank required field; chunks without
+`xtmElement` are counted in `otherChunks`. `readXtm(fileName, bytes)` wraps
+`readStructured(..., 'xtm')` and returns `{ ok: true, fileName, formatId, ...projection, refusals }`
+or `{ ok: false, fileName, refusals }`.
+
+The view module `src/xtm-view.ts` (`xtmComponent`) draws the closed summary of format, version,
+topic, association, name, occurrence, role and other-chunk counts with version, `no topics` or
+`N topics`, `N associations` and `refused`/`no refusals` badges. `renderXtmPage` in `portal.ts`
+prints a topic-map card (document item identities and merge maps) and one card per topic (id,
+identities, subject identifiers/locators, types, names with variants, occurrences) and per
+association (types, scope, roles as `types → player`); every value is escaped, with
+`No topic was decoded.` / `No association was decoded.` for an accepted reading without them and
+`The file did not decode.` plus its refusals for a refused upload. The page shows the topic map as
+written: it does not merge maps, load external documents, compute CXTM or run a topic-map engine.
+
+**Routes and navigation.** `GET /xtm` renders the no-script form page (`renderXtmFormPage`,
+`STUDIO_CSP` with `form-action 'self'`), and `renderStudioPage()` links to it. `POST /xtm` reads a
+multipart `file` upload and answers the rendered page. `POST /api/xtm?name=` takes raw bytes (1 MiB
+cap) and answers `{ xtm }`, with a missing or blank `name` a named 400 (`xtm needs a non-blank name
+query parameter`).
+
+**External frame (cited as the frame, not a benchmark).** ISO/IEC 13250-3 (Topic Maps — XML
+Syntax) and the XTM 2.0/2.1 specifications, read back by `tools/xtm-suite.py` over the
+`heuer/cxtm` corpus and committed as `cortex-docs/evidence/xtm.json`. **What this is still not.**
+The corpus is a community conformance set, not a W3C test suite; the reader does not implement the
+full TMDM merge (`mergeMap` is recorded only), does not fetch external documents, refuses
+`xsd:anyType`, does not compare CXTM canonical forms, supports no XTM 1.0, and offers no
+topic-map editor, query engine or server authentication.
 
 ## 8. What we deliberately do not replicate
 
@@ -2031,3 +2086,44 @@ question is the portal's floor until the LLM proposer path is wired.
   SWRL-FOL; RIF rule execution and import resolution; interactive concept-tree and SHACL validation
   report views in the portal; trace-body opt-in; server authentication and multi-tenant isolation;
   batch conversion and the LLM proposer path.
+
+## 19. Status after round 199
+
+- Packages: `cortex-io` — 108 source files, 1,004 tests in 71 test files (package mean
+  99.93/99.74/100.00/99.95), the new modules (`topicmaps/xtm.ts`, `adapters/structured/xtm.ts`) at
+  100/100/100/100; 33 new tests in `xtm.test.ts` plus the built-in format count in `okf.test.ts`,
+  `rif.test.ts` and `swrl.test.ts`; `xtmAdapter` registered after `swrlAdapter` as the 37th
+  built-in format and exported from `src/ingestion/index.ts` with the reader (`readXtm`,
+  `looksLikeXtm`). `cortex-playground` — 395 tests in 35 test files (+20 tests, +2 files:
+  `xtm.test.ts` 9, `xtm-view.test.ts` 7, studio and route suites 4), `/api/formats` and the studio
+  format list at 37; `xtm.ts`, `xtm-view.ts`, `portal.ts`, `studio.ts` and `node/server.ts` at
+  100/100/100/100, package mean 99.93/99.82/100.00/100.00. Whole tree 12,067 tests in 645 files
+  across seven packages (+53 tests, +3 files).
+- XTM read-back (`tools/xtm-suite.py`, committed as `evidence/xtm.json` in `cortex-docs`): 176
+  fixture files (161 valid, 13 invalid, 2 probes), 176/176 SHA-256 matched. The 161 valid
+  documents decode to 146 topics and 46 associations (57 names, 24 variants, 25 occurrences, 74
+  roles, 36 subject identifiers, 11 subject locators, 32 item identities, 13 merge maps), 0
+  span/id/order/label violations, 161/161 equal to an independent ElementTree oracle, the 13
+  invalid documents refused by name (13/13), 161/161 detected by content and 149 by name hint (12
+  extensionless `.sub` documents), 161/161 claimed by `xtm`, 0 non-XTM claims among 82 probes.
+  `test_xtm_suite.py` (8 tests) pins the helpers, the oracle and the reading.
+- Portal: `GET`/`POST /xtm` delegates to `src/xtm.ts` (`readXtm`, pure `xtmOf`) and renders
+  `src/xtm-view.ts` plus the portal page: summary panel, one card per topic with names, variants,
+  occurrences, identities, types and one card per association with roles as `types → player`,
+  refusal list and the empty states; `POST /api/xtm?name=` answers the JSON reading and refuses a
+  blank name with 400. Refused documents are refused, not rendered.
+- Gates: export census 3,447 exports / 2,025 with caller / 1,422 orphans in 34 groups (baseline
+  rebuilt; `XtmName`, `XtmOccurrence`, `XtmRef`, `XtmRefKind`, `XtmRole`, `XtmVariant`,
+  `XtmVersion`, `XtmProjection`, `XtmRefKindView`, `XtmVersionView` and `xtmOf` recorded with
+  reasons); `entry-guard` budgets 1,216 KiB (`src/index.ts`), 1,087 KiB (`src/ingestion/index.ts`)
+  and 329 KiB (`cortex-playground/src/index.ts`) against measured 1,153,786 B (108 files) /
+  1,031,857 B (87 files) / 312,479 B (32 files); `coverage:gate` 470 files on four dimensions (29
+  exempt, 0 ratcheted); `manual:check` 11 pages / 111 examples / 3 contract tables (93/93);
+  `docs:crosscheck` 82/83 (1 skipped, 411 documents); `test:tools` 4,856 passed / 50 skipped /
+  331 subtests; `install-smoke` 7 packages / 1,518 files / 6,145 KiB (`cortex-io` 327 files /
+  838 KiB, `cortex-playground` 117 files / 256 KiB); `pnpm check` exit 0.
+- Not yet: Common Logic (CLIF)/KIF, RuleML, BioPAX, DSN and Wiki input decoders; full TMDM merge
+  and XTM 1.0 for `xtm`; SWRL rule execution and DL-safe reasoning; RIF rule execution and import
+  resolution; interactive concept-tree and SHACL validation report views in the portal; trace-body
+  opt-in; server authentication and multi-tenant isolation; batch conversion and the LLM proposer
+  path.

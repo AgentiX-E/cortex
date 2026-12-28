@@ -14,6 +14,7 @@ import {
   renderStudioPage,
   renderSwrlFormPage,
   renderVocabularyFormPage,
+  renderXtmFormPage,
 } from '../index.js';
 
 describe('renderStudioPage', () => {
@@ -39,6 +40,7 @@ describe('renderStudioPage', () => {
     expect(html).toContain('<a href="/r2rml">R2RML mapping</a>');
     expect(html).toContain('<a href="/rif">RIF rules</a>');
     expect(html).toContain('<a href="/swrl">SWRL rules</a>');
+    expect(html).toContain('<a href="/xtm">XTM topic map</a>');
   });
 
   it('offers exactly the export formats the exporter answers', () => {
@@ -173,6 +175,20 @@ describe('renderSwrlFormPage', () => {
     expect(html).toContain('method="post" action="/swrl" enctype="multipart/form-data"');
     expect(html).toContain('<input type="file" name="file" required>');
     expect(html).toContain('<button type="submit">Read SWRL rules</button>');
+    expect(html).toContain('<a href="/studio">Back to the studio</a>');
+  });
+});
+
+describe('renderXtmFormPage', () => {
+  it('renders one multipart form posting to /xtm without script', () => {
+    const html = renderXtmFormPage();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain(`content="${STUDIO_CSP}"`);
+    expect(html).not.toContain('<script');
+    expect(html).toContain('<h1>XTM topic map</h1>');
+    expect(html).toContain('method="post" action="/xtm" enctype="multipart/form-data"');
+    expect(html).toContain('<input type="file" name="file" required>');
+    expect(html).toContain('<button type="submit">Read topic map</button>');
     expect(html).toContain('<a href="/studio">Back to the studio</a>');
   });
 });

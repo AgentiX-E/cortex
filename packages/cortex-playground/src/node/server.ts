@@ -58,6 +58,7 @@ import {
   renderShapesPage,
   renderUploadPage,
   renderVocabularyPage,
+  renderXtmPage,
 } from '../portal.js';
 import {
   renderOkfFormPage,
@@ -68,6 +69,7 @@ import {
   renderStudioErrorPage,
   renderStudioPage,
   renderVocabularyFormPage,
+  renderXtmFormPage,
 } from '../studio.js';
 import { askKnowledge } from '../qa.js';
 import type { Passage } from '../qa.js';
@@ -78,6 +80,7 @@ import type { R2rmlLift } from '../r2rml.js';
 import { readOkf } from '../okf.js';
 import { readRif } from '../rif.js';
 import { readSwrl } from '../swrl.js';
+import { readXtm } from '../xtm.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
@@ -486,6 +489,15 @@ export function createPlaygroundHandler(
       sendHtml(res, renderSwrlPage(await readSwrl(file.fileName, file.bytes)));
       return;
     }
+    if (method === 'GET' && path === '/xtm') {
+      sendHtml(res, renderXtmFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/xtm') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderXtmPage(await readXtm(file.fileName, file.bytes)));
+      return;
+    }
     if (method === 'GET' && path === '/r2rml') {
       sendHtml(res, renderR2rmlFormPage());
       return;
@@ -595,6 +607,15 @@ export function createPlaygroundHandler(
       }
       const reading = await readSwrl(name, new Uint8Array(await readBody(req)));
       sendJson(res, 200, { swrl: reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/xtm') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'xtm needs a non-blank name query parameter');
+      }
+      const reading = await readXtm(name, new Uint8Array(await readBody(req)));
+      sendJson(res, 200, { xtm: reading });
       return;
     }
     if (method === 'POST' && path === '/api/r2rml') {
