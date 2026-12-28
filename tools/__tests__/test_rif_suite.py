@@ -14,6 +14,7 @@ import copy
 import importlib.util
 import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -489,6 +490,22 @@ def test_document_inner_balances_parentheses_quotes_and_comments() -> None:
     assert module.document_inner('Document((* open') is None
     assert module.document_inner('Document("open') is None
     assert module.document_inner('Document("esc\\"aped")') == '"esc\\"aped"'
+
+
+def test_document_open_end_scans_linearly_past_comments() -> None:
+    module = _load()
+    assert module.document_open_end('Document(Group())') == len('Document(')
+    assert module.document_open_end(
+        '  (* a *) (* b *) Document\n (Group())'
+    ) == len('  (* a *) (* b *) Document\n (')
+    assert module.document_open_end('Prefix(ex <http://e/>) Document(Group())') is None
+    assert module.document_open_end('(* never closed') is None
+    assert module.document_open_end('Document') is None
+    assert module.document_open_end('Document (x)') == len('Document (')
+    probe = '(*' * 20000
+    started = time.monotonic()
+    assert module.document_open_end(probe) is None
+    assert time.monotonic() - started < 1.0
 
 
 def test_compose_fragment_reuses_group_premises_and_import_only_premises() -> None:

@@ -1924,7 +1924,7 @@ question is the portal's floor until the LLM proposer path is wired.
   mismatches; detection: 127 by content (124 documents, 3 fragments), 160 by name hint, 160 by
   `.rifxml`, 160 by format hint, 0 non-RIF claims among 85 other files, 0 synthetic claims, 2/2
   positive probes (commented Presentation, bare XML formula root) detected at 0.96, 29 refusals;
-  `test_rif_suite.py` (16 tests) pins the helpers, the option matrix and the reading.
+  `test_rif_suite.py` (17 tests) pins the helpers, the option matrix and the reading.
 - Portal: `GET`/`POST /rif` delegates to `src/rif.ts` (`readRif`, pure `rifOf`) and renders
   `src/rif-view.ts` plus the portal page: summary metrics, prefix table, base IRI, imports,
   Rules and Facts cards whose formula text prints the portable RIF form, refusal list and the
@@ -1938,7 +1938,7 @@ question is the portal's floor until the LLM proposer path is wired.
   files) / 949,759 B (83 files); `install-smoke` 7 packages / 1,494 files / 6,063 KiB
   (`cortex-io` 315 files, 781 KiB; `cortex-playground` 105 files, 232 KiB); `coverage:gate` 462
   files on four dimensions (29 exempt, 0 ratcheted); `manual:check` 11 pages / 111 examples;
-  `docs:crosscheck` 82/83 (1 skipped, 411 documents); `test:tools` 4,832 passed / 50 skipped /
+  `docs:crosscheck` 82/83 (1 skipped, 411 documents); `test:tools` 4,833 passed / 50 skipped /
   331 subtests; `guard:shacl` recorded readings hold for core and core12; `pnpm check` exit 0.
 - Not yet: SWRL, Common Logic/KIF, Topic Maps XTM, RuleML, BioPAX, DSN and Wiki input decoders
   (the RIF/SWRL family is half done: RIF Core landed, SWRL did not); RIF rule execution, import

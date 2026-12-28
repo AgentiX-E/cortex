@@ -170,7 +170,33 @@ UPSTREAM_QUIRKS = {
 PREFIX_RE = re.compile(r'Prefix\(\s*([A-Za-z][A-Za-z0-9_]*)\s*<([^>]*)>\s*\)')
 BASE_RE = re.compile(r'Base\(\s*<([^>]*)>\s*\)')
 IMPORT_RE = re.compile(r'Import\(\s*<([^>]*)>\s*(?:<([^>]*)>\s*)?\)')
-DOCUMENT_OPEN = re.compile(r'^\s*(?:\(\*[\s\S]*?\*\)\s*)*Document\s*\(')
+def document_open_end(text: str) -> int | None:
+    """The offset just past `Document(`, skipping leading whitespace and `(* ... *)` comments.
+
+    A linear scan rather than a regex: the equivalent pattern nested lazy quantifiers and
+    backtracked exponentially on probes like `(*)(*)(*)...` (CodeQL py/redos).
+    """
+    index = 0
+    length = len(text)
+    while True:
+        while index < length and text[index].isspace():
+            index += 1
+        if text.startswith('(*', index):
+            end = text.find('*)', index + 2)
+            if end == -1:
+                return None
+            index = end + 2
+            continue
+        break
+    if not text.startswith('Document', index):
+        return None
+    index += len('Document')
+    while index < length and text[index].isspace():
+        index += 1
+    if index < length and text[index] == '(':
+        return index + 1
+    return None
+
 PREAMBLE = re.compile(r'Document\s*\(([\s\S]*?)\bGroup\s*\(')
 
 
@@ -474,10 +500,9 @@ def chunk_contract(text: str, chunks: list[dict[str, object]]) -> int:
 
 def document_inner(premise_text: str) -> str | None:
     """The text between the outer `Document(` parentheses, quotes and comments respected."""
-    open_match = DOCUMENT_OPEN.search(premise_text)
-    if open_match is None:
+    start = document_open_end(premise_text)
+    if start is None:
         return None
-    start = open_match.end()
     depth = 1
     index = start
     length = len(premise_text)
@@ -552,7 +577,7 @@ def build_reading() -> dict[str, object]:
     # Composed Presentation fragments: a bare sentence read inside the sibling premise's scope.
     for path in ps_paths:
         text = job_texts[path]
-        if DOCUMENT_OPEN.search(text):
+        if document_open_end(text) is not None:
             continue
         sibling_dir = Path(path).parent
         premise = next(
@@ -832,7 +857,7 @@ def build_reading() -> dict[str, object]:
         case_name = Path(path).parent.name
         case_kind = Path(path).parent.parent.name
         sibling = path[:-2] if path.endswith('.rifps') else path
-        is_document = DOCUMENT_OPEN.search(text) is not None
+        is_document = document_open_end(text) is not None
         item = decoded[path]
         if 'resolveFailure' in item:
             raise RuntimeError(f'{path}: resolve failed: {item["resolveFailure"]}')
