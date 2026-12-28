@@ -1,0 +1,1 @@
+<http://example.org/eg#Person>(?x) -> <http://example.org/eg#knows>(?x, ?y)

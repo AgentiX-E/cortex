@@ -1,0 +1,2 @@
+<http://example.org/eg#Person>(?x) ^ <http://example.org/eg#alias>(?x, ?y) -> sameAs(?x, ?y)
+<http://example.org/eg#Person>(?x) ^ <http://example.org/eg#Person>(?y) ^ differentFrom(?x, ?y) -> <http://example.org/eg#knows>(?x, ?y)

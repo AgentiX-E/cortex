@@ -44,7 +44,7 @@
 
 import type { Span } from '../spi/contracts.js';
 import { resolveIriReference } from '../text/iri.js';
-import { isXmlText, parseXml, type XmlElement } from '../text/xml.js';
+import { dtdEntities, isXmlText, parseXml, type XmlElement } from '../text/xml.js';
 
 export const RIF_NS = 'http://www.w3.org/2007/rif#';
 const XSD_NS = 'http://www.w3.org/2001/XMLSchema#';
@@ -694,17 +694,6 @@ function parsePresentation(p: Parser): RifSentence[] {
 }
 
 /* ------------------------------------------------------------------ XML syntax front-end */
-
-const DTD_ENTITY = /<!ENTITY\s+([A-Za-z_][A-Za-z0-9_.-]*)\s+(?:"([^"]*)"|'([^']*)')\s*>/g;
-
-/** The general entities an internal DTD subset declares, as a plain name-to-value map. */
-function dtdEntities(text: string): Record<string, string> {
-  const entities: Record<string, string> = {};
-  for (const match of text.matchAll(DTD_ENTITY)) {
-    entities[match[1] as string] = (match[2] ?? match[3]) as string;
-  }
-  return entities;
-}
 
 function localName(element: XmlElement): string {
   const colon = element.name.indexOf(':');

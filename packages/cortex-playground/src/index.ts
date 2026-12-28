@@ -72,6 +72,7 @@ export {
   renderQaPage,
   renderReasoningPage,
   renderRifPage,
+  renderSwrlPage,
   renderShapesPage,
   renderUploadPage,
   renderVocabularyPage,
@@ -82,6 +83,7 @@ export {
   renderOkfFormPage,
   renderR2rmlFormPage,
   renderRifFormPage,
+  renderSwrlFormPage,
   renderShapesFormPage,
   renderStudioErrorPage,
   renderStudioPage,
@@ -159,6 +161,20 @@ export type {
   RifTermView,
 } from './rif.js';
 export { rifComponent } from './rif-view.js';
+
+export { readSwrl, swrlOf } from './swrl.js';
+export type {
+  SwrlAtomView,
+  SwrlIndView,
+  SwrlLitView,
+  SwrlObjectView,
+  SwrlProjection,
+  SwrlReading,
+  SwrlRuleView,
+  SwrlSyntax,
+  SwrlVarView,
+} from './swrl.js';
+export { swrlComponent } from './swrl-view.js';
 
 export { readShapes, shapesOf } from './shapes.js';
 export type { ShaclShapeView, ShapeParameter, ShapesProjection, ShapesReading } from './shapes.js';

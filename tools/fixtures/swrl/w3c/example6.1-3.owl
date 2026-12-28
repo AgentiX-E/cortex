@@ -1,0 +1,100 @@
+<?xml version='1.0' encoding='ISO-8859-1'?>
+<!DOCTYPE rdf:RDF [
+         <!ENTITY rdf 'http://www.w3.org/1999/02/22-rdf-syntax-ns'>
+         <!ENTITY rdfs 'http://www.w3.org/2000/01/rdf-schema'>
+	 <!ENTITY owl 'http://www.w3.org/2002/07/owl'>
+	 <!ENTITY xsd 'http://www.w3.org/2001/XMLSchema'>
+         <!ENTITY ruleml 'http://www.w3.org/2003/11/swrl'>
+         <!ENTITY swrl 'http://www.w3.org/2003/11/swrl'>
+	 <!ENTITY map 'http://www.daml.org/2001/06/map/map-ont#'>
+         <!ENTITY airport 'http://www.daml.org/cgi-bin/airport?'>
+         <!ENTITY airport-ont 'http://www.daml.org/2001/10/html/airport-ont#'>
+]>
+
+<rdf:RDF
+  xmlns:rdf ="&rdf;#"
+  xmlns:rdfs="&rdfs;#"
+  xmlns:owl ="&owl;#"
+  xmlns:ruleml="&ruleml;#"
+  xmlns:swrl="&swrl;#"
+>
+
+<owl:Ontology rdf:about="">
+  <rdfs:comment>SWRL Example 6.1-3</rdfs:comment>
+  <owl:versionInfo>$Id: example6.1-3.owl,v 1.1 2004/05/21 18:46:39 vivien Exp $</owl:versionInfo>
+  <owl:imports rdf:resource="&swrl;"/>
+  <owl:imports rdf:resource="&airport-ont;"/>
+  <owl:imports rdf:resource="&map;"/>
+</owl:Ontology>
+
+<swrl:Variable rdf:ID="airport"/>
+<swrl:Variable rdf:ID="loc"/>
+<swrl:Variable rdf:ID="name"/>
+<swrl:Variable rdf:ID="lat"/>
+<swrl:Variable rdf:ID="lon"/>
+
+<owl:DatatypeProperty rdf:ID="latitude"/>
+<owl:DatatypeProperty rdf:ID="longitude"/>
+
+<ruleml:Imp> 
+  <ruleml:body rdf:parseType="Collection">
+    <swrl:ClassAtom> 
+      <swrl:classPredicate rdf:resource="&airport-ont;Airport"/> 
+      <swrl:argument1 rdf:resource="#airport" />
+    </swrl:ClassAtom>
+    <swrl:IndividualPropertyAtom> 
+      <swrl:propertyPredicate rdf:resource="#location"/> 
+      <swrl:argument1 rdf:resource="#airport" />
+      <swrl:argument2 rdf:resource="#loc" />
+    </swrl:IndividualPropertyAtom>
+    <swrl:DatavaluedPropertyAtom> 
+      <swrl:propertyPredicate rdf:resource="#latitude"/> 
+      <swrl:argument1 rdf:resource="#loc" />
+      <swrl:argument2 rdf:resource="#lat" />
+    </swrl:DatavaluedPropertyAtom>
+    <swrl:DatavaluedPropertyAtom> 
+      <swrl:propertyPredicate rdf:resource="#longitude"/> 
+      <swrl:argument1 rdf:resource="#loc" />
+      <swrl:argument2 rdf:resource="#lon" />
+    </swrl:DatavaluedPropertyAtom>
+  </ruleml:body>
+  <ruleml:head rdf:parseType="Collection"> 
+    <swrl:ClassAtom> 
+      <swrl:classPredicate>
+        <owl:Restriction>
+          <owl:onProperty rdf:resource="#sameLocation"/>
+          <owl:someValuesFrom>
+            <owl:Class>
+              <owl:intersectionOf rdf:parseType="Collection">
+                <owl:Class rdf:about="&map;Location"/>
+                <owl:Restriction>
+                  <owl:onProperty rdf:resource="&map;isLocationOf"/>
+                  <owl:someValuesFrom>
+                    <owl:Class>
+                      <owl:intersectionOf rdf:parseType="Collection">
+                        <owl:Class rdf:about="&map;Point"/>
+                        <owl:Restriction>
+                          <owl:onProperty rdf:resource="&map;isObjectOf"/>
+                          <owl:someValuesFrom>
+                            <owl:Class>
+                              <owl:oneOf rdf:parseType="Collection">
+                                <owl:Item rdf:about="#layer"/>
+                              </owl:oneOf>
+                            </owl:Class>
+                          </owl:someValuesFrom>
+                        </owl:Restriction>
+                      </owl:intersectionOf>
+                    </owl:Class>
+                  </owl:someValuesFrom>
+                </owl:Restriction>
+              </owl:intersectionOf>
+            </owl:Class>
+          </owl:someValuesFrom>
+        </owl:Restriction>
+      </swrl:classPredicate> 
+      <swrl:argument1 rdf:resource="#airport" />
+    </swrl:ClassAtom>
+  </ruleml:head> 
+</ruleml:Imp> 
+
+</rdf:RDF>

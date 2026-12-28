@@ -1,0 +1,8 @@
+@prefix swrl: <http://www.w3.org/2003/11/swrl#> .
+@prefix eg: <http://example.org/eg#> .
+
+eg:x a swrl:Variable .
+
+eg:emptyHead a swrl:Imp ;
+  swrl:body ( [ a swrl:ClassAtom ; swrl:classPredicate eg:Person ; swrl:argument1 eg:x ] ) ;
+  swrl:head ( ) .

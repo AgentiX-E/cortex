@@ -1,6 +1,6 @@
 # Cortex IO: one exchange package, two directions, one contract
 
-**Status:** round 197. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+**Status:** round 198. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
 and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
 the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
 root barrel re-exports both. The public symbols are unchanged; the only contract change is the
@@ -90,7 +90,15 @@ per sentence; the W3C RIF Working Group Core v1.22 test corpus reads back as 245
 `.rif`, 80 `.rifps`), 77 RIF/XML documents and 54 Presentation Syntax files (47 documents and 33 bare fragments)
 projecting to the same sentences as an independent ElementTree oracle (21 bare fragments composed
 in the sibling premise's prefix scope), the 3 NegativeSyntaxTest inputs refused by name in both syntaxes, 2 upstream XML
-authoring quirks recorded by name, 0 span-contract violations and 160/160 hint detection (§4, §6).
+authoring quirks recorded by name, 0 span-contract violations and 160/160 hint detection (§4, §6). Round 198 adds
+the thirty-sixth built-in decoder, `swrl` (SWRL: A Semantic Web Rule Language Combining OWL and RuleML,
+W3C Member Submission 2004-05-21): `src/ingestion/rules/swrl.ts` reads the three concrete syntaxes —
+XML `swrlx:Ontology` rules, RDF `swrl:Imp` graphs over RDF/XML or Turtle, and the human-readable
+`a ∧ b -> c` form — into one canonical atom tree over shared term kinds (variable, individual,
+literal), checks safeness (`unsafe variable ?x`) and an empty head, and `src/ingestion/adapters/structured/swrl.ts`
+emits one `symbol` chunk per accepted rule; the 9 official submission files plus 20 constructed cases
+and 3 probes read back as 21 decoded files and 25 rules with 0 span-contract violations, the 3
+syntaxes consistent, 32/32 detected, 12 refusals by name and 0 non-SWRL claims among 80 probes (§4, §6).
 
 ## 1. Why one package instead of two
 
@@ -116,10 +124,10 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-five built-ins) |
-| `src/ingestion/adapters/` | The thirty-five built-in decoders |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-six built-ins) |
+| `src/ingestion/adapters/` | The thirty-six built-in decoders |
 | `src/ingestion/rdf/` | The shared positioned Turtle reader, the R2RML mapping reader, the SKOS vocabulary reader with entailments, the SHACL shapes reader and the shared vocabulary probes for both domain projections |
-| `src/ingestion/rules/` | The RIF Core reader: Presentation Syntax lexer and parser, RIF/XML front-end, canonical formula tree, safeness and free-variable checks |
+| `src/ingestion/rules/` | The rule readers: the RIF Core reader (Presentation Syntax lexer and parser, RIF/XML front-end, canonical formula tree, safeness and free-variable checks) and the SWRL reader (XML, RDF and human-readable syntaxes over one canonical atom tree, safeness and class-description checks) |
 | `src/ingestion/derived/` | Positioned readers for the derived inputs: shared JSON value helpers, the CodeGraph envelope reader, the agent-trace JSON/OTLP/JSONL reader and the OBO Graphs document reader |
 | `src/ingestion/owl/` | The shared OWL 2 structural model, Functional-Style and XML serialization parsers, and the OWL 2 Mapping to RDF Graphs mapper |
 | `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution, the positioned XML tree reader, the positioned RFC 8259 JSON reader, the block-subset YAML reader and the OKF v0.3 concept reader |
@@ -136,7 +144,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -149,17 +157,17 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — thirty-five built-in formats.** Twenty-five input families are in scope for the product
+**Input — thirty-six built-in formats.** Twenty-five input families are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
 (CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
-traces and Open Knowledge Format. Eighteen are implemented as graph/ontology/derived decoders
+traces and Open Knowledge Format. Nineteen are implemented as graph/ontology/derived decoders
 (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`,
-`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`), four as SPARQL
+`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`), four as SPARQL
 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus
 formats (`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`,
-`pdf`, `parquet`, `sql`) cover the table and document side — thirty-five built-in decoders in
+`pdf`, `parquet`, `sql`) cover the table and document side — thirty-six built-in decoders in
 total. The two derived-knowledge families,
 CodeGraph and agent behaviour traces, ship as `codegraph` and `agent-trace`; their meaning and
 boundaries remain documented in `docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`.
@@ -420,6 +428,42 @@ formula root) detected at 0.96, and two upstream XML authoring quirks (five deci
 `xs:integer` in `Builtins_Time-premise.rif`, two double-encoded strings in
 `Builtins_String-premise.rif`) are recorded by name — `tools/rif-suite.py`, `evidence/rif.json`.
 
+**SWRL input.** `swrl` reads SWRL rules (W3C Member Submission 2004-05-21) in all three concrete
+syntaxes into one canonical atom tree (`src/ingestion/rules/swrl.ts`). The XML syntax builds the tree
+from `swrlx:Ontology` / `ruleml:imp` (`ruleml:_body`, `ruleml:_head`, `ruleml:_rlab/@href` rule names,
+`swrlx:classAtom`, `datarangeAtom`, `individualPropertyAtom`, `datavaluedPropertyAtom`,
+`sameIndividualAtom`, `differentIndividualsAtom`, `builtinAtom`, with `owlx:Class`/`owlx:Datatype`
+names and `swrlx:iObject`/`dObject` terms including `owlx:DataValue` datatype/language checks) over
+`parseXml` with internal DTD entities (`&swrl;`, `&rdf;`, `&ruleml;`); the RDF syntax reuses
+`readRdfXmlTriples` (now exported from `rdfxml.ts`, sharing DTD entity scanning through
+`text/xml.ts`'s `dtdEntities` with the RIF reader) and the positioned Turtle reader, reading
+`swrl:Imp` with `swrl:body`/`swrl:head` as RDF lists (`rdf:parseType="Collection"` or explicit
+`rdf:first`/`rdf:rest`/`rdf:nil`), the six atom classes (`ClassAtom`, `IndividualPropertyAtom`,
+`DatavaluedPropertyAtom`, `SameIndividualAtom`, `DifferentIndividualsAtom`, `BuiltinAtom`), variables
+as `rdf:type swrl:Variable` nodes and rule names as the non-blank `swrl:Imp` node IRI; the
+human-readable syntax is a positioned lexer and recursive-descent parser for `a1 ∧ … -> c1`
+(also `→`/`⇒` and `&`), `<IRI>` class/property atoms, `swrlb:` built-ins, `sameAs`/`differentFrom`,
+`?variable` terms and string, language-tagged, typed, numeric and boolean literals. Atoms are
+`class`/`range`/`object`/`data`/`same`/`different`/`builtin`; terms are variable (`v`), individual
+(`i`) or literal (`d`, datatype plus optional language); the human-readable syntax does not separate
+object from data properties, so the reader treats an atom whose second argument is a literal as a
+data atom and any other second argument as an object atom, and it accepts only `<IRI>` or `swrlb:`
+atom names (a bare name is refused by name). A rule whose head is empty is refused (`unsafe rule: no
+head atom`), a head variable absent from the body is refused (`unsafe variable ?x`), a class
+description other than a named class or datatype is refused (`unsupported class description …`),
+and each refused rule is kept apart from the accepted ones. `src/ingestion/adapters/structured/swrl.ts`
+emits one `symbol` chunk per accepted rule (`swrlElement=rule`, `swrlIndex`, `swrlSyntax`,
+`swrlHead`/`swrlBody` as compact JSON atom arrays, optional `swrlVariables` and `swrlName`). The
+detector scores `.swrl`/`.swrlx` at 0.97 and content at 0.96: a `swrlx` ontology, a SWRL `Imp` graph
+in RDF/XML or Turtle, or a human-readable rule with an arrow and an atom (parenthesised arguments,
+`swrlb:` built-in or an `<IRI>(` call) outside XML/Turtle/Turtle-document exclusions. Acceptance
+reads the 9 official submission files (6 `.swrlx`, 3 `.owl`), 20 constructed cases and 3 probes: 21
+files decode to 25 rules and 94 atoms (class 23, range 1, object 45, data 15, same 3, different 3,
+builtin 4), 151 variables, 3 individuals and 10 literals, 0
+span-contract violations, 21/21 oracle-equal and 32/32 detected, 12 refusals by name including the
+three upstream examples that use an unsupported class description or violate safeness, 3 syntaxes
+consistent and 0 non-SWRL claims among 80 probes — `tools/swrl-suite.py`, `evidence/swrl.json`.
+
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
 XML, CSV and TSV; tabular CSV and TSV; OKF v0.3 bundles with trust signals and `log.md`; OBO Flat
@@ -455,7 +499,9 @@ Every decoder and every serialiser is self-built; the package has exactly one ru
    reader's output is compared value by value against an independent YAML implementation, and
    `PyYAML` plus a CommonMark section/link scan project the 59 official OKF concept documents in
    `tools/okf-suite.py` independently of the `okf` decoder, and `rdflib` parses and projects the 63
-W3C R2RML mapping documents in `tools/r2rml-suite.py` independently of the `r2rml` reader. They never ship.
+W3C R2RML mapping documents in `tools/r2rml-suite.py` independently of the `r2rml` reader, and
+`tools/swrl-suite.py` projects the 9 official SWRL files and 20 constructed cases with an independent
+Python `ElementTree` projection. They never ship.
 
 If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
 injected port the host supplies, not a runtime dependency added to this package — the same pattern
@@ -463,18 +509,18 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 102 source files, 902 tests (795 ingestion + 107 export) in 68 test
+- `packages/cortex-io` — 106 source files, 971 tests (864 ingestion + 107 export) in 70 test
   files, 95/95/95/95 per-file coverage or better on every gated file (package mean
-  99.93/99.71/100.00/99.94), 100/100/100/100 on the JSON-LD reader, the XML tree
+  99.93/99.74/100.00/99.94), 100/100/100/100 on the JSON-LD reader, the XML tree
   reader, the five SPARQL result modules, the six RDFa modules, the five OWL 2 modules, the five
-  derived-input modules, the six RDF/SKOS/SHACL modules, the three OBO Graphs modules and the three
-  OKF modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
+  derived-input modules, the six RDF/SKOS/SHACL modules, the three OBO Graphs modules, the three
+  OKF modules and the two rule modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
   `sparql-csv.ts`, `sparql-tsv.ts`, `rdfa/{types,context,curie,evaluate,literal}.ts`,
   `adapters/structured/rdfa.ts`, `owl/{types,rdf,functional,owlxml}.ts`,
   `adapters/structured/owl.ts`, `derived/{support,codegraph,trace,obographs}.ts`,
   `adapters/structured/{codegraph,agent-trace,obo-graphs}.ts`,
-  `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,r2rml,shacl,okf}.ts`,
-  `text/{yaml,okf}.ts`; `ingestion/rdf/r2rml.ts` at 99.4/97.43/100/100, the uncovered branches
+  `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,r2rml,shacl,okf,swrl}.ts`,
+  `ingestion/rules/swrl.ts`, `text/{yaml,okf}.ts`; `ingestion/rdf/r2rml.ts` at 99.4/97.43/100/100, the uncovered branches
   defensive checks unreachable after the earlier refusals fire).
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,452/2,484 with zero
@@ -539,14 +585,21 @@ injected port the host supplies, not a runtime dependency added to this package 
   cases exactly (46 skipped: 43 databases with non-character columns and 3 cases with skipped maps —
   2 `sqlQuery`, 1 graph map, 1 blank-node term map). `test_r2rml_suite.py` (13 tests) pins the
   helpers and the reading.
+- SWRL read-back (`tools/swrl-suite.py`, committed as `evidence/swrl.json` in `cortex-docs`): the
+  9 official W3C submission files (6 `.swrlx`, 3 `.owl`), 20 constructed cases and 3 probes, 32/32
+  sha256 matched; 21 files decode to **25 rules, 0 span-contract violations**, 21/21 oracle-equal,
+  3/3 syntax groups, 9/9 named rules, 12 refusals by name (three upstream examples included), 3/3
+  syntaxes consistent, 32/32 detected (31 name hints, 31 content, 31 claimed by `swrl`), 0 non-SWRL
+  claims among 80 probes, 2/2 positive probes and 0 order/id/label mismatches.
+  `tools/__tests__/test_swrl_suite.py` (13 tests) pins the helpers, the oracle and the reading.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
-  are portable closures with no `node:` builtin; round 196 rebudgets the first two by the 1.08 rule
-  from the new readings — `src/index.ts` 102 files, 1,018,980 B (995 KiB) → 1,074 KiB, and
-  `src/ingestion/index.ts` 81 files, 897,051 B (876 KiB) → 946 KiB.
-- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 309 files, 744 KiB;
-  `cortex-playground` 99 files, 214 KiB; 7 packages, 1,482 files, 6,007 KiB).
+  are portable closures with no `node:` builtin; round 198 rebudgets the first two by the 1.08 rule
+  from the new readings — `src/index.ts` 106 files, 1,114,331 B (1088 KiB) → 1,175 KiB, and
+  `src/ingestion/index.ts` 85 files, 992,402 B (969 KiB) → 1,046 KiB.
+- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 321 files, 812 KiB;
+  `cortex-playground` 111 files, 244 KiB; 7 packages, 1,506 files, 6,105 KiB).
 
 ## 7. What the merge changed outside the package
 
@@ -560,7 +613,9 @@ injected port the host supplies, not a runtime dependency added to this package 
   the OKF decoder and portal surface, with `YamlSyntaxError` retired and the ingestion
   verification record renamed `OkfVerificationRecord` so it no longer shares a census identity
   with the export model's `OkfVerification`; round 196: 1,388 orphans after the R2RML reader's
-  `R2rmlMapping` and the portal's nine R2RML surface names); the coverage baseline re-keys the moved files and exempts the new
+  `R2rmlMapping` and the portal's nine R2RML surface names; round 197: 1,400 orphans after the
+  RIF reader and portal surface; round 198: 1,411 orphans after the SWRL reader and portal
+  surface); the coverage baseline re-keys the moved files and exempts the new
   root barrel.
 - `packages/cortex-ingestion` and `packages/cortex-export` no longer exist in the tree. Historical
   design documents keep their package names: `docs/DESIGN-INGESTION-AND-PLAYGROUND.md` and

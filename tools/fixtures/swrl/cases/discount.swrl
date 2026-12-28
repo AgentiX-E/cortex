@@ -1,0 +1,1 @@
+<http://example.org/eg#Customer>(?c) ^ <http://example.org/eg#hasTotalPurchase>(?c, 250) ^ swrlb:greaterThan(250, 100) -> <http://example.org/eg#hasDiscount>(?c, 10)

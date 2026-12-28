@@ -1,0 +1,16 @@
+@prefix swrl: <http://www.w3.org/2003/11/swrl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix eg: <http://example.org/eg#> .
+
+eg:x1 a swrl:Variable .
+eg:x2 a swrl:Variable .
+eg:x3 a swrl:Variable .
+
+eg:uncle a swrl:Imp ;
+  swrl:body (
+    [ a swrl:IndividualPropertyAtom ; swrl:propertyPredicate eg:hasParent ; swrl:argument1 eg:x1 ; swrl:argument2 eg:x2 ]
+    [ a swrl:IndividualPropertyAtom ; swrl:propertyPredicate eg:hasBrother ; swrl:argument1 eg:x2 ; swrl:argument2 eg:x3 ]
+  ) ;
+  swrl:head (
+    [ a swrl:IndividualPropertyAtom ; swrl:propertyPredicate eg:hasUncle ; swrl:argument1 eg:x1 ; swrl:argument2 eg:x3 ]
+  ) .

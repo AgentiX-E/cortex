@@ -101,7 +101,7 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<nav class="pg-export"><p><a href="/">Capability map</a> · ' +
     '<a href="/vocabulary">SKOS vocabulary</a> · <a href="/shapes">SHACL shapes</a> · ' +
     '<a href="/okf">OKF concept</a> · <a href="/r2rml">R2RML mapping</a> · ' +
-    '<a href="/rif">RIF rules</a></p></nav>' +
+    '<a href="/rif">RIF rules</a> · <a href="/swrl">SWRL rules</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);
 }
@@ -211,6 +211,27 @@ export function renderRifFormPage(): string {
     '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — RIF rules', body);
+}
+
+/**
+ * Render the SWRL rules form page: one multipart upload that posts to `/swrl` and lands on the
+ * rendered rule inspection.
+ */
+export function renderSwrlFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>SWRL rules</h1>' +
+    '<p class="pg-notes">Upload a SWRL rule document (XML, RDF or the human-readable syntax) to ' +
+    'inspect its rules, heads and bodies; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/swrl" enctype="multipart/form-data">' +
+    '<p><label>File <input type="file" name="file" required></label></p>' +
+    '<p><button type="submit">Read SWRL rules</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — SWRL rules', body);
 }
 
 /** Render the 422 page a refused studio conversion lands on; the detail is escaped as text. */

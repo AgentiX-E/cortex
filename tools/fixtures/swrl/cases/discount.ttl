@@ -1,0 +1,18 @@
+@prefix swrl: <http://www.w3.org/2003/11/swrl#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix swrlb: <http://www.w3.org/2003/11/swrlb#> .
+@prefix eg: <http://example.org/eg#> .
+
+eg:c a swrl:Variable .
+eg:t a swrl:Variable .
+
+eg:discount a swrl:Imp ;
+  swrl:body (
+    [ a swrl:ClassAtom ; swrl:classPredicate eg:Customer ; swrl:argument1 eg:c ]
+    [ a swrl:DatavaluedPropertyAtom ; swrl:propertyPredicate eg:hasTotalPurchase ; swrl:argument1 eg:c ; swrl:argument2 eg:t ]
+    [ a swrl:BuiltinAtom ; swrl:builtin swrlb:greaterThan ; swrl:arguments ( eg:t "100"^^xsd:int ) ]
+  ) ;
+  swrl:head (
+    [ a swrl:DatavaluedPropertyAtom ; swrl:propertyPredicate eg:hasDiscount ; swrl:argument1 eg:c ; swrl:argument2 "10"^^xsd:int ]
+  ) .

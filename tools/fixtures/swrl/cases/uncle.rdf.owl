@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+  xmlns:swrl="http://www.w3.org/2003/11/swrl#"
+  xmlns:eg="http://example.org/eg#"
+  xml:base="http://example.org/eg/">
+  <swrl:Variable rdf:ID="x1"/>
+  <swrl:Variable rdf:ID="x2"/>
+  <swrl:Variable rdf:ID="x3"/>
+  <swrl:Imp rdf:about="#uncle">
+    <swrl:body rdf:parseType="Collection">
+      <swrl:IndividualPropertyAtom>
+        <swrl:propertyPredicate rdf:resource="http://example.org/eg#hasParent"/>
+        <swrl:argument1 rdf:resource="#x1"/>
+        <swrl:argument2 rdf:resource="#x2"/>
+      </swrl:IndividualPropertyAtom>
+      <swrl:IndividualPropertyAtom>
+        <swrl:propertyPredicate rdf:resource="http://example.org/eg#hasBrother"/>
+        <swrl:argument1 rdf:resource="#x2"/>
+        <swrl:argument2 rdf:resource="#x3"/>
+      </swrl:IndividualPropertyAtom>
+    </swrl:body>
+    <swrl:head rdf:parseType="Collection">
+      <swrl:IndividualPropertyAtom>
+        <swrl:propertyPredicate rdf:resource="http://example.org/eg#hasUncle"/>
+        <swrl:argument1 rdf:resource="#x1"/>
+        <swrl:argument2 rdf:resource="#x3"/>
+      </swrl:IndividualPropertyAtom>
+    </swrl:head>
+  </swrl:Imp>
+</rdf:RDF>

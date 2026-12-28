@@ -148,6 +148,21 @@ function declarationEnd(text: string, from: number): number {
   return -1;
 }
 
+const DTD_ENTITY = /<!ENTITY\s+([A-Za-z_][A-Za-z0-9_.-]*)\s+(?:"([^"]*)"|'([^']*)')\s*>/g;
+
+/**
+ * The general entities an internal DTD subset declares, as a plain name-to-value map: the
+ * `<!ENTITY rif "http://www.w3.org/2007/rif#">` lines XML documents use to abbreviate namespaces.
+ * Declarations without a literal value (external entities, parameter entities) are ignored.
+ */
+export function dtdEntities(text: string): Record<string, string> {
+  const entities: Record<string, string> = {};
+  for (const match of text.matchAll(DTD_ENTITY)) {
+    entities[match[1] as string] = (match[2] ?? match[3]) as string;
+  }
+  return entities;
+}
+
 /**
  * Parse the document into a tree of elements and decoded text nodes. `entities` supplies the
  * general entities an internal DTD subset declared (`<!ENTITY rif "http://www.w3.org/2007/rif#">`);

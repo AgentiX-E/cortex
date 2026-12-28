@@ -53,6 +53,7 @@ import {
   renderOkfPage,
   renderRifPage,
   renderPortalPage,
+  renderSwrlPage,
   renderR2rmlPage,
   renderShapesPage,
   renderUploadPage,
@@ -62,6 +63,7 @@ import {
   renderOkfFormPage,
   renderRifFormPage,
   renderR2rmlFormPage,
+  renderSwrlFormPage,
   renderShapesFormPage,
   renderStudioErrorPage,
   renderStudioPage,
@@ -75,6 +77,7 @@ import { materializeR2rml, readR2rml, readR2rmlTables } from '../r2rml.js';
 import type { R2rmlLift } from '../r2rml.js';
 import { readOkf } from '../okf.js';
 import { readRif } from '../rif.js';
+import { readSwrl } from '../swrl.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
@@ -474,6 +477,15 @@ export function createPlaygroundHandler(
       sendHtml(res, renderRifPage(await readRif(file.fileName, file.bytes)));
       return;
     }
+    if (method === 'GET' && path === '/swrl') {
+      sendHtml(res, renderSwrlFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/swrl') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderSwrlPage(await readSwrl(file.fileName, file.bytes)));
+      return;
+    }
     if (method === 'GET' && path === '/r2rml') {
       sendHtml(res, renderR2rmlFormPage());
       return;
@@ -574,6 +586,15 @@ export function createPlaygroundHandler(
       }
       const reading = await readRif(name, new Uint8Array(await readBody(req)));
       sendJson(res, 200, { rif: reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/swrl') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'swrl needs a non-blank name query parameter');
+      }
+      const reading = await readSwrl(name, new Uint8Array(await readBody(req)));
+      sendJson(res, 200, { swrl: reading });
       return;
     }
     if (method === 'POST' && path === '/api/r2rml') {

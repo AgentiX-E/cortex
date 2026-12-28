@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<swrlx:Ontology xmlns:swrlx="http://www.w3.org/2003/11/swrlx" xmlns:ruleml="http://www.w3.org/2003/11/ruleml" xmlns:owlx="http://www.w3.org/2003/05/owl-xml">
+  <ruleml:imp>
+    <ruleml:_body>
+      <swrlx:classAtom>
+        <owlx:Class owlx:name="http://example.org/eg#Customer"/>
+        <ruleml:var>c</ruleml:var>
+      </swrlx:classAtom>
+      <swrlx:datavaluedPropertyAtom swrlx:property="http://example.org/eg#hasTotalPurchase">
+        <ruleml:var>c</ruleml:var>
+        <ruleml:var>t</ruleml:var>
+      </swrlx:datavaluedPropertyAtom>
+      <swrlx:builtinAtom swrlx:builtin="http://www.w3.org/2003/11/swrlb#greaterThan">
+        <ruleml:var>t</ruleml:var>
+        <owlx:DataValue owlx:datatype="http://www.w3.org/2001/XMLSchema#int">100</owlx:DataValue>
+      </swrlx:builtinAtom>
+    </ruleml:_body>
+    <ruleml:_head>
+      <swrlx:datavaluedPropertyAtom swrlx:property="http://example.org/eg#hasDiscount">
+        <ruleml:var>c</ruleml:var>
+        <owlx:DataValue owlx:datatype="http://www.w3.org/2001/XMLSchema#int">10</owlx:DataValue>
+      </swrlx:datavaluedPropertyAtom>
+    </ruleml:_head>
+  </ruleml:imp>
+</swrlx:Ontology>

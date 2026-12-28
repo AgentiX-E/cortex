@@ -44,9 +44,10 @@ import type {
 import { sliceCodePoints, utf8Text } from '../../text/codepoints.js';
 import { isAbsoluteIri, resolveIriReference } from '../../text/iri.js';
 import { codePointIndex } from '../../text/markup.js';
-import { isXmlText, parseXml } from '../../text/xml.js';
+import { dtdEntities, isXmlText, parseXml } from '../../text/xml.js';
 import type { XmlAttr, XmlElement, XmlFailure } from '../../text/xml.js';
 import { accept, emptyProbe, hintSays, mismatch, refuse } from '../shared.js';
+import type { ParsedTriple } from '../../rdf/turtle.js';
 
 const FORMAT_ID = 'rdfxml';
 const VERSION = '1';
@@ -623,7 +624,7 @@ const decoder: Decoder = {
     }
     let root: XmlElement;
     try {
-      root = parseXml(text);
+      root = parseXml(text, dtdEntities(text));
     } catch (error) {
       return {
         chunks: [],
@@ -658,6 +659,23 @@ const decoder: Decoder = {
     return { chunks, refusals: [] };
   },
 };
+
+/**
+ * Read an RDF/XML document into the triple shape the Turtle reader returns, without the chunk
+ * projection: the graph projection a rule reader (SWRL) or a host that wants triples rather than
+ * chunks can run on. Throws `XmlFailure` on malformed XML and `RdfFailure` on RDF/XML grammar
+ * violations, with the same messages the decoder reports.
+ */
+export function readRdfXmlTriples(text: string, base?: string): ParsedTriple[] {
+  const root = parseXml(text, dtdEntities(text));
+  return evaluate(text, root, base).map((triple) => ({
+    spanStart: triple.start,
+    spanEnd: triple.end,
+    subject: triple.subject,
+    predicate: triple.predicate,
+    object: triple.object,
+  }));
+}
 
 /** The rdfxml adapter's entry, as registered in the built-in table. */
 export const rdfxmlAdapter: AdapterEntry = { detector, decoder };

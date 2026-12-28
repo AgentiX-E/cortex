@@ -149,6 +149,18 @@ export type {
   RifSentence,
   RifTerm,
 } from './rules/rif.js';
+export { swrlAdapter } from './adapters/structured/swrl.js';
+export { looksLikeSwrlRdf, readSwrl, startsSwrlPresentation, startsSwrlXml } from './rules/swrl.js';
+export type {
+  SwrlAtom,
+  SwrlInd,
+  SwrlLit,
+  SwrlObject,
+  SwrlRead,
+  SwrlRule,
+  SwrlSyntax,
+  SwrlVar,
+} from './rules/swrl.js';
 export { rdfxmlAdapter } from './adapters/structured/rdfxml.js';
 export { jsonldAdapter, decodeJsonLd } from './adapters/structured/jsonld.js';
 export { rdfaAdapter } from './adapters/structured/rdfa.js';

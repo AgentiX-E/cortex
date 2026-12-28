@@ -1,0 +1,201 @@
+{
+ "source": "W3C Member Submission SWRL (2004-05-21) examples: https://www.w3.org/Submission/SWRL/",
+ "official": [
+  "w3c/example5.1-1.swrlx",
+  "w3c/example5.1-2.swrlx",
+  "w3c/example5.1-3.swrlx",
+  "w3c/example5.1-4.swrlx",
+  "w3c/example5.1-5.swrlx",
+  "w3c/example5.1-6.swrlx",
+  "w3c/example6.1-1.owl",
+  "w3c/example6.1-2.owl",
+  "w3c/example6.1-3.owl"
+ ],
+ "cases": [
+  "cases/broken.swrl",
+  "cases/broken.swrlx",
+  "cases/description.swrlx",
+  "cases/discount.swrl",
+  "cases/discount.swrlx",
+  "cases/discount.ttl",
+  "cases/empty-head.swrlx",
+  "cases/empty-head.ttl",
+  "cases/named.swrlx",
+  "cases/range.swrlx",
+  "cases/same.rdf.owl",
+  "cases/same.swrl",
+  "cases/same.swrlx",
+  "cases/uncle.rdf.owl",
+  "cases/uncle.swrl",
+  "cases/uncle.swrlx",
+  "cases/uncle.ttl",
+  "cases/unknown-atom.swrlx",
+  "cases/unsafe.swrl",
+  "cases/unsafe.swrlx",
+  "probes/arrow.swrl",
+  "probes/comment.swrlx",
+  "probes/plain.txt"
+ ],
+ "files": [
+  {
+   "path": "cases/broken.swrl",
+   "bytes": 37,
+   "sha256": "f02e42465d4ac1ad090986d154e415b315314cc8e40295c249c84055e37a2874"
+  },
+  {
+   "path": "cases/broken.swrlx",
+   "bytes": 117,
+   "sha256": "f223a21ab7ddc6956648c521341797c56eb6a2f4dae28d737068afc2c8017e8d"
+  },
+  {
+   "path": "cases/description.swrlx",
+   "bytes": 747,
+   "sha256": "dbd30d70be88b4644b7684359d0bdee9b471a9486723fa06d14b4762064a17c9"
+  },
+  {
+   "path": "cases/discount.swrl",
+   "bytes": 166,
+   "sha256": "83d2f482628baacc3b2ecfa5858042660c0d6e9b75549a0bf880fb629c2b251d"
+  },
+  {
+   "path": "cases/discount.swrlx",
+   "bytes": 1178,
+   "sha256": "18e4e4ec7eaec39e8138a44a72d7156bcc7cadd3e71641d5c4de936701376b5d"
+  },
+  {
+   "path": "cases/discount.ttl",
+   "bytes": 806,
+   "sha256": "cab67ea40c46a3eadfe161582ec07cf2927fe84dc656de2f62ac2073586bfdef"
+  },
+  {
+   "path": "cases/empty-head.swrlx",
+   "bytes": 452,
+   "sha256": "7ccd82aec13177e52b33491de1e3595eefd8d99dddb84f6fdbd2eef19484c9d5"
+  },
+  {
+   "path": "cases/empty-head.ttl",
+   "bytes": 251,
+   "sha256": "25e67c4b94e98998acff7f169d9ee563a49a073287017a2b71c35d98cd66ef7e"
+  },
+  {
+   "path": "cases/named.swrlx",
+   "bytes": 979,
+   "sha256": "805ddc8dda6228e94051aeacdc1b7fd230a708611d593b82ef0d3a90ad3ffe25"
+  },
+  {
+   "path": "cases/range.swrlx",
+   "bytes": 832,
+   "sha256": "d6448da4ccfc1351f33fb061761c55151630d609d7eb128978996c37caf32227"
+  },
+  {
+   "path": "cases/same.rdf.owl",
+   "bytes": 1930,
+   "sha256": "6191ec71201aa2bb61dc4f29fdddc3e8b21880f0e5271c2975f9ddff23d05f01"
+  },
+  {
+   "path": "cases/same.swrl",
+   "bytes": 230,
+   "sha256": "003f1286b28d382e39d91256e12d7b86bd92fb088cbb7e98096cb5d38ec47cdb"
+  },
+  {
+   "path": "cases/same.swrlx",
+   "bytes": 1540,
+   "sha256": "6e333cb89726a0bbedf0d8c547f9f00455877932c3f1077c2b7a87acd527e208"
+  },
+  {
+   "path": "cases/uncle.rdf.owl",
+   "bytes": 1226,
+   "sha256": "7e5584b73179caa2aade9a9d1c7ecc6b3d1b1b39dae34dd5e17ff469dc7e9822"
+  },
+  {
+   "path": "cases/uncle.swrl",
+   "bytes": 137,
+   "sha256": "9d1745773dca6f75960bea2954df5863daa5fc0a3fa96f15994ea9bc018c0e7b"
+  },
+  {
+   "path": "cases/uncle.swrlx",
+   "bytes": 974,
+   "sha256": "bd32cfa5bb1834705e95ad53fade6b2accb3fad867950121ae89136233750d69"
+  },
+  {
+   "path": "cases/uncle.ttl",
+   "bytes": 652,
+   "sha256": "ea59e52484ee84c8cf561b2aa522d71cf22ae4b4e3b27bd9d17450eaeb820f15"
+  },
+  {
+   "path": "cases/unknown-atom.swrlx",
+   "bytes": 496,
+   "sha256": "d340bc618db6ff64cfebb3cb16fc4e125d8e87c4855673d7f0528b7796f19391"
+  },
+  {
+   "path": "cases/unsafe.swrl",
+   "bytes": 76,
+   "sha256": "6f39081378365fa7d10e1907639c31fb9140bdefe21f7d66bda852a6431c8407"
+  },
+  {
+   "path": "cases/unsafe.swrlx",
+   "bytes": 661,
+   "sha256": "5d2441798a144a4c4ae084d1b03518570151b8a1b6fa725b1e8218161f1e69a6"
+  },
+  {
+   "path": "probes/arrow.swrl",
+   "bytes": 102,
+   "sha256": "175cd0892076234aa06945f0812af25aec50d5a95ffbc7934ee690bf8be6ea4e"
+  },
+  {
+   "path": "probes/comment.swrlx",
+   "bytes": 661,
+   "sha256": "808ae6f23b24deaf5ec5356f109d28c2f90b7c32d65d48a51f49fa84beeb9e6e"
+  },
+  {
+   "path": "probes/plain.txt",
+   "bytes": 56,
+   "sha256": "8ad85b8f299401a0893e9a9fa38be398cba2f5a0fdcb22b8d12d20eab4719619"
+  },
+  {
+   "path": "w3c/example5.1-1.swrlx",
+   "bytes": 1188,
+   "sha256": "f0d4198fc643f605c7a06140e48978bc22474089bc77b997fcb5b91fc8162d06"
+  },
+  {
+   "path": "w3c/example5.1-2.swrlx",
+   "bytes": 1368,
+   "sha256": "c707511735f7a47133d8aa3ec1c9f3c89ee1c50d9d21054a2a6544482ff63434"
+  },
+  {
+   "path": "w3c/example5.1-3.swrlx",
+   "bytes": 1630,
+   "sha256": "2faee1c62cb17574530cc82f71e1bd738e08ec68d2922cd7a3c50884de15d79b"
+  },
+  {
+   "path": "w3c/example5.1-4.swrlx",
+   "bytes": 8721,
+   "sha256": "bd8aaee398451f4a41316a737489d2c2414b9c850303f14468b8b4764d4ad49b"
+  },
+  {
+   "path": "w3c/example5.1-5.swrlx",
+   "bytes": 1758,
+   "sha256": "6efd75460a10b0b844a7577da3193e6d9f342d0a6062a8a3284298f72061a2cf"
+  },
+  {
+   "path": "w3c/example5.1-6.swrlx",
+   "bytes": 2086,
+   "sha256": "84d783f736761e5ba55c0b5c407126cc661e2ac90ede44c53ed0ea85215ac8c1"
+  },
+  {
+   "path": "w3c/example6.1-1.owl",
+   "bytes": 2035,
+   "sha256": "23238089b3dc914e3248a7462c62770f15da16344f6823c13c03cea9dd4aa551"
+  },
+  {
+   "path": "w3c/example6.1-2.owl",
+   "bytes": 2214,
+   "sha256": "79301f13b97083dae55374ab985755b3e842879c8d1d57f3e01b18e9e1d669a4"
+  },
+  {
+   "path": "w3c/example6.1-3.owl",
+   "bytes": 3879,
+   "sha256": "4768cee4f319bb122fddce965ef52d7b0672db84793326cd004894a5669b5f7b"
+  }
+ ]
+}

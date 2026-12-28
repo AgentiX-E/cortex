@@ -228,7 +228,10 @@ const PLAN = {
       // 995 x 1.08 = 1,074.6 KiB, recorded as 1074. Round 197 added the RIF rule reader
       // (positioned Presentation parser, canonical formula tree, XML twin) and its adapter:
       // 104 files, 1,071,688 B (1046 KiB); 1046 x 1.08 = 1,129.68 KiB, recorded as 1129.
-      budget: 1129 * 1024,
+      // Round 198 added the SWRL rule reader (three concrete syntaxes, shared canonical AST,
+      // safeness checks) and its adapter: 106 files, 1,114,331 B (1088 KiB);
+      // 1088 x 1.08 = 1,175.04 KiB, recorded as 1175.
+      budget: 1175 * 1024,
     },
     {
       entry: 'src/ingestion/index.ts',
@@ -244,10 +247,11 @@ const PLAN = {
       // Round 195: 79 files, 874,188 B (853 KiB); 853 x 1.08 = 921.24 KiB, recorded as 921.
       // Round 196: 81 files, 897,051 B (876 KiB); 876 x 1.08 = 946.08 KiB, recorded as 946.
       // Round 197 added the RIF rule reader and its adapter: 83 files, 949,759 B (927 KiB);
-      // 927 x 1.08 = 1001.16 KiB, recorded as 1001.
+      // 927 x 1.08 = 1001.16 KiB, recorded as 1001. Round 198 added the SWRL rule reader and
+      // its adapter: 85 files, 992,402 B (969 KiB); 969 x 1.08 = 1046.52 KiB, recorded as 1046.
       // An accidental dependency (an ONNX runtime or a native driver) is orders of
       // magnitude over this; a node: builtin fails the portable walk before size is consulted.
-      budget: 1001 * 1024,
+      budget: 1046 * 1024,
     },
     { entry: 'src/export/index.ts', portable: true },
   ],

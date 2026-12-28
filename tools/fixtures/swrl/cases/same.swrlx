@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<swrlx:Ontology xmlns:swrlx="http://www.w3.org/2003/11/swrlx" xmlns:ruleml="http://www.w3.org/2003/11/ruleml" xmlns:owlx="http://www.w3.org/2003/05/owl-xml">
+  <ruleml:imp>
+    <ruleml:_body>
+      <swrlx:classAtom>
+        <owlx:Class owlx:name="http://example.org/eg#Person"/>
+        <ruleml:var>x</ruleml:var>
+      </swrlx:classAtom>
+      <swrlx:individualPropertyAtom swrlx:property="http://example.org/eg#alias">
+        <ruleml:var>x</ruleml:var>
+        <ruleml:var>y</ruleml:var>
+      </swrlx:individualPropertyAtom>
+    </ruleml:_body>
+    <ruleml:_head>
+      <swrlx:sameIndividualAtom>
+        <ruleml:var>x</ruleml:var>
+        <ruleml:var>y</ruleml:var>
+      </swrlx:sameIndividualAtom>
+    </ruleml:_head>
+  </ruleml:imp>
+  <ruleml:imp>
+    <ruleml:_body>
+      <swrlx:classAtom>
+        <owlx:Class owlx:name="http://example.org/eg#Person"/>
+        <ruleml:var>x</ruleml:var>
+      </swrlx:classAtom>
+      <swrlx:classAtom>
+        <owlx:Class owlx:name="http://example.org/eg#Person"/>
+        <ruleml:var>y</ruleml:var>
+      </swrlx:classAtom>
+      <swrlx:differentIndividualsAtom>
+        <ruleml:var>x</ruleml:var>
+        <ruleml:var>y</ruleml:var>
+      </swrlx:differentIndividualsAtom>
+    </ruleml:_body>
+    <ruleml:_head>
+      <swrlx:individualPropertyAtom swrlx:property="http://example.org/eg#knows">
+        <ruleml:var>x</ruleml:var>
+        <ruleml:var>y</ruleml:var>
+      </swrlx:individualPropertyAtom>
+    </ruleml:_head>
+  </ruleml:imp>
+</swrlx:Ontology>

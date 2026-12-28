@@ -1,0 +1,57 @@
+<?xml version='1.0' encoding='ISO-8859-1'?>
+<!DOCTYPE rdf:RDF [
+         <!ENTITY rdf 'http://www.w3.org/1999/02/22-rdf-syntax-ns'>
+         <!ENTITY rdfs 'http://www.w3.org/2000/01/rdf-schema'>
+	 <!ENTITY owl 'http://www.w3.org/2002/07/owl'>
+	 <!ENTITY xsd 'http://www.w3.org/2001/XMLSchema'>
+         <!ENTITY ruleml 'http://www.w3.org/2003/11/swrl'>
+         <!ENTITY swrl 'http://www.w3.org/2003/11/swrl'>
+         <!ENTITY eg 'http://example.org/example-ont#'>
+]>
+
+<rdf:RDF
+  xmlns:rdf ="&rdf;#"
+  xmlns:rdfs="&rdfs;#"
+  xmlns:owl ="&owl;#"
+  xmlns:ruleml="&ruleml;#"
+  xmlns:swrl="&swrl;#"
+  xmlns:eg="&eg;"
+>
+
+<owl:Ontology rdf:about="">
+  <rdfs:comment>SWRL Example 6.1-1</rdfs:comment>
+  <owl:versionInfo>$Id: example6.1-1.owl,v 1.1 2004/05/21 18:46:39 vivien Exp $</owl:versionInfo>
+  <owl:imports rdf:resource="&swrl;"/>
+</owl:Ontology>
+
+<swrl:Variable rdf:ID="x1"/>
+<swrl:Variable rdf:ID="x2"/>
+<swrl:Variable rdf:ID="x3"/>
+<ruleml:Imp> 
+  <ruleml:body rdf:parseType="Collection">
+    <swrl:IndividualPropertyAtom> 
+      <swrl:propertyPredicate rdf:resource="&eg;hasParent"/> 
+      <swrl:argument1 rdf:resource="#x1" />
+      <swrl:argument2 rdf:resource="#x2" />
+    </swrl:IndividualPropertyAtom>
+    <swrl:IndividualPropertyAtom> 
+      <swrl:propertyPredicate rdf:resource="&eg;hasSibling"/> 
+      <swrl:argument1 rdf:resource="#x2" />
+      <swrl:argument2 rdf:resource="#x3" />
+    </swrl:IndividualPropertyAtom>
+    <swrl:IndividualPropertyAtom> 
+      <swrl:propertyPredicate rdf:resource="&eg;hasSex"/> 
+      <swrl:argument1 rdf:resource="#x3" />
+      <swrl:argument2 rdf:resource="#male" />
+    </swrl:IndividualPropertyAtom>
+  </ruleml:body>
+  <ruleml:head rdf:parseType="Collection"> 
+    <swrl:IndividualPropertyAtom> 
+      <swrl:propertyPredicate rdf:resource="&eg;hasUncle"/> 
+      <swrl:argument1 rdf:resource="#x1" />
+      <swrl:argument2 rdf:resource="#x3" />
+    </swrl:IndividualPropertyAtom>
+  </ruleml:head> 
+</ruleml:Imp> 
+
+</rdf:RDF>

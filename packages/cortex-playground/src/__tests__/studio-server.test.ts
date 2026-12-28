@@ -656,6 +656,115 @@ describe('rif routes', () => {
   });
 });
 
+const SWRL_DOC = '<urn:Person>(?x) ^ <urn:hasParent>(?x, ?y) -> <urn:Child>(?x)';
+
+describe('swrl routes', () => {
+  it('serves the no-script SWRL form and reads a multipart upload', async () => {
+    const server = await serve();
+    const page = await fetch(`${server.url}/swrl`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const formHtml = await page.text();
+    expect(formHtml).toContain('action="/swrl"');
+    expect(formHtml).toContain('<input type="file" name="file" required>');
+    expect(formHtml).not.toContain('<script');
+
+    const form = new FormData();
+    form.set('file', new Blob([SWRL_DOC], { type: 'text/plain' }), 'rules.swrl');
+    const response = await fetch(`${server.url}/swrl`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await response.text();
+    expect(html).toContain('<h1>SWRL rules</h1>');
+    expect(html).toContain('<p class="pg-file">rules.swrl</p>');
+    expect(html).toContain(
+      '<h3 class="pg-swrl-title">Rule 1 <span class="pg-kind">?x ?y</span></h3>',
+    );
+    expect(html).toContain('<dt>head</dt><dd><code>&lt;urn:Child&gt;(?x)</code></dd>');
+    expect(html).toContain(
+      '<dt>body</dt><dd><code>&lt;urn:Person&gt;(?x) ∧ &lt;urn:hasParent&gt;(?x, ?y)</code></dd>',
+    );
+  });
+
+  it('shows the empty state for a non-SWRL upload and refuses a missing file', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set('file', new Blob([TURTLE], { type: 'text/turtle' }), 'plain.ttl');
+    const plain = await fetch(`${server.url}/swrl`, { method: 'POST', body: form });
+    expect(plain.status).toBe(200);
+    const html = await plain.text();
+    expect(html).toContain('No SWRL rule was decoded.');
+
+    const missing = await postRaw(`${server.url}/swrl`, rawForm(rawPart('note', 'x')));
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { error: string }).error).toBe(
+      'the form needs a "file" field',
+    );
+  });
+
+  it('answers the JSON swrl route for bytes and refuses a blank name', async () => {
+    const server = await serve();
+    const ok = await fetch(`${server.url}/api/swrl?name=${encodeURIComponent('rules.swrl')}`, {
+      method: 'POST',
+      body: SWRL_DOC,
+    });
+    expect(ok.status).toBe(200);
+    const payload = (await ok.json()) as {
+      swrl: {
+        ok: boolean;
+        fileName: string;
+        formatId: string;
+        syntax?: string;
+        rules: { index: string; element: string; variables: string[] }[];
+      };
+    };
+    expect(payload.swrl.ok).toBe(true);
+    expect(payload.swrl.fileName).toBe('rules.swrl');
+    expect(payload.swrl.formatId).toBe('swrl');
+    expect(payload.swrl.syntax).toBe('presentation');
+    expect(payload.swrl.rules).toEqual([
+      {
+        index: '1',
+        element: 'rule',
+        syntax: 'presentation',
+        variables: ['x', 'y'],
+        head: [{ a: 'class', c: 'urn:Child', x: { t: 'v', n: 'x' } }],
+        body: [
+          { a: 'class', c: 'urn:Person', x: { t: 'v', n: 'x' } },
+          {
+            a: 'object',
+            p: 'urn:hasParent',
+            x: { t: 'v', n: 'x' },
+            y: { t: 'v', n: 'y' },
+          },
+        ],
+      },
+    ]);
+
+    const refused = await fetch(`${server.url}/api/swrl?name=bad.swrl`, {
+      method: 'POST',
+      body: '<urn:C>(?x -> <urn:D>(?x)',
+    });
+    expect(refused.status).toBe(200);
+    const refusedPayload = (await refused.json()) as {
+      swrl: { ok: boolean; refusals: { reason: string }[] };
+    };
+    expect(refusedPayload.swrl.ok).toBe(false);
+    expect(refusedPayload.swrl.refusals[0]?.reason).toBe('decode-failed');
+
+    for (const query of ['', '?name=', '?name=%20']) {
+      const bad = await fetch(`${server.url}/api/swrl${query}`, {
+        method: 'POST',
+        body: 'x',
+      });
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toBe(
+        'swrl needs a non-blank name query parameter',
+      );
+    }
+  });
+});
+
 const R2RML_DOC = [
   '@prefix rr: <http://www.w3.org/ns/r2rml#> .',
   '@prefix ex: <http://example.org/> .',

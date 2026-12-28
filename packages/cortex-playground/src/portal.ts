@@ -29,6 +29,14 @@ import type {
   RifSentenceView,
   RifTermView,
 } from './rif.js';
+import { swrlComponent } from './swrl-view.js';
+import type {
+  SwrlAtomView,
+  SwrlLitView,
+  SwrlObjectView,
+  SwrlReading,
+  SwrlRuleView,
+} from './swrl.js';
 import { r2rmlComponent } from './r2rml-view.js';
 import type {
   R2rmlBinding,
@@ -879,4 +887,94 @@ export function renderRifPage(reading: RifReading): string {
   const body =
     '<main class="pg-portal">' + `<h1>RIF rules</h1>${file}${view.html}${content}` + '</main>';
   return documentOf(`Cortex playground — RIF rules: ${reading.fileName}`, body);
+}
+
+const SWRL_XSD = 'http://www.w3.org/2001/XMLSchema#';
+const SWRL_LANGSTRING = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString';
+const SWRL_BARE_LITERALS: ReadonlySet<string> = new Set([
+  `${SWRL_XSD}integer`,
+  `${SWRL_XSD}decimal`,
+  `${SWRL_XSD}double`,
+  `${SWRL_XSD}boolean`,
+]);
+
+function swrlLiteralText(literal: SwrlLitView): string {
+  if (literal.l !== undefined) return `${JSON.stringify(literal.v)}@${literal.l}`;
+  if (literal.d === SWRL_LANGSTRING || literal.d === `${SWRL_XSD}string`) {
+    return JSON.stringify(literal.v);
+  }
+  if (SWRL_BARE_LITERALS.has(literal.d)) return literal.v;
+  return `${JSON.stringify(literal.v)}^^<${literal.d}>`;
+}
+
+function swrlObjectText(object: SwrlObjectView): string {
+  if (object.t === 'v') return `?${object.n}`;
+  if (object.t === 'i') return `<${object.v}>`;
+  return swrlLiteralText(object);
+}
+
+function swrlAtomText(atom: SwrlAtomView): string {
+  if (atom.a === 'class' || atom.a === 'range') {
+    return `<${atom.c}>(${swrlObjectText(atom.x)})`;
+  }
+  if (atom.a === 'object' || atom.a === 'data') {
+    return `<${atom.p}>(${swrlObjectText(atom.x)}, ${swrlObjectText(atom.y)})`;
+  }
+  if (atom.a === 'same') {
+    return `sameAs(${atom.args.map(swrlObjectText).join(', ')})`;
+  }
+  if (atom.a === 'different') {
+    return `differentFrom(${atom.args.map(swrlObjectText).join(', ')})`;
+  }
+  return `<${atom.b}>(${atom.args.map(swrlObjectText).join(', ')})`;
+}
+
+function swrlRuleNote(rule: SwrlRuleView): string {
+  const parts: string[] = [];
+  if (rule.name !== undefined) parts.push(rule.name);
+  if (rule.variables.length > 0) {
+    parts.push(rule.variables.map((name) => `?${name}`).join(' '));
+  }
+  return parts.join(' · ');
+}
+
+function swrlRuleCard(rule: SwrlRuleView): string {
+  const note = swrlRuleNote(rule);
+  const label = note === '' ? '' : ` <span class="pg-kind">${escapeHtml(note)}</span>`;
+  const head = rule.head.map(swrlAtomText).join(' ∧ ');
+  const body = rule.body.map(swrlAtomText).join(' ∧ ');
+  return (
+    `<section class="pg-swrl-card"><h3 class="pg-swrl-title">Rule ${escapeHtml(rule.index)}` +
+    `${label}</h3>` +
+    `<dl class="pg-swrl-fields"><dt>head</dt><dd><code>${escapeHtml(head)}</code></dd>` +
+    `<dt>body</dt><dd><code>${escapeHtml(body)}</code></dd></dl></section>`
+  );
+}
+
+/**
+ * Render one SWRL rule reading to HTML: the summary panel, one card per rule (name, variables,
+ * head and body atoms as readable rules) and any remaining refusals. Every field value is escaped
+ * as text. A reading without rules or a refused upload shows its empty state.
+ */
+export function renderSwrlPage(reading: SwrlReading): string {
+  const view = renderComponent(swrlComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the swrl view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The file did not decode.</p>' + refusalList(reading.refusals);
+  } else {
+    const rules =
+      reading.rules.length === 0
+        ? '<p class="pg-empty">No SWRL rule was decoded.</p>'
+        : `<h2>Rules</h2><div class="pg-swrl-rules">${reading.rules.map(swrlRuleCard).join('')}</div>`;
+    content = rules + refusalList(reading.refusals);
+  }
+  const body =
+    '<main class="pg-portal">' + `<h1>SWRL rules</h1>${file}${view.html}${content}` + '</main>';
+  return documentOf(`Cortex playground — SWRL rules: ${reading.fileName}`, body);
 }

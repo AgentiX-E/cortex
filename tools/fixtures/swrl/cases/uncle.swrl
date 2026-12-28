@@ -1,0 +1,1 @@
+<http://example.org/eg#hasParent>(?x1, ?x2) ^ <http://example.org/eg#hasBrother>(?x2, ?x3) -> <http://example.org/eg#hasUncle>(?x1, ?x3)

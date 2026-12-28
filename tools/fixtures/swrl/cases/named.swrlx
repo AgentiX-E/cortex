@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<swrlx:Ontology xmlns:swrlx="http://www.w3.org/2003/11/swrlx" xmlns:ruleml="http://www.w3.org/2003/11/ruleml" xmlns:owlx="http://www.w3.org/2003/05/owl-xml">
+  <ruleml:imp>
+    <ruleml:_rlab ruleml:href="http://example.org/eg#uncleNamed"/>
+    <ruleml:_body>
+      <swrlx:individualPropertyAtom swrlx:property="http://example.org/eg#hasParent">
+        <ruleml:var>x1</ruleml:var>
+        <ruleml:var>x2</ruleml:var>
+      </swrlx:individualPropertyAtom>
+      <swrlx:individualPropertyAtom swrlx:property="http://example.org/eg#hasBrother">
+        <ruleml:var>x2</ruleml:var>
+        <ruleml:var>x3</ruleml:var>
+      </swrlx:individualPropertyAtom>
+    </ruleml:_body>
+    <ruleml:_head>
+      <swrlx:individualPropertyAtom swrlx:property="http://example.org/eg#hasUncle">
+        <ruleml:var>x1</ruleml:var>
+        <ruleml:var>x3</ruleml:var>
+      </swrlx:individualPropertyAtom>
+    </ruleml:_head>
+  </ruleml:imp>
+</swrlx:Ontology>

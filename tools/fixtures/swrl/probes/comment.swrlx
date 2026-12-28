@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- a SWRL rule document with a leading comment -->
+<swrlx:Ontology xmlns:swrlx="http://www.w3.org/2003/11/swrlx" xmlns:ruleml="http://www.w3.org/2003/11/ruleml" xmlns:owlx="http://www.w3.org/2003/05/owl-xml">
+  <ruleml:imp>
+    <ruleml:_body>
+      <swrlx:classAtom>
+        <owlx:Class owlx:name="http://example.org/eg#A"/>
+        <ruleml:var>x</ruleml:var>
+      </swrlx:classAtom>
+    </ruleml:_body>
+    <ruleml:_head>
+      <swrlx:classAtom>
+        <owlx:Class owlx:name="http://example.org/eg#B"/>
+        <ruleml:var>x</ruleml:var>
+      </swrlx:classAtom>
+    </ruleml:_head>
+  </ruleml:imp>
+</swrlx:Ontology>
