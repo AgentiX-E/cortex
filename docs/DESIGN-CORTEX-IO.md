@@ -1,6 +1,6 @@
 # Cortex IO: one exchange package, two directions, one contract
 
-**Status:** round 193. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+**Status:** round 195. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
 and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
 the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
 root barrel re-exports both. The public symbols are unchanged; the only contract change is the
@@ -58,7 +58,22 @@ exporters to write the official edge subject key `sub` instead of `subj`. Accept
 seven official geneontology/obographs JSON/YAML example pairs (**14 files, 3,076 chunks, 0
 refusals, 0 span-contract violations, 7/7 pairs label-equal, 14/14 detected, 1,538 anchored JSON
 objects, `sub` present and `subj` absent, export→decode round trip clean**) —
-`tools/obographs-suite.py`, `evidence/obographs.json`.
+`tools/obographs-suite.py`, `evidence/obographs.json`. Round 195 adds the thirty-third
+built-in decoder, `okf` (Open Knowledge Format v0.3 concepts): the YAML reader gains one-line
+flow sequences and mappings (`[…]`, `{…}`, nested, with quoted items) and plain scalars that fold
+across consecutive deeper-indented lines, and `src/ingestion/text/okf.ts` reads the frontmatter
+(a closed set of required and optional families: `type` required; `title`, `description`,
+`resource`, `tags`, `status`, `superseded_by`, `stale_after`, `generated`, `verified` and the
+§5.3 `trustTier` computation, `usage_window`, `runtime`, `parameters`, `computation`, `executor`,
+`attester`), one `source-N` symbol per `sources[]` entry anchored to its YAML node, and the body's
+heading sections with their inline link targets; `index.md`/`log.md` (no `type`) stay Markdown.
+Acceptance reads the official corpus — the four bundles of
+open-knowledge-format/open-knowledge-format plus the `okf-v0.3-reference` bundle, **86 files (59
+concepts, 27 index/log)**, **316 chunks**, 0 refusals on concepts, 59/59 isomorphic to an
+independent PyYAML/CommonMark projection, 59/59 detected as `okf` at 0.97 by content and 0.98
+under a `.okf.md` hint, 27/27 non-concepts named Markdown by file name, 86/86 sha256 matched,
+export→decode round trip label-equal with 0 refusals — `tools/okf-suite.py`,
+`evidence/okf.json`.
 
 ## 1. Why one package instead of two
 
@@ -84,12 +99,12 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-two built-ins) |
-| `src/ingestion/adapters/` | The thirty-two built-in decoders |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-three built-ins) |
+| `src/ingestion/adapters/` | The thirty-three built-in decoders |
 | `src/ingestion/rdf/` | The shared positioned Turtle reader, the SKOS vocabulary reader with entailments, the SHACL shapes reader and the shared vocabulary probes for both domain projections |
 | `src/ingestion/derived/` | Positioned readers for the derived inputs: shared JSON value helpers, the CodeGraph envelope reader, the agent-trace JSON/OTLP/JSONL reader and the OBO Graphs document reader |
 | `src/ingestion/owl/` | The shared OWL 2 structural model, Functional-Style and XML serialization parsers, and the OWL 2 Mapping to RDF Graphs mapper |
-| `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution, the positioned XML tree reader, the positioned RFC 8259 JSON reader and the block-subset YAML reader |
+| `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution, the positioned XML tree reader, the positioned RFC 8259 JSON reader, the block-subset YAML reader and the OKF v0.3 concept reader |
 | `src/ingestion/assembly/` | The gates: learning, grounding, ontology, consistency, closure, shapes, query, certificate |
 | `src/export/index.ts` | Serialising direction: model, catalog, negotiation, writers |
 | `src/export/formats/` | The writers behind `exportKnowledge` |
@@ -103,7 +118,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `okf`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -116,17 +131,18 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — thirty-two built-in formats.** Twenty-five input families are in scope for the product
+**Input — thirty-three built-in formats.** Twenty-five input families are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
 (CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
-traces and Open Knowledge Format. Fifteen are implemented as graph/ontology/derived decoders
+traces and Open Knowledge Format. Sixteen are implemented as graph/ontology/derived decoders
 (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`,
-`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`), four as SPARQL 1.1
-result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus formats
-(`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`, `pdf`,
-`parquet`, `sql`) cover the table and document side — thirty-two built-in decoders in total. The two derived-knowledge families,
+`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `okf`), four as SPARQL
+1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus
+formats (`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`,
+`pdf`, `parquet`, `sql`) cover the table and document side — thirty-three built-in decoders in
+total. The two derived-knowledge families,
 CodeGraph and agent behaviour traces, ship as `codegraph` and `agent-trace`; their meaning and
 boundaries remain documented in `docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`.
 
@@ -272,9 +288,10 @@ the reading is `cortex-docs/evidence/skos-shacl.json`.
 
 **OBO Graphs input.** `obo-graphs` reads the OBO Graphs JSON serialization and its YAML projection
 over one positioned document reader (`src/ingestion/derived/obographs.ts`) and a block-subset YAML
-reader (`src/ingestion/text/yaml.ts`: block mappings and sequences, plain/quoted scalars with the
-YAML 1.2 escape set and folded multi-line quotes, comments, `---`, CRLF; flow collections must be
-empty, block scalars, anchors and aliases are refused by name). The document reader carries graphs,
+reader (`src/ingestion/text/yaml.ts`: block mappings and sequences, one-line flow sequences and
+mappings with nested and quoted items, plain scalars with folded continuation lines and quoted
+scalars with the YAML 1.2 escape set and folded multi-line quotes, comments, `---`, CRLF; block
+scalars, anchors and aliases are refused by name). The document reader carries graphs,
 nodes (`id`, `lbl`, `type` in `CLASS`/`INDIVIDUAL`/`PROPERTY`, `propertyType` in
 `ANNOTATION`/`OBJECT`/`DATA`) and edges (`sub`, `pred`, `obj`) with their UTF-16 spans, and projects
 each one as an anchored chunk: graph `block` (`graphId`, `lbl`, `nodeCount`, `edgeCount`), node
@@ -295,6 +312,32 @@ objects), 7/7 JSON/YAML pairs label-equal, 14/14 detected, exporter `edgesUseSub
 `edgesHaveNoSubjKey=true`, `yamlMatchesJson=true` and the exported documents decode back to the
 same labels; the 44 MB `hp.json`/`hp.yaml` pair was validated out of tree and is not committed
 (`tools/obographs-suite.py`, `evidence/obographs.json`).
+
+**OKF input.** `okf` reads Open Knowledge Format v0.3 concept documents (§4, §5): a Markdown file
+whose first line is `---`, whose frontmatter ends at the next `---` and parses as a YAML mapping,
+and whose only always-required key is `type`. `src/ingestion/text/okf.ts` projects the frontmatter
+to the specification's names — `okfType`, `title`, `description`, `resource`, `tags` (a scalar is
+one tag and is never split at commas), `status`, `supersededBy`, `staleAfter`, `generatedBy`/
+`generatedAt`, `verifiedBy`/`verifiedAt`, the computed `trustTier` (§5.3: an event is current when
+its `at` is at or after `generated.at`, or when `generated` is absent; `human:` actor →
+`human-reviewed`, other actor → `machine-confirmed`, no current event → `unverified`), `runtime`,
+`parameters`, `computation`, `executorResource`/`executorReceipt`, `attesterResource` and
+`usageFrom`/`usageTo`; `null`, an empty string and an empty list are the same as an absent key
+(§11.2). Each `sources[]` entry with a non-blank `resource` becomes its own `symbol` chunk
+(`source-N`, anchored to its YAML node, carrying `sourceIndex` and `sourceResource` plus the
+optional identity/provenance labels); an entry without one is a named `decode-failed` refusal that
+keeps the ordinal of the entries after it. Body sections follow the Markdown adapter's heading rule
+and carry the targets of inline `[text](target)` links with the fragment removed (images and
+reference-style links are not included). A frontmatter with no `type` (`index.md`, `log.md`) keeps
+the Markdown adapter. The detector scores `.okf.md`/`.okf` at 0.98 and a closed frontmatter mapping
+with a non-blank `type` at 0.97 (above Markdown's `.md` hint 0.95); `tools/okf-suite.py` reads the
+official corpus (86 files / 86/86 sha256 matched): 59 concepts decode with **316 chunks (59
+concept, 68 source, 189 section), 0 refusals, 0 span-contract violations, 59/59 labels equal to an
+independent PyYAML/CommonMark projection**, 59/59 detected as `okf` at 0.97 by content and 0.98
+under `.okf.md`, the 27 `index.md`/`log.md` files refused by the okf decoder and named Markdown by
+file name (0 okf claims), no synthetic plain Markdown or typeless frontmatter claimed, and the
+`exportKnowledge(…, 'okf')` round trip returns the model's labels (2 concepts, 4 files, 0
+refusals; `evidence/okf.json`).
 
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
@@ -328,8 +371,9 @@ Every decoder and every serialiser is self-built; the package has exactly one ru
    source, `rdflib` judges the SKOS projection and SHACL statements over the W3C `data-shapes` and
    Skosmos fixtures in `tools/skos-shacl-suite.py`, and `PyYAML` parses the official
    geneontology/obographs JSON/YAML example pairs in `tools/obographs-suite.py` so the YAML
-   reader's output is compared value by value against an independent YAML implementation. They
-   never ship.
+   reader's output is compared value by value against an independent YAML implementation, and
+   `PyYAML` plus a CommonMark section/link scan project the 59 official OKF concept documents in
+   `tools/okf-suite.py` independently of the `okf` decoder. They never ship.
 
 If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
 injected port the host supplies, not a runtime dependency added to this package — the same pattern
@@ -337,18 +381,18 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 98 source files, 864 tests (757 ingestion + 107 export) in 66 test files,
-  95/95/95/95 per-file coverage or better on every gated file (package mean
-  99.93/99.73/100.00/99.94), 100/100/100/100 on the JSON-LD reader, the XML tree
+- `packages/cortex-io` — 100 source files, 891 tests (784 ingestion + 107 export) in 67 test
+  files, 95/95/95/95 per-file coverage or better on every gated file (package mean
+  99.93/99.74/100.00/99.94), 100/100/100/100 on the JSON-LD reader, the XML tree
   reader, the five SPARQL result modules, the six RDFa modules, the five OWL 2 modules, the five
-  derived-input modules, the six RDF/SKOS/SHACL modules and the three OBO Graphs modules
-  (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`, `sparql-csv.ts`,
-  `sparql-tsv.ts`, `rdfa/{types,context,curie,evaluate,literal}.ts`,
+  derived-input modules, the six RDF/SKOS/SHACL modules, the three OBO Graphs modules and the three
+  OKF modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
+  `sparql-csv.ts`, `sparql-tsv.ts`, `rdfa/{types,context,curie,evaluate,literal}.ts`,
   `adapters/structured/rdfa.ts`, `owl/{types,rdf,functional,owlxml}.ts`,
   `adapters/structured/owl.ts`, `derived/{support,codegraph,trace,obographs}.ts`,
   `adapters/structured/{codegraph,agent-trace,obo-graphs}.ts`,
-  `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,shacl}.ts`,
-  `text/yaml.ts`).
+  `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,shacl,okf}.ts`,
+  `text/{yaml,okf}.ts`).
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,452/2,484 with zero
   failures.
@@ -391,14 +435,24 @@ injected port the host supplies, not a runtime dependency added to this package 
   0.90, YAML none); the exporter check confirms `sub` on every edge, no `subj`, YAML equal to
   JSON, and an export→decode round trip of 6 chunks with 0 refusals and matching labels.
   `test_obographs_suite.py` (11 tests) pins the helpers and the reading.
+- OKF v0.3 read-back (`tools/okf-suite.py`, committed as `evidence/okf.json` in `cortex-docs`):
+  86 official files (59 concepts, 27 index/log) from the four specification bundles and the
+  reference bundle; the 59 concepts decode with **316 chunks (59 concept, 68 source, 189
+  section), 0 refusals, 0 span-contract violations**, labels equal to an independent
+  PyYAML/CommonMark projection (59/59 isomorphic), 59/59 detected as `okf` at 0.97 by content and
+  0.98 under `.okf.md`, the 27 non-concepts refused by the okf decoder and named Markdown
+  (27/27), 0 okf claims on non-concepts or synthetic plain Markdown, 86/86 sha256 matched; the
+  exporter round trip produces 4 files (2 concepts, `index.md`, `log.md`), 0 refusals and labels
+  equal to the model's projection, with `index.md`/`log.md` detected as Markdown.
+  `test_okf_suite.py` (15 tests) pins the reading and the mutation matrix.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
-  are portable closures with no `node:` builtin; round 194 rebudgets the first two by the 1.08 rule
-  from the new readings — `src/index.ts` 98 files, 959,808 B (937 KiB) → 1,011 KiB, and
-  `src/ingestion/index.ts` 77 files, 837,879 B (818 KiB) → 883 KiB.
-- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 297 files, 702 KiB;
-  `cortex-playground` 87 files, 174 KiB; 7 packages, 1,458 files, 5,926 KiB).
+  are portable closures with no `node:` builtin; round 195 rebudgets the first two by the 1.08 rule
+  from the new readings — `src/index.ts` 100 files, 996,219 B (972 KiB) → 1,049 KiB, and
+  `src/ingestion/index.ts` 79 files, 874,290 B (853 KiB) → 921 KiB.
+- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 303 files, 729 KiB;
+  `cortex-playground` 93 files, 191 KiB; 7 packages, 1,470 files, 5,969 KiB).
 
 ## 7. What the merge changed outside the package
 
@@ -408,7 +462,10 @@ injected port the host supplies, not a runtime dependency added to this package 
   `w3c-rdf-suite.py`, `cortex-ingest.mjs` and the interop fixtures import from the built
   `cortex-io` entry; the export-census baseline is regenerated with `cortex-io/` paths and
   1,361 orphans in 34 groups (round 194: 1,370 orphans after the OBO Graphs additions, with
-  `JsonMember` and `UploadRefusal` retired by their new callers); the coverage baseline re-keys the moved files and exempts the new
+  `JsonMember` and `UploadRefusal` retired by their new callers; round 195: 1,378 orphans after
+  the OKF decoder and portal surface, with `YamlSyntaxError` retired and the ingestion
+  verification record renamed `OkfVerificationRecord` so it no longer shares a census identity
+  with the export model's `OkfVerification`); the coverage baseline re-keys the moved files and exempts the new
   root barrel.
 - `packages/cortex-ingestion` and `packages/cortex-export` no longer exist in the tree. Historical
   design documents keep their package names: `docs/DESIGN-INGESTION-AND-PLAYGROUND.md` and

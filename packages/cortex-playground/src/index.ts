@@ -66,6 +66,7 @@ export type {
 export {
   PORTAL_STYLE,
   renderCardsPage,
+  renderOkfPage,
   renderPortalPage,
   renderQaPage,
   renderReasoningPage,
@@ -76,6 +77,7 @@ export {
 export type { PortalPage } from './portal.js';
 export {
   STUDIO_CSP,
+  renderOkfFormPage,
   renderShapesFormPage,
   renderStudioErrorPage,
   renderStudioPage,
@@ -125,6 +127,17 @@ export { qaComponent } from './qa-view.js';
 export { reasonOntology } from './reasoning.js';
 export type { OntologyReasoning, ReasoningClass, ReasoningProperty } from './reasoning.js';
 export { reasoningComponent } from './reasoning-view.js';
+
+export { okfOf, readOkf } from './okf.js';
+export type {
+  OkfConceptView,
+  OkfProjection,
+  OkfReading,
+  OkfSectionView,
+  OkfSourceView,
+  OkfVerifiedEvent,
+} from './okf.js';
+export { okfComponent } from './okf-view.js';
 
 export { readShapes, shapesOf } from './shapes.js';
 export type { ShaclShapeView, ShapeParameter, ShapesProjection, ShapesReading } from './shapes.js';

@@ -4,7 +4,7 @@
 `cortex-export` into one exchange package, `@agentix-e/cortex-io` (`packages/cortex-io/src/ingestion/`
 and `packages/cortex-io/src/export/`), with the same public symbols on its root barrel and on the
 `./ingestion` and `./export` subpaths. The ingestion and portal slices below are unchanged in content;
-references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 192: the two derived inputs join the registry — `codegraph` (neutral code-graph envelope v1) and `agent-trace` (OTel GenAI OTLP JSON, neutral envelope v1 and flat JSONL) — and the read-back suite decodes 3 third-party fixtures with 29 chunks, 0 refusals and 0 span-contract violations (§4, §12). Round 193: the SKOS and SHACL domain projections join the registry as `skos` and `shacl` over a shared positioned Turtle reader, and `tools/skos-shacl-suite.py` reads 8 Skosmos vocabularies plus the W3C SHACL core and SHACL 1.2 core suites (§4, §12). Round 194: the OBO Graphs decoder `obo-graphs` joins the registry over a block-subset YAML reader and a positioned document reader, `tools/obographs-suite.py` reads the seven official geneontology/obographs JSON/YAML example pairs, and the playground gains SKOS vocabulary and SHACL shape inspection pages and routes (§4, §7.10, §13). Round 169: `@agentix-e/cortex-ingestion` exists as
+references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 192: the two derived inputs join the registry — `codegraph` (neutral code-graph envelope v1) and `agent-trace` (OTel GenAI OTLP JSON, neutral envelope v1 and flat JSONL) — and the read-back suite decodes 3 third-party fixtures with 29 chunks, 0 refusals and 0 span-contract violations (§4, §12). Round 193: the SKOS and SHACL domain projections join the registry as `skos` and `shacl` over a shared positioned Turtle reader, and `tools/skos-shacl-suite.py` reads 8 Skosmos vocabularies plus the W3C SHACL core and SHACL 1.2 core suites (§4, §12). Round 194: the OBO Graphs decoder `obo-graphs` joins the registry over a block-subset YAML reader and a positioned document reader, `tools/obographs-suite.py` reads the seven official geneontology/obographs JSON/YAML example pairs, and the playground gains SKOS vocabulary and SHACL shape inspection pages and routes (§4, §7.10, §13). Round 195: the Open Knowledge Format input decoder `okf` joins the registry over an extended YAML reader (single-line flow collections, folded plain scalars across lines) and reads the 86 official OKF v0.3 bundle documents (59 concepts, 27 index/log files) with 316 chunks, 0 concept refusals and 59/59 isomorphic labels, and the playground gains an OKF concept inspection page and routes (§4, §7.11, §14). Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -129,6 +129,7 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `owl-xml`    | one `symbol` chunk per mapped triple | same labels as `owl-functional` | OWL 2 XML Serialization: `xsd:anyURI` against inherited XML Base, `abbreviatedIRI` only for declared `Prefix`, entity elements with one IRI/abbreviatedIRI and no children, `Literal` language XOR datatype, `FacetRestriction` spellings, `<Import>` base-resolved, root `Ontology` in the OWL namespace; same mapping and chunk contract; errors refused `owl-xml: …` |
 | `skos` | one `block` per concept scheme, one `symbol` per collection or concept | `skosElement`/`schemeIri` or `collectionIri`/`conceptIri`; literals `prefLabel`/`altLabel`/`hiddenLabel`/`definition`/`scopeNote`/`notation` as `text@language` lists; relations `broader`/`narrower`/`related`/`exactMatch`/`closeMatch`/`broadMatch`/`narrowMatch`/`relatedMatch`/`inScheme`/`topConceptOf`/`memberOf`; `deprecated`; scheme `title`/`description`/`topConcept`/`conceptCount`; collection `prefLabel`/`member`/`ordered` | SKOS over positioned Turtle: `skos:ConceptScheme`/`Collection`/`OrderedCollection`/`Concept` classification (typed or by concept predicate), SKOS Reference entailments (inverse `broader`/`narrower`, symmetric `related` and match properties, `hasTopConcept`/`topConceptOf` inverses, `topConceptOf` into `inScheme`, `member` into `memberOf`), SKOS-XL `literalForm` labels, `memberList` expansion with cycle-safe rdf list walking, `owl:deprecated "true"`; empty source, no triples or no units `empty`; tokenizer failures refuse the source, bad statements refuse individually, prefix `skos:` |
 | `shacl` | one `symbol` chunk per shape | `shaclElement`/`shapeId`/`shapeKind`, one label per SHACL predicate by local name (values sorted, `text@language`, lists as `( item … )`) | W3C SHACL over the same positioned Turtle reader: every subject stating a SHACL predicate or typed `sh:NodeShape`/`sh:PropertyShape`, excluding validation-report predicates and the SHACL 1.2 `sh:shape` data annotation; `sh:path` or `sh:PropertyShape` makes a property shape, a `sh:NodeShape` type makes a node shape, contradictions reported as `both`; unknown SHACL predicates and extensions carried verbatim; empty source, no triples or no shapes `empty`; prefix `shacl:` |
+| `okf` | one `block` concept chunk (the frontmatter span), one `symbol` chunk per `sources[]` entry, one `block` per body region (`preamble` or `section-M`) | concept: `okfElement`/`okfType`/`trustTier` + optional `title`/`description`/`resource`/`tags`/`status`/`supersededBy`/`staleAfter`/`generatedBy`/`generatedAt`/`verifiedBy`/`verifiedAt`/`runtime`/`parameters`/`computation`/`executorResource`/`executorReceipt`/`attesterResource`/`usageFrom`/`usageTo`; source: `sourceIndex`/`sourceResource` + optional `sourceId`/`sourceTitle`/`sourceAuthor`/`sourceUsageCount`/`sourceLastModified`/`sourceUsageFrom`/`sourceUsageTo`; region: `region`/`link` or `heading`/`level`/`links` | OKF v0.3 frontmatter (first-line `---`, next `---`, YAML mapping, `type` required, duplicate keys refused) over `src/ingestion/text/yaml.ts` (single-line flow collections now supported, plain scalars fold across deeper-indented continuation lines); §5 provenance/trust/lifecycle fields, §11.2 scalar-as-list coercion for `tags`/`sources`/`verified`/`parameters` (`tags` never split on commas), RFC 3339 date or offset date-time timestamps, trust tier `unverified`/`machine-confirmed`/`human-reviewed`, `sources[]` entries missing a `resource` refused individually and kept in ordinal order; body split into `preamble` and `# … ######` sections with `[text](target)` link targets (fragments dropped, images and reference-style links excluded); `index.md`/`log.md` and any file without an OKF frontmatter concept are not claimed (`okf` content 0.97, `.okf.md` hint 0.98) |
 | `codegraph` | one `symbol` chunk per node and per edge, one `block` for the header | node: `symbolId`/`qualifiedName`/`kind`/`language`/`file`/line and column ranges/`signature`/`doc`; edge: `source`/`target`/`kind`/`resolution`/`confidence`/`resolvedBy`/`callSite*` | Neutral code-graph envelope v1 (`schemaVersion: 1`): optional header (`generatedBy`/`language`/`repo`/`revision`/`generatedAt`), `nodes[]` and `edges[]`; document defects (non-object root, unsupported `schemaVersion`, non-array `nodes`/`edges`, duplicate id, `endLine` before `startLine`, wrong field types) refused `codegraph: …`; a bad node/edge refused individually; success labels carry `graphElement` (`header`/`node`/`edge`) and `repo`/`revision`; empty source or no units `empty` |
 | `agent-trace` | one `row` per span, one `block` header for JSON documents | `ordinal`/`traceId`/`spanId`/`parentSpanId`/`operation`/`status`/`durationMs` | OpenTelemetry GenAI spans in OTLP JSON (`resourceSpans[].scopeSpans[].spans[]`), neutral envelope v1 (`traceId` + `spans[]`) or flat JSONL (one span per line); header counts spans/traces/errors/orphans, sums tokens, spans wall-clock duration and reports `contentOmitted`; a `parentSpanId` absent from the span set sets `orphan=true`; content attributes (`gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, `input.value`, …) are never copied into labels/cells, only counted; every unit is `contentLevel=metadata` and keeps raw span text as the anchored slice; document defects and unparsable lines refused `agent-trace: …`, bad spans refused individually; empty source or no spans `empty` |
 | `srx`        | one `block` for the `<head>` variables, one `row` chunk per `<result>` | variable name → term text; per-cell `<var>.kind` (`uri`/`bnode`/`literal`/`triple`) + `.datatype`/`.language`/`.direction` | W3C SPARQL 1.1 XML results: `<sparql>` root, `<head>`/`<variable>`/`<link>`, `<boolean>` for `ASK`, `<binding>` with `<uri>`/`<bnode>`/`<literal>`/nested `<triple>` (RDF 1.2, printed `<<( s p o )>>`); malformed XML or structure refused as `srx: <detail>` (unclosed element named from the stack) |
@@ -849,20 +850,23 @@ default) and returns `{ url, port, close }`. Routes:
 | --- | --- |
 | `GET /` | the capability-map page (`renderPortalPage`, denying CSP) |
 | `GET /api/capabilities` | `{ tiles }` |
-| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (32 input formats with version, capabilities, detector/connector/binding flags) |
+| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (33 input formats with version, capabilities, detector/connector/binding flags) |
 | `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
 | `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
-| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 32 built-in input formats |
+| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 33 built-in input formats |
 | `POST /upload` | multipart form (one `file` part) → `readUpload` → HTML extraction page; a blank part renders the same refusal as `POST /api/upload` |
 | `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
 | `GET /vocabulary` | the no-script SKOS vocabulary form page (`renderVocabularyFormPage`, `form-action 'self'`) |
 | `POST /vocabulary` | multipart form (one `file` part) → `readVocabulary` → HTML vocabulary page (`renderVocabularyPage`) |
 | `GET /shapes` | the no-script SHACL shapes form page (`renderShapesFormPage`, `form-action 'self'`) |
 | `POST /shapes` | multipart form (one `file` part) → `readShapes` → HTML shapes page (`renderShapesPage`) |
+| `GET /okf` | the no-script OKF concept form page (`renderOkfFormPage`, `form-action 'self'`) |
+| `POST /okf` | multipart form (one `file` part) → `readOkf` → HTML OKF concept page (`renderOkfPage`) |
 | `POST /api/vocabulary?name=…` | body bytes → `readVocabulary(name, bytes)` → `{ vocabulary }`; a missing or blank name is 400 |
 | `POST /api/shapes?name=…` | body bytes → `readShapes(name, bytes)` → `{ shapes }`; a missing or blank name is 400 |
+| `POST /api/okf?name=…` | body bytes → `readOkf(name, bytes)` → `{ okf }`; a missing or blank name is 400 (`okf needs a non-blank name query parameter`) |
 
 Both approval routes answer `content-type: text/event-stream`, with one `data: <event>` line per
 event, LF framing and the response closed after the terminal event — the framing of the AG-UI HTTP
@@ -1136,8 +1140,8 @@ JSON error used by the `/api/*` routes; a successful conversion answers the same
 `*/*`.
 
 Round 190 gives the same page and API the extraction side's capability list: `GET /api/formats`
-returns the built-in registry's `capabilities()` rows (all 32 input formats with version,
-capabilities and detector/connector/binding flags), and `renderStudioPage` prints the 32 input
+returns the built-in registry's `capabilities()` rows (all 33 input formats with version,
+capabilities and detector/connector/binding flags), and `renderStudioPage` prints the 33 input
 format ids as a no-script list between the upload and convert forms. Both read the same registry
 `ingest` resolves against, so a format added to the built-in table appears in the API, the page and
 the CLI without a second manifest; values are escaped like every other interpolation on the page.
@@ -1191,6 +1195,46 @@ parameters) as already projected by `cortex-io`'s `skos` and `shacl` decoders an
 `cortex-docs/evidence/skos-shacl.json`. **What this is still not.** No interactive concept tree or
 graph, no SHACL validation execution or report, no schema-driven editing, no authentication or
 multi-tenant isolation on the routes, no batch upload; the studio forms submit one file at a time.
+
+### 7.11 OKF concept inspection, as wired in round 195
+
+**What it does.** `src/okf.ts` projects the `okf` decoder labels into one reading. `okfOf(chunks)`
+returns `{ concept?, sources, sections, otherChunks }`: the concept carries `type`, `trustTier`
+(one of `unverified`, `machine-confirmed`, `human-reviewed`), `title`, `description`, `resource`,
+`tags`, `status`, `supersededBy`, `staleAfter`, `generatedBy`, `generatedAt`, optional `runtime`,
+`parameters`, `computation`, `executorResource`, `executorReceipt`, `attesterResource`, the
+`usageFrom`/`usageTo` window and the `verified[{by, at}]` events (paired by index); each source
+keeps its numeric `index`, `resource` and any of `id`/`title`/`author`/`usageCount`/
+`lastModified`/`usageFrom`/`usageTo` and is sorted by index; each section keeps an optional
+`heading`, `level` (1–6) and the `links` string list, with the preamble as a heading-less section.
+`okfOf` throws named errors for a missing `okfType`, an unknown trust tier, mismatched
+`verifiedBy`/`verifiedAt` counts, a missing or non-numeric `sourceIndex`, a missing
+`sourceResource`, duplicate concept, source index or preamble, an unknown `okfElement`, an unknown
+section `region` or a non-integer/blank heading level. `readOkf(fileName, bytes)` wraps
+`readStructured(..., 'okf')`, keeps partial refusals (an entry missing its resource refuses that
+source without hiding the others) and reports a refused document as `{ ok: false, refusals }`.
+The view module `src/okf-view.ts` (`okfComponent`) draws a closed summary tree of format, concept
+type, trust tier, source/section/link/other-chunk counts and badges (`no concept`, `unverified
+trust`, `refused`, `no refusals`) without carrying values; `renderOkfPage` in `portal.ts` prints
+the concept card (title/type/trust tier, description, tag chips, status, resource, usage window,
+generator, verifier list, stale-after, superseded-by, runtime/parameters/computation and the
+executor/attester resources), the source list with detail lines, the section list with link counts
+and the refusal list with `escapeHtml`, and says `No OKF concept was decoded.` for a file the
+decoder accepted without a concept.
+
+**Routes and navigation.** `GET /okf` renders the no-script form page (`renderOkfFormPage`,
+`STUDIO_CSP` with `form-action 'self'`), and `renderStudioPage()` links to it. `POST /okf` reads a
+multipart upload through `readStudioForm`/`requireUploadFile` and answers the rendered page;
+`POST /api/okf?name=` takes raw bytes (1 MiB cap) and answers `{ okf }`, with a missing or blank
+`name` a named 400 (`okf needs a non-blank name query parameter`).
+
+**External frame (cited as the frame, not a benchmark).** The Open Knowledge Format v0.3
+specification (Apache-2.0, `open-knowledge-format/open-knowledge-format` `SPEC.md`) and its four
+published bundles plus the `okf-v0-3-reference` bundle, read back by `tools/okf-suite.py` and
+committed as `cortex-docs/evidence/okf.json`. **What this is still not.** No staleness evaluation
+against a clock (only the `staleAfter` field is shown), no interactive concept/source graph, no
+attestation or executor verification, no editing, no authentication or multi-tenant isolation on
+the routes, and the export model does not yet carry the Attested Computation fields.
 
 ## 8. What we deliberately do not replicate
 
@@ -1683,3 +1727,42 @@ question is the portal's floor until the LLM proposer path is wired.
   input decoders (9 of the 24 template families remain); interactive concept-tree and SHACL
   validation report views in the portal; trace-body opt-in; server authentication and multi-tenant
   isolation; table-to-graph lifting, batch conversion and the LLM proposer path.
+
+## 15. Status after round 195
+
+- Packages: `cortex-io` — 100 source files, 891 tests (784 ingestion / 107 export) in 67 test
+  files, per-file coverage ≥95 on all four dimensions (package mean 99.93/99.74/100.00/99.94), the
+  new modules (`text/okf.ts`, `adapters/text/okf.ts`) and the extended `text/yaml.ts` at
+  100/100/100/100; 27 new tests in two files (`okf.test.ts` 22, `yaml.test.ts` 20); `okfAdapter`
+  registered after `skosAdapter` as the 33rd built-in format and exported from
+  `src/ingestion/index.ts`; `yaml.ts` now parses single-line flow collections and folds plain
+  scalars across deeper-indented continuation lines (empty lines skipped, folded to one space).
+  `cortex-playground` — 308 tests in 27 test files (22 new tests in two new files `okf`,
+  `okf-view` plus the extended studio and route suites), `/api/formats` and the studio format list
+  at 33; every playground source file stays at 100/100/100/100. Whole tree 11,867 tests in 633
+  files across seven packages (+49 tests, +3 files).
+- OKF read-back (`tools/okf-suite.py`, committed as `evidence/okf.json` in `cortex-docs`): 86
+  official OKF v0.3 bundle documents (4 bundles plus the reference bundle; 59 concepts, 27
+  `index.md`/`log.md` files; sha256 86/86) decode with 316 chunks (59 concept, 68 source, 189
+  section), 0 concept refusals, 0 span-contract violations, 59/59 isomorphic label sets against an
+  independent PyYAML projection, 59/59 detected as `okf` at 0.97 by content and 0.98 by `.okf.md`
+  name, 27/27 non-concept files still claimed by `markdown` and never by `okf`, 0 synthetic
+  `okf` claims; exporter `exportKnowledge(..., 'okf')` produces 4 files (2 concept documents,
+  index, log) with equal labels on round trip, 0 refusals, index carrying `okfVersion` and no
+  `type`, log without frontmatter, both read back as `markdown`; `test_okf_suite.py` (15 tests)
+  pins the reading and the helpers.
+- Gates: export census 3,327 exports / 1,949 with caller / 1,378 orphans in 34 groups (baseline
+  rebuilt; `OkfOutcome`, `OkfTrustTier`, `OkfVerificationRecord`, `linkTargetsOf`, `readOkfBytes`,
+  `trustTierOf`, `OkfProjection`, `OkfVerifiedEvent`, `okfOf` recorded with reasons,
+  `YamlSyntaxError` retired; the ingestion record type carries the `Record` suffix so it does not
+  share the census identity of the export model's `OkfVerification`); `entry-guard` budgets 1,049 KiB (`src/index.ts`) and 921 KiB
+  (`src/ingestion/index.ts`) against measured 996,219 B (100 files) / 874,290 B (79 files);
+  `install-smoke` 7 packages / 1,470 files / 5,969 KiB (`cortex-io` 303 files, 729 KiB;
+  `cortex-playground` 93 files, 191 KiB); `coverage:gate` 454 files on four dimensions (29 exempt,
+  0 ratcheted); `manual:check` 11 pages / 111 examples; `docs:crosscheck` 82/83 (1 skipped, 411
+  documents); `test:tools` 4,801 passed / 50 skipped / 331 subtests; `guard:shacl` recorded
+  readings hold for core and core12; `pnpm check` exit 0 end to end.
+- Not yet: RIF/SWRL, R2RML, Common Logic/KIF, Topic Maps XTM, RuleML, BioPAX, DSN and Wiki input
+  decoders (8 of the 24 template families remain); interactive concept-tree and SHACL validation
+  report views in the portal; trace-body opt-in; server authentication and multi-tenant isolation;
+  table-to-graph lifting, batch conversion and the LLM proposer path.

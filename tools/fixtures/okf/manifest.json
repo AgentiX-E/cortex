@@ -1,0 +1,624 @@
+{
+ "source": {
+  "repository": "open-knowledge-format/open-knowledge-format",
+  "url": "https://github.com/open-knowledge-format/open-knowledge-format",
+  "commit": "dfef2d1572aba0f9a1b7d305f6cf02836b62cce1",
+  "license": "Apache-2.0",
+  "specification": "SPEC.md (OKF v0.3)",
+  "bundles": [
+   "bundles/acme_retail",
+   "bundles/crypto_bitcoin",
+   "bundles/ga4",
+   "bundles/stackoverflow"
+  ]
+ },
+ "referenceBundle": {
+  "url": "https://openknowledgeformat.com/downloads/okf-v0-3-reference-bundle.zip",
+  "name": "okf-v0.3-reference",
+  "pages": "https://openknowledgeformat.com/examples/reference-bundle-v0-3"
+ },
+ "files": [
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/index.md",
+   "bundle": "acme_retail",
+   "concept": false,
+   "bytes": 723,
+   "sha256": "11d2160a19c87dec096aa1c385c3b1afef9e93614cd8f7e4f159a96263101117"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/log.md",
+   "bundle": "acme_retail",
+   "concept": false,
+   "bytes": 1504,
+   "sha256": "bdf7f36114884336562c9e1b970bb8c16df193d77f0ea4754274e12d156086b9"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/policies/index.md",
+   "bundle": "acme_retail",
+   "concept": false,
+   "bytes": 249,
+   "sha256": "6b99c48d9f8d45e6ec4036cc30c66079f96f82579baee3067b72e52ced818949"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/policies/margin-standard.md",
+   "bundle": "acme_retail",
+   "concept": true,
+   "bytes": 2416,
+   "sha256": "fad81a5eabc286913a4d9436c2d36d31bcfb1494659c4110900ec2569bc6e42c"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/policies/revenue-recognition.md",
+   "bundle": "acme_retail",
+   "concept": true,
+   "bytes": 2340,
+   "sha256": "7660f72336e41c8af22a5910934d4903e502c9e2c1248409249e5dc5393107f3"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/attesters/index.md",
+   "bundle": "acme_retail",
+   "concept": false,
+   "bytes": 136,
+   "sha256": "f0cfe692f3026cad2b123a4240eb762109ed205edd13d937ffa4446ca700af5e"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/tables/index.md",
+   "bundle": "acme_retail",
+   "concept": false,
+   "bytes": 134,
+   "sha256": "f0a8344e59cc7e4e05addd2fc1793fb817369a1f043fd45b59935b08b1c7acb0"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/tables/orders.md",
+   "bundle": "acme_retail",
+   "concept": true,
+   "bytes": 3112,
+   "sha256": "22e281e4249569447bc00eafd5cd2d0921a5c81b842f8f1c44447d33ec7b6b84"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/skills/index.md",
+   "bundle": "acme_retail",
+   "concept": false,
+   "bytes": 128,
+   "sha256": "cd753f631320876fcca592823c32f55813419d00b4a14acf807d75aa8a0855fd"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/skills/run-on-bq.md",
+   "bundle": "acme_retail",
+   "concept": true,
+   "bytes": 2589,
+   "sha256": "99884fa5cff33a9c0d87d5a9a1364e17eef38444a5037eb0e1ad2b25c937c371"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/metrics/gross-margin-legacy.md",
+   "bundle": "acme_retail",
+   "concept": true,
+   "bytes": 1601,
+   "sha256": "eb470efe25cdda32641565830d180fb6653231f60340176ae42ed246ab2f146b"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/metrics/gross-margin.md",
+   "bundle": "acme_retail",
+   "concept": true,
+   "bytes": 2682,
+   "sha256": "6d4554f2666ca1f00fb07d9a94188e32dbd6317d1342214f3b673a9f1bf16c8c"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/metrics/index.md",
+   "bundle": "acme_retail",
+   "concept": false,
+   "bytes": 304,
+   "sha256": "2c8c23b90486c642b21b5d427cb64275d5804e1634fbfd74a18084844f854959"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/metrics/revenue.md",
+   "bundle": "acme_retail",
+   "concept": true,
+   "bytes": 1867,
+   "sha256": "067c1c0f8236a9872b3045413de11ba119759a1c43f562c1c9825aa7189af807"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/computations/gross-margin-period.md",
+   "bundle": "acme_retail",
+   "concept": true,
+   "bytes": 3311,
+   "sha256": "4f8994cc02260b994721cf21428db704ab00cb356dc2a82b8241fe4895cd7ae9"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/computations/index.md",
+   "bundle": "acme_retail",
+   "concept": false,
+   "bytes": 232,
+   "sha256": "35a5fd6695d62d793d0f1ec430f11b82f6845e04e950a4df29e98a0771bdc609"
+  },
+  {
+   "path": "open-knowledge-format/bundles/acme_retail/computations/revenue-ytd.md",
+   "bundle": "acme_retail",
+   "concept": true,
+   "bytes": 2742,
+   "sha256": "453e25fef357f00f9e1aec1d159ad97216b4df888927552b17582c6c3929a370"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/index.md",
+   "bundle": "crypto_bitcoin",
+   "concept": false,
+   "bytes": 801,
+   "sha256": "5acf235fcd18c9e51c66fcf8960df7721cbfb90519104fdf489938b86051f06c"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/tables/blocks.md",
+   "bundle": "crypto_bitcoin",
+   "concept": true,
+   "bytes": 4564,
+   "sha256": "5c56bf632c099cf41803aa3adf8b18efb93d5a2fcaef9f7d741349fc9eea744c"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/tables/index.md",
+   "bundle": "crypto_bitcoin",
+   "concept": false,
+   "bytes": 525,
+   "sha256": "3a82504f2790e9d2f0dc19738a4f7b323f2c2e0df4c7283e0bd418bdcb62f77e"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/tables/inputs.md",
+   "bundle": "crypto_bitcoin",
+   "concept": true,
+   "bytes": 4770,
+   "sha256": "9a0f2fc801451b78fdd264fba1d3c09f9439d3c8798b09aa2d9b9f974100461e"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/tables/outputs.md",
+   "bundle": "crypto_bitcoin",
+   "concept": true,
+   "bytes": 4570,
+   "sha256": "e1fde5e6d1f5b3a5ddce3a943a561446487761f1bc5eb6583fda4f3286d38cde"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/tables/transactions.md",
+   "bundle": "crypto_bitcoin",
+   "concept": true,
+   "bytes": 7417,
+   "sha256": "425040d0fec3278658eedf24b6afca6ea323fe9a2ebef0ab12a5f3b076855b69"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/references/index.md",
+   "bundle": "crypto_bitcoin",
+   "concept": false,
+   "bytes": 328,
+   "sha256": "2fc2085f9ada40f240214d0c365ac419b8aef37499f79cfe3f722ef602d56cc3"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/references/joins/blocks___transactions.md",
+   "bundle": "crypto_bitcoin",
+   "concept": true,
+   "bytes": 1010,
+   "sha256": "06afd3140a3a4e12cc17a6e26d6748ba3ddade2dcdc2388efb9942d91a5e5b6f"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/references/joins/index.md",
+   "bundle": "crypto_bitcoin",
+   "concept": false,
+   "bytes": 471,
+   "sha256": "368c94e0f22ef4142ab4772dba38ac259a168ae2728ab154476bc5c338bc2f3b"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/references/joins/inputs___transactions.md",
+   "bundle": "crypto_bitcoin",
+   "concept": true,
+   "bytes": 1058,
+   "sha256": "42be03d31ee10b7b8997aacf847d0ce1138741f78e8fa31d7ea88424d88350f6"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/references/joins/outputs___transactions.md",
+   "bundle": "crypto_bitcoin",
+   "concept": true,
+   "bytes": 987,
+   "sha256": "f5c9e5e9f0227c82f30b2e70fc5089201722490ca12f2b8c55930247fe852bff"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/references/metrics/duplicate_transactions.md",
+   "bundle": "crypto_bitcoin",
+   "concept": true,
+   "bytes": 1326,
+   "sha256": "1365084f2855e7b9b49613a310cb562618182691493a60ddb430372401a8f1e4"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/references/metrics/index.md",
+   "bundle": "crypto_bitcoin",
+   "concept": false,
+   "bytes": 171,
+   "sha256": "c76ac125ba35316465c164b44d9597231fdff76d038044273b0c931b616f9229"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/datasets/crypto_bitcoin.md",
+   "bundle": "crypto_bitcoin",
+   "concept": true,
+   "bytes": 3148,
+   "sha256": "32a5a8b38a374ad5e0d3070efefe45681a88a9c72cde461ad0bda1adba1cab22"
+  },
+  {
+   "path": "open-knowledge-format/bundles/crypto_bitcoin/datasets/index.md",
+   "bundle": "crypto_bitcoin",
+   "concept": false,
+   "bytes": 193,
+   "sha256": "4f066fd764750316a33d5ddf138b238b8f1fd79f1480a3c8b8cf864d8b00bb42"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/index.md",
+   "bundle": "ga4",
+   "concept": false,
+   "bytes": 743,
+   "sha256": "f097d39d13e6f7431d61e39e09f34a988c46077813263c89fb62f45e8a575cf3"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/tables/events_.md",
+   "bundle": "ga4",
+   "concept": true,
+   "bytes": 10337,
+   "sha256": "d1e0be86c4674a2e6900fede2f3e218e35cfd7f6bc3a1705f732ac57bda74fcb"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/tables/index.md",
+   "bundle": "ga4",
+   "concept": false,
+   "bytes": 147,
+   "sha256": "d04cb9006bfa76d27393d025750eb0b825f75d4f046c408a425504c9f6133e06"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/references/index.md",
+   "bundle": "ga4",
+   "concept": false,
+   "bytes": 220,
+   "sha256": "085edc6e6ea8998bb1ea0d63e36041196a78e89aa685b7315165f6a1c9ccf817"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/references/metrics/acquired_users.md",
+   "bundle": "ga4",
+   "concept": true,
+   "bytes": 1354,
+   "sha256": "ec75c1a4e685e22ef0a6a1e276d969d5580ddf06323a6c4d9143700b00f4892a"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/references/metrics/frequently_active_users.md",
+   "bundle": "ga4",
+   "concept": true,
+   "bytes": 1889,
+   "sha256": "7472d92619d892cf94cbe1c8ad9bce67bd555c11ec9f7fde7b886f914b907ab2"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/references/metrics/google_acquired_cohorts.md",
+   "bundle": "ga4",
+   "concept": true,
+   "bytes": 1801,
+   "sha256": "8d4065d422184d05a97543c5fb8816b1a2d3e153760cdaf4bfac4559965636c6"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/references/metrics/highly_active_users.md",
+   "bundle": "ga4",
+   "concept": true,
+   "bytes": 1847,
+   "sha256": "99dbb6bbad8a0899b0d98d26894714b358fbb66e3b86af65f23805d5b4e2d8ef"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/references/metrics/index.md",
+   "bundle": "ga4",
+   "concept": false,
+   "bytes": 1020,
+   "sha256": "63dbfb6af5f8fa271af1a9cca602b8294419785708070507d7bb6a7e62973c6f"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/references/metrics/n_day_active_users.md",
+   "bundle": "ga4",
+   "concept": true,
+   "bytes": 1584,
+   "sha256": "12bca0da054455b9e8c6ab6c0b9bee3bf3ed9dd69e9b5acc076c08cbb8c23f97"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/references/metrics/n_day_inactive_users.md",
+   "bundle": "ga4",
+   "concept": true,
+   "bytes": 2329,
+   "sha256": "75c9cbf2d6df62f5125e02f9554bb1eeae926e4b07d1e561f9e4d8f1d4d489c1"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/references/metrics/purchasers.md",
+   "bundle": "ga4",
+   "concept": true,
+   "bytes": 1256,
+   "sha256": "9c7b14b95d950b43cfea890bed46e62cd7f64ce032f2f38e3df627603e927f85"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/datasets/ga4_obfuscated_sample_ecommerce.md",
+   "bundle": "ga4",
+   "concept": true,
+   "bytes": 2910,
+   "sha256": "a8ae74f4040553b1571d72c96d26653e00702b1c85581176f3ae638a2c90191e"
+  },
+  {
+   "path": "open-knowledge-format/bundles/ga4/datasets/index.md",
+   "bundle": "ga4",
+   "concept": false,
+   "bytes": 214,
+   "sha256": "f1fd3a751ee6dc68a7691ab59c9150848ebdfc6a49a2353dba8e3b8fac09bf9f"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/index.md",
+   "bundle": "stackoverflow",
+   "concept": false,
+   "bytes": 840,
+   "sha256": "8922cf8633b934122a42ea0feb5c4eccff4fbd18bb28a374acc25dc1c7fc0413"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/badges.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 2427,
+   "sha256": "d45407c130fcdc5c2d3ed359baeee246dc9b479d920669911da0d35221917876"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/comments.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 2804,
+   "sha256": "946ac8c49c4c9310fc3cd6747aaae6b5c748056d0b293765844c8de9ea0a45ec"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/index.md",
+   "bundle": "stackoverflow",
+   "concept": false,
+   "bytes": 2083,
+   "sha256": "381cc4fa2ea8ff7ba17d7e8529bddfb3c0b086541a5036d9649c9acada5ab6a9"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/post_history.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 3271,
+   "sha256": "b065a009b4c94d09d5886310f7df6b946b8421674b02fe67bcdd94a156d25355"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/post_links.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 2127,
+   "sha256": "b1fb23e0d2cc7e8a67bc47cf99ab3b8bc0f8679ee63c78189d72b0c2c56d403e"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/posts_answers.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 3421,
+   "sha256": "192abedf402582ecbdb5c92206468ef6f05ce36051f697b147a8871ec99bb300"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/posts_moderator_nomination.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 2169,
+   "sha256": "fae8adfc6ef38eb5c8dfe9382548855c475ba905f66fd5aac833e839d79f2809"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/posts_orphaned_tag_wiki.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 2678,
+   "sha256": "529f27bc2b4eefbea215a7a430165e9b1ce0d028b37544ef6de100633261cf08"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/posts_privilege_wiki.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 2964,
+   "sha256": "31d1a5b0aeebe5ac74b9d57931d5dffe576eb71d461189a7ecb84fcd98222681"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/posts_questions.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 4635,
+   "sha256": "845dd69f93c3d39a72aca777ecba7de0ae86792d1f8e9b84a91306be96d17bf5"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/posts_tag_wiki.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 2933,
+   "sha256": "67d787e2d99b5cb43afbcfe0afd191ec967f368f1342ede741e295180a8271f0"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/posts_tag_wiki_excerpt.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 2846,
+   "sha256": "d3720dd8cd21518dd20556e92d6c4ebfeb5673583085a91c9f1ec0b40a644cf2"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/posts_wiki_placeholder.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 3061,
+   "sha256": "f5601223464e96776a24568527dbd65de654d2d0143e3fe8960fa1d6ef507c48"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/stackoverflow_posts.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 3175,
+   "sha256": "506f93f3304c448d30be5b2d2c12f6a5be97b3589db1a7293698a15b05d7e25b"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/tags.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 2278,
+   "sha256": "e5c0309cd1eebb0373b16bc9193b5c21102bbf60ed5d656753c63981df22082d"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/users.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 2552,
+   "sha256": "7be32b491617ac4bfc2935bdf833080a01d5733f63080be4aeb0561c6cf4473c"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/tables/votes.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 3134,
+   "sha256": "94f5e2580c4b847a51c0d3fd4a8f26b40b387587160e04b2559fe1cc22e8fd9b"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/references/content_licenses.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 1506,
+   "sha256": "8cf5db91daa560fa2c7927388f6de972645af66460f7c327a7406b56d5a6fff3"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/references/index.md",
+   "bundle": "stackoverflow",
+   "concept": false,
+   "bytes": 762,
+   "sha256": "3785a4d6110c18c1d0aeab513fd157156d27d4490581db5c0d0c1f4c702d0baa"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/references/post_types.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 2526,
+   "sha256": "ca32a81ff827f24f0b88e104aaa7edbecdc80cf2c3cd6b26cd1827e1c5cd0875"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/references/vote_types.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 2837,
+   "sha256": "fce6d6778fd75fef54ceed3984f77d4010daf68366109015061e0951a5b777ea"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/references/joins/comments__posts.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 1136,
+   "sha256": "b4263a3808656448f993dc708f806a5d741c751dd49a85b2cfd26788ed3d5cbe"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/references/joins/index.md",
+   "bundle": "stackoverflow",
+   "concept": false,
+   "bytes": 447,
+   "sha256": "2c42b998c82eb1068f376968c6453c3d1f2c99c901b6a280e786b68a6d972648"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/references/joins/post_links__posts.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 1071,
+   "sha256": "87eb18bb3951a162eedc87b435c54138d17f20357aa289b7158d7bbe852a2ee8"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/references/joins/posts__votes.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 1050,
+   "sha256": "c67ac148d3cb9b276a120ea9d918c2fa73dc88ed434e982b83a7414ed0bac5b3"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/references/joins/posts_answers__posts_questions.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 1182,
+   "sha256": "098b8fac4331245aa7e217a4d4c45397dca4790a2b63461de2562d551a6edfb5"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/references/metrics/accepted_answer_rate.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 1140,
+   "sha256": "77ad5bc75bb3dd2493bd3db9793bd11de2d79c29c24437555a162cbee108c3b3"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/references/metrics/bad_question_flag_ratio.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 1248,
+   "sha256": "4b585bb7cbb8af842ccd4a0f2764a3446e3b995c8933e993472718accf652bc8"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/references/metrics/index.md",
+   "bundle": "stackoverflow",
+   "concept": false,
+   "bytes": 276,
+   "sha256": "5e540de081637d5bada62b64a1d0631f42d19e00abd8d693bf3b5a17b5835732"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/datasets/index.md",
+   "bundle": "stackoverflow",
+   "concept": false,
+   "bytes": 240,
+   "sha256": "6c781ffc123b03c772c7c7ec809b95427f74feb1098223ab7b8a184bcfead8fd"
+  },
+  {
+   "path": "open-knowledge-format/bundles/stackoverflow/datasets/stackoverflow.md",
+   "bundle": "stackoverflow",
+   "concept": true,
+   "bytes": 3042,
+   "sha256": "7d4f7c165f49b676543631342a4ab368b7331fc33598ca482a3c57258a20b81c"
+  },
+  {
+   "path": "reference-bundle/index.md",
+   "bundle": "reference-bundle",
+   "concept": false,
+   "bytes": 647,
+   "sha256": "8a3f35c933fb3131c3cb0cb5b52aadac3d3883781b0ce8328115cac3867e630f"
+  },
+  {
+   "path": "reference-bundle/log.md",
+   "bundle": "reference-bundle",
+   "concept": false,
+   "bytes": 247,
+   "sha256": "9672471a8d02ce5f95fd30b9a38502ea73689c2a4b8503a311e19ae991d3a0e9"
+  },
+  {
+   "path": "reference-bundle/policies/revenue-legacy.md",
+   "bundle": "reference-bundle",
+   "concept": true,
+   "bytes": 418,
+   "sha256": "e2ca6e471e5eb0a7e694e7665c081515840fb72d6b50232d818a972c8e73422d"
+  },
+  {
+   "path": "reference-bundle/policies/revenue-recognition.md",
+   "bundle": "reference-bundle",
+   "concept": true,
+   "bytes": 631,
+   "sha256": "8ac5cb12782e361b9cc226e3be1f88df5291ba5514aa8ae5ff792dcc1c96ae0e"
+  },
+  {
+   "path": "reference-bundle/references/check-sql.md",
+   "bundle": "reference-bundle",
+   "concept": true,
+   "bytes": 418,
+   "sha256": "79f2337db101def2ed7b2bfd5c92049f7524a0e97858f77750bab6e32394cee3"
+  },
+  {
+   "path": "reference-bundle/references/run-bigquery.md",
+   "bundle": "reference-bundle",
+   "concept": true,
+   "bytes": 352,
+   "sha256": "8e9f707aa100f26319c07ad3f1a59b31af0b4abc4bea4144312e1232d6e4660a"
+  },
+  {
+   "path": "reference-bundle/metrics/recognized-revenue.md",
+   "bundle": "reference-bundle",
+   "concept": true,
+   "bytes": 717,
+   "sha256": "12d25a667ce91d83d7f4fb0c7ec9d5bcf9611a391f0f3a8e3844ae421700f267"
+  },
+  {
+   "path": "reference-bundle/computations/revenue-fiscal-year.md",
+   "bundle": "reference-bundle",
+   "concept": true,
+   "bytes": 1041,
+   "sha256": "8a11864462cd669d93a744cf717d0e3eabdb535052bb848fe22c36f1d8222e2e"
+  }
+ ]
+}

@@ -6,6 +6,7 @@ import { createBuiltinRegistry, exportMetadata } from '@agentix-e/cortex-io';
 import { describe, expect, it } from 'vitest';
 import {
   STUDIO_CSP,
+  renderOkfFormPage,
   renderShapesFormPage,
   renderStudioErrorPage,
   renderStudioPage,
@@ -31,6 +32,7 @@ describe('renderStudioPage', () => {
     expect(html).toContain('<a href="/">Capability map</a>');
     expect(html).toContain('<a href="/vocabulary">SKOS vocabulary</a>');
     expect(html).toContain('<a href="/shapes">SHACL shapes</a>');
+    expect(html).toContain('<a href="/okf">OKF concept</a>');
   });
 
   it('offers exactly the export formats the exporter answers', () => {
@@ -108,6 +110,20 @@ describe('renderShapesFormPage', () => {
     expect(html).toContain('method="post" action="/shapes" enctype="multipart/form-data"');
     expect(html).toContain('<input type="file" name="file" required>');
     expect(html).toContain('<button type="submit">Read shapes</button>');
+    expect(html).toContain('<a href="/studio">Back to the studio</a>');
+  });
+});
+
+describe('renderOkfFormPage', () => {
+  it('renders one multipart form posting to /okf without script', () => {
+    const html = renderOkfFormPage();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain(`content="${STUDIO_CSP}"`);
+    expect(html).not.toContain('<script');
+    expect(html).toContain('<h1>OKF concept</h1>');
+    expect(html).toContain('method="post" action="/okf" enctype="multipart/form-data"');
+    expect(html).toContain('<input type="file" name="file" required>');
+    expect(html).toContain('<button type="submit">Read OKF concept</button>');
     expect(html).toContain('<a href="/studio">Back to the studio</a>');
   });
 });

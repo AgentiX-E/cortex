@@ -284,6 +284,25 @@ const SHACL_TURTLE = [
   '',
 ].join('\n');
 
+const OKF_DOCUMENT = [
+  '---',
+  'type: Metric',
+  'title: "Monthly recurring revenue"',
+  'tags: [finance, revenue]',
+  'generated: { by: tool:gen, at: 2026-06-30T00:00:00Z }',
+  'verified:',
+  '  - { by: human:jsmith@acme, at: 2026-07-01T00:00:00Z }',
+  'sources:',
+  '  - resource: /tables/orders.md',
+  '    id: orders',
+  '---',
+  '',
+  '# Definition',
+  '',
+  'See [the policy](/policies/revenue.md).',
+  '',
+].join('\n');
+
 describe('vocabulary and shapes routes', () => {
   it('serves the no-script vocabulary form at GET /vocabulary', async () => {
     const server = await serve();
@@ -430,6 +449,100 @@ describe('vocabulary and shapes routes', () => {
       expect(bad.status).toBe(400);
       expect(((await bad.json()) as { error: string }).error).toBe(
         'shapes needs a non-blank name query parameter',
+      );
+    }
+  });
+});
+
+describe('okf routes', () => {
+  it('serves the no-script OKF form and reads a multipart upload', async () => {
+    const server = await serve();
+    const page = await fetch(`${server.url}/okf`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const formHtml = await page.text();
+    expect(formHtml).toContain('action="/okf"');
+    expect(formHtml).toContain('<input type="file" name="file" required>');
+    expect(formHtml).not.toContain('<script');
+
+    const form = new FormData();
+    form.set('file', new Blob([OKF_DOCUMENT], { type: 'text/markdown' }), 'mrr.md');
+    const response = await fetch(`${server.url}/okf`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await response.text();
+    expect(html).toContain('<h1>OKF concept</h1>');
+    expect(html).toContain('<p class="pg-file">mrr.md</p>');
+    expect(html).toContain('<h2 class="pg-okf-title">Monthly recurring revenue</h2>');
+    expect(html).toContain('<code>Metric</code>');
+    expect(html).toContain('<span class="pg-kind">human-reviewed</span>');
+    expect(html).toContain('<code>/tables/orders.md</code>');
+  });
+
+  it('shows the empty state for a plain Markdown upload and refuses a missing file', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set('file', new Blob([TURTLE]), 'plain.ttl');
+    const plain = await fetch(`${server.url}/okf`, { method: 'POST', body: form });
+    expect(plain.status).toBe(200);
+    const html = await plain.text();
+    expect(html).toContain('No OKF concept was decoded.');
+
+    const missing = await postRaw(`${server.url}/okf`, rawForm(rawPart('note', 'x')));
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { error: string }).error).toBe(
+      'the form needs a "file" field',
+    );
+  });
+
+  it('answers the JSON okf route for bytes and refuses a blank name', async () => {
+    const server = await serve();
+    const ok = await fetch(`${server.url}/api/okf?name=${encodeURIComponent('mrr.md')}`, {
+      method: 'POST',
+      body: OKF_DOCUMENT,
+    });
+    expect(ok.status).toBe(200);
+    const payload = (await ok.json()) as {
+      okf: {
+        ok: boolean;
+        fileName: string;
+        formatId: string;
+        concept?: { type: string; trustTier: string };
+        sources: { index: string; resource: string }[];
+        sections: { heading?: string; level?: number; links: string[] }[];
+      };
+    };
+    expect(payload.okf.ok).toBe(true);
+    expect(payload.okf.fileName).toBe('mrr.md');
+    expect(payload.okf.formatId).toBe('okf');
+    expect(payload.okf.concept?.type).toBe('Metric');
+    expect(payload.okf.concept?.trustTier).toBe('human-reviewed');
+    expect(payload.okf.sources).toEqual([
+      { index: '1', resource: '/tables/orders.md', id: 'orders' },
+    ]);
+    expect(payload.okf.sections).toEqual([
+      { heading: 'Definition', level: 1, links: ['/policies/revenue.md'] },
+    ]);
+
+    const refused = await fetch(`${server.url}/api/okf?name=empty.md`, {
+      method: 'POST',
+      body: '',
+    });
+    expect(refused.status).toBe(200);
+    const refusedPayload = (await refused.json()) as {
+      okf: { ok: boolean; refusals: { reason: string }[] };
+    };
+    expect(refusedPayload.okf.ok).toBe(false);
+    expect(refusedPayload.okf.refusals.length).toBeGreaterThan(0);
+
+    for (const query of ['', '?name=', '?name=%20']) {
+      const bad = await fetch(`${server.url}/api/okf${query}`, {
+        method: 'POST',
+        body: 'x',
+      });
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toBe(
+        'okf needs a non-blank name query parameter',
       );
     }
   });

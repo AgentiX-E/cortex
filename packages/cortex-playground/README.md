@@ -5,11 +5,11 @@ idempotent human approvals, the AG-UI run surface that carries an approval pause
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
 person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
-warnings), SKOS vocabulary and SHACL shape inspection views, an upload-to-export conversion route,
+warnings), SKOS vocabulary, SHACL shape and OKF concept inspection views, an upload-to-export conversion route,
 and — on the `./node` subpath — a file backed approval queue and card store plus an HTTP/SSE server
 that serves the capability map, upload readings, the memory-card replica, knowledge questions,
-ontology reasoning, SKOS vocabulary and SHACL shape readings, upload conversion and the two
-approval routes.
+ontology reasoning, SKOS vocabulary, SHACL shape and OKF concept readings, upload conversion
+and the two approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
 certificate. This package is the human-facing side of that pipeline. It does not judge anything: it
@@ -198,10 +198,12 @@ the request handler; `startPlaygroundServer(options)` listens (port 0 by default
 `POST /api/approvals/:id/decisions` resumed run streamed after `validateResume` and
 `resolveApproval`, `POST /api/convert?name=` converts an uploaded file to an export format,
 `GET /api/export` renders the capability map as an exported document, and the no-script studio
-page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 32 built-in
+page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 33 built-in
 input formats; `GET`/`POST /vocabulary` and `GET`/`POST /shapes` serve the SKOS vocabulary and
 SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` /
-`POST /api/shapes?name=` answer `{vocabulary}` / `{shapes}` from raw bytes. The root
+`POST /api/shapes?name=` answer `{vocabulary}` / `{shapes}` from raw bytes;
+`GET`/`POST /okf` serve the OKF concept page (form and multipart result) and
+`POST /api/okf?name=` answers `{okf}`. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -269,7 +271,7 @@ unmatchable `Accept` 406; a missing `Accept` header is treated as `*/*`.
 `GET /studio` serves the upload and convert conversions without script under a strict CSP
 (`default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'`): two
 multipart forms, one for `/upload` and one for `/convert` whose format `<select>` comes from
-`exportMetadata()` plus an `auto` first option, and a no-script list of the 32 built-in input
+`exportMetadata()` plus an `auto` first option, and a no-script list of the 33 built-in input
 formats from `createBuiltinRegistry().capabilities()`. `GET /api/formats` returns those same
 capability rows as JSON (`formatId`, `version`, `capabilities`, detector/connector/binding flags)
 so a host discovers the extraction surface without scraping HTML. `POST /upload` and
@@ -467,3 +469,20 @@ if (shapes.ok) void renderShapesPage(shapes);
 void vocabularyOf([]);
 void shapesOf([]);
 ```
+
+## OKF concept inspection
+
+`readOkf(fileName, bytes)` ingests an upload through the built-in registry and projects the `okf`
+decoder's labelled chunks into one reading: the concept (type, trust tier, title, description,
+resource, tags, status, generated/verified events, usage window, runtime/parameters/computation
+and executor/attester resources, stale-after and superseded-by), its sources sorted by index
+(resource plus optional id/title/author/usage/last-modified/window) and its body sections
+(optional heading, level 1-6 and link targets). `okfOf(chunks)` is the pure projection and throws
+named errors for a missing type, unknown trust tier, mismatched verifier pairs, missing source
+index or resource, duplicate concept/source/preamble, unknown element or region and bad heading
+levels; a source entry missing its resource is refused individually and the others kept.
+`okfComponent` is the closed summary (format, type, trust tier, counts, `no concept`,
+`unverified trust`, `refused` and `no refusals` badges) and `renderOkfPage` prints the concept
+card, source list, section list and refusal details escaped, with `No OKF concept was decoded.`
+for a file the decoder accepted without a concept. The view shows what the decoder projected: it
+does not evaluate staleness against a clock or verify attestations.

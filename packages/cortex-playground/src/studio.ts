@@ -99,7 +99,8 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     inputPanel +
     convertForm +
     '<nav class="pg-export"><p><a href="/">Capability map</a> · ' +
-    '<a href="/vocabulary">SKOS vocabulary</a> · <a href="/shapes">SHACL shapes</a></p></nav>' +
+    '<a href="/vocabulary">SKOS vocabulary</a> · <a href="/shapes">SHACL shapes</a> · ' +
+    '<a href="/okf">OKF concept</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);
 }
@@ -144,6 +145,27 @@ export function renderShapesFormPage(): string {
     '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — SHACL shapes', body);
+}
+
+/**
+ * Render the OKF concept form page: one multipart upload that posts to `/okf` and lands on the
+ * rendered concept card.
+ */
+export function renderOkfFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>OKF concept</h1>' +
+    '<p class="pg-notes">Upload an Open Knowledge Format v0.3 concept file to inspect its type, ' +
+    'trust tier, provenance sources and body sections; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/okf" enctype="multipart/form-data">' +
+    '<p><label>File <input type="file" name="file" required></label></p>' +
+    '<p><button type="submit">Read OKF concept</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — OKF concept', body);
 }
 
 /** Render the 422 page a refused studio conversion lands on; the detail is escaped as text. */

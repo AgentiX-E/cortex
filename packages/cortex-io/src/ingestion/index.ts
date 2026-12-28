@@ -135,6 +135,7 @@ export { codegraphAdapter } from './adapters/structured/codegraph.js';
 export { agentTraceAdapter } from './adapters/structured/agent-trace.js';
 export { shaclAdapter } from './adapters/structured/shacl.js';
 export { skosAdapter } from './adapters/structured/skos.js';
+export { okfAdapter } from './adapters/text/okf.js';
 export { rdfxmlAdapter } from './adapters/structured/rdfxml.js';
 export { jsonldAdapter, decodeJsonLd } from './adapters/structured/jsonld.js';
 export { rdfaAdapter } from './adapters/structured/rdfa.js';

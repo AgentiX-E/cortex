@@ -8,18 +8,24 @@
  * The OBO Graphs reference implementation (geneontology/obographs, Jackson YAML) writes block
  * mappings and block sequences, plain keys, double-quoted scalars (including the escaped-space and
  * escaped-line-break forms Jackson emits for long strings and `\n`/`\t` escapes), single-quoted
- * scalars (`''` escape), plain scalars, and the empty flow collections `[]`/`{}`. That is exactly
- * what the subset accepts: an optional leading `---`, block mappings at a fixed column, block
- * sequences (`- item`, `-` alone, or `- key: value` whose keys continue at the item's column),
- * inline scalars, and `#` comments on a line of their own or after whitespace.
+ * scalars (`''` escape), plain scalars, and the empty flow collections `[]`/`{}`. Open Knowledge
+ * Format frontmatter adds one-line flow collections with items (`tags: [a, b]`,
+ * `generated: { by: x, at: y }`, a flow mapping as a sequence item) and plain scalars that fold
+ * across consecutive deeper-indented lines (`description: one line\n  and the next`). That is
+ * exactly what the subset accepts: an optional leading `---`, block mappings at a fixed column,
+ * block sequences (`- item`, `-` alone, or `- key: value` whose keys continue at the item's
+ * column), inline scalars, one-line flow collections (nested, with plain or quoted items and
+ * plain keys), folded plain scalars, and `#` comments on a line of their own or after whitespace.
  *
  * ## What is refused by name
  *
  * Everything else YAML can express is refused with a line number instead of being misread: tab
- * indentation, anchors and aliases (`&`, `*`), block scalars (`|`, `>`), non-empty flow
- * collections (`[a]`, `{a: 1}`), quoted keys, unknown escapes, unterminated quoted scalars, text
- * after a closing quote and unexpected indentation. Each refusal is a {@link YamlSyntaxError}
- * whose message names the construct and the line; no construct is guessed.
+ * indentation, anchors and aliases (`&`, `*`), block scalars (`|`, `>`), quoted keys, unknown
+ * escapes, unterminated quoted or flow collections, text after a closing quote or flow collection
+ * and unexpected indentation. A deeper-indented line that reads as a mapping entry (`key: value`)
+ * or a sequence item after a plain scalar is not folded into that scalar; it fails as unexpected
+ * indentation, because a plain scalar cannot contain `: ` or start such a line. Each refusal is a
+ * {@link YamlSyntaxError} whose message names the construct and the line; no construct is guessed.
  *
  * ## Why offsets are UTF-16
  *
@@ -230,18 +236,205 @@ export function parseYamlBlock(text: string): JsonNode {
     }
   };
 
+  /**
+   * Read a one-line flow collection (`[…]` or `{…}`), nested collections included.
+   *
+   * Flow syntax is what the OKF frontmatter uses for short lists and inline mappings: items end at
+   * `,`/`]`/`}` at the current depth, a plain item keeps a colon that is not followed by a
+   * delimiter (`human:jsmith@acme`, `2026-01-05T10:00:00Z`), and a quoted item follows the same
+   * escape rules as a quoted block scalar without spanning lines.
+   */
+  const parseFlow = (value: string, offset: number, line: number): JsonNode => {
+    let at = 0;
+    const end = value.length;
+
+    const skipSpace = (): void => {
+      while (at < end && (value.charAt(at) === ' ' || value.charAt(at) === '\t')) at += 1;
+    };
+
+    const readQuotedFlow = (): JsonNode => {
+      const quote = value.charAt(at);
+      const double = quote === '"';
+      const start = at;
+      at += 1;
+      let out = '';
+      while (at < end) {
+        const ch = value.charAt(at);
+        if (ch === quote) {
+          if (!double && value.charAt(at + 1) === "'") {
+            out += "'";
+            at += 2;
+            continue;
+          }
+          at += 1;
+          return { kind: 'string', start: offset + start, end: offset + at, value: out };
+        }
+        if (double && ch === '\\') {
+          const escaped = value.charAt(at + 1);
+          const mapped = ESCAPES[escaped];
+          if (mapped === undefined) return fail(`unknown escape "\\${escaped}"`, line);
+          out += mapped as string;
+          at += 2;
+          continue;
+        }
+        out += ch;
+        at += 1;
+      }
+      return fail(`unterminated quoted scalar starting at line ${line}`, line);
+    };
+
+    const readPlainFlow = (): JsonNode => {
+      const start = at;
+      while (at < end) {
+        const ch = value.charAt(at);
+        if (ch === ',' || ch === ']' || ch === '}' || ch === '[' || ch === '{') break;
+        at += 1;
+      }
+      const raw = value.slice(start, at);
+      const trimmed = raw.trimEnd();
+      if (trimmed === '') return nullAt(offset + start);
+      const lead = trimmed.length - trimmed.trimStart().length;
+      return parsePlain(trimmed.trimStart(), offset + start + lead);
+    };
+
+    const readItem = (): JsonNode => {
+      skipSpace();
+      if (at >= end) return fail('unterminated flow collection', line);
+      const ch = value.charAt(at);
+      if (ch === '[') return readSequenceFlow();
+      if (ch === '{') return readMappingFlow();
+      if (ch === '"' || ch === "'") return readQuotedFlow();
+      return readPlainFlow();
+    };
+
+    const readSequenceFlow = (): JsonNode => {
+      const startAt = at;
+      at += 1;
+      const items: JsonNode[] = [];
+      skipSpace();
+      if (at < end && value.charAt(at) === ']') {
+        at += 1;
+        return { kind: 'array', start: offset + startAt, end: offset + at, items };
+      }
+      while (true) {
+        skipSpace();
+        if (at >= end) return fail('unterminated flow collection', line);
+        items.push(readItem());
+        skipSpace();
+        if (at >= end) return fail('unterminated flow collection', line);
+        const next = value.charAt(at);
+        if (next === ',') {
+          at += 1;
+          skipSpace();
+          if (at < end && value.charAt(at) === ']') {
+            at += 1;
+            break;
+          }
+          continue;
+        }
+        if (next === ']') {
+          at += 1;
+          break;
+        }
+        return fail('expected "," or "]" in flow sequence', line);
+      }
+      return { kind: 'array', start: offset + startAt, end: offset + at, items };
+    };
+
+    const readMappingFlow = (): JsonNode => {
+      const startAt = at;
+      at += 1;
+      const members: JsonMember[] = [];
+      skipSpace();
+      if (at < end && value.charAt(at) === '}') {
+        at += 1;
+        return { kind: 'object', start: offset + startAt, end: offset + at, members };
+      }
+      while (true) {
+        skipSpace();
+        if (at >= end) return fail('unterminated flow collection', line);
+        const keyStartAt = at;
+        const first = value.charAt(at);
+        if (first === '"' || first === "'") return fail('quoted keys are not supported', line);
+        while (at < end) {
+          const ch = value.charAt(at);
+          if (ch === ':' || ch === ',' || ch === '}' || ch === ']') break;
+          at += 1;
+        }
+        if (at >= end) return fail('unterminated flow collection', line);
+        if (value.charAt(at) !== ':') return fail('expected "key: value"', line);
+        const key = value.slice(keyStartAt, at).trim();
+        if (key === '') return fail('missing mapping key', line);
+        at += 1;
+        const val = readItem();
+        members.push({ key, keyStart: offset + keyStartAt, keyEnd: offset + at, value: val });
+        skipSpace();
+        if (at >= end) return fail('unterminated flow collection', line);
+        const next = value.charAt(at);
+        if (next === ',') {
+          at += 1;
+          skipSpace();
+          if (at < end && value.charAt(at) === '}') {
+            at += 1;
+            break;
+          }
+          continue;
+        }
+        if (next === '}') {
+          at += 1;
+          break;
+        }
+        return fail('expected "," or "}" in flow mapping', line);
+      }
+      return { kind: 'object', start: offset + startAt, end: offset + at, members };
+    };
+
+    const opening = value.charAt(0);
+    const node = opening === '[' ? readSequenceFlow() : readMappingFlow();
+    skipSpace();
+    if (at < end && value.charAt(at) !== '#') {
+      return fail('unexpected text after flow collection', line);
+    }
+    return node;
+  };
+
   const parseInlineValue = (value: string, offset: number, line: number): JsonNode => {
     const ch = value.charAt(0);
     if (ch === '"' || ch === "'") return parseQuoted(value, offset, line);
-    if (ch === '[' || ch === '{') {
-      const body = stripComment(value).trimEnd();
-      if (body === '[]') return { kind: 'array', start: offset, end: offset + 2, items: [] };
-      if (body === '{}') return { kind: 'object', start: offset, end: offset + 2, members: [] };
-      return fail('only empty flow collections are supported', line);
-    }
+    if (ch === '[' || ch === '{') return parseFlow(value, offset, line);
     if (ch === '|' || ch === '>') return fail('block scalars are not supported', line);
     if (ch === '&' || ch === '*') return fail('anchors and aliases are not supported', line);
     return parsePlain(value, offset);
+  };
+
+  /** True when an inline text is a plain (unquoted, non-flow) scalar that can fold across lines. */
+  const isPlainScalarStart = (ch: string): boolean =>
+    ch !== '"' &&
+    ch !== "'" &&
+    ch !== '[' &&
+    ch !== '{' &&
+    ch !== '|' &&
+    ch !== '>' &&
+    ch !== '&' &&
+    ch !== '*';
+
+  /** Fold consecutive deeper-indented plain lines into `first`; stops at a mapping entry or item. */
+  const foldPlain = (
+    first: { readonly start: number; readonly end: number; readonly value: string },
+    indent: number,
+  ): { readonly start: number; readonly end: number; readonly value: string } => {
+    let folded = first.value;
+    let end = first.end;
+    while (true) {
+      const nxt = nextSignificant();
+      if (nxt === undefined || nxt.indent <= indent) break;
+      if (colonIndex(nxt.content) !== -1 || isSequenceItem(nxt.content)) break;
+      pos = nxt.index + 1;
+      const text = nxt.content.trimEnd();
+      folded += ` ${text}`;
+      end = nxt.start + text.length;
+    }
+    return { start: first.start, end, value: folded };
   };
 
   const parseMapping = (indent: number, seed?: Inline): JsonNode => {
@@ -277,6 +470,12 @@ export function parseYamlBlock(text: string): JsonNode {
         else value = parseBlock(nxt);
       } else {
         value = parseInlineValue(trimmed, valueOffset, entry.number);
+        if (isPlainScalarStart(trimmed.charAt(0)) && value.kind === 'string') {
+          const folded = foldPlain(value, indent);
+          if (folded.end !== value.end) {
+            value = { kind: 'string', start: folded.start, end: folded.end, value: folded.value };
+          }
+        }
       }
       members.push({ key, keyStart: entry.start, keyEnd: entry.start + colon + 1, value });
       if (start === -1) start = entry.start;
@@ -308,6 +507,10 @@ export function parseYamlBlock(text: string): JsonNode {
       const nxt = nextSignificant();
       if (nxt === undefined || nxt.indent <= line.indent) return nullAt(itemStart);
       return parseBlock(nxt);
+    }
+    const head = rest.charAt(0);
+    if (head === '[' || head === '{' || head === '"' || head === "'") {
+      return parseInlineValue(rest, itemStart, line.number);
     }
     if (colonIndex(rest) !== -1) {
       return parseMapping(line.indent + (line.content.length - rest.length), {

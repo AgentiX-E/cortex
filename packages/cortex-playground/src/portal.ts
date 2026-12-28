@@ -18,6 +18,8 @@ import { qaComponent } from './qa-view.js';
 import type { QaAnswer } from './qa.js';
 import { reasoningComponent } from './reasoning-view.js';
 import type { OntologyReasoning } from './reasoning.js';
+import { okfComponent } from './okf-view.js';
+import type { OkfConceptView, OkfReading, OkfSectionView, OkfSourceView } from './okf.js';
 import { shapesComponent } from './shapes-view.js';
 import type { ShaclShapeView, ShapesReading } from './shapes.js';
 import { uploadComponent } from './upload.js';
@@ -64,7 +66,13 @@ export const PORTAL_STYLE =
   '.pg-schemes,.pg-collections,.pg-concepts,.pg-shapes{list-style:none;padding:0}' +
   '.pg-scheme,.pg-collection,.pg-concept,.pg-shape{margin:.25rem 0}' +
   '.pg-title,.pg-definition,.pg-scope-note,.pg-alt-label,.pg-hidden-label,.pg-notation,' +
-  '.pg-broader,.pg-narrower,.pg-related,.pg-match,.pg-scheme-ref,.pg-member,.pg-param{color:#57606a}';
+  '.pg-broader,.pg-narrower,.pg-related,.pg-match,.pg-scheme-ref,.pg-member,.pg-param{color:#57606a}' +
+  '.pg-okf-card{border:1px solid #d0d7de;border-radius:8px;padding:1rem}' +
+  '.pg-okf-meta,.pg-okf-tags,.pg-okf-source-detail,.pg-okf-links{color:#57606a}' +
+  '.pg-okf-sources,.pg-okf-sections{list-style:none;padding:0}' +
+  '.pg-okf-source,.pg-okf-section{margin:.25rem 0}' +
+  '.pg-okf-fields dt{font-weight:600;margin-top:.35rem}' +
+  '.pg-okf-fields dd{margin:0}';
 
 function documentOf(title: string, body: string): string {
   return (
@@ -410,4 +418,150 @@ export function renderShapesPage(reading: ShapesReading): string {
   const body =
     '<main class="pg-portal">' + `<h1>SHACL shapes</h1>${file}${view.html}${content}` + '</main>';
   return documentOf(`Cortex playground — SHACL shapes: ${reading.fileName}`, body);
+}
+
+function okfField(term: string, value: string): string {
+  return `<dt>${escapeHtml(term)}</dt><dd>${escapeHtml(value)}</dd>`;
+}
+
+function okfCard(concept: OkfConceptView): string {
+  const fields: string[] = [];
+  if (concept.status !== undefined) fields.push(okfField('status', concept.status));
+  if (concept.resource !== undefined) fields.push(okfField('resource', concept.resource));
+  if (concept.usageFrom !== undefined || concept.usageTo !== undefined) {
+    fields.push(
+      okfField(
+        'usage window',
+        [concept.usageFrom ?? 'open', concept.usageTo ?? 'open'].join(' to '),
+      ),
+    );
+  }
+  if (concept.generatedBy !== undefined || concept.generatedAt !== undefined) {
+    fields.push(
+      okfField(
+        'generated',
+        [concept.generatedBy, concept.generatedAt]
+          .filter((value) => value !== undefined)
+          .join(' at '),
+      ),
+    );
+  }
+  if (concept.verified.length > 0) {
+    fields.push(
+      okfField(
+        'verified',
+        concept.verified.map((event) => `${event.by} at ${event.at}`).join('; '),
+      ),
+    );
+  }
+  if (concept.staleAfter !== undefined) fields.push(okfField('stale after', concept.staleAfter));
+  if (concept.supersededBy !== undefined) {
+    fields.push(okfField('superseded by', concept.supersededBy));
+  }
+  if (concept.runtime !== undefined) fields.push(okfField('runtime', concept.runtime));
+  if (concept.parameters.length > 0) {
+    fields.push(okfField('parameters', concept.parameters.join(', ')));
+  }
+  if (concept.computation !== undefined) fields.push(okfField('computation', concept.computation));
+  if (concept.executorResource !== undefined) {
+    fields.push(okfField('executor', concept.executorResource));
+  }
+  if (concept.executorReceipt.length > 0) {
+    fields.push(okfField('executor receipt', concept.executorReceipt.join(', ')));
+  }
+  if (concept.attesterResource !== undefined) {
+    fields.push(okfField('attester', concept.attesterResource));
+  }
+  const description =
+    concept.description === undefined
+      ? ''
+      : `<p class="pg-okf-description">${escapeHtml(concept.description)}</p>`;
+  const tags =
+    concept.tags.length === 0
+      ? ''
+      : `<p class="pg-okf-tags">${concept.tags
+          .map((tag) => `<span class="pg-tag">${escapeHtml(tag)}</span>`)
+          .join(' ')}</p>`;
+  const definitionList =
+    fields.length === 0 ? '' : `<dl class="pg-okf-fields">${fields.join('')}</dl>`;
+  return (
+    '<section class="pg-okf-card">' +
+    `<h2 class="pg-okf-title">${escapeHtml(concept.title ?? concept.type)}</h2>` +
+    `<p class="pg-okf-meta"><code>${escapeHtml(concept.type)}</code> ` +
+    `<span class="pg-kind">${escapeHtml(concept.trustTier)}</span></p>` +
+    description +
+    tags +
+    definitionList +
+    '</section>'
+  );
+}
+
+function okfSourceItem(source: OkfSourceView): string {
+  const details: string[] = [];
+  if (source.id !== undefined) details.push(`id ${source.id}`);
+  if (source.title !== undefined) details.push(source.title);
+  if (source.author !== undefined) details.push(source.author);
+  if (source.usageCount !== undefined) details.push(`usage ${source.usageCount}`);
+  if (source.lastModified !== undefined) details.push(`modified ${source.lastModified}`);
+  if (source.usageFrom !== undefined || source.usageTo !== undefined) {
+    details.push(`window ${source.usageFrom ?? 'open'} to ${source.usageTo ?? 'open'}`);
+  }
+  const tail =
+    details.length === 0
+      ? ''
+      : ` <span class="pg-okf-source-detail">${details.map((detail) => escapeHtml(detail)).join(' · ')}</span>`;
+  return (
+    '<li class="pg-okf-source">' +
+    `<span class="pg-kind">${escapeHtml(source.index)}</span> ` +
+    `<code>${escapeHtml(source.resource)}</code>${tail}</li>`
+  );
+}
+
+function okfSectionItem(section: OkfSectionView): string {
+  const label = section.heading ?? 'preamble';
+  const level =
+    section.level === undefined ? '' : ` <span class="pg-kind">h${String(section.level)}</span>`;
+  const links =
+    section.links.length === 0
+      ? ''
+      : ` <span class="pg-okf-links">${section.links.map((link) => escapeHtml(link)).join(', ')}</span>`;
+  return `<li class="pg-okf-section">${escapeHtml(label)}${level}${links}</li>`;
+}
+
+/**
+ * Render one OKF concept reading to HTML: the summary panel, the concept card, its provenance
+ * sources and body sections. Every field value is escaped as text. An upload that decoded to no
+ * concept shows the empty state.
+ */
+export function renderOkfPage(reading: OkfReading): string {
+  const view = renderComponent(okfComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the okf view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The file did not decode.</p>' + refusalList(reading.refusals);
+  } else if (reading.concept === undefined) {
+    content = '<p class="pg-empty">No OKF concept was decoded.</p>' + refusalList(reading.refusals);
+  } else {
+    const sources =
+      reading.sources.length === 0
+        ? ''
+        : `<h3>Sources</h3><ul class="pg-okf-sources">${reading.sources
+            .map(okfSourceItem)
+            .join('')}</ul>`;
+    const sections =
+      reading.sections.length === 0
+        ? ''
+        : `<h3>Sections</h3><ul class="pg-okf-sections">${reading.sections
+            .map(okfSectionItem)
+            .join('')}</ul>`;
+    content = okfCard(reading.concept) + sources + sections + refusalList(reading.refusals);
+  }
+  const body =
+    '<main class="pg-portal">' + `<h1>OKF concept</h1>${file}${view.html}${content}` + '</main>';
+  return documentOf(`Cortex playground — OKF concept: ${reading.fileName}`, body);
 }

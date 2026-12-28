@@ -199,9 +199,90 @@ describe('parseYamlBlock', () => {
     expect(failure('"quoted": 1')).toContain('expected "key: value" at line 1');
   });
 
+  it('reads one-line flow sequences and mappings, nested and quoted items', () => {
+    const text = [
+      'tags: [stackoverflow, posts, questions]',
+      'generated: { by: human:jsmith@acme, at: 2026-01-05T10:00:00Z }',
+      'verified:',
+      '  - { by: "human:kliu@acme", at: \'2026-07-01T16:00:00Z\' }',
+      'executor: { resource: /skills/run.md, receipt: [job_id, executed_sql, result] }',
+      'empty: []',
+      'trailing: [a, b, ]',
+    ].join('\n');
+    expect(parse(text)).toEqual({
+      tags: ['stackoverflow', 'posts', 'questions'],
+      generated: { by: 'human:jsmith@acme', at: '2026-01-05T10:00:00Z' },
+      verified: [{ by: 'human:kliu@acme', at: '2026-07-01T16:00:00Z' }],
+      executor: { resource: '/skills/run.md', receipt: ['job_id', 'executed_sql', 'result'] },
+      empty: [],
+      trailing: ['a', 'b'],
+    });
+    const node = parseYamlBlock('a: [1, 2]');
+    expect(node.kind).toBe('object');
+    if (node.kind === 'object') {
+      const first = node.members[0];
+      if (first === undefined) throw new Error('missing member');
+      expect(first.key).toBe('a');
+      if (first.value.kind !== 'array') throw new Error('expected an array');
+      expect(first.value.start).toBe(3);
+      expect(first.value.end).toBe(9);
+    }
+    expect(parse('a: [1, true, null, "x", {}]')).toEqual({ a: [1, true, null, 'x', {}] });
+  });
+
+  it('reads quoted items and escapes inside flow collections', () => {
+    expect(parse("a: ['it''s', \"line\\nbreak\", ok]")).toEqual({
+      a: ["it's", 'line\nbreak', 'ok'],
+    });
+    expect(parse('a: {b: [1, {c: 2}], d: {}}')).toEqual({ a: { b: [1, { c: 2 }], d: {} } });
+    expect(parse('a: {b: 1, }')).toEqual({ a: { b: 1 } });
+  });
+
+  it('refuses unterminated flow collections in each position and an item under a scalar', () => {
+    expect(failure('a: [')).toContain('unterminated flow collection at line 1');
+    expect(failure('a: {')).toContain('unterminated flow collection at line 1');
+    expect(failure('a: {b:')).toContain('unterminated flow collection at line 1');
+    expect(failure('a: {b')).toContain('unterminated flow collection at line 1');
+    expect(failure('a: {b c}')).toContain('expected "key: value" at line 1');
+    expect(failure('a: {: 1}')).toContain('missing mapping key at line 1');
+    expect(failure('a: hello\n  - item')).toContain('unexpected indentation at line 2');
+  });
+
+  it('folds a plain scalar across consecutive deeper-indented lines', () => {
+    const text = [
+      'description: Contains information about tags used on Stack Overflow, including their',
+      '  names and usage counts.',
+      'title: Tags',
+    ].join('\n');
+    expect(parse(text)).toEqual({
+      description:
+        'Contains information about tags used on Stack Overflow, including their names and usage counts.',
+      title: 'Tags',
+    });
+    const folded = parseYamlBlock(text);
+    if (folded.kind === 'object') {
+      const first = folded.members[0];
+      if (first === undefined) throw new Error('missing member');
+      if (first.value.kind !== 'string') throw new Error('expected a string');
+      expect(first.value.end).toBe(text.indexOf('counts.') + 'counts.'.length);
+    }
+    expect(parse('a: one\n  two\n\n  three')).toEqual({ a: 'one two three' });
+  });
+
+  it('refuses malformed flow collections and quoted flow keys by name', () => {
+    expect(failure('a: [1, 2')).toContain('unterminated flow collection at line 1');
+    expect(failure('a: {b: 1')).toContain('unterminated flow collection at line 1');
+    expect(failure('a: [1, 2}')).toContain('expected "," or "]" in flow sequence at line 1');
+    expect(failure('a: {b: 1]')).toContain('expected "," or "}" in flow mapping at line 1');
+    expect(parse('a: [1 2]')).toEqual({ a: ['1 2'] });
+    expect(failure("a: {'b': 1}")).toContain('quoted keys are not supported at line 1');
+    expect(failure('a: [1] trailing')).toContain('unexpected text after flow collection at line 1');
+    expect(failure('a: [1, "open]')).toContain('unterminated quoted scalar starting at line 1');
+    expect(failure('a: [1, "bad \\q"]')).toContain('unknown escape "\\q" at line 1');
+    expect(parse('a: {b: }')).toEqual({ a: { b: null } });
+  });
+
   it('refuses constructs outside the subset by name', () => {
-    expect(failure('a: [1]')).toContain('only empty flow collections are supported at line 1');
-    expect(failure('a: {b: 1}')).toContain('only empty flow collections are supported at line 1');
     expect(failure('a: |')).toContain('block scalars are not supported at line 1');
     expect(failure('a: >')).toContain('block scalars are not supported at line 1');
     expect(failure('a: &anchor')).toContain('anchors and aliases are not supported at line 1');

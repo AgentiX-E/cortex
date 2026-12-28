@@ -221,8 +221,9 @@ const PLAN = {
       // readers plus their two adapters: 95 files, 925,965 B (904 KiB); 904 x 1.08 = 976.3 KiB,
       // recorded as 976. Round 194 added the OBO Graphs input (the block YAML reader, the graph
       // projection and the adapter): 98 files, 959,808 B (937 KiB); 937 x 1.08 = 1,011.96 KiB,
-      // recorded as 1011.
-      budget: 1011 * 1024,
+      // recorded as 1011. Round 195 added the OKF v0.3 concept reader and its adapter: 100
+      // files, 996,117 B (972 KiB); 972 x 1.08 = 1,049.76 KiB, recorded as 1049.
+      budget: 1049 * 1024,
     },
     {
       entry: 'src/ingestion/index.ts',
@@ -235,9 +236,10 @@ const PLAN = {
       // Round 191: 63 files, 700,279 B (683 KiB); 683 x 1.08 = 737.6 KiB, recorded as 737.
       // Round 193: 74 files, 804,034 B (785 KiB); 785 x 1.08 = 847.8 KiB, recorded as 847.
       // Round 194: 77 files, 837,879 B (818 KiB); 818 x 1.08 = 883.4 KiB, recorded as 883.
+      // Round 195: 79 files, 874,188 B (853 KiB); 853 x 1.08 = 921.24 KiB, recorded as 921.
       // An accidental dependency (an ONNX runtime or a native driver) is orders of
       // magnitude over this; a node: builtin fails the portable walk before size is consulted.
-      budget: 883 * 1024,
+      budget: 921 * 1024,
     },
     { entry: 'src/export/index.ts', portable: true },
   ],

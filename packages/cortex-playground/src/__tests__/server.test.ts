@@ -152,7 +152,7 @@ describe('playground HTTP server', () => {
         hasDetector: boolean;
       }[];
     };
-    expect(payload.formats).toHaveLength(32);
+    expect(payload.formats).toHaveLength(33);
     const rdfa = payload.formats.find((row) => row.formatId === 'rdfa');
     expect(rdfa).toEqual({
       formatId: 'rdfa',
@@ -172,7 +172,7 @@ describe('playground HTTP server', () => {
         hasBinding: false,
       });
     }
-    for (const formatId of ['shacl', 'skos', 'obo-graphs']) {
+    for (const formatId of ['shacl', 'skos', 'obo-graphs', 'okf']) {
       expect(payload.formats.find((row) => row.formatId === formatId)).toEqual({
         formatId,
         version: '1',

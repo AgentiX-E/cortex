@@ -50,12 +50,14 @@ import type { CardReplica } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
 import {
   renderCardsPage,
+  renderOkfPage,
   renderPortalPage,
   renderShapesPage,
   renderUploadPage,
   renderVocabularyPage,
 } from '../portal.js';
 import {
+  renderOkfFormPage,
   renderShapesFormPage,
   renderStudioErrorPage,
   renderStudioPage,
@@ -65,6 +67,7 @@ import { askKnowledge } from '../qa.js';
 import type { Passage } from '../qa.js';
 import { reasonOntology } from '../reasoning.js';
 import type { OntologyReasoning } from '../reasoning.js';
+import { readOkf } from '../okf.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
@@ -432,6 +435,15 @@ export function createPlaygroundHandler(
       sendHtml(res, renderShapesPage(await readShapes(file.fileName, file.bytes)));
       return;
     }
+    if (method === 'GET' && path === '/okf') {
+      sendHtml(res, renderOkfFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/okf') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderOkfPage(await readOkf(file.fileName, file.bytes)));
+      return;
+    }
     if (method === 'GET' && path === '/api/capabilities') {
       sendJson(res, 200, { tiles });
       return;
@@ -492,6 +504,15 @@ export function createPlaygroundHandler(
       }
       const reading = await readShapes(name, new Uint8Array(await readBody(req)));
       sendJson(res, 200, { shapes: reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/okf') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'okf needs a non-blank name query parameter');
+      }
+      const reading = await readOkf(name, new Uint8Array(await readBody(req)));
+      sendJson(res, 200, { okf: reading });
       return;
     }
     if (method === 'POST' && path === '/api/reasoning') {
