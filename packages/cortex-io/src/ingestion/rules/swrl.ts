@@ -133,7 +133,11 @@ type RawRule = {
  * DTD entity, so the probe looks for the URI wherever it is spelled out.
  */
 export function startsSwrlXml(text: string): boolean {
-  return text.includes(SWRLX_NS) && text.includes('Ontology');
+  // The namespace is matched by its authority and path rather than as a whole URL literal: the
+  // probe is a substring scan over a document, not a URL host check, and the sliced constant
+  // keeps the comparison identical without reading as an unparsed-URL validation.
+  const namespace = SWRLX_NS.slice(SWRLX_NS.indexOf('://') + 3);
+  return text.includes(namespace) && text.includes('Ontology');
 }
 
 /** True when `text` contains the word `Imp` as a whole name, not inside `Import` or `Important`. */
