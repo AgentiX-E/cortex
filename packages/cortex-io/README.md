@@ -356,6 +356,8 @@ if (bound.ok) {
 | `rdfa`      | one per triple (`symbol`)                 | —                                        | RDFa 1.1 across HTML4/HTML5/XHTML1/XHTML5/XML/SVG: core + XHTML1 initial contexts, `@prefix`/`@xmlns:`/`@vocab`, CURIE/term/IRI resolution, the §7.5 processing sequence with incomplete triples and `@inlist` lists, `@role` → `xhv:role`, `<base>`/`xml:base`, HTML `@datetime`/`data`/`meter`/`rdf:HTML`, XML/HTML literals; labels carry `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; malformed XML refused, no triples `empty` |
 | `owl-functional` | one per mapped triple (`symbol`)    | —                                        | OWL 2 Functional-Style Syntax: `Prefix(name:=<IRI>)`, `Ontology(...)`/`Import`, `#` comments, string escapes, `^^datatype`/`@lang`, overridable built-in prefixes, tolerant leading `|` in `SubClassOf(| …)`; the W3C OWL 2 Mapping to RDF Graphs turns each axiom into triples (declarations, class and property axioms, class expressions, data ranges and facet restrictions, annotations through `owl:Axiom` reification, split symmetric axioms, negative assertions and n-ary groups); labels carry `subject`, `predicate`, `object`, `objectKind` and optional `objectDatatype` / `objectLanguage`; syntax errors refused as `owl-functional: … at offset N`, empty source `empty` |
 | `owl-xml`    | one per mapped triple (`symbol`)          | —                                        | OWL 2 XML Serialization: every `xsd:anyURI` resolved against the XML Base (inherited `xml:base`), `abbreviatedIRI` only for declared `Prefix`, entity elements carrying exactly one IRI/abbreviatedIRI and no children, `<Literal>` with `xml:lang` or `datatypeIRI` but not both, `FacetRestriction` facet spellings, `<Import>` resolved against the base, root `Ontology` in the OWL namespace; same mapping, chunk contract and labels as `owl-functional`; errors refused as `owl-xml: …` |
+| `skos`       | one per concept scheme (`block`), one per collection or concept (`symbol`) | `skosElement`/`schemeIri` or `collectionIri`/`conceptIri`; literal fields and relations as sorted `text@language` / IRI lists; scheme `title`/`description`/`topConcept`/`conceptCount`; collection `prefLabel`/`member`/`ordered`; concept `deprecated` | SKOS over positioned Turtle: scheme/collection/concept classification by type and concept predicate, SKOS Reference entailments (`broader`/`narrower`, symmetric `related` and match relations, `hasTopConcept`/`topConceptOf`, `topConceptOf` into `inScheme`, `member` into `memberOf`), SKOS-XL `literalForm` labels, cycle-safe `memberList` expansion; empty source, no triples or no units `empty`, tokenizer failure refuses the source, statements refused individually with prefix `skos:` |
+| `shacl`      | one per shape (`symbol`) | `shaclElement`/`shapeId`/`shapeKind` plus one label per SHACL predicate by local name (values sorted, `@language` literals, lists as `( item … )`, blank nodes by parser label) | W3C SHACL over the same positioned Turtle reader: every subject stating a SHACL predicate or typed `sh:NodeShape`/`sh:PropertyShape`; validation-report predicates and the SHACL 1.2 `sh:shape` data annotation excluded; `sh:path` or `sh:PropertyShape` → property shape, `sh:NodeShape` → node shape, disagreement reported as `both`; unknown SHACL predicates carried verbatim; empty source, no triples or no shapes `empty`, prefix `shacl:` |
 | `codegraph`  | one per node and per edge (`symbol`), one `block` for the header | — | Neutral code-graph envelope v1 (`schemaVersion: 1`): optional header (`generatedBy`/`language`/`repo`/`revision`/`generatedAt`), `nodes[]` and `edges[]`; one anchored chunk per source object (`text === slice`), labels carry `graphElement` (`header`/`node`/`edge`), node identity/kind/location/signature/doc or edge endpoints/kind/`resolution`/`confidence`/`resolvedBy`/`callSite*`, plus `repo`/`revision`; document defects refused as `codegraph: …`, bad units refused individually, empty source or no units `empty` |
 | `agent-trace` | one per span (`row`), one `block` header for JSON documents | `ordinal`/`traceId`/`spanId`/`parentSpanId`/`operation`/`status`/`durationMs` | OpenTelemetry GenAI spans in OTLP JSON (`resourceSpans[].scopeSpans[].spans[]`), neutral envelope v1 (`traceId` + `spans[]`) or flat JSONL; header counts spans/traces/errors/orphans, sums tokens, spans wall-clock duration and reports `contentOmitted`; content attributes (`gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, `input.value`, …) are counted but never copied into labels or cells; every unit is `contentLevel=metadata` with the raw span text anchored by its span; missing parents set `orphan=true`; document defects and unparsable lines refused as `agent-trace: …`, bad spans refused individually |
 | `obo`        | one per `[Term]`/`[Typedef]`/`[Instance]` stanza (`symbol`), one `block` for the header | stanza tag → raw value | OBO Flat File 1.4: `!` comments, quoted `def`/`synonym` values, `is_a`, `relationship`, `is_obsolete` lifted into labels; unknown stanza, missing/duplicate `id`, unterminated quote or line without a colon refused by name (`at line N`) |
@@ -532,16 +534,17 @@ processing sequence with incomplete triples and `@inlist` lists, `@role` → `xh
 XML/HTML literals) anchored to the element that stated each triple, and `obo` reads OBO 1.4 stanzas;
 `codegraph` reads the neutral code-graph envelope v1 (nodes and edges as anchored `symbol` chunks),
 `agent-trace` reads OTel GenAI spans as `row` chunks from OTLP JSON, the neutral envelope or JSONL
-with metadata-only labels; `owl-functional` parses the OWL 2 Functional-Style Syntax and `owl-xml` the OWL 2 XML Serialization into one shared structural model, and both map it through the W3C OWL 2 Mapping to RDF Graphs into one anchored `symbol` chunk per triple (span = the axiom that stated it); the four SPARQL 1.1 result syntaxes
+with metadata-only labels; `skos` and `shacl` share the positioned Turtle reader with `turtle`/`trig` (so blank-node labels and spans agree): `skos` projects concept schemes (`block`), collections and concepts (`symbol`) with the SKOS Reference entailments, SKOS-XL labels and `memberList` membership; `shacl` projects every shape (`symbol`) with its kind and SHACL parameters, list values expanded and report nodes and `sh:shape` data annotations excluded; both detectors require the namespace bound and a term used in syntax (comments and literals masked) on tokenizable Turtle with no graph block; `owl-functional` parses the OWL 2 Functional-Style Syntax and `owl-xml` the OWL 2 XML Serialization into one shared structural model, and both map it through the W3C OWL 2 Mapping to RDF Graphs into one anchored `symbol` chunk per triple (span = the axiom that stated it); the four SPARQL 1.1 result syntaxes
 (`srx` XML, `srj` JSON, `sparql-csv`, `sparql-tsv`) share one chunk contract over a
 positioned XML tree (`src/ingestion/text/xml.ts`): a `block` header with `variables`, one `row` chunk
 per result with `cells[var]` and per-cell `<var>.kind` (`uri`, `bnode`, `literal`, `triple`) plus
 optional `.datatype`/`.language`/`.direction` labels, triple terms as `<<( s p o )>>`; `ntriples`,
 `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`, `owl-xml`, `codegraph`,
-`agent-trace`, `srx`, `srj`, `sparql-csv` and `sparql-tsv` are exported next to `turtle` as
+`agent-trace`, `shacl`, `skos`, `srx`, `srj`, `sparql-csv` and `sparql-tsv` are exported next to
+`turtle` as
 `ntriplesAdapter`, `nquadsAdapter`, `trigAdapter`, `rdfxmlAdapter`, `jsonldAdapter`, `rdfaAdapter`,
-`oboAdapter`, `owlFunctionalAdapter`, `owlXmlAdapter`, `codegraphAdapter`, `agentTraceAdapter`,
-`srxAdapter`, `srjAdapter`, `sparqlCsvAdapter` and `sparqlTsvAdapter`:
+`oboAdapter`, `owlFunctionalAdapter`, `owlXmlAdapter`, `codegraphAdapter`, `agentTraceAdapter`, `shaclAdapter`,
+`skosAdapter`, `srxAdapter`, `srjAdapter`, `sparqlCsvAdapter` and `sparqlTsvAdapter`:
 
 ```ts
 import { turtleAdapter } from '@agentix-e/cortex-io';
@@ -754,7 +757,14 @@ code graph exported from a real `@colbymchenry/codegraph@1.6.7` index by
 chunks against an independent parse: **3 fixtures, 29 chunks, 0 refusals, 0 span-contract
 violations, isomorphic** (`evidence/derived-inputs.json` in `cortex-docs`). The OTLP and JSONL
 forms produce identical span labels; content attributes are counted as `contentOmitted` (2 in the
-OTLP fixture) and never appear in labels or cells.
+OTLP fixture) and never appear in labels or cells. `tools/skos-shacl-suite.py` judges the two domain
+projections: 8 Skosmos test vocabularies decode to **351 chunks, 336 concepts, 10 schemes, 5
+collections, 0 span-contract violations, 8/8 detected**, with statement counts and every projected
+label checked against `rdflib` (`evidence/skos-shacl.json`); the W3C `data-shapes` SHACL suites
+decode core at **121 files / 99 with shapes / 355 chunks / 99 detected / 0 violations** with
+`rdflib` agreeing on 176 named shapes and 328 values (0 mismatches), and SHACL 1.2 core at **197
+files / 187 parsed / 164 with shapes / 524 chunks / 164 detected / 0 violations** (301 named
+shapes / 553 values / 0 mismatches; 10 RDF 1.2 syntax files unparsed).
 
 ### Boundaries
 

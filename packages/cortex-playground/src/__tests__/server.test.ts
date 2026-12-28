@@ -152,7 +152,7 @@ describe('playground HTTP server', () => {
         hasDetector: boolean;
       }[];
     };
-    expect(payload.formats).toHaveLength(29);
+    expect(payload.formats).toHaveLength(31);
     const rdfa = payload.formats.find((row) => row.formatId === 'rdfa');
     expect(rdfa).toEqual({
       formatId: 'rdfa',
@@ -163,6 +163,16 @@ describe('playground HTTP server', () => {
       hasBinding: false,
     });
     for (const formatId of ['owl-functional', 'owl-xml']) {
+      expect(payload.formats.find((row) => row.formatId === formatId)).toEqual({
+        formatId,
+        version: '1',
+        capabilities: ['span-addressable', 'streaming'],
+        hasDetector: true,
+        hasConnector: false,
+        hasBinding: false,
+      });
+    }
+    for (const formatId of ['shacl', 'skos']) {
       expect(payload.formats.find((row) => row.formatId === formatId)).toEqual({
         formatId,
         version: '1',

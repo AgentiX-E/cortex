@@ -1,6 +1,6 @@
 # Cortex IO: one exchange package, two directions, one contract
 
-**Status:** round 192. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+**Status:** round 193. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
 and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
 the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
 root barrel re-exports both. The public symbols are unchanged; the only contract change is the
@@ -35,7 +35,21 @@ metadata-only labels (`contentLevel=metadata`; content attributes are counted in
 and never copied); neither format has an official conformance suite, so acceptance rests on
 third-party fixtures (`@colbymchenry/codegraph@1.6.7` export and OpenTelemetry JS SDK OTLP JSON)
 plus structural read-back — **3 fixtures, 29 chunks, 0 refusals, 0 span-contract violations,
-isomorphic** (`tools/derived-inputs-suite.py`, `evidence/derived-inputs.json`).
+isomorphic** (`tools/derived-inputs-suite.py`, `evidence/derived-inputs.json`). Round 193 adds the
+thirtieth and thirty-first built-in decoders, `shacl` (W3C SHACL shapes) and `skos` (SKOS
+vocabularies), over a shared positioned Turtle reader (`src/ingestion/rdf/turtle.ts`), a SKOS
+reader with the SKOS Reference entailments (`src/ingestion/rdf/skos.ts`), a SHACL shapes reader
+(`src/ingestion/rdf/shacl.ts`) and shared vocabulary probes (`src/ingestion/rdf/vocabulary.ts`):
+concept schemes, collections and concepts become anchored chunks (scheme `block`, collection and
+concept `symbol`, with SKOS-XL labels, `memberList` membership and `member`/`inScheme`/`topConceptOf`
+entailments), and every SHACL shape becomes one anchored `symbol` chunk carrying its kind and
+constraint parameters with list expansion. Acceptance reads W3C `data-shapes` SHACL core fixtures
+(**121 files, 99 with shapes, 355 chunks, 0 violations, 99/99 detected, rdflib 176 named shapes /
+328 values / 0 mismatches**) and SHACL 1.2 core fixtures (**197 files, 187 parsed, 164 with shapes,
+524 chunks, 0 violations, 164/164 detected, rdflib 301/553 / 0 mismatches**; 10 RDF 1.2 syntax
+files unparsed and recorded), plus 8 Skosmos test vocabularies (**351 chunks, 336 concepts,
+10 schemes, 5 collections, 0 violations, 8/8 detected, exact statement counts against rdflib**) —
+`tools/skos-shacl-suite.py`, `evidence/skos-shacl.json`.
 
 ## 1. Why one package instead of two
 
@@ -61,8 +75,9 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the twenty-nine built-ins) |
-| `src/ingestion/adapters/` | The twenty-nine built-in decoders |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-one built-ins) |
+| `src/ingestion/adapters/` | The thirty-one built-in decoders |
+| `src/ingestion/rdf/` | The shared positioned Turtle reader, the SKOS vocabulary reader with entailments, the SHACL shapes reader and the shared vocabulary probes for both domain projections |
 | `src/ingestion/derived/` | Positioned readers for the derived inputs: shared JSON value helpers, the CodeGraph envelope reader and the agent-trace JSON/OTLP/JSONL reader |
 | `src/ingestion/owl/` | The shared OWL 2 structural model, Functional-Style and XML serialization parsers, and the OWL 2 Mapping to RDF Graphs mapper |
 | `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution, the positioned XML tree reader and the positioned RFC 8259 JSON reader |
@@ -79,7 +94,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -92,17 +107,17 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — twenty-nine built-in formats.** Twenty-five input families are in scope for the product
+**Input — thirty-one built-in formats.** Twenty-five input families are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
 (CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
 traces and Open Knowledge Format. Twelve are implemented as graph/ontology/derived decoders
 (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`,
-`owl-xml`, `codegraph`, `agent-trace`), four as SPARQL 1.1 result decoders (`srx`, `srj`,
-`sparql-csv`, `sparql-tsv`), and thirteen general corpus formats (`csv`, `tsv`, `jsonl`, `markdown`,
-`transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`) cover the table and
-document side — twenty-nine built-in decoders in total. The two derived-knowledge families,
+`owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`), four as SPARQL 1.1 result decoders
+(`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus formats (`csv`, `tsv`,
+`jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`)
+cover the table and document side — thirty-one built-in decoders in total. The two derived-knowledge families,
 CodeGraph and agent behaviour traces, ship as `codegraph` and `agent-trace`; their meaning and
 boundaries remain documented in `docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`.
 
@@ -218,6 +233,34 @@ individually; an empty source or no spans is `empty`. Detection is extension hin
 (beating the generic `jsonl` detector at 0.70) or JSON/OTLP content 0.93. `tools/derived-inputs-suite.py`
 decodes the three third-party fixtures and reads them back isomerically.
 
+**SKOS and SHACL input.** The two SKOS/SHACL domain projections share one positioned Turtle
+reader (`src/ingestion/rdf/turtle.ts`) with the `turtle` and `trig` decoders, so blank-node labels
+and code-point spans agree across all four formats. `skos` reads concept schemes (`block` chunk:
+`schemeIri`, optional `title`/`description`/`topConcept`, `conceptCount`), collections (`symbol`:
+`collectionIri`, optional `prefLabel`/`member`/`ordered`) and concepts (`symbol`: `conceptIri`,
+literal fields `prefLabel`/`altLabel`/`hiddenLabel`/`definition`/`scopeNote`/`notation` with
+`text@language` keys, relations `broader`/`narrower`/`related`/`exactMatch`/`closeMatch`/
+`broadMatch`/`narrowMatch`/`relatedMatch`/`inScheme`/`topConceptOf`/`memberOf`, `deprecated`),
+applying the SKOS Reference entailments (`broader`/`narrower` inverses, symmetric `related` and
+match properties, `topConceptOf`/`hasTopConcept` inverses, `topConceptOf` into `inScheme`,
+`member` into `memberOf`), merging SKOS-XL label forms and expanding `memberList` (`rdf:first`/
+`rdf:rest`). `shacl` reads every subject stating a SHACL shape predicate (excluding the
+validation-report half and the SHACL 1.2 `sh:shape` data annotation) as one `symbol` chunk with
+`shapeId`, `shapeKind` (`node`/`property`/`both` from `sh:NodeShape`/`sh:PropertyShape`/`sh:path`)
+and one label per SHACL predicate by local name, values sorted and joined (`@language` on tagged
+literals, lists expanded as `( item … )`, blank nodes by parser label). Both detectors require the
+namespace bound to a prefix and a term used in syntax (comments and string literals masked out) on
+tokenizable Turtle with no TriG graph block; hints `.skos`/`.skos.ttl` and `.shacl`/`.shacl.ttl`
+score 0.97, content 0.96, and `shacl` wins an equal-confidence tie by registration order.
+`tools/skos-shacl-suite.py` verifies SKOS against rdflib over 8 Skosmos test vocabularies
+(**351 chunks, 336 concepts, 10 schemes, 5 collections, 0 violations, 8/8 detected, statement
+counts exact**, including `yso.ttl` 284 chunks / 14,087 statements) and SHACL against W3C
+`data-shapes` fixtures cross-checked with rdflib and the Turtle-decoder projection (core 121 files
+/ 99 with shapes / 355 chunks / 99 detected / 0 violations / 176 named shapes / 328 values / 0
+mismatches; SHACL 1.2 core 197 files / 187 parsed / 164 with shapes / 524 chunks / 164 detected /
+0 violations / 301 named shapes / 553 values / 0 mismatches, 10 RDF 1.2 syntax files unparsed);
+the reading is `cortex-docs/evidence/skos-shacl.json`.
+
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
 XML, CSV and TSV; tabular CSV and TSV; OKF v0.3 bundles with trust signals and `log.md`; OBO Flat
@@ -247,7 +290,8 @@ Every decoder and every serialiser is self-built; the package has exactly one ru
    XML decoders against the OWL API's RDF/XML serialisations, and `tools/derived-inputs-suite.py`
    reads back the `codegraph` and `agent-trace` decoders against fixtures produced by
    `@colbymchenry/codegraph` and the OpenTelemetry JS SDK plus an independent Python parse of the
-   source. They never ship.
+   source, `rdflib` judges the SKOS projection and SHACL statements over the W3C `data-shapes` and
+   Skosmos fixtures in `tools/skos-shacl-suite.py`. They never ship.
 
 If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
 injected port the host supplies, not a runtime dependency added to this package — the same pattern
@@ -255,14 +299,16 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 89 source files, 794 tests (687 ingestion + 107 export), 95/95/95/95
-  per-file coverage or better on every gated file, 100/100/100/100 on the JSON-LD reader, the XML tree
-  reader, the five SPARQL result modules, the six RDFa modules, the five OWL 2 modules and the five
-  derived-input modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
-  `sparql-csv.ts`, `sparql-tsv.ts`, `rdfa/{types,context,curie,evaluate,literal}.ts`,
-  `adapters/structured/rdfa.ts`, `owl/{types,rdf,functional,owlxml}.ts`,
-  `adapters/structured/owl.ts`, `derived/{support,codegraph,trace}.ts`,
-  `adapters/structured/{codegraph,agent-trace}.ts`).
+- `packages/cortex-io` — 95 source files, 828 tests (721 ingestion + 107 export) in 64 test files,
+  95/95/95/95 per-file coverage or better on every gated file (package mean
+  99.92/99.71/100.00/99.93), 100/100/100/100 on the JSON-LD reader, the XML tree
+  reader, the five SPARQL result modules, the six RDFa modules, the five OWL 2 modules, the five
+  derived-input modules and the six new RDF/SKOS/SHACL modules (`text/xml.ts`,
+  `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`, `sparql-csv.ts`, `sparql-tsv.ts`,
+  `rdfa/{types,context,curie,evaluate,literal}.ts`, `adapters/structured/rdfa.ts`,
+  `owl/{types,rdf,functional,owlxml}.ts`, `adapters/structured/owl.ts`,
+  `derived/{support,codegraph,trace}.ts`, `adapters/structured/{codegraph,agent-trace}.ts`,
+  `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,shacl}.ts`).
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,452/2,484 with zero
   failures.
@@ -287,6 +333,16 @@ injected port the host supplies, not a runtime dependency added to this package 
   (4 rows, 4 chunks) — decode with **29 chunks, 0 refusals, 0 span-contract violations**, and every
   label/cell set reconstructs its source (isomorphic; OTLP and JSONL span labels are identical).
   `test_derived_inputs.py` (17 tests) pins the reading and its helper rules.
+- SKOS and SHACL read-back (`tools/skos-shacl-suite.py`, committed as `evidence/skos-shacl.json` in
+  `cortex-docs`): **SKOS** — 8 Skosmos test vocabularies (336 concepts, 10 schemes, 5 collections,
+  351 chunks, 0 refusals, 0 span-contract violations), read-back **True**, statement match
+  100% (`yso.ttl` 14,087/14,087), detected 8/8 at 0.96 over `turtle` 0.95; **SHACL** — W3C
+  `data-shapes` core **121/121** parsed (99 with shapes, 22 empty, 355 chunks, 0 refusals,
+  0 violations, 0 missed, 0 empty-after-detection, rdflib 176/176 shapes, 328 values, 0 mismatches)
+  and the 1.2 core **187/197** parsed (10 RDF 1.2 triple-term files unparsed, 164 with shapes,
+  23 empty, 524 chunks, 0 refusals, 0 violations, 0 missed, 0 empty-after-detection, rdflib
+  301/301 shapes, 553 values, 0 mismatches). `test_skos_shacl_suite.py` (15 tests) pins the
+  helpers and the reading.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)

@@ -4,7 +4,7 @@
 `cortex-export` into one exchange package, `@agentix-e/cortex-io` (`packages/cortex-io/src/ingestion/`
 and `packages/cortex-io/src/export/`), with the same public symbols on its root barrel and on the
 `./ingestion` and `./export` subpaths. The ingestion and portal slices below are unchanged in content;
-references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 192: the two derived inputs join the registry — `codegraph` (neutral code-graph envelope v1) and `agent-trace` (OTel GenAI OTLP JSON, neutral envelope v1 and flat JSONL) — and the read-back suite decodes 3 third-party fixtures with 29 chunks, 0 refusals and 0 span-contract violations (§4, §12). Round 169: `@agentix-e/cortex-ingestion` exists as
+references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 192: the two derived inputs join the registry — `codegraph` (neutral code-graph envelope v1) and `agent-trace` (OTel GenAI OTLP JSON, neutral envelope v1 and flat JSONL) — and the read-back suite decodes 3 third-party fixtures with 29 chunks, 0 refusals and 0 span-contract violations (§4, §12). Round 193: the SKOS and SHACL domain projections join the registry as `skos` and `shacl` over a shared positioned Turtle reader, and `tools/skos-shacl-suite.py` reads 8 Skosmos vocabularies plus the W3C SHACL core and SHACL 1.2 core suites (§4, §12). Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -126,6 +126,8 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `rdfa`       | one `symbol` chunk per triple | `subject`/`predicate`/`object`/`objectKind` (+ `objectDatatype`/`objectLanguage` when present) | RDFa 1.1 over HTML4/HTML5/XHTML1/XHTML5/XML/SVG: core + XHTML1 initial contexts, `@prefix`/`@xmlns:`/`@vocab`, CURIE/term/IRI resolution, the §7.5 processing sequence, incomplete triples, `@inlist` lists, `@role` → `xhv:role`, `<base>`/`xml:base`, HTML `@datetime`/`data`/`meter`/`rdf:HTML`, XML/HTML literals; malformed XML refused (`decode-failed`), unresolvable references skipped, no triples `empty` |
 | `owl-functional` | one `symbol` chunk per mapped triple | `subject`/`predicate`/`object`/`objectKind` (+ `objectDatatype`/`objectLanguage` when present) | OWL 2 Functional-Style Syntax: `Prefix(name:=<IRI>)`, `Ontology(...)`/`Import`, `#` comments, escapes, `^^`/`@lang`, overridable built-in prefixes, tolerant `SubClassOf(| …)`; W3C OWL 2 Mapping to RDF Graphs (Table 1, `owl:Axiom` annotations, split symmetric axioms, negative assertions, n-ary groups, facet lists); syntax error refused `owl-functional: … at offset N`, empty source `empty` |
 | `owl-xml`    | one `symbol` chunk per mapped triple | same labels as `owl-functional` | OWL 2 XML Serialization: `xsd:anyURI` against inherited XML Base, `abbreviatedIRI` only for declared `Prefix`, entity elements with one IRI/abbreviatedIRI and no children, `Literal` language XOR datatype, `FacetRestriction` spellings, `<Import>` base-resolved, root `Ontology` in the OWL namespace; same mapping and chunk contract; errors refused `owl-xml: …` |
+| `skos` | one `block` per concept scheme, one `symbol` per collection or concept | `skosElement`/`schemeIri` or `collectionIri`/`conceptIri`; literals `prefLabel`/`altLabel`/`hiddenLabel`/`definition`/`scopeNote`/`notation` as `text@language` lists; relations `broader`/`narrower`/`related`/`exactMatch`/`closeMatch`/`broadMatch`/`narrowMatch`/`relatedMatch`/`inScheme`/`topConceptOf`/`memberOf`; `deprecated`; scheme `title`/`description`/`topConcept`/`conceptCount`; collection `prefLabel`/`member`/`ordered` | SKOS over positioned Turtle: `skos:ConceptScheme`/`Collection`/`OrderedCollection`/`Concept` classification (typed or by concept predicate), SKOS Reference entailments (inverse `broader`/`narrower`, symmetric `related` and match properties, `hasTopConcept`/`topConceptOf` inverses, `topConceptOf` into `inScheme`, `member` into `memberOf`), SKOS-XL `literalForm` labels, `memberList` expansion with cycle-safe rdf list walking, `owl:deprecated "true"`; empty source, no triples or no units `empty`; tokenizer failures refuse the source, bad statements refuse individually, prefix `skos:` |
+| `shacl` | one `symbol` chunk per shape | `shaclElement`/`shapeId`/`shapeKind`, one label per SHACL predicate by local name (values sorted, `text@language`, lists as `( item … )`) | W3C SHACL over the same positioned Turtle reader: every subject stating a SHACL predicate or typed `sh:NodeShape`/`sh:PropertyShape`, excluding validation-report predicates and the SHACL 1.2 `sh:shape` data annotation; `sh:path` or `sh:PropertyShape` makes a property shape, a `sh:NodeShape` type makes a node shape, contradictions reported as `both`; unknown SHACL predicates and extensions carried verbatim; empty source, no triples or no shapes `empty`; prefix `shacl:` |
 | `codegraph` | one `symbol` chunk per node and per edge, one `block` for the header | node: `symbolId`/`qualifiedName`/`kind`/`language`/`file`/line and column ranges/`signature`/`doc`; edge: `source`/`target`/`kind`/`resolution`/`confidence`/`resolvedBy`/`callSite*` | Neutral code-graph envelope v1 (`schemaVersion: 1`): optional header (`generatedBy`/`language`/`repo`/`revision`/`generatedAt`), `nodes[]` and `edges[]`; document defects (non-object root, unsupported `schemaVersion`, non-array `nodes`/`edges`, duplicate id, `endLine` before `startLine`, wrong field types) refused `codegraph: …`; a bad node/edge refused individually; success labels carry `graphElement` (`header`/`node`/`edge`) and `repo`/`revision`; empty source or no units `empty` |
 | `agent-trace` | one `row` per span, one `block` header for JSON documents | `ordinal`/`traceId`/`spanId`/`parentSpanId`/`operation`/`status`/`durationMs` | OpenTelemetry GenAI spans in OTLP JSON (`resourceSpans[].scopeSpans[].spans[]`), neutral envelope v1 (`traceId` + `spans[]`) or flat JSONL (one span per line); header counts spans/traces/errors/orphans, sums tokens, spans wall-clock duration and reports `contentOmitted`; a `parentSpanId` absent from the span set sets `orphan=true`; content attributes (`gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, `input.value`, …) are never copied into labels/cells, only counted; every unit is `contentLevel=metadata` and keeps raw span text as the anchored slice; document defects and unparsable lines refused `agent-trace: …`, bad spans refused individually; empty source or no spans `empty` |
 | `srx`        | one `block` for the `<head>` variables, one `row` chunk per `<result>` | variable name → term text; per-cell `<var>.kind` (`uri`/`bnode`/`literal`/`triple`) + `.datatype`/`.language`/`.direction` | W3C SPARQL 1.1 XML results: `<sparql>` root, `<head>`/`<variable>`/`<link>`, `<boolean>` for `ASK`, `<binding>` with `<uri>`/`<bnode>`/`<literal>`/nested `<triple>` (RDF 1.2, printed `<<( s p o )>>`); malformed XML or structure refused as `srx: <detail>` (unclosed element named from the stack) |
@@ -846,12 +848,12 @@ default) and returns `{ url, port, close }`. Routes:
 | --- | --- |
 | `GET /` | the capability-map page (`renderPortalPage`, denying CSP) |
 | `GET /api/capabilities` | `{ tiles }` |
-| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (29 input formats with version, capabilities, detector/connector/binding flags) |
+| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (31 input formats with version, capabilities, detector/connector/binding flags) |
 | `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
 | `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
-| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 29 built-in input formats |
+| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 31 built-in input formats |
 | `POST /upload` | multipart form (one `file` part) → `readUpload` → HTML extraction page; a blank part renders the same refusal as `POST /api/upload` |
 | `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
 
@@ -1127,8 +1129,8 @@ JSON error used by the `/api/*` routes; a successful conversion answers the same
 `*/*`.
 
 Round 190 gives the same page and API the extraction side's capability list: `GET /api/formats`
-returns the built-in registry's `capabilities()` rows (all 29 input formats with version,
-capabilities and detector/connector/binding flags), and `renderStudioPage` prints the 29 input
+returns the built-in registry's `capabilities()` rows (all 31 input formats with version,
+capabilities and detector/connector/binding flags), and `renderStudioPage` prints the 31 input
 format ids as a no-script list between the upload and convert forms. Both read the same registry
 `ingest` resolves against, so a format added to the built-in table appears in the API, the page and
 the CLI without a second manifest; values are escaped like every other interpolation on the page.
@@ -1558,3 +1560,38 @@ question is the portal's floor until the LLM proposer path is wired.
   an explicit content opt-in for trace bodies (metadata-only is the implemented default); exporters
   besides the `@colbymchenry/codegraph` SQLite helper and OTel OTLP/JSONL; server authentication and
   multi-tenant isolation; table-to-graph lifting, batch conversion and the LLM proposer path.
+
+## 13. Status after round 193
+
+- Packages: `cortex-io` — 95 source files, 829 tests (722 ingestion / 107 export) in 64 test files,
+  per-file coverage ≥95 on all four dimensions (package mean 99.92/99.71/100.00/99.93), the six new
+  modules (`ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`,
+  `ingestion/adapters/structured/{skos,shacl}.ts`) at 100/100/100/100; 35 new tests in three files
+  (`skos` 16, `shacl` 14, `vocabulary` 5); `shaclAdapter` and `skosAdapter` registered after
+  `agentTraceAdapter` as the 30th and 31st built-in formats and exported from
+  `src/ingestion/index.ts`; the token types, `TurtleRead`, `ShaclKind`, `ShaclParam`,
+  `SkosVocabulary` and `vocabularyPrefixes` stay module-private (no new orphans in the census).
+  `cortex-playground` — 248 tests in 21 test files, `/api/formats` and `/studio` assertions extended
+  to 31 formats (`shacl` and `skos` with `span-addressable` + `streaming`); whole tree 11,745 tests in
+  624 files across seven packages.
+- SKOS and SHACL read-back (`tools/skos-shacl-suite.py`, committed as `evidence/skos-shacl.json` in
+  `cortex-docs`): SKOS 8 Skosmos vocabularies — 336 concepts, 10 schemes, 5 collections, 351 chunks,
+  0 refusals, 0 span-contract violations, read-back True, statement match 100% (yso 14,087/14,087),
+  detected 8/8 at 0.96 over `turtle` 0.95; SHACL W3C `data-shapes` core 121/121 parsed (99 with
+  shapes, 22 empty, 355 chunks, 0 refusals, 0 violations, 0 missed, 0 empty-after-detection, rdflib
+  176/176 shapes, 328 values, 0 mismatches) and the 1.2 core 187/197 parsed (10 RDF 1.2 files
+  unparsed, 164 with shapes, 23 empty, 524 chunks, 0 refusals, 0 violations, 0 missed,
+  0 empty-after-detection, rdflib 301/301 shapes, 553 values, 0 mismatches).
+  `test_skos_shacl_suite.py` (15 tests) pins the reading and the helpers.
+- Gates: export census 3,269 exports / 1,908 with caller / 1,361 orphans in 34 groups (no new
+  orphans); `entry-guard` budgets 976 KiB (`src/index.ts`) and 847 KiB
+  (`src/ingestion/index.ts`) against measured 925,965 B / 804,034 B; `install-smoke` 7 packages /
+  1,434 files / 5,883 KiB (`cortex-io` 288 files, 679 KiB); `manual:check` 11 pages / 110 examples;
+  `docs:crosscheck` 82/83 (1 skipped, 411 documents); `test:tools` 4,773 passed / 50 skipped / 331
+  subtests; `guard:shacl` recorded readings hold for core and core12; `coverage:gate` 442 files on four
+  dimensions (29 exempt, 0 ratcheted); `pnpm check` exit 0.
+- Not yet: OBO Graphs JSON/YAML input, RIF/SWRL, R2RML, Common Logic/KIF, Topic Maps XTM, RuleML,
+  BioPAX, OKF, DSN and Wiki input decoders (10 of the 24 template families remain); dedicated SKOS
+  concept-tree and SHACL shape visualisation in the portal; trace-body opt-in; server
+  authentication and multi-tenant isolation; table-to-graph lifting, batch conversion and the LLM
+  proposer path.

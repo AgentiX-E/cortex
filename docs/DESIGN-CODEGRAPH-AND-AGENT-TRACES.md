@@ -6,6 +6,7 @@ written as external design documentation for `AgentiX-E/cortex`. It answers the 
 they actually mean?" and defines the neutral contracts the two input formats use.
 As of round 192 both formats are **implemented** as the 28th and 29th built-in decoders
 (`codegraph`, `agent-trace`); the 24-item input template has 12 implemented items and 12 remaining.
+Round 193 adds the next two built-in decoders, `shacl` and `skos` (30th and 31st; template 14/24).
 
 ## 1. Short answer
 

@@ -1,0 +1,51 @@
+{
+ "files": {
+  "groups.ttl": {
+   "bytes": 2708,
+   "sha256": "7822daad39e44b90d565303b9e5ddb667757bbffb55267a1013833a64d1a93b7",
+   "source": "tests/test-vocab-data/groups.ttl"
+  },
+  "mapping.ttl": {
+   "bytes": 1437,
+   "sha256": "3cf81d3aefe2f1d0c42d8a81a92d0817a4041582811f16efa4a936c51fcd4bd2",
+   "source": "tests/test-vocab-data/mapping.ttl"
+  },
+  "multiple-schemes.ttl": {
+   "bytes": 1613,
+   "sha256": "e5d708fdeecb127c25b652e184b2c4227fcbac1766a27f6d7ff780be3fdbc013",
+   "source": "tests/test-vocab-data/multiple-schemes.ttl"
+  },
+  "nolang.ttl": {
+   "bytes": 1516,
+   "sha256": "38b0e2a454ff32a87808be861bbab5ca68daad2f32dcaf07d9622716d5f2d513",
+   "source": "tests/test-vocab-data/nolang.ttl"
+  },
+  "test-hierarchy.ttl": {
+   "bytes": 5589,
+   "sha256": "fb50d5989191cbf38ef54561e62e9f78fb6f39f5690b410e3d16e5ddcbcfd311",
+   "source": "tests/test-vocab-data/test-hierarchy.ttl"
+  },
+  "test.ttl": {
+   "bytes": 6037,
+   "sha256": "34b64965dd70e6aefce7e4ce848552f41da41c65b6bf9a7f1825d6f20df94d92",
+   "source": "tests/test-vocab-data/test.ttl"
+  },
+  "xl.ttl": {
+   "bytes": 1596,
+   "sha256": "fa48fcd38de70a0b6d1c1ba3c74cd3cf8e015793aa14641c6dbed4735e9104bf",
+   "source": "tests/test-vocab-data/xl.ttl"
+  },
+  "yso.ttl": {
+   "bytes": 355567,
+   "sha256": "a248095a20692350896490b64757067d6775d95fea896563ad545f225b146aa2",
+   "source": "tests/test-vocab-data/yso.ttl"
+  }
+ },
+ "source": {
+  "commit": "10e7cc492df23133c941444e422e5ea63f83b5c9",
+  "directory": "tests/test-vocab-data",
+  "license": "MIT",
+  "ref": "main",
+  "repository": "NatLibFi/Skosmos"
+ }
+}
