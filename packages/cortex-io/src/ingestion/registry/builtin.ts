@@ -1,5 +1,5 @@
 /**
- * The built-in adapter table: the thirty-one formats this slice decodes.
+ * The built-in adapter table: the thirty-two formats this slice decodes.
  *
  * They are registered through the same `createRegistry` a host would use, with the same validation
  * and the same collision rules — no shortcut for built-ins, so an adapter added here cannot have a
@@ -10,6 +10,7 @@ import type { AdapterRegistryLike } from '../spi/contracts.js';
 import { csvAdapter } from '../adapters/structured/csv.js';
 import { nquadsAdapter, ntriplesAdapter } from '../adapters/structured/rdf.js';
 import { oboAdapter } from '../adapters/structured/obo.js';
+import { oboGraphsAdapter } from '../adapters/structured/obo-graphs.js';
 import { owlFunctionalAdapter, owlXmlAdapter } from '../adapters/structured/owl.js';
 import { codegraphAdapter } from '../adapters/structured/codegraph.js';
 import { agentTraceAdapter } from '../adapters/structured/agent-trace.js';
@@ -65,6 +66,7 @@ export function createBuiltinRegistry(): AdapterRegistryLike {
     sparqlCsvAdapter,
     sparqlTsvAdapter,
     oboAdapter,
+    oboGraphsAdapter,
     owlFunctionalAdapter,
     owlXmlAdapter,
     codegraphAdapter,

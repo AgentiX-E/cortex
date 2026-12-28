@@ -102,9 +102,9 @@ function oboGraphsModel(document: OboInput['document']): { readonly [key: string
       type: 'CLASS',
       ...(values.length === 0 ? {} : { meta: { basicPropertyValues: values } }),
     });
-    for (const parent of term.isA ?? []) edges.push({ subj: term.id, pred: 'is_a', obj: parent });
+    for (const parent of term.isA ?? []) edges.push({ sub: term.id, pred: 'is_a', obj: parent });
     for (const relationship of term.relationships ?? []) {
-      edges.push({ subj: term.id, pred: relationship.type, obj: relationship.target });
+      edges.push({ sub: term.id, pred: relationship.type, obj: relationship.target });
     }
   }
   for (const typedef of document.typedefs ?? []) {

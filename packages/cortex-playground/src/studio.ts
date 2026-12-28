@@ -98,9 +98,52 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     uploadForm +
     inputPanel +
     convertForm +
-    '<nav class="pg-export"><p><a href="/">Capability map</a></p></nav>' +
+    '<nav class="pg-export"><p><a href="/">Capability map</a> · ' +
+    '<a href="/vocabulary">SKOS vocabulary</a> · <a href="/shapes">SHACL shapes</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);
+}
+
+/**
+ * Render the SKOS vocabulary form page: one multipart upload that posts to `/vocabulary` and
+ * lands on the rendered vocabulary reading.
+ */
+export function renderVocabularyFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>SKOS vocabulary</h1>' +
+    '<p class="pg-notes">Upload a SKOS file (Turtle, RDF/XML, JSON-LD and the other built-in inputs) ' +
+    'to inspect its schemes, collections and concepts; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/vocabulary" enctype="multipart/form-data">' +
+    '<p><label>File <input type="file" name="file" required></label></p>' +
+    '<p><button type="submit">Read vocabulary</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — SKOS vocabulary', body);
+}
+
+/**
+ * Render the SHACL shapes form page: one multipart upload that posts to `/shapes` and lands on
+ * the rendered shape inspection.
+ */
+export function renderShapesFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>SHACL shapes</h1>' +
+    '<p class="pg-notes">Upload a SHACL shapes graph (Turtle or one of the other built-in ' +
+    'inputs) to inspect every shape, its kind and its constraint parameters; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/shapes" enctype="multipart/form-data">' +
+    '<p><label>File <input type="file" name="file" required></label></p>' +
+    '<p><button type="submit">Read shapes</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — SHACL shapes', body);
 }
 
 /** Render the 422 page a refused studio conversion lands on; the detail is escaped as text. */

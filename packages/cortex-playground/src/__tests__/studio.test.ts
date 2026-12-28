@@ -4,7 +4,13 @@
  */
 import { createBuiltinRegistry, exportMetadata } from '@agentix-e/cortex-io';
 import { describe, expect, it } from 'vitest';
-import { STUDIO_CSP, renderStudioErrorPage, renderStudioPage } from '../index.js';
+import {
+  STUDIO_CSP,
+  renderShapesFormPage,
+  renderStudioErrorPage,
+  renderStudioPage,
+  renderVocabularyFormPage,
+} from '../index.js';
 
 describe('renderStudioPage', () => {
   it('renders two multipart forms that post to this origin and loads no script', () => {
@@ -23,6 +29,8 @@ describe('renderStudioPage', () => {
     expect(html).toContain('<input type="text" name="variant"');
     expect(html).toContain('<option value="">auto (first format for the input kind)</option>');
     expect(html).toContain('<a href="/">Capability map</a>');
+    expect(html).toContain('<a href="/vocabulary">SKOS vocabulary</a>');
+    expect(html).toContain('<a href="/shapes">SHACL shapes</a>');
   });
 
   it('offers exactly the export formats the exporter answers', () => {
@@ -72,6 +80,34 @@ describe('renderStudioErrorPage', () => {
     expect(html).not.toContain('<script');
     expect(html).toContain('<h1>Conversion refused</h1>');
     expect(html).toContain('convert refused: &lt;bad&gt; &amp; &quot;worse&quot;');
+    expect(html).toContain('<a href="/studio">Back to the studio</a>');
+  });
+});
+
+describe('renderVocabularyFormPage', () => {
+  it('renders one multipart form posting to /vocabulary without script', () => {
+    const html = renderVocabularyFormPage();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain(`content="${STUDIO_CSP}"`);
+    expect(html).not.toContain('<script');
+    expect(html).toContain('<h1>SKOS vocabulary</h1>');
+    expect(html).toContain('method="post" action="/vocabulary" enctype="multipart/form-data"');
+    expect(html).toContain('<input type="file" name="file" required>');
+    expect(html).toContain('<button type="submit">Read vocabulary</button>');
+    expect(html).toContain('<a href="/studio">Back to the studio</a>');
+  });
+});
+
+describe('renderShapesFormPage', () => {
+  it('renders one multipart form posting to /shapes without script', () => {
+    const html = renderShapesFormPage();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain(`content="${STUDIO_CSP}"`);
+    expect(html).not.toContain('<script');
+    expect(html).toContain('<h1>SHACL shapes</h1>');
+    expect(html).toContain('method="post" action="/shapes" enctype="multipart/form-data"');
+    expect(html).toContain('<input type="file" name="file" required>');
+    expect(html).toContain('<button type="submit">Read shapes</button>');
     expect(html).toContain('<a href="/studio">Back to the studio</a>');
   });
 });

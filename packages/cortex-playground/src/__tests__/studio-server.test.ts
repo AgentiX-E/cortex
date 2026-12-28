@@ -87,6 +87,7 @@ describe('studio routes', () => {
     expect(html).toContain('<li>agent-trace</li>');
     expect(html).toContain('<li>shacl</li>');
     expect(html).toContain('<li>skos</li>');
+    expect(html).toContain('<li>obo-graphs</li>');
     expect(html).not.toContain('<script');
   });
 
@@ -264,5 +265,172 @@ describe('studio routes', () => {
       })(),
     });
     await page(unacceptable, 'no export format matches the Accept header');
+  });
+});
+
+const SKOS_TURTLE = [
+  '@prefix skos: <http://www.w3.org/2004/02/skos/core#> .',
+  '@prefix ex: <http://example.org/> .',
+  'ex:scheme a skos:ConceptScheme ; skos:hasTopConcept ex:c1 .',
+  'ex:c1 a skos:Concept ; skos:prefLabel "One"@en ; skos:inScheme ex:scheme .',
+  '',
+].join('\n');
+
+const SHACL_TURTLE = [
+  '@prefix sh: <http://www.w3.org/ns/shacl#> .',
+  '@prefix ex: <http://example.org/> .',
+  'ex:PersonShape a sh:NodeShape ; sh:targetClass ex:Person ; sh:property ex:NameShape .',
+  'ex:NameShape a sh:PropertyShape ; sh:path ex:name ; sh:minCount 1 .',
+  '',
+].join('\n');
+
+describe('vocabulary and shapes routes', () => {
+  it('serves the no-script vocabulary form at GET /vocabulary', async () => {
+    const server = await serve();
+    const response = await fetch(`${server.url}/vocabulary`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await response.text();
+    expect(html).toContain('action="/vocabulary"');
+    expect(html).toContain('<input type="file" name="file" required>');
+    expect(html).not.toContain('<script');
+  });
+
+  it('reads a multipart SKOS upload as the vocabulary page', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set('file', new Blob([SKOS_TURTLE], { type: 'text/turtle' }), 'scheme.ttl');
+    const response = await fetch(`${server.url}/vocabulary`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await response.text();
+    expect(html).toContain('<h1>SKOS vocabulary</h1>');
+    expect(html).toContain('<p class="pg-file">scheme.ttl</p>');
+    expect(html).toContain('<code>http://example.org/scheme</code>');
+    expect(html).toContain('<code>http://example.org/c1</code>');
+    expect(html).toContain('One@en');
+  });
+
+  it('refuses a vocabulary upload without a file and reports a non-SKOS upload as empty', async () => {
+    const server = await serve();
+    const missing = await postRaw(`${server.url}/vocabulary`, rawForm(rawPart('note', 'x')));
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { error: string }).error).toBe(
+      'the form needs a "file" field',
+    );
+
+    const form = new FormData();
+    form.set('file', new Blob([TURTLE]), 'plain.ttl');
+    const plain = await fetch(`${server.url}/vocabulary`, { method: 'POST', body: form });
+    expect(plain.status).toBe(200);
+    const html = await plain.text();
+    expect(html).toContain('No SKOS scheme, collection or concept was found.');
+  });
+
+  it('serves the no-script shapes form and reads a multipart SHACL upload', async () => {
+    const server = await serve();
+    const page = await fetch(`${server.url}/shapes`);
+    expect(page.status).toBe(200);
+    const formHtml = await page.text();
+    expect(formHtml).toContain('action="/shapes"');
+    expect(formHtml).not.toContain('<script');
+
+    const form = new FormData();
+    form.set('file', new Blob([SHACL_TURTLE]), 'shapes.ttl');
+    const response = await fetch(`${server.url}/shapes`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<h1>SHACL shapes</h1>');
+    expect(html).toContain('<p class="pg-file">shapes.ttl</p>');
+    expect(html).toContain('<code>http://example.org/PersonShape</code>');
+    expect(html).toContain(
+      '<span class="pg-param"><span class="pg-param-name">path</span>: http://example.org/name</span>',
+    );
+
+    const missing = await postRaw(`${server.url}/shapes`, rawForm(rawPart('note', 'x')));
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { error: string }).error).toBe(
+      'the form needs a "file" field',
+    );
+  });
+
+  it('answers the JSON vocabulary route for bytes and refuses a blank name', async () => {
+    const server = await serve();
+    const ok = await fetch(
+      `${server.url}/api/vocabulary?name=${encodeURIComponent('scheme.ttl')}`,
+      {
+        method: 'POST',
+        body: SKOS_TURTLE,
+      },
+    );
+    expect(ok.status).toBe(200);
+    const payload = (await ok.json()) as {
+      vocabulary: {
+        ok: boolean;
+        fileName: string;
+        formatId: string;
+        schemes: { iri: string; conceptCount: number }[];
+      };
+    };
+    expect(payload.vocabulary.ok).toBe(true);
+    expect(payload.vocabulary.fileName).toBe('scheme.ttl');
+    expect(payload.vocabulary.formatId).toBe('skos');
+    expect(payload.vocabulary.schemes).toEqual([
+      expect.objectContaining({ iri: 'http://example.org/scheme', conceptCount: 1 }),
+    ]);
+
+    const refused = await fetch(`${server.url}/api/vocabulary?name=empty.ttl`, {
+      method: 'POST',
+      body: '',
+    });
+    expect(refused.status).toBe(200);
+    const refusedPayload = (await refused.json()) as {
+      vocabulary: { ok: boolean; refusals: { reason: string }[] };
+    };
+    expect(refusedPayload.vocabulary.ok).toBe(false);
+    expect(refusedPayload.vocabulary.refusals.length).toBeGreaterThan(0);
+
+    for (const query of ['', '?name=', '?name=%20']) {
+      const bad = await fetch(`${server.url}/api/vocabulary${query}`, {
+        method: 'POST',
+        body: 'x',
+      });
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toBe(
+        'vocabulary needs a non-blank name query parameter',
+      );
+    }
+  });
+
+  it('answers the JSON shapes route for bytes and refuses a blank name', async () => {
+    const server = await serve();
+    const ok = await fetch(`${server.url}/api/shapes?name=${encodeURIComponent('shapes.ttl')}`, {
+      method: 'POST',
+      body: SHACL_TURTLE,
+    });
+    expect(ok.status).toBe(200);
+    const payload = (await ok.json()) as {
+      shapes: {
+        ok: boolean;
+        fileName: string;
+        formatId: string;
+        shapes: { id: string; kind: string }[];
+      };
+    };
+    expect(payload.shapes.ok).toBe(true);
+    expect(payload.shapes.fileName).toBe('shapes.ttl');
+    expect(payload.shapes.formatId).toBe('shacl');
+    expect(payload.shapes.shapes.map((shape) => [shape.id, shape.kind])).toEqual([
+      ['http://example.org/NameShape', 'property'],
+      ['http://example.org/PersonShape', 'node'],
+    ]);
+
+    for (const query of ['', '?name=%20']) {
+      const bad = await fetch(`${server.url}/api/shapes${query}`, { method: 'POST', body: 'x' });
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toBe(
+        'shapes needs a non-blank name query parameter',
+      );
+    }
   });
 });

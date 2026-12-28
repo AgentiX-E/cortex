@@ -219,8 +219,10 @@ const PLAN = {
       // RDF mapping and two adapters): 84 files, 822,210 B (803 KiB); 803 x 1.08 = 867.2 KiB,
       // recorded as 867. Round 193 added the shared positional Turtle reader and the SKOS and SHACL
       // readers plus their two adapters: 95 files, 925,965 B (904 KiB); 904 x 1.08 = 976.3 KiB,
-      // recorded as 976.
-      budget: 976 * 1024,
+      // recorded as 976. Round 194 added the OBO Graphs input (the block YAML reader, the graph
+      // projection and the adapter): 98 files, 959,808 B (937 KiB); 937 x 1.08 = 1,011.96 KiB,
+      // recorded as 1011.
+      budget: 1011 * 1024,
     },
     {
       entry: 'src/ingestion/index.ts',
@@ -232,9 +234,10 @@ const PLAN = {
       // Round 190: 58 files, 582,867 B (569 KiB); 569 x 1.08 = 614.5 KiB, recorded as 614.
       // Round 191: 63 files, 700,279 B (683 KiB); 683 x 1.08 = 737.6 KiB, recorded as 737.
       // Round 193: 74 files, 804,034 B (785 KiB); 785 x 1.08 = 847.8 KiB, recorded as 847.
+      // Round 194: 77 files, 837,879 B (818 KiB); 818 x 1.08 = 883.4 KiB, recorded as 883.
       // An accidental dependency (an ONNX runtime or a native driver) is orders of
       // magnitude over this; a node: builtin fails the portable walk before size is consulted.
-      budget: 847 * 1024,
+      budget: 883 * 1024,
     },
     { entry: 'src/export/index.ts', portable: true },
   ],

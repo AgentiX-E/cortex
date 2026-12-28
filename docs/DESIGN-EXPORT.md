@@ -133,9 +133,11 @@ Writers state their subsets at the top of their module rather than approximating
   blank-line separated `[Term]` / `[Typedef]` frames with `id`, `name`, `namespace`, `def`,
   `synonym … EXACT []`, `is_a`, `relationship` and `is_obsolete: true`; a newline inside a value is
   refused because it would start a new tag line. OBO Graphs JSON writes one graph with a node per
-  term/typedef, `is_a` / relationship edges, `meta.basicPropertyValues` carrying definition,
-  namespace, synonyms and `owl:deprecated` for obsolete entities. The expressive OWL-axiom level of
-  OBO Graphs is not derived.
+  term/typedef, `is_a` / relationship edges written with the official edge model `sub` / `pred` /
+  `obj` (round 194 corrected the earlier `subj` key, which the official OBO Graphs schema and every
+  official example do not name and no conforming reader accepted), `meta.basicPropertyValues`
+  carrying definition, namespace, synonyms and `owl:deprecated` for obsolete entities. The
+  expressive OWL-axiom level of OBO Graphs is not derived.
 
 ## 4. Content negotiation
 
@@ -176,7 +178,7 @@ script and reads its output with other projects' parsers:
 | SPARQL TSV / CSV | `csv.reader` | TSV preserves terms and unbound cells; CSV is lossy as the spec states |
 | OKF bundle | PyYAML (`yaml.safe_load` on each frontmatter) | `okf_version: "0.3"`, bundle metadata, each concept's non-empty `type`, index links, `log.md`, and every trust field (`sources` mapping, `usage_window`, `generated`, `verified`, `status`, `stale_after`) |
 | OBO flat file | obonet 1.4 `read_obo` | nodes `GO:0000001` / `GO:0000002`, edges `is_a` / `part_of`, obsolete typedef |
-| OBO Graphs YAML | PyYAML `safe_load` | equals `obo-graphs-json`'s parsed value tree |
+| OBO Graphs YAML | PyYAML `safe_load` | equals `obo-graphs-json`'s parsed value tree; every edge carries `sub` and no edge carries `subj` |
 | N-Triples / TriG / OBO export → ingestion | `cortex-ingestion`'s `ntriples`, `trig`, `obo` and `turtle` decoders | the decoded chunks carry labels and zero refusals |
 
 `obonet>=1.4,<2` was added to `tools/requirements-dev.txt` for that test.

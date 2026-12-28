@@ -5,10 +5,11 @@ idempotent human approvals, the AG-UI run surface that carries an approval pause
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
 person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
-warnings), an upload-to-export conversion route, and — on the `./node` subpath — a file backed
-approval queue and card store plus an HTTP/SSE server that serves the capability map, upload
-readings, the memory-card replica, knowledge questions, ontology reasoning, upload conversion and
-the two approval routes.
+warnings), SKOS vocabulary and SHACL shape inspection views, an upload-to-export conversion route,
+and — on the `./node` subpath — a file backed approval queue and card store plus an HTTP/SSE server
+that serves the capability map, upload readings, the memory-card replica, knowledge questions,
+ontology reasoning, SKOS vocabulary and SHACL shape readings, upload conversion and the two
+approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
 certificate. This package is the human-facing side of that pipeline. It does not judge anything: it
@@ -197,8 +198,10 @@ the request handler; `startPlaygroundServer(options)` listens (port 0 by default
 `POST /api/approvals/:id/decisions` resumed run streamed after `validateResume` and
 `resolveApproval`, `POST /api/convert?name=` converts an uploaded file to an export format,
 `GET /api/export` renders the capability map as an exported document, and the no-script studio
-page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 31 built-in
-input formats. The root
+page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 32 built-in
+input formats; `GET`/`POST /vocabulary` and `GET`/`POST /shapes` serve the SKOS vocabulary and
+SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` /
+`POST /api/shapes?name=` answer `{vocabulary}` / `{shapes}` from raw bytes. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -266,7 +269,7 @@ unmatchable `Accept` 406; a missing `Accept` header is treated as `*/*`.
 `GET /studio` serves the upload and convert conversions without script under a strict CSP
 (`default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'`): two
 multipart forms, one for `/upload` and one for `/convert` whose format `<select>` comes from
-`exportMetadata()` plus an `auto` first option, and a no-script list of the 31 built-in input
+`exportMetadata()` plus an `auto` first option, and a no-script list of the 32 built-in input
 formats from `createBuiltinRegistry().capabilities()`. `GET /api/formats` returns those same
 capability rows as JSON (`formatId`, `version`, `capabilities`, detector/connector/binding flags)
 so a host discovers the extraction surface without scraping HTML. `POST /upload` and
@@ -430,4 +433,37 @@ const reasoning = reasonOntology({
 const ancestors = reasoning.classes[0]?.ancestors; // ['Entity'] for Customer
 void reasoningComponent(reasoning);
 void renderReasoningPage(reasoning);
+```
+
+## Vocabulary and shape inspection
+
+`readVocabulary(fileName, bytes)` ingests an upload through the built-in registry and projects the
+`skos` decoder's labelled chunks into schemes (title, description, top concepts, concept count),
+collections (pref label, members, ordered) and concepts (pref/alt/hidden labels, definition, scope
+note, notation, the eleven semantic relations, deprecated flag). `vocabularyOf(chunks)` is the pure
+projection — elements sorted by IRI, relations split on the decoder's `", "` join, chunks without a
+`skosElement` label counted in `otherChunks`, malformed labels and duplicate IRIs refused by name.
+`vocabularyComponent` is the closed summary (format, counts, deprecated-concept badge, refusal
+badges); `renderVocabularyPage` prints every IRI and label escaped. `readShapes` / `shapesOf` do the
+same for the `shacl` decoder: each shape keeps its id, kind (`node`/`property`/`both`) and its
+constraint parameters sorted by name (`ShapeParameter` values split on the decoder's join), and
+`shapesComponent` / `renderShapesPage` summarise and print them. Neither view evaluates SHACL
+constraints or performs SKOS entailment beyond what the decoder already projected:
+
+```ts
+import {
+  readShapes,
+  readVocabulary,
+  renderShapesPage,
+  renderVocabularyPage,
+  shapesOf,
+  vocabularyOf,
+} from '@agentix-e/cortex-playground';
+
+const vocabulary = await readVocabulary('scheme.ttl', new Uint8Array());
+if (vocabulary.ok) void renderVocabularyPage(vocabulary);
+const shapes = await readShapes('shapes.ttl', new Uint8Array());
+if (shapes.ok) void renderShapesPage(shapes);
+void vocabularyOf([]);
+void shapesOf([]);
 ```

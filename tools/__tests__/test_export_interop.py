@@ -398,8 +398,8 @@ def test_obo_graphs_json_structure(artifacts: dict) -> None:
     ]
     assert nodes["part_of"] == {"id": "part_of", "lbl": "part of", "type": "PROPERTY"}
     assert graph["edges"] == [
-        {"subj": "GO:0000001", "pred": "is_a", "obj": "GO:0048308"},
-        {"subj": "GO:0000001", "pred": "part_of", "obj": "GO:0007005"},
+        {"sub": "GO:0000001", "pred": "is_a", "obj": "GO:0048308"},
+        {"sub": "GO:0000001", "pred": "part_of", "obj": "GO:0007005"},
     ]
 
 

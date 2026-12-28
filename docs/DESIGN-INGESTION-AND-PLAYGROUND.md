@@ -4,7 +4,7 @@
 `cortex-export` into one exchange package, `@agentix-e/cortex-io` (`packages/cortex-io/src/ingestion/`
 and `packages/cortex-io/src/export/`), with the same public symbols on its root barrel and on the
 `./ingestion` and `./export` subpaths. The ingestion and portal slices below are unchanged in content;
-references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 192: the two derived inputs join the registry — `codegraph` (neutral code-graph envelope v1) and `agent-trace` (OTel GenAI OTLP JSON, neutral envelope v1 and flat JSONL) — and the read-back suite decodes 3 third-party fixtures with 29 chunks, 0 refusals and 0 span-contract violations (§4, §12). Round 193: the SKOS and SHACL domain projections join the registry as `skos` and `shacl` over a shared positioned Turtle reader, and `tools/skos-shacl-suite.py` reads 8 Skosmos vocabularies plus the W3C SHACL core and SHACL 1.2 core suites (§4, §12). Round 169: `@agentix-e/cortex-ingestion` exists as
+references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 192: the two derived inputs join the registry — `codegraph` (neutral code-graph envelope v1) and `agent-trace` (OTel GenAI OTLP JSON, neutral envelope v1 and flat JSONL) — and the read-back suite decodes 3 third-party fixtures with 29 chunks, 0 refusals and 0 span-contract violations (§4, §12). Round 193: the SKOS and SHACL domain projections join the registry as `skos` and `shacl` over a shared positioned Turtle reader, and `tools/skos-shacl-suite.py` reads 8 Skosmos vocabularies plus the W3C SHACL core and SHACL 1.2 core suites (§4, §12). Round 194: the OBO Graphs decoder `obo-graphs` joins the registry over a block-subset YAML reader and a positioned document reader, `tools/obographs-suite.py` reads the seven official geneontology/obographs JSON/YAML example pairs, and the playground gains SKOS vocabulary and SHACL shape inspection pages and routes (§4, §7.10, §13). Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -121,6 +121,7 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `nquads`     | one `symbol` chunk per statement line | — | the N-Triples grammar plus an optional `<iri>`/`_:label` graph label (`graph`, `graphKind` labels); a literal graph label refused by name |
 | `trig`       | one `symbol` chunk per triple | — | the Turtle subset plus `GRAPH label { … }`, `label { … }` and `[] { … }` blocks (`graph`, `graphKind` labels), `GRAPH` with no label refused, unclosed block refused at the opening brace |
 | `obo`        | one `symbol` chunk per `[Term]`/`[Typedef]`/`[Instance]` stanza, one `block` for the header | stanza tag → raw value | unknown stanza, missing/duplicate `id`, unterminated quote, non-quoted `def`/`synonym`, targetless `relationship`, line without a colon (`at line N`) |
+| `obo-graphs` | one `block` graph chunk, one `symbol` chunk per node and per edge | graph: `oboGraphsElement`/`nodeCount`/`edgeCount`/optional `graphId`/`lbl`; node: `nodeId`/optional `lbl`/`nodeType`/`propertyType`; edge: `sub`/`pred`/`obj`; all three: meta labels `version`/`deprecated`/`definition`/`synonyms`/`xrefs`/`comment`/`subset`/`basicPropertyValues` | OBO Graphs JSON and its YAML projection over a block-subset YAML reader (`src/ingestion/text/yaml.ts`: block mappings and sequences, plain and quoted scalars, YAML 1.2 escapes, folded multi-line quotes, comments, `---`; flow collections only when empty, anchors/aliases/block scalars refused by name); graph or root defects refuse as `obo-graphs: …`, a bad graph, node or edge refuses individually (`obo-graphs: graph N node M: …`) without hiding the other units; empty source, empty `graphs` without refusals or an empty YAML document `empty` |
 | `rdfxml`     | one `symbol` chunk per triple | — | RDF/XML 1.1: node and property elements, typed nodes, property attributes, `rdf:about`/`rdf:ID`/`rdf:nodeID`, `rdf:parseType` Resource/Collection/Literal, `rdf:li` numbering, `rdf:ID` reification, `xml:base`/`xml:lang` scoping, namespace inheritance; XML and RDF/XML syntax violations refused by name |
 | `jsonld`     | one `symbol` chunk per RDF quad projected from the expanded document | `subject`/`predicate`/`object`/`objectKind` (+ `objectDatatype`/`objectLanguage`/`graph` when present) | JSON-LD 1.1 expansion and to-RDF: local/remote/scoped contexts, `@base`/`@vocab`/`@import`/`@version`/`@propagate`, containers (`@list`/`@set`/`@index`/`@id`/`@type`/`@graph`/`@language`/`@direction`/`@nest`), `@reverse`, `@json`, `@included`, `@value`/`@language`/`@type`/`@index`/`@direction`; ill-formed documents, context and value-shape violations refused by name (`jsonld: <code>: …`) |
 | `rdfa`       | one `symbol` chunk per triple | `subject`/`predicate`/`object`/`objectKind` (+ `objectDatatype`/`objectLanguage` when present) | RDFa 1.1 over HTML4/HTML5/XHTML1/XHTML5/XML/SVG: core + XHTML1 initial contexts, `@prefix`/`@xmlns:`/`@vocab`, CURIE/term/IRI resolution, the §7.5 processing sequence, incomplete triples, `@inlist` lists, `@role` → `xhv:role`, `<base>`/`xml:base`, HTML `@datetime`/`data`/`meter`/`rdf:HTML`, XML/HTML literals; malformed XML refused (`decode-failed`), unresolvable references skipped, no triples `empty` |
@@ -848,14 +849,20 @@ default) and returns `{ url, port, close }`. Routes:
 | --- | --- |
 | `GET /` | the capability-map page (`renderPortalPage`, denying CSP) |
 | `GET /api/capabilities` | `{ tiles }` |
-| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (31 input formats with version, capabilities, detector/connector/binding flags) |
+| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (32 input formats with version, capabilities, detector/connector/binding flags) |
 | `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
 | `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
-| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 31 built-in input formats |
+| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 32 built-in input formats |
 | `POST /upload` | multipart form (one `file` part) → `readUpload` → HTML extraction page; a blank part renders the same refusal as `POST /api/upload` |
 | `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
+| `GET /vocabulary` | the no-script SKOS vocabulary form page (`renderVocabularyFormPage`, `form-action 'self'`) |
+| `POST /vocabulary` | multipart form (one `file` part) → `readVocabulary` → HTML vocabulary page (`renderVocabularyPage`) |
+| `GET /shapes` | the no-script SHACL shapes form page (`renderShapesFormPage`, `form-action 'self'`) |
+| `POST /shapes` | multipart form (one `file` part) → `readShapes` → HTML shapes page (`renderShapesPage`) |
+| `POST /api/vocabulary?name=…` | body bytes → `readVocabulary(name, bytes)` → `{ vocabulary }`; a missing or blank name is 400 |
+| `POST /api/shapes?name=…` | body bytes → `readShapes(name, bytes)` → `{ shapes }`; a missing or blank name is 400 |
 
 Both approval routes answer `content-type: text/event-stream`, with one `data: <event>` line per
 event, LF framing and the response closed after the terminal event — the framing of the AG-UI HTTP
@@ -1129,8 +1136,8 @@ JSON error used by the `/api/*` routes; a successful conversion answers the same
 `*/*`.
 
 Round 190 gives the same page and API the extraction side's capability list: `GET /api/formats`
-returns the built-in registry's `capabilities()` rows (all 31 input formats with version,
-capabilities and detector/connector/binding flags), and `renderStudioPage` prints the 31 input
+returns the built-in registry's `capabilities()` rows (all 32 input formats with version,
+capabilities and detector/connector/binding flags), and `renderStudioPage` prints the 32 input
 format ids as a no-script list between the upload and convert forms. Both read the same registry
 `ingest` resolves against, so a format added to the built-in table appears in the API, the page and
 the CLI without a second manifest; values are escaped like every other interpolation on the page.
@@ -1140,6 +1147,50 @@ the CLI without a second manifest; values are escaped like every other interpola
 (`Accept`, `q`, `406`). **What this is still not.** No conversion between output formats beyond
 re-reading the uploaded source, no table-to-graph lifting, no multi-file batch conversion, no
 client-side conversion in the single-file app.
+
+### 7.10 SKOS vocabulary and SHACL shape inspection, as wired in round 194
+
+**What it does.** The portal now projects what the `skos` and `shacl` decoders already label into
+two inspection views, over one shared reader: `src/structured.ts` (`readStructured(operation,
+fileName, bytes, workspace)`) runs `ingest` over the built-in registry and keeps the labelled
+chunks and refusals, with the same blank-name and non-`Uint8Array` argument checks `readUpload`
+makes. `src/vocabulary.ts` (`vocabularyOf(chunks)`) projects the `skosElement` labels into schemes
+(`schemeIri`, optional `title`/`description`, `topConcept` list, `conceptCount`), collections
+(`collectionIri`, optional `prefLabel`, `member` list, `ordered`) and concepts (`conceptIri`, the
+six literal fields `prefLabel`/`altLabel`/`hiddenLabel`/`definition`/`scopeNote`/`notation`, the
+eleven relations `broader`/`narrower`/`related`/`exactMatch`/`closeMatch`/`broadMatch`/`narrowMatch`/
+`relatedMatch`/`inScheme`/`topConceptOf`/`memberOf`, `deprecated`), sorted by IRI; IRIs and relation
+targets split on the adapter's `", "` join, literal labels keep the adapter's joined projection
+as one string, chunks without `skosElement` count in `otherChunks`, and a missing IRI, non-integer
+`conceptCount`, unknown `skosElement` or duplicate IRI throws a named error. `readVocabulary(fileName,
+bytes)` wraps that projection and turns an ingest refusal into `{ok: false, refusals}`. `src/shapes.ts`
+does the same for `shaclElement=shape`: `shapesOf(chunks)` gives each shape its `id`, `kind`
+(`node`/`property`/`both`) and `parameters` sorted by name (`ShapeParameter` values split on the
+adapter's join), counting unlabelled chunks in `otherChunks`, and throws on an unknown element, a
+missing or duplicate id or an unknown kind; `readShapes` wraps it. The two view modules
+`src/vocabulary-view.ts` (`vocabularyComponent`: format, scheme/collection/concept/other-chunk
+counts, deprecated-concept badge, refusal badges) and `src/shapes-view.ts` (`shapesComponent`: format,
+shape counts by kind, deactivated shapes, parameter count, refusal badges) draw closed summary trees
+that carry no IRIs, labels or values; `renderVocabularyPage` and `renderShapesPage` in `portal.ts`
+print the lists with `escapeHtml` outside the tree and show refusal details (`reason: detail`) under
+the empty or refused states. Neither view evaluates SHACL constraints or re-runs SKOS entailment:
+they show what the decoder projected.
+
+**Routes and navigation.** `GET /vocabulary` and `GET /shapes` render the no-script form pages
+(`renderVocabularyFormPage` / `renderShapesFormPage`, `STUDIO_CSP` with `form-action 'self'`), and
+in `renderStudioPage()` the navigation links to both. `POST /vocabulary` and `POST /shapes` read a
+multipart upload through `readStudioForm`/`requireUploadFile` and answer the rendered page; `POST
+/api/vocabulary?name=` and `POST /api/shapes?name=` take raw bytes (the same 1 MiB cap as the other
+API routes) and answer `{ vocabulary }` / `{ shapes }`, a missing or blank `name` a named 400. A
+file that decodes to no SKOS element or no shape is still an accepted reading (`ok: true`) whose
+page says nothing was found and whose `otherChunks` counts what the decoder did produce.
+
+**External frame (cited as the frame, not a benchmark).** The SKOS Reference (SKOS schemes,
+collections and semantic relations) and W3C SHACL (node shapes, property shapes and constraint
+parameters) as already projected by `cortex-io`'s `skos` and `shacl` decoders and evidenced in
+`cortex-docs/evidence/skos-shacl.json`. **What this is still not.** No interactive concept tree or
+graph, no SHACL validation execution or report, no schema-driven editing, no authentication or
+multi-tenant isolation on the routes, no batch upload; the studio forms submit one file at a time.
 
 ## 8. What we deliberately do not replicate
 
@@ -1595,3 +1646,40 @@ question is the portal's floor until the LLM proposer path is wired.
   concept-tree and SHACL shape visualisation in the portal; trace-body opt-in; server
   authentication and multi-tenant isolation; table-to-graph lifting, batch conversion and the LLM
   proposer path.
+
+## 14. Status after round 194
+
+- Packages: `cortex-io` — 98 source files, 864 tests (757 ingestion / 107 export) in 66 test files,
+  per-file coverage ≥95 on all four dimensions (package mean 99.93/99.73/100.00/99.94), the three
+  new modules (`text/yaml.ts`, `derived/obographs.ts`, `adapters/structured/obo-graphs.ts`) at
+  100/100/100/100; 35 new tests in two files (`yaml` 15, `obographs` 20); `oboGraphsAdapter`
+  registered after `oboAdapter` as the 32nd built-in format and exported from
+  `src/ingestion/index.ts`; the exporter fix writes the edge subject key `sub` in `obo.ts` (was
+  `subj`), with `documents.test.ts` and `tools/__tests__/test_export_interop.py` updated to assert
+  the official key. `cortex-playground` — 286 tests in 25 test files (38 new tests in four new files
+  `vocabulary`, `shapes`, `vocabulary-view`, `shapes-view` plus the extended studio and route
+  suites), `/api/formats` and the studio format list at 32; every playground source file stays at
+  100/100/100/100. Whole tree 11,818 tests in 630 files across seven packages (+73 tests, +6 files).
+- OBO Graphs read-back (`tools/obographs-suite.py`, committed as `evidence/obographs.json` in
+  `cortex-docs`): 7 official geneontology/obographs pairs (14 files) decode with 3,076 chunks
+  (`abox` 47, `basic` 15, `equivNodeSetTest` 25, `logicalDefinitionTest` 15, `nucleus` 64,
+  `obsoletion_example` 11, `ro` 1,361), 0 refusals, 0 span-contract violations, labels equal to
+  the independent projection (3,076/3,076, 1,538 anchored JSON objects parse back to their source
+  objects), 7/7 pairs label-equal, 14/14 detected as `obo-graphs` at 0.94 (JSON runners-up `trig`
+  0.90, YAML none); exporter `edgesUseSubKey=true`, `edgesHaveNoSubjKey=true`, `yamlMatchesJson=true`,
+  round trip 6 chunks / 0 refusals / matching labels; `test_obographs_suite.py` (11 tests) pins the
+  reading and the helpers; the 44 MB `hp.json`/`hp.yaml` pair was validated out of tree and is not
+  committed.
+- Gates: export census 3,303 exports / 1,933 with caller / 1,370 orphans in 34 groups (baseline
+  rebuilt; `JsonMember` and `UploadRefusal` retired by their new callers, 11 new orphans recorded
+  with reasons); `entry-guard` budgets 1,011 KiB (`src/index.ts`) and 883 KiB
+  (`src/ingestion/index.ts`) against measured 959,808 B (98 files) / 837,879 B (77 files);
+  `install-smoke` 7 packages / 1,458 files / 5,926 KiB (`cortex-io` 297 files, 702 KiB;
+  `cortex-playground` 87 files, 174 KiB); `coverage:gate` 450 files on four dimensions (29 exempt,
+  0 ratcheted); `manual:check` 11 pages / 111 examples; `docs:crosscheck` 82/83 (1 skipped, 411
+  documents); `test:tools` 4,785 passed / 50 skipped / 331 subtests; `guard:shacl` recorded readings
+  hold for core and core12; `pnpm check` pending after documentation sync.
+- Not yet: RIF/SWRL, R2RML, Common Logic/KIF, Topic Maps XTM, RuleML, BioPAX, OKF, DSN and Wiki
+  input decoders (9 of the 24 template families remain); interactive concept-tree and SHACL
+  validation report views in the portal; trace-body opt-in; server authentication and multi-tenant
+  isolation; table-to-graph lifting, batch conversion and the LLM proposer path.

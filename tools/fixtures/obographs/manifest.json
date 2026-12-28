@@ -1,0 +1,79 @@
+{
+  "source": "geneontology/obographs examples/",
+  "repository": "https://github.com/geneontology/obographs",
+  "commit": "4cbeffa235f850a1f6df3bbe5c37ee631dea93b4",
+  "license": "BSD-3-Clause",
+  "note": "Each pair is the reference implementation's JSON YAML projection of the same OBO Graph; hp.json/hp.yaml (44 MB) was validated out of tree and is omitted for size.",
+  "files": [
+    {
+      "file": "abox.json",
+      "bytes": 7996,
+      "sha256": "e8b8219c3de6c11260716d8f996c0e8d21cc46db2e60d01f1a4d8d1dcb23efe6"
+    },
+    {
+      "file": "abox.yaml",
+      "bytes": 6675,
+      "sha256": "712206c548186f7b6c1b18721a2d83d3f718f0fcccc7f513e64a401e9f055606"
+    },
+    {
+      "file": "basic.json",
+      "bytes": 2724,
+      "sha256": "82252007e8759b317e70ea07bedca87dd58a2f702578e378ff7cbd786e128e68"
+    },
+    {
+      "file": "basic.yaml",
+      "bytes": 2142,
+      "sha256": "0e106c567e2662a94f0d75011443c0c051c81f4069ed38588cc3dfd275faad39"
+    },
+    {
+      "file": "equivNodeSetTest.json",
+      "bytes": 10602,
+      "sha256": "43598a0c5b59bb2a6ba80826a45398aa562e842c61787d3946c98ec448e0ff27"
+    },
+    {
+      "file": "equivNodeSetTest.yaml",
+      "bytes": 8433,
+      "sha256": "6cfce6f717dba0c415e73e895d7703665237f1b8591c00023dc3e0f8817ed73d"
+    },
+    {
+      "file": "logicalDefinitionTest.json",
+      "bytes": 3093,
+      "sha256": "68b8b591bcff90c7b7b3ffeff1921ceb1ce1c8a6ba71fb20f701224c1c504fa6"
+    },
+    {
+      "file": "logicalDefinitionTest.yaml",
+      "bytes": 2453,
+      "sha256": "e1770c06f2adf5b0507b2569fe8bf6651861b554c868b34c45cb763e013e90ce"
+    },
+    {
+      "file": "nucleus.json",
+      "bytes": 23545,
+      "sha256": "bc1f344639c6c7b29cf8f52fd4ad8eb5acbdddf133ecdcc708232e61a4dba442"
+    },
+    {
+      "file": "nucleus.yaml",
+      "bytes": 20645,
+      "sha256": "b3de78dcb4c4fb472b29de69dc8e94c00e73bc4e51bd4f8d52c0f6a3ec023825"
+    },
+    {
+      "file": "obsoletion_example.json",
+      "bytes": 2616,
+      "sha256": "e1fe8e0f1c50aa6e9a35cc48266c4f9bf3a7f1e223bfda9181f4d3ec7b2b9c48"
+    },
+    {
+      "file": "obsoletion_example.yaml",
+      "bytes": 2034,
+      "sha256": "14e072515af995ffeac219d5880317e9c085a6192f6086e7e119fed7a0eab2b3"
+    },
+    {
+      "file": "ro.json",
+      "bytes": 657836,
+      "sha256": "a0ade9c57557d3796750cdb8ca8908c6a82084c1eb0d1dfae03b646e5a38a2db"
+    },
+    {
+      "file": "ro.yaml",
+      "bytes": 569437,
+      "sha256": "c7d9784612e2071e3ecb978674a00b5d34b6d412dc0260bcfd748922ef9541d6"
+    }
+  ]
+}

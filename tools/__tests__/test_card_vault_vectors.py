@@ -210,5 +210,7 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
     # cortex-playground README (round 182); 107 with the sql example in the cortex-ingestion README
     # and the locked card vault example in the cortex-playground README (round 183); 110 with the
     # cortex-export README example (the twelfth page), the turtle example in the cortex-ingestion
-    # README and the capability export example in the cortex-playground README (round 184).
-    assert '110 example(s) compiled' in result.stdout
+    # README and the capability export example in the cortex-playground README (round 184);
+    # 111 with the SKOS vocabulary and SHACL shapes inspection example in the cortex-playground
+    # README (round 194).
+    assert '111 example(s) compiled' in result.stdout

@@ -69,10 +69,18 @@ export {
   renderPortalPage,
   renderQaPage,
   renderReasoningPage,
+  renderShapesPage,
   renderUploadPage,
+  renderVocabularyPage,
 } from './portal.js';
 export type { PortalPage } from './portal.js';
-export { STUDIO_CSP, renderStudioErrorPage, renderStudioPage } from './studio.js';
+export {
+  STUDIO_CSP,
+  renderShapesFormPage,
+  renderStudioErrorPage,
+  renderStudioPage,
+  renderVocabularyFormPage,
+} from './studio.js';
 export type { StudioPageOptions } from './studio.js';
 
 export {
@@ -117,6 +125,20 @@ export { qaComponent } from './qa-view.js';
 export { reasonOntology } from './reasoning.js';
 export type { OntologyReasoning, ReasoningClass, ReasoningProperty } from './reasoning.js';
 export { reasoningComponent } from './reasoning-view.js';
+
+export { readShapes, shapesOf } from './shapes.js';
+export type { ShaclShapeView, ShapeParameter, ShapesProjection, ShapesReading } from './shapes.js';
+export { shapesComponent } from './shapes-view.js';
+
+export { readVocabulary, vocabularyOf } from './vocabulary.js';
+export type {
+  VocabularyCollection,
+  VocabularyConcept,
+  VocabularyProjection,
+  VocabularyReading,
+  VocabularyScheme,
+} from './vocabulary.js';
+export { vocabularyComponent } from './vocabulary-view.js';
 
 export { readUpload, uploadComponent } from './upload.js';
 export { convertUpload, toExportInput } from './transfer.js';

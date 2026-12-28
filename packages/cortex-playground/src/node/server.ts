@@ -48,12 +48,25 @@ import type { ApprovalDecision } from '../approval.js';
 import { forgetCard, mergeCardReplicas, parseCardReplica, putCard } from '../cards.js';
 import type { CardReplica } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
-import { renderCardsPage, renderPortalPage, renderUploadPage } from '../portal.js';
-import { renderStudioErrorPage, renderStudioPage } from '../studio.js';
+import {
+  renderCardsPage,
+  renderPortalPage,
+  renderShapesPage,
+  renderUploadPage,
+  renderVocabularyPage,
+} from '../portal.js';
+import {
+  renderShapesFormPage,
+  renderStudioErrorPage,
+  renderStudioPage,
+  renderVocabularyFormPage,
+} from '../studio.js';
 import { askKnowledge } from '../qa.js';
 import type { Passage } from '../qa.js';
 import { reasonOntology } from '../reasoning.js';
 import type { OntologyReasoning } from '../reasoning.js';
+import { readShapes } from '../shapes.js';
+import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
 import { convertUpload } from '../transfer.js';
 import { parseMultipart } from './multipart.js';
@@ -401,6 +414,24 @@ export function createPlaygroundHandler(
       res.end(artifact.text);
       return;
     }
+    if (method === 'GET' && path === '/vocabulary') {
+      sendHtml(res, renderVocabularyFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/vocabulary') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderVocabularyPage(await readVocabulary(file.fileName, file.bytes)));
+      return;
+    }
+    if (method === 'GET' && path === '/shapes') {
+      sendHtml(res, renderShapesFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/shapes') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderShapesPage(await readShapes(file.fileName, file.bytes)));
+      return;
+    }
     if (method === 'GET' && path === '/api/capabilities') {
       sendJson(res, 200, { tiles });
       return;
@@ -443,6 +474,24 @@ export function createPlaygroundHandler(
         passages.push({ id: item['id'], text: item['text'] });
       }
       sendJson(res, 200, { answer: askKnowledge(question, passages) });
+      return;
+    }
+    if (method === 'POST' && path === '/api/vocabulary') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'vocabulary needs a non-blank name query parameter');
+      }
+      const reading = await readVocabulary(name, new Uint8Array(await readBody(req)));
+      sendJson(res, 200, { vocabulary: reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/shapes') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'shapes needs a non-blank name query parameter');
+      }
+      const reading = await readShapes(name, new Uint8Array(await readBody(req)));
+      sendJson(res, 200, { shapes: reading });
       return;
     }
     if (method === 'POST' && path === '/api/reasoning') {

@@ -18,8 +18,17 @@ import { qaComponent } from './qa-view.js';
 import type { QaAnswer } from './qa.js';
 import { reasoningComponent } from './reasoning-view.js';
 import type { OntologyReasoning } from './reasoning.js';
+import { shapesComponent } from './shapes-view.js';
+import type { ShaclShapeView, ShapesReading } from './shapes.js';
 import { uploadComponent } from './upload.js';
-import type { UploadReading } from './upload.js';
+import type { UploadReading, UploadRefusal } from './upload.js';
+import { vocabularyComponent } from './vocabulary-view.js';
+import type {
+  VocabularyCollection,
+  VocabularyConcept,
+  VocabularyReading,
+  VocabularyScheme,
+} from './vocabulary.js';
 
 /** What one capability-map page shows. */
 export type PortalPage = {
@@ -51,7 +60,11 @@ export const PORTAL_STYLE =
   '.pg-classes,.pg-properties{list-style:none;padding:0}' +
   '.pg-class,.pg-property{margin:.25rem 0}' +
   '.pg-ancestors,.pg-inherited,.pg-kind{color:#57606a}' +
-  '.pg-warning{color:#cf222e}';
+  '.pg-warning{color:#cf222e}' +
+  '.pg-schemes,.pg-collections,.pg-concepts,.pg-shapes{list-style:none;padding:0}' +
+  '.pg-scheme,.pg-collection,.pg-concept,.pg-shape{margin:.25rem 0}' +
+  '.pg-title,.pg-definition,.pg-scope-note,.pg-alt-label,.pg-hidden-label,.pg-notation,' +
+  '.pg-broader,.pg-narrower,.pg-related,.pg-match,.pg-scheme-ref,.pg-member,.pg-param{color:#57606a}';
 
 function documentOf(title: string, body: string): string {
   return (
@@ -236,4 +249,165 @@ export function renderReasoningPage(reasoning: OntologyReasoning): string {
           .join('')}</ul>`;
   const body = `<main class="pg-portal"><h1>Ontology reasoning</h1>${view.html}${cyclic}${undeclared}${classes}${properties}</main>`;
   return documentOf('Cortex playground — ontology reasoning', body);
+}
+
+function optionalSpan(className: string, value: string | undefined): string {
+  return value === undefined ? '' : ` <span class="${className}">${escapeHtml(value)}</span>`;
+}
+
+function relationSpan(name: string, values: readonly string[]): string {
+  if (values.length === 0) return '';
+  return ` <span class="pg-relation"><span class="pg-relation-name">${name}</span> ${values.map((value) => escapeHtml(value)).join(', ')}</span>`;
+}
+
+function schemeItem(scheme: VocabularyScheme): string {
+  const topConcepts =
+    scheme.topConcepts.length === 0
+      ? ''
+      : ` <span class="pg-top-concepts">top: ${scheme.topConcepts.map((iri) => escapeHtml(iri)).join(', ')}</span>`;
+  return (
+    `<li class="pg-scheme"><code>${escapeHtml(scheme.iri)}</code>` +
+    optionalSpan('pg-title', scheme.title) +
+    optionalSpan('pg-definition', scheme.description) +
+    ` <span class="pg-count">${String(scheme.conceptCount)} concept(s)</span>` +
+    topConcepts +
+    '</li>'
+  );
+}
+
+function collectionItem(collection: VocabularyCollection): string {
+  const members =
+    collection.members.length === 0
+      ? ''
+      : ` <span class="pg-member">${collection.members.map((iri) => escapeHtml(iri)).join(', ')}</span>`;
+  const ordered = collection.ordered ? ' <span class="pg-ordered">ordered</span>' : '';
+  return (
+    `<li class="pg-collection"><code>${escapeHtml(collection.iri)}</code>` +
+    optionalSpan('pg-pref-label', collection.prefLabel) +
+    members +
+    ordered +
+    '</li>'
+  );
+}
+
+function conceptItem(concept: VocabularyConcept): string {
+  const matches = [
+    relationSpan('exactMatch', concept.exactMatch),
+    relationSpan('closeMatch', concept.closeMatch),
+    relationSpan('broadMatch', concept.broadMatch),
+    relationSpan('narrowMatch', concept.narrowMatch),
+    relationSpan('relatedMatch', concept.relatedMatch),
+  ].join('');
+  const deprecated = concept.deprecated ? ' <span class="pg-warning">deprecated</span>' : '';
+  return (
+    `<li class="pg-concept"><code>${escapeHtml(concept.iri)}</code>` +
+    optionalSpan('pg-pref-label', concept.prefLabel) +
+    optionalSpan('pg-alt-label', concept.altLabel) +
+    optionalSpan('pg-hidden-label', concept.hiddenLabel) +
+    optionalSpan('pg-definition', concept.definition) +
+    optionalSpan('pg-scope-note', concept.scopeNote) +
+    optionalSpan('pg-notation', concept.notation) +
+    relationSpan('broader', concept.broader) +
+    relationSpan('narrower', concept.narrower) +
+    relationSpan('related', concept.related) +
+    matches +
+    relationSpan('inScheme', concept.inScheme) +
+    relationSpan('topConceptOf', concept.topConceptOf) +
+    relationSpan('memberOf', concept.memberOf) +
+    deprecated +
+    '</li>'
+  );
+}
+
+/**
+ * Render one SKOS vocabulary reading to HTML: the summary panel, then the schemes, collections
+ * and concepts with their labels and relations. Every IRI and label is escaped as text; only
+ * counts go through the component tree.
+ */
+export function renderVocabularyPage(reading: VocabularyReading): string {
+  const view = renderComponent(vocabularyComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the vocabulary view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The file did not decode.</p>' + refusalList(reading.refusals);
+  } else if (reading.schemes.length + reading.collections.length + reading.concepts.length === 0) {
+    content =
+      '<p class="pg-empty">No SKOS scheme, collection or concept was found.</p>' +
+      refusalList(reading.refusals);
+  } else {
+    const schemes =
+      reading.schemes.length === 0
+        ? ''
+        : `<ul class="pg-schemes">${reading.schemes.map(schemeItem).join('')}</ul>`;
+    const collections =
+      reading.collections.length === 0
+        ? ''
+        : `<ul class="pg-collections">${reading.collections.map(collectionItem).join('')}</ul>`;
+    const concepts =
+      reading.concepts.length === 0
+        ? ''
+        : `<ul class="pg-concepts">${reading.concepts.map(conceptItem).join('')}</ul>`;
+    content = schemes + collections + concepts + refusalList(reading.refusals);
+  }
+  const body =
+    '<main class="pg-portal">' +
+    `<h1>SKOS vocabulary</h1>${file}${view.html}${content}` +
+    '</main>';
+  return documentOf(`Cortex playground — SKOS vocabulary: ${reading.fileName}`, body);
+}
+
+function refusalList(refusals: readonly UploadRefusal[]): string {
+  if (refusals.length === 0) return '';
+  return `<ul class="pg-refusals">${refusals
+    .map(
+      (refusal) =>
+        `<li class="pg-refusal">${escapeHtml(refusal.reason)}: ${escapeHtml(refusal.detail)}</li>`,
+    )
+    .join('')}</ul>`;
+}
+
+function shapeItem(shape: ShaclShapeView): string {
+  const parameters = shape.parameters
+    .map(
+      (parameter) =>
+        ` <span class="pg-param"><span class="pg-param-name">${escapeHtml(parameter.name)}</span>: ` +
+        `${parameter.values.map((value) => escapeHtml(value)).join(', ')}</span>`,
+    )
+    .join('');
+  return (
+    `<li class="pg-shape"><code>${escapeHtml(shape.id)}</code> ` +
+    `<span class="pg-kind">${escapeHtml(shape.kind)}</span>${parameters}</li>`
+  );
+}
+
+/**
+ * Render one SHACL shapes reading to HTML: the summary panel, then every shape with its kind and
+ * constraint parameters. Every id, parameter name and value is escaped as text.
+ */
+export function renderShapesPage(reading: ShapesReading): string {
+  const view = renderComponent(shapesComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the shapes view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The file did not decode.</p>' + refusalList(reading.refusals);
+  } else if (reading.shapes.length === 0) {
+    content = '<p class="pg-empty">No SHACL shape was found.</p>' + refusalList(reading.refusals);
+  } else {
+    content =
+      `<ul class="pg-shapes">${reading.shapes.map(shapeItem).join('')}</ul>` +
+      refusalList(reading.refusals);
+  }
+  const body =
+    '<main class="pg-portal">' + `<h1>SHACL shapes</h1>${file}${view.html}${content}` + '</main>';
+  return documentOf(`Cortex playground — SHACL shapes: ${reading.fileName}`, body);
 }

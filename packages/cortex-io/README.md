@@ -361,6 +361,7 @@ if (bound.ok) {
 | `codegraph`  | one per node and per edge (`symbol`), one `block` for the header | — | Neutral code-graph envelope v1 (`schemaVersion: 1`): optional header (`generatedBy`/`language`/`repo`/`revision`/`generatedAt`), `nodes[]` and `edges[]`; one anchored chunk per source object (`text === slice`), labels carry `graphElement` (`header`/`node`/`edge`), node identity/kind/location/signature/doc or edge endpoints/kind/`resolution`/`confidence`/`resolvedBy`/`callSite*`, plus `repo`/`revision`; document defects refused as `codegraph: …`, bad units refused individually, empty source or no units `empty` |
 | `agent-trace` | one per span (`row`), one `block` header for JSON documents | `ordinal`/`traceId`/`spanId`/`parentSpanId`/`operation`/`status`/`durationMs` | OpenTelemetry GenAI spans in OTLP JSON (`resourceSpans[].scopeSpans[].spans[]`), neutral envelope v1 (`traceId` + `spans[]`) or flat JSONL; header counts spans/traces/errors/orphans, sums tokens, spans wall-clock duration and reports `contentOmitted`; content attributes (`gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, `input.value`, …) are counted but never copied into labels or cells; every unit is `contentLevel=metadata` with the raw span text anchored by its span; missing parents set `orphan=true`; document defects and unparsable lines refused as `agent-trace: …`, bad spans refused individually |
 | `obo`        | one per `[Term]`/`[Typedef]`/`[Instance]` stanza (`symbol`), one `block` for the header | stanza tag → raw value | OBO Flat File 1.4: `!` comments, quoted `def`/`synonym` values, `is_a`, `relationship`, `is_obsolete` lifted into labels; unknown stanza, missing/duplicate `id`, unterminated quote or line without a colon refused by name (`at line N`) |
+| `obo-graphs` | one per graph (`block`), one per node and edge (`symbol`) | — | OBO Graphs JSON and YAML over a block-subset YAML reader (`src/ingestion/text/yaml.ts`: block mappings/sequences, plain and quoted scalars with the YAML 1.2 escapes and folded multi-line quotes, comments, `---`; only empty flow collections, no anchors/aliases/block scalars) and one positioned document reader: labels carry `oboGraphsElement` (`graph`/`node`/`edge`), `graphId`/`nodeId`/`sub`/`pred`/`obj`, `nodeType`/`propertyType`, graph `nodeCount`/`edgeCount`, and the meta projection (`version`, `deprecated`, `definition`, `synonyms`, `xrefs`, `comment`, `subset`, `basicPropertyValues`); a malformed graph, node or edge is refused individually as `obo-graphs: graph N node M: …` |
 | `srx`        | one `block` for the `<head>` variables, one per `<result>` row (`row`) | variable name → term value (column order broken by `binding` name; later variables appended) | W3C SPARQL 1.1 Query Results XML: `<sparql>` root with namespace, `<head>`/`<variable>`/`<link>`, `<boolean>` for `ASK`, `<result>`/`<binding>` with `<uri>`, `<bnode>`, `<literal>` (`xml:lang`, `datatype`, RDF 1.2 `its:dir`) and nested `<triple>` (RDF 1.2 triple terms, printed `<<( s p o )>>`); `labels["<var>.kind"]` = `uri`/`bnode`/`literal`/`triple` plus `.datatype`/`.language`/`.direction`; unbound cells are empty strings; malformed XML or structure refused as `srx: <detail>` |
 | `srj`        | one `block` for `head.vars`, one per `results.bindings` entry (`row`) | variable name → term value | W3C SPARQL 1.1 Query Results JSON: `head.vars`/`links`, `boolean` for `ASK`, `results.bindings` terms `{type: uri|bnode|literal|triple, value, "xml:lang", datatype, direction, subject, predicate, object}`; same chunk contract and `.kind`/`.datatype`/`.language`/`.direction` labels as `srx`; `links` are ignored; malformed JSON or structure refused as `srj: <detail>` |
 | `sparql-csv` | one `block` for the header line, one per data line (`row`) | variable name → raw cell value | SPARQL 1.1 CSV results: an unquoted header naming the variables, RFC 4180 quoting in cells, no term-type labels (CSV carries none); blanks are empty strings; a wrong-width line or unclosed quote is refused per line; a generic `.csv` file is not claimed without a format hint (content confidence 0.65, header-only or plain tables decline) |
@@ -531,7 +532,9 @@ exposing `base`, `processingMode`, injected `documents`, `expandContext`, `rdfDi
 and XHTML1 initial contexts, `@prefix`/`@xmlns:`/`@vocab`, CURIE/term/IRI resolution, the §7.5
 processing sequence with incomplete triples and `@inlist` lists, `@role` → `xhv:role`,
 `<base>`/`xml:base`, HTML `@datetime` inference and `<data>`/`<meter>` `@value`, `rdf:HTML`,
-XML/HTML literals) anchored to the element that stated each triple, and `obo` reads OBO 1.4 stanzas;
+XML/HTML literals) anchored to the element that stated each triple, `obo` reads OBO 1.4 stanzas,
+and `obo-graphs` reads OBO Graphs JSON and YAML (graphs, nodes and edges as anchored chunks with
+the meta projection as labels, malformed units refused individually with the `obo-graphs:` prefix);
 `codegraph` reads the neutral code-graph envelope v1 (nodes and edges as anchored `symbol` chunks),
 `agent-trace` reads OTel GenAI spans as `row` chunks from OTLP JSON, the neutral envelope or JSONL
 with metadata-only labels; `skos` and `shacl` share the positioned Turtle reader with `turtle`/`trig` (so blank-node labels and spans agree): `skos` projects concept schemes (`block`), collections and concepts (`symbol`) with the SKOS Reference entailments, SKOS-XL labels and `memberList` membership; `shacl` projects every shape (`symbol`) with its kind and SHACL parameters, list values expanded and report nodes and `sh:shape` data annotations excluded; both detectors require the namespace bound and a term used in syntax (comments and literals masked) on tokenizable Turtle with no graph block; `owl-functional` parses the OWL 2 Functional-Style Syntax and `owl-xml` the OWL 2 XML Serialization into one shared structural model, and both map it through the W3C OWL 2 Mapping to RDF Graphs into one anchored `symbol` chunk per triple (span = the axiom that stated it); the four SPARQL 1.1 result syntaxes
@@ -539,12 +542,13 @@ with metadata-only labels; `skos` and `shacl` share the positioned Turtle reader
 positioned XML tree (`src/ingestion/text/xml.ts`): a `block` header with `variables`, one `row` chunk
 per result with `cells[var]` and per-cell `<var>.kind` (`uri`, `bnode`, `literal`, `triple`) plus
 optional `.datatype`/`.language`/`.direction` labels, triple terms as `<<( s p o )>>`; `ntriples`,
-`nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `owl-functional`, `owl-xml`, `codegraph`,
-`agent-trace`, `shacl`, `skos`, `srx`, `srj`, `sparql-csv` and `sparql-tsv` are exported next to
-`turtle` as
+`nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`,
+`codegraph`, `agent-trace`, `shacl`, `skos`, `srx`, `srj`, `sparql-csv` and `sparql-tsv` are
+exported next to `turtle` as
 `ntriplesAdapter`, `nquadsAdapter`, `trigAdapter`, `rdfxmlAdapter`, `jsonldAdapter`, `rdfaAdapter`,
-`oboAdapter`, `owlFunctionalAdapter`, `owlXmlAdapter`, `codegraphAdapter`, `agentTraceAdapter`, `shaclAdapter`,
-`skosAdapter`, `srxAdapter`, `srjAdapter`, `sparqlCsvAdapter` and `sparqlTsvAdapter`:
+`oboAdapter`, `oboGraphsAdapter`, `owlFunctionalAdapter`, `owlXmlAdapter`, `codegraphAdapter`,
+`agentTraceAdapter`, `shaclAdapter`, `skosAdapter`, `srxAdapter`, `srjAdapter`,
+`sparqlCsvAdapter` and `sparqlTsvAdapter`:
 
 ```ts
 import { turtleAdapter } from '@agentix-e/cortex-io';
@@ -711,7 +715,10 @@ A renderer that cannot write the input throws `ExportError` with a closed `code`
 - **OBO** — Flat File 1.4 (header, `[Term]` and `[Typedef]` frames with `id`, `name`, `namespace`,
   `def`, `synonym`, `is_a`, `relationship`, `is_obsolete`), OBO Graphs basic JSON (nodes, edges and
   `meta.basicPropertyValues`) and the same graph as a YAML block document (`obo-graphs-yaml`); the
-  expressive OWL-axiom level of OBO Graphs is not derived here.
+  expressive OWL-axiom level of OBO Graphs is not derived here. Every edge is written with the
+  official edge-subject key `sub` (`sub`/`pred`/`obj`), the key the OBO Graphs schema and every
+  official example use — round 194 corrected the earlier `subj` key, which no conforming reader
+  understood — and the two exported documents decode back through `obo-graphs` to the same labels.
 
 ### Interoperability evidence
 
@@ -764,7 +771,14 @@ label checked against `rdflib` (`evidence/skos-shacl.json`); the W3C `data-shape
 decode core at **121 files / 99 with shapes / 355 chunks / 99 detected / 0 violations** with
 `rdflib` agreeing on 176 named shapes and 328 values (0 mismatches), and SHACL 1.2 core at **197
 files / 187 parsed / 164 with shapes / 524 chunks / 164 detected / 0 violations** (301 named
-shapes / 553 values / 0 mismatches; 10 RDF 1.2 syntax files unparsed).
+shapes / 553 values / 0 mismatches; 10 RDF 1.2 syntax files unparsed). `tools/obographs-suite.py`
+reads the seven official geneontology/obographs JSON/YAML example pairs: **14 files, 3,076 chunks,
+0 refusals, 0 span-contract violations**, labels equal to an independent Python projection
+(3,076/3,076; 1,538 anchored JSON objects parse back to their source objects), 7/7 pairs
+label-equal, 14/14 detected as `obo-graphs` at 0.94, the exporter writes `sub` and no `subj`, YAML
+equals JSON, and the exported pair decodes back to the same labels (`evidence/obographs.json` in
+`cortex-docs`); PyYAML parses the YAML examples so the block reader is compared value by value
+against an independent YAML implementation.
 
 ### Boundaries
 
