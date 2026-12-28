@@ -71,6 +71,7 @@ export {
   renderR2rmlPage,
   renderQaPage,
   renderReasoningPage,
+  renderRifPage,
   renderShapesPage,
   renderUploadPage,
   renderVocabularyPage,
@@ -80,6 +81,7 @@ export {
   STUDIO_CSP,
   renderOkfFormPage,
   renderR2rmlFormPage,
+  renderRifFormPage,
   renderShapesFormPage,
   renderStudioErrorPage,
   renderStudioPage,
@@ -140,6 +142,23 @@ export type {
   OkfVerifiedEvent,
 } from './okf.js';
 export { okfComponent } from './okf-view.js';
+
+export { readRif, rifOf } from './rif.js';
+export type {
+  RifFactView,
+  RifFormulaView,
+  RifImportView,
+  RifPairView,
+  RifPrefixView,
+  RifProjection,
+  RifQuantifier,
+  RifReading,
+  RifRuleView,
+  RifSentenceView,
+  RifSyntax,
+  RifTermView,
+} from './rif.js';
+export { rifComponent } from './rif-view.js';
 
 export { readShapes, shapesOf } from './shapes.js';
 export type { ShaclShapeView, ShapeParameter, ShapesProjection, ShapesReading } from './shapes.js';

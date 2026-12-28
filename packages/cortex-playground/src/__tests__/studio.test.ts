@@ -8,6 +8,7 @@ import {
   STUDIO_CSP,
   renderOkfFormPage,
   renderR2rmlFormPage,
+  renderRifFormPage,
   renderShapesFormPage,
   renderStudioErrorPage,
   renderStudioPage,
@@ -35,6 +36,7 @@ describe('renderStudioPage', () => {
     expect(html).toContain('<a href="/shapes">SHACL shapes</a>');
     expect(html).toContain('<a href="/okf">OKF concept</a>');
     expect(html).toContain('<a href="/r2rml">R2RML mapping</a>');
+    expect(html).toContain('<a href="/rif">RIF rules</a>');
   });
 
   it('offers exactly the export formats the exporter answers', () => {
@@ -141,6 +143,20 @@ describe('renderR2rmlFormPage', () => {
     expect(html).toContain('<input type="file" name="file" required>');
     expect(html).toContain('<input type="file" name="tables" multiple>');
     expect(html).toContain('<button type="submit">Read R2RML mapping</button>');
+    expect(html).toContain('<a href="/studio">Back to the studio</a>');
+  });
+});
+
+describe('renderRifFormPage', () => {
+  it('renders one multipart form posting to /rif without script', () => {
+    const html = renderRifFormPage();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain(`content="${STUDIO_CSP}"`);
+    expect(html).not.toContain('<script');
+    expect(html).toContain('<h1>RIF rules</h1>');
+    expect(html).toContain('method="post" action="/rif" enctype="multipart/form-data"');
+    expect(html).toContain('<input type="file" name="file" required>');
+    expect(html).toContain('<button type="submit">Read RIF rules</button>');
     expect(html).toContain('<a href="/studio">Back to the studio</a>');
   });
 });

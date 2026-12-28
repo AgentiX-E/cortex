@@ -20,6 +20,15 @@ import { reasoningComponent } from './reasoning-view.js';
 import type { OntologyReasoning } from './reasoning.js';
 import { okfComponent } from './okf-view.js';
 import type { OkfConceptView, OkfReading, OkfSectionView, OkfSourceView } from './okf.js';
+import { rifComponent } from './rif-view.js';
+import type {
+  RifFormulaView,
+  RifImportView,
+  RifPrefixView,
+  RifReading,
+  RifSentenceView,
+  RifTermView,
+} from './rif.js';
 import { r2rmlComponent } from './r2rml-view.js';
 import type {
   R2rmlBinding,
@@ -697,4 +706,177 @@ export function renderR2rmlPage(reading: R2rmlReading, lift?: R2rmlLift): string
   const body =
     '<main class="pg-portal">' + `<h1>R2RML mapping</h1>${file}${view.html}${content}` + '</main>';
   return documentOf(`Cortex playground — R2RML mapping: ${reading.fileName}`, body);
+}
+
+const RIF_IRI = 'http://www.w3.org/2007/rif#';
+const RIF_LOCAL = `${RIF_IRI}local`;
+const RIF_XSD = 'http://www.w3.org/2001/XMLSchema#';
+const RIF_PLAIN_LITERAL = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#PlainLiteral';
+
+function rifConstantText(value: string, datatype: string): string {
+  if (datatype === `${RIF_IRI}iri`) return `<${value}>`;
+  if (datatype === RIF_LOCAL) return `_${value}`;
+  if (datatype === `${RIF_XSD}string`) return JSON.stringify(value);
+  if (
+    datatype === `${RIF_XSD}integer` ||
+    datatype === `${RIF_XSD}decimal` ||
+    datatype === `${RIF_XSD}double`
+  ) {
+    return value;
+  }
+  if (datatype === RIF_PLAIN_LITERAL) {
+    const at = value.lastIndexOf('@');
+    if (at > 0 && at < value.length - 1) {
+      return `${JSON.stringify(value.slice(0, at))}@${value.slice(at + 1)}`;
+    }
+    return JSON.stringify(value);
+  }
+  return `${JSON.stringify(value)}^^<${datatype}>`;
+}
+
+function rifTermText(term: RifTermView): string {
+  if (term.t === 'v') return `?${term.n}`;
+  if (term.t === 'c') return rifConstantText(term.v, term.d);
+  if (term.t === 'l') return `List(${term.i.map(rifTermText).join(', ')})`;
+  return `${rifTermText(term.op)}(${term.a.map(rifTermText).join(', ')})`;
+}
+
+function rifQuantifierPrefix(
+  quantifier: 'forall' | 'exists',
+  variables: readonly string[],
+): string {
+  return `${quantifier === 'forall' ? 'Forall' : 'Exists'} ${variables.map((name) => `?${name}`).join(' ')}`;
+}
+
+function rifFormulaText(formula: RifFormulaView): string {
+  if (formula.k === 'atom')
+    return `${rifTermText(formula.op)}(${formula.a.map(rifTermText).join(', ')})`;
+  if (formula.k === 'ext') {
+    return `External(${rifTermText(formula.op)}(${formula.a.map(rifTermText).join(', ')}))`;
+  }
+  if (formula.k === 'frame') {
+    const slots = formula.s
+      .map((pair) => `${rifTermText(pair[0])} -> ${rifTermText(pair[1])}`)
+      .join(' ');
+    return `${rifTermText(formula.o)}[${slots}]`;
+  }
+  if (formula.k === 'eq') return `${rifTermText(formula.l)} = ${rifTermText(formula.r)}`;
+  if (formula.k === 'member') {
+    return `${rifTermText(formula.o)} # ${rifTermText(formula.c)}`;
+  }
+  if (formula.k === 'and' || formula.k === 'or') {
+    const name = formula.k === 'and' ? 'And' : 'Or';
+    return `${name}(${formula.p.map(rifFormulaText).join(', ')})`;
+  }
+  if (formula.k === 'implies') {
+    return `(${rifFormulaText(formula.h)} :- ${rifFormulaText(formula.b)})`;
+  }
+  return `${rifQuantifierPrefix(formula.k, formula.v)} (${rifFormulaText(formula.f)})`;
+}
+
+function rifSentenceNote(sentence: RifSentenceView): string {
+  const parts: string[] = [];
+  if (sentence.quantifier !== 'none') parts.push(sentence.quantifier);
+  if (sentence.variables.length > 0) {
+    parts.push(sentence.variables.map((name) => `?${name}`).join(' '));
+  }
+  return parts.join(' ');
+}
+
+function rifPrefixTable(prefixes: readonly RifPrefixView[]): string {
+  if (prefixes.length === 0) return '';
+  const rows = prefixes
+    .map(
+      (prefix) =>
+        `<tr><td><code>${escapeHtml(prefix.name)}</code></td>` +
+        `<td><code>${escapeHtml(prefix.iri)}</code></td></tr>`,
+    )
+    .join('');
+  return (
+    '<h2>Prefixes</h2>' +
+    '<table class="pg-rif-prefixes"><thead><tr><th>prefix</th><th>IRI</th></tr></thead>' +
+    `<tbody>${rows}</tbody></table>`
+  );
+}
+
+function rifImportList(imports: readonly RifImportView[]): string {
+  if (imports.length === 0) return '';
+  const items = imports
+    .map((entry) => {
+      const profile =
+        entry.profile === undefined
+          ? ''
+          : ` <span class="pg-kind">${escapeHtml(entry.profile)}</span>`;
+      return `<li><code>${escapeHtml(entry.location)}</code>${profile}</li>`;
+    })
+    .join('');
+  return `<h2>Imports</h2><ul class="pg-rif-imports">${items}</ul>`;
+}
+
+function rifSentenceCard(sentence: RifSentenceView): string {
+  const note = rifSentenceNote(sentence);
+  const label = note === '' ? '' : ` <span class="pg-kind">${escapeHtml(note)}</span>`;
+  if (sentence.element === 'rule') {
+    return (
+      `<h3>Rule ${escapeHtml(sentence.index)}${label}</h3>` +
+      `<dl class="pg-rif-fields"><dt>head</dt><dd><code>${escapeHtml(
+        rifFormulaText(sentence.head),
+      )}</code></dd>` +
+      `<dt>body</dt><dd><code>${escapeHtml(rifFormulaText(sentence.body))}</code></dd></dl>`
+    );
+  }
+  return (
+    `<h3>Fact ${escapeHtml(sentence.index)}${label}</h3>` +
+    `<dl class="pg-rif-fields"><dt>formula</dt><dd><code>${escapeHtml(
+      rifFormulaText(sentence.formula),
+    )}</code></dd></dl>`
+  );
+}
+
+function rifSentenceSection(
+  title: string,
+  sentences: readonly RifSentenceView[],
+  kind: 'rule' | 'fact',
+): string {
+  const selected = sentences.filter((sentence) => sentence.element === kind);
+  if (selected.length === 0) return '';
+  return (
+    `<h2>${escapeHtml(title)}</h2>` +
+    `<div class="pg-rif-sentences">${selected.map(rifSentenceCard).join('')}</div>`
+  );
+}
+
+/**
+ * Render one RIF rule reading to HTML: the summary panel, the prefix table, base IRI and imports,
+ * one card per rule (quantifier, variables, head and body) and one card per fact. Every field
+ * value is escaped as text. A reading without sentences or a refused upload shows its empty
+ * state.
+ */
+export function renderRifPage(reading: RifReading): string {
+  const view = renderComponent(rifComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the rif view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The file did not decode.</p>' + refusalList(reading.refusals);
+  } else {
+    const base =
+      reading.base === undefined
+        ? ''
+        : `<p class="pg-rif-meta">base <code>${escapeHtml(reading.base)}</code></p>`;
+    const directives = rifPrefixTable(reading.prefixes) + base + rifImportList(reading.imports);
+    const sentences =
+      reading.sentences.length === 0
+        ? '<p class="pg-empty">No RIF sentence was decoded.</p>'
+        : rifSentenceSection('Rules', reading.sentences, 'rule') +
+          rifSentenceSection('Facts', reading.sentences, 'fact');
+    content = directives + sentences + refusalList(reading.refusals);
+  }
+  const body =
+    '<main class="pg-portal">' + `<h1>RIF rules</h1>${file}${view.html}${content}` + '</main>';
+  return documentOf(`Cortex playground — RIF rules: ${reading.fileName}`, body);
 }

@@ -138,6 +138,17 @@ export { shaclAdapter } from './adapters/structured/shacl.js';
 export { skosAdapter } from './adapters/structured/skos.js';
 export { r2rmlAdapter } from './adapters/structured/r2rml.js';
 export { okfAdapter } from './adapters/text/okf.js';
+export { rifAdapter } from './adapters/text/rif.js';
+export { readRif, startsRifPresentation, startsRifXml } from './rules/rif.js';
+export type {
+  RifFormula,
+  RifImport,
+  RifPair,
+  RifPrefix,
+  RifRead,
+  RifSentence,
+  RifTerm,
+} from './rules/rif.js';
 export { rdfxmlAdapter } from './adapters/structured/rdfxml.js';
 export { jsonldAdapter, decodeJsonLd } from './adapters/structured/jsonld.js';
 export { rdfaAdapter } from './adapters/structured/rdfa.js';

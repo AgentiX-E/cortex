@@ -100,7 +100,8 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     convertForm +
     '<nav class="pg-export"><p><a href="/">Capability map</a> · ' +
     '<a href="/vocabulary">SKOS vocabulary</a> · <a href="/shapes">SHACL shapes</a> · ' +
-    '<a href="/okf">OKF concept</a> · <a href="/r2rml">R2RML mapping</a></p></nav>' +
+    '<a href="/okf">OKF concept</a> · <a href="/r2rml">R2RML mapping</a> · ' +
+    '<a href="/rif">RIF rules</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);
 }
@@ -189,6 +190,27 @@ export function renderR2rmlFormPage(): string {
     '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — R2RML mapping', body);
+}
+
+/**
+ * Render the RIF rules form page: one multipart upload that posts to `/rif` and lands on the
+ * rendered rule inspection.
+ */
+export function renderRifFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>RIF rules</h1>' +
+    '<p class="pg-notes">Upload a RIF Core rule document (Presentation Syntax or RIF/XML) to ' +
+    'inspect its prefixes, imports, rules and facts; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/rif" enctype="multipart/form-data">' +
+    '<p><label>File <input type="file" name="file" required></label></p>' +
+    '<p><button type="submit">Read RIF rules</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — RIF rules', body);
 }
 
 /** Render the 422 page a refused studio conversion lands on; the detail is escaped as text. */

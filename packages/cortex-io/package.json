@@ -1,7 +1,7 @@
 {
   "name": "@agentix-e/cortex-io",
   "version": "0.1.0",
-  "description": "cortex-io — anchored extraction and pure serialisation: decoders for thirty-four source formats, serialisers for twenty-one exchange formats, a refusal-driven registry and HTTP content negotiation",
+  "description": "cortex-io — anchored extraction and pure serialisation: decoders for thirty-five source formats, serialisers for twenty-one exchange formats, a refusal-driven registry and HTTP content negotiation",
   "keywords": [
     "ai",
     "agents",

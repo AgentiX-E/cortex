@@ -1,6 +1,6 @@
 # Cortex IO: one exchange package, two directions, one contract
 
-**Status:** round 196. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+**Status:** round 197. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
 and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
 the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
 root barrel re-exports both. The public symbols are unchanged; the only contract change is the
@@ -80,7 +80,17 @@ classes, graph maps and predicate-object maps with referencing objects and joins
 chunk, and the W3C RDB2RDF R2RML test-case mappings read back as 63 mapping documents (57 decoded,
 6 structurally refused by name), 69 triple maps, 0 span-contract violations, 57/57 label-equal to an
 independent rdflib projection, with 4 of 50 official materialisation cases lifted by the portal to
-exactly the expected triples (§4, §6).
+exactly the expected triples (§4, §6). Round 197 adds the thirty-fifth built-in decoder, `rif`
+(RIF Core rules, W3C Recommendation 2013-02-05): `src/ingestion/rules/rif.ts` reads both concrete
+syntaxes — a positioned Presentation Syntax lexer and recursive-descent parser and a RIF/XML
+front-end over `parseXml` with internal DTD entity declarations (`&rif;`, `&xs;`, `&rdf;`) — into
+one canonical formula tree, checks safeness and free variables against the §6.1 binding patterns,
+and `src/ingestion/adapters/text/rif.ts` emits one `symbol` chunk for the directive block and one
+per sentence; the W3C RIF Working Group Core v1.22 test corpus reads back as 245 files (80
+`.rif`, 80 `.rifps`), 77 RIF/XML documents and 54 Presentation Syntax files (47 documents and 33 bare fragments)
+projecting to the same sentences as an independent ElementTree oracle (21 bare fragments composed
+in the sibling premise's prefix scope), the 3 NegativeSyntaxTest inputs refused by name in both syntaxes, 2 upstream XML
+authoring quirks recorded by name, 0 span-contract violations and 160/160 hint detection (§4, §6).
 
 ## 1. Why one package instead of two
 
@@ -106,9 +116,10 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-four built-ins) |
-| `src/ingestion/adapters/` | The thirty-four built-in decoders |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-five built-ins) |
+| `src/ingestion/adapters/` | The thirty-five built-in decoders |
 | `src/ingestion/rdf/` | The shared positioned Turtle reader, the R2RML mapping reader, the SKOS vocabulary reader with entailments, the SHACL shapes reader and the shared vocabulary probes for both domain projections |
+| `src/ingestion/rules/` | The RIF Core reader: Presentation Syntax lexer and parser, RIF/XML front-end, canonical formula tree, safeness and free-variable checks |
 | `src/ingestion/derived/` | Positioned readers for the derived inputs: shared JSON value helpers, the CodeGraph envelope reader, the agent-trace JSON/OTLP/JSONL reader and the OBO Graphs document reader |
 | `src/ingestion/owl/` | The shared OWL 2 structural model, Functional-Style and XML serialization parsers, and the OWL 2 Mapping to RDF Graphs mapper |
 | `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution, the positioned XML tree reader, the positioned RFC 8259 JSON reader, the block-subset YAML reader and the OKF v0.3 concept reader |
@@ -125,7 +136,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -138,17 +149,17 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — thirty-four built-in formats.** Twenty-five input families are in scope for the product
+**Input — thirty-five built-in formats.** Twenty-five input families are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
 (CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
-traces and Open Knowledge Format. Seventeen are implemented as graph/ontology/derived decoders
+traces and Open Knowledge Format. Eighteen are implemented as graph/ontology/derived decoders
 (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`,
-`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`), four as SPARQL
+`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`), four as SPARQL
 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus
 formats (`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`,
-`pdf`, `parquet`, `sql`) cover the table and document side — thirty-four built-in decoders in
+`pdf`, `parquet`, `sql`) cover the table and document side — thirty-five built-in decoders in
 total. The two derived-knowledge families,
 CodeGraph and agent behaviour traces, ship as `codegraph` and `agent-trace`; their meaning and
 boundaries remain documented in `docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`.
@@ -373,6 +384,41 @@ cases whose `create.sql` loads into SQLite with character columns only and whose
 unsupported feature: **4 matched** of 50 cases, 46 skipped (43 databases with non-character columns;
 3 cases whose maps are skipped: 2 `sqlQuery`, 1 graph map, 1 blank-node term map) — `tools/r2rml-suite.py`,
 `evidence/r2rml.json`.
+
+**RIF input.** `rif` reads RIF Core rules (W3C Recommendation 2013-02-05) in both concrete
+syntaxes into one canonical formula tree. The Presentation Syntax front-end (`src/ingestion/rules/rif.ts`)
+is a positioned lexer and recursive-descent parser for `Document`/`Prefix`/`Base`/`Import`/`Group`,
+`Forall`/`Exists`, `head :- body`, `And`/`Or`/`External`, atoms, frames, `List`, `Member` and the
+term forms (IRI, prefixed name, `_local`, `?variable`, typed/language-tagged literal, number,
+`(* … *)` comments); the RIF/XML front-end reuses `parseXml` (now taking the internal DTD entity
+declarations the official files carry for `&rif;`, `&xs;` and `&rdf;`) and projects `<Document>`
+and bare formula roots onto the same tree, so the two syntaxes compare sentence-for-sentence. The
+reader supplies the five implicit RIF-DTB §2.2.2 prefixes (`xs`, `rdf`, `rif`, `func`, `pred`),
+refuses a repeated prefix declaration, a reserved prefix rebound to another IRI and an undeclared
+prefix by name, resolves relative IRIs against `Base`, and checks safeness and free variables
+against the §6.1 binding patterns (`pred:iri-string` `(b,u)`/`(u,b)`, `pred:list-contains` `(b,u)`,
+least fixed point over conjunctions, each branch bound for a disjunction). A failed parse is a
+`decode-failed` refusal prefixed `rif:`. `src/ingestion/adapters/text/rif.ts` emits one `symbol`
+chunk for the directive block (`rifElement=directives`, `rifSyntax`, `rifPrefixes`/`rifImports`
+compact JSON, optional `rifBase`) and one `symbol` chunk per accepted sentence (`rifElement=rule`
+or `fact`, `rifIndex`, `rifQuantifier`, optional `rifVariables`, `rifSyntax`, and `rifHead`/
+`rifBody` or `rifFormula` as compact JSON). The detector scores `.rifps`/`.rifxml`/`.rif` at 0.97,
+a RIF root element bound to the RIF namespace (literally or through `&rif;`) or a Presentation
+Syntax `Document(` after comments at 0.96, while the W3C test metadata (test vocabulary) stays XML.
+Acceptance reads the W3C RIF Working Group Core v1.22 test corpus (245 files, 245/245 sha256): 77
+RIF/XML documents decode with **78 sentence chunks, 0 span-contract violations and 77/77 sentence
+sets equal to an independent ElementTree oracle** (11 import-only documents decode to a directives
+chunk with 20 `Import` records and no sentence, 33 bare formula roots included), 54 Presentation
+Syntax files decode directly and **21 bare conclusion fragments** are read in the sibling
+premise's directive scope and match the RIF/XML oracle (2 fragment files whose prefixes no sibling
+declares are refused with `undeclared prefix`), the 3 NegativeSyntaxTest inputs are refused by
+name in both syntaxes (`rule 1 is not safe: …`, `rule 1 has a free variable ?price`), 160/160
+corpus files are detected by hint 0.97 and 160/160 under `.rifxml` and by format hint, 127/160 by
+content (documents 124, fragments 3), 0/85 metadata/import/version files and 0/4 negative probes
+claimed, 2/2 positive probes (a Presentation document after a leading comment, a bare RIF/XML
+formula root) detected at 0.96, and two upstream XML authoring quirks (five decimal literals typed
+`xs:integer` in `Builtins_Time-premise.rif`, two double-encoded strings in
+`Builtins_String-premise.rif`) are recorded by name — `tools/rif-suite.py`, `evidence/rif.json`.
 
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,

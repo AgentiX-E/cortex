@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import type { SourceBlob } from '../spi/contracts.js';
 import { sliceCodePoints } from '../text/codepoints.js';
 import { xmlAdapter } from '../adapters/structured/xml.js';
+import { isXmlText, parseXml } from '../text/xml.js';
 
 const bytesOf = (text: string): Uint8Array => new TextEncoder().encode(text);
 const blobOf = (text: string): SourceBlob => ({
@@ -151,5 +152,33 @@ describe('xml adapter decode', () => {
       expect(outcome.refusals).toEqual([{ reason: 'decode-failed', detail }]);
       expect(outcome.chunks).toEqual([]);
     }
+  });
+});
+
+describe('parseXml entity declarations', () => {
+  it('decodes general entities supplied by an internal DTD subset in text and attributes', () => {
+    const root = parseXml(
+      '<Document xmlns="&rif;"><Const type="&xs;string">a &amp; b</Const></Document>',
+      { rif: 'http://www.w3.org/2007/rif#', xs: 'http://www.w3.org/2001/XMLSchema#' },
+    );
+    expect(root.name).toBe('Document');
+    expect(root.attrs.find((attr) => attr.name === 'xmlns')?.value).toBe(
+      'http://www.w3.org/2007/rif#',
+    );
+    const constElement = root.children.find((child) => !isXmlText(child) && child.name === 'Const');
+    expect(constElement !== undefined && !isXmlText(constElement)).toBe(true);
+    if (constElement === undefined || isXmlText(constElement)) return;
+    expect(constElement.attrs.find((attr) => attr.name === 'type')?.value).toBe(
+      'http://www.w3.org/2001/XMLSchema#string',
+    );
+    const text = constElement.children.find(isXmlText);
+    expect(text?.value).toBe('a & b');
+  });
+
+  it('rejects an undeclared entity and keeps the five XML entities fixed', () => {
+    expect(() => parseXml('<a>&rif;</a>')).toThrow('unknown entity "&rif;"');
+    const root = parseXml('<a>&amp;</a>', { amp: 'x' });
+    const text = root.children.find(isXmlText);
+    expect(text?.value).toBe('&');
   });
 });

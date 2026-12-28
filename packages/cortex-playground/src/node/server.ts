@@ -51,6 +51,7 @@ import type { CapabilityTile } from '../capability-map.js';
 import {
   renderCardsPage,
   renderOkfPage,
+  renderRifPage,
   renderPortalPage,
   renderR2rmlPage,
   renderShapesPage,
@@ -59,6 +60,7 @@ import {
 } from '../portal.js';
 import {
   renderOkfFormPage,
+  renderRifFormPage,
   renderR2rmlFormPage,
   renderShapesFormPage,
   renderStudioErrorPage,
@@ -72,6 +74,7 @@ import type { OntologyReasoning } from '../reasoning.js';
 import { materializeR2rml, readR2rml, readR2rmlTables } from '../r2rml.js';
 import type { R2rmlLift } from '../r2rml.js';
 import { readOkf } from '../okf.js';
+import { readRif } from '../rif.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
@@ -462,6 +465,15 @@ export function createPlaygroundHandler(
       sendHtml(res, renderOkfPage(await readOkf(file.fileName, file.bytes)));
       return;
     }
+    if (method === 'GET' && path === '/rif') {
+      sendHtml(res, renderRifFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/rif') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderRifPage(await readRif(file.fileName, file.bytes)));
+      return;
+    }
     if (method === 'GET' && path === '/r2rml') {
       sendHtml(res, renderR2rmlFormPage());
       return;
@@ -553,6 +565,15 @@ export function createPlaygroundHandler(
       }
       const reading = await readOkf(name, new Uint8Array(await readBody(req)));
       sendJson(res, 200, { okf: reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/rif') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'rif needs a non-blank name query parameter');
+      }
+      const reading = await readRif(name, new Uint8Array(await readBody(req)));
+      sendJson(res, 200, { rif: reading });
       return;
     }
     if (method === 'POST' && path === '/api/r2rml') {

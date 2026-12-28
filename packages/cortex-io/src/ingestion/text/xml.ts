@@ -90,7 +90,11 @@ export function isXmlText(child: XmlElement | XmlText): child is XmlText {
 }
 
 /** Decode XML entity and character references in text or an attribute value. */
-function decodeEntities(raw: string, at: number): string {
+function decodeEntities(
+  raw: string,
+  at: number,
+  named: Readonly<Record<string, string>> = NAMED_ENTITIES,
+): string {
   let out = '';
   let index = 0;
   while (index < raw.length) {
@@ -114,7 +118,7 @@ function decodeEntities(raw: string, at: number): string {
       }
       out += String.fromCodePoint(code);
     } else {
-      const mapped = NAMED_ENTITIES[body];
+      const mapped = named[body];
       if (mapped === undefined) xmlFail(`unknown entity "&${body};" at offset ${at + amp}`);
       out += mapped;
     }
@@ -144,8 +148,17 @@ function declarationEnd(text: string, from: number): number {
   return -1;
 }
 
-/** Parse the document into a tree of elements and decoded text nodes. */
-export function parseXml(text: string): XmlElement {
+/**
+ * Parse the document into a tree of elements and decoded text nodes. `entities` supplies the
+ * general entities an internal DTD subset declared (`<!ENTITY rif "http://www.w3.org/2007/rif#">`);
+ * the five XML entities are always known and keep their XML meaning.
+ */
+export function parseXml(
+  text: string,
+  entities: Readonly<Record<string, string>> = {},
+): XmlElement {
+  const named: Readonly<Record<string, string>> =
+    Object.keys(entities).length === 0 ? NAMED_ENTITIES : { ...entities, ...NAMED_ENTITIES };
   const stack: MutableElement[] = [];
   let root: MutableElement | undefined;
   let index = 0;
@@ -161,12 +174,12 @@ export function parseXml(text: string): XmlElement {
     const lt = text.indexOf('<', index);
     if (lt === -1) {
       const raw = text.slice(index);
-      addText(raw, decodeEntities(raw, index), index, text.length);
+      addText(raw, decodeEntities(raw, index, named), index, text.length);
       break;
     }
     if (lt > index) {
       const raw = text.slice(index, lt);
-      addText(raw, decodeEntities(raw, index), index, lt);
+      addText(raw, decodeEntities(raw, index, named), index, lt);
     }
     const cp = text.charAt(lt + 1);
     if (text.startsWith('<!--', lt)) {
@@ -244,7 +257,7 @@ export function parseXml(text: string): XmlElement {
       if (rawValue.includes('<')) xmlFail(`"<" is not allowed in attribute ${attrName}`);
       attrs.push({
         name: attrName,
-        value: decodeEntities(rawValue, valueStart),
+        value: decodeEntities(rawValue, valueStart, named),
         start: attrStart,
         end: valueEnd + 1,
       });

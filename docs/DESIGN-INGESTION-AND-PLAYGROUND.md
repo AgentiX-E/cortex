@@ -4,7 +4,7 @@
 `cortex-export` into one exchange package, `@agentix-e/cortex-io` (`packages/cortex-io/src/ingestion/`
 and `packages/cortex-io/src/export/`), with the same public symbols on its root barrel and on the
 `./ingestion` and `./export` subpaths. The ingestion and portal slices below are unchanged in content;
-references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 192: the two derived inputs join the registry — `codegraph` (neutral code-graph envelope v1) and `agent-trace` (OTel GenAI OTLP JSON, neutral envelope v1 and flat JSONL) — and the read-back suite decodes 3 third-party fixtures with 29 chunks, 0 refusals and 0 span-contract violations (§4, §12). Round 193: the SKOS and SHACL domain projections join the registry as `skos` and `shacl` over a shared positioned Turtle reader, and `tools/skos-shacl-suite.py` reads 8 Skosmos vocabularies plus the W3C SHACL core and SHACL 1.2 core suites (§4, §12). Round 194: the OBO Graphs decoder `obo-graphs` joins the registry over a block-subset YAML reader and a positioned document reader, `tools/obographs-suite.py` reads the seven official geneontology/obographs JSON/YAML example pairs, and the playground gains SKOS vocabulary and SHACL shape inspection pages and routes (§4, §7.10, §13). Round 195: the Open Knowledge Format input decoder `okf` joins the registry over an extended YAML reader (single-line flow collections, folded plain scalars across lines) and reads the 86 official OKF v0.3 bundle documents (59 concepts, 27 index/log files) with 316 chunks, 0 concept refusals and 59/59 isomorphic labels, and the playground gains an OKF concept inspection page and routes (§4, §7.11, §14). Round 196: the R2RML mapping decoder `r2rml` joins the registry over the positioned Turtle reader, reads the W3C RDB2RDF R2RML test-case mappings (63 documents: 57 decoded, 6 structurally refused by name, 69 triple maps, 57/57 label-equal to an independent rdflib projection), and the playground gains an R2RML mapping page with a CSV table-to-graph lift and their routes (§4, §7.12, §16). Round 169: `@agentix-e/cortex-ingestion` exists as
+references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 192: the two derived inputs join the registry — `codegraph` (neutral code-graph envelope v1) and `agent-trace` (OTel GenAI OTLP JSON, neutral envelope v1 and flat JSONL) — and the read-back suite decodes 3 third-party fixtures with 29 chunks, 0 refusals and 0 span-contract violations (§4, §12). Round 193: the SKOS and SHACL domain projections join the registry as `skos` and `shacl` over a shared positioned Turtle reader, and `tools/skos-shacl-suite.py` reads 8 Skosmos vocabularies plus the W3C SHACL core and SHACL 1.2 core suites (§4, §12). Round 194: the OBO Graphs decoder `obo-graphs` joins the registry over a block-subset YAML reader and a positioned document reader, `tools/obographs-suite.py` reads the seven official geneontology/obographs JSON/YAML example pairs, and the playground gains SKOS vocabulary and SHACL shape inspection pages and routes (§4, §7.10, §13). Round 195: the Open Knowledge Format input decoder `okf` joins the registry over an extended YAML reader (single-line flow collections, folded plain scalars across lines) and reads the 86 official OKF v0.3 bundle documents (59 concepts, 27 index/log files) with 316 chunks, 0 concept refusals and 59/59 isomorphic labels, and the playground gains an OKF concept inspection page and routes (§4, §7.11, §14). Round 196: the R2RML mapping decoder `r2rml` joins the registry over the positioned Turtle reader, reads the W3C RDB2RDF R2RML test-case mappings (63 documents: 57 decoded, 6 structurally refused by name, 69 triple maps, 57/57 label-equal to an independent rdflib projection), and the playground gains an R2RML mapping page with a CSV table-to-graph lift and their routes (§4, §7.12, §16). Round 197: the RIF Core rule decoder `rif` joins the registry over a positioned Presentation Syntax reader and a RIF/XML front-end (internal DTD entities), reads the W3C RIF Core v1.22 test corpus (245 files: 77 RIF/XML and 54 Presentation files, including 21 fragments composed in the sibling premise's scope, projecting equal to an independent ElementTree oracle, 3 NegativeSyntaxTest inputs refused by name in both syntaxes, 160/160 hint detection), and the playground gains a RIF rules inspection page and their routes (§4, §7.13, §17). Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -131,6 +131,7 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `shacl` | one `symbol` chunk per shape | `shaclElement`/`shapeId`/`shapeKind`, one label per SHACL predicate by local name (values sorted, `text@language`, lists as `( item … )`) | W3C SHACL over the same positioned Turtle reader: every subject stating a SHACL predicate or typed `sh:NodeShape`/`sh:PropertyShape`, excluding validation-report predicates and the SHACL 1.2 `sh:shape` data annotation; `sh:path` or `sh:PropertyShape` makes a property shape, a `sh:NodeShape` type makes a node shape, contradictions reported as `both`; unknown SHACL predicates and extensions carried verbatim; empty source, no triples or no shapes `empty`; prefix `shacl:` |
 | `r2rml` | one `symbol` chunk per TriplesMap | `r2rmlElement`/`triplesMapId`, `logicalTable`/`subject`/`predicateObjectMaps` as compact JSON, optional `subjectClass`/`subjectGraphs`/`r2rmlBase` | R2RML (W3C Recommendation 2012-09-27) over the positioned Turtle reader: `rr:tableName` or `rr:sqlQuery` with `rr:sqlVersion`, term maps (`rr:constant`/`rr:column`/`rr:template` with `rr:termType`/`rr:language`/`rr:datatype`/`rr:inverseExpression`), classes, graph maps, predicate-object maps with referencing object maps and join conditions; structurally invalid maps refused `r2rml: …`; content 0.96, `.r2rml.ttl`/`.r2rml` hint 0.97; plain Turtle, manifests and direct-mapping graphs stay `turtle` |
 | `okf` | one `block` concept chunk (the frontmatter span), one `symbol` chunk per `sources[]` entry, one `block` per body region (`preamble` or `section-M`) | concept: `okfElement`/`okfType`/`trustTier` + optional `title`/`description`/`resource`/`tags`/`status`/`supersededBy`/`staleAfter`/`generatedBy`/`generatedAt`/`verifiedBy`/`verifiedAt`/`runtime`/`parameters`/`computation`/`executorResource`/`executorReceipt`/`attesterResource`/`usageFrom`/`usageTo`; source: `sourceIndex`/`sourceResource` + optional `sourceId`/`sourceTitle`/`sourceAuthor`/`sourceUsageCount`/`sourceLastModified`/`sourceUsageFrom`/`sourceUsageTo`; region: `region`/`link` or `heading`/`level`/`links` | OKF v0.3 frontmatter (first-line `---`, next `---`, YAML mapping, `type` required, duplicate keys refused) over `src/ingestion/text/yaml.ts` (single-line flow collections now supported, plain scalars fold across deeper-indented continuation lines); §5 provenance/trust/lifecycle fields, §11.2 scalar-as-list coercion for `tags`/`sources`/`verified`/`parameters` (`tags` never split on commas), RFC 3339 date or offset date-time timestamps, trust tier `unverified`/`machine-confirmed`/`human-reviewed`, `sources[]` entries missing a `resource` refused individually and kept in ordinal order; body split into `preamble` and `# … ######` sections with `[text](target)` link targets (fragments dropped, images and reference-style links excluded); `index.md`/`log.md` and any file without an OKF frontmatter concept are not claimed (`okf` content 0.97, `.okf.md` hint 0.98) |
+| `rif` | one `symbol` chunk for the directive block (`rifElement=directives`) and one per accepted sentence (`rifElement=rule` or `fact`) | directives: `rifSyntax`, `rifPrefixes`/`rifImports` as compact JSON, optional `rifBase`; sentence: `rifIndex`, `rifQuantifier`, optional `rifVariables`, `rifSyntax`, `rifHead`/`rifBody` (rule) or `rifFormula` (fact) as compact JSON | RIF Core (W3C Recommendation 2013-02-05) in both concrete syntaxes: Presentation Syntax (positioned lexer and recursive-descent parser) and RIF/XML over `parseXml` with internal DTD entity declarations (`&rif;`/`&xs;`/`&rdf;`), one canonical formula tree for both; implicit RIF-DTB §2.2.2 prefixes (`xs`/`rdf`/`rif`/`func`/`pred`), repeated declaration and reserved prefix rebinding refused, `Base` resolution, safeness and free-variable checks against the §6.1 binding patterns (`pred:iri-string` `(b,u)`/`(u,b)`, `pred:list-contains` `(b,u)`); `.rifps`/`.rifxml`/`.rif` hint 0.97, RIF root bound to the RIF namespace or a Presentation `Document(` after comments 0.96; test metadata XML, RDF and Turtle files stay theirs |
 | `codegraph` | one `symbol` chunk per node and per edge, one `block` for the header | node: `symbolId`/`qualifiedName`/`kind`/`language`/`file`/line and column ranges/`signature`/`doc`; edge: `source`/`target`/`kind`/`resolution`/`confidence`/`resolvedBy`/`callSite*` | Neutral code-graph envelope v1 (`schemaVersion: 1`): optional header (`generatedBy`/`language`/`repo`/`revision`/`generatedAt`), `nodes[]` and `edges[]`; document defects (non-object root, unsupported `schemaVersion`, non-array `nodes`/`edges`, duplicate id, `endLine` before `startLine`, wrong field types) refused `codegraph: …`; a bad node/edge refused individually; success labels carry `graphElement` (`header`/`node`/`edge`) and `repo`/`revision`; empty source or no units `empty` |
 | `agent-trace` | one `row` per span, one `block` header for JSON documents | `ordinal`/`traceId`/`spanId`/`parentSpanId`/`operation`/`status`/`durationMs` | OpenTelemetry GenAI spans in OTLP JSON (`resourceSpans[].scopeSpans[].spans[]`), neutral envelope v1 (`traceId` + `spans[]`) or flat JSONL (one span per line); header counts spans/traces/errors/orphans, sums tokens, spans wall-clock duration and reports `contentOmitted`; a `parentSpanId` absent from the span set sets `orphan=true`; content attributes (`gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, `input.value`, …) are never copied into labels/cells, only counted; every unit is `contentLevel=metadata` and keeps raw span text as the anchored slice; document defects and unparsable lines refused `agent-trace: …`, bad spans refused individually; empty source or no spans `empty` |
 | `srx`        | one `block` for the `<head>` variables, one `row` chunk per `<result>` | variable name → term text; per-cell `<var>.kind` (`uri`/`bnode`/`literal`/`triple`) + `.datatype`/`.language`/`.direction` | W3C SPARQL 1.1 XML results: `<sparql>` root, `<head>`/`<variable>`/`<link>`, `<boolean>` for `ASK`, `<binding>` with `<uri>`/`<bnode>`/`<literal>`/nested `<triple>` (RDF 1.2, printed `<<( s p o )>>`); malformed XML or structure refused as `srx: <detail>` (unclosed element named from the stack) |
@@ -851,12 +852,12 @@ default) and returns `{ url, port, close }`. Routes:
 | --- | --- |
 | `GET /` | the capability-map page (`renderPortalPage`, denying CSP) |
 | `GET /api/capabilities` | `{ tiles }` |
-| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (34 input formats with version, capabilities, detector/connector/binding flags) |
+| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (35 input formats with version, capabilities, detector/connector/binding flags) |
 | `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
 | `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
-| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 34 built-in input formats |
+| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 35 built-in input formats |
 | `POST /upload` | multipart form (one `file` part) → `readUpload` → HTML extraction page; a blank part renders the same refusal as `POST /api/upload` |
 | `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
 | `GET /vocabulary` | the no-script SKOS vocabulary form page (`renderVocabularyFormPage`, `form-action 'self'`) |
@@ -867,10 +868,13 @@ default) and returns `{ url, port, close }`. Routes:
 | `POST /r2rml` | multipart form (`file`, optional repeated `tables` CSV files) → `readR2rml`, and when tables are given `readR2rmlTables` + `materializeR2rml` → HTML R2RML mapping page (`renderR2rmlPage`) |
 | `GET /okf` | the no-script OKF concept form page (`renderOkfFormPage`, `form-action 'self'`) |
 | `POST /okf` | multipart form (one `file` part) → `readOkf` → HTML OKF concept page (`renderOkfPage`) |
+| `GET /rif` | the no-script RIF rules form page (`renderRifFormPage`, `form-action 'self'`) |
+| `POST /rif` | multipart form (one `file` part) → `readRif` → HTML RIF rules page (`renderRifPage`) |
 | `POST /api/vocabulary?name=…` | body bytes → `readVocabulary(name, bytes)` → `{ vocabulary }`; a missing or blank name is 400 |
 | `POST /api/shapes?name=…` | body bytes → `readShapes(name, bytes)` → `{ shapes }`; a missing or blank name is 400 |
 | `POST /api/r2rml?name=…` | body bytes → `readR2rml(name, bytes)` → `{ r2rml }`; a missing or blank name is 400 (`r2rml needs a non-blank name query parameter`) |
 | `POST /api/okf?name=…` | body bytes → `readOkf(name, bytes)` → `{ okf }`; a missing or blank name is 400 (`okf needs a non-blank name query parameter`) |
+| `POST /api/rif?name=…` | body bytes → `readRif(name, bytes)` → `{ rif }`; a missing or blank name is 400 (`rif needs a non-blank name query parameter`) |
 
 Both approval routes answer `content-type: text/event-stream`, with one `data: <event>` line per
 event, LF framing and the response closed after the terminal event — the framing of the AG-UI HTTP
@@ -1289,6 +1293,45 @@ materialisation cases lifted to exactly the mapped triples). **What this is stil
 execution (`rr:sqlQuery` is read and skipped by the lift), no graph-map, blank-node or referencing
 object-map materialisation, no R2RML-to-RML extension (CSV/JSON/XML logical sources are RML, not
 R2RML), no interactive mapping editor, no authentication or multi-tenant isolation on the routes.
+
+### 7.13 RIF rules inspection, as wired in round 197
+
+**What it does.** `src/rif.ts` projects the `rif` decoder labels into one reading. `rifOf(chunks)`
+returns `{ syntax?, prefixes, base?, imports, sentences, otherChunks }`: the directive chunk carries
+the prefixes, base IRI and imports, each accepted sentence carries its index, element, quantifier,
+variables and its rule head/body or fact formula parsed from compact JSON into the canonical formula
+tree (terms `v`/`c`/`l`/`call`; formulas `atom`/`ext`/`frame`/`eq`/`member`/`and`/`or`/`implies`/
+`forall`/`exists`). `rifOf` validates every tree with exact keys and throws named errors for a
+malformed label or tree, an unknown element, term or formula kind, quantifier, syntax or sentence
+index, mixed syntaxes, a duplicate directive chunk or sentence index, and a rule/fact carrying the
+other element's formula labels; foreign chunks are counted in `otherChunks`. `readRif(fileName,
+bytes)` wraps `readStructured(..., 'rif')` and returns `{ ok: true, fileName, formatId, ...projection,
+refusals }` or `{ ok: false, fileName, refusals }`.
+
+The view module `src/rif-view.ts` (`rifComponent`) draws the closed summary of format, syntax,
+prefix, import, sentence, rule, fact, quantified-sentence and other-chunk counts with syntax,
+`no sentences`, `no quantifiers`, quantified, imports, `refused` and `no refusals` badges (source
+text never enters the tree). `renderRifPage` in `portal.ts` prints the prefix table, base IRI and
+import list, one card per rule (index, quantifier and variables, pretty-printed head and body) and
+one card per fact (quantifier, variables and pretty-printed formula), with terms printed as
+`<iri>`, `_local`, JSON-quoted strings, bare numeric literals, `"text"@lang`, `"text"^^<datatype>`,
+`List(…)` and `op(args)` and formulas as `Atom(args)`, `External(…)`, `obj[key -> value]`, `l = r`,
+`o # c`, `And(…)`/`Or(…)`, `(h :- b)` and `Forall`/`Exists ?v (…)`; every value is escaped, with
+`No RIF sentence was decoded.` for an import-only or empty accepted reading and `The file did not
+decode.` plus its refusals for a refused upload.
+
+**Routes and navigation.** `GET /rif` renders the no-script form page (`renderRifFormPage`,
+`STUDIO_CSP` with `form-action 'self'`), and `renderStudioPage()` links to it. `POST /rif` reads a
+multipart `file` upload and answers the rendered page. `POST /api/rif?name=` takes raw bytes
+(1 MiB cap) and answers `{ rif }`, with a missing or blank `name` a named 400 (`rif needs a
+non-blank name query parameter`).
+
+**External frame (cited as the frame, not a benchmark).** The W3C RIF Core Dialect Recommendation
+(2013-02-05), the RIF-BLD Presentation Syntax and the RIF-DTB §2.2 symbols, and the W3C RIF Working
+Group Test Cases Core v1.22 archive, read back by `tools/rif-suite.py` and committed as
+`cortex-docs/evidence/rif.json` (245 files, 80 `.rif`, 80 `.rifps`). **What this is still not.** No
+rule execution, no `Import` resolution or entailment checking, no RIF-BLD/PRD/FLD constructs outside
+Core, no SWRL translation, no rule editor, no authentication or multi-tenant isolation on the routes.
 
 ## 8. What we deliberately do not replicate
 
@@ -1857,3 +1900,48 @@ question is the portal's floor until the LLM proposer path is wired.
   views in the portal; trace-body opt-in; server authentication and multi-tenant isolation; full
   table-to-graph lifting (only the character-column R2RML subset without `sqlQuery`, graph maps,
   referencing objects or blank-node maps), batch conversion and the LLM proposer path.
+
+## 17. Status after round 197
+
+- Packages: `cortex-io` — 104 source files, 937 tests in 69 test files (package mean
+  99.93/99.72/100.00/99.94), the new modules (`rules/rif.ts`, `adapters/text/rif.ts`) at
+  100/100/100/100; 33 new tests in `rif.test.ts` plus the built-in format count in `okf.test.ts`
+  and the shared-XML cases in `xml.test.ts`; `rifAdapter` registered after `okfAdapter` as the
+  35th built-in format and exported from `src/ingestion/index.ts` with the reader (`readRif`,
+  `startsRifPresentation`, `startsRifXml`). `cortex-playground` — 354 tests in 31 test files
+  (+22 tests, +2 files: `rif.test.ts` 10 tests, `rif-view.test.ts` 8 tests, studio and route
+  suites 4), `/api/formats` and the studio format list at 35; `rif.ts` and `rif-view.ts` at
+  100/100/100/100, package mean 99.92/99.79/100.00/100.00. Whole tree 11,959 tests in 639 files
+  across seven packages (+57 tests, +3 files).
+- RIF read-back (`tools/rif-suite.py`, committed as `evidence/rif.json` in `cortex-docs`): 245
+  W3C RIF Core v1.22 suite files (80 XML, 80 Presentation Syntax, 85 other; sha256 245/245). XML
+  decodes 77 documents (11 import-only, 33 bare roots) with 77/77 sentence sets equal to the
+  oracle and 3 negatives refused by name; Presentation reads 47 documents and 33 bare fragments: 54 files
+  decode directly, 21 bare fragments are mended inside an enclosing `Document(Group(...))` and
+  all 21 equal the oracle, 2 are refused for an undeclared prefix, and the same 3 negatives
+  are refused in both syntaxes. The decoded corpus holds 30 rules, 48 facts and 20 quantified sentences, 0 span
+  violations, 0 directive mismatches, 2 upstream XML quirk files recorded by name and 0 other
+  mismatches; detection: 127 by content (124 documents, 3 fragments), 160 by name hint, 160 by
+  `.rifxml`, 160 by format hint, 0 non-RIF claims among 85 other files, 0 synthetic claims, 2/2
+  positive probes (commented Presentation, bare XML formula root) detected at 0.96, 29 refusals;
+  `test_rif_suite.py` (16 tests) pins the helpers, the option matrix and the reading.
+- Portal: `GET`/`POST /rif` delegates to `src/rif.ts` (`readRif`, pure `rifOf`) and renders
+  `src/rif-view.ts` plus the portal page: summary metrics, prefix table, base IRI, imports,
+  Rules and Facts cards whose formula text prints the portable RIF form, refusal list and the
+  no-sentence state; `POST /api/rif?name=` answers the JSON reading and refuses a blank name
+  with 400. Unsafe documents (`free variable ?x`) are refused, not rendered.
+- Gates: export census 3,389 exports / 1,989 with caller / 1,400 orphans in 34 groups (baseline
+  rebuilt; `RifTerm`, `RifFormula`, `RifPair`, `RifPrefix`, `RifImport`, `RifQuantifier`,
+  `RifSyntax`, `RifPairView`, `RifRuleView`, `RifFactView`, `RifProjection` and `rifOf` recorded
+  with reasons; `XSD_NS` and `RDF_NS` made module-private); `entry-guard` budgets 1,129 KiB
+  (`src/index.ts`) and 1,001 KiB (`src/ingestion/index.ts`) against measured 1,071,688 B (104
+  files) / 949,759 B (83 files); `install-smoke` 7 packages / 1,494 files / 6,063 KiB
+  (`cortex-io` 315 files, 781 KiB; `cortex-playground` 105 files, 232 KiB); `coverage:gate` 462
+  files on four dimensions (29 exempt, 0 ratcheted); `manual:check` 11 pages / 111 examples;
+  `docs:crosscheck` 82/83 (1 skipped, 411 documents); `test:tools` 4,832 passed / 50 skipped /
+  331 subtests; `guard:shacl` recorded readings hold for core and core12; `pnpm check` exit 0.
+- Not yet: SWRL, Common Logic/KIF, Topic Maps XTM, RuleML, BioPAX, DSN and Wiki input decoders
+  (the RIF/SWRL family is half done: RIF Core landed, SWRL did not); RIF rule execution, import
+  resolution and entailment (the reader records imports without fetching them), RIF-BLD/PRD/FLD;
+  interactive concept-tree and SHACL validation report views in the portal; trace-body opt-in;
+  server authentication and multi-tenant isolation; batch conversion and the LLM proposer path.

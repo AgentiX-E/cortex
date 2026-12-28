@@ -5,10 +5,10 @@ idempotent human approvals, the AG-UI run surface that carries an approval pause
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
 person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
-warnings), SKOS vocabulary, SHACL shape, R2RML mapping and OKF concept inspection views, an upload-to-export conversion route,
+warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept and RIF rule inspection views, an upload-to-export conversion route,
 and — on the `./node` subpath — a file backed approval queue and card store plus an HTTP/SSE server
 that serves the capability map, upload readings, the memory-card replica, knowledge questions,
-ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping and OKF concept readings, upload conversion
+ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept and RIF rule readings, upload conversion
 and the two approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
@@ -198,13 +198,14 @@ the request handler; `startPlaygroundServer(options)` listens (port 0 by default
 `POST /api/approvals/:id/decisions` resumed run streamed after `validateResume` and
 `resolveApproval`, `POST /api/convert?name=` converts an uploaded file to an export format,
 `GET /api/export` renders the capability map as an exported document, and the no-script studio
-page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 34 built-in
+page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 35 built-in
 input formats; `GET`/`POST /vocabulary` and `GET`/`POST /shapes` serve the SKOS vocabulary and
 SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` /
 `POST /api/shapes?name=` answer `{vocabulary}` / `{shapes}` from raw bytes;
 `GET`/`POST /r2rml` serve the R2RML mapping page (form and multipart result, optionally lifting
 uploaded CSV tables to triples) and `POST /api/r2rml?name=` answers `{r2rml}`; `GET`/`POST /okf`
-serve the OKF concept page (form and multipart result) and `POST /api/okf?name=` answers `{okf}`. The root
+serve the OKF concept page (form and multipart result) and `POST /api/okf?name=` answers `{okf}`; `GET`/`POST /rif`
+serve the RIF rules page (form and multipart result) and `POST /api/rif?name=` answers `{rif}`. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -272,7 +273,7 @@ unmatchable `Accept` 406; a missing `Accept` header is treated as `*/*`.
 `GET /studio` serves the upload and convert conversions without script under a strict CSP
 (`default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'`): two
 multipart forms, one for `/upload` and one for `/convert` whose format `<select>` comes from
-`exportMetadata()` plus an `auto` first option, and a no-script list of the 34 built-in input
+`exportMetadata()` plus an `auto` first option, and a no-script list of the 35 built-in input
 formats from `createBuiltinRegistry().capabilities()`. `GET /api/formats` returns those same
 capability rows as JSON (`formatId`, `version`, `capabilities`, detector/connector/binding flags)
 so a host discovers the extraction surface without scraping HTML. `POST /upload` and
@@ -516,3 +517,25 @@ and `renderR2rmlPage` prints each triple map card, the base IRI, refusal details
 and skipped maps escaped, with `No R2RML triple map was decoded.` for a mapping without one. The
 page shows the mapping as written: it does not execute SQL, evaluate joins or materialise graph
 maps.
+
+## RIF rules inspection
+
+`readRif(fileName, bytes)` ingests a RIF Core document through the built-in registry and projects
+the `rif` decoder's labelled chunks into one reading: the document's optional syntax (Presentation
+or XML), prefix list, base IRI, import list and its rules and facts in document order, with each
+sentence carrying its index, quantifier, quantified variables and the pretty-printable canonical
+formula tree for its head/body or formula. `rifOf(chunks)` is the pure projection: it validates
+every term (`v`/`c`/`l`/`call`) and formula (`atom`/`ext`/`frame`/`eq`/`member`/`and`/`or`/
+`implies`/`forall`/`exists`) with exact keys and throws named errors for a malformed label or tree,
+an unknown element, term or formula kind, quantifier, syntax or sentence index, mixed syntaxes, a
+duplicate directive chunk or sentence index and a rule/fact carrying the other element's formula
+labels; chunks without `rifElement` are counted as foreign. A document the decoder refused returns
+`{ ok: false, refusals }`.
+
+`rifComponent` is the closed summary (format, syntax, prefixes, imports, sentences, rules, facts,
+quantified sentences and other chunks, with syntax, `no sentences`, `no quantifiers`, quantified,
+imports, `refused` and `no refusals` badges) and `renderRifPage` prints the prefix table, base IRI,
+import list, a rule card per rule (index, quantifier and variables, head and body) and a fact card
+per fact (index, quantifier and variables, formula), all escaped, with `No RIF sentence was
+decoded.` for an import-only or empty reading. The page shows the rules as written: it does not
+execute them, resolve imports or judge entailment.

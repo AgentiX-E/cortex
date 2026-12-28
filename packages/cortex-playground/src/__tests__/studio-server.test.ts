@@ -548,6 +548,114 @@ describe('okf routes', () => {
   });
 });
 
+const RIF_DOC = [
+  'Document(',
+  '  Prefix(ex <http://example.org/#>)',
+  '  Group(',
+  '    Forall ?x (ex:ok(?x) :- ex:q(?x))',
+  '  )',
+  ')',
+].join('\n');
+
+describe('rif routes', () => {
+  it('serves the no-script RIF form and reads a multipart upload', async () => {
+    const server = await serve();
+    const page = await fetch(`${server.url}/rif`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const formHtml = await page.text();
+    expect(formHtml).toContain('action="/rif"');
+    expect(formHtml).toContain('<input type="file" name="file" required>');
+    expect(formHtml).not.toContain('<script');
+
+    const form = new FormData();
+    form.set('file', new Blob([RIF_DOC], { type: 'text/plain' }), 'rules.rifps');
+    const response = await fetch(`${server.url}/rif`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await response.text();
+    expect(html).toContain('<h1>RIF rules</h1>');
+    expect(html).toContain('<p class="pg-file">rules.rifps</p>');
+    expect(html).toContain('<h3>Rule 1 <span class="pg-kind">forall ?x</span></h3>');
+    expect(html).toContain('<code>&lt;http://example.org/#ok&gt;(?x)</code>');
+    expect(html).toContain('<td><code>ex</code></td>');
+  });
+
+  it('shows the empty state for a non-RIF upload and refuses a missing file', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set('file', new Blob([TURTLE], { type: 'text/turtle' }), 'plain.ttl');
+    const plain = await fetch(`${server.url}/rif`, { method: 'POST', body: form });
+    expect(plain.status).toBe(200);
+    const html = await plain.text();
+    expect(html).toContain('No RIF sentence was decoded.');
+
+    const missing = await postRaw(`${server.url}/rif`, rawForm(rawPart('note', 'x')));
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { error: string }).error).toBe(
+      'the form needs a "file" field',
+    );
+  });
+
+  it('answers the JSON rif route for bytes and refuses a blank name', async () => {
+    const server = await serve();
+    const ok = await fetch(`${server.url}/api/rif?name=${encodeURIComponent('rules.rifps')}`, {
+      method: 'POST',
+      body: RIF_DOC,
+    });
+    expect(ok.status).toBe(200);
+    const payload = (await ok.json()) as {
+      rif: {
+        ok: boolean;
+        fileName: string;
+        formatId: string;
+        syntax?: string;
+        prefixes: { name: string; iri: string }[];
+        imports: { location: string; profile?: string }[];
+        sentences: { index: string; element: string; quantifier: string; variables: string[] }[];
+      };
+    };
+    expect(payload.rif.ok).toBe(true);
+    expect(payload.rif.fileName).toBe('rules.rifps');
+    expect(payload.rif.formatId).toBe('rif');
+    expect(payload.rif.syntax).toBe('presentation');
+    expect(payload.rif.prefixes).toEqual([{ name: 'ex', iri: 'http://example.org/#' }]);
+    expect(payload.rif.imports).toEqual([]);
+    expect(payload.rif.sentences).toEqual([
+      {
+        index: '1',
+        element: 'rule',
+        quantifier: 'forall',
+        variables: ['x'],
+        head: expect.anything(),
+        body: expect.anything(),
+      },
+    ]);
+
+    const refused = await fetch(`${server.url}/api/rif?name=bad.rifps`, {
+      method: 'POST',
+      body: 'Document(Group(',
+    });
+    expect(refused.status).toBe(200);
+    const refusedPayload = (await refused.json()) as {
+      rif: { ok: boolean; refusals: { reason: string }[] };
+    };
+    expect(refusedPayload.rif.ok).toBe(false);
+    expect(refusedPayload.rif.refusals[0]?.reason).toBe('decode-failed');
+
+    for (const query of ['', '?name=', '?name=%20']) {
+      const bad = await fetch(`${server.url}/api/rif${query}`, {
+        method: 'POST',
+        body: 'x',
+      });
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toBe(
+        'rif needs a non-blank name query parameter',
+      );
+    }
+  });
+});
+
 const R2RML_DOC = [
   '@prefix rr: <http://www.w3.org/ns/r2rml#> .',
   '@prefix ex: <http://example.org/> .',
