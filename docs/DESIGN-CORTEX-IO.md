@@ -381,7 +381,7 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 100 source files, 891 tests (784 ingestion + 107 export) in 67 test
+- `packages/cortex-io` — 100 source files, 892 tests (785 ingestion + 107 export) in 67 test
   files, 95/95/95/95 per-file coverage or better on every gated file (package mean
   99.93/99.74/100.00/99.94), 100/100/100/100 on the JSON-LD reader, the XML tree
   reader, the five SPARQL result modules, the six RDFa modules, the five OWL 2 modules, the five
@@ -449,8 +449,8 @@ injected port the host supplies, not a runtime dependency added to this package 
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
   are portable closures with no `node:` builtin; round 195 rebudgets the first two by the 1.08 rule
-  from the new readings — `src/index.ts` 100 files, 996,219 B (972 KiB) → 1,049 KiB, and
-  `src/ingestion/index.ts` 79 files, 874,290 B (853 KiB) → 921 KiB.
+  from the new readings — `src/index.ts` 100 files, 996,519 B (972 KiB) → 1,049 KiB, and
+  `src/ingestion/index.ts` 79 files, 874,590 B (853 KiB) → 921 KiB.
 - `install-smoke`: the tarball installs and carries no tests (`cortex-io` 303 files, 729 KiB;
   `cortex-playground` 93 files, 191 KiB; 7 packages, 1,470 files, 5,969 KiB).
 

@@ -1730,7 +1730,7 @@ question is the portal's floor until the LLM proposer path is wired.
 
 ## 15. Status after round 195
 
-- Packages: `cortex-io` — 100 source files, 891 tests (784 ingestion / 107 export) in 67 test
+- Packages: `cortex-io` — 100 source files, 892 tests (785 ingestion / 107 export) in 67 test
   files, per-file coverage ≥95 on all four dimensions (package mean 99.93/99.74/100.00/99.94), the
   new modules (`text/okf.ts`, `adapters/text/okf.ts`) and the extended `text/yaml.ts` at
   100/100/100/100; 27 new tests in two files (`okf.test.ts` 22, `yaml.test.ts` 20); `okfAdapter`
@@ -1739,8 +1739,8 @@ question is the portal's floor until the LLM proposer path is wired.
   scalars across deeper-indented continuation lines (empty lines skipped, folded to one space).
   `cortex-playground` — 308 tests in 27 test files (22 new tests in two new files `okf`,
   `okf-view` plus the extended studio and route suites), `/api/formats` and the studio format list
-  at 33; every playground source file stays at 100/100/100/100. Whole tree 11,867 tests in 633
-  files across seven packages (+49 tests, +3 files).
+  at 33; every playground source file stays at 100/100/100/100. Whole tree 11,868 tests in 633
+  files across seven packages (+50 tests, +3 files).
 - OKF read-back (`tools/okf-suite.py`, committed as `evidence/okf.json` in `cortex-docs`): 86
   official OKF v0.3 bundle documents (4 bundles plus the reference bundle; 59 concepts, 27
   `index.md`/`log.md` files; sha256 86/86) decode with 316 chunks (59 concept, 68 source, 189
@@ -1756,7 +1756,7 @@ question is the portal's floor until the LLM proposer path is wired.
   `trustTierOf`, `OkfProjection`, `OkfVerifiedEvent`, `okfOf` recorded with reasons,
   `YamlSyntaxError` retired; the ingestion record type carries the `Record` suffix so it does not
   share the census identity of the export model's `OkfVerification`); `entry-guard` budgets 1,049 KiB (`src/index.ts`) and 921 KiB
-  (`src/ingestion/index.ts`) against measured 996,219 B (100 files) / 874,290 B (79 files);
+  (`src/ingestion/index.ts`) against measured 996,519 B (100 files) / 874,590 B (79 files);
   `install-smoke` 7 packages / 1,470 files / 5,969 KiB (`cortex-io` 303 files, 729 KiB;
   `cortex-playground` 93 files, 191 KiB); `coverage:gate` 454 files on four dimensions (29 exempt,
   0 ratcheted); `manual:check` 11 pages / 111 examples; `docs:crosscheck` 82/83 (1 skipped, 411

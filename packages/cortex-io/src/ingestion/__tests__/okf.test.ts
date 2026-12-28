@@ -390,6 +390,15 @@ describe('body sections and links', () => {
     expect(linkTargetsOf('[unclosed](x.md')).toEqual([]);
   });
 
+  it('scans bracket runs without backtracking and keeps the same link grammar', () => {
+    expect(linkTargetsOf('[[a]](x.md)')).toEqual([]);
+    expect(linkTargetsOf('[a][b](c.md)')).toEqual(['c.md']);
+    expect(linkTargetsOf('[a](x.md) ![b](y.png) [c](z.md)')).toEqual(['x.md', 'z.md']);
+    expect(linkTargetsOf('[unclosed')).toEqual([]);
+    expect(linkTargetsOf('['.repeat(20000) + '](')).toEqual([]);
+    expect(linkTargetsOf('[x]'.repeat(5000))).toEqual([]);
+  });
+
   it('skips a body that is empty or only blank lines', () => {
     expect(readingOf('---\ntype: Metric\n---').sections).toEqual([]);
     expect(readingOf('---\ntype: Metric\n---\n\n\n').sections).toEqual([]);

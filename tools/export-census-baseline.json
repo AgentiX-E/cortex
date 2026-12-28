@@ -1395,11 +1395,11 @@
     "cortex-io: ZipRead (packages/cortex-io/src/ingestion/archive/zip.ts:40)",
     "cortex-io: decodeJsonLd (packages/cortex-io/src/ingestion/adapters/structured/jsonld.ts:165)",
     "cortex-io: detectHost (packages/cortex-io/src/ingestion/adapters/structured/rdfa.ts:101)",
-    "cortex-io: linkTargetsOf (packages/cortex-io/src/ingestion/text/okf.ts:307)",
-    "cortex-io: readOkfBytes (packages/cortex-io/src/ingestion/text/okf.ts:541)",
+    "cortex-io: linkTargetsOf (packages/cortex-io/src/ingestion/text/okf.ts:306)",
+    "cortex-io: readOkfBytes (packages/cortex-io/src/ingestion/text/okf.ts:547)",
     "cortex-io: resolveAgainstBase (packages/cortex-io/src/ingestion/jsonld/context.ts:77)",
     "cortex-io: sniffDelimited (packages/cortex-io/src/ingestion/adapters/structured/delimited.ts:74)",
-    "cortex-io: trustTierOf (packages/cortex-io/src/ingestion/text/okf.ts:267)",
+    "cortex-io: trustTierOf (packages/cortex-io/src/ingestion/text/okf.ts:266)",
     "cortex-io: visibleText (packages/cortex-io/src/ingestion/adapters/text/html.ts:250)"
    ]
   },
@@ -7549,7 +7549,7 @@
    "packages/cortex-io/src/export/formats/jsonld.ts:82"
   ],
   "cortex-io: linkTargetsOf": [
-   "packages/cortex-io/src/ingestion/text/okf.ts:307"
+   "packages/cortex-io/src/ingestion/text/okf.ts:306"
   ],
   "cortex-io: nquadsDocument": [
    "packages/cortex-io/src/export/formats/ntriples.ts:33"
@@ -7576,7 +7576,7 @@
    "packages/cortex-io/src/export/formats/rdfxml.ts:104"
   ],
   "cortex-io: readOkfBytes": [
-   "packages/cortex-io/src/ingestion/text/okf.ts:541"
+   "packages/cortex-io/src/ingestion/text/okf.ts:547"
   ],
   "cortex-io: renderOwlFunctional": [
    "packages/cortex-io/src/export/formats/owl.ts:321"
@@ -7621,7 +7621,7 @@
    "packages/cortex-io/src/export/formats/sparql.ts:96"
   ],
   "cortex-io: trustTierOf": [
-   "packages/cortex-io/src/ingestion/text/okf.ts:267"
+   "packages/cortex-io/src/ingestion/text/okf.ts:266"
   ],
   "cortex-io: tsvDocument": [
    "packages/cortex-io/src/export/formats/tabular.ts:52"

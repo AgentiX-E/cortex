@@ -124,7 +124,6 @@ const HEADING = /^(#{1,6})\s+(.+?)\s*$/;
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const DATE_TIME =
   /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:([Zz])|([+-])(\d{2}):(\d{2}))$/;
-const LINK = /!?\[([^\]]*)\]\(([^)]*)\)/g;
 
 function linesOf(text: string): TextLine[] {
   const lines: TextLine[] = [];
@@ -306,18 +305,26 @@ function compareCodePoints(left: string, right: string): number {
  */
 export function linkTargetsOf(text: string): string[] {
   const targets = new Set<string>();
-  LINK.lastIndex = 0;
-  let match = LINK.exec(text);
-  while (match !== null) {
-    if (match[0].startsWith('!')) {
-      match = LINK.exec(text);
+  let position = 0;
+  while (position < text.length) {
+    const open = text.indexOf('[', position);
+    if (open === -1) break;
+    const close = text.indexOf(']', open + 1);
+    if (close === -1) break;
+    if (text[close + 1] !== '(') {
+      // Every bracket before this one closes here too, so none of them can open a link.
+      position = close + 1;
       continue;
     }
-    const inner = (match[2] as string).trim();
+    const end = text.indexOf(')', close + 2);
+    if (end === -1) break;
+    position = end + 1;
+    if (open > 0 && text[open - 1] === '!') continue;
+    const inner = text.slice(close + 2, end).trim();
     let raw: string;
     if (inner.startsWith('<')) {
-      const close = inner.indexOf('>');
-      raw = close === -1 ? inner : inner.slice(1, close);
+      const angle = inner.indexOf('>');
+      raw = angle === -1 ? inner : inner.slice(1, angle);
     } else {
       const space = inner.search(/\s/);
       raw = space === -1 ? inner : inner.slice(0, space);
@@ -325,7 +332,6 @@ export function linkTargetsOf(text: string): string[] {
     const hash = raw.indexOf('#');
     const target = hash === -1 ? raw : raw.slice(0, hash);
     if (target !== '') targets.add(target);
-    match = LINK.exec(text);
   }
   return [...targets].sort(compareCodePoints);
 }
