@@ -50,6 +50,7 @@ import type { CardReplica } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
 import {
   renderCardsPage,
+  renderClifPage,
   renderOkfPage,
   renderRifPage,
   renderPortalPage,
@@ -61,6 +62,7 @@ import {
   renderXtmPage,
 } from '../portal.js';
 import {
+  renderClifFormPage,
   renderOkfFormPage,
   renderRifFormPage,
   renderR2rmlFormPage,
@@ -81,6 +83,7 @@ import { readOkf } from '../okf.js';
 import { readRif } from '../rif.js';
 import { readSwrl } from '../swrl.js';
 import { readXtm } from '../xtm.js';
+import { readClif } from '../clif.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
@@ -498,6 +501,15 @@ export function createPlaygroundHandler(
       sendHtml(res, renderXtmPage(await readXtm(file.fileName, file.bytes)));
       return;
     }
+    if (method === 'GET' && path === '/clif') {
+      sendHtml(res, renderClifFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/clif') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderClifPage(await readClif(file.fileName, file.bytes)));
+      return;
+    }
     if (method === 'GET' && path === '/r2rml') {
       sendHtml(res, renderR2rmlFormPage());
       return;
@@ -616,6 +628,15 @@ export function createPlaygroundHandler(
       }
       const reading = await readXtm(name, new Uint8Array(await readBody(req)));
       sendJson(res, 200, { xtm: reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/clif') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'clif needs a non-blank name query parameter');
+      }
+      const reading = await readClif(name, new Uint8Array(await readBody(req)));
+      sendJson(res, 200, { clif: reading });
       return;
     }
     if (method === 'POST' && path === '/api/r2rml') {

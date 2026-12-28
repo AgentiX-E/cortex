@@ -1,0 +1,9 @@
+; Knowledge Interchange Format rules for the Common Logic read-back suite
+(forall (?x ?y)
+  (=> (and (Person ?x) (parent ?x ?y)) (ancestor ?x ?y)))
+(<=> (sibling ?x ?y)
+  (and (different ?x ?y) (same-parent ?x ?y)))
+(exists (?p) (parent ?p ?x))
+(= (double ?x) (+ ?x ?x))
+(P "a string with ; semicolon and \"quote\"" 42 -7)
+(f (g x) (h 1 2))

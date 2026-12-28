@@ -29,6 +29,14 @@ import type {
   RifSentenceView,
   RifTermView,
 } from './rif.js';
+import { clifComponent } from './clif-view.js';
+import type {
+  ClifBindingView,
+  ClifFormulaView,
+  ClifReading,
+  ClifSentenceView,
+  ClifTermView,
+} from './clif.js';
 import { swrlComponent } from './swrl-view.js';
 import { xtmComponent } from './xtm-view.js';
 import type {
@@ -988,6 +996,126 @@ export function renderSwrlPage(reading: SwrlReading): string {
   const body =
     '<main class="pg-portal">' + `<h1>SWRL rules</h1>${file}${view.html}${content}` + '</main>';
   return documentOf(`Cortex playground — SWRL rules: ${reading.fileName}`, body);
+}
+
+function clifTermText(term: ClifTermView): string {
+  if (term.t === 'v') return `?${term.n}`;
+  if (term.t === 'n') return term.v;
+  if (term.t === 's') return JSON.stringify(term.v);
+  if (term.t === 'l') return term.v;
+  const args = term.a.map(clifTermText).join(' ');
+  return args === '' ? `(${clifTermText(term.f)})` : `(${clifTermText(term.f)} ${args})`;
+}
+
+function clifBindingText(binding: ClifBindingView): string {
+  if (binding.c === undefined) return binding.n;
+  return `(${binding.n} ${clifTermText(binding.c)})`;
+}
+
+function clifFormulaText(formula: ClifFormulaView): string {
+  if (formula.k === 'atom') {
+    const args = formula.a.map(clifTermText).join(' ');
+    const head = clifTermText(formula.p);
+    return args === '' ? `(${head})` : `(${head} ${args})`;
+  }
+  if (formula.k === 'eq') return `(= ${clifTermText(formula.l)} ${clifTermText(formula.r)})`;
+  if (formula.k === 'not') return `(not ${clifFormulaText(formula.f)})`;
+  if (formula.k === 'and' || formula.k === 'or') {
+    const parts = formula.f.map(clifFormulaText).join(' ');
+    return parts === '' ? `(${formula.k})` : `(${formula.k} ${parts})`;
+  }
+  if (formula.k === 'implies' || formula.k === 'iff') {
+    return `(${formula.k} ${clifFormulaText(formula.a)} ${clifFormulaText(formula.b)})`;
+  }
+  const bindings = formula.v.map(clifBindingText).join(' ');
+  return `(${formula.k} (${bindings}) ${clifFormulaText(formula.f)})`;
+}
+
+function clifCodeList(values: readonly string[]): string {
+  return values.map((value) => `<code>${escapeHtml(value)}</code>`).join(', ');
+}
+
+function clifModuleCard(module: {
+  readonly name: string;
+  readonly imports: readonly string[];
+}): string {
+  const imports =
+    module.imports.length === 0 ? '' : `<dt>imports</dt><dd>${clifCodeList(module.imports)}</dd>`;
+  return (
+    `<li class="pg-clif-module"><code>${escapeHtml(module.name)}</code>` +
+    (imports === '' ? '' : `<dl class="pg-clif-fields">${imports}</dl>`) +
+    '</li>'
+  );
+}
+
+function clifSentenceCard(sentence: ClifSentenceView): string {
+  const rows: string[] = [];
+  if (sentence.module !== undefined) {
+    rows.push(`<dt>module</dt><dd><code>${escapeHtml(sentence.module)}</code></dd>`);
+  }
+  if (sentence.variables.length > 0) {
+    rows.push(
+      `<dt>variables</dt><dd>${sentence.variables
+        .map((name) => `<code>${escapeHtml(name)}</code>`)
+        .join(', ')}</dd>`,
+    );
+  }
+  rows.push(
+    `<dt>formula</dt><dd><code>${escapeHtml(clifFormulaText(sentence.formula))}</code></dd>`,
+  );
+  return (
+    `<section class="pg-clif-card"><h3 class="pg-clif-title">Sentence ` +
+    `${escapeHtml(String(sentence.ordinal))}</h3>` +
+    `<dl class="pg-clif-fields">${rows.join('')}</dl></section>`
+  );
+}
+
+function clifTextSection(reading: Extract<ClifReading, { ok: true }>): string {
+  const fields: string[] = [];
+  if (reading.name !== undefined) {
+    fields.push(`<dt>name</dt><dd><code>${escapeHtml(reading.name)}</code></dd>`);
+  }
+  if (reading.imports.length > 0) {
+    fields.push(`<dt>imports</dt><dd>${clifCodeList(reading.imports)}</dd>`);
+  }
+  if (fields.length === 0) return '';
+  return `<h2>Text</h2><dl class="pg-clif-fields">${fields.join('')}</dl>`;
+}
+
+/**
+ * Render one Common Logic reading to HTML: the summary panel, the text name and imports, one row
+ * per module with its imports and one card per sentence (module, variables, formula rendered as an
+ * S-expression), plus any remaining refusals. Every field value is escaped as text. A reading
+ * without sentences or a refused upload shows its empty state.
+ */
+export function renderClifPage(reading: ClifReading): string {
+  const view = renderComponent(clifComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the clif view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The file did not decode.</p>' + refusalList(reading.refusals);
+  } else {
+    const text = clifTextSection(reading);
+    const modules =
+      reading.modules.length === 0
+        ? ''
+        : `<h2>Modules</h2><ul class="pg-clif-modules">` +
+          `${reading.modules.map(clifModuleCard).join('')}</ul>`;
+    const sentences =
+      reading.sentences.length === 0
+        ? '<p class="pg-empty">No sentence was decoded.</p>'
+        : `<h2>Sentences</h2><div class="pg-clif-sentences">` +
+          `${reading.sentences.map(clifSentenceCard).join('')}</div>`;
+    content = text + modules + sentences + refusalList(reading.refusals);
+  }
+  const body =
+    '<main class="pg-portal">' + `<h1>Common Logic</h1>${file}${view.html}${content}` + '</main>';
+  return documentOf(`Cortex playground — Common Logic: ${reading.fileName}`, body);
 }
 
 function xtmRefText(ref: XtmRefView): string {

@@ -120,6 +120,8 @@ describe('describe: every source can be named, because an unrun row has to say w
     );
     expect(describeSource({ kind: 'probe', reading: 'block-saving' })).toBe('probe:block-saving');
     expect(describeSource({ kind: 'artifact', path: 'a/b.json', key: 'c.d' })).toBe('a/b.json#c.d');
+    expect(describeSource({ kind: 'formats' })).toBe('formats:builtin-registry');
+    expect(describeSource({ kind: 'portal' })).toBe('portal:get-pages');
     expect(describeSource({ kind: 'unrun', reason: 'later' })).toBe('unrun');
   });
 });
@@ -142,6 +144,14 @@ describe('currentOf: one dispatch per kind, and no row reads a resolver it did n
       artifact: (path, key) => {
         calls.push(`artifact:${path}#${key}`);
         return 2;
+      },
+      formats: () => {
+        calls.push('formats');
+        return 8;
+      },
+      portal: () => {
+        calls.push('portal');
+        return 9;
       },
       arm: (arm) => {
         calls.push(`arm:${arm}`);
@@ -172,6 +182,8 @@ describe('currentOf: one dispatch per kind, and no row reads a resolver it did n
     const cases: ReadonlyArray<[Criterion['source'], string, number]> = [
       [{ kind: 'probe', reading: 'block-saving' }, 'probe:block-saving', 1],
       [{ kind: 'artifact', path: 'a/b.json', key: 'c.d' }, 'artifact:a/b.json#c.d', 2],
+      [{ kind: 'formats' }, 'formats', 8],
+      [{ kind: 'portal' }, 'portal', 9],
       [{ kind: 'arm', arm: 'annotated' }, 'arm:annotated', 3],
       [{ kind: 'gap' }, 'gap', 4],
       [{ kind: 'floor' }, 'floor', 7],
@@ -235,6 +247,8 @@ describe('currentOf: one dispatch per kind, and no row reads a resolver it did n
     const expected: Record<Criterion['source']['kind'], number | undefined> = {
       probe: 1,
       artifact: 2,
+      formats: 8,
+      portal: 9,
       arm: 3,
       gap: 4,
       floor: 7,

@@ -1,0 +1,12 @@
+(cl-text "Shapes text"
+  (cl-comment 'A module over ring axioms')
+  (cl-imports http://example.org/base.clif)
+  (cl-module ring
+    (cl-imports http://example.org/ring.clif)
+    (forall ((x Ring) (y Ring)) (= (plus x y) (plus y x)))
+    (cl-comment 'identity')
+    (exists ((zero Ring)) (zero)))
+  (not (P ""))
+  (and)
+  (or (Q 1) (Q -2))
+  ("holds" 7))

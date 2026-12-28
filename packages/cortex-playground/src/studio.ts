@@ -102,7 +102,7 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/vocabulary">SKOS vocabulary</a> · <a href="/shapes">SHACL shapes</a> · ' +
     '<a href="/okf">OKF concept</a> · <a href="/r2rml">R2RML mapping</a> · ' +
     '<a href="/rif">RIF rules</a> · <a href="/swrl">SWRL rules</a> · ' +
-    '<a href="/xtm">XTM topic map</a></p></nav>' +
+    '<a href="/xtm">XTM topic map</a> · <a href="/clif">Common Logic</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);
 }
@@ -254,6 +254,27 @@ export function renderXtmFormPage(): string {
     '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — XTM topic map', body);
+}
+
+/**
+ * Render the Common Logic form page: one multipart upload that posts to `/clif` and lands on the
+ * rendered text, module and sentence inspection.
+ */
+export function renderClifFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Common Logic</h1>' +
+    '<p class="pg-notes">Upload a Common Logic document (CLIF or KIF syntax) to inspect its text ' +
+    'name, imports, modules and sentences with their canonical formulas; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/clif" enctype="multipart/form-data">' +
+    '<p><label>File <input type="file" name="file" required></label></p>' +
+    '<p><button type="submit">Read Common Logic</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — Common Logic', body);
 }
 
 /** Render the 422 page a refused studio conversion lands on; the detail is escaped as text. */

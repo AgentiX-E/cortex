@@ -76,11 +76,13 @@ export {
   renderShapesPage,
   renderUploadPage,
   renderVocabularyPage,
+  renderClifPage,
   renderXtmPage,
 } from './portal.js';
 export type { PortalPage } from './portal.js';
 export {
   STUDIO_CSP,
+  renderClifFormPage,
   renderOkfFormPage,
   renderR2rmlFormPage,
   renderRifFormPage,
@@ -193,6 +195,19 @@ export type {
   XtmVersionView,
 } from './xtm.js';
 export { xtmComponent } from './xtm-view.js';
+
+export { readClif, clifOf } from './clif.js';
+export type {
+  ClifBindingView,
+  ClifFormulaView,
+  ClifModuleView,
+  ClifProjection,
+  ClifReading,
+  ClifSentenceView,
+  ClifSyntaxView,
+  ClifTermView,
+} from './clif.js';
+export { clifComponent } from './clif-view.js';
 
 export { readShapes, shapesOf } from './shapes.js';
 export type { ShaclShapeView, ShapeParameter, ShapesProjection, ShapesReading } from './shapes.js';

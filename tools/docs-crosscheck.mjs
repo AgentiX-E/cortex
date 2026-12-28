@@ -45,6 +45,7 @@ import {
   scoreArm,
 } from '../packages/cortex-eval/dist/assumption-ablation.js';
 import { candidates, locate } from './workspace-root.mjs';
+import { formatCoverage, portalCoverage } from './surface-coverage.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, '..');
@@ -145,6 +146,8 @@ const resolve = {
     return parsed === undefined ? undefined : pluckRaw(parsed, key);
   },
   artifactExists: (relative) => evidenceAt(relative) !== undefined,
+  formats: formatCoverage,
+  portal: portalCoverage,
   arm: (name) => scoreArm(controlledSet().cases, name).accuracy,
   gap: () => {
     const { cases } = controlledSet();

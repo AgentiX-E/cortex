@@ -175,6 +175,18 @@ export type {
   XtmVariant,
   XtmVersion,
 } from './topicmaps/xtm.js';
+export { clifAdapter } from './adapters/structured/clif.js';
+export { looksLikeClif, readClif } from './clauses/common-logic.js';
+export type {
+  ClifBinding,
+  ClifFormula,
+  ClifImport,
+  ClifModule,
+  ClifRead,
+  ClifSentence,
+  ClifSyntax,
+  ClifTerm,
+} from './clauses/common-logic.js';
 export { rdfxmlAdapter } from './adapters/structured/rdfxml.js';
 export { jsonldAdapter, decodeJsonLd } from './adapters/structured/jsonld.js';
 export { rdfaAdapter } from './adapters/structured/rdfa.js';

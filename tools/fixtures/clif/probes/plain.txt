@@ -1,0 +1,1 @@
+This is plain prose, not a Common Logic text: (it has parentheses) but no quantifier.

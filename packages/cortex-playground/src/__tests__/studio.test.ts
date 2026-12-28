@@ -6,6 +6,7 @@ import { createBuiltinRegistry, exportMetadata } from '@agentix-e/cortex-io';
 import { describe, expect, it } from 'vitest';
 import {
   STUDIO_CSP,
+  renderClifFormPage,
   renderOkfFormPage,
   renderR2rmlFormPage,
   renderRifFormPage,
@@ -41,6 +42,7 @@ describe('renderStudioPage', () => {
     expect(html).toContain('<a href="/rif">RIF rules</a>');
     expect(html).toContain('<a href="/swrl">SWRL rules</a>');
     expect(html).toContain('<a href="/xtm">XTM topic map</a>');
+    expect(html).toContain('<a href="/clif">Common Logic</a>');
   });
 
   it('offers exactly the export formats the exporter answers', () => {
@@ -189,6 +191,20 @@ describe('renderXtmFormPage', () => {
     expect(html).toContain('method="post" action="/xtm" enctype="multipart/form-data"');
     expect(html).toContain('<input type="file" name="file" required>');
     expect(html).toContain('<button type="submit">Read topic map</button>');
+    expect(html).toContain('<a href="/studio">Back to the studio</a>');
+  });
+});
+
+describe('renderClifFormPage', () => {
+  it('renders one multipart form posting to /clif without script', () => {
+    const html = renderClifFormPage();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain(`content="${STUDIO_CSP}"`);
+    expect(html).not.toContain('<script');
+    expect(html).toContain('<h1>Common Logic</h1>');
+    expect(html).toContain('method="post" action="/clif" enctype="multipart/form-data"');
+    expect(html).toContain('<input type="file" name="file" required>');
+    expect(html).toContain('<button type="submit">Read Common Logic</button>');
     expect(html).toContain('<a href="/studio">Back to the studio</a>');
   });
 });

@@ -1,6 +1,6 @@
 # Cortex IO: one exchange package, two directions, one contract
 
-**Status:** round 198. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+**Status:** round 200. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
 and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
 the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
 root barrel re-exports both. The public symbols are unchanged; the only contract change is the
@@ -109,7 +109,20 @@ item-identifier conflicts, topic identity unions, `reifier` uniqueness and stric
 folds equivalent statements, and `src/ingestion/adapters/structured/xtm.ts` emits the `topicmap`
 block, one `symbol` per topic and per association; the `heuer/cxtm` corpus reads back as 176
 fixture files (161 valid, 13 invalid, 2 probes) with 161/161 oracle-equal documents, 13/13
-refusals by name and 0 span-contract violations (§4, §6).
+refusals by name and 0 span-contract violations (§4, §6). Round 200 adds the thirty-eighth
+built-in decoder, `clif` (Common Logic, ISO/IEC 24707, in the CLIF and KIF concrete syntaxes):
+`src/ingestion/clauses/common-logic.ts` tokenises and parses S-expressions with code-point spans,
+reads `cl-text`, `cl-module`, `cl-imports` and `cl-comment` headers, supports the CLIF operators
+`and`/`or`/`not`/`if`/`iff`/`forall`/`exists`/`=` and the KIF spellings `=>`/`<=>`, typed
+bindings, names, strings, integers, function applications and nullary atoms, refuses each malformed
+sentence by name with its real code point while keeping the rest of the document, and refuses
+unbalanced parentheses or a malformed top-level header as a document-level failure;
+`src/ingestion/adapters/structured/clif.ts` emits the text header, module blocks and one `symbol`
+per sentence with the typed JSON formula tree; the 132-file COLORE corpus plus 2 constructed cases
+and 2 probes read back as 136 fixture files (132 decoded, 496 sentences, 8 sentence refusals, 2
+invalid documents, 2 probes) with 132/132 oracle-equal documents, 6/6 refusal files matching, 0
+span/id/order/label violations, 132/132 name and content detection and 0 of 80 non-CLIF probes
+claimed (§4, §6).
 
 ## 1. Why one package instead of two
 
@@ -135,11 +148,12 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-seven built-ins) |
-| `src/ingestion/adapters/` | The thirty-seven built-in decoders |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-eight built-ins) |
+| `src/ingestion/adapters/` | The thirty-eight built-in decoders |
 | `src/ingestion/rdf/` | The shared positioned Turtle reader, the R2RML mapping reader, the SKOS vocabulary reader with entailments, the SHACL shapes reader and the shared vocabulary probes for both domain projections |
 | `src/ingestion/rules/` | The rule readers: the RIF Core reader (Presentation Syntax lexer and parser, RIF/XML front-end, canonical formula tree, safeness and free-variable checks) and the SWRL reader (XML, RDF and human-readable syntaxes over one canonical atom tree, safeness and class-description checks) |
 | `src/ingestion/topicmaps/` | The XTM reader: positioned XML tree over XTM 2.0/2.1, identity unions (item identifiers, subject identifiers, subject locators), names/variants/occurrences/associations, statement-signature folding and reifier/scope checks |
+| `src/ingestion/clauses/` | The Common Logic reader: positioned S-expression tokenizer and parser, CLIF/KIF dialect detection, `cl-text`/`cl-module`/`cl-imports`/`cl-comment` headers, typed bindings, formula and term trees, variable collection and named per-sentence refusals with code points |
 | `src/ingestion/derived/` | Positioned readers for the derived inputs: shared JSON value helpers, the CodeGraph envelope reader, the agent-trace JSON/OTLP/JSONL reader and the OBO Graphs document reader |
 | `src/ingestion/owl/` | The shared OWL 2 structural model, Functional-Style and XML serialization parsers, and the OWL 2 Mapping to RDF Graphs mapper |
 | `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution, the positioned XML tree reader, the positioned RFC 8259 JSON reader, the block-subset YAML reader and the OKF v0.3 concept reader |
@@ -156,7 +170,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `clif`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -169,17 +183,17 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — thirty-seven built-in formats.** Twenty-five input families are in scope for the product
+**Input — thirty-eight built-in formats.** Twenty-five input families are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
 (CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
-traces and Open Knowledge Format. Twenty are implemented as graph/ontology/derived decoders
+traces and Open Knowledge Format. Twenty-one are implemented as graph/ontology/derived/rule decoders
 (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`,
-`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`), four as SPARQL
+`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `clif`), four as SPARQL
 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus
 formats (`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`,
-`pdf`, `parquet`, `sql`) cover the table and document side — thirty-seven built-in decoders in
+`pdf`, `parquet`, `sql`) cover the table and document side — thirty-eight built-in decoders in
 total. The two derived-knowledge families,
 CodeGraph and agent behaviour traces, ship as `codegraph` and `agent-trace`; their meaning and
 boundaries remain documented in `docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`.
@@ -506,6 +520,33 @@ content and 149 by name hint (the 12 extensionless `.sub` documents carry no hin
 non-XTM probes claimed — `tools/xtm-suite.py`, `evidence/xtm.json`. Known limits: no full TMDM
 merge (`mergeMap` is not loaded), no `xsd:anyType`, no CXTM canonical numbering and no XTM 1.0.
 
+**Common Logic input.** `clif` reads Common Logic (ISO/IEC 24707) in the CLIF and KIF concrete
+syntaxes (`src/ingestion/clauses/common-logic.ts`). A positioned S-expression reader handles `;`
+line comments, `/* … */` block comments, single- and double-quoted strings (including the raw
+string token) and code-point starts for every form; dialect detection looks for CLIF markers before
+KIF markers, and a file whose syntax is not explicit is read in the detected dialect. The top level
+accepts `cl-text` with an optional name and body, `cl-module`, `cl-imports` (recorded, never
+fetched), `cl-comment` and bare sentences. CLIF formulas use `and`/`or`/`not`/`if`/`iff`/`forall`/
+`exists`/`=` and KIF uses `=>`/`<=>`; terms are variables `?x`, names, strings, integers, function
+applications and zero-arity atoms, with typed bindings `(x Class)` in quantifiers. `readClif`
+returns `{ status, syntax, … }` with a typed formula tree and collected variables per sentence; a
+malformed sentence is refused with a named failure carrying its real code point while the remaining
+sentences decode, and an unbalanced parenthesis list or a malformed text/module header fails the
+document. `src/ingestion/adapters/structured/clif.ts` emits the `text` block for the text header,
+one `module-N` block per module and one `sentence-N` symbol per sentence sorted by span start, with
+`clifElement`, `clifSyntax`, optional `clifName`/`clifImports`/`clifModule`, `clifIndex`,
+`clifFormula` (JSON) and optional `clifVariables`; a `.clif`/`.kif` hint or content detection
+scores 0.97/0.96 and plain S-expression text stays other formats. Acceptance reads a 132-file
+subset of the community `gruninger/colore` corpus plus constructed KIF/module cases and 2 probes —
+136 fixture files (sha256 136/136): 128 valid documents and 4 partial documents decode to 496
+sentences with 132/132 equal to an independent Python S-expression/formula oracle, 8 sentence
+refusals across those 4 files match the expected names (6/6 refusal files), 2 upstream
+unbalanced-parenthesis files refuse the document, 0 span/id/order/label violations, 132/132
+detected by name and content with `clif` winning the tie, and 0 of 80 non-CLIF probes claimed —
+`tools/clif-suite.py`, `evidence/clif.json`. Known limits: ISO/IEC 24707 publishes no official
+conformance suite and the corpus is a community ontology repository; KIF, strings, modules and
+typed variables are constructed fixtures; imports are recorded and not resolved.
+
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
 XML, CSV and TSV; tabular CSV and TSV; OKF v0.3 bundles with trust signals and `log.md`; OBO Flat
@@ -545,7 +586,9 @@ W3C R2RML mapping documents in `tools/r2rml-suite.py` independently of the `r2rm
 `tools/swrl-suite.py` projects the 9 official SWRL files and 20 constructed cases with an independent
 Python `ElementTree` projection, and `tools/xtm-suite.py` projects the 161 valid `heuer/cxtm`
 documents with an independent `ElementTree` oracle (an external corpus, not a W3C suite; no npm
-XTM parser is added, so `xtm` is self-built like the rest of the package). They never ship.
+XTM parser is added, so `xtm` is self-built like the rest of the package), and
+`tools/clif-suite.py` proves the Common Logic reader against an independent Python
+S-expression/formula oracle over the 132-file COLORE subset (no npm Common Logic parser is added). They never ship.
 
 If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
 injected port the host supplies, not a runtime dependency added to this package — the same pattern
@@ -553,18 +596,18 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 108 source files, 1,004 tests (897 ingestion + 107 export) in 71 test
+- `packages/cortex-io` — 110 source files, 1,030 tests (923 ingestion + 107 export) in 72 test
   files, 95/95/95/95 per-file coverage or better on every gated file (package mean
-  99.93/99.74/100.00/99.95), 100/100/100/100 on the JSON-LD reader, the XML tree
+  99.93/99.75/100.00/99.95), 100/100/100/100 on the JSON-LD reader, the XML tree
   reader, the five SPARQL result modules, the six RDFa modules, the five OWL 2 modules, the five
   derived-input modules, the six RDF/SKOS/SHACL modules, the three OBO Graphs modules, the three
-  OKF modules and the two rule modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
+  OKF modules, the three rule modules and the two Common Logic modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
   `sparql-csv.ts`, `sparql-tsv.ts`, `rdfa/{types,context,curie,evaluate,literal}.ts`,
   `adapters/structured/rdfa.ts`, `owl/{types,rdf,functional,owlxml}.ts`,
   `adapters/structured/owl.ts`, `derived/{support,codegraph,trace,obographs}.ts`,
   `adapters/structured/{codegraph,agent-trace,obo-graphs}.ts`,
   `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,r2rml,shacl,okf,swrl,xtm}.ts`,
-  `ingestion/rules/swrl.ts`, `ingestion/topicmaps/xtm.ts`, `text/{yaml,okf}.ts`; `ingestion/rdf/r2rml.ts` at 99.4/97.43/100/100, the uncovered branches
+  `ingestion/rules/swrl.ts`, `ingestion/topicmaps/xtm.ts`, `ingestion/clauses/common-logic.ts`, `text/{yaml,okf}.ts`; `ingestion/rdf/r2rml.ts` at 99.4/97.43/100/100, the uncovered branches
   defensive checks unreachable after the earlier refusals fire).
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,452/2,484 with zero
@@ -644,6 +687,17 @@ injected port the host supplies, not a runtime dependency added to this package 
   by name (13/13), 161/161 detected by content and 149 by name hint (12 extensionless `.sub`
   documents have none), 161/161 claimed by `xtm`, 0 non-XTM claims among 82 probes.
   `tools/__tests__/test_xtm_suite.py` (8 tests) pins the helpers, the oracle and the reading.
+- Common Logic read-back (`tools/clif-suite.py`, committed as `evidence/clif.json` in
+  `cortex-docs`): 136 fixture files (132 valid/partial from a 132-file COLORE subset plus 2 cases
+  and 2 probes), 136/136 sha256 matched; the 132 decoded documents carry **496 sentences** (1
+  module, 228 imports, 1,256 variables, 1,255 bindings of which 10 typed; formulas 1,475 atom, 219
+  equality, 293 not, 418 and, 46 or, 275 implies, 85 iff, 362 forall, 298 exists; terms 2,942
+  variable, 1,651 name, 72 string, 11 integer, 180 application), 0 span/id/order/label violations,
+  132/132 oracle-equal, the 8 sentence refusals match all 6 expected refusal files (4 partial
+  documents keep their accepted sentences, 2 invalid documents refuse the whole document),
+  132/132 detected by name and content with `clif` winning 132/132 ties, and 0 of 80 non-CLIF
+  probes claimed. `tools/__tests__/test_clif_suite.py` (11 tests) pins the helpers, the oracle,
+  the reading and the evidence consistency.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
@@ -652,8 +706,8 @@ injected port the host supplies, not a runtime dependency added to this package 
   `src/ingestion/index.ts` 87 files, 1,031,857 B (1,007 KiB) → 1,087 KiB (the playground root
   entry crosses its 300 KiB default at 312,479 B and records 329 KiB; `src/node/index.ts` is a
   control entry and carries no budget).
-- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 327 files, 838 KiB;
-  `cortex-playground` 117 files, 256 KiB; 7 packages, 1,518 files, 6,145 KiB).
+- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 333 files, 860 KiB;
+  `cortex-playground` 123 files, 270 KiB; 7 packages, 1,530 files, 6,183 KiB).
 
 ## 7. What the merge changed outside the package
 
@@ -669,7 +723,8 @@ injected port the host supplies, not a runtime dependency added to this package 
   with the export model's `OkfVerification`; round 196: 1,388 orphans after the R2RML reader's
   `R2rmlMapping` and the portal's nine R2RML surface names; round 197: 1,400 orphans after the
   RIF reader and portal surface; round 198: 1,411 orphans after the SWRL reader and portal
-  surface; round 199: 1,422 orphans after the XTM reader and portal surface); the coverage baseline
+  surface; round 199: 1,422 orphans after the XTM reader and portal surface; round 200: 1,432
+  orphans after the Common Logic reader and portal surface); the coverage baseline
   re-keys the moved files and exempts the new root barrel.
 - `packages/cortex-ingestion` and `packages/cortex-export` no longer exist in the tree. Historical
   design documents keep their package names: `docs/DESIGN-INGESTION-AND-PLAYGROUND.md` and

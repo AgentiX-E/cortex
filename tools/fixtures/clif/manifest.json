@@ -1,0 +1,997 @@
+{
+ "corpus": "Common Logic (ISO/IEC 24707) CLIF/KIF read-back fixtures",
+ "source": "gruninger/colore @ 82f6b3fb3211250656ccdaaa07d944679afa3f72 (132 of 3118 .clif files, CC-BY-SA-4.0 headers preserved) plus two constructed CLIF/KIF cases; no ISO conformance suite exists",
+ "license": "CC-BY-SA-4.0 for the COLORE subset; constructed cases are original",
+ "colore": {
+  "source": "https://github.com/gruninger/colore",
+  "commit": "82f6b3fb3211250656ccdaaa07d944679afa3f72",
+  "license": "CC-BY-SA-4.0 (per file header)",
+  "fullTreeFiles": 3118,
+  "sampled": 132,
+  "note": "A 132-file subset of the upstream ontologies/ tree; every file keeps its license header. This is a community first-order ontology corpus, not an ISO conformance suite. Four sampled files carry upstream authoring errors (named refusals) and two have unbalanced parentheses."
+ },
+ "files": [
+  {
+   "path": "colore/ontologies__between__proper_c_set.clif",
+   "bytes": 794,
+   "sha256": "551651e5774b6a3b52f61c78c0aa6666591664074f6bd8883d1b2bd8ce49547a",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/between/proper_c_set.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__beutel_nondeg_projective_space.clif",
+   "bytes": 2025,
+   "sha256": "18ee41756f9e0448f0171a4a7853745ba08f458c8ac657545fe296383aa41fde",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/beutel_nondeg_projective_space.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__distinct_shadow.clif",
+   "bytes": 814,
+   "sha256": "bb23f5fa6b0daf7e3fca27219d39b5b5aa7b0c8ad4e894f63c1c090e119a8b50",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/distinct_shadow.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__double_boundary.clif",
+   "bytes": 1067,
+   "sha256": "d16f789923c38469df92a60825d1974866b101175f0e7fc5ff311f3c7f8b48dc",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/double_boundary.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__double_interior.clif",
+   "bytes": 895,
+   "sha256": "2dfec002e021a916b661ba5ce051acc9e44bfa4d742248065400f440ece39191",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/double_interior.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__double_line_intersect.clif",
+   "bytes": 1099,
+   "sha256": "748d228f0d563e615883ff98ce6497560e72a4e2fea267a29b89aaa7039ea581",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/double_line_intersect.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__line_branchless.clif",
+   "bytes": 745,
+   "sha256": "710eb38187b34aa771c3c294755ce4b0d173d8004d730e7798dd9f5f65ba9077",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/line_branchless.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__parallel_points.clif",
+   "bytes": 786,
+   "sha256": "4d0c007c9677f232daf39dcea0081bd2727905fc6476ae223d3d53052cefb778",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/parallel_points.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__point_existence.clif",
+   "bytes": 805,
+   "sha256": "1d71d5b324bce1b938dcdd0a9376d187e5f5d9fd6d863c3cbb2e41a44804c424",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/point_existence.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__pseudo_complete.clif",
+   "bytes": 835,
+   "sha256": "606bb209e8d35083fe323dfe025dda3f9708618d6cf974be49f533030835e10d",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/pseudo_complete.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__quadrangle.clif",
+   "bytes": 886,
+   "sha256": "ec1cd01175345d754d1637f31a292fa0ac5d397ddc80a58bc3cce11e70dc3481",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/quadrangle.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__strong_graphical.clif",
+   "bytes": 912,
+   "sha256": "01c65718f19cf2674df487d2266bdc1d5d4fc8b90d6dc3c82b2a1071364f348e",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/strong_graphical.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__strong_polycyclic.clif",
+   "bytes": 839,
+   "sha256": "426c0eab81b292ca501d28f286c61a25603840dc1bf66ed7477a311eb1e53afc",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/strong_polycyclic.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__unique_line.clif",
+   "bytes": 848,
+   "sha256": "63dd332242948b91ec5fee50fc61a8cf10b7935cb575a0e95236c1e5fc781dae",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/unique_line.clif"
+  },
+  {
+   "path": "colore/ontologies__bipartite_incidence__unique_triple_lines.clif",
+   "bytes": 886,
+   "sha256": "ea992eb41f18e6ca3e7e190a6cc09bf500584e7090d3ce4fe66f8facfb2ead6b",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/bipartite_incidence/unique_triple_lines.clif"
+  },
+  {
+   "path": "colore/ontologies__cayley_graph__monogenic_free_cayley.clif",
+   "bytes": 749,
+   "sha256": "8c2746615d42f41d0d69658b7374913d7cd3176c0e2c4a8c596a987e207f2487",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/cayley_graph/monogenic_free_cayley.clif"
+  },
+  {
+   "path": "colore/ontologies__colored_blocks_process__definitions__colored_blocks_process.clif",
+   "bytes": 2553,
+   "sha256": "3e438cb1f82e1c4786b2ba8570208a2c37f413fe9149f0474b13f40c7612ecdc",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/colored_blocks_process/definitions/colored_blocks_process.clif"
+  },
+  {
+   "path": "colore/ontologies__combinatorial_semigroup__concat_quine.clif",
+   "bytes": 1411,
+   "sha256": "3794594e40596b0ec5cf98225f90acebe88d1beabdb613e5aad1833838f7cfe6",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/combinatorial_semigroup/concat_quine.clif"
+  },
+  {
+   "path": "colore/ontologies__combined_mereotopology__mt.clif",
+   "bytes": 797,
+   "sha256": "e06a91dd2bd76ab525620128b4b1b4cb5fdcf0d23ca6396958c78ebf133b2231",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/combined_mereotopology/mt.clif"
+  },
+  {
+   "path": "colore/ontologies__combined_mereotopology__strong_interaction.clif",
+   "bytes": 893,
+   "sha256": "21ed5644ebae3328a27a415018ab5a4a6528a6cab932ed27f5d8a3f797349a5e",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/combined_mereotopology/strong_interaction.clif"
+  },
+  {
+   "path": "colore/ontologies__combined_time__endpoints.clif",
+   "bytes": 1063,
+   "sha256": "602b9c38a2da967f916e5473ff0657b992cbdae93cd62f1155cf7da31a097c03",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/combined_time/endpoints.clif"
+  },
+  {
+   "path": "colore/ontologies__combined_time__finite_sim_vc_end.clif",
+   "bytes": 1170,
+   "sha256": "9f834969a71cb5f8e25c1de949a0cdf79f199ca8eff827721035881d80ebfbf1",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/combined_time/finite_sim_vc_end.clif"
+  },
+  {
+   "path": "colore/ontologies__combined_time__no_moment.clif",
+   "bytes": 780,
+   "sha256": "7e5e7fdced8066473bab91681dfecb55da09f102ecb13ebc48c2388fe401fe2b",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/combined_time/no_moment.clif"
+  },
+  {
+   "path": "colore/ontologies__contact_algebras__gbca.clif",
+   "bytes": 865,
+   "sha256": "f74d88dcfcd95dc265e11c2717d48b2935599eebfd5e9510967374edf7a2ce18",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/contact_algebras/gbca.clif"
+  },
+  {
+   "path": "colore/ontologies__cooking__auditory.clif",
+   "bytes": 4728,
+   "sha256": "79a2b7166a54c489b14ec53194c8d8307b1f7cfbd127bef565bf71d2ad2515a4",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/cooking/auditory.clif"
+  },
+  {
+   "path": "colore/ontologies__cooking__visual.clif",
+   "bytes": 5244,
+   "sha256": "3342299e90b36af4c6fe3e115bd63b88ebf3a99c50b73463044c56d2cd328722",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/cooking/visual.clif"
+  },
+  {
+   "path": "colore/ontologies__cyclic_ordering__fiorini.clif",
+   "bytes": 919,
+   "sha256": "1dea63cc9c9fb2852ffc3149a482ef8fad9deb9376b9d5135e58783c49cb19a3",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/cyclic_ordering/fiorini.clif"
+  },
+  {
+   "path": "colore/ontologies__cyclic_process__cyclic_state.clif",
+   "bytes": 1276,
+   "sha256": "bac0197711adfcbf559d59a0d2fe1f76cc68766edbb2472055f07739925a2eac",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/cyclic_process/cyclic_state.clif"
+  },
+  {
+   "path": "colore/ontologies__dolce_time_mereology__mappings__dolce_time_mereology2cem_mereology.clif",
+   "bytes": 1255,
+   "sha256": "83ca17108a23fe96b34006b3dd583fba0483c34a10454d1a3e7e6e9eeae13fc8",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/dolce_time_mereology/mappings/dolce_time_mereology2cem_mereology.clif"
+  },
+  {
+   "path": "colore/ontologies__dtv_interval__dtv_interval_def.clif",
+   "bytes": 4083,
+   "sha256": "b24425dda7fce857a0b84dbb5e7d98f61f7e82935aa42811f9a6abe261dd042f",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/dtv_interval/dtv_interval_def.clif"
+  },
+  {
+   "path": "colore/ontologies__extended_psl__extended_psl_root.clif",
+   "bytes": 827,
+   "sha256": "81faef988c71b504981262397964ede9005b43a74fb4d721e5bc3b5ae405e8ec",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/extended_psl/extended_psl_root.clif"
+  },
+  {
+   "path": "colore/ontologies__graphs__nobranch.clif",
+   "bytes": 755,
+   "sha256": "81b6fad4de6708b079b70aa17e88f9eab5862321341a36c026419d8d6ba8dad5",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/graphs/nobranch.clif"
+  },
+  {
+   "path": "colore/ontologies__graphs__simple_nobranch.clif",
+   "bytes": 710,
+   "sha256": "26c2b4ff77028e73dffd5d62311c3f2e877c4214b391844a599d4261703f189e",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/graphs/simple_nobranch.clif"
+  },
+  {
+   "path": "colore/ontologies__graphs__star_union.clif",
+   "bytes": 831,
+   "sha256": "e3542aceac97e82ca71946331d49d8f901588911df5eb6f54b115bfa10d0dc75",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/graphs/star_union.clif"
+  },
+  {
+   "path": "colore/ontologies__gwml2__Module30.clif",
+   "bytes": 1232,
+   "sha256": "155ad7eacfb832fd8aaa8ed99363276543057115e1f52ddfa37b365669d6b50a",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/gwml2/Module30.clif"
+  },
+  {
+   "path": "colore/ontologies__gwml2__definitions__Module14.clif",
+   "bytes": 1079,
+   "sha256": "9094ee5c34bc92ee3578a021feb7b6e1fa811cbf7c7bf5324fcf0c6077aac5e0",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/gwml2/definitions/Module14.clif"
+  },
+  {
+   "path": "colore/ontologies__inch__definitions__inch_co.clif",
+   "bytes": 890,
+   "sha256": "4dfca1db92436a6ff61d5dc94d5f2a9792026b6f3ea99c6fc10dfc406ea54658",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/inch/definitions/inch_co.clif"
+  },
+  {
+   "path": "colore/ontologies__inch__inch_weak.clif",
+   "bytes": 2077,
+   "sha256": "5d6dc1f9c88a39ae54ba1578b680b2f7b4202d9427fb649d21282cc3ea11a9db",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/inch/inch_weak.clif"
+  },
+  {
+   "path": "colore/ontologies__inch__theorems__inch_original_theorems.clif",
+   "bytes": 4120,
+   "sha256": "cb192edc35119537443b8a8b4ad1fb65b880ed3434ce0cfbb4957f0a966cbbce",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/inch/theorems/inch_original_theorems.clif"
+  },
+  {
+   "path": "colore/ontologies__incidence_bundle__partial_plane_flag_bundle.clif",
+   "bytes": 766,
+   "sha256": "36e56a40fe09362bafaf1b6128b4353e721f8b48491011036c1e704a8749547b",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/incidence_bundle/partial_plane_flag_bundle.clif"
+  },
+  {
+   "path": "colore/ontologies__incidence_geometry__consistency__ig_2d_lin_nontrivial.clif",
+   "bytes": 688,
+   "sha256": "d85e11b0efb5c493c47fbccd5efc95e801274d4bcc9e399a6201e46db13cbab8",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/incidence_geometry/consistency/ig_2d_lin_nontrivial.clif"
+  },
+  {
+   "path": "colore/ontologies__kinship__ancestor.clif",
+   "bytes": 2328,
+   "sha256": "4d2c874eaaf84f9432f421828fdb248bef6f622ebc463dd39e7f36656d4356a8",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/kinship/ancestor.clif"
+  },
+  {
+   "path": "colore/ontologies__lattices__bounded_lattice.clif",
+   "bytes": 985,
+   "sha256": "298be4c13ce324fa933bdbb9cba006f331946f2749a971298ce5b4256c7eed2b",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/lattices/bounded_lattice.clif"
+  },
+  {
+   "path": "colore/ontologies__location_donnelly__donnelly_root.clif",
+   "bytes": 754,
+   "sha256": "1956507358e36df6c4daece1a4821f78b0f92c5d0d1dfb4e53bcf57f6f891e41",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/location_donnelly/donnelly_root.clif"
+  },
+  {
+   "path": "colore/ontologies__location_varzi__location_root.clif",
+   "bytes": 735,
+   "sha256": "313dca60ea0d76ceddeb8121cd28d149dd801835dc4e46d73914ad3d53142fda",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/location_varzi/location_root.clif"
+  },
+  {
+   "path": "colore/ontologies__magma__equiv_e_inversive_semigroup.clif",
+   "bytes": 812,
+   "sha256": "7b734575a481d0606c83abe01dab282c2de93ba9f32bde90332aa842c46efdea",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/magma/equiv_e_inversive_semigroup.clif"
+  },
+  {
+   "path": "colore/ontologies__mass__mass.clif",
+   "bytes": 1172,
+   "sha256": "4aa1e3ff17f754c8c9f13107b5b9405a43da66a92ef4f1121b3d2ecc94207d5b",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/mass/mass.clif"
+  },
+  {
+   "path": "colore/ontologies__mereological_bundle__em_bundle.clif",
+   "bytes": 925,
+   "sha256": "ed77d621e93af653ab0747a8437afdd99cea898e502197edb1b52e63054070d9",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/mereological_bundle/em_bundle.clif"
+  },
+  {
+   "path": "colore/ontologies__mereological_foliation__cem_downward_cem_foliation.clif",
+   "bytes": 853,
+   "sha256": "cb64ed7ca915994e748f71e280146b314ab33dbcccb3c3e652b1f4d7bd295671",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/mereological_foliation/cem_downward_cem_foliation.clif"
+  },
+  {
+   "path": "colore/ontologies__mereological_foliation__cem_downward_m_foliation.clif",
+   "bytes": 773,
+   "sha256": "2306b18c9892efbddb40ca346fbb171a4320ddb03870b690f09827f1ca64e226",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/mereological_foliation/cem_downward_m_foliation.clif"
+  },
+  {
+   "path": "colore/ontologies__mereological_foliation__m_foliation.clif",
+   "bytes": 741,
+   "sha256": "d540693a332e901365672e368271f2a2e796af4cb1b718d786945dc363ec8dd5",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/mereological_foliation/m_foliation.clif"
+  },
+  {
+   "path": "colore/ontologies__mereological_geometry__cmmg.clif",
+   "bytes": 735,
+   "sha256": "08e91a2cf382b3141c5fe34ad3005b6ec5cd0075d1cdbc29deadcd313d810e86",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/mereological_geometry/cmmg.clif"
+  },
+  {
+   "path": "colore/ontologies__mereology__definitions__atomic_part.clif",
+   "bytes": 744,
+   "sha256": "294d0755afd05e3ea6bc27858821db69422e93477e9f62d531edb3bc3dd1845a",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/mereology/definitions/atomic_part.clif"
+  },
+  {
+   "path": "colore/ontologies__mereology__definitions__overlaps.clif",
+   "bytes": 796,
+   "sha256": "607a52817f35d62ee268fe629b808c500deb5a21732017396c62c4cc380078ef",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/mereology/definitions/overlaps.clif"
+  },
+  {
+   "path": "colore/ontologies__mereology__em_mereology.clif",
+   "bytes": 951,
+   "sha256": "b41b854865361f2f358f927d5cc821532f47814f7ff17c7a37d5ebe33cbf4beb",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/mereology/em_mereology.clif"
+  },
+  {
+   "path": "colore/ontologies__mereology__mm_mereology.clif",
+   "bytes": 1016,
+   "sha256": "f13b7729376e8c983ae6e4dea79252dd16eae5e753f29cd65faf2104f96dd021",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/mereology/mm_mereology.clif"
+  },
+  {
+   "path": "colore/ontologies__mereology__strong_lub_mereology.clif",
+   "bytes": 799,
+   "sha256": "685c3d5375470ab2d19abb6fbde40805ccca30388f08d10da00086bb694ab69f",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/mereology/strong_lub_mereology.clif"
+  },
+  {
+   "path": "colore/ontologies__mereology__weak_cm_mereology.clif",
+   "bytes": 728,
+   "sha256": "f4fc735933e44f92e6e0fbefbfe610f04b67ea382c6895b29a997acfa7133a1d",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/mereology/weak_cm_mereology.clif"
+  },
+  {
+   "path": "colore/ontologies__most__interprets__ex20181108_most_group2cycle_path_subgraph_nonisolated.clif",
+   "bytes": 3839,
+   "sha256": "aa1722a57fcac0e1bd07225272146172d1e3918386ebe9b738b94c68d0b8a01f",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/most/interprets/ex20181108_most_group2cycle_path_subgraph_nonisolated.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_mereotopology_codi__codi_pl_lin.clif",
+   "bytes": 907,
+   "sha256": "9b36676826bd792dc0cf05dfbea18e09124f49f803be2951cb857deb9f075149",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_mereotopology_codi/codi_pl_lin.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_mereotopology_codi__codi_updown.clif",
+   "bytes": 887,
+   "sha256": "2f2fffc60ee9bd651f45a929e452d4d6822c498482847f096b0b7f93399728c9",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_mereotopology_codi/codi_updown.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_mereotopology_codi__consistency__codi_down_nontrivial.clif",
+   "bytes": 1479,
+   "sha256": "2edab32f554a722d3750a64395c91449c2bbcebaf5e7212d621e4c737d43adca",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_mereotopology_codi/consistency/codi_down_nontrivial.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_mereotopology_codi_relsize__consistency__codi_relsize_nontrivial.clif",
+   "bytes": 1281,
+   "sha256": "e4deec472cf9af48fec4b8db689eebd9fd71e562d8e53f900f50fb18be73ec39",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_mereotopology_codi_relsize/consistency/codi_relsize_nontrivial.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_mereotopology_codib__codib_thickboundary.clif",
+   "bytes": 898,
+   "sha256": "75696a601299fc747fb0539c8a7e043a75dd2a364c2a3ad62afcbdef5957e8f1",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_mereotopology_codib/codib_thickboundary.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_mereotopology_codib__consistency__atomic_loop_curve_all_nontrivial.clif",
+   "bytes": 3453,
+   "sha256": "ddf21f97db6ce69b72de9266b44d80af8de03412f183c017529b4ed57344a27a",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_mereotopology_codib/consistency/atomic_loop_curve_all_nontrivial.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_mereotopology_codib__consistency__codi_bcont_nontrivial_icon.clif",
+   "bytes": 969,
+   "sha256": "6d414cb379e0206928c6149dfb0db453305b9e86b628cd7a7775e4158e4de602",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_mereotopology_codib/consistency/codi_bcont_nontrivial_icon.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_mereotopology_codib__consistency__codib_down_nontrivial_simple.clif",
+   "bytes": 1129,
+   "sha256": "281bebb4cfecbca6a188c82eef305f168a9c9331986adfcc4f373a62d5f2d717",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_mereotopology_codib/consistency/codib_down_nontrivial_simple.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_mereotopology_codib__consistency__simple_ray_curve_all_weak_nontrivial.clif",
+   "bytes": 5458,
+   "sha256": "d93a0b6a175e6e184558c493b13bdd57ba8b43d626269d02562db753d671fb4b",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_mereotopology_codib/consistency/simple_ray_curve_all_weak_nontrivial.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_mereotopology_codib__definitions__bp.clif",
+   "bytes": 906,
+   "sha256": "025f3e3745e68e41c1d153fa6a6151fdd28d42c083b8b78bacafe4d4d34d48d9",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_mereotopology_codib/definitions/bp.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_mereotopology_cont__definitions__c.clif",
+   "bytes": 868,
+   "sha256": "9e641a6a824ca92ea3bee8ff17ec39e731cf9764c471c53decb17910f033b54b",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_mereotopology_cont/definitions/c.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_mereotopology_dim__dim_prime_linear_discrete.clif",
+   "bytes": 1163,
+   "sha256": "a1a22979a00e0f9a62471e0c678cc8065bc1c6c8944fbff8a73e08675a2f5753",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_mereotopology_dim/dim_prime_linear_discrete.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_mereotopology_omt__consistency__omt_down_plp_lin_complex.clif",
+   "bytes": 1121,
+   "sha256": "8cefbe0e51cd5ceaaf2a62f9033711c72e838a3267111a903f87c7377d1c02b5",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_mereotopology_omt/consistency/omt_down_plp_lin_complex.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_space_codi__definitions__connected.clif",
+   "bytes": 1205,
+   "sha256": "02db63b87c4b333f3a029aab48f93533169c0172d77aa56bf1a01f7758059c39",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_space_codi/definitions/connected.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_space_codi__definitions__curve.clif",
+   "bytes": 1370,
+   "sha256": "b7b3f516358b128ab807c23ea3ee4882c9f706ac2e0eb5e906908bae82299949",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_space_codi/definitions/curve.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_space_codi__definitions__point.clif",
+   "bytes": 1039,
+   "sha256": "b053dfa50e6b20da875b9c0e26e54b8a20206d3dbd1e469d36b002f2b9e23b10",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_space_codi/definitions/point.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_space_codi__definitions__simple_s.clif",
+   "bytes": 945,
+   "sha256": "262771b1825371366cfe7a3a862af1329cc40954cb539963927bc0b248082efa",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_space_codi/definitions/simple_s.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_space_codi__theorems__po_theorems.clif",
+   "bytes": 1301,
+   "sha256": "0139fb53a94007deec6e29f9b0e92cd924eac6fb7269a08aa174ac9e3dd28bae",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_space_codi/theorems/po_theorems.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_space_codib__definitions__simple_ray_curve.clif",
+   "bytes": 1627,
+   "sha256": "36142a919ee512c01ab95b7b843a4c85838993d180ab7495c592ff805fb0d4e3",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_space_codib/definitions/simple_ray_curve.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_space_cont__cont_basic.clif",
+   "bytes": 1409,
+   "sha256": "89207cf0bbe76f2ca7808ba2e7f39244bcaaebfd9c796e60f4c9cacfc9580f09",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_space_cont/cont_basic.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_space_dim__dim_prime_linear.clif",
+   "bytes": 924,
+   "sha256": "2cfba383949c5d54e01d647fb1ddf4bf9c630505c9d0a3f6c0581c56ec09d25b",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_space_dim/dim_prime_linear.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_space_physcont__definitions__isurroundsvoid.clif",
+   "bytes": 1001,
+   "sha256": "41aa1aaa4fa6bd1c8ad8610f6f0dc2d64bf027ca825561f9c26391d4cf7d097e",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_space_physcont/definitions/isurroundsvoid.clif"
+  },
+  {
+   "path": "colore/ontologies__multidim_space_physcont__definitions__matcont.clif",
+   "bytes": 814,
+   "sha256": "44f6e5a2f3da07a6b849d44696de2b613339d8850d97a54f6e59ff5f85fb587b",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multidim_space_physcont/definitions/matcont.clif"
+  },
+  {
+   "path": "colore/ontologies__multigraphs__complete_simple_multigraph.clif",
+   "bytes": 746,
+   "sha256": "8152b5d4108a1978cf450861cc3f39a6cf3fabf821876f183099faa1b2efc42f",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multigraphs/complete_simple_multigraph.clif"
+  },
+  {
+   "path": "colore/ontologies__multigraphs__strong_cycle_path_multigraph.clif",
+   "bytes": 809,
+   "sha256": "3e3bf621e0c2793bce432a67d34e17faae2c901c916bb12becd255fc1591ea30",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multigraphs/strong_cycle_path_multigraph.clif"
+  },
+  {
+   "path": "colore/ontologies__multigraphs__vertex_multigraph.clif",
+   "bytes": 733,
+   "sha256": "159c6ccd3b987dc0140b55f1fe560d830893e4c417d5b5a3b96cc0a721581ef8",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multigraphs/vertex_multigraph.clif"
+  },
+  {
+   "path": "colore/ontologies__multimereology__ppcnt.clif",
+   "bytes": 1541,
+   "sha256": "6ce4ecda5a96b6dcb34164e57fd8b57e02564781ccc320c08be3556f21628240",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/multimereology/ppcnt.clif"
+  },
+  {
+   "path": "colore/ontologies__ordered_geometry__semilinear_exlcog.clif",
+   "bytes": 741,
+   "sha256": "d0bf8a6fb4619c376c3a151798c59747122f6571f7ab49c502a20a71a50ca547",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/ordered_geometry/semilinear_exlcog.clif"
+  },
+  {
+   "path": "colore/ontologies__ordered_geometry__semilinear_exlog.clif",
+   "bytes": 739,
+   "sha256": "2c6c2a30b339219b95d477feeac0b727dfd74ac4ce13321168a98c29f93c9929",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/ordered_geometry/semilinear_exlog.clif"
+  },
+  {
+   "path": "colore/ontologies__orderings__binary_meet.clif",
+   "bytes": 863,
+   "sha256": "0311faa8ab71ef03203aa8458e764969d707ecb7b91833749159d68288a0d8b3",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/orderings/binary_meet.clif"
+  },
+  {
+   "path": "colore/ontologies__orderings__binary_semilinear.clif",
+   "bytes": 1117,
+   "sha256": "17db247465ef2ff7d0d2cf610c604894948bea64cc4d995e426682fe3b1d8578",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/orderings/binary_semilinear.clif"
+  },
+  {
+   "path": "colore/ontologies__orderings__complemented_lattice_ordering.clif",
+   "bytes": 982,
+   "sha256": "706d11735838d39c1e51aac68a496f8d4e5f875d7702506fff049637a8f83568",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/orderings/complemented_lattice_ordering.clif"
+  },
+  {
+   "path": "colore/ontologies__orderings__definitions__atom.clif",
+   "bytes": 838,
+   "sha256": "5364faedffd312809d7c9e0ed08b88d0a8d8794aee625b165217ca627daf6b1d",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/orderings/definitions/atom.clif"
+  },
+  {
+   "path": "colore/ontologies__orderings__definitions__bottom.clif",
+   "bytes": 728,
+   "sha256": "769f159e885bfeb7dd6883e486ff59edd634647d1a68073f04d6d3df9061959f",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/orderings/definitions/bottom.clif"
+  },
+  {
+   "path": "colore/ontologies__orderings__definitions__top.clif",
+   "bytes": 734,
+   "sha256": "4091dad7b18a1617f89cf0c1be3e8aa250d150c4307f8c09375646de63e12772",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/orderings/definitions/top.clif"
+  },
+  {
+   "path": "colore/ontologies__orderings__disconnected_semilinear.clif",
+   "bytes": 735,
+   "sha256": "8dad6cf90313543edf8dd0a4818d01696142fae6c86b7b8d609b41c08abe0324",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/orderings/disconnected_semilinear.clif"
+  },
+  {
+   "path": "colore/ontologies__orderings__initial_poset.clif",
+   "bytes": 782,
+   "sha256": "0b774d0af5e1e02fe13c377b681440ac53eaaa1a8815a13241518612ec68a90b",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/orderings/initial_poset.clif"
+  },
+  {
+   "path": "colore/ontologies__orderings__joinless.clif",
+   "bytes": 934,
+   "sha256": "34659340ebac0dd9ef90040b0d9da31fb8d1d2f7af39e3a7ade3f3ad519431c9",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/orderings/joinless.clif"
+  },
+  {
+   "path": "colore/ontologies__orderings__maxexists.clif",
+   "bytes": 782,
+   "sha256": "68d558734bcb9d5fecced2af4811704773e56b0b28836eb8da1ed4f37b03fef1",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/orderings/maxexists.clif"
+  },
+  {
+   "path": "colore/ontologies__orderings__partial_ordering.clif",
+   "bytes": 728,
+   "sha256": "d994d760c16017aaa54b37526d72e7e475216932be96d9a952605b3c2fc84b85",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/orderings/partial_ordering.clif"
+  },
+  {
+   "path": "colore/ontologies__orderings__topless_boolean_quasilattice.clif",
+   "bytes": 729,
+   "sha256": "c146d0928b9660707022b026f7bf3c3a0bb83da91c9bbd86e57d36a262a6381a",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/orderings/topless_boolean_quasilattice.clif"
+  },
+  {
+   "path": "colore/ontologies__orderings__weak_atomless.clif",
+   "bytes": 847,
+   "sha256": "3fb62a2a41160b9cb3ca1be8d3f7d5e5891a2d4374eb57e4f3beb63d3814fc0f",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/orderings/weak_atomless.clif"
+  },
+  {
+   "path": "colore/ontologies__owltime__owltime.clif",
+   "bytes": 3550,
+   "sha256": "7f9c8612c808c78a6e2d4e365991ab44cd536a3ef05f2ad68dca56f4a7570c5a",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/owltime/owltime.clif"
+  },
+  {
+   "path": "colore/ontologies__owltime_instants__owltime_instants.clif",
+   "bytes": 805,
+   "sha256": "056eafb0f0537e81deb03908c2409d6f20374f13531d2b8d5e3586a746b777d2",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/owltime_instants/owltime_instants.clif"
+  },
+  {
+   "path": "colore/ontologies__owltime_interval__owltime_linear.clif",
+   "bytes": 752,
+   "sha256": "6705b953037f16e725ed44ec1e9e1d709be4587a824d3dd8db1e4292b35a434c",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/owltime_interval/owltime_linear.clif"
+  },
+  {
+   "path": "colore/ontologies__periods__mappings__periods2approximate_point.clif",
+   "bytes": 635,
+   "sha256": "d1ce33d3469dc3c7d9d775ae57b303e981433671456d11c504d82a0ca9f4023c",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/periods/mappings/periods2approximate_point.clif"
+  },
+  {
+   "path": "colore/ontologies__periods__periods_over_integers.clif",
+   "bytes": 726,
+   "sha256": "2819d90e5babb502a32ed07d767e9dccaecce5f9c9fa81973240513bafb372d0",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/periods/periods_over_integers.clif"
+  },
+  {
+   "path": "colore/ontologies__planar_mereology__coplanar_flag_mereology.clif",
+   "bytes": 769,
+   "sha256": "b88bb56ab2190981a26b3564be3d3c3115d094f37965d1c6128aefb5479db89c",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/planar_mereology/coplanar_flag_mereology.clif"
+  },
+  {
+   "path": "colore/ontologies__poset_foliation__p_foliation.clif",
+   "bytes": 727,
+   "sha256": "2857ca3441b0a75a0833a6825cec9468da2ae54d03474210f06818b52c54131d",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/poset_foliation/p_foliation.clif"
+  },
+  {
+   "path": "colore/ontologies__process_specification_language__psl-subset-519.clif",
+   "bytes": 10285,
+   "sha256": "f7fb5b8012e15491f5c61dda8056d98b9aee790a43a89ca788ae4212928ee41b",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/process_specification_language/psl-subset-519.clif"
+  },
+  {
+   "path": "colore/ontologies__psl_core__psl_object.clif",
+   "bytes": 1162,
+   "sha256": "e994f1196926870f7874df8b626712f0e17e7027b0d85e415410ef07f886fc60",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/psl_core/psl_object.clif"
+  },
+  {
+   "path": "colore/ontologies__psl_occtree__legal_subtree.clif",
+   "bytes": 1175,
+   "sha256": "71e9fa249ee2fd26a1d9ec85eb1659787007ab72dbfee7285c0f897336d9a922",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/psl_occtree/legal_subtree.clif"
+  },
+  {
+   "path": "colore/ontologies__psl_occtree__successor_occtree.clif",
+   "bytes": 904,
+   "sha256": "1bed8d8b3149fd266559491a5c6d0f41fe55616c57dd6a86c1f4946ecdb5df47",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/psl_occtree/successor_occtree.clif"
+  },
+  {
+   "path": "colore/ontologies__rcc_continuous_process__theorems__EQ_neighbors.clif",
+   "bytes": 851,
+   "sha256": "dc5df121da96672598473caa2c46c7425e3421135bcd59b5ed677c5174ca9958",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/rcc_continuous_process/theorems/EQ_neighbors.clif"
+  },
+  {
+   "path": "colore/ontologies__simple_features__sfc_fol__sfc_fol_line.clif",
+   "bytes": 939,
+   "sha256": "d3083f1739371f5c0d5ccf3ecd3a3fee2b7f1d2e93170ac24b3e51304bfbbca6",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/simple_features/sfc_fol/sfc_fol_line.clif"
+  },
+  {
+   "path": "colore/ontologies__simple_features__sfc_fol__sfc_fol_surface.clif",
+   "bytes": 909,
+   "sha256": "de3a8af93c41b75c44ddc72ad7aea06c2b5f7486a7f44016aeec8f106e10870b",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/simple_features/sfc_fol/sfc_fol_surface.clif"
+  },
+  {
+   "path": "colore/ontologies__subgraph__half_strong.clif",
+   "bytes": 878,
+   "sha256": "2f8cb51e0204f018d222abffa1d4e079f87b4e77f8d6b385e9126c37d710a3cd",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/subgraph/half_strong.clif"
+  },
+  {
+   "path": "colore/ontologies__subgraph__preserve_graph.clif",
+   "bytes": 867,
+   "sha256": "8cc71be28997296cf93312a1a7f473590bad116881965770a314789a69085907",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/subgraph/preserve_graph.clif"
+  },
+  {
+   "path": "colore/ontologies__subposet__discrete_subposet_semiboolean.clif",
+   "bytes": 805,
+   "sha256": "b369d75e4930820889ac9663624d939632c2658d652892b1b744e2e8d4b220ca",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/subposet/discrete_subposet_semiboolean.clif"
+  },
+  {
+   "path": "colore/ontologies__subposet__lrw.clif",
+   "bytes": 777,
+   "sha256": "c58e75b43f54e74136cb98e9b0b9cbd460698e35f9b311d66e9204e8b7b018eb",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/subposet/lrw.clif"
+  },
+  {
+   "path": "colore/ontologies__subposet__strong_filter.clif",
+   "bytes": 713,
+   "sha256": "c93956afe4233eb5d415606ad138a07e50633f0f1484e583297baa20bb8475c7",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/subposet/strong_filter.clif"
+  },
+  {
+   "path": "colore/ontologies__subposet__upper_reflect.clif",
+   "bytes": 761,
+   "sha256": "4c58b96000c538c08d3d34b6bf6742ac33c628c18376d3b0428f3bf4de8e8016",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/subposet/upper_reflect.clif"
+  },
+  {
+   "path": "colore/ontologies__timepoints__discrete_linear_point.clif",
+   "bytes": 730,
+   "sha256": "13a3fea97f04c616d84b48205fdf9680aee697d7c6119b52911efe88cfcd9ebe",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/timepoints/discrete_linear_point.clif"
+  },
+  {
+   "path": "colore/ontologies__tripartite_incidence__diamond_planar.clif",
+   "bytes": 895,
+   "sha256": "b758cfa16b9c74b7388e20b1f6d71f5c2893e58d2fc7160d9c8aa83d57caf8eb",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/tripartite_incidence/diamond_planar.clif"
+  },
+  {
+   "path": "colore/ontologies__tripartite_incidence__isolated_points.clif",
+   "bytes": 749,
+   "sha256": "aa909505eafae10226d3f0916517bff2050ad505fc60b0f14f433ba5c1e84076",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/tripartite_incidence/isolated_points.clif"
+  },
+  {
+   "path": "colore/ontologies__tripartite_incidence__nontrivial_plane.clif",
+   "bytes": 813,
+   "sha256": "d06443fad472e45d0b3b95d359e762f977a152e13d9516664659c5a1c2dabf09",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/tripartite_incidence/nontrivial_plane.clif"
+  },
+  {
+   "path": "colore/ontologies__tripartite_incidence__quasi_graded.clif",
+   "bytes": 762,
+   "sha256": "27e8c22b0ca0b2191cb6e8cbd4cf02c3a7ef24d8e369de173fbb27337d42e0cd",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/tripartite_incidence/quasi_graded.clif"
+  },
+  {
+   "path": "colore/ontologies__tripartite_incidence__subpolytope.clif",
+   "bytes": 839,
+   "sha256": "3139ce822752640b94bf1cebb2b0db5e464c48081e247a92a214042f836e4d98",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/tripartite_incidence/subpolytope.clif"
+  },
+  {
+   "path": "colore/ontologies__tripartite_incidence__twin_junction.clif",
+   "bytes": 1210,
+   "sha256": "56f4b1106bab2228ea866f5467cf3ddf5d8bc66b92d49ef78d81fe545b81cd1b",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/tripartite_incidence/twin_junction.clif"
+  },
+  {
+   "path": "colore/ontologies__vision_cardworld__brea.clif",
+   "bytes": 835,
+   "sha256": "7bceb449d24448074d18f864a182ef4467376973d64fc62cfd08090f2816481d",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/vision_cardworld/brea.clif"
+  },
+  {
+   "path": "colore/ontologies__vision_cardworld__fg.clif",
+   "bytes": 2773,
+   "sha256": "2ecb9f70cf9e9197a75b0e252a414fbaedee91e5610029b749770ac4c90b17b8",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/vision_cardworld/fg.clif"
+  },
+  {
+   "path": "colore/ontologies__vision_cardworld__nsea.clif",
+   "bytes": 736,
+   "sha256": "af508cd585bb7aea97f639270a7c475459c68ccd5b5fa85b40f4a7e902d7aa12",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/vision_cardworld/nsea.clif"
+  },
+  {
+   "path": "colore/ontologies__vision_cardworld__occludes.clif",
+   "bytes": 1690,
+   "sha256": "f8c35ffb1f799d772ab9c1cd8e867906fd0303f4e777e2723affc76fb0b04da7",
+   "source": "https://raw.githubusercontent.com/gruninger/colore/82f6b3fb3211250656ccdaaa07d944679afa3f72/ontologies/vision_cardworld/occludes.clif"
+  },
+  {
+   "path": "cases/clif_module.clif",
+   "bytes": 354,
+   "sha256": "67340758335f6161a311ac5a9840ab426269c7a66efb122597a0ca7518e41085",
+   "source": "constructed for this repository"
+  },
+  {
+   "path": "cases/kif_rules.kif",
+   "bytes": 341,
+   "sha256": "247429bc9e976f4bf59db21711a5cc7ab28f16379c43462caa6579174da71b89",
+   "source": "constructed for this repository"
+  },
+  {
+   "path": "probes/plain.txt",
+   "bytes": 86,
+   "sha256": "48d5a39e4c8a0327cdefa9fd8b52ddbbc186bc624a6a3e49bd36e2d61f3756c0",
+   "source": "constructed for this repository"
+  },
+  {
+   "path": "probes/lisp.txt",
+   "bytes": 53,
+   "sha256": "1cc6210ad6510c2c240536fa13cf4f5e8f310579f1979a70302e43371a6aea1a",
+   "source": "constructed for this repository"
+  }
+ ],
+ "valid": [
+  "colore/ontologies__between__proper_c_set.clif",
+  "colore/ontologies__bipartite_incidence__beutel_nondeg_projective_space.clif",
+  "colore/ontologies__bipartite_incidence__distinct_shadow.clif",
+  "colore/ontologies__bipartite_incidence__double_boundary.clif",
+  "colore/ontologies__bipartite_incidence__double_interior.clif",
+  "colore/ontologies__bipartite_incidence__double_line_intersect.clif",
+  "colore/ontologies__bipartite_incidence__line_branchless.clif",
+  "colore/ontologies__bipartite_incidence__parallel_points.clif",
+  "colore/ontologies__bipartite_incidence__point_existence.clif",
+  "colore/ontologies__bipartite_incidence__pseudo_complete.clif",
+  "colore/ontologies__bipartite_incidence__quadrangle.clif",
+  "colore/ontologies__bipartite_incidence__strong_graphical.clif",
+  "colore/ontologies__bipartite_incidence__strong_polycyclic.clif",
+  "colore/ontologies__bipartite_incidence__unique_line.clif",
+  "colore/ontologies__bipartite_incidence__unique_triple_lines.clif",
+  "colore/ontologies__cayley_graph__monogenic_free_cayley.clif",
+  "colore/ontologies__combinatorial_semigroup__concat_quine.clif",
+  "colore/ontologies__combined_mereotopology__mt.clif",
+  "colore/ontologies__combined_mereotopology__strong_interaction.clif",
+  "colore/ontologies__combined_time__endpoints.clif",
+  "colore/ontologies__combined_time__finite_sim_vc_end.clif",
+  "colore/ontologies__combined_time__no_moment.clif",
+  "colore/ontologies__contact_algebras__gbca.clif",
+  "colore/ontologies__cyclic_ordering__fiorini.clif",
+  "colore/ontologies__cyclic_process__cyclic_state.clif",
+  "colore/ontologies__dolce_time_mereology__mappings__dolce_time_mereology2cem_mereology.clif",
+  "colore/ontologies__dtv_interval__dtv_interval_def.clif",
+  "colore/ontologies__extended_psl__extended_psl_root.clif",
+  "colore/ontologies__graphs__nobranch.clif",
+  "colore/ontologies__graphs__simple_nobranch.clif",
+  "colore/ontologies__graphs__star_union.clif",
+  "colore/ontologies__gwml2__Module30.clif",
+  "colore/ontologies__gwml2__definitions__Module14.clif",
+  "colore/ontologies__inch__definitions__inch_co.clif",
+  "colore/ontologies__inch__inch_weak.clif",
+  "colore/ontologies__inch__theorems__inch_original_theorems.clif",
+  "colore/ontologies__incidence_bundle__partial_plane_flag_bundle.clif",
+  "colore/ontologies__incidence_geometry__consistency__ig_2d_lin_nontrivial.clif",
+  "colore/ontologies__kinship__ancestor.clif",
+  "colore/ontologies__location_donnelly__donnelly_root.clif",
+  "colore/ontologies__location_varzi__location_root.clif",
+  "colore/ontologies__magma__equiv_e_inversive_semigroup.clif",
+  "colore/ontologies__mass__mass.clif",
+  "colore/ontologies__mereological_bundle__em_bundle.clif",
+  "colore/ontologies__mereological_foliation__cem_downward_cem_foliation.clif",
+  "colore/ontologies__mereological_foliation__cem_downward_m_foliation.clif",
+  "colore/ontologies__mereological_foliation__m_foliation.clif",
+  "colore/ontologies__mereological_geometry__cmmg.clif",
+  "colore/ontologies__mereology__definitions__atomic_part.clif",
+  "colore/ontologies__mereology__definitions__overlaps.clif",
+  "colore/ontologies__mereology__em_mereology.clif",
+  "colore/ontologies__mereology__mm_mereology.clif",
+  "colore/ontologies__mereology__weak_cm_mereology.clif",
+  "colore/ontologies__most__interprets__ex20181108_most_group2cycle_path_subgraph_nonisolated.clif",
+  "colore/ontologies__multidim_mereotopology_codi__codi_pl_lin.clif",
+  "colore/ontologies__multidim_mereotopology_codi__codi_updown.clif",
+  "colore/ontologies__multidim_mereotopology_codi__consistency__codi_down_nontrivial.clif",
+  "colore/ontologies__multidim_mereotopology_codi_relsize__consistency__codi_relsize_nontrivial.clif",
+  "colore/ontologies__multidim_mereotopology_codib__codib_thickboundary.clif",
+  "colore/ontologies__multidim_mereotopology_codib__consistency__atomic_loop_curve_all_nontrivial.clif",
+  "colore/ontologies__multidim_mereotopology_codib__consistency__codi_bcont_nontrivial_icon.clif",
+  "colore/ontologies__multidim_mereotopology_codib__consistency__codib_down_nontrivial_simple.clif",
+  "colore/ontologies__multidim_mereotopology_codib__consistency__simple_ray_curve_all_weak_nontrivial.clif",
+  "colore/ontologies__multidim_mereotopology_codib__definitions__bp.clif",
+  "colore/ontologies__multidim_mereotopology_cont__definitions__c.clif",
+  "colore/ontologies__multidim_mereotopology_dim__dim_prime_linear_discrete.clif",
+  "colore/ontologies__multidim_mereotopology_omt__consistency__omt_down_plp_lin_complex.clif",
+  "colore/ontologies__multidim_space_codi__definitions__connected.clif",
+  "colore/ontologies__multidim_space_codi__definitions__curve.clif",
+  "colore/ontologies__multidim_space_codi__definitions__point.clif",
+  "colore/ontologies__multidim_space_codi__definitions__simple_s.clif",
+  "colore/ontologies__multidim_space_codi__theorems__po_theorems.clif",
+  "colore/ontologies__multidim_space_codib__definitions__simple_ray_curve.clif",
+  "colore/ontologies__multidim_space_cont__cont_basic.clif",
+  "colore/ontologies__multidim_space_dim__dim_prime_linear.clif",
+  "colore/ontologies__multidim_space_physcont__definitions__isurroundsvoid.clif",
+  "colore/ontologies__multidim_space_physcont__definitions__matcont.clif",
+  "colore/ontologies__multigraphs__complete_simple_multigraph.clif",
+  "colore/ontologies__multigraphs__strong_cycle_path_multigraph.clif",
+  "colore/ontologies__multigraphs__vertex_multigraph.clif",
+  "colore/ontologies__multimereology__ppcnt.clif",
+  "colore/ontologies__ordered_geometry__semilinear_exlcog.clif",
+  "colore/ontologies__ordered_geometry__semilinear_exlog.clif",
+  "colore/ontologies__orderings__binary_meet.clif",
+  "colore/ontologies__orderings__binary_semilinear.clif",
+  "colore/ontologies__orderings__complemented_lattice_ordering.clif",
+  "colore/ontologies__orderings__definitions__atom.clif",
+  "colore/ontologies__orderings__definitions__bottom.clif",
+  "colore/ontologies__orderings__definitions__top.clif",
+  "colore/ontologies__orderings__disconnected_semilinear.clif",
+  "colore/ontologies__orderings__initial_poset.clif",
+  "colore/ontologies__orderings__joinless.clif",
+  "colore/ontologies__orderings__maxexists.clif",
+  "colore/ontologies__orderings__partial_ordering.clif",
+  "colore/ontologies__orderings__topless_boolean_quasilattice.clif",
+  "colore/ontologies__orderings__weak_atomless.clif",
+  "colore/ontologies__owltime__owltime.clif",
+  "colore/ontologies__owltime_instants__owltime_instants.clif",
+  "colore/ontologies__owltime_interval__owltime_linear.clif",
+  "colore/ontologies__periods__mappings__periods2approximate_point.clif",
+  "colore/ontologies__periods__periods_over_integers.clif",
+  "colore/ontologies__planar_mereology__coplanar_flag_mereology.clif",
+  "colore/ontologies__poset_foliation__p_foliation.clif",
+  "colore/ontologies__psl_core__psl_object.clif",
+  "colore/ontologies__psl_occtree__legal_subtree.clif",
+  "colore/ontologies__psl_occtree__successor_occtree.clif",
+  "colore/ontologies__rcc_continuous_process__theorems__EQ_neighbors.clif",
+  "colore/ontologies__simple_features__sfc_fol__sfc_fol_line.clif",
+  "colore/ontologies__simple_features__sfc_fol__sfc_fol_surface.clif",
+  "colore/ontologies__subgraph__half_strong.clif",
+  "colore/ontologies__subgraph__preserve_graph.clif",
+  "colore/ontologies__subposet__discrete_subposet_semiboolean.clif",
+  "colore/ontologies__subposet__lrw.clif",
+  "colore/ontologies__subposet__strong_filter.clif",
+  "colore/ontologies__subposet__upper_reflect.clif",
+  "colore/ontologies__timepoints__discrete_linear_point.clif",
+  "colore/ontologies__tripartite_incidence__diamond_planar.clif",
+  "colore/ontologies__tripartite_incidence__isolated_points.clif",
+  "colore/ontologies__tripartite_incidence__nontrivial_plane.clif",
+  "colore/ontologies__tripartite_incidence__quasi_graded.clif",
+  "colore/ontologies__tripartite_incidence__subpolytope.clif",
+  "colore/ontologies__tripartite_incidence__twin_junction.clif",
+  "colore/ontologies__vision_cardworld__brea.clif",
+  "colore/ontologies__vision_cardworld__fg.clif",
+  "colore/ontologies__vision_cardworld__nsea.clif",
+  "colore/ontologies__vision_cardworld__occludes.clif",
+  "cases/clif_module.clif",
+  "cases/kif_rules.kif"
+ ],
+ "partial": [
+  "colore/ontologies__colored_blocks_process__definitions__colored_blocks_process.clif",
+  "colore/ontologies__cooking__auditory.clif",
+  "colore/ontologies__cooking__visual.clif",
+  "colore/ontologies__lattices__bounded_lattice.clif"
+ ],
+ "invalid": [
+  "colore/ontologies__mereology__strong_lub_mereology.clif",
+  "colore/ontologies__process_specification_language__psl-subset-519.clif"
+ ],
+ "probes": [
+  "probes/plain.txt",
+  "probes/lisp.txt"
+ ],
+ "expectedRefusals": {
+  "colore/ontologies__colored_blocks_process__definitions__colored_blocks_process.clif": [
+   "a predicate must be a name or a string, found a form",
+   "a predicate must be a name or a string, found a form"
+  ],
+  "colore/ontologies__cooking__auditory.clif": [
+   "variable \"x5\" is bound twice in one quantifier"
+  ],
+  "colore/ontologies__cooking__visual.clif": [
+   "forall needs a variable list and a body, found 3 arguments"
+  ],
+  "colore/ontologies__lattices__bounded_lattice.clif": [
+   "exists needs a variable list and a body, found 1 arguments",
+   "exists needs a variable list and a body, found 1 arguments"
+  ],
+  "colore/ontologies__mereology__strong_lub_mereology.clif": [
+   "unexpected \")\""
+  ],
+  "colore/ontologies__process_specification_language__psl-subset-519.clif": [
+   "unclosed \"(\""
+  ]
+ }
+}

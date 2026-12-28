@@ -121,6 +121,22 @@ export type Source =
        */
       readonly attest?: readonly { readonly key: string; readonly equals: string | number }[];
     }
+  /**
+   * How many distinct built-in input formats the `cortex-io` registry resolves.
+   *
+   * Counted from `createBuiltinRegistry().capabilities()` at check time rather than typed here: an adapter
+   * that was registered and then stopped resolving is a regression the table can catch, and a count written
+   * down by hand is the second copy this file exists to delete.
+   */
+  | { readonly kind: 'formats' }
+  /**
+   * How many portal pages the `cortex-playground` HTTP server answers `200` on `GET`.
+   *
+   * The value is measured by starting the built server on an ephemeral port and requesting each documented
+   * page; it is not the number of render functions an index happens to export, because a page that renders
+   * but has no route is not a portal a user can reach.
+   */
+  | { readonly kind: 'portal' }
   /** No run exists. Reported as `unrun`, never as a pass. */
   | { readonly kind: 'unrun'; readonly reason: string };
 
@@ -2224,6 +2240,42 @@ export const CRITERIA: readonly Criterion[] = [
     onMiss:
       'A non-zero count is not noise: the artifact has the probe verdicts, the recorded classification and the guard replay, and `verifyPortabilityEvidence` names every disagreement. Repair the classifier or the guard before shipping a classification; re-run the 12-probe set on both readers (60 calls each, ≤20 CNY by declared rates) and keep the artifact as written if the rerun still disagrees. A reader whose classification cannot survive this check is refused, not downgraded by hand.',
   },
+
+  // ---- product surface: the two counts a format round can move without touching a benchmark -----------
+  //
+  // Every row above prices an outcome or a cost. These two price the surface a user actually meets: the
+  // input formats `cortex-io` resolves at runtime, and the portal pages `cortex-playground` answers on
+  // `GET`. Neither is a benchmark score, and both are gates for the same reason `B1` is one -- a registered
+  // format that stops resolving, or a portal page whose route disappears, is a product regression even
+  // while every offline measurement stays green. The thresholds are advanced with the round that adds a
+  // format or a page; the values are read from the built registry and the running server at check time.
+  {
+    id: 'F1',
+    capability: 'input format coverage',
+    metric: 'distinct built-in input formats the runtime registry resolves',
+    dataset: 'the `cortex-io` built-in adapter table',
+    comparator: 'at-least',
+    threshold: 38,
+    unit: 'count',
+    kind: 'gate',
+    source: { kind: 'formats' },
+    onMiss:
+      'A format count below the threshold means a built-in decoder stopped being registered or stopped resolving, so a file the product claims to read is refused. Restore the registration and the test that counts formats; never lower the threshold to meet a smaller table. Raise the threshold in the round that adds a format, so the gate keeps meaning the whole table resolves.',
+  },
+  {
+    id: 'U1',
+    capability: 'portal coverage',
+    metric: 'portal pages the playground HTTP server answers 200 on GET',
+    dataset:
+      'the `cortex-playground` server started on an ephemeral port against the documented page routes',
+    comparator: 'at-least',
+    threshold: 11,
+    unit: 'count',
+    kind: 'gate',
+    source: { kind: 'portal' },
+    onMiss:
+      'A page that no longer answers 200 is a portal view a user cannot reach, even when its renderer still exists and every unit test passes. Restore the route or the handler, re-run `tools/portal-coverage.mjs`, and raise the threshold in the round that adds a page. Do not count pages from exported function names instead: a renderer with no route is not a page.',
+  },
 ];
 
 /** What the checker found for one criterion. Filled in by the runner, never by hand. */
@@ -2286,6 +2338,10 @@ export type Resolvers = {
    * the alarm for a re-pointed evidence file -- which is how `S16` read for the length of one round.
    */
   readonly artifactExists?: (path: string) => boolean;
+  /** Distinct built-in input formats the `cortex-io` registry resolves. */
+  readonly formats: () => number | undefined;
+  /** Portal pages the `cortex-playground` HTTP server answers `200` on `GET`. */
+  readonly portal: () => number | undefined;
   readonly arm: (arm: 'no-memory' | 'flat' | 'annotated' | 'gated') => number;
   readonly gap: () => number;
   readonly floor: () => number;
@@ -2347,6 +2403,10 @@ export function currentOf(criterion: Criterion, resolve: Resolvers): number | un
       return resolve.ablation(source.removed);
     case 'artifact':
       return resolve.artifact(source.path, source.key);
+    case 'formats':
+      return resolve.formats();
+    case 'portal':
+      return resolve.portal();
     default:
       return undefined;
   }
@@ -2489,6 +2549,10 @@ export function describe(source: Source): string {
       return `probe:${source.reading}`;
     case 'artifact':
       return `${source.path}#${source.key}`;
+    case 'formats':
+      return 'formats:builtin-registry';
+    case 'portal':
+      return 'portal:get-pages';
     case 'unrun':
       return 'unrun';
   }
