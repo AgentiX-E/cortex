@@ -5,10 +5,10 @@ idempotent human approvals, the AG-UI run surface that carries an approval pause
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
 person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
-warnings), SKOS vocabulary, SHACL shape and OKF concept inspection views, an upload-to-export conversion route,
+warnings), SKOS vocabulary, SHACL shape, R2RML mapping and OKF concept inspection views, an upload-to-export conversion route,
 and — on the `./node` subpath — a file backed approval queue and card store plus an HTTP/SSE server
 that serves the capability map, upload readings, the memory-card replica, knowledge questions,
-ontology reasoning, SKOS vocabulary, SHACL shape and OKF concept readings, upload conversion
+ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping and OKF concept readings, upload conversion
 and the two approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
@@ -198,12 +198,13 @@ the request handler; `startPlaygroundServer(options)` listens (port 0 by default
 `POST /api/approvals/:id/decisions` resumed run streamed after `validateResume` and
 `resolveApproval`, `POST /api/convert?name=` converts an uploaded file to an export format,
 `GET /api/export` renders the capability map as an exported document, and the no-script studio
-page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 33 built-in
+page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 34 built-in
 input formats; `GET`/`POST /vocabulary` and `GET`/`POST /shapes` serve the SKOS vocabulary and
 SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` /
 `POST /api/shapes?name=` answer `{vocabulary}` / `{shapes}` from raw bytes;
-`GET`/`POST /okf` serve the OKF concept page (form and multipart result) and
-`POST /api/okf?name=` answers `{okf}`. The root
+`GET`/`POST /r2rml` serve the R2RML mapping page (form and multipart result, optionally lifting
+uploaded CSV tables to triples) and `POST /api/r2rml?name=` answers `{r2rml}`; `GET`/`POST /okf`
+serve the OKF concept page (form and multipart result) and `POST /api/okf?name=` answers `{okf}`. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -271,7 +272,7 @@ unmatchable `Accept` 406; a missing `Accept` header is treated as `*/*`.
 `GET /studio` serves the upload and convert conversions without script under a strict CSP
 (`default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'`): two
 multipart forms, one for `/upload` and one for `/convert` whose format `<select>` comes from
-`exportMetadata()` plus an `auto` first option, and a no-script list of the 33 built-in input
+`exportMetadata()` plus an `auto` first option, and a no-script list of the 34 built-in input
 formats from `createBuiltinRegistry().capabilities()`. `GET /api/formats` returns those same
 capability rows as JSON (`formatId`, `version`, `capabilities`, detector/connector/binding flags)
 so a host discovers the extraction surface without scraping HTML. `POST /upload` and
@@ -486,3 +487,32 @@ levels; a source entry missing its resource is refused individually and the othe
 card, source list, section list and refusal details escaped, with `No OKF concept was decoded.`
 for a file the decoder accepted without a concept. The view shows what the decoder projected: it
 does not evaluate staleness against a clock or verify attestations.
+
+## R2RML mapping inspection
+
+`readR2rml(fileName, bytes)` ingests an R2RML mapping through the built-in registry and projects the
+`r2rml` decoder's labelled chunks into one reading: each triple map keeps its id, logical table
+(`tableName` or `sqlQuery`, optional `sqlVersion`), subject term map, classes, graph maps and
+predicate-object maps (predicates and objects as term maps or references with `ref` and join
+pairs, and graphs), plus the document's base IRI when it declares one. `r2rmlOf(chunks)` is the
+pure projection and throws named errors for a missing or malformed label, an unknown element,
+term-map kind, term type or logical-table kind, a duplicate triples map id and conflicting base
+labels; a document the decoder refused returns `{ ok: false, refusals }`.
+
+`readR2rmlTables(uploads)` reads CSV table uploads through the registry (`csv` only; any other
+format is refused as `unsupported-format`) and names each table by its file base name without
+`.csv`. `materializeR2rml(reading, tables)` lifts a reading to sorted, deduplicated N-Triples
+statements for the rows of its tables, following R2RML §11.2 term generation (a column value that
+is already an absolute IRI is kept unchanged, otherwise the base IRI is concatenated as a string;
+template values in IRI positions are percent-encoded against the RFC 3987 `iunreserved` set;
+literals are escaped and carry their language tag or datatype). Triple maps that use a `sqlQuery`,
+graph maps, referencing object maps, blank-node term maps, a missing table or a relative IRI term
+map without a base are reported in `skipped` with a named reason, and their triples are not lifted.
+
+`r2rmlComponent` is the closed summary (format, triple maps, predicate-object maps, referencing
+objects, graph maps, SQL queries, other chunks and, with a lift, triple and skipped-map counts,
+with `no triple maps`, `sql query`, `lift refused`, `no tables`, `lifted` and `refused` badges)
+and `renderR2rmlPage` prints each triple map card, the base IRI, refusal details, lifted triples
+and skipped maps escaped, with `No R2RML triple map was decoded.` for a mapping without one. The
+page shows the mapping as written: it does not execute SQL, evaluate joins or materialise graph
+maps.

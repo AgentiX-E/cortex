@@ -615,7 +615,7 @@ describe('okf registry and ingest', () => {
     });
     const ids = registry.detectors().map((entry) => entry.id);
     expect(ids).toContain('okf-detector');
-    expect(registry.capabilities().map((row) => row.formatId)).toHaveLength(33);
+    expect(registry.capabilities().map((row) => row.formatId)).toHaveLength(34);
   });
 
   it('selects okf over markdown for a concept named .md and keeps plain Markdown as markdown', async () => {

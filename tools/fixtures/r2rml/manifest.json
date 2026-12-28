@@ -1,0 +1,1146 @@
+{
+ "source": {
+  "name": "W3C RDB2RDF Working Group R2RML and Direct Mapping Test Cases",
+  "url": "https://dvcs.w3.org/hg/rdb2rdf-tests/raw-file/default/",
+  "document": "https://www.w3.org/TR/rdb2rdf-test-cases/",
+  "specification": "R2RML: RDB to RDF Mapping Language (W3C Recommendation 2012-09-27)",
+  "license": "W3C Document License",
+  "retrieved": "2026-12-28"
+ },
+ "files": [
+  {
+   "path": "D000-1table1column0rows/create.sql",
+   "kind": "sql",
+   "bytes": 54,
+   "sha256": "bd7bedd72156b93a069406ececd085a379d955281cc4372ccccedd9f6dd65df0"
+  },
+  {
+   "path": "D000-1table1column0rows/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 14,
+   "sha256": "a7f4aacd16179a789564b173928f87f16346d16c0352a2b2d7cf2ba97c23283e"
+  },
+  {
+   "path": "D000-1table1column0rows/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 1323,
+   "sha256": "e797608b5c0768e2e69cd774fee2b8fdea737c23d579a06cae9f287dadcb2a01"
+  },
+  {
+   "path": "D000-1table1column0rows/mapped.nq",
+   "kind": "expected",
+   "bytes": 17,
+   "sha256": "831c6696c261b55ffb59c2d5860a590f7a3f35c087230594dd94908bed5d527f"
+  },
+  {
+   "path": "D000-1table1column0rows/r2rml.ttl",
+   "kind": "mapping",
+   "bytes": 505,
+   "sha256": "ecda495b2b6965495b3483aec195322627ad3a29c1e5381ec77b390f1a41c134"
+  },
+  {
+   "path": "D001-1table1column1row/create.sql",
+   "kind": "sql",
+   "bytes": 100,
+   "sha256": "5847572661badc27dea033e66a5714c4359a808adbfa584971cf730d659a5154"
+  },
+  {
+   "path": "D001-1table1column1row/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 134,
+   "sha256": "67f1d5601d4e2776578bc18c5c428db817f196724edaa1acc58f37b7f92511d2"
+  },
+  {
+   "path": "D001-1table1column1row/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 2065,
+   "sha256": "5a6170aea43b568616af2aa9363cad1190415298d4f7005522533e79790f000a"
+  },
+  {
+   "path": "D001-1table1column1row/mappeda.nq",
+   "kind": "expected",
+   "bytes": 71,
+   "sha256": "661b63645e252541391fa4b0a45706515eeeb4e7ec858c7c0a8fd4514cc88a8e"
+  },
+  {
+   "path": "D001-1table1column1row/mappedb.nq",
+   "kind": "expected",
+   "bytes": 52,
+   "sha256": "39847e1b22ef2594b889826477f7ce4c0690c3de7118b37ebdf0ff93e3d660a4"
+  },
+  {
+   "path": "D001-1table1column1row/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 517,
+   "sha256": "c8488f97e11696a3bd34da08639a5a7ae4f4ead0c9444526cac5bfba50b12cbf"
+  },
+  {
+   "path": "D001-1table1column1row/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 527,
+   "sha256": "e4f2427d79051ced0f853bfb6d0ca8f44673d64b65d57b20e9c5154a3368c7cf"
+  },
+  {
+   "path": "D002-1table2columns1row/create.sql",
+   "kind": "sql",
+   "bytes": 123,
+   "sha256": "0f05b1cd5ca71eb54c4a08a2cb84e17c2c11ec3f13a5d0e65b33ccf00e0f90c9"
+  },
+  {
+   "path": "D002-1table2columns1row/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 202,
+   "sha256": "ac7b692ee0e1430f6b192fa0f6d94278c40ea07fd15bb2260602f249cdfee244"
+  },
+  {
+   "path": "D002-1table2columns1row/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 6352,
+   "sha256": "39ccc068d8001adb6a821656c2ee226dbf6e789996342f7d199af0c6e58529a7"
+  },
+  {
+   "path": "D002-1table2columns1row/mappeda.nq",
+   "kind": "expected",
+   "bytes": 298,
+   "sha256": "bbb4fe29942bb41ef28e518b0ef4625da080299372c91fc5e8b012a9a4357fd6"
+  },
+  {
+   "path": "D002-1table2columns1row/mappedb.nq",
+   "kind": "expected",
+   "bytes": 57,
+   "sha256": "26e3d1d1ce735cc112dcb10914a09c4d1c197d2c7405df7783f411c00b54071e"
+  },
+  {
+   "path": "D002-1table2columns1row/mappedd.nq",
+   "kind": "expected",
+   "bytes": 54,
+   "sha256": "9fa0689cf521123cd5c8e0b743f23d16cd21af7084594367dcef88d83b4d255e"
+  },
+  {
+   "path": "D002-1table2columns1row/mappedi.nq",
+   "kind": "expected",
+   "bytes": 72,
+   "sha256": "d7075d2411afe66716cab275dcd25e427f058c4454246a8308a9c69219cbc045"
+  },
+  {
+   "path": "D002-1table2columns1row/mappedj.nq",
+   "kind": "expected",
+   "bytes": 72,
+   "sha256": "d7075d2411afe66716cab275dcd25e427f058c4454246a8308a9c69219cbc045"
+  },
+  {
+   "path": "D002-1table2columns1row/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 687,
+   "sha256": "994332620dc0f6d83c46d4ecede8e72cac3f238af048bf3d67197bbe516d5477"
+  },
+  {
+   "path": "D002-1table2columns1row/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 532,
+   "sha256": "cd782221b403bf49c2a724a451b44175522e3f2b449613ab15ec7fc2ae6b5a13"
+  },
+  {
+   "path": "D002-1table2columns1row/r2rmlc.ttl",
+   "kind": "mapping",
+   "bytes": 523,
+   "sha256": "15bafad616073fd89b7426d36d98c9a5c67bb48358993630f40ab705bdaa0c71"
+  },
+  {
+   "path": "D002-1table2columns1row/r2rmld.ttl",
+   "kind": "mapping",
+   "bytes": 765,
+   "sha256": "10b6a351bf1ee0d25b4c91d2ef7fd1d171ca4e8eb55ecd64698077b30cc3f5af"
+  },
+  {
+   "path": "D002-1table2columns1row/r2rmle.ttl",
+   "kind": "mapping",
+   "bytes": 525,
+   "sha256": "16f3c403a50acb071d643b01ed1430d894591f74428e49aefe4db3357593f856"
+  },
+  {
+   "path": "D002-1table2columns1row/r2rmlf.ttl",
+   "kind": "mapping",
+   "bytes": 677,
+   "sha256": "f3f268b73907d2c0ead9b8e3a65916e88a86356147d9b8a6de4fd94327c24539"
+  },
+  {
+   "path": "D002-1table2columns1row/r2rmlg.ttl",
+   "kind": "mapping",
+   "bytes": 609,
+   "sha256": "cc7488f3343b5c490b8a83cff13fe0c55ab45806aa0b793954364122a4f844e1"
+  },
+  {
+   "path": "D002-1table2columns1row/r2rmlh.ttl",
+   "kind": "mapping",
+   "bytes": 751,
+   "sha256": "4955ba3939982ede8c472680cc6a54379cd623d4263d758ad5393370081d8a1c"
+  },
+  {
+   "path": "D002-1table2columns1row/r2rmli.ttl",
+   "kind": "mapping",
+   "bytes": 764,
+   "sha256": "4eed21b122584bb7ebfdfcca94aecc0dedb6f54c39469e6913a641ad2e227e05"
+  },
+  {
+   "path": "D002-1table2columns1row/r2rmlj.ttl",
+   "kind": "mapping",
+   "bytes": 690,
+   "sha256": "c346110a02534c2ea6e209ae15a0f5b133ee050aaa5523df5bd0a1e2a3142ea9"
+  },
+  {
+   "path": "D003-1table3columns1row/create.sql",
+   "kind": "sql",
+   "bytes": 183,
+   "sha256": "533d6acff5a3d757e9d0efc3de7c8f402fb780997436c15c2930480b86d82884"
+  },
+  {
+   "path": "D003-1table3columns1row/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 246,
+   "sha256": "7c2bb148f9c640f4f3488b8393d6aae3cd318e94a3c0461754425563c7d7dd28"
+  },
+  {
+   "path": "D003-1table3columns1row/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 2557,
+   "sha256": "1a33b1a116dc9440890038eb05643e27cd06cce95cd25b64b763dd8f74ceaeb6"
+  },
+  {
+   "path": "D003-1table3columns1row/mappedb.nq",
+   "kind": "expected",
+   "bytes": 83,
+   "sha256": "7d997705afc31279b1a23d243b194e34d80d6ee926a1d28dfdc4158eb63a9ff4"
+  },
+  {
+   "path": "D003-1table3columns1row/mappedc.nq",
+   "kind": "expected",
+   "bytes": 84,
+   "sha256": "de5377d98ec8a83ec84e660e5c35bf11d56c94d7ad27d45d9e68682301bdfda9"
+  },
+  {
+   "path": "D003-1table3columns1row/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 767,
+   "sha256": "810ed15491fe3f9c47d7e86ad6fcc71b15ae0bee0103cafaef75d2adfb4c43dc"
+  },
+  {
+   "path": "D003-1table3columns1row/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 720,
+   "sha256": "3ebd57195365a334432bd03caa48ff9b69f34784aa92efc6dcb9836dfd80cc06"
+  },
+  {
+   "path": "D003-1table3columns1row/r2rmlc.ttl",
+   "kind": "mapping",
+   "bytes": 571,
+   "sha256": "41aa45475f2bec12b9a5cdc92e0a03593160168abe5536a1f412e8fd3333bf14"
+  },
+  {
+   "path": "D004-1table2columns1row/create.sql",
+   "kind": "sql",
+   "bytes": 169,
+   "sha256": "1fefb854f2c90bf68a625f0975df06223dbae86682baec8851c8dc3bdbdd8a3a"
+  },
+  {
+   "path": "D004-1table2columns1row/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 188,
+   "sha256": "4beac5a7881e616ab8f7e1602932b8ca2b7442deda95c901f42dd495020df239"
+  },
+  {
+   "path": "D004-1table2columns1row/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 2071,
+   "sha256": "4a83e5cb9881a75a4424a99750bb378543c51e0bce3e28725b3427b1a00f6b32"
+  },
+  {
+   "path": "D004-1table2columns1row/mappeda.nq",
+   "kind": "expected",
+   "bytes": 361,
+   "sha256": "33643a99b937a63dbc9611733b3a93dffdb429affeb8a2c67d0db1f25d55645e"
+  },
+  {
+   "path": "D004-1table2columns1row/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 905,
+   "sha256": "3658700601594f3a9f46952c210925d1b260b33c04b176f05022e44e83872bda"
+  },
+  {
+   "path": "D004-1table2columns1row/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 668,
+   "sha256": "0394070e5e1e1de549609fac79286be2a32699890d3b7ba2b156f9417235dc22"
+  },
+  {
+   "path": "D005-1table3columns3rows2duplicates/create.sql",
+   "kind": "sql",
+   "bytes": 338,
+   "sha256": "b8c04f3e5559535d704dd9def52fbd8c269d36880de8c787e37a862c47b75365"
+  },
+  {
+   "path": "D005-1table3columns3rows2duplicates/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 614,
+   "sha256": "987863975e65db37b91b2ee3b15ec33dd96d3139dd6458a8081cceb4fe5580de"
+  },
+  {
+   "path": "D005-1table3columns3rows2duplicates/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 1807,
+   "sha256": "4c60cb874232f4b9c3e0bf22cbab735adfb3556af2e5b664cf8b9f4f18c443c0"
+  },
+  {
+   "path": "D005-1table3columns3rows2duplicates/mappeda.nq",
+   "kind": "expected",
+   "bytes": 460,
+   "sha256": "472344e233a270ae322872c6993a0e55fc1f049baefdb887ed683fd87b577fe4"
+  },
+  {
+   "path": "D005-1table3columns3rows2duplicates/mappedb.nq",
+   "kind": "expected",
+   "bytes": 629,
+   "sha256": "6dc0025934c8cd515657b01851a4938235339f53396f7be658caeb4061f6a244"
+  },
+  {
+   "path": "D005-1table3columns3rows2duplicates/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 572,
+   "sha256": "fd045535e5e5f61471a63aa4ddfbd7f351368f0249dd948cd18f459e581acff0"
+  },
+  {
+   "path": "D005-1table3columns3rows2duplicates/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 860,
+   "sha256": "253265b25fa65beb2b5f2c284eb642f285e70640448d1b109130835a70620ed0"
+  },
+  {
+   "path": "D006-1table1primarykey1column1row/create.sql",
+   "kind": "sql",
+   "bytes": 112,
+   "sha256": "d91097faa8da83de8ff940307af9fb69513e593e1c18f0103c5a27ccd0647755"
+  },
+  {
+   "path": "D006-1table1primarykey1column1row/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 166,
+   "sha256": "ca5ad813061fbfca3d5382a9e53861df895350b7314a5b859794d038d903b004"
+  },
+  {
+   "path": "D006-1table1primarykey1column1row/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 1419,
+   "sha256": "1c39074fddee52f93d17d8f0379113fd9eb4058c4c698cb3e1437f7c1f1fcdd1"
+  },
+  {
+   "path": "D006-1table1primarykey1column1row/mappeda.nq",
+   "kind": "expected",
+   "bytes": 117,
+   "sha256": "8119b7589e9b382c2f0a2dbecd9a2da2170d26af183dbade05d89bd9c4b953ca"
+  },
+  {
+   "path": "D006-1table1primarykey1column1row/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 605,
+   "sha256": "994e6292f6e454e5c6e4b5c9b4fcddc66f9fbacb360f7b324f56f9a07521fd72"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/create.sql",
+   "kind": "sql",
+   "bytes": 144,
+   "sha256": "7bd62bf205a3777370040a98bc4b8b1310ff16e1ab55656a480d848f1be0eff9"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 235,
+   "sha256": "02ec77615fac10d2c62932cd6942b398c9d9693eab71622ed620b1bc25f23eb3"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 4778,
+   "sha256": "0194bec228b861f958b364635b6a113fca6b4e3f7663e43b846fa62cc3422351"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/mappeda.nq",
+   "kind": "expected",
+   "bytes": 127,
+   "sha256": "2f100be0a517edc0dfa7a284153e8b0a94b26105afd2136b117652860989d523"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/mappedb.nq",
+   "kind": "expected",
+   "bytes": 276,
+   "sha256": "e4dcf4b84ce707b6dc21cefbbe7be24b6a8e3ca3de743e4f0deaec072d1dcde7"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/mappedc.nq",
+   "kind": "expected",
+   "bytes": 443,
+   "sha256": "8fe423412436639fd80bd0de7c4e8bc2ca243daa3180e4292ef0aa97a71dc5fa"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/mappedd.nq",
+   "kind": "expected",
+   "bytes": 443,
+   "sha256": "8fe423412436639fd80bd0de7c4e8bc2ca243daa3180e4292ef0aa97a71dc5fa"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/mappede.nq",
+   "kind": "expected",
+   "bytes": 418,
+   "sha256": "9c213c3bb0f71a1948539defaeaa9dd812df003959b8a33792aee490f0d436ee"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/mappedf.nq",
+   "kind": "expected",
+   "bytes": 418,
+   "sha256": "b58b327555c9e071137f28d1cc231b5c47a68612fd2cc0277e51511651dfc4d9"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/mappedg.nq",
+   "kind": "expected",
+   "bytes": 210,
+   "sha256": "a52969426139c9ad190bc8ea9bbf35f6d0de0ed70064dab37ac075d5e7bb887c"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 563,
+   "sha256": "f4cb23d034afec9bd2d7d5b6b4be461a40436409934c3bf4e834691d95480ed8"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 725,
+   "sha256": "75779063343ffbf8b978d54a48fe2a0d55982540e8174789af2734edb0f7ae6a"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/r2rmlc.ttl",
+   "kind": "mapping",
+   "bytes": 747,
+   "sha256": "fa500b4aa8b6ac4afbe8d17a6437ec36c7dc4878ef8bf1cc2a22dd68f461a70b"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/r2rmld.ttl",
+   "kind": "mapping",
+   "bytes": 900,
+   "sha256": "6a365e1cced618eb5e3782112bf7d2930f7a77eea295669e6a5fee71988efc99"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/r2rmle.ttl",
+   "kind": "mapping",
+   "bytes": 733,
+   "sha256": "92fbed3e9a9388f4c6223c0b75a03b849990f438106d926eac72a2873350cb92"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/r2rmlf.ttl",
+   "kind": "mapping",
+   "bytes": 788,
+   "sha256": "471b4b3fab9c5417c6b85bc6ddc415ade772df0585abea446c200454182af6ac"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/r2rmlg.ttl",
+   "kind": "mapping",
+   "bytes": 726,
+   "sha256": "f56c09b3b3571e9209b41c79d321c34526180d8cd5f3cc9e1de08d0ad29c56aa"
+  },
+  {
+   "path": "D007-1table1primarykey2columns1row/r2rmlh.ttl",
+   "kind": "mapping",
+   "bytes": 762,
+   "sha256": "dd1feefa053adccd215040e8f467c017aeabb9a42002051029ce0dbd8327fdb7"
+  },
+  {
+   "path": "D008-1table1compositeprimarykey3columns1row/create.sql",
+   "kind": "sql",
+   "bytes": 200,
+   "sha256": "6bdbe7acb67f199f952a754128cfa6921de48cfef12ca2a08ed4d0c2c9894fc9"
+  },
+  {
+   "path": "D008-1table1compositeprimarykey3columns1row/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 376,
+   "sha256": "7eb0103306175a8583cc3f5fbd6ede080cb742e5bd12d7ac6e1ee911d31916a1"
+  },
+  {
+   "path": "D008-1table1compositeprimarykey3columns1row/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 2563,
+   "sha256": "e3c6b1357e5d4d74a9aeace6b7191a636e400b1af210dcd2e2323b7ae1ca40d8"
+  },
+  {
+   "path": "D008-1table1compositeprimarykey3columns1row/mappeda.nq",
+   "kind": "expected",
+   "bytes": 676,
+   "sha256": "bb5b7a346dacc72c051bc64bf85783d953de73f0bc1df838a952f65d723e0aac"
+  },
+  {
+   "path": "D008-1table1compositeprimarykey3columns1row/mappedb.nq",
+   "kind": "expected",
+   "bytes": 594,
+   "sha256": "e852f11f736ba61c9c13eab9bec48cfd196e2107c9f3ca96faa8f1311c7df0c2"
+  },
+  {
+   "path": "D008-1table1compositeprimarykey3columns1row/mappedc.nq",
+   "kind": "expected",
+   "bytes": 201,
+   "sha256": "b7224df2191b1388f9bdd9628a335ef406cc4d1188927daeb9c6b757ee7426fb"
+  },
+  {
+   "path": "D008-1table1compositeprimarykey3columns1row/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 1021,
+   "sha256": "0975b77426ec8276e90d448531e03144e7d5fa3dfeb068c0f2349be7df958f9e"
+  },
+  {
+   "path": "D008-1table1compositeprimarykey3columns1row/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 1312,
+   "sha256": "2ede5f1e5798baa2a911a9c0bffc0d0bb3b2d752fc7dcd49e0e4a848a35e6d1c"
+  },
+  {
+   "path": "D008-1table1compositeprimarykey3columns1row/r2rmlc.ttl",
+   "kind": "mapping",
+   "bytes": 608,
+   "sha256": "b0f4454572ef2181590212f7e4464b6b7527543d3a1e6e3c49c4b052450d4ca3"
+  },
+  {
+   "path": "D009-2tables1primarykey1foreignkey/create.sql",
+   "kind": "sql",
+   "bytes": 463,
+   "sha256": "2ac1e882d0307a64e298869838b19fbed740defbaef952a8bf365666b76964bd"
+  },
+  {
+   "path": "D009-2tables1primarykey1foreignkey/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 778,
+   "sha256": "e34f424c8f2e044de25b9a16ee25c5afae7ad18314dfc6275191fbd387ed1ea8"
+  },
+  {
+   "path": "D009-2tables1primarykey1foreignkey/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 2744,
+   "sha256": "a373a826f2a502164525e520a37f3e711887219bbc1731fe351269d6149c8fe9"
+  },
+  {
+   "path": "D009-2tables1primarykey1foreignkey/mappeda.nq",
+   "kind": "expected",
+   "bytes": 403,
+   "sha256": "0125c705d6447535eba6c43efc8966f3bf1eb387f671dd34639475d9627361ba"
+  },
+  {
+   "path": "D009-2tables1primarykey1foreignkey/mappedb.nq",
+   "kind": "expected",
+   "bytes": 1197,
+   "sha256": "39e5876036a448d584467e33d5914dbb666487f15b140af55d7dfc6560024ca4"
+  },
+  {
+   "path": "D009-2tables1primarykey1foreignkey/mappedc.nq",
+   "kind": "expected",
+   "bytes": 209,
+   "sha256": "a10fb7d7c4eb4c302e891bdbe127ec69adfbda39f718778128dfaa59c78b44d5"
+  },
+  {
+   "path": "D009-2tables1primarykey1foreignkey/mappedd.nq",
+   "kind": "expected",
+   "bytes": 478,
+   "sha256": "3ce9e48bf82f53943b233148f1399fd0ed84d932efaa67482e751f06f01a2cfe"
+  },
+  {
+   "path": "D009-2tables1primarykey1foreignkey/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 1151,
+   "sha256": "c6b3f886c9645be69c55ccac99edb811f331316201a3d148ad5383d371bcd482"
+  },
+  {
+   "path": "D009-2tables1primarykey1foreignkey/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 1519,
+   "sha256": "970f4ebc23073869ae14410bb838b95fb2c0498b5da98362aec8a3e92b535ca0"
+  },
+  {
+   "path": "D009-2tables1primarykey1foreignkey/r2rmlc.ttl",
+   "kind": "mapping",
+   "bytes": 661,
+   "sha256": "94dcf464d64d6e1e1bc4f8d7e7655a4da074fe27b0b13bb5c08c33889318d9e2"
+  },
+  {
+   "path": "D009-2tables1primarykey1foreignkey/r2rmld.ttl",
+   "kind": "mapping",
+   "bytes": 789,
+   "sha256": "c0a2e1550d510f0db59c744e25ce16e0390180407eb34e1b3eaa5134a13dfe23"
+  },
+  {
+   "path": "D010-1table1primarykey3colums3rows/create.sql",
+   "kind": "sql",
+   "bytes": 449,
+   "sha256": "6cfc192d4dbe33ac73b6c09fa14477691f87f8a08906b87569aebd09194f79c9"
+  },
+  {
+   "path": "D010-1table1primarykey3colums3rows/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 1155,
+   "sha256": "64825436c639e19cdb19f39738f0d2dd2322c0ea93fe1b14bd28c827bd7fc8e4"
+  },
+  {
+   "path": "D010-1table1primarykey3colums3rows/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 2437,
+   "sha256": "17ca85323b65f104eadbd35bd99e74642abfa7e58f3c05d61aca0d1774b91fb3"
+  },
+  {
+   "path": "D010-1table1primarykey3colums3rows/mappeda.nq",
+   "kind": "expected",
+   "bytes": 229,
+   "sha256": "160115bd36ff9fcec63a97e2fb0a821068d129e0ec31e01e28d94e0670db14d4"
+  },
+  {
+   "path": "D010-1table1primarykey3colums3rows/mappedb.nq",
+   "kind": "expected",
+   "bytes": 314,
+   "sha256": "69a2a078f132bcad1a63ee11da313f5c0dbdce17e6566ee0b2025f6e874a7148"
+  },
+  {
+   "path": "D010-1table1primarykey3colums3rows/mappedc.nq",
+   "kind": "expected",
+   "bytes": 280,
+   "sha256": "cc576de202ceeb493b3658c65371303748cbf2c7f3296d9e68db341302b791fe"
+  },
+  {
+   "path": "D010-1table1primarykey3colums3rows/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 492,
+   "sha256": "1a049be999563ae81373e3cbac75ec8563e3d5113d9d7a21e3b811a7f773ce50"
+  },
+  {
+   "path": "D010-1table1primarykey3colums3rows/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 508,
+   "sha256": "4d05a2e5e29797345db7625aa5f748c079f04d7f3eaa1701be1132656f656ebf"
+  },
+  {
+   "path": "D010-1table1primarykey3colums3rows/r2rmlc.ttl",
+   "kind": "mapping",
+   "bytes": 558,
+   "sha256": "cdd0721a55c18ab0e63ca349d9a81b9b1f2676063cfbad78eb947491152f60bf"
+  },
+  {
+   "path": "D011-M2MRelations/create.sql",
+   "kind": "sql",
+   "bytes": 1172,
+   "sha256": "6e2456eb5f021fedea82cd091d4e2e250e10674d1a627e703d75cba5b929ba15"
+  },
+  {
+   "path": "D011-M2MRelations/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 3528,
+   "sha256": "4ec973f497d29979a32371fc5ebe8944138fdbffe2429eb603084d50bb4eb364"
+  },
+  {
+   "path": "D011-M2MRelations/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 1791,
+   "sha256": "8ec8941881d3e6e18cca1ea73dd5217e093bc2a2bc49f388e8bd7ea052599842"
+  },
+  {
+   "path": "D011-M2MRelations/mappeda.nq",
+   "kind": "expected",
+   "bytes": 1808,
+   "sha256": "a1949b2a026f52ef036dc18fa5756b3456e828976d63e7e1fc0eb1a122477791"
+  },
+  {
+   "path": "D011-M2MRelations/mappedb.nq",
+   "kind": "expected",
+   "bytes": 1376,
+   "sha256": "69f638e475c46f3e4e3711cf3e438934863e1dd245ce05cec81fac4dcded1ad9"
+  },
+  {
+   "path": "D011-M2MRelations/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 1694,
+   "sha256": "ffcb9bf7a80c2ff0ab512e349b1ee4ea9492ba2590ca24185f7af92189012cdf"
+  },
+  {
+   "path": "D011-M2MRelations/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 1325,
+   "sha256": "28586d35d9b65d6721bac0ed71a918df3eb186f1433cb92fbfbda386a3cd4282"
+  },
+  {
+   "path": "D012-2tables2duplicates0nulls/create.sql",
+   "kind": "sql",
+   "bytes": 692,
+   "sha256": "49a028e6573ba004ea304d7ab8c02c108de6e28c8cff07b1d8069c3615ea6234"
+  },
+  {
+   "path": "D012-2tables2duplicates0nulls/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 1032,
+   "sha256": "4426575373cf95e587aa7debbbb9e635e662537ceedd6f07fbcfb7af79e00857"
+  },
+  {
+   "path": "D012-2tables2duplicates0nulls/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 3592,
+   "sha256": "fe987bfc4dcba308755caff8ce92dc732e5e9a5d3473e73ece7b2301bfff8b4b"
+  },
+  {
+   "path": "D012-2tables2duplicates0nulls/mappeda.nq",
+   "kind": "expected",
+   "bytes": 312,
+   "sha256": "a9a1e467d75e33c596ce69bc2601baa4aec3898c6a7477b5ccc7a09895929cfa"
+  },
+  {
+   "path": "D012-2tables2duplicates0nulls/mappedb.nq",
+   "kind": "expected",
+   "bytes": 214,
+   "sha256": "b52b6a60f0017efa8829cb31ee077ac270643890a3a37df8d8514970b4c7e772"
+  },
+  {
+   "path": "D012-2tables2duplicates0nulls/mappede.nq",
+   "kind": "expected",
+   "bytes": 1236,
+   "sha256": "19b20cc5ec3cc1d385cf50a5d4884d158bc94dfcf4181ff9a6df5cbc8d7d4969"
+  },
+  {
+   "path": "D012-2tables2duplicates0nulls/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 740,
+   "sha256": "3d1a21360cbc541c44261ce266cf9c41e096858781b42c9f2dfc5280f1cfcec2"
+  },
+  {
+   "path": "D012-2tables2duplicates0nulls/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 946,
+   "sha256": "b6295d349f3408425151966a2f0b48a0cf96db801208db87bac4bbf4600cedd0"
+  },
+  {
+   "path": "D012-2tables2duplicates0nulls/r2rmlc.ttl",
+   "kind": "mapping",
+   "bytes": 614,
+   "sha256": "0ab6f3be244c53bbd35e1ed800c26e5d101af76fb86e4c790e3db64bb2b6e0ff"
+  },
+  {
+   "path": "D012-2tables2duplicates0nulls/r2rmld.ttl",
+   "kind": "mapping",
+   "bytes": 615,
+   "sha256": "ede616935347a2bbe4a66cfcc2e62f1bb032a09a3f5e5b93b4668426fdfebc5f"
+  },
+  {
+   "path": "D012-2tables2duplicates0nulls/r2rmle.ttl",
+   "kind": "mapping",
+   "bytes": 1583,
+   "sha256": "af5fd0bb16438278682414a5b6bf68d3143d2735e790be9f304e7b5530e42ec3"
+  },
+  {
+   "path": "D013-1table1primarykey3columns2rows1nullvalue/create.sql",
+   "kind": "sql",
+   "bytes": 278,
+   "sha256": "f4af773fca75f7c99e8407e5106403584dd5416df09828748f072b3d2d741dda"
+  },
+  {
+   "path": "D013-1table1primarykey3columns2rows1nullvalue/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 467,
+   "sha256": "03c1bd1b5115d0462072c2745588f8506f98a6130ac69b10ed753501ce8fa1a9"
+  },
+  {
+   "path": "D013-1table1primarykey3columns2rows1nullvalue/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 1504,
+   "sha256": "e034ea2f52b4e54ec549b015fb728c986b03ce20cb7253de2693f3d80ce0af6b"
+  },
+  {
+   "path": "D013-1table1primarykey3columns2rows1nullvalue/mappeda.nq",
+   "kind": "expected",
+   "bytes": 107,
+   "sha256": "4f9c90a891321502577f90a74af2654985718f38f91f4429a729aea4d53c79bc"
+  },
+  {
+   "path": "D013-1table1primarykey3columns2rows1nullvalue/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 617,
+   "sha256": "09b2526d842905f33ad3b6553b19fbfeee9fcd60bcf96c04b52a772511efe119"
+  },
+  {
+   "path": "D014-3tables1primarykey1foreignkey/create.sql",
+   "kind": "sql",
+   "bytes": 793,
+   "sha256": "cc419e93368fe55a8009468021ef797b842c829e92d04cab3643e3be70cb8742"
+  },
+  {
+   "path": "D014-3tables1primarykey1foreignkey/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 1031,
+   "sha256": "321047f3d77dcefc1c086aaa1bdc0e62c1271d7dfe1cba8ab2050c131e0be278"
+  },
+  {
+   "path": "D014-3tables1primarykey1foreignkey/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 3041,
+   "sha256": "a03ccf795b133885a7a638f5c965c9f883d85e73adfcd37be8db15c6f5b38c1e"
+  },
+  {
+   "path": "D014-3tables1primarykey1foreignkey/mappeda.nq",
+   "kind": "expected",
+   "bytes": 64,
+   "sha256": "98bdbdf5813a8f555c15e3efa363629159e789040ecc0f8de40765f943f0fa00"
+  },
+  {
+   "path": "D014-3tables1primarykey1foreignkey/mappedb.nq",
+   "kind": "expected",
+   "bytes": 1287,
+   "sha256": "455637bc22b9f07b7d6e0eea68e687578b1a918b83750ab06a8b7aacdff4789f"
+  },
+  {
+   "path": "D014-3tables1primarykey1foreignkey/mappedc.nq",
+   "kind": "expected",
+   "bytes": 1293,
+   "sha256": "07b17b60ababed5f0dce842b7e3b06f16db4f60bf1945fac655a7935d382f701"
+  },
+  {
+   "path": "D014-3tables1primarykey1foreignkey/mappedd.nq",
+   "kind": "expected",
+   "bytes": 117,
+   "sha256": "aeb4b7c4ec1d65594c2090975f3f2fdb7a84ac6fc02737a60628770bba0db5b0"
+  },
+  {
+   "path": "D014-3tables1primarykey1foreignkey/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 698,
+   "sha256": "b719ee8c638c7a9d53903d17a007d0e6d490edbbf661ab90b5e1b6ddafecbdcb"
+  },
+  {
+   "path": "D014-3tables1primarykey1foreignkey/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 3279,
+   "sha256": "6dfcbf5e3d4e5bd6e1afe757e3aefae0581a0c33d6e4ff3e0d1b7b7482ba68a5"
+  },
+  {
+   "path": "D014-3tables1primarykey1foreignkey/r2rmlc.ttl",
+   "kind": "mapping",
+   "bytes": 3030,
+   "sha256": "6b3d117168869b3242d8dda6841900d65657afbafd1afaccfd1fbd3659f4ecd8"
+  },
+  {
+   "path": "D014-3tables1primarykey1foreignkey/r2rmld.ttl",
+   "kind": "mapping",
+   "bytes": 852,
+   "sha256": "e2a453cec9ed214d0c3d32e76d34896205a3ca95d6144c9f4313a184f3255c3e"
+  },
+  {
+   "path": "D015-1table3columns1composityeprimarykey3rows2languages/create.sql",
+   "kind": "sql",
+   "bytes": 494,
+   "sha256": "f3a56a591e031fd528607480d539e0353ee05036a6af60d9506e84a7dfdf34e0"
+  },
+  {
+   "path": "D015-1table3columns1composityeprimarykey3rows2languages/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 1012,
+   "sha256": "c8bbdb5ec78f9143222dc1e34da74e227974fc17e1e4f8372abb5061a4001e59"
+  },
+  {
+   "path": "D015-1table3columns1composityeprimarykey3rows2languages/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 2063,
+   "sha256": "53ab4ef1b29fad5b3bba6c508ce223acf86fc74618c06cc3238a8368fc642787"
+  },
+  {
+   "path": "D015-1table3columns1composityeprimarykey3rows2languages/mappeda.nq",
+   "kind": "expected",
+   "bytes": 390,
+   "sha256": "94cfba493c3ac0289bcb114749f4b85139aa2455e7399d16204eb0f1f53551c8"
+  },
+  {
+   "path": "D015-1table3columns1composityeprimarykey3rows2languages/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 1113,
+   "sha256": "3bc6ec1c041dae5cc92d98cdccaa9c7b8238a6e8ac1e95c17fd53b4ea377dbd0"
+  },
+  {
+   "path": "D015-1table3columns1composityeprimarykey3rows2languages/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 1160,
+   "sha256": "a762234757cb6cd7d302aae54c6c8da39fa41fa308880524fba3bf8c4b27cc79"
+  },
+  {
+   "path": "D016-1table1primarykey10columns3rowsSQLdatatypes/create.sql",
+   "kind": "sql",
+   "bytes": 1461,
+   "sha256": "070df91a65ef134fc7c34078881381ce45a604329f064b41915cbc7b2133c61b"
+  },
+  {
+   "path": "D016-1table1primarykey10columns3rowsSQLdatatypes/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 3071,
+   "sha256": "59658e65774b565a0ca1045cf5b8d50f6c4a14e053adec188e1b8a6128396ff9"
+  },
+  {
+   "path": "D016-1table1primarykey10columns3rowsSQLdatatypes/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 3357,
+   "sha256": "0cb73d41a330fc0cf3fc54c2ad5d40a34eea073a1520e1a03dadf393a2ef0fe0"
+  },
+  {
+   "path": "D016-1table1primarykey10columns3rowsSQLdatatypes/mappeda.nq",
+   "kind": "expected",
+   "bytes": 1346,
+   "sha256": "bb32500c880d8c7aabcca27c6a101f8823c720a6e6454ea8a63418c812f5adbf"
+  },
+  {
+   "path": "D016-1table1primarykey10columns3rowsSQLdatatypes/mappedb.nq",
+   "kind": "expected",
+   "bytes": 1045,
+   "sha256": "3939d0333875976157726c14753732ad3e6445dbda878d3b162c5ddc17e35f01"
+  },
+  {
+   "path": "D016-1table1primarykey10columns3rowsSQLdatatypes/mappedc.nq",
+   "kind": "expected",
+   "bytes": 1121,
+   "sha256": "8dd3cc395fccaf6bf0acd30ded3987111a14ff5389e51ab5efc83311fdef05fb"
+  },
+  {
+   "path": "D016-1table1primarykey10columns3rowsSQLdatatypes/mappedd.nq",
+   "kind": "expected",
+   "bytes": 693,
+   "sha256": "dc1cd7cee1ea817bbaa567a7f62f19120d74b91e39b7d8e1ea407e3605e12bad"
+  },
+  {
+   "path": "D016-1table1primarykey10columns3rowsSQLdatatypes/mappede.nq",
+   "kind": "expected",
+   "bytes": 1114,
+   "sha256": "0143114a3e42abb66d642672ecfd9fefd98f98294cc5170bfce2bcd8920764ed"
+  },
+  {
+   "path": "D016-1table1primarykey10columns3rowsSQLdatatypes/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 1051,
+   "sha256": "52d7a057b1b6603409c6193b386e6cf8561be417b057eb0182e1139f851f658d"
+  },
+  {
+   "path": "D016-1table1primarykey10columns3rowsSQLdatatypes/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 806,
+   "sha256": "c26df680584afeed70d2beaf9f3a466e985d59d52ae25feed0af29f0482dc7f3"
+  },
+  {
+   "path": "D016-1table1primarykey10columns3rowsSQLdatatypes/r2rmlc.ttl",
+   "kind": "mapping",
+   "bytes": 823,
+   "sha256": "0bd7c97560d37d091ab6a02faeaee155dafe410afb0bbe05f625a240a2289802"
+  },
+  {
+   "path": "D016-1table1primarykey10columns3rowsSQLdatatypes/r2rmld.ttl",
+   "kind": "mapping",
+   "bytes": 684,
+   "sha256": "837c3f2a08dbfe60566f7f2f52fa72a47157865d667d3601ceb552b92ddf55b2"
+  },
+  {
+   "path": "D016-1table1primarykey10columns3rowsSQLdatatypes/r2rmle.ttl",
+   "kind": "mapping",
+   "bytes": 699,
+   "sha256": "792ef32d202a4295ef56fb7767f871e9c444fe9b33c517aff14ca47c598f880e"
+  },
+  {
+   "path": "D017-I18NnoSpecialChars/create.sql",
+   "kind": "sql",
+   "bytes": 526,
+   "sha256": "c3eebab8a748957daa78112845223d617d3a90f15a3290677148cf189a3a555d"
+  },
+  {
+   "path": "D017-I18NnoSpecialChars/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 565,
+   "sha256": "6bab7126c234085bf65ded900007b0bf33517a2a9044f5fcc7ea983341b14cee"
+  },
+  {
+   "path": "D017-I18NnoSpecialChars/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 864,
+   "sha256": "bd054a198d8979317c57590f150bc693da5839f42298165fba589673dac27064"
+  },
+  {
+   "path": "D018-1table1primarykey2columns3rows/create.sql",
+   "kind": "sql",
+   "bytes": 240,
+   "sha256": "d5f568b25bc25afe451897f3c3a9418e6f0f5ccdfbf3e567f0d6be17243c0bc0"
+  },
+  {
+   "path": "D018-1table1primarykey2columns3rows/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 555,
+   "sha256": "c1ecf64bfc21931ff92fe6063fe3021e1c1175003d0d03138db4909b181418ee"
+  },
+  {
+   "path": "D018-1table1primarykey2columns3rows/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 1465,
+   "sha256": "03e9cc899e4b13ef228ae88a9d59a89bcc3c408a3abb029c10ceb2f4f634d7c0"
+  },
+  {
+   "path": "D018-1table1primarykey2columns3rows/mappeda.nq",
+   "kind": "expected",
+   "bytes": 870,
+   "sha256": "f0182fbf9cfd0415995981a3f6ac1a3c40599d9ec7d3aa4bc1c37cd5a039601a"
+  },
+  {
+   "path": "D018-1table1primarykey2columns3rows/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 675,
+   "sha256": "301dc029e82d09907fc6407c66239fdfadd6df0440afc91146865ced8efb8b0f"
+  },
+  {
+   "path": "D019-1table1primarykey3columns3rows/create.sql",
+   "kind": "sql",
+   "bytes": 374,
+   "sha256": "d49d84eacfabe9bdcea483b3c5dc3b2f1a6df7fdf6922f15676ddcabf0b363a4"
+  },
+  {
+   "path": "D019-1table1primarykey3columns3rows/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 1549,
+   "sha256": "90346907112e97288988cfb7b33c85b4ecacb93adca0b34a39c6e4cb1abb059e"
+  },
+  {
+   "path": "D019-1table1primarykey3columns3rows/mappeda.nq",
+   "kind": "expected",
+   "bytes": 170,
+   "sha256": "4a1075c29e735c868d2fcc3f387ca56c9b471bf8c34b4088c3db691c3e54921e"
+  },
+  {
+   "path": "D019-1table1primarykey3columns3rows/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 694,
+   "sha256": "4ad9ff383a19879af06b281bd5eca811aaac44ef6170f3ad5b3dd5d08322d82a"
+  },
+  {
+   "path": "D019-1table1primarykey3columns3rows/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 483,
+   "sha256": "25ac7738b0d6bb2ed39d142b975a463b932642a3f335a40e25db879964d779f6"
+  },
+  {
+   "path": "D020-1table1column5rows/create.sql",
+   "kind": "sql",
+   "bytes": 345,
+   "sha256": "a25f06f820ef8fed46d9ed381472313e0b57bb5bc15a5cd3cc845e52e6b97729"
+  },
+  {
+   "path": "D020-1table1column5rows/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 1519,
+   "sha256": "7f920a581bbec6306561919443a8fcfe724dc34f1b1c611c055cbe2371a1798c"
+  },
+  {
+   "path": "D020-1table1column5rows/mappeda.nq",
+   "kind": "expected",
+   "bytes": 663,
+   "sha256": "76a5ad397ad16a8fa002ca515d2aec0ff1179b8ad3d6656cdf8e95dd752ade72"
+  },
+  {
+   "path": "D020-1table1column5rows/r2rmla.ttl",
+   "kind": "mapping",
+   "bytes": 556,
+   "sha256": "32dbcc33a243c49c769c0c08fcba3781d27f321090c061979584149457390066"
+  },
+  {
+   "path": "D020-1table1column5rows/r2rmlb.ttl",
+   "kind": "mapping",
+   "bytes": 552,
+   "sha256": "670cb255708f5053f2db321a596ad61f9bc68afeb77065b8663446927466b63e"
+  },
+  {
+   "path": "D021-2tables2primarykeys1foreignkeyReferencesAllNulls/create.sql",
+   "kind": "sql",
+   "bytes": 1155,
+   "sha256": "eb4896fce149a581e0d51a009e1711b50f4dc8b4759e2904e02bc80e276fdfe6"
+  },
+  {
+   "path": "D021-2tables2primarykeys1foreignkeyReferencesAllNulls/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 1378,
+   "sha256": "264693d854cda19262153f6b9a63d7ec7177e3e149cfcbc82a5f4690f01dadf4"
+  },
+  {
+   "path": "D021-2tables2primarykeys1foreignkeyReferencesAllNulls/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 1022,
+   "sha256": "d9c73cf6358e80950aef12d9bbc0075c4a3bf787204ccfa3b7e7bed0d5168af6"
+  },
+  {
+   "path": "D022-2tables1primarykey1foreignkeyReferencesNoPrimaryKey/create.sql",
+   "kind": "sql",
+   "bytes": 662,
+   "sha256": "19932cd8b7f67b431f7382d6e785b8ce52720d6d3701ff4a239528f234a9e866"
+  },
+  {
+   "path": "D022-2tables1primarykey1foreignkeyReferencesNoPrimaryKey/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 555,
+   "sha256": "0caa9b77d9c964ca5551a8fd9dd6118a3ac5007514d96bd128edd26e213d5f6c"
+  },
+  {
+   "path": "D022-2tables1primarykey1foreignkeyReferencesNoPrimaryKey/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 1042,
+   "sha256": "f3a28d79b95ec449535c8b6c21301135654032c203c9dc1aa4d29260e935486b"
+  },
+  {
+   "path": "D023-2tables2primarykeys2foreignkeysReferencesToNon-primarykeys/create.sql",
+   "kind": "sql",
+   "bytes": 646,
+   "sha256": "fd8bfe23f35af147c1f172b9eee9209dd0d72fe011fac3c42229be95e08411e0"
+  },
+  {
+   "path": "D023-2tables2primarykeys2foreignkeysReferencesToNon-primarykeys/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 640,
+   "sha256": "d2d76ab3b96d34f365779f02f0cd9228d5f162e49c570a5e70b6a6543852c839"
+  },
+  {
+   "path": "D023-2tables2primarykeys2foreignkeysReferencesToNon-primarykeys/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 1112,
+   "sha256": "02ca7dfba8a05a7b90c3054ca8bb241f57624f8e385de2b8723bddb81b481a2e"
+  },
+  {
+   "path": "D024-2tables2primarykeys1foreignkeyToARowWithSomeNulls/create.sql",
+   "kind": "sql",
+   "bytes": 901,
+   "sha256": "b29bfd25f24ebe26912b976b3a2ad2dc413b6365f71982502888d808bd9060da"
+  },
+  {
+   "path": "D024-2tables2primarykeys1foreignkeyToARowWithSomeNulls/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 1056,
+   "sha256": "39e28639db46b616a95c72e9c558bd747ea05b2f754bb8238f0888964803d384"
+  },
+  {
+   "path": "D024-2tables2primarykeys1foreignkeyToARowWithSomeNulls/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 1074,
+   "sha256": "644161d1bbb8772d193823444cc853ac08137d48e78477aca1a3b99b91bec53b"
+  },
+  {
+   "path": "D025-3tables3primarykeys3foreignkeys/create.sql",
+   "kind": "sql",
+   "bytes": 2418,
+   "sha256": "970f7db9b8f4c481013745722aedf98cabbeb01690228542b1d5d7fbad224561"
+  },
+  {
+   "path": "D025-3tables3primarykeys3foreignkeys/directGraph.ttl",
+   "kind": "direct",
+   "bytes": 2565,
+   "sha256": "e36bfeea2f19dbde76dc001a78e762fb3d8c6b859dbeeb31c70d65096ebe369c"
+  },
+  {
+   "path": "D025-3tables3primarykeys3foreignkeys/manifest.ttl",
+   "kind": "manifest",
+   "bytes": 971,
+   "sha256": "61f8bd69ac3d7351282277f1e84a228b1b10de9d879efaedc237999a97ffb746"
+  }
+ ]
+}

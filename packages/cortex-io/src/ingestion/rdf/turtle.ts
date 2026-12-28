@@ -927,6 +927,8 @@ type TurtleRead = {
   readonly tokenFailure?: string;
   /** True when the source holds no tokens at all (whitespace and comments only). */
   readonly empty: boolean;
+  /** The base IRI in force after the last base directive, or the caller's base when none declares one. */
+  readonly base: string | undefined;
 };
 
 /**
@@ -944,9 +946,10 @@ export function readTurtle(text: string, base: string | undefined): TurtleRead {
       failures: [],
       tokenFailure: (error as TurtleFailure).message,
       empty: false,
+      base,
     };
   }
-  if (tokens.length === 0) return { triples: [], failures: [], empty: true };
+  if (tokens.length === 0) return { triples: [], failures: [], empty: true, base };
   const labels = new Set<string>();
   for (const token of tokens) {
     if (token.kind === 'blank') labels.add(token.label);
@@ -981,7 +984,7 @@ export function readTurtle(text: string, base: string | undefined): TurtleRead {
       }
     }
   }
-  return { triples, failures, empty: false };
+  return { triples, failures, empty: false, base: parser.base };
 }
 
 /** Triples grouped by subject text; document order is kept inside each group. */

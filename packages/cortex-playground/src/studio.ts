@@ -100,7 +100,7 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     convertForm +
     '<nav class="pg-export"><p><a href="/">Capability map</a> · ' +
     '<a href="/vocabulary">SKOS vocabulary</a> · <a href="/shapes">SHACL shapes</a> · ' +
-    '<a href="/okf">OKF concept</a></p></nav>' +
+    '<a href="/okf">OKF concept</a> · <a href="/r2rml">R2RML mapping</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);
 }
@@ -166,6 +166,29 @@ export function renderOkfFormPage(): string {
     '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — OKF concept', body);
+}
+
+/**
+ * Render the R2RML mapping form page: one multipart upload of the mapping document and optional
+ * CSV table files (each file name names its table) that post to `/r2rml` and land on the rendered
+ * mapping inspection and lift.
+ */
+export function renderR2rmlFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>R2RML mapping</h1>' +
+    '<p class="pg-notes">Upload an R2RML mapping document to inspect its triple maps, and ' +
+    'optionally CSV tables (file name = table name) to lift rows into triples; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/r2rml" enctype="multipart/form-data">' +
+    '<p><label>Mapping file <input type="file" name="file" required></label></p>' +
+    '<p><label>Tables (optional CSV) <input type="file" name="tables" multiple></label></p>' +
+    '<p><button type="submit">Read R2RML mapping</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — R2RML mapping', body);
 }
 
 /** Render the 422 page a refused studio conversion lands on; the detail is escaped as text. */

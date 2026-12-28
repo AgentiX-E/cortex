@@ -547,3 +547,131 @@ describe('okf routes', () => {
     }
   });
 });
+
+const R2RML_DOC = [
+  '@prefix rr: <http://www.w3.org/ns/r2rml#> .',
+  '@prefix ex: <http://example.org/> .',
+  '<http://example.org/M>',
+  '  rr:logicalTable [ rr:tableName "People" ] ;',
+  '  rr:subjectMap [ rr:template "http://example.org/p/{\\"ID\\"}" ] ;',
+  '  rr:predicateObjectMap [ rr:predicate ex:name ; rr:objectMap [ rr:column "\\"Name\\"" ] ] .',
+].join('\n');
+
+describe('r2rml routes', () => {
+  it('serves the no-script R2RML form and lifts a mapping with uploaded CSV tables', async () => {
+    const server = await serve();
+    const page = await fetch(`${server.url}/r2rml`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const formHtml = await page.text();
+    expect(formHtml).toContain('action="/r2rml"');
+    expect(formHtml).toContain('<input type="file" name="file" required>');
+    expect(formHtml).toContain('<input type="file" name="tables" multiple>');
+    expect(formHtml).not.toContain('<script');
+
+    const mappingOnly = new FormData();
+    mappingOnly.set('file', new Blob([R2RML_DOC], { type: 'text/turtle' }), 'mapping.r2rml.ttl');
+    const read = await fetch(`${server.url}/r2rml`, { method: 'POST', body: mappingOnly });
+    expect(read.status).toBe(200);
+    const readHtml = await read.text();
+    expect(readHtml).toContain('<h1>R2RML mapping</h1>');
+    expect(readHtml).toContain('<h2 class="pg-r2rml-title">http://example.org/M</h2>');
+    expect(readHtml).not.toContain('<h2>Lift</h2>');
+
+    const withTables = new FormData();
+    withTables.set('file', new Blob([R2RML_DOC], { type: 'text/turtle' }), 'mapping.r2rml.ttl');
+    withTables.append(
+      'tables',
+      new Blob(['ID,Name\n1,Alice\n'], { type: 'text/csv' }),
+      'People.csv',
+    );
+    const lifted = await fetch(`${server.url}/r2rml`, { method: 'POST', body: withTables });
+    expect(lifted.status).toBe(200);
+    const liftedHtml = await lifted.text();
+    expect(liftedHtml).toContain('<h2>Lift</h2>');
+    expect(liftedHtml).toContain('<h3>Triples</h3>');
+    expect(liftedHtml).toContain(
+      '<li><code>&lt;http://example.org/p/1&gt; &lt;http://example.org/name&gt; &quot;Alice&quot; .</code></li>',
+    );
+  });
+
+  it('refuses a missing mapping file and unreadable or unnamed table parts', async () => {
+    const server = await serve();
+    const missing = await postRaw(`${server.url}/r2rml`, rawForm(rawPart('note', 'x')));
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { error: string }).error).toBe(
+      'the form needs a "file" field',
+    );
+
+    const unnamed = await postRaw(
+      `${server.url}/r2rml`,
+      rawForm(rawPart('file', R2RML_DOC, 'mapping.r2rml.ttl'), rawPart('tables', 'x')),
+    );
+    expect(unnamed.status).toBe(400);
+    expect(((await unnamed.json()) as { error: string }).error).toBe(
+      'a "tables" field needs a filename',
+    );
+
+    const tsv = await postRaw(
+      `${server.url}/r2rml`,
+      rawForm(
+        rawPart('file', R2RML_DOC, 'mapping.r2rml.ttl'),
+        rawPart('tables', 'A\tB\n1\t2\n', 't.tsv'),
+      ),
+    );
+    expect(tsv.status).toBe(400);
+    expect(((await tsv.json()) as { error: string }).error).toBe(
+      'r2rml table upload refused: unsupported-format: table "t.tsv" decoded as tsv, not csv',
+    );
+  });
+
+  it('answers the JSON r2rml route for bytes and refuses a blank name', async () => {
+    const server = await serve();
+    const ok = await fetch(`${server.url}/api/r2rml?name=${encodeURIComponent('map.r2rml.ttl')}`, {
+      method: 'POST',
+      body: R2RML_DOC,
+    });
+    expect(ok.status).toBe(200);
+    const payload = (await ok.json()) as {
+      r2rml: {
+        ok: boolean;
+        fileName: string;
+        formatId: string;
+        triplesMaps: { id: string; logicalTable: { kind: string; value: string } }[];
+        refusals: { reason: string }[];
+      };
+    };
+    expect(payload.r2rml.ok).toBe(true);
+    expect(payload.r2rml.fileName).toBe('map.r2rml.ttl');
+    expect(payload.r2rml.formatId).toBe('r2rml');
+    expect(payload.r2rml.triplesMaps).toHaveLength(1);
+    expect(payload.r2rml.triplesMaps[0]?.id).toBe('http://example.org/M');
+    expect(payload.r2rml.triplesMaps[0]?.logicalTable).toEqual({
+      kind: 'tableName',
+      value: 'People',
+    });
+    expect(payload.r2rml.refusals).toEqual([]);
+
+    const refused = await fetch(`${server.url}/api/r2rml?name=empty.r2rml.ttl`, {
+      method: 'POST',
+      body: '',
+    });
+    expect(refused.status).toBe(200);
+    const refusedPayload = (await refused.json()) as {
+      r2rml: { ok: boolean; refusals: { reason: string }[] };
+    };
+    expect(refusedPayload.r2rml.ok).toBe(false);
+    expect(refusedPayload.r2rml.refusals.length).toBeGreaterThan(0);
+
+    for (const query of ['', '?name=', '?name=%20']) {
+      const bad = await fetch(`${server.url}/api/r2rml${query}`, {
+        method: 'POST',
+        body: 'x',
+      });
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toBe(
+        'r2rml needs a non-blank name query parameter',
+      );
+    }
+  });
+});

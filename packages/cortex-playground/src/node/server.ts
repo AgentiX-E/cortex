@@ -52,12 +52,14 @@ import {
   renderCardsPage,
   renderOkfPage,
   renderPortalPage,
+  renderR2rmlPage,
   renderShapesPage,
   renderUploadPage,
   renderVocabularyPage,
 } from '../portal.js';
 import {
   renderOkfFormPage,
+  renderR2rmlFormPage,
   renderShapesFormPage,
   renderStudioErrorPage,
   renderStudioPage,
@@ -67,6 +69,8 @@ import { askKnowledge } from '../qa.js';
 import type { Passage } from '../qa.js';
 import { reasonOntology } from '../reasoning.js';
 import type { OntologyReasoning } from '../reasoning.js';
+import { materializeR2rml, readR2rml, readR2rmlTables } from '../r2rml.js';
+import type { R2rmlLift } from '../r2rml.js';
 import { readOkf } from '../okf.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
@@ -168,9 +172,13 @@ async function readBody(req: IncomingMessage): Promise<Buffer> {
 type StudioForm = {
   readonly fields: Readonly<Record<string, string>>;
   readonly file?: MultipartPart;
+  readonly tables: readonly MultipartPart[];
 };
 
-/** Read a studio form: every non-file field is trimmed UTF-8 text, the `file` field keeps bytes. */
+/**
+ * Read a studio form: every non-file field is trimmed UTF-8 text, the single `file` field keeps
+ * bytes and repeated `tables` file fields are collected in order for the R2RML lift.
+ */
 async function readStudioForm(req: IncomingMessage): Promise<StudioForm> {
   const parsed: MultipartReading = parseMultipart(
     req.headers['content-type'],
@@ -178,17 +186,27 @@ async function readStudioForm(req: IncomingMessage): Promise<StudioForm> {
   );
   if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
   const fields: Record<string, string> = {};
+  const tables: MultipartPart[] = [];
   let file: MultipartPart | undefined;
   for (const part of parsed.parts) {
     if (part.name === 'file') {
       if (file !== undefined)
         throw new HttpProblem(400, 'the form carries more than one file field');
       file = part;
+    } else if (part.name === 'tables') {
+      tables.push(part);
     } else {
       fields[part.name] = new TextDecoder('utf-8').decode(part.bytes).trim();
     }
   }
-  return { fields, ...(file === undefined ? {} : { file }) };
+  return { fields, tables, ...(file === undefined ? {} : { file }) };
+}
+
+function tableUploadOf(part: MultipartPart): { fileName: string; bytes: Uint8Array } {
+  if (part.fileName === undefined || part.fileName.trim() === '') {
+    throw new HttpProblem(400, 'a "tables" field needs a filename');
+  }
+  return { fileName: part.fileName, bytes: part.bytes };
 }
 
 function requireUploadFile(form: StudioForm): { fileName: string; bytes: Uint8Array } {
@@ -444,6 +462,28 @@ export function createPlaygroundHandler(
       sendHtml(res, renderOkfPage(await readOkf(file.fileName, file.bytes)));
       return;
     }
+    if (method === 'GET' && path === '/r2rml') {
+      sendHtml(res, renderR2rmlFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/r2rml') {
+      const form = await readStudioForm(req);
+      const file = requireUploadFile(form);
+      const reading = await readR2rml(file.fileName, file.bytes);
+      let lift: R2rmlLift | undefined;
+      if (form.tables.length > 0) {
+        const tables = await readR2rmlTables(form.tables.map(tableUploadOf));
+        if (!tables.ok) {
+          const detail = tables.refusals
+            .map((refusal) => `${refusal.reason}: ${refusal.detail}`)
+            .join('; ');
+          throw new HttpProblem(400, `r2rml table upload refused: ${detail}`);
+        }
+        lift = materializeR2rml(reading, tables.tables);
+      }
+      sendHtml(res, renderR2rmlPage(reading, lift));
+      return;
+    }
     if (method === 'GET' && path === '/api/capabilities') {
       sendJson(res, 200, { tiles });
       return;
@@ -513,6 +553,15 @@ export function createPlaygroundHandler(
       }
       const reading = await readOkf(name, new Uint8Array(await readBody(req)));
       sendJson(res, 200, { okf: reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/r2rml') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'r2rml needs a non-blank name query parameter');
+      }
+      const reading = await readR2rml(name, new Uint8Array(await readBody(req)));
+      sendJson(res, 200, { r2rml: reading });
       return;
     }
     if (method === 'POST' && path === '/api/reasoning') {

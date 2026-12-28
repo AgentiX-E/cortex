@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   STUDIO_CSP,
   renderOkfFormPage,
+  renderR2rmlFormPage,
   renderShapesFormPage,
   renderStudioErrorPage,
   renderStudioPage,
@@ -33,6 +34,7 @@ describe('renderStudioPage', () => {
     expect(html).toContain('<a href="/vocabulary">SKOS vocabulary</a>');
     expect(html).toContain('<a href="/shapes">SHACL shapes</a>');
     expect(html).toContain('<a href="/okf">OKF concept</a>');
+    expect(html).toContain('<a href="/r2rml">R2RML mapping</a>');
   });
 
   it('offers exactly the export formats the exporter answers', () => {
@@ -124,6 +126,21 @@ describe('renderOkfFormPage', () => {
     expect(html).toContain('method="post" action="/okf" enctype="multipart/form-data"');
     expect(html).toContain('<input type="file" name="file" required>');
     expect(html).toContain('<button type="submit">Read OKF concept</button>');
+    expect(html).toContain('<a href="/studio">Back to the studio</a>');
+  });
+});
+
+describe('renderR2rmlFormPage', () => {
+  it('renders one multipart form posting to /r2rml with a file and optional tables', () => {
+    const html = renderR2rmlFormPage();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain(`content="${STUDIO_CSP}"`);
+    expect(html).not.toContain('<script');
+    expect(html).toContain('<h1>R2RML mapping</h1>');
+    expect(html).toContain('method="post" action="/r2rml" enctype="multipart/form-data"');
+    expect(html).toContain('<input type="file" name="file" required>');
+    expect(html).toContain('<input type="file" name="tables" multiple>');
+    expect(html).toContain('<button type="submit">Read R2RML mapping</button>');
     expect(html).toContain('<a href="/studio">Back to the studio</a>');
   });
 });

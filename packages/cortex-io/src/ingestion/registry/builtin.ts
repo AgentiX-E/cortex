@@ -1,5 +1,5 @@
 /**
- * The built-in adapter table: the thirty-three formats this slice decodes.
+ * The built-in adapter table: the thirty-four formats this slice decodes.
  *
  * They are registered through the same `createRegistry` a host would use, with the same validation
  * and the same collision rules — no shortcut for built-ins, so an adapter added here cannot have a
@@ -16,6 +16,7 @@ import { codegraphAdapter } from '../adapters/structured/codegraph.js';
 import { agentTraceAdapter } from '../adapters/structured/agent-trace.js';
 import { shaclAdapter } from '../adapters/structured/shacl.js';
 import { skosAdapter } from '../adapters/structured/skos.js';
+import { r2rmlAdapter } from '../adapters/structured/r2rml.js';
 import { okfAdapter } from '../adapters/text/okf.js';
 import { docxAdapter } from '../adapters/structured/docx.js';
 import { emlAdapter } from '../adapters/structured/eml.js';
@@ -74,6 +75,7 @@ export function createBuiltinRegistry(): AdapterRegistryLike {
     agentTraceAdapter,
     shaclAdapter,
     skosAdapter,
+    r2rmlAdapter,
     okfAdapter,
   ]);
 }

@@ -68,6 +68,7 @@ export {
   renderCardsPage,
   renderOkfPage,
   renderPortalPage,
+  renderR2rmlPage,
   renderQaPage,
   renderReasoningPage,
   renderShapesPage,
@@ -78,6 +79,7 @@ export type { PortalPage } from './portal.js';
 export {
   STUDIO_CSP,
   renderOkfFormPage,
+  renderR2rmlFormPage,
   renderShapesFormPage,
   renderStudioErrorPage,
   renderStudioPage,
@@ -220,3 +222,23 @@ export type {
   RunEnd,
   RunOutcome,
 } from './agui.js';
+
+export { materializeR2rml, r2rmlOf, readR2rml, readR2rmlTables } from './r2rml.js';
+export type {
+  R2rmlBinding,
+  R2rmlJoin,
+  R2rmlLift,
+  R2rmlLogicalTable,
+  R2rmlPredicateObjectMap,
+  R2rmlProjection,
+  R2rmlReading,
+  R2rmlReference,
+  R2rmlSkip,
+  R2rmlTable,
+  R2rmlTableUpload,
+  R2rmlTablesReading,
+  R2rmlTermMap,
+  R2rmlTermMapKind,
+  R2rmlTriplesMapView,
+} from './r2rml.js';
+export { r2rmlComponent } from './r2rml-view.js';

@@ -20,6 +20,16 @@ import { reasoningComponent } from './reasoning-view.js';
 import type { OntologyReasoning } from './reasoning.js';
 import { okfComponent } from './okf-view.js';
 import type { OkfConceptView, OkfReading, OkfSectionView, OkfSourceView } from './okf.js';
+import { r2rmlComponent } from './r2rml-view.js';
+import type {
+  R2rmlBinding,
+  R2rmlLift,
+  R2rmlLogicalTable,
+  R2rmlPredicateObjectMap,
+  R2rmlReading,
+  R2rmlTermMap,
+  R2rmlTriplesMapView,
+} from './r2rml.js';
 import { shapesComponent } from './shapes-view.js';
 import type { ShaclShapeView, ShapesReading } from './shapes.js';
 import { uploadComponent } from './upload.js';
@@ -72,7 +82,14 @@ export const PORTAL_STYLE =
   '.pg-okf-sources,.pg-okf-sections{list-style:none;padding:0}' +
   '.pg-okf-source,.pg-okf-section{margin:.25rem 0}' +
   '.pg-okf-fields dt{font-weight:600;margin-top:.35rem}' +
-  '.pg-okf-fields dd{margin:0}';
+  '.pg-okf-fields dd{margin:0}' +
+  '.pg-r2rml-card{border:1px solid #d0d7de;border-radius:8px;padding:1rem;margin:.75rem 0}' +
+  '.pg-r2rml-title{font-size:1.05rem;margin:0 0 .5rem}' +
+  '.pg-r2rml-fields dt{font-weight:600;margin-top:.35rem}' +
+  '.pg-r2rml-fields dd{margin:0}' +
+  '.pg-r2rml-poms,.pg-r2rml-triples,.pg-r2rml-skipped{list-style:none;padding:0}' +
+  '.pg-r2rml-poms li,.pg-r2rml-triples li,.pg-r2rml-skipped li{margin:.2rem 0}' +
+  '.pg-r2rml-meta{color:#57606a}';
 
 function documentOf(title: string, body: string): string {
   return (
@@ -564,4 +581,120 @@ export function renderOkfPage(reading: OkfReading): string {
   const body =
     '<main class="pg-portal">' + `<h1>OKF concept</h1>${file}${view.html}${content}` + '</main>';
   return documentOf(`Cortex playground — OKF concept: ${reading.fileName}`, body);
+}
+
+function r2rmlTermText(term: R2rmlTermMap): string {
+  const parts = [term.kind, term.value];
+  if (term.termType !== undefined) parts.push(`as ${term.termType}`);
+  if (term.language !== undefined) parts.push(`language ${term.language}`);
+  if (term.datatype !== undefined) parts.push(`datatype ${term.datatype}`);
+  if (term.inverseExpression !== undefined) parts.push(`inverse ${term.inverseExpression}`);
+  return parts.join(' ');
+}
+
+function r2rmlObjectText(binding: R2rmlBinding): string {
+  if ('ref' in binding) {
+    const joins = binding.joins.map((join) => `${join.child} = ${join.parent}`).join(', ');
+    return joins === '' ? `ref ${binding.ref}` : `ref ${binding.ref} on ${joins}`;
+  }
+  return r2rmlTermText(binding);
+}
+
+function r2rmlLogicalText(table: R2rmlLogicalTable): string {
+  if (table.kind === 'sqlQuery') {
+    const version = table.sqlVersion === undefined ? '' : ` (${table.sqlVersion})`;
+    return `sql query ${table.value}${version}`;
+  }
+  return `table ${table.value}`;
+}
+
+function r2rmlPomItem(pom: R2rmlPredicateObjectMap): string {
+  const predicates = pom.predicates.map(r2rmlTermText).join(', ');
+  const objects = pom.objects.map(r2rmlObjectText).join(', ');
+  const graphs =
+    pom.graphs.length === 0
+      ? ''
+      : ` <span class="pg-kind">in ${escapeHtml(pom.graphs.map(r2rmlTermText).join(', '))}</span>`;
+  return `<li>${escapeHtml(predicates)} → ${escapeHtml(objects)}${graphs}</li>`;
+}
+
+function r2rmlCard(map: R2rmlTriplesMapView): string {
+  const fields: string[] = [];
+  fields.push(`<dt>logical table</dt><dd>${escapeHtml(r2rmlLogicalText(map.logicalTable))}</dd>`);
+  fields.push(`<dt>subject</dt><dd><code>${escapeHtml(r2rmlTermText(map.subject))}</code></dd>`);
+  if (map.classes.length > 0) {
+    fields.push(
+      `<dt>class</dt><dd>${map.classes.map((entry) => escapeHtml(entry)).join(', ')}</dd>`,
+    );
+  }
+  if (map.graphs.length > 0) {
+    fields.push(`<dt>graphs</dt><dd>${escapeHtml(map.graphs.map(r2rmlTermText).join(', '))}</dd>`);
+  }
+  if (map.predicateObjectMaps.length > 0) {
+    fields.push(
+      `<dt>predicate-object maps</dt><dd><ul class="pg-r2rml-poms">${map.predicateObjectMaps
+        .map(r2rmlPomItem)
+        .join('')}</ul></dd>`,
+    );
+  }
+  return (
+    '<section class="pg-r2rml-card">' +
+    `<h2 class="pg-r2rml-title">${escapeHtml(map.id)}</h2>` +
+    `<dl class="pg-r2rml-fields">${fields.join('')}</dl>` +
+    '</section>'
+  );
+}
+
+function r2rmlLiftSection(lift: R2rmlLift): string {
+  if (!lift.ok) return `<p class="pg-warning">${escapeHtml(lift.reason)}</p>`;
+  const triples =
+    lift.triples.length === 0
+      ? '<p class="pg-empty">No triples were lifted.</p>'
+      : `<h3>Triples</h3><ul class="pg-r2rml-triples">${lift.triples
+          .map((line) => `<li><code>${escapeHtml(line)}</code></li>`)
+          .join('')}</ul>`;
+  const skipped =
+    lift.skipped.length === 0
+      ? ''
+      : `<h3>Skipped triple maps</h3><ul class="pg-r2rml-skipped">${lift.skipped
+          .map(
+            (entry) =>
+              `<li><code>${escapeHtml(entry.triplesMap)}</code>: ${escapeHtml(entry.reason)}</li>`,
+          )
+          .join('')}</ul>`;
+  return triples + skipped;
+}
+
+/**
+ * Render one R2RML mapping reading and an optional lift to HTML: the summary panel, the base IRI,
+ * one card per TriplesMap, and the lifted triples or skip reasons. Every field value is escaped as
+ * text. A reading without triple maps or a refused upload shows its empty state.
+ */
+export function renderR2rmlPage(reading: R2rmlReading, lift?: R2rmlLift): string {
+  const view = renderComponent(r2rmlComponent(reading, lift));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the r2rml view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The file did not decode.</p>' + refusalList(reading.refusals);
+  } else {
+    const base =
+      reading.base === undefined
+        ? ''
+        : `<p class="pg-r2rml-meta">base <code>${escapeHtml(reading.base)}</code></p>`;
+    const empty =
+      reading.triplesMaps.length === 0
+        ? '<p class="pg-empty">No R2RML triple map was decoded.</p>'
+        : '';
+    const cards = reading.triplesMaps.map(r2rmlCard).join('');
+    const liftMarkup = lift === undefined ? '' : `<h2>Lift</h2>${r2rmlLiftSection(lift)}`;
+    content = base + empty + cards + liftMarkup + refusalList(reading.refusals);
+  }
+  const body =
+    '<main class="pg-portal">' + `<h1>R2RML mapping</h1>${file}${view.html}${content}` + '</main>';
+  return documentOf(`Cortex playground — R2RML mapping: ${reading.fileName}`, body);
 }

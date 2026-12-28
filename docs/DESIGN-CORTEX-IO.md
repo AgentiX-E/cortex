@@ -1,6 +1,6 @@
 # Cortex IO: one exchange package, two directions, one contract
 
-**Status:** round 195. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+**Status:** round 196. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
 and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
 the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
 root barrel re-exports both. The public symbols are unchanged; the only contract change is the
@@ -73,7 +73,14 @@ concepts, 27 index/log)**, **316 chunks**, 0 refusals on concepts, 59/59 isomorp
 independent PyYAML/CommonMark projection, 59/59 detected as `okf` at 0.97 by content and 0.98
 under a `.okf.md` hint, 27/27 non-concepts named Markdown by file name, 86/86 sha256 matched,
 export→decode round trip label-equal with 0 refusals — `tools/okf-suite.py`,
-`evidence/okf.json`.
+`evidence/okf.json`. Round 196 adds the thirty-fourth built-in decoder, `r2rml` (R2RML mapping
+documents, W3C Recommendation 2012-09-27): the positioned Turtle reader now returns its effective
+base IRI, `src/ingestion/rdf/r2rml.ts` projects every TriplesMap (logical table, subject map,
+classes, graph maps and predicate-object maps with referencing objects and joins) into one `symbol`
+chunk, and the W3C RDB2RDF R2RML test-case mappings read back as 63 mapping documents (57 decoded,
+6 structurally refused by name), 69 triple maps, 0 span-contract violations, 57/57 label-equal to an
+independent rdflib projection, with 4 of 50 official materialisation cases lifted by the portal to
+exactly the expected triples (§4, §6).
 
 ## 1. Why one package instead of two
 
@@ -99,9 +106,9 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-three built-ins) |
-| `src/ingestion/adapters/` | The thirty-three built-in decoders |
-| `src/ingestion/rdf/` | The shared positioned Turtle reader, the SKOS vocabulary reader with entailments, the SHACL shapes reader and the shared vocabulary probes for both domain projections |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-four built-ins) |
+| `src/ingestion/adapters/` | The thirty-four built-in decoders |
+| `src/ingestion/rdf/` | The shared positioned Turtle reader, the R2RML mapping reader, the SKOS vocabulary reader with entailments, the SHACL shapes reader and the shared vocabulary probes for both domain projections |
 | `src/ingestion/derived/` | Positioned readers for the derived inputs: shared JSON value helpers, the CodeGraph envelope reader, the agent-trace JSON/OTLP/JSONL reader and the OBO Graphs document reader |
 | `src/ingestion/owl/` | The shared OWL 2 structural model, Functional-Style and XML serialization parsers, and the OWL 2 Mapping to RDF Graphs mapper |
 | `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution, the positioned XML tree reader, the positioned RFC 8259 JSON reader, the block-subset YAML reader and the OKF v0.3 concept reader |
@@ -118,7 +125,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `okf`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -131,17 +138,17 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — thirty-three built-in formats.** Twenty-five input families are in scope for the product
+**Input — thirty-four built-in formats.** Twenty-five input families are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
 (CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
-traces and Open Knowledge Format. Sixteen are implemented as graph/ontology/derived decoders
+traces and Open Knowledge Format. Seventeen are implemented as graph/ontology/derived decoders
 (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`,
-`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `okf`), four as SPARQL
+`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`), four as SPARQL
 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus
 formats (`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`,
-`pdf`, `parquet`, `sql`) cover the table and document side — thirty-three built-in decoders in
+`pdf`, `parquet`, `sql`) cover the table and document side — thirty-four built-in decoders in
 total. The two derived-knowledge families,
 CodeGraph and agent behaviour traces, ship as `codegraph` and `agent-trace`; their meaning and
 boundaries remain documented in `docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`.
@@ -339,6 +346,34 @@ file name (0 okf claims), no synthetic plain Markdown or typeless frontmatter cl
 `exportKnowledge(…, 'okf')` round trip returns the model's labels (2 concepts, 4 files, 0
 refusals; `evidence/okf.json`).
 
+**R2RML input.** `r2rml` reads an R2RML mapping document (W3C Recommendation 2012-09-27): each
+TriplesMap becomes one `symbol` chunk whose `labels` carry `r2rmlElement`, `triplesMapId`,
+`logicalTable` (compact JSON: `kind` `tableName`|`sqlQuery`, `value`, optional `sqlVersion`),
+`subject` (a term map: `kind` `constant-iri`|`constant-literal`|`column`|`template`, `value`, optional
+`termType`, `language`, `datatype`, `inverseExpression`), optional `subjectClass` and `subjectGraphs`,
+`predicateObjectMaps` (JSON array of `{predicates, objects, graphs}`, each entry a term map or a
+reference `{ref, joins: [{child, parent}]}`, sorted and deduplicated by canonical JSON) and, when the
+document leaves a base IRI in force, `r2rmlBase` (`readTurtle` now returns the effective `@base`/`BASE`
+IRI in its result). `src/ingestion/rdf/r2rml.ts` refuses a map with no or several logical tables, no
+subject map or a literal subject, a term map with no or contradictory source, an unknown term type, a
+non-IRI graph or predicate, a blank-node constant or object, a non-IRI SQL version, an invalid
+language tag, a predicate-object map without predicate or object and a join condition without child or
+parent — every refusal is `decode-failed` and prefixed `r2rml:` — while keeping the valid maps of a
+document that states an invalid one. A map is a TriplesMap when it states `rr:logicalTable` or is
+typed `rr:TriplesMap`; the detector scores `.r2rml.ttl`/`.r2rml` at 0.97 and content at 0.96 (namespace
+bound and a mapping term in syntax with no TriG graph block), so plain Turtle and the W3C suite's
+manifests and direct-mapping graphs stay `turtle`. Acceptance reads the mapping half of the W3C
+RDB2RDF R2RML test cases (26 databases, 189 files, 63 mapping documents): 57 documents decode to
+**69 triple maps / 139 predicate-object maps / 69 chunks** with 0 span-contract violations and 57/57
+label sets equal to an independent rdflib projection, the 6 structurally invalid negative mappings are
+refused by name, the 7 schema/SQL/data-level negatives decode as well-formed documents, 63/63 are
+detected by content at 0.96 and by `.r2rml.ttl` name at 0.97, 0 non-mapping or synthetic probes are
+claimed, and 189/189 files match their sha256. The portal's `materializeR2rml` lifts the official
+cases whose `create.sql` loads into SQLite with character columns only and whose maps use no
+unsupported feature: **4 matched** of 50 cases, 46 skipped (43 databases with non-character columns;
+3 cases whose maps are skipped: 2 `sqlQuery`, 1 graph map, 1 blank-node term map) — `tools/r2rml-suite.py`,
+`evidence/r2rml.json`.
+
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
 XML, CSV and TSV; tabular CSV and TSV; OKF v0.3 bundles with trust signals and `log.md`; OBO Flat
@@ -373,7 +408,8 @@ Every decoder and every serialiser is self-built; the package has exactly one ru
    geneontology/obographs JSON/YAML example pairs in `tools/obographs-suite.py` so the YAML
    reader's output is compared value by value against an independent YAML implementation, and
    `PyYAML` plus a CommonMark section/link scan project the 59 official OKF concept documents in
-   `tools/okf-suite.py` independently of the `okf` decoder. They never ship.
+   `tools/okf-suite.py` independently of the `okf` decoder, and `rdflib` parses and projects the 63
+W3C R2RML mapping documents in `tools/r2rml-suite.py` independently of the `r2rml` reader. They never ship.
 
 If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
 injected port the host supplies, not a runtime dependency added to this package — the same pattern
@@ -381,9 +417,9 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 100 source files, 892 tests (785 ingestion + 107 export) in 67 test
+- `packages/cortex-io` — 102 source files, 902 tests (795 ingestion + 107 export) in 68 test
   files, 95/95/95/95 per-file coverage or better on every gated file (package mean
-  99.93/99.74/100.00/99.94), 100/100/100/100 on the JSON-LD reader, the XML tree
+  99.93/99.71/100.00/99.94), 100/100/100/100 on the JSON-LD reader, the XML tree
   reader, the five SPARQL result modules, the six RDFa modules, the five OWL 2 modules, the five
   derived-input modules, the six RDF/SKOS/SHACL modules, the three OBO Graphs modules and the three
   OKF modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
@@ -391,8 +427,9 @@ injected port the host supplies, not a runtime dependency added to this package 
   `adapters/structured/rdfa.ts`, `owl/{types,rdf,functional,owlxml}.ts`,
   `adapters/structured/owl.ts`, `derived/{support,codegraph,trace,obographs}.ts`,
   `adapters/structured/{codegraph,agent-trace,obo-graphs}.ts`,
-  `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,shacl,okf}.ts`,
-  `text/{yaml,okf}.ts`).
+  `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,r2rml,shacl,okf}.ts`,
+  `text/{yaml,okf}.ts`; `ingestion/rdf/r2rml.ts` at 99.4/97.43/100/100, the uncovered branches
+  defensive checks unreachable after the earlier refusals fire).
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,452/2,484 with zero
   failures.
@@ -445,14 +482,25 @@ injected port the host supplies, not a runtime dependency added to this package 
   exporter round trip produces 4 files (2 concepts, `index.md`, `log.md`), 0 refusals and labels
   equal to the model's projection, with `index.md`/`log.md` detected as Markdown.
   `test_okf_suite.py` (15 tests) pins the reading and the mutation matrix.
+- R2RML read-back (`tools/r2rml-suite.py`, committed as `evidence/r2rml.json` in `cortex-docs`):
+  189 W3C RDB2RDF R2RML test-case files (26 databases, 63 mapping documents, 50 expected outputs,
+  26 manifests, 24 direct-mapping graphs); the 57 well-formed mapping documents decode with **69
+  triple maps, 139 predicate-object maps, 69 chunks, 0 span-contract violations**, 57/57 label sets
+  equal to the independent rdflib projection, the 6 structurally invalid negatives refused by name
+  (`refusals` 7) and the 7 document-level negatives decoded, 63/63 detected as `r2rml` at 0.96 by
+  content and 0.97 by `.r2rml.ttl` name, 0 r2rml claims among the 50 non-mapping files and 5
+  synthetic probes, 189/189 sha256 matched; the portal's materialiser matches **4** of 50 official
+  cases exactly (46 skipped: 43 databases with non-character columns and 3 cases with skipped maps —
+  2 `sqlQuery`, 1 graph map, 1 blank-node term map). `test_r2rml_suite.py` (13 tests) pins the
+  helpers and the reading.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
-  are portable closures with no `node:` builtin; round 195 rebudgets the first two by the 1.08 rule
-  from the new readings — `src/index.ts` 100 files, 996,519 B (972 KiB) → 1,049 KiB, and
-  `src/ingestion/index.ts` 79 files, 874,590 B (853 KiB) → 921 KiB.
-- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 303 files, 729 KiB;
-  `cortex-playground` 93 files, 191 KiB; 7 packages, 1,470 files, 5,969 KiB).
+  are portable closures with no `node:` builtin; round 196 rebudgets the first two by the 1.08 rule
+  from the new readings — `src/index.ts` 102 files, 1,018,980 B (995 KiB) → 1,074 KiB, and
+  `src/ingestion/index.ts` 81 files, 897,051 B (876 KiB) → 946 KiB.
+- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 309 files, 744 KiB;
+  `cortex-playground` 99 files, 214 KiB; 7 packages, 1,482 files, 6,007 KiB).
 
 ## 7. What the merge changed outside the package
 
@@ -465,7 +513,8 @@ injected port the host supplies, not a runtime dependency added to this package 
   `JsonMember` and `UploadRefusal` retired by their new callers; round 195: 1,378 orphans after
   the OKF decoder and portal surface, with `YamlSyntaxError` retired and the ingestion
   verification record renamed `OkfVerificationRecord` so it no longer shares a census identity
-  with the export model's `OkfVerification`); the coverage baseline re-keys the moved files and exempts the new
+  with the export model's `OkfVerification`; round 196: 1,388 orphans after the R2RML reader's
+  `R2rmlMapping` and the portal's nine R2RML surface names); the coverage baseline re-keys the moved files and exempts the new
   root barrel.
 - `packages/cortex-ingestion` and `packages/cortex-export` no longer exist in the tree. Historical
   design documents keep their package names: `docs/DESIGN-INGESTION-AND-PLAYGROUND.md` and

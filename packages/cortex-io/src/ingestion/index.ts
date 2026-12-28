@@ -39,6 +39,7 @@ export type {
 
 export { anchorFor, checkSpanText, sourceHash } from './anchors/anchor.js';
 export { codePointLength, sliceCodePoints, splitLines, utf8Text } from './text/codepoints.js';
+export { isAbsoluteIri, resolveIriReference } from './text/iri.js';
 export { createRegistry } from './registry/registry.js';
 export { createBuiltinRegistry } from './registry/builtin.js';
 export type { ColumnKind, ColumnProfile, TableCatalog, ValueCount } from './catalog/catalog.js';
@@ -135,6 +136,7 @@ export { codegraphAdapter } from './adapters/structured/codegraph.js';
 export { agentTraceAdapter } from './adapters/structured/agent-trace.js';
 export { shaclAdapter } from './adapters/structured/shacl.js';
 export { skosAdapter } from './adapters/structured/skos.js';
+export { r2rmlAdapter } from './adapters/structured/r2rml.js';
 export { okfAdapter } from './adapters/text/okf.js';
 export { rdfxmlAdapter } from './adapters/structured/rdfxml.js';
 export { jsonldAdapter, decodeJsonLd } from './adapters/structured/jsonld.js';
