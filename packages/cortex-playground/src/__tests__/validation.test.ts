@@ -7,7 +7,13 @@ import { describe, expect, it } from 'vitest';
 import type { NormalisedChunk } from '@agentix-e/cortex-io';
 import type { Term } from '@agentix-e/cortex-core/ontology';
 
-import { readValidation, termText, validationOf } from '../index.js';
+import {
+  readValidation,
+  readValidationReport,
+  termText,
+  validationOf,
+  validationReportOf,
+} from '../index.js';
 import type { ValidationInput } from '../index.js';
 
 const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
@@ -359,5 +365,107 @@ describe('readValidation', () => {
         readValidation(ok, { fileName: 'b.ttl', bytes: null as unknown as Uint8Array }),
       ),
     ).toBe('readValidation needs the file bytes as a Uint8Array');
+  });
+});
+
+describe('readValidationReport', () => {
+  it('downloads the report graph as Turtle under the resolved tenant', async () => {
+    const report = await readValidationReport(
+      { fileName: 'shapes.ttl', bytes: encode(SHAPES_BASE) },
+      { fileName: 'data.ttl', bytes: encode(DATA_TTL) },
+      'turtle',
+      ' acme ',
+    );
+    expect(report).toMatchObject({
+      ok: true,
+      tenant: 'acme',
+      format: 'turtle',
+      fileName: 'validation-report.ttl',
+      mediaType: 'text/turtle',
+    });
+    if (!report.ok) return;
+    expect(report.text).toContain('sh:ValidationReport');
+    expect(report.text).toContain('sh:conforms false');
+    expect(report.text).toContain('sh:MinCountConstraintComponent');
+    expect(report.text).toContain('<http://example.org/NameShape>');
+  });
+
+  it('downloads the report graph as expanded JSON-LD', async () => {
+    const report = await readValidationReport(
+      { fileName: 'shapes.ttl', bytes: encode(SHAPES_BASE) },
+      { fileName: 'data.ttl', bytes: encode(DATA_TTL) },
+      'jsonld',
+    );
+    expect(report).toMatchObject({
+      ok: true,
+      tenant: 'portal',
+      format: 'jsonld',
+      fileName: 'validation-report.jsonld',
+      mediaType: 'application/ld+json',
+    });
+    if (!report.ok) return;
+    const parsed = JSON.parse(report.text) as unknown[];
+    expect(Array.isArray(parsed)).toBe(true);
+    expect(report.text).toContain('http://www.w3.org/ns/shacl#conforms');
+  });
+
+  it('returns the refusals when an upload cannot be decoded or does not fold to a graph', async () => {
+    const undecodable = await readValidationReport(
+      { fileName: 'shapes.ttl', bytes: encode(SHAPES_BASE) },
+      { fileName: 'bad.csv', bytes: encode('a,b\n1,2\n') },
+      'turtle',
+    );
+    expect(undecodable).toEqual({
+      ok: false,
+      shapesFileName: 'shapes.ttl',
+      dataFileName: 'bad.csv',
+      refusals: [
+        {
+          reason: 'data: no-detector',
+          detail: 'bad.csv: bad.csv was not recognised by any of 7 detectors',
+        },
+      ],
+    });
+
+    const notAGraph = await readValidationReport(
+      { fileName: 'shapes.ttl', bytes: encode('# only a comment\n') },
+      { fileName: 'data.ttl', bytes: encode(DATA_TTL) },
+      'turtle',
+    );
+    expect(notAGraph).toMatchObject({
+      ok: false,
+      refusals: [{ reason: 'shapes: empty' }],
+    });
+
+    const nonGraph = validationReportOf(emptyInput('s.ttl'), emptyInput('d.ttl'), 'turtle', 'acme');
+    expect(nonGraph).toEqual({
+      ok: false,
+      shapesFileName: 's.ttl',
+      dataFileName: 'd.ttl',
+      refusals: [
+        {
+          reason: 'shapes-not-a-graph',
+          detail: 'shapes (s.ttl) decoded as turtle chunks that are not RDF triples',
+        },
+      ],
+    });
+  });
+
+  it('throws on an unknown report format or a bad upload shape', async () => {
+    const file = { fileName: 'a.ttl', bytes: encode('') };
+    expect(
+      await errorOf(() =>
+        readValidationReport(
+          file,
+          file,
+          'rdfxml' as unknown as Parameters<typeof readValidationReport>[2],
+        ),
+      ),
+    ).toBe('readValidationReport needs format turtle or jsonld');
+    expect(
+      await errorOf(() =>
+        readValidationReport({ fileName: ' ', bytes: encode('') }, file, 'turtle'),
+      ),
+    ).toBe('readValidation needs a non-blank file name');
   });
 });

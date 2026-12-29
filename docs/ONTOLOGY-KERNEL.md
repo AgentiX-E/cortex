@@ -1981,6 +1981,17 @@ node kind, and `sh:uniqueLang` distinguishes `ar--ltr` from `ar--rtl`.
 `docs/SHACL-CONFORMANCE.md` §8 lists each delta. `.github/workflows/ontology-conformance.yml` runs
 both snapshots and the OWL 2 RL table tests on a runner when dispatched (¥0, no credential).
 
+**Writing a report back as a graph.** `reportQuads(report)` (subpath export,
+`core/ontology/report-rdf.ts`) is the inverse of `projectReport`: it writes a `sh:ValidationReport`
+node (`rdf:type`, `sh:conforms` as an `xsd:boolean`, optional `sh:conformanceDisallows`) and one
+content-addressed `sh:ValidationResult` blank node per result (`sh:focusNode`, optional
+`sh:resultPath` parsed back from the rendered path with `tokenizePath`/`parsePathAt` into an IRI,
+a `sh:<kind>Path` blank node, an `rdf:List` sequence or `sh:alternativePath`, optional
+`sh:value`, `sh:resultSeverity`, `sh:sourceConstraintComponent`, `sh:sourceShape` from the stored
+term key and optional `sh:resultMessage` as `xsd:string`), sorted through `canonicalQuads`.
+`focusCensus` is a portal reading and is not written; an unparseable path or a source shape that
+is not a term key throws by name. The portal uses it for the Turtle and JSON-LD report downloads.
+
 ### The scale reading, measured on a runner
 
 `packages/cortex-eval/src/ontology-scale.ts` owns the deterministic LUBM-shaped and WatDiv-shaped

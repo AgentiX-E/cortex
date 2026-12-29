@@ -42,6 +42,8 @@
  *     the validation-report port whose two accounts are stated rather than equated.
  * 18. `declareBenchmarkDomain` — a host's benchmark sidecar, registered without touching the
  *     kernel's 19-benchmark inventory or its 101-row capability ledger.
+ * 19. `reportQuads` — a validation report written back as the SHACL report graph (the other
+ *     direction of `validateShapes`), deterministic and readable by `readPath` again.
  */
 
 export {
@@ -733,6 +735,8 @@ export {
   type HostViolation,
   type LiftedReport,
 } from './report-ports.js';
+
+export { reportQuads } from './report-rdf.js';
 
 export {
   DEFAULT_DERIVE_RULES,

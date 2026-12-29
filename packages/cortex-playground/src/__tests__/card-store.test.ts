@@ -71,4 +71,22 @@ describe('openCardFile', () => {
     writeFileSync(file, '{not json', 'utf8');
     expect(() => openCardFile(file).read()).toThrow('card replica is not valid JSON');
   });
+
+  it('keeps each tenant in its own card file and reuses the base file for the portal tenant', () => {
+    const file = join(scratch(), 'cards.json');
+    const base = openCardFile(file, 'server');
+    expect(base.forTenant('portal').file).toBe(file);
+    const acme = base.forTenant('acme');
+    expect(acme.file).toBe(`${file}.${Buffer.from('acme', 'utf8').toString('base64url')}.json`);
+    const written = putCard(
+      emptyCardReplica('server'),
+      { id: 'c1', text: 'acme note', tags: [] },
+      '2026-12-26T00:00:00Z',
+    );
+    if (!written.ok) throw new Error('fixture write failed');
+    acme.write(written.replica);
+    expect(base.read()).toEqual(emptyCardReplica('server'));
+    expect(acme.read()).toEqual(written.replica);
+    expect(existsSync(acme.file)).toBe(true);
+  });
 });

@@ -958,7 +958,7 @@ behind an HTTP Basic gate (round 205, §7.25) whose credentials may carry scopes
 | `POST /api/wikitext?name=…` | body bytes → `readWikitext(name, bytes)` → `{ wikitext }`; a missing or blank name is 400 (`wikitext needs a non-blank name query parameter`) |
 | `POST /api/dsn?name=…` | body bytes → `readDsn(name, bytes)` → `{ dsn }`; a missing or blank name is 400 (`dsn needs a non-blank name query parameter`) |
 | `GET /validate` | the no-script SHACL validation form page (`renderValidationFormPage`, `form-action 'self'`, two file inputs `shapes` and `data`) |
-| `POST /validate` | multipart form (one `shapes` file and one `data` file) → `readValidation` → HTML validation report page (`renderValidationPage`) |
+| `POST /validate` | multipart form (one `shapes` file, one `data` file and an optional `format` field) → `readValidation` → HTML validation report page (`renderValidationPage`); `format=json` answers `validation-report.json`, `format=turtle`/`jsonld` answer the kernel-serialised report as `validation-report.ttl` / `validation-report.jsonld` (422 on a refused upload) |
 | `POST /api/validate` | multipart form (one `shapes` file and one `data` file) → `readValidation` → `{ validation }`; a missing filename, a duplicate part, a missing part or a non-multipart body is a named 400 |
 
 Both approval routes answer `content-type: text/event-stream`, with one `data: <event>` line per
@@ -1944,7 +1944,74 @@ hand a person a report file; any other value renders the HTML report page as bef
 is the portal's own reading, not an RDF re-serialisation: the kernel's `sh:sourceShape` and
 `sh:resultPath` are internal keys (`I<…>` / rendered path) and a faithful Turtle report would need
 the kernel's terms, which is deferred to a kernel-side report serialiser rather than guessed from
-display strings here.
+display strings here. Round 207 adds that serialiser (`reportQuads`) and wires `format=turtle` and
+`format=jsonld` downloads through it (§7.31).
+
+### 7.30 Tenant-level card and approval queue storage, as wired in round 207
+
+The approval queue and the memory-card store are files on disk, and until round 207 every
+credential wrote to the same file: a scoped credential's `tenant` marked each ingestion's
+`SourceRef` but did not separate the durable stores. `src/node/tenant-file.ts` adds
+`tenantFile(file, tenant)`: the `portal` tenant (and a blank tenant) keeps the configured path
+unchanged, and any other tenant maps to `${file}.${base64url(tenant)}.json`. The encoding is
+injective over the tenant label and base64url is safe on every filesystem (no separators, no case
+folding), so two tenants cannot collide and no tenant label can escape the directory. `QueueStore`
+and `CardStore` gain `forTenant(tenant)`, which delegates to the same `openQueueFile` /
+`openCardFile` over the mapped path; the server resolves `portalTenant(identity?.tenant)` once per
+request and uses `queueStore.forTenant(tenant)` and `cardStore?.forTenant(tenant)` for every card
+and approval route, so a decision on another tenant's ask is a 404 as it would be for an unknown
+ask. The open server without `auth` stays on the configured file. `tenant-isolation.test.ts` drives
+two credentials (alice/acme, bob/globex) over one server and checks that each sees only its own
+cards and queued asks and that a cross-tenant decision answers 404.
+
+**What this is still not.** Tenant files are separate JSON files beside the configured path, not a
+tenant column inside one store, and there is no quota or cleanup per tenant; the upload and
+reading routes keep the tenant as a label only, because they persist nothing.
+
+### 7.31 SHACL report RDF serialisation and download, as wired in round 207
+
+**The kernel serialiser.** `cortex-core/src/ontology/report-rdf.ts` adds
+`reportQuads(report: ValidationReport): readonly Quad[]`, the inverse of `projectReport`: it writes
+the `ValidationReport` back as a SHACL report graph. A `sh:ValidationReport` node (a content-
+addressed blank node over `conforms`, the violation count, the result count and the result nodes)
+carries `rdf:type sh:ValidationReport`, `sh:conforms` as an `xsd:boolean` literal and, when set,
+`sh:conformanceDisallows` mapped through `WELL_KNOWN_SEVERITIES` to the `sh:` namespace (a custom
+IRI is kept verbatim). Each result is its own content-addressed blank node with
+`rdf:type sh:ValidationResult`, `sh:focusNode`, optional `sh:resultPath`, optional `sh:value`,
+`sh:resultSeverity`, `sh:sourceConstraintComponent` (`${SH}${component.slice(3)}`), `sh:sourceShape`
+and optional `sh:resultMessage` as an `xsd:string` literal; `focusCensus` is not written (it is a
+portal reading, not part of the report). The output is sorted through `canonicalQuads`, so equal
+reports serialise to equal bytes. `sh:sourceShape` is written from the stored shape term key
+(`I<iri>` → `iri(...)`, `B_:label` → `blankNode(label)`, anything else throws
+`reportQuads needs a shape term key, got "…"`). `sh:resultPath` is parsed back from the rendered
+path string (`renderPath` output) with `tokenizePath` / `parsePathAt`: a predicate becomes an IRI,
+`inverse`/`zeroOrMore`/`oneOrMore`/`zeroOrOne` a blank node with `sh:<kind>Path`, `sequence` an
+`rdf:List` (`rdf:first`/`rdf:rest`/`rdf:nil`), `alternative` a blank node with
+`sh:alternativePath`; an unparseable string throws
+`reportQuads: resultPath "<x>" is not a rendered property path`. Every blank node is content-
+addressed, so the round trip through `parseRdf` of the kernel's own output is byte-stable.
+`ontology-report-rdf.test.ts` checks a conforming report, a real `validateShapes` report read back
+through N-Triples, values, blank source shapes, custom severities, `conformanceDisallows` and
+messages, all seven path forms, determinism, eleven unparseable paths and a non-key source shape.
+
+**The download.** `src/validation.ts` adds `VALIDATION_REPORT_FORMATS` (`turtle`, `jsonld`),
+`ValidationReportFormat` and `ValidationReportExport` (ok: `{ tenant, format, fileName, mediaType,
+text }`; refused: `{ shapesFileName, dataFileName, refusals }`). `validationReportOf(shapes, data,
+format, tenant?)` is the pure projection (it throws `readValidationReport needs format turtle or
+jsonld` on an unknown format and refuses a non-graph input with `shapes-not-a-graph` /
+`data-not-a-graph`); `readValidationReport(shapes, data, format, tenant?)` validates the format and
+both uploads, runs `validationRun`, builds a `GraphInput` over `reportQuads(report)` with the `sh`,
+`rdf` and `xsd` prefixes, and exports through the portal's existing `exportKnowledge` to
+`validation-report.ttl` (`text/turtle`) or `validation-report.jsonld` (`application/ld+json`).
+`POST /validate` reads `format` from the multipart body: `json` keeps the round-206 attachment,
+`turtle`/`jsonld` answer 200 with the report's media type, a `Content-Disposition: attachment`
+filename and `x-cortex-export-format`, and a refused upload answers 422 with the named refusals; the
+form page's `Answer` select lists all four answers. `validation.test.ts` and
+`validation-routes.test.ts` cover both formats, the refusals, the thrown format error and the route
+headers.
+
+**What this is still not.** The report is serialised only in Turtle and JSON-LD (the portal's two
+RDF exporters), not RDF/XML or N-Quads; there is no SPARQL endpoint and no persisted report history.
 
 ## 8. What we deliberately do not replicate
 
@@ -2886,4 +2953,44 @@ question is the portal's floor until the LLM proposer path is wired.
   `authenticatePortal`); `entry-guard` holds the playground root entry at 51 files / 483,238 B
   against 487 KiB and the `./node` entry at 57 files / 534,470 B; `install-smoke` 7 packages 1,611
   files / 6,378 KiB (playground 180 files / 387 KiB); `coverage:gate` passes on four dimensions;
+  `docs:crosscheck` and `pnpm check` are the closing gates.
+
+## 27. Status after round 207
+
+- Packages: `cortex-core` — 2,740 tests in 115 test files; new module
+  `src/ontology/report-rdf.ts` (`reportQuads`, 100/100/100/100) and its test file
+  `ontology-report-rdf.test.ts` (7 tests), plus the `reportQuads` export in
+  `src/ontology/index.ts`. `cortex-playground` — 608 tests in 62 test files (package mean
+  100.00/99.95/100.00/100.00 over 58 statement-bearing files; the only branch gap is
+  `r2rml.ts` 140/144), new modules `src/node/tenant-file.ts` (`tenantFile`) and the extended
+  `src/validation.ts` (`validationRun`, `validationReportOf`, `readValidationReport`,
+  `VALIDATION_REPORT_FORMATS`), `src/node/store.ts` / `card-store.ts` (`forTenant`) and
+  `src/node/server.ts` all at 100/100/100/100; new tests: `tenant-isolation.test.ts` (2),
+  `validation.test.ts` (+4), `validation-routes.test.ts` (+1), `store.test.ts` (+1),
+  `card-store.test.ts` (+1); `cortex-io` unchanged at 118 source files and 1,108 tests in 76
+  test files.
+- Kernel report serialiser: `reportQuads(report)` writes `sh:ValidationReport` and one
+  `sh:ValidationResult` blank node per result with `sh:conforms` (`xsd:boolean`),
+  `sh:conformanceDisallows`, `sh:focusNode`, `sh:resultPath` (all seven path forms via
+  `tokenizePath`/`parsePathAt` and `rdf:List` for sequences), `sh:value`,
+  `sh:resultSeverity`, `sh:sourceConstraintComponent`, `sh:sourceShape` (from the stored shape
+  term key) and `sh:resultMessage` (`xsd:string`), canonically sorted; `focusCensus` is not
+  written; an unparseable path or non-key source shape throws by name.
+- Report download: `POST /validate` reads `format` — `json` keeps `validation-report.json`,
+  `turtle` and `jsonld` export `reportQuads` through `exportKnowledge` as
+  `validation-report.ttl` (`text/turtle`) / `validation-report.jsonld` (`application/ld+json`)
+  with `Content-Disposition` and `x-cortex-export-format`, a refused upload answers 422; the
+  form page's `Answer` select lists all four answers.
+- Tenant-level storage isolation: `tenantFile(file, tenant)` maps a non-`portal` tenant to
+  `${file}.${base64url(tenant)}.json`; `QueueStore.forTenant` and `CardStore.forTenant` open
+  that file; the server resolves the tenant once per request, so cards and approval queues are
+  per tenant and a cross-tenant decision answers 404 (`tenant-isolation.test.ts`).
+- Acceptance matrix: `U1` stays 18 portal GET pages, `F1` stays 42 built-in input formats;
+  matrix 49 rows: 43 pass / 3 aim / 2 accept / 1 unrun.
+- Gates: export census 3,646 exports / 2,145 with a non-test caller / 1,501 orphans in 34
+  groups (four new playground names recorded: `VALIDATION_REPORT_FORMATS`,
+  `ValidationReportFormat`, `ValidationReportExport`, `validationReportOf`); `entry-guard` holds
+  the playground root entry at 51 files / 488,079 B against 487 KiB and the `./node` entry at
+  58 files / 542,305 B; `install-smoke` 7 packages 1,617 files / 6,393 KiB (playground 183 files
+  / 394 KiB); `coverage:gate` passes on four dimensions (503 files gated, 29 exempt);
   `docs:crosscheck` and `pnpm check` are the closing gates.

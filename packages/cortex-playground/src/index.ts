@@ -386,11 +386,20 @@ export type { VocabularyTreeView } from './vocabulary-svg.js';
 export { MAX_MAP_ASSOCIATIONS, MAX_MAP_TOPICS, xtmMapSvg } from './xtm-svg.js';
 export type { XtmMapView } from './xtm-svg.js';
 
-export { readValidation, termText, validationOf } from './validation.js';
+export {
+  VALIDATION_REPORT_FORMATS,
+  readValidation,
+  readValidationReport,
+  termText,
+  validationOf,
+  validationReportOf,
+} from './validation.js';
 export type {
   ShapeFocusView,
   ValidationInput,
   ValidationReading,
+  ValidationReportExport,
+  ValidationReportFormat,
   ValidationResultView,
   ValidationUpload,
 } from './validation.js';

@@ -18,6 +18,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { emptyQueue, parseQueue, serialiseQueue } from '../queue.js';
 import type { ApprovalQueue } from '../queue.js';
 import { writeTextAtomic } from './io.js';
+import { tenantFile } from './tenant-file.js';
 
 /** The persistence port `createPlaygroundHandler` reads and writes. */
 export type QueueStore = {
@@ -26,6 +27,8 @@ export type QueueStore = {
   read(): ApprovalQueue;
   /** Write the queue atomically: temporary file, then rename over the target. */
   write(queue: ApprovalQueue): void;
+  /** The store for one tenant: the base file for `portal`, a sibling file named after the label otherwise. */
+  forTenant(tenant: string): QueueStore;
 };
 
 /** Open one queue file as a store. Creates parent directories on the first write. */
@@ -41,6 +44,9 @@ export function openQueueFile(file: string): QueueStore {
     },
     write(queue) {
       writeTextAtomic(file, serialiseQueue(queue));
+    },
+    forTenant(tenant) {
+      return openQueueFile(tenantFile(file, tenant));
     },
   };
 }

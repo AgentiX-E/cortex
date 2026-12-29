@@ -107,7 +107,7 @@ import { readDsn } from '../dsn.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
-import { readValidation } from '../validation.js';
+import { readValidation, readValidationReport } from '../validation.js';
 import { readChunks } from '../chunks.js';
 import { convertUpload } from '../transfer.js';
 import {
@@ -467,7 +467,7 @@ function resolveExport(
 export function createPlaygroundHandler(
   options: PlaygroundServerOptions,
 ): (req: IncomingMessage, res: ServerResponse) => void {
-  const { tiles, approvalKey, store, cards, auth, limits } = options;
+  const { tiles, approvalKey, store: queueStore, cards: cardStore, auth, limits } = options;
   const limiter = limits === undefined ? undefined : createRateLimiter(limits);
   const now = options.now ?? (() => new Date().toISOString());
   const page = renderPortalPage({
@@ -510,6 +510,8 @@ export function createPlaygroundHandler(
       }
     }
     const tenant = portalTenant(identity?.tenant);
+    const store = queueStore.forTenant(tenant);
+    const cards = cardStore === undefined ? undefined : cardStore.forTenant(tenant);
     if (method === 'GET' && path === '/') {
       sendHtml(res, page);
       return;
@@ -732,8 +734,8 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/validate') {
       const files = await readValidationUploads(req);
-      const reading = await readValidation(files.shapes, files.data, tenant);
       if (files.format === 'json') {
+        const reading = await readValidation(files.shapes, files.data, tenant);
         res.writeHead(200, {
           'content-type': 'application/json; charset=utf-8',
           'content-disposition': 'attachment; filename="validation-report.json"',
@@ -741,6 +743,23 @@ export function createPlaygroundHandler(
         res.end(JSON.stringify({ validation: reading }));
         return;
       }
+      if (files.format === 'turtle' || files.format === 'jsonld') {
+        const report = await readValidationReport(files.shapes, files.data, files.format, tenant);
+        if (!report.ok) {
+          const detail = report.refusals
+            .map((refusal) => `${refusal.reason}: ${refusal.detail}`)
+            .join('; ');
+          throw new HttpProblem(422, `validation report refused: ${detail}`);
+        }
+        res.writeHead(200, {
+          'content-type': report.mediaType,
+          'content-disposition': `attachment; filename="${report.fileName}"`,
+          'x-cortex-export-format': report.format,
+        });
+        res.end(report.text);
+        return;
+      }
+      const reading = await readValidation(files.shapes, files.data, tenant);
       sendHtml(res, renderValidationPage(reading));
       return;
     }

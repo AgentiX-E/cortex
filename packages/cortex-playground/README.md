@@ -822,6 +822,23 @@ authenticated user (or `anonymous` without a gate); a refused request answers `4
 
 `POST /validate` accepts a `format` field in its multipart body. `format=json` answers the
 validation reading as `application/json` with `Content-Disposition: attachment;
-filename="validation-report.json"` (`{ validation }`), so a browser form can download the report
-the form page's `Answer` select names; any other value renders the HTML report page. The report is
-the same reading the API returns, with `tenant` naming the credential's label.
+filename="validation-report.json"` (`{ validation }`); `format=turtle` and `format=jsonld` write
+the kernel's report graph (`reportQuads` from `@agentix-e/cortex-core/ontology`) through
+`exportKnowledge` as `validation-report.ttl` (`text/turtle`) or `validation-report.jsonld`
+(`application/ld+json`) with a `Content-Disposition: attachment` header and
+`x-cortex-export-format`, answering 422 with the named refusals when either upload is refused;
+any other value renders the HTML report page. `VALIDATION_REPORT_FORMATS` names the two RDF
+formats, `validationReportOf(shapes, data, format, tenant?)` is the pure projection (it throws
+`readValidationReport needs format turtle or jsonld` on an unknown format and refuses a non-graph
+input with `shapes-not-a-graph` / `data-not-a-graph`) and `readValidationReport` is the validated
+reader. The report carries the credential's tenant label.
+
+## Tenant-level card and approval queue storage
+
+The durable stores are files: `src/node/tenant-file.ts` exports `tenantFile(file, tenant)`, which
+keeps the configured path for the `portal` tenant (or a blank tenant) and maps any other tenant
+to `${file}.${base64url(tenant)}.json` — an injective, filesystem-safe encoding, so two tenants
+never share a file and no label escapes the directory. `QueueStore.forTenant(tenant)` and
+`CardStore.forTenant(tenant)` open that file through the same readers, and the server resolves
+the authenticated identity's tenant once per request, so every card and approval route reads and
+writes that tenant's file and a decision on another tenant's ask answers 404.

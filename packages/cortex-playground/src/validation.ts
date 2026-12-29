@@ -30,6 +30,7 @@
 
 import {
   createRegistry,
+  exportKnowledge,
   ingest,
   jsonldAdapter,
   nquadsAdapter,
@@ -39,15 +40,46 @@ import {
   trigAdapter,
   turtleAdapter,
 } from '@agentix-e/cortex-io';
-import type { NormalisedChunk } from '@agentix-e/cortex-io';
-import { codePointCompare, readShapesGraph, validateShapes } from '@agentix-e/cortex-core/ontology';
+import type { GraphInput, NormalisedChunk } from '@agentix-e/cortex-io';
+import {
+  codePointCompare,
+  readShapesGraph,
+  reportQuads,
+  validateShapes,
+} from '@agentix-e/cortex-core/ontology';
 import type { Term, ValidationReport, ValidationResult } from '@agentix-e/cortex-core/ontology';
 
 import { portalTenant } from './tenant.js';
 import { toExportInput } from './transfer.js';
 import type { UploadRefusal } from './upload.js';
 
-const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
+const RDF_NS = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#';
+const SH_NS = 'http://www.w3.org/ns/shacl#';
+const XSD_NS = 'http://www.w3.org/2001/XMLSchema#';
+const XSD_STRING = `${XSD_NS}string`;
+
+/** The RDF syntaxes a validation report may be downloaded in. Closed. */
+export const VALIDATION_REPORT_FORMATS = ['turtle', 'jsonld'] as const;
+
+/** One RDF syntax a validation report may be downloaded in. */
+export type ValidationReportFormat = (typeof VALIDATION_REPORT_FORMATS)[number];
+
+/** One downloaded validation report: its bytes and the headers that name them. */
+export type ValidationReportExport =
+  | {
+      readonly ok: true;
+      readonly tenant: string;
+      readonly format: ValidationReportFormat;
+      readonly fileName: string;
+      readonly mediaType: string;
+      readonly text: string;
+    }
+  | {
+      readonly ok: false;
+      readonly shapesFileName: string;
+      readonly dataFileName: string;
+      readonly refusals: readonly UploadRefusal[];
+    };
 
 /** The RDF syntaxes a validation upload may use; no semantic view is registered here. */
 const RDF_REGISTRY = createRegistry([
@@ -158,35 +190,57 @@ function refusedReading(
  * report is the kernel's own: `readShapesGraph` keeps the predicates it could not interpret in
  * `ignored`, and `validateShapes` decides `conforms`.
  */
-export function validationOf(
+type ValidationRun =
+  | {
+      readonly ok: true;
+      readonly reading: ValidationReading;
+      readonly report: ValidationReport;
+    }
+  | {
+      readonly ok: false;
+      readonly reading: ValidationReading;
+      readonly refusals: readonly UploadRefusal[];
+    };
+
+function validationRun(
   shapes: ValidationInput,
   data: ValidationInput,
   tenant?: string,
-): ValidationReading {
+): ValidationRun {
   const shapesGraph = toExportInput(shapes.chunks);
   if (shapesGraph === undefined || shapesGraph.kind !== 'graph') {
-    return refusedReading(shapes.fileName, data.fileName, [
+    const refusals: readonly UploadRefusal[] = [
       {
         reason: 'shapes-not-a-graph',
         detail: `shapes (${shapes.fileName}) decoded as ${shapes.formatId} chunks that are not RDF triples`,
       },
-    ]);
+    ];
+    return {
+      ok: false,
+      reading: refusedReading(shapes.fileName, data.fileName, refusals),
+      refusals,
+    };
   }
   const dataGraph = toExportInput(data.chunks);
   if (dataGraph === undefined || dataGraph.kind !== 'graph') {
-    return refusedReading(shapes.fileName, data.fileName, [
+    const refusals: readonly UploadRefusal[] = [
       {
         reason: 'data-not-a-graph',
         detail: `data (${data.fileName}) decoded as ${data.formatId} chunks that are not RDF triples`,
       },
-    ]);
+    ];
+    return {
+      ok: false,
+      reading: refusedReading(shapes.fileName, data.fileName, refusals),
+      refusals,
+    };
   }
   const graph = readShapesGraph(shapesGraph.quads);
   const report: ValidationReport = validateShapes(dataGraph.quads, graph);
   const focusCensus = Object.entries(report.focusCensus)
     .map(([shape, focus]) => ({ shape, focus }))
     .sort((a, b) => codePointCompare(a.shape, b.shape));
-  return {
+  const reading: ValidationReading = {
     ok: true,
     tenant: portalTenant(tenant),
     shapesFileName: shapes.fileName,
@@ -199,6 +253,15 @@ export function validationOf(
     results: report.results.map(resultViewOf),
     focusCensus,
   };
+  return { ok: true, reading, report };
+}
+
+export function validationOf(
+  shapes: ValidationInput,
+  data: ValidationInput,
+  tenant?: string,
+): ValidationReading {
+  return validationRun(shapes, data, tenant).reading;
 }
 
 function checkUpload(upload: ValidationUpload): void {
@@ -235,6 +298,38 @@ async function decodeUpload(upload: ValidationUpload, tenant: string): Promise<D
   };
 }
 
+type DecodedPair =
+  | { readonly ok: true; readonly shapes: ValidationInput; readonly data: ValidationInput }
+  | { readonly ok: false; readonly refusals: readonly UploadRefusal[] };
+
+async function decodePair(
+  shapes: ValidationUpload,
+  data: ValidationUpload,
+  tenant: string,
+): Promise<DecodedPair> {
+  const shapesGraph = await decodeUpload(shapes, tenant);
+  if (!shapesGraph.ok) {
+    return {
+      ok: false,
+      refusals: shapesGraph.refusals.map((refusal) => ({
+        reason: `shapes: ${refusal.reason}`,
+        detail: refusal.detail,
+      })),
+    };
+  }
+  const dataGraph = await decodeUpload(data, tenant);
+  if (!dataGraph.ok) {
+    return {
+      ok: false,
+      refusals: dataGraph.refusals.map((refusal) => ({
+        reason: `data: ${refusal.reason}`,
+        detail: refusal.detail,
+      })),
+    };
+  }
+  return { ok: true, shapes: shapesGraph.input, data: dataGraph.input };
+}
+
 /**
  * Decode two validation uploads through the RDF syntax table and validate the data graph against
  * the shapes graph. A blank name or a non-`Uint8Array` body is a caller mistake and throws.
@@ -247,27 +342,81 @@ export async function readValidation(
   checkUpload(shapes);
   checkUpload(data);
   const resolvedTenant = portalTenant(tenant);
-  const shapesGraph = await decodeUpload(shapes, resolvedTenant);
-  if (!shapesGraph.ok) {
-    return refusedReading(
-      shapes.fileName,
-      data.fileName,
-      shapesGraph.refusals.map((refusal) => ({
-        reason: `shapes: ${refusal.reason}`,
-        detail: refusal.detail,
-      })),
-    );
+  const pair = await decodePair(shapes, data, resolvedTenant);
+  if (!pair.ok) return refusedReading(shapes.fileName, data.fileName, pair.refusals);
+  return validationRun(pair.shapes, pair.data, resolvedTenant).reading;
+}
+
+function assertReportFormat(format: string): asserts format is ValidationReportFormat {
+  if (!(VALIDATION_REPORT_FORMATS as readonly string[]).includes(format)) {
+    throw new Error(`readValidationReport needs format ${VALIDATION_REPORT_FORMATS.join(' or ')}`);
   }
-  const dataGraph = await decodeUpload(data, resolvedTenant);
-  if (!dataGraph.ok) {
-    return refusedReading(
-      shapes.fileName,
-      data.fileName,
-      dataGraph.refusals.map((refusal) => ({
-        reason: `data: ${refusal.reason}`,
-        detail: refusal.detail,
-      })),
-    );
+}
+
+/**
+ * Validate two decoded inputs and download the kernel's report as the SHACL report graph.
+ *
+ * The report graph is the one `reportQuads` writes, serialised by the `cortex-io` exporter for the
+ * requested RDF syntax. An input that does not fold to a graph is a refusal reading, because there
+ * is no report to serialise; an unknown format and a blank name or non-`Uint8Array` body throw.
+ */
+export function validationReportOf(
+  shapes: ValidationInput,
+  data: ValidationInput,
+  format: ValidationReportFormat,
+  tenant?: string,
+): ValidationReportExport {
+  assertReportFormat(format);
+  const resolvedTenant = portalTenant(tenant);
+  const run = validationRun(shapes, data, resolvedTenant);
+  if (!run.ok) {
+    return {
+      ok: false,
+      shapesFileName: shapes.fileName,
+      dataFileName: data.fileName,
+      refusals: run.refusals,
+    };
   }
-  return validationOf(shapesGraph.input, dataGraph.input, resolvedTenant);
+  const graph: GraphInput = {
+    kind: 'graph',
+    quads: reportQuads(run.report),
+    prefixes: { sh: SH_NS, rdf: RDF_NS, xsd: XSD_NS },
+  };
+  const artifact = exportKnowledge(graph, format);
+  return {
+    ok: true,
+    tenant: resolvedTenant,
+    format,
+    fileName: `validation-report.${artifact.extension}`,
+    mediaType: artifact.mediaType,
+    text: artifact.text,
+  };
+}
+
+/**
+ * Decode and validate two uploads, then download the report as the requested RDF syntax.
+ *
+ * A blank name or a non-`Uint8Array` body throws before anything is decoded; an upload that cannot
+ * be decoded or does not fold to a graph is a refusal reading.
+ */
+export async function readValidationReport(
+  shapes: ValidationUpload,
+  data: ValidationUpload,
+  format: ValidationReportFormat,
+  tenant?: string,
+): Promise<ValidationReportExport> {
+  assertReportFormat(format);
+  checkUpload(shapes);
+  checkUpload(data);
+  const resolvedTenant = portalTenant(tenant);
+  const pair = await decodePair(shapes, data, resolvedTenant);
+  if (!pair.ok) {
+    return {
+      ok: false,
+      shapesFileName: shapes.fileName,
+      dataFileName: data.fileName,
+      refusals: pair.refusals,
+    };
+  }
+  return validationReportOf(pair.shapes, pair.data, format, resolvedTenant);
 }

@@ -395,6 +395,8 @@ export function renderValidationFormPage(): string {
     '<p><label>Answer <select name="format">' +
     '<option value="html">Report page</option>' +
     '<option value="json">JSON report download</option>' +
+    '<option value="turtle">Turtle report download</option>' +
+    '<option value="jsonld">JSON-LD report download</option>' +
     '</select></label></p>' +
     '<p><button type="submit">Validate</button></p>' +
     '</form>' +

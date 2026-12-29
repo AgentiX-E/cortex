@@ -75,4 +75,26 @@ describe('openQueueFile', () => {
     const store = openQueueFile(file);
     expect(() => store.read()).toThrow('approval queue is not valid JSON');
   });
+
+  it('keeps each tenant in its own file and reuses the base file for the portal tenant', () => {
+    const file = join(scratch(), 'queue.json');
+    const base = openQueueFile(file);
+    expect(base.forTenant('portal').file).toBe(file);
+    expect(base.forTenant('   ').file).toBe(file);
+    const acme = base.forTenant('acme');
+    expect(acme.file).toBe(`${file}.${Buffer.from('acme', 'utf8').toString('base64url')}.json`);
+    const asked = enqueueApproval(emptyQueue(), {
+      interruptId: 'ask-1',
+      threadId: 'thread-1',
+      runId: 'run-1',
+      changeSetHash: 'a'.repeat(64),
+      reason: 'merge',
+      openedAt: '2026-12-26T00:00:00Z',
+    });
+    if (!asked.ok) throw new Error('fixture ask refused');
+    acme.write(asked.queue);
+    expect(base.read()).toEqual(emptyQueue());
+    expect(acme.read()).toEqual(asked.queue);
+    expect(existsSync(acme.file)).toBe(true);
+  });
 });

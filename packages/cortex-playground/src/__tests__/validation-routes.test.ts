@@ -272,4 +272,59 @@ describe('validation routes', () => {
     expect(payload.validation.tenant).toBe('portal');
     expect(payload.validation.conforms).toBe(false);
   });
+
+  it('downloads the report as Turtle and JSON-LD and refuses one that cannot be produced', async () => {
+    const server = await serve();
+    const form = await fetch(`${server.url}/validate`);
+    const formHtml = await form.text();
+    expect(formHtml).toContain('<option value="turtle">Turtle report download</option>');
+    expect(formHtml).toContain('<option value="jsonld">JSON-LD report download</option>');
+
+    const turtle = await postRaw(
+      `${server.url}/validate`,
+      rawForm(
+        rawPart('format', 'turtle'),
+        rawPart('shapes', SHAPES_TTL, 'shapes.ttl'),
+        rawPart('data', BAD_DATA, 'data.ttl'),
+      ),
+    );
+    expect(turtle.status).toBe(200);
+    expect(turtle.headers.get('content-type')).toBe('text/turtle');
+    expect(turtle.headers.get('content-disposition')).toBe(
+      'attachment; filename="validation-report.ttl"',
+    );
+    expect(turtle.headers.get('x-cortex-export-format')).toBe('turtle');
+    const turtleText = await turtle.text();
+    expect(turtleText).toContain('sh:ValidationReport');
+    expect(turtleText).toContain('sh:conforms false');
+
+    const jsonld = await postRaw(
+      `${server.url}/validate`,
+      rawForm(
+        rawPart('format', 'jsonld'),
+        rawPart('shapes', SHAPES_TTL, 'shapes.ttl'),
+        rawPart('data', GOOD_DATA, 'data.ttl'),
+      ),
+    );
+    expect(jsonld.status).toBe(200);
+    expect(jsonld.headers.get('content-type')).toBe('application/ld+json');
+    expect(jsonld.headers.get('content-disposition')).toBe(
+      'attachment; filename="validation-report.jsonld"',
+    );
+    const jsonldText = await jsonld.text();
+    expect(Array.isArray(JSON.parse(jsonldText) as unknown)).toBe(true);
+    expect(jsonldText).toContain('http://www.w3.org/ns/shacl#conforms');
+
+    const refused = await postRaw(
+      `${server.url}/validate`,
+      rawForm(
+        rawPart('format', 'turtle'),
+        rawPart('shapes', '', 'empty.ttl'),
+        rawPart('data', GOOD_DATA, 'data.ttl'),
+      ),
+    );
+    expect(refused.status).toBe(422);
+    const failure = (await refused.json()) as { error: string };
+    expect(failure.error).toContain('validation report refused: shapes: empty');
+  });
 });
