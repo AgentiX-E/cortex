@@ -50,6 +50,9 @@ import { forgetCard, mergeCardReplicas, parseCardReplica, putCard } from '../car
 import type { CardReplica, MemoryCard } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
 import { MAX_BATCH_FILES, batchConvert, batchConvertArchive, readBatch } from '../batch.js';
+import { SPARQL_DATA_FORMATS, answerJson, sparqlOverText } from './sparql-engine.js';
+import { createDefaultProposer } from './providers.js';
+import type { SparqlDataFormat } from './sparql-engine.js';
 import type { BatchConvertReading, BatchUpload } from '../batch.js';
 import {
   renderBiopaxPage,
@@ -74,6 +77,8 @@ import {
   renderGraphEditPage,
   renderVocabularyPage,
   renderXtmPage,
+  renderSparqlFormPage,
+  renderSparqlPage,
 } from '../portal.js';
 import {
   renderBiopaxFormPage,
@@ -116,12 +121,13 @@ import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
 import {
+  mergedValidationArchiveOf,
   mergedValidationReportOf,
   readValidation,
   readValidationBatch,
   readValidationReport,
 } from '../validation.js';
-import type { MergedValidationReportExport } from '../validation.js';
+import type { MergedValidationArchive, MergedValidationReportExport } from '../validation.js';
 import type { ValidationUpload } from '../validation.js';
 import { readChunks } from '../chunks.js';
 import {
@@ -186,10 +192,14 @@ export type PlaygroundServerOptions = {
    */
   readonly proposals?: ProposalStore;
   /**
-   * Optional host-injected proposer port. Absent, `GET /proposals` still lists the book and
-   * `POST /proposals` answers 503; the portal itself never imports a model client.
+   * Optional proposer port. Absent, the handler builds the default DeepSeek proposer from `env`
+   * (`DEEPSEEK_API_KEY`, optional `DEEPSEEK_MODEL`/`DEEPSEEK_BASE_URL`); when neither is present
+   * `GET /proposals` still lists the book and `POST /proposals` answers 503. Tests pass a
+   * proposer or an empty `env` to pin the no-provider path.
    */
   readonly proposer?: LlmProposer;
+  /** Environment read for the default host providers; defaults to `process.env`. */
+  readonly env?: Readonly<Record<string, string | undefined>>;
   /**
    * Optional lifetime of one proposal in milliseconds. When given, a proposal admitted at `now()`
    * carries `expiresAt = now() + proposalTtlMs` and the approval ask opened with it carries the
@@ -517,6 +527,25 @@ type BatchValidationForm = {
  * names are ignored; a part without a filename, a duplicate `shapes` part, a missing `shapes`
  * file, no `data` file and more than {@link MAX_BATCH_FILES} data files are each refused by name.
  */
+/**
+ * Read the SPARQL workbench form: `query`, optional `data` and `format` (`turtle` by default).
+ * A missing or blank query is refused; an unknown format is refused by name rather than guessed.
+ */
+function sparqlFormOf(fields: Readonly<Record<string, string>>): {
+  readonly query: string;
+  readonly data: string;
+  readonly format: SparqlDataFormat;
+} {
+  const query = fields['query'] ?? '';
+  if (query.trim() === '') throw new HttpProblem(400, 'the SPARQL form needs a non-blank "query"');
+  const format =
+    fields['format'] === undefined || fields['format'] === '' ? 'turtle' : fields['format'];
+  if (!(SPARQL_DATA_FORMATS as readonly string[]).includes(format)) {
+    throw new HttpProblem(400, `format must be one of ${SPARQL_DATA_FORMATS.join(', ')}`);
+  }
+  return { query, data: fields['data'] ?? '', format: format as SparqlDataFormat };
+}
+
 async function readBatchValidationForm(req: IncomingMessage): Promise<BatchValidationForm> {
   const parsed: MultipartReading = parseMultipart(
     req.headers['content-type'],
@@ -930,12 +959,13 @@ export function createPlaygroundHandler(
     store: queueStore,
     cards: cardStore,
     proposals: proposalStore,
-    proposer,
+    proposer: injectedProposer,
     auth,
     limits,
     limiter: injectedLimiter,
   } = options;
   const limiter = injectedLimiter ?? (limits === undefined ? undefined : createRateLimiter(limits));
+  const proposer = injectedProposer ?? createDefaultProposer(options.env ?? process.env);
   const now = options.now ?? (() => new Date().toISOString());
   const proposalTtlMs = options.proposalTtlMs;
   if (proposalTtlMs !== undefined && (!Number.isFinite(proposalTtlMs) || proposalTtlMs <= 0)) {
@@ -1222,13 +1252,42 @@ export function createPlaygroundHandler(
         res.end(report.text);
         return;
       }
+      if (form.format === 'zip') {
+        const reading = await readValidationBatch(form.shapes, form.data, tenant);
+        const archive: MergedValidationArchive = mergedValidationArchiveOf(reading);
+        if (!archive.ok) {
+          const detail =
+            archive.reason === 'shapes-refused'
+              ? archive.refusals.map((refusal) => `${refusal.reason}: ${refusal.detail}`).join('; ')
+              : 'no data file was validated';
+          throw new HttpProblem(422, `batch validation archive refused: ${detail}`);
+        }
+        res.writeHead(200, {
+          'content-type': 'application/zip',
+          'content-disposition': `attachment; filename="${archive.fileName}"`,
+          'content-length': String(archive.bytes.length),
+        });
+        res.end(archive.bytes);
+        return;
+      }
       if (form.format !== '') {
-        throw new HttpProblem(400, 'format must be "json", "turtle" or "jsonld"');
+        throw new HttpProblem(400, 'format must be "json", "turtle", "jsonld" or "zip"');
       }
       sendHtml(
         res,
         renderBatchValidationPage(await readValidationBatch(form.shapes, form.data, tenant)),
       );
+      return;
+    }
+    if (method === 'GET' && path === '/sparql') {
+      sendHtml(res, renderSparqlFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/sparql') {
+      const form = await readStudioForm(req);
+      const sparql = sparqlFormOf(form.fields);
+      const outcome = sparqlOverText(sparql.query, sparql.data, sparql.format);
+      sendHtml(res, renderSparqlPage(outcome));
       return;
     }
     if (method === 'GET' && path === '/chunks') {
@@ -1530,6 +1589,44 @@ export function createPlaygroundHandler(
       });
       return;
     }
+    if (method === 'POST' && path === '/api/sparql') {
+      const body = await readJson(req);
+      if (!isRecord(body)) throw new HttpProblem(400, 'a SPARQL request must be a JSON object');
+      const query = body['query'];
+      if (typeof query !== 'string' || query.trim() === '') {
+        throw new HttpProblem(400, 'query must be a non-blank string');
+      }
+      const data = body['data'];
+      if (data !== undefined && typeof data !== 'string') {
+        throw new HttpProblem(400, 'data must be a string when present');
+      }
+      const formatValue = body['format'];
+      if (formatValue !== undefined && typeof formatValue !== 'string') {
+        throw new HttpProblem(400, 'format must be a string when present');
+      }
+      const format = formatValue === undefined || formatValue === '' ? 'turtle' : formatValue;
+      if (!(SPARQL_DATA_FORMATS as readonly string[]).includes(format)) {
+        throw new HttpProblem(400, `format must be one of ${SPARQL_DATA_FORMATS.join(', ')}`);
+      }
+      const maxRows = body['maxRows'];
+      if (
+        maxRows !== undefined &&
+        (typeof maxRows !== 'number' || !Number.isInteger(maxRows) || maxRows <= 0)
+      ) {
+        throw new HttpProblem(400, 'maxRows must be a positive integer when present');
+      }
+      const outcome = sparqlOverText(
+        query,
+        data ?? '',
+        format as SparqlDataFormat,
+        maxRows as number | undefined,
+      );
+      if (!outcome.ok) {
+        throw new HttpProblem(400, `sparql refused (${outcome.code}): ${outcome.detail}`);
+      }
+      sendJson(res, 200, { sparql: answerJson(outcome) });
+      return;
+    }
     if (method === 'POST' && path === '/api/graph-edit') {
       const form = await readGraphEditForm(req);
       const reading =
@@ -1573,6 +1670,84 @@ export function createPlaygroundHandler(
         passages.push({ id: item['id'], text: item['text'] });
       }
       sendJson(res, 200, { answer: askKnowledge(question, passages) });
+      return;
+    }
+    if (method === 'POST' && path === '/api/ask') {
+      const body = await readJson(req);
+      if (!isRecord(body)) throw new HttpProblem(400, 'an ask request must be a JSON object');
+      const question = body['question'];
+      if (typeof question !== 'string' || question.trim() === '') {
+        throw new HttpProblem(400, 'question must be a non-blank string');
+      }
+      const offered = body['passages'];
+      if (!Array.isArray(offered)) throw new HttpProblem(400, 'passages must be an array');
+      const passages: Passage[] = [];
+      for (const item of offered) {
+        if (
+          !isRecord(item) ||
+          typeof item['id'] !== 'string' ||
+          item['id'].trim() === '' ||
+          typeof item['text'] !== 'string'
+        ) {
+          throw new HttpProblem(400, 'each passage needs a non-blank id and a string text');
+        }
+        passages.push({ id: item['id'], text: item['text'] });
+      }
+      const rawHistory = body['history'];
+      const history: { role: 'user' | 'assistant'; content: string }[] = [];
+      if (rawHistory !== undefined) {
+        if (!Array.isArray(rawHistory)) throw new HttpProblem(400, 'history must be an array');
+        for (const turn of rawHistory) {
+          if (
+            !isRecord(turn) ||
+            (turn['role'] !== 'user' && turn['role'] !== 'assistant') ||
+            typeof turn['content'] !== 'string'
+          ) {
+            throw new HttpProblem(400, 'each history turn needs role user|assistant and content');
+          }
+          history.push({ role: turn['role'], content: turn['content'] });
+        }
+      }
+      if (proposer === undefined) {
+        throw new HttpProblem(503, 'no proposer is configured on this server');
+      }
+      const ranked = askKnowledge(question, passages);
+      if (ranked.hits.length === 0) {
+        throw new HttpProblem(422, 'ask refused: no passage matches the question');
+      }
+      const selected = ranked.hits.flatMap((hit) =>
+        passages.filter((passage) => passage.id === hit.id),
+      );
+      let reply: unknown;
+      try {
+        reply = await proposer({ question, passages: selected, history });
+      } catch (error) {
+        throw new HttpProblem(502, `proposer failed: ${(error as Error).message}`);
+      }
+      const outcome = proposalOf(
+        question,
+        reply,
+        selected.map((passage) => passage.id),
+      );
+      if (!outcome.ok) {
+        throw new HttpProblem(
+          422,
+          `answer refused: ${outcome.problems.map((problem) => `${problem.kind}: ${problem.detail}`).join('; ')}`,
+        );
+      }
+      const turns = [
+        ...history,
+        { role: 'user' as const, content: question },
+        { role: 'assistant' as const, content: outcome.proposal.answer },
+      ];
+      sendJson(res, 200, {
+        ask: {
+          question,
+          answer: outcome.proposal.answer,
+          citations: outcome.proposal.citations,
+          history: turns,
+        },
+      });
       return;
     }
     if (method === 'POST' && path === '/api/vocabulary') {

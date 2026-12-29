@@ -60,6 +60,7 @@ import type {
 } from '@agentix-e/cortex-core/ontology';
 
 import { MAX_BATCH_FILES } from './batch.js';
+import { zipStore } from './zip.js';
 import { portalTenant } from './tenant.js';
 import { toExportInput } from './transfer.js';
 import type { UploadRefusal } from './upload.js';
@@ -771,4 +772,58 @@ export function mergedValidationReportOf(
     files: validated.length,
     results,
   };
+}
+
+/** The single archive member names of a batch validation archive, in member order. */
+const MERGED_REPORT_ARCHIVE_MEMBERS = [
+  'batch-validation-report.ttl',
+  'batch-validation-report.jsonld',
+  'batch-validation.json',
+] as const;
+
+/** One batch's merged reports as a ZIP archive, or the reason no archive was written. */
+export type MergedValidationArchive =
+  | {
+      readonly ok: true;
+      readonly tenant: string;
+      readonly fileName: string;
+      readonly bytes: Uint8Array;
+      readonly members: readonly string[];
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'shapes-refused' | 'no-validated-file';
+      readonly refusals: readonly UploadRefusal[];
+    };
+
+/**
+ * Pack the merged SHACL report in both RDF syntaxes and the reading as JSON into one stored ZIP.
+ *
+ * The archive is store-only through `zipStore`, so the same reading always produces the same
+ * bytes; a batch with no validated file or a refused shapes graph has no archive and names why,
+ * matching `mergedValidationReportOf` rather than returning an empty ZIP.
+ */
+export function mergedValidationArchiveOf(
+  reading: BatchValidationReading,
+): MergedValidationArchive {
+  const turtle = mergedValidationReportOf(reading, 'turtle');
+  if (!turtle.ok) return turtle;
+  const jsonld = mergedValidationReportOf(reading, 'jsonld');
+  if (!jsonld.ok) return jsonld;
+  const encoder = new TextEncoder();
+  const archive = zipStore([
+    { name: 'batch-validation-report.ttl', bytes: encoder.encode(turtle.text) },
+    { name: 'batch-validation-report.jsonld', bytes: encoder.encode(jsonld.text) },
+    {
+      name: 'batch-validation.json',
+      bytes: encoder.encode(`${JSON.stringify({ batchValidation: reading })}\n`),
+    },
+  ]);
+  return Object.freeze({
+    ok: true as const,
+    tenant: turtle.tenant,
+    fileName: 'batch-validation-report.zip',
+    bytes: archive,
+    members: MERGED_REPORT_ARCHIVE_MEMBERS,
+  });
 }

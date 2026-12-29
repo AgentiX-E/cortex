@@ -1019,3 +1019,32 @@ never share a file and no label escapes the directory. `QueueStore.forTenant(ten
 `CardStore.forTenant(tenant)` open that file through the same readers, and the server resolves
 the authenticated identity's tenant once per request, so every card and approval route reads and
 writes that tenant's file and a decision on another tenant's ask answers 404.
+
+
+## SPARQL workbench and the QueryPort binding
+
+`cortex-core/ontology` declares `QueryPort`; the Node entry implements it with `oxigraph` (one
+package, no transitive dependencies). `sparqlOverText` parses the data graph text into core quads,
+answers through the port, and refuses an unprojectable term with `unsupported`; RDF 1.2 triple
+terms are projected as core triple terms. `GET /sparql` renders the form, `POST /sparql` the
+result page (table, ASK boolean or CONSTRUCT statements); `POST /api/sparql` accepts JSON
+`{ query, data?, format?, maxRows? }` with `format` one of `turtle`, `ntriples`, `nquads`, `trig`
+and answers `{ sparql: { kind, variables, rows } | { kind, boolean } | { kind, count, quads } }`;
+a refusal answers 400 `sparql refused (syntax|unsupported|limit): …`.
+
+## Terminal-host model providers and multi-turn questions
+
+`createDefaultProposer` reads `DEEPSEEK_API_KEY` (optional `DEEPSEEK_MODEL`, `DEEPSEEK_BASE_URL`)
+and builds the proposer with `cortex-ai`'s OpenAI-compatible client; the handler uses it by
+default and still accepts an explicit `proposer` or `env` (pass `env: {}` to pin the no-provider
+path). `POST /api/ask` takes `{ question, passages, history? }`, ranks the passages, asks the
+proposer with the conversation history and checks the reply through `proposalOf`; it answers
+`{ ask: { question, answer, citations, history } }`, 503 without a provider, 422 on no-match or a
+refused reply, 502 on a provider error.
+
+## Batch validation archive
+
+`POST /batch-validate` accepts `format=zip` as well and answers
+`batch-validation-report.zip`, a stored deterministic archive of
+`batch-validation-report.ttl`, `batch-validation-report.jsonld` and `batch-validation.json`.
+A shapes refusal or a batch with no validated file answers 422 `batch validation archive refused: …`.

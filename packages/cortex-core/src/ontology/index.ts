@@ -59,6 +59,7 @@ export {
   iri,
   literal,
   quadKey,
+  tripleTerm,
   termKey,
   type BlankNode,
   type Iri,
@@ -843,3 +844,12 @@ export {
   type ClusterBootstrapOptions,
   type OutcomeLabel,
 } from './kernel/evaluator.js';
+
+export {
+  type QueryAnswer,
+  type QueryOutcome,
+  type QueryPort,
+  type QueryRefusal,
+  type QueryRequest,
+  type QueryRow,
+} from './query-port.js';

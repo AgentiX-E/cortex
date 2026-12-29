@@ -182,12 +182,18 @@ importers:
 
   packages/cortex-playground:
     dependencies:
+      '@agentix-e/cortex-ai':
+        specifier: workspace:^
+        version: link:../cortex-ai
       '@agentix-e/cortex-core':
         specifier: workspace:*
         version: link:../cortex-core
       '@agentix-e/cortex-io':
         specifier: workspace:*
         version: link:../cortex-io
+      oxigraph:
+        specifier: 0.5.14
+        version: 0.5.14
     devDependencies:
       '@types/node':
         specifier: ^22.0.0
@@ -1104,6 +1110,7 @@ packages:
   eslint@9.39.5:
     resolution: {integrity: sha512-DgZS62aPLXKlnxILS/AYCoRvHaZeXceIzlXPkkGGzJWSow1aEk0lbTlxUSlyjC8jcaKxAdOnTDz+o1JFSBsyjw==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
+    deprecated: This version is no longer supported. Please see https://eslint.org/version-support for other options.
     hasBin: true
     peerDependencies:
       jiti: '*'
@@ -1436,6 +1443,9 @@ packages:
   optionator@0.9.4:
     resolution: {integrity: sha512-6IpQ7mKUxRcZNLIObR0hz7lxsapSSIYNZJwXPGeF0mTVqGKFIXj1DQcMoT22S3ROcLyY/rz0PWaWZ9ayWmad9g==}
     engines: {node: '>= 0.8.0'}
+
+  oxigraph@0.5.14:
+    resolution: {integrity: sha512-otQI5vZ1yyK3NkDOGFjiQFdetclL13NIWkdXe0iWHoQBjk/BfyYmdfLJlZc1DbVEBwi5D6k310hUhJVFS1pzMg==}
 
   p-limit@3.1.0:
     resolution: {integrity: sha512-TYOanM3wGwNGsZN2cVTYPArw454xnXj5qmWF1bEoAc4+cU/ol7GVh7odevjp1FNHduHc3KZMcFduxU5Xc6uJRQ==}
@@ -2932,6 +2942,8 @@ snapshots:
       prelude-ls: 1.2.1
       type-check: 0.4.0
       word-wrap: 1.2.5
+
+  oxigraph@0.5.14: {}
 
   p-limit@3.1.0:
     dependencies:

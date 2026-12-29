@@ -83,6 +83,17 @@ does not have.
   a blank shape compares as `_`. The row therefore cannot distinguish one blank shape from another;
   no case in the current suite needs it to.
 
+### Oracle agreement is not conformance
+
+The competitor cross-acceptance reports agreement with Jena and pySHACL as a separate number; it
+is not this repository's conformance figure. On the SHACL 1.2 draft suite the suite's own expected
+report is the authority: cortex matches it on all 173 cases (full 173/173), while Jena agrees on
+149 and pySHACL on 127 of the 157 it compares (it declines 16 RDF 1.2 files). Two examples show
+the direction: `misc/severity-004` expects `sh:conforms true` with a `sh:Debug` result (cortex
+returns true; both oracles return false), and `node/uniqueValuesFor-001` expects `false` (cortex
+returns false; both oracles return true because neither implements the 1.2 component). A lower
+oracle agreement is therefore oracle lag, not a cortex gap.
+
 ## 4. The twelve defects the run found
 
 Every entry names the case that catches it. The "silent direction" column is the part worth reading:

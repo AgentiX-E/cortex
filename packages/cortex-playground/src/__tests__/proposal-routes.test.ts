@@ -102,6 +102,7 @@ async function serve(
     approvalKey: KEY,
     store: openQueueFile(queueFile),
     cards: openCardFile(cardFile),
+    env: {},
     ...(options.withProposals === false ? {} : { proposals: openProposalFile(proposalFile) }),
     ...(options.noProposer === true ? {} : { proposer }),
     ...(options.now === undefined ? {} : { now: options.now }),

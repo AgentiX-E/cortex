@@ -62,6 +62,10 @@
       "kind": "nothing-to-execute",
       "reason": "The `./ontology` subpath entry: `export ... from` statements over the five ontology modules and no runtime code of its own. A re-export produces no counter under the v8 provider, so the file reports 0/0 while each module it names is measured on its own entry."
     },
+    "cortex-core/src/ontology/query-port.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "Declaration-only: the `QueryPort` contract (`QueryRequest`, `QueryRow`, `QueryAnswer`, `QueryRefusal`, `QueryOutcome` and the port signature). Every export is a `type`, so the instrumenter records no statement; the contract is exercised end-to-end by `cortex-playground`'s `sparql-engine.ts` binding and its tests, where `oxigraph` is projected onto these shapes. Round 215."
+    },
     "cortex-core/src/protocol/memory-system.ts": {
       "kind": "nothing-to-execute",
       "reason": "Declaration-only: `Answer`, `MemorySystem` and `SessionAwareMemorySystem`, the contract between a memory system and whatever measures it. Moved here from `cortex-eval/src/types.ts` so the shipping class does not implement an interface owned by the harness; it emits no runtime code, which is why it moved as a block and not as a class."

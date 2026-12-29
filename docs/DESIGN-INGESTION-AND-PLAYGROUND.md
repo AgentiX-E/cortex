@@ -2304,6 +2304,35 @@ of the same tree (1,257,593 vs 1,257,592 bytes, same 207 files). `--self-test` h
 comparison assertions and `tools/__tests__/test_release_candidate.py` runs them plus a `--check`
 of the committed manifest and a drift mutation. `docs/RELEASE-CANDIDATE.md` describes the freeze.
 
+### 7.40 The query port, the embedded engine, terminal-host providers and the batch archive, as wired in round 215
+
+`cortex-core` now declares a `QueryPort` in `ontology/query-port.ts`: one synchronous call over a
+value graph (`{ query, data, maxRows? }`) returning `select` rows, an `ask` boolean or `construct`
+quads, or a closed refusal (`syntax`, `unsupported`, `limit`). The contract carries no engine; it is
+the seam a host binds.
+
+`cortex-playground` is a terminal host, so it binds the seam itself. The Node entry depends on
+`oxigraph` (one package, no transitive dependencies, WASM) and exposes `sparqlOverText`: the data
+graph text is parsed into core quads, the query is answered through the port, and any term outside
+the core model is refused rather than stringified (RDF 1.2 triple terms are projected as core
+triple terms). The workbench is `GET`/`POST /sparql` (a no-script form and a table/ASK/CONSTRUCT
+result page) and `POST /api/sparql` (JSON `{ query, data?, format?, maxRows? }`); `format` is
+`turtle`, `ntriples`, `nquads` or `trig`. The browser entry imports none of this.
+
+The same host builds its own model proposer when `DEEPSEEK_API_KEY` is set: `createDefaultProposer`
+reads `DEEPSEEK_API_KEY`, optional `DEEPSEEK_MODEL` and `DEEPSEEK_BASE_URL`, and calls
+`cortex-ai`'s OpenAI-compatible client with the ranked passages and any conversation history,
+requiring one JSON object `{ answer, citations }`. `POST /api/ask` is the multi-turn route: it
+accepts `{ question, passages, history? }`, ranks the passages, asks the configured proposer and
+checks the reply through `proposalOf` (an unknown citation or an uncited answer is refused 422);
+it returns `{ ask: { question, answer, citations, history } }` with the new turns appended. The
+empty `env: {}` option pins the no-provider path for tests; a configured proposer stays injectable.
+
+Batch validation now also answers `format=zip`: `batch-validation-report.zip` is a stored
+deterministic archive of `batch-validation-report.ttl`, `batch-validation-report.jsonld` and
+`batch-validation.json` (refused 422 when no data file validated or the shapes graph was refused,
+same rule as the merged RDF report).
+
 ## 8. What we deliberately do not replicate
 
 1. Product shells of competitors (four subsystems, nine client adapters, deployment orchestration).
@@ -3493,3 +3522,18 @@ question is the portal's floor until the LLM proposer path is wired.
   KiB); `coverage:gate` passes on 507 files over four dimensions (29 exempt, 0 ratcheted;
   playground 62 files 99.90/99.80/99.78/99.93); `docs:crosscheck` 84 of 85 markers (1 skipped, 413
   documents) and `pnpm check` are the closing gates.
+
+
+## 35. Status after round 215
+
+- `cortex-playground`: 754 tests / 69 files; new `sparql-engine.ts` coverage 99.16/97.14/100/100,
+  `providers.ts` 100×4. Workbench, `/api/sparql`, multi-turn `/api/ask`, default DeepSeek proposer
+  from env and the batch ZIP archive are wired; the 0.1.0 release candidate evidence is re-emitted.
+- Whole repository: 12,537 tests / 685 files; export census 3,729 exports / 2,213 with caller /
+  1,516 orphaned in 34 groups; `entry-guard` root 589,072 B (≤ 592 KiB cap) and `./node` 697,964 B.
+- `pnpm check` exits 0 across every gate. `query-port.ts` is a type-only module and is recorded in
+  the coverage baseline as `nothing-to-execute` (30 exempt files), so the gate reads its 0/0 as a
+  declaration rather than as 100% coverage. The capability ledger shrinks its boundary from 69 to
+  68: `OpenAICompatibleLLM` now has a product caller in `cortex-playground`'s default provider, so
+  the instrument-only record was removed and the boundary table regenerated.
+- SHACL Core conformance is unchanged: W3C SHACL 1.0 98/98 full, SHACL 1.2 173/173 full.

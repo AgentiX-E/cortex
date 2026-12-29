@@ -526,6 +526,7 @@ export function renderBatchValidationFormPage(): string {
     '<option value="turtle">Download one merged report (Turtle)</option>' +
     '<option value="jsonld">Download one merged report (JSON-LD)</option>' +
     '<option value="json">Download the reading (JSON)</option>' +
+    '<option value="zip">Download the merged reports and reading (ZIP)</option>' +
     '</select></label></p>' +
     '<p><button type="submit">Validate batch</button></p>' +
     '</form>' +

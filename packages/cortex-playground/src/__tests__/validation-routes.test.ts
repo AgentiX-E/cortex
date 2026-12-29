@@ -598,7 +598,46 @@ describe('batch validation merged report', () => {
       ),
     );
     expect(bad.status).toBe(400);
-    expect(await bad.json()).toEqual({ error: 'format must be "json", "turtle" or "jsonld"' });
+    expect(await bad.json()).toEqual({
+      error: 'format must be "json", "turtle", "jsonld" or "zip"',
+    });
+  });
+
+  it('downloads the merged reports and reading as one stored ZIP archive', async () => {
+    const server = await serve();
+    const zipped = await postRaw(
+      `${server.url}/batch-validate`,
+      rawForm(
+        rawPart('format', 'zip'),
+        rawPart('shapes', SHAPES_TTL, 'shapes.ttl'),
+        rawPart('data', GOOD_DATA, 'good.ttl'),
+        rawPart('data', BAD_DATA, 'bad.ttl'),
+      ),
+    );
+    expect(zipped.status).toBe(200);
+    expect(zipped.headers.get('content-type')).toBe('application/zip');
+    expect(zipped.headers.get('content-disposition')).toBe(
+      'attachment; filename="batch-validation-report.zip"',
+    );
+    const bytes = new Uint8Array(await zipped.arrayBuffer());
+    expect(String.fromCharCode(...bytes.slice(0, 4))).toBe('PK\u0003\u0004');
+    const text = new TextDecoder().decode(bytes);
+    expect(text).toContain('batch-validation-report.ttl');
+    expect(text).toContain('batch-validation-report.jsonld');
+    expect(text).toContain('batch-validation.json');
+
+    const refused = await postRaw(
+      `${server.url}/batch-validate`,
+      rawForm(
+        rawPart('format', 'zip'),
+        rawPart('shapes', SHAPES_TTL, 'shapes.ttl'),
+        rawPart('data', 'a,b\n1,2\n', 'table.csv'),
+      ),
+    );
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({
+      error: 'batch validation archive refused: no data file was validated',
+    });
   });
 
   it('answers 422 when the shapes graph is refused or no data file was validated', async () => {

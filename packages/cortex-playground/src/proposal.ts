@@ -78,10 +78,18 @@ export const PROPOSAL_DECISIONS = ['approve', 'deny'] as const;
 /** One human decision over a proposal. */
 export type ProposalDecision = (typeof PROPOSAL_DECISIONS)[number];
 
+/** One earlier turn a proposer may use as context for a follow-up question. */
+type ProposalHistoryTurn = {
+  readonly role: 'user' | 'assistant';
+  readonly content: string;
+};
+
 /** What the portal hands the proposer: the question and the passages it may cite. */
 export type ProposalRequest = {
   readonly question: string;
   readonly passages: readonly Passage[];
+  /** Earlier turns of the same conversation, oldest first; absent for a first question. */
+  readonly history?: readonly ProposalHistoryTurn[];
 };
 
 /** What a proposer returns: an answer and the ids of the offered passages it rests on. */

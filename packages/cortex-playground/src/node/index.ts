@@ -41,3 +41,7 @@ export type {
   PlaygroundServerOptions,
   RunningPlayground,
 } from './server.js';
+
+export { createDefaultProposer } from './providers.js';
+export { SPARQL_DATA_FORMATS, answerJson, sparqlOverText } from './sparql-engine.js';
+export type { SparqlDataFormat } from './sparql-engine.js';

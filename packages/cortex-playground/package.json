@@ -1,7 +1,7 @@
 {
   "name": "@agentix-e/cortex-playground",
   "version": "0.1.0",
-  "description": "cortex-playground \u2014 the portal over cortex ingestion and the kernel: validated components, the capability map, idempotent human approvals, the durable approval queue and its HTTP/SSE server",
+  "description": "cortex-playground — the portal over cortex ingestion and the kernel: validated components, the capability map, idempotent human approvals, the durable approval queue and its HTTP/SSE server",
   "keywords": [
     "ai",
     "agents",
@@ -51,8 +51,10 @@
     "test:browser": "node test/browser/cards-probe.mjs"
   },
   "dependencies": {
+    "@agentix-e/cortex-ai": "workspace:^",
     "@agentix-e/cortex-core": "workspace:*",
-    "@agentix-e/cortex-io": "workspace:*"
+    "@agentix-e/cortex-io": "workspace:*",
+    "oxigraph": "0.5.14"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

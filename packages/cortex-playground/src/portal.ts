@@ -9,6 +9,7 @@
  */
 
 import { exportMetadata } from '@agentix-e/cortex-io';
+import type { QueryOutcome, Term } from '@agentix-e/cortex-core/ontology';
 import { capabilityMapComponent } from './capability-map.js';
 import type { CapabilityTile } from './capability-map.js';
 import type { CardReplica } from './cards.js';
@@ -2153,4 +2154,94 @@ export function renderProposalsPage(
     '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return documentOf('Cortex playground — proposals', body);
+}
+
+function sparqlTermText(term: Term): string {
+  if (term.kind === 'iri') return `<${term.value}>`;
+  if (term.kind === 'blank') return `_:${term.label}`;
+  if (term.kind === 'triple') {
+    return `<<( ${sparqlTermText(term.subject)} ${term.predicate.value} ${sparqlTermText(term.object)} )>>`;
+  }
+  const tag = term.language === undefined ? `^^<${term.datatype}>` : `@${term.language}`;
+  return `"${term.value}"${tag}`;
+}
+
+/**
+ * Render the SPARQL workbench form: a data graph textarea, a syntax selector and a query textarea.
+ * The form posts multipart to `/sparql`; no script runs.
+ */
+export function renderSparqlFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>SPARQL workbench</h1>' +
+    '<p class="pg-notes">Run a SELECT, ASK or CONSTRUCT query over a data graph with the embedded ' +
+    'Oxigraph engine; the graph stays in this request and no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/sparql" enctype="multipart/form-data">' +
+    '<p><label>Data graph <textarea name="data" rows="6" cols="80"></textarea></label></p>' +
+    '<p><label>Data syntax <select name="format">' +
+    '<option value="turtle">Turtle</option>' +
+    '<option value="ntriples">N-Triples</option>' +
+    '<option value="nquads">N-Quads</option>' +
+    '<option value="trig">TriG</option>' +
+    '</select></label></p>' +
+    '<p><label>Query <textarea name="query" rows="6" cols="80" required></textarea></label></p>' +
+    '<p><button type="submit">Run query</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return documentOf('Cortex playground — SPARQL workbench', body);
+}
+
+/**
+ * Render one SPARQL outcome: a refusal names its code and sentence; an ASK prints the boolean; a
+ * CONSTRUCT lists its statements; a SELECT renders a table with one column per variable.
+ */
+export function renderSparqlPage(outcome: QueryOutcome): string {
+  let content: string;
+  if (!outcome.ok) {
+    content =
+      `<p class="pg-empty">The query was refused (${escapeHtml(outcome.code)}): ` +
+      `${escapeHtml(outcome.detail)}</p>`;
+  } else if (outcome.kind === 'ask') {
+    content = `<p class="pg-metric">ASK: <code>${String(outcome.boolean)}</code></p>`;
+  } else if (outcome.kind === 'construct') {
+    const rows = outcome.quads
+      .map(
+        (quad) =>
+          `<li><code>${escapeHtml(sparqlTermText(quad.s))} ${escapeHtml(sparqlTermText(quad.p))} ` +
+          `${escapeHtml(sparqlTermText(quad.o))}</code></li>`,
+      )
+      .join('');
+    content =
+      `<p class="pg-metric">CONSTRUCT: ${String(outcome.quads.length)} statement(s)</p>` +
+      (rows === ''
+        ? '<p class="pg-empty">No statements were constructed.</p>'
+        : `<ul>${rows}</ul>`);
+  } else if (outcome.rows.length === 0) {
+    content = '<p class="pg-empty">The SELECT returned no rows.</p>';
+  } else {
+    const head = outcome.variables.map((name) => `<th>${escapeHtml(name)}</th>`).join('');
+    const body = outcome.rows
+      .map(
+        (row) =>
+          `<tr>${outcome.variables
+            .map((name) => {
+              const term = row[name];
+              return `<td>${term === undefined ? '' : escapeHtml(sparqlTermText(term))}</td>`;
+            })
+            .join('')}</tr>`,
+      )
+      .join('');
+    content =
+      `<p class="pg-metric">SELECT: ${String(outcome.rows.length)} row(s)</p>` +
+      `<table class="pg-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+  }
+  const body =
+    '<main class="pg-portal"><h1>SPARQL result</h1>' +
+    `<section class="pg-panel">${content}</section>` +
+    '<nav class="pg-export"><p><a href="/sparql">Run another query</a> · ' +
+    '<a href="/studio">Back to the studio</a></p></nav></main>';
+  return documentOf('Cortex playground — SPARQL result', body);
 }
