@@ -911,7 +911,7 @@ behind an HTTP Basic gate (round 205, §7.25) whose credentials may carry scopes
 | `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
 | `POST /api/chunks?name=…` | body bytes → `readChunks(name, bytes)` → `{ reading }`; a missing or blank name is a named 400 (`chunks needs a non-blank name query parameter`) |
 | `POST /api/batch` | multipart form (one or more `file` parts) → `readBatch` → `{ batch }`; a non-multipart body, a part without a filename, an empty batch and a batch past 12 files are named 400s |
-| `POST /api/batch-convert` | multipart form (one or more `file` parts, `format` and optional `variant`) → `batchConvert` → `{ batchConvert }`; a non-multipart body, a part without a filename, an empty batch, a batch past 12 files, a missing format, an unknown format and an undeclared variant are named 400s |
+| `POST /api/batch-convert` | multipart form (one or more `file` parts, `format` and optional `variant`, optional `archive` field) → `batchConvert` → `{ batchConvert }`, or one stored ZIP archive when `archive=zip` is asked by query flag or form field; a non-multipart body, a part without a filename, an empty batch, a batch past 12 files, a missing format, an unknown format, an undeclared variant and a non-`zip` archive value are named 400s, and an archived batch with nothing converted is a 422 |
 | `POST /api/batch-validate` | multipart form (one `shapes` file and one or more `data` files) → `readValidationBatch` → `{ batchValidation }`; a non-multipart body, a part without a filename, a duplicate `shapes` part, a missing `shapes` file, no `data` file and more than 12 data files are named 400s |
 | `POST /api/graph-edit` | the same graph editor form → `readGraphEdit` / `graphEditTextOf` → `{ edit }`; a non-multipart body, a duplicate file part, neither a file nor a graph field, a non-positive row number and an unknown format are named 400s |
 | `GET /proposals` | the no-script proposal page (`renderProposalsPage`): the closed summary, the ask form when a proposer port is configured (or the note that none is) and one entry per proposal with an approve/deny form whose `answer` textarea and `citations` field are prefilled for an edit while it is pending; a `read`-only credential sees the note that recording needs `decide` instead of the form |
@@ -930,7 +930,7 @@ behind an HTTP Basic gate (round 205, §7.25) whose credentials may carry scopes
 | `GET /batch` | the no-script batch upload form page (`renderBatchFormPage`, `form-action 'self'`, one multi-file `file` input) |
 | `POST /batch` | multipart form (one or more `file` parts) → `readBatch` → HTML batch list (`renderBatchPage`) |
 | `GET /batch-convert` | the no-script batch convert form page (`renderBatchConvertFormPage`, `form-action 'self'`, one multi-file `file` input, a `format` select built from `exportMetadata()` and an optional `variant` field) |
-| `POST /batch-convert` | multipart form (one or more `file` parts, `format`, optional `variant`) → `batchConvert` → HTML batch conversion page (`renderBatchConvertPage`); each artifact prints in a details block truncated to 2,000 characters |
+| `POST /batch-convert` | multipart form (one or more `file` parts, `format`, optional `variant`, optional `archive` checkbox) → `batchConvert` → HTML batch conversion page (`renderBatchConvertPage`); each artifact prints in a details block truncated to 2,000 characters; `archive=zip` by form field or query flag answers `application/zip` (`batch-<format>.zip`) instead, and an all-refused batch answers 422 |
 | `GET /batch-validate` | the no-script batch validation form page (`renderBatchValidationFormPage`, `form-action 'self'`, one `shapes` input and one multi-file `data` input) |
 | `POST /batch-validate` | multipart form (one `shapes` file and one or more `data` files) → `readValidationBatch` → HTML batch validation page (`renderBatchValidationPage`) |
 | `GET /graph-edit` | the no-script graph editor upload form page (`renderGraphEditFormPage`, `form-action 'self'`, one `file` input) |
@@ -2168,8 +2168,9 @@ part without a filename, a duplicate `shapes` part, a missing `shapes` file, no 
 more than 12 data files by name.
 
 **What this is still not.** The batch pages do not zip the converted artifacts into one archive
-(each artifact is printed on the page and returned whole by the JSON route), do not merge the
-validated reports into one graph and do not stream progress per file.
+(since round 213 `batchConvertArchive` and the `archive=zip` flag answer one stored ZIP download
+instead of the page; see §7.37), do not merge the validated reports into one graph and do not
+stream progress per file.
 
 ### 7.36 Approval amendment over the AG-UI resume payload and proposal expiry, as wired in round 212
 
@@ -2211,6 +2212,64 @@ bytes unchanged.
 **What this is still not.** Amendments do not keep a revision history (the book holds one
 immutable amendment per proposal), the protocol layer still never signs or sends events, and
 `proposalTtlMs` is one TTL for every proposal rather than a per-request deadline.
+
+### 7.37 Batch archive, as wired in round 213
+
+A directory of files converted to one format leaves as one download through
+`batchConvertArchive(reading)` in `src/batch.ts`: only converted files join the archive, in batch
+order, and each member is named from the uploaded file's base name (directory parts dropped,
+lowercase Windows separators included) with the export's own extension, so `dir/a.txt` exported as
+Turtle becomes `a.ttl`; colliding names are numbered `a-2.ttl`, `a-3.ttl`; a reading with nothing
+converted throws `batchConvertArchive needs at least one converted file`, which the route maps to
+422 `the batch has no converted file to archive`. `src/zip.ts` holds the writer,
+`zipStore(entries)`: a store-method ZIP (method 0, no deflate) because the exported text is
+already bounded by the request body cap and the portal ships no compressor; per-member CRC-32 over
+a 256-entry table, UTF-8 names with general-purpose flag bit 11, one fixed DOS timestamp
+(1980-01-01 00:00, `0x0021`), caller order, and `content-length`-sized buffers, so the same reading
+produces the same bytes and a test can pin both structure and determinism. Limits are named: at
+most 65,535 entries, non-empty unique names, names up to 65,535 UTF-8 bytes
+(`zipStore writes at most 65535 entries`, `zipStore needs a non-empty member name`,
+`zipStore needs unique member names; "…" repeats`, `zipStore member name is longer than 65535 bytes`).
+
+The flag is read the same way on both convert routes: `?archive=zip` on the query wins, otherwise
+the form's `archive` part (`''` or `zip`; the studio form renders a checkbox), any other value is
+400 `archive must be "zip"`, and the JSON route's non-archive path stays `{ batchConvert }`. The
+archive response is 200 with `content-type: application/zip`, `content-disposition: attachment;
+filename="batch-<format>.zip"`, `content-length`, `x-cortex-export-format` and
+`x-cortex-export-variant`. `batchConvertArchive` and `zipStore` are exported from the package root
+and from `./node`.
+
+### 7.38 The competitor cross-acceptance for `cortex-io`, as wired in round 213
+
+`tools/competitor-acceptance.py` (with `tools/competitor-oracle/JenaOracle.java` and
+`RioOracle.java`) places `cortex-io` beside the four reference implementations of the two
+languages it decodes and validates: **Apache Jena 6.4.0**, **Eclipse RDF4J 5.3.3**, **rdflib
+7.6.0** for the W3C RDF 1.1 corpus (993 cases across Turtle, N-Triples, N-Quads, TriG and
+RDF/XML) and **pySHACL 0.40.2** plus Jena's `ShaclValidator` for the SHACL Core 1.0 (98 cases)
+and 1.2 (173 cases) fixtures. Every case is judged by the same rule on every side: an accepted
+document has no refusal other than `empty`, a negative case is expected to be refused, and an
+oracle that declines to answer (pySHACL on SHACL 1.2 constructs it does not implement) is counted
+as `declined` rather than as a disagreement. The Java oracles run one JVM per corpus behind a
+line protocol (`<id>\t<format>\t<path>\t<base>`) so the batch is seconds rather than one process
+per file; the tool locates its environment through `JAVA_HOME`, `JENA_HOME`
+(`/tmp/apache-jena-6.4.0` by default), `RDF4J_CLASSPATH` (`/tmp/rdf4j-jars`), rdflib and pyshacl,
+and reads the W3C corpus from the same cache `tools/w3c-rdf-suite.py` uses.
+
+The reading, recorded in `cortex-docs/evidence/competitor-acceptance.json` and pinned by
+`tools/__tests__/test_competitor_acceptance.py` (with `CORTEX_COMPETITOR_LIVE=1` re-running the
+live comparison), is that `cortex-io` agrees with the suite's own expectation on **993 of 993
+RDF cases** and that the disagreements between the oracles and the suite sit almost entirely on
+**negative** cases: the oracles are more permissive than the suite and accept documents the suite
+(and `cortex-io`) refuse — rdflib on `turtle-syntax-bad-uri-*`, `numeric-escape-*` and
+`bnode-*`; Jena on `turtle-syntax-bad-uri-escape-01..04`, `struct-08/11` and RDF/XML
+`rdfms-*-error*`; RDF4J on Turtle and TriG negatives. Positive and eval cases agree on every
+suite but one: rdflib refuses the legal N-Triples `minimal_whitespace` line
+(`<http://example/p><http://example/o>.`). On SHACL Core 1.0 both oracles answer 98 of 98; on 1.2
+Jena is compared on all 173 and agrees on 149, pySHACL is compared on 157 (16 declined) and agrees
+on 127, with the disagreements clustering on RDF 1.2 features (`sh:condition`, `sh:severity`,
+`maxListLength`, `memberShape`, `rootClass`, `subsetOf`, `deactivated`). The design consequence is
+recorded rather than acted on: `cortex-io` matches the suite where the suite speaks, and the
+remaining gap is one of *version* of the SHACL language, not of decoding behaviour.
 
 ## 8. What we deliberately do not replicate
 
@@ -3337,3 +3396,36 @@ question is the portal's floor until the LLM proposer path is wired.
   over four dimensions (29 exempt, 0 ratcheted; playground 61 files 99.90/99.80/99.78/99.92);
   `docs:crosscheck` 84 of 85 markers (1 skipped, 412 documents) and `pnpm check` are the closing
   gates.
+
+## 33. Status after round 213
+
+- Packages: `cortex-playground` — 732 tests in 68 test files; `src/zip.ts`, `src/batch.ts`,
+  `src/studio.ts` and `src/node/server.ts` at 100/100/100/100; `src/portal.ts` at
+  99.46/99.31/98.87/99.41 (the only gaps are the pre-existing unreachable component-refusal
+  throws on the graph-edit and proposal pages); new tests: `zip.test.ts` 4, `batch.test.ts` +3,
+  `batch-routes.test.ts` +4, `batch-view.test.ts` +1 assertion; `cortex-core` unchanged at 2,740
+  tests in 115 files; `cortex-io` unchanged at 1,108 tests in 76 files; whole repo 12,515 tests
+  in 684 files.
+- Batch archive: `zipStore` / `ArchiveEntry` in `src/zip.ts` (store-only, CRC-32, fixed DOS
+  timestamp, UTF-8 flag, deterministic bytes, named limits); `batchConvertArchive` in
+  `src/batch.ts` (converted files only, directory parts dropped, export extension, `-2`/`-3`
+  collisions, throws when nothing converted); `archive=zip` (query or form) on `POST
+  /batch-convert` and `POST /api/batch-convert` answers 200 `application/zip` with
+  `batch-<format>.zip`, `content-length`, `x-cortex-export-format` and `x-cortex-export-variant`;
+  any other value is 400 `archive must be "zip"`, an all-refused batch is 422; the studio form
+  carries the checkbox.
+- Competitor acceptance: `tools/competitor-acceptance.py` with `tools/competitor-oracle/`
+  (`JenaOracle.java`, `RioOracle.java`) and `tools/__tests__/test_competitor_acceptance.py`
+  (6 cases, one live under `CORTEX_COMPETITOR_LIVE=1`); `cortex-io` agrees with the W3C RDF 1.1
+  suite on 993/993 cases; agreement against suite expectation — rdflib 887/993, Jena 960/993,
+  RDF4J 960/993; SHACL Core 1.0 98/98 for both pySHACL and Jena, 1.2 Jena 149/173 and pySHACL
+  127/157 (16 declined); evidence in `cortex-docs/evidence/competitor-acceptance.json`.
+- Acceptance matrix: `U1` stays 22 portal GET pages (22/22 answer 200); `F1` stays 42 built-in
+  input formats; matrix 49 rows: 43 pass / 3 aim / 2 accept / 1 unrun.
+- Gates: export census 3,712 exports / 2,196 with a non-test caller / 1,516 orphans in 34 groups
+  (no new orphan; the baseline was rebuilt for the new totals and line shifts); `entry-guard`
+  holds the playground root entry at 54 files / 576,558 B against 592 KiB and the `./node` entry
+  at 62 files / 661,637 B; `install-smoke` 7 packages 1,629 files / 6,470 KiB (playground 195
+  files / 471 KiB); `coverage:gate` passes on 507 files over four dimensions (29 exempt, 0
+  ratcheted; playground 62 files 99.90/99.80/99.78/99.93); `docs:crosscheck` 84 of 85 markers
+  (1 skipped, 412 documents) and `pnpm check` are the closing gates.

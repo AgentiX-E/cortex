@@ -68,6 +68,28 @@ async function postRaw(url: string, body: string): Promise<Response> {
 
 const TURTLE = '@prefix ex: <http://example.org/> .\nex:a ex:b "c" .\n';
 
+/** Read a stored archive's member names and texts in order through its central directory. */
+function readArchive(zip: Uint8Array): { name: string; text: string }[] {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const end = zip.length - 22;
+  expect(view.getUint32(end, true)).toBe(0x06054b50);
+  const count = view.getUint16(end + 10, true);
+  const members: { name: string; text: string }[] = [];
+  let at = view.getUint32(end + 16, true);
+  const decoder = new TextDecoder();
+  for (let index = 0; index < count; index += 1) {
+    expect(view.getUint32(at, true)).toBe(0x02014b50);
+    const size = view.getUint32(at + 20, true);
+    const nameLength = view.getUint16(at + 28, true);
+    const localOffset = view.getUint32(at + 42, true);
+    const name = decoder.decode(zip.slice(at + 46, at + 46 + nameLength));
+    const dataStart = localOffset + 30 + view.getUint16(localOffset + 26, true);
+    members.push({ name, text: decoder.decode(zip.slice(dataStart, dataStart + size)) });
+    at += 46 + nameLength;
+  }
+  return members;
+}
+
 describe('batch routes', () => {
   it('serves the no-script batch form and links it from the studio', async () => {
     const server = await serve();
@@ -298,5 +320,121 @@ describe('batch convert routes', () => {
     expect(await past.json()).toEqual({
       error: `batch carries more than ${String(MAX_BATCH_FILES)} files`,
     });
+  });
+});
+
+describe('batch convert archive', () => {
+  it('answers the form checkbox with one stored ZIP download carrying the converted files', async () => {
+    const server = await serve();
+    const response = await postRaw(
+      `${server.url}/batch-convert`,
+      rawForm(
+        rawPart('format', 'turtle'),
+        rawPart('variant', 'full'),
+        rawPart('archive', 'zip'),
+        rawPart('file', TURTLE, 'dir/one.ttl'),
+        rawPart('file', '', 'empty.ttl'),
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/zip');
+    expect(response.headers.get('content-disposition')).toBe(
+      'attachment; filename="batch-turtle.zip"',
+    );
+    expect(response.headers.get('x-cortex-export-format')).toBe('turtle');
+    expect(response.headers.get('x-cortex-export-variant')).toBe('full');
+    const zip = new Uint8Array(await response.arrayBuffer());
+    expect(response.headers.get('content-length')).toBe(String(zip.length));
+    const members = readArchive(zip);
+    expect(members.map((member) => member.name)).toEqual(['one.ttl']);
+    expect(members[0]?.text).toContain('<http://example.org/a> <http://example.org/b> "c" .');
+  });
+
+  it('takes the archive flag from the JSON route query and numbers colliding names', async () => {
+    const server = await serve();
+    const response = await postRaw(
+      `${server.url}/api/batch-convert?archive=zip`,
+      rawForm(
+        rawPart('format', 'turtle'),
+        rawPart('file', TURTLE, 'a.ttl'),
+        rawPart('file', TURTLE, 'sub/a.ttl'),
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/zip');
+    expect(response.headers.get('content-disposition')).toBe(
+      'attachment; filename="batch-turtle.zip"',
+    );
+    expect(response.headers.get('x-cortex-export-variant')).toBe('compact');
+    expect(
+      readArchive(new Uint8Array(await response.arrayBuffer())).map((member) => member.name),
+    ).toEqual(['a.ttl', 'a-2.ttl']);
+  });
+
+  it('lets the query flag win, refuses other values and keeps a blank form flag as no archive', async () => {
+    const server = await serve();
+    const form = [
+      rawPart('format', 'turtle'),
+      rawPart('archive', 'zip'),
+      rawPart('file', TURTLE, 'a.ttl'),
+    ];
+    const priority = await postRaw(`${server.url}/api/batch-convert?archive=txt`, rawForm(...form));
+    expect(priority.status).toBe(400);
+    expect(await priority.json()).toEqual({ error: 'archive must be "zip"' });
+
+    const queryBad = await postRaw(
+      `${server.url}/batch-convert?archive=txt`,
+      rawForm(rawPart('format', 'turtle'), rawPart('file', TURTLE, 'a.ttl')),
+    );
+    expect(queryBad.status).toBe(400);
+    expect(await queryBad.json()).toEqual({ error: 'archive must be "zip"' });
+
+    const formBad = await postRaw(
+      `${server.url}/api/batch-convert`,
+      rawForm(
+        rawPart('format', 'turtle'),
+        rawPart('archive', 'rar'),
+        rawPart('file', TURTLE, 'a.ttl'),
+      ),
+    );
+    expect(formBad.status).toBe(400);
+    expect(await formBad.json()).toEqual({ error: 'archive must be "zip"' });
+
+    const blank = await postRaw(
+      `${server.url}/batch-convert`,
+      rawForm(
+        rawPart('format', 'turtle'),
+        rawPart('archive', ''),
+        rawPart('file', TURTLE, 'a.ttl'),
+      ),
+    );
+    expect(blank.status).toBe(200);
+    expect(blank.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    expect(await blank.text()).toContain('<h1>Batch convert</h1>');
+  });
+
+  it('answers 422 when the archived batch has no converted file', async () => {
+    const server = await serve();
+    const refused = await postRaw(
+      `${server.url}/api/batch-convert?archive=zip`,
+      rawForm(
+        rawPart('format', 'turtle'),
+        rawPart('file', '', 'empty.ttl'),
+        rawPart('file', 'name,age\nAlice,30\n', 'people.csv'),
+      ),
+    );
+    expect(refused.status).toBe(422);
+    expect(await refused.json()).toEqual({ error: 'the batch has no converted file to archive' });
+
+    const page = await postRaw(
+      `${server.url}/batch-convert`,
+      rawForm(
+        rawPart('format', 'turtle'),
+        rawPart('archive', 'zip'),
+        rawPart('file', '', 'empty.ttl'),
+      ),
+    );
+    expect(page.status).toBe(422);
+    expect(await page.json()).toEqual({ error: 'the batch has no converted file to archive' });
   });
 });

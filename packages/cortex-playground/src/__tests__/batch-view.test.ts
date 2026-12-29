@@ -171,6 +171,10 @@ describe('renderBatchConvertFormPage', () => {
     expect(html).toContain('<select name="format">');
     expect(html).toContain('<option value="turtle">turtle</option>');
     expect(html).toContain('name="variant"');
+    expect(html).toContain(
+      '<input type="checkbox" name="archive" value="zip"> Download one ZIP archive',
+    );
+    expect(html).toContain('ticking the archive box returns the converted files as one ZIP');
     expect(html).toContain('<a href="/studio">Back to the studio</a>');
     expect(html).not.toContain('<script');
   });

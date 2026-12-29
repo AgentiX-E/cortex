@@ -8,10 +8,35 @@ import {
   MAX_BATCH_FILES,
   batchComponent,
   batchConvert,
+  batchConvertArchive,
   batchConvertComponent,
   readBatch,
 } from '../index.js';
 import type { BatchConvertReading, BatchReading } from '../index.js';
+
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+
+/** Read a stored archive back through its end and central directory: names and contents in order. */
+function readArchive(zip: Uint8Array): { name: string; text: string }[] {
+  const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const end = zip.length - 22;
+  expect(view.getUint32(end, true)).toBe(0x06054b50);
+  const count = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  const members: { name: string; text: string }[] = [];
+  for (let index = 0; index < count; index += 1) {
+    expect(view.getUint32(at, true)).toBe(0x02014b50);
+    const size = view.getUint32(at + 20, true);
+    const nameLength = view.getUint16(at + 28, true);
+    const localOffset = view.getUint32(at + 42, true);
+    const name = decoder.decode(zip.slice(at + 46, at + 46 + nameLength));
+    const dataStart = localOffset + 30 + view.getUint16(localOffset + 26, true);
+    members.push({ name, text: decoder.decode(zip.slice(dataStart, dataStart + size)) });
+    at += 46 + nameLength;
+  }
+  return members;
+}
 
 const TURTLE = '@prefix ex: <http://example.org/> .\nex:a ex:b "c" .\n';
 const EMPTY = '';
@@ -236,5 +261,104 @@ describe('batchConvertComponent', () => {
       'file 2: refused',
     ]);
     expect(JSON.stringify(tree)).not.toContain('secret');
+  });
+});
+
+describe('batchConvertArchive', () => {
+  it('archives the converted files in batch order under their export extension and skips refusals', async () => {
+    const reading = await batchConvert(
+      [
+        { fileName: 'dir/sub/one.ttl', bytes: bytes(TURTLE) },
+        { fileName: 'empty.ttl', bytes: new Uint8Array() },
+        { fileName: 'two.ttl', bytes: bytes(TURTLE) },
+      ],
+      'turtle',
+      { tenant: 'acme' },
+    );
+    const members = readArchive(batchConvertArchive(reading));
+    expect(members.map((member) => member.name)).toEqual(['one.ttl', 'two.ttl']);
+    const first = reading.files[0];
+    if (first === undefined || !first.ok) throw new Error('fixture refused');
+    expect(members[0]?.text).toBe(first.text);
+    expect(members[1]?.text).toContain('<http://example.org/a>');
+    expect(batchConvertArchive(reading)).toEqual(batchConvertArchive(reading));
+  });
+
+  it('numbers colliding member names and keeps names without a directory or extension', () => {
+    const converted = (
+      fileName: string,
+      extension: string,
+      text: string,
+    ): BatchConvertReading['files'][number] => ({
+      ok: true,
+      fileName,
+      formatId: 'turtle',
+      kind: 'graph',
+      format: 'turtle',
+      variant: 'compact',
+      extension,
+      mediaType: 'text/turtle',
+      text,
+      bytes: encoder.encode(text).length,
+    });
+    const reading: BatchConvertReading = {
+      tenant: 'acme',
+      format: 'turtle',
+      variant: 'compact',
+      files: [
+        converted('a/dup.ttl', 'nt', 'one'),
+        converted('b\\dup.txt', 'nt', 'two'),
+        converted('dup', 'nt', 'three'),
+        converted('README', 'ttl', 'four'),
+        converted('.hidden', 'ttl', 'five'),
+        converted('', 'ttl', 'six'),
+      ],
+      converted: 6,
+      refused: 0,
+      bytes: 19,
+    };
+    const members = readArchive(batchConvertArchive(reading));
+    expect(members.map((member) => member.name)).toEqual([
+      'dup.nt',
+      'dup-2.nt',
+      'dup-3.nt',
+      'README.ttl',
+      '.hidden.ttl',
+      'file.ttl',
+    ]);
+    expect(members.map((member) => member.text)).toEqual([
+      'one',
+      'two',
+      'three',
+      'four',
+      'five',
+      'six',
+    ]);
+  });
+
+  it('throws when the batch has no converted file', async () => {
+    const reading = await batchConvert(
+      [
+        { fileName: 'empty.ttl', bytes: new Uint8Array() },
+        { fileName: 'people.csv', bytes: bytes('name,age\nAlice,30\n') },
+      ],
+      'turtle',
+    );
+    expect(reading.converted).toBe(0);
+    expect(() => batchConvertArchive(reading)).toThrow(
+      'batchConvertArchive needs at least one converted file',
+    );
+    const allRefused: BatchConvertReading = {
+      tenant: 'acme',
+      format: 'turtle',
+      variant: 'compact',
+      files: [{ ok: false, fileName: 'x.ttl', refusals: [{ reason: 'empty', detail: 'empty' }] }],
+      converted: 0,
+      refused: 1,
+      bytes: 0,
+    };
+    expect(() => batchConvertArchive(allRefused)).toThrow(
+      'batchConvertArchive needs at least one converted file',
+    );
   });
 });

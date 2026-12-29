@@ -28,6 +28,8 @@ import type { ExportFormat } from '@agentix-e/cortex-io';
 
 import type { TreeNode } from './components.js';
 import { portalTenant } from './tenant.js';
+import { zipStore } from './zip.js';
+import type { ArchiveEntry } from './zip.js';
 import { convertUpload } from './transfer.js';
 import type { ConvertRefusal } from './transfer.js';
 import { readUpload } from './upload.js';
@@ -267,4 +269,41 @@ export function batchConvertComponent(reading: BatchConvertReading): TreeNode {
     });
   });
   return { kind: 'panel', props: { title: 'Batch convert' }, children };
+}
+
+/** The base name of a member: directory parts dropped, so a member can never escape the archive. */
+function memberStem(fileName: string): string {
+  const base = fileName.replace(/^.*[\\/]/s, '');
+  const dot = base.lastIndexOf('.');
+  const stem = dot > 0 ? base.slice(0, dot) : base;
+  return stem === '' ? 'file' : stem;
+}
+
+/**
+ * Every converted file of a batch as one stored ZIP archive, in batch order.
+ *
+ * Only converted files join the archive: a refused file has no artifact to put in it, and its
+ * refusal stays on the reading. Member names drop any directory part of the uploaded name and
+ * replace only the extension with the export's own, so `dir/a.txt` exported as Turtle becomes
+ * `a.ttl`; two files that would collide are numbered `a-2.ttl`, `a-3.ttl`. A reading with no
+ * converted file has no archive and throws.
+ */
+export function batchConvertArchive(reading: BatchConvertReading): Uint8Array {
+  const entries: ArchiveEntry[] = [];
+  const taken = new Set<string>();
+  for (const file of reading.files) {
+    if (!file.ok) continue;
+    const stem = memberStem(file.fileName);
+    let name = `${stem}.${file.extension}`;
+    let suffix = 1;
+    while (taken.has(name)) {
+      suffix += 1;
+      name = `${stem}-${String(suffix)}.${file.extension}`;
+    }
+    taken.add(name);
+    entries.push({ name, bytes: new TextEncoder().encode(file.text) });
+  }
+  if (entries.length === 0)
+    throw new Error('batchConvertArchive needs at least one converted file');
+  return zipStore(entries);
 }

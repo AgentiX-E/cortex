@@ -49,7 +49,7 @@ import type { ApprovalDecision } from '../approval.js';
 import { forgetCard, mergeCardReplicas, parseCardReplica, putCard } from '../cards.js';
 import type { CardReplica, MemoryCard } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
-import { MAX_BATCH_FILES, batchConvert, readBatch } from '../batch.js';
+import { MAX_BATCH_FILES, batchConvert, batchConvertArchive, readBatch } from '../batch.js';
 import type { BatchConvertReading, BatchUpload } from '../batch.js';
 import {
   renderBiopaxPage,
@@ -398,10 +398,13 @@ type BatchConvertForm = {
   readonly files: readonly BatchUpload[];
   readonly format: string;
   readonly variant: string;
+  readonly archive: '' | 'zip';
 };
 
 /**
- * Read a batch convert form: one or more `file` parts, a `format` field and an optional `variant`.
+ * Read a batch convert form: one or more `file` parts, a `format` field, an optional `variant` and
+ * an optional `archive` flag (`zip` asks for the converted files as one archive download; any other
+ * value is a named 400).
  * The batch reader's named 400s apply to the files (a non-multipart body, a file part without a
  * filename, no file and past the cap), plus a missing `format` field. Other fields are ignored.
  */
@@ -414,6 +417,7 @@ async function readBatchConvertForm(req: IncomingMessage): Promise<BatchConvertF
   const files: BatchUpload[] = [];
   let format = '';
   let variant = '';
+  let archive: '' | 'zip' = '';
   for (const part of parsed.parts) {
     if (part.name === 'format') {
       format = new TextDecoder('utf-8').decode(part.bytes).trim();
@@ -421,6 +425,12 @@ async function readBatchConvertForm(req: IncomingMessage): Promise<BatchConvertF
     }
     if (part.name === 'variant') {
       variant = new TextDecoder('utf-8').decode(part.bytes).trim();
+      continue;
+    }
+    if (part.name === 'archive') {
+      const value = new TextDecoder('utf-8').decode(part.bytes).trim();
+      if (value !== '' && value !== 'zip') throw new HttpProblem(400, 'archive must be "zip"');
+      archive = value;
       continue;
     }
     if (part.name !== 'file') continue;
@@ -438,7 +448,7 @@ async function readBatchConvertForm(req: IncomingMessage): Promise<BatchConvertF
   if (format === '') {
     throw new HttpProblem(400, 'batch convert needs a "format" field');
   }
-  return { files, format, variant };
+  return { files, format, variant, archive };
 }
 
 /**
@@ -461,6 +471,33 @@ async function convertBatchRequest(
     );
   }
   return batchConvert(form.files, row.format, { variant, tenant });
+}
+
+/**
+ * Answer a batch conversion as one ZIP archive download: a reading with no converted file has no
+ * archive and answers 422 naming that, every converted file is a stored member named from its
+ * upload.
+ */
+function sendBatchArchive(res: ServerResponse, reading: BatchConvertReading): void {
+  if (reading.converted === 0)
+    throw new HttpProblem(422, 'the batch has no converted file to archive');
+  const archive = batchConvertArchive(reading);
+  res.writeHead(200, {
+    'content-type': 'application/zip',
+    'content-disposition': `attachment; filename="batch-${reading.format}.zip"`,
+    'content-length': String(archive.length),
+    'x-cortex-export-format': reading.format,
+    'x-cortex-export-variant': reading.variant,
+  });
+  res.end(archive);
+}
+
+/** The archive request may come from the form's checkbox or the JSON route's query parameter. */
+function wantsArchive(url: URL, form: BatchConvertForm): boolean {
+  const flag = url.searchParams.get('archive');
+  if (flag === null) return form.archive === 'zip';
+  if (flag !== 'zip') throw new HttpProblem(400, 'archive must be "zip"');
+  return true;
 }
 
 type BatchValidationForm = {
@@ -1132,7 +1169,12 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/batch-convert') {
       const form = await readBatchConvertForm(req);
-      sendHtml(res, renderBatchConvertPage(await convertBatchRequest(form, tenant)));
+      const reading = await convertBatchRequest(form, tenant);
+      if (wantsArchive(url, form)) {
+        sendBatchArchive(res, reading);
+        return;
+      }
+      sendHtml(res, renderBatchConvertPage(reading));
       return;
     }
     if (method === 'GET' && path === '/batch-validate') {
@@ -1431,7 +1473,12 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/api/batch-convert') {
       const form = await readBatchConvertForm(req);
-      sendJson(res, 200, { batchConvert: await convertBatchRequest(form, tenant) });
+      const reading = await convertBatchRequest(form, tenant);
+      if (wantsArchive(url, form)) {
+        sendBatchArchive(res, reading);
+        return;
+      }
+      sendJson(res, 200, { batchConvert: reading });
       return;
     }
     if (method === 'POST' && path === '/api/batch-validate') {

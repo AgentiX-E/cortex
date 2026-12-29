@@ -490,12 +490,14 @@ export function renderBatchConvertFormPage(): string {
     '<h1>Batch convert</h1>' +
     '<p class="pg-notes">Upload up to 12 files and convert each to one export format; each file ' +
     'is decoded, converted and exported, and a file that cannot be converted or whose kind the ' +
-    'format does not take is listed with its refusal; no script runs.</p>' +
+    'format does not take is listed with its refusal; ticking the archive box returns the ' +
+    'converted files as one ZIP download instead of the page; no script runs.</p>' +
     '<section class="pg-panel">' +
     '<form method="post" action="/batch-convert" enctype="multipart/form-data">' +
     '<p><label>Files <input type="file" name="file" multiple required></label></p>' +
     `<p><label>Format <select name="format">${choices}</select></label></p>` +
     '<p><label>Variant <input type="text" name="variant" placeholder="default"></label></p>' +
+    '<p><label><input type="checkbox" name="archive" value="zip"> Download one ZIP archive</label></p>' +
     '<p><button type="submit">Convert batch</button></p>' +
     '</form>' +
     '</section>' +

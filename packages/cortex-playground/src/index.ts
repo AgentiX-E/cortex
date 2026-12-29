@@ -438,9 +438,12 @@ export {
   MAX_BATCH_FILES,
   batchComponent,
   batchConvert,
+  batchConvertArchive,
   batchConvertComponent,
   readBatch,
 } from './batch.js';
+export { zipStore } from './zip.js';
+export type { ArchiveEntry } from './zip.js';
 export type { BatchConvertFile, BatchConvertReading, BatchReading, BatchUpload } from './batch.js';
 export {
   MAX_GRAPH_ROWS,
