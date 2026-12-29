@@ -99,7 +99,7 @@ unrun    no value could be computed — reported, never counted as a pass
 | P1  | <!-- reading:P1 -->2      | ≥ 2        | pass   | provider portability (contract-level)  | two LLM providers executing the 12-probe classifier and one-way guard replay |
 | P2  | <!-- reading:P2 -->0      | = 0       | pass   | reader portability guard               | the 12-probe set on deepseek-chat and glm-4.6, 5 repeats each |
 | F1  | <!-- reading:F1 -->42     | ≥ 42      | pass   | input format coverage                  | the `cortex-io` built-in adapter table, distinct formats resolved at runtime |
-| U1  | <!-- reading:U1 -->16     | ≥ 16      | pass   | portal coverage                        | the `cortex-playground` server on an ephemeral port, documented GET pages answering 200 |
+| U1  | <!-- reading:U1 -->17     | ≥ 17      | pass   | portal coverage                        | the `cortex-playground` server on an ephemeral port, documented GET pages answering 200 |
 
 `S1`, `S9` and `S11` are one product measured with three answers to one question -- who builds the ranking --
 and they differ in nothing else: same dataset, same reader, same judge, same prompt, same repetitions.

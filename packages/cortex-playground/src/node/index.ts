@@ -13,6 +13,13 @@ export { parseMultipart } from './multipart.js';
 export type { MultipartPart, MultipartReading } from './multipart.js';
 export { openQueueFile } from './store.js';
 export type { QueueStore } from './store.js';
+export {
+  DEFAULT_PORTAL_REALM,
+  assertPortalBinding,
+  authorizePortal,
+  portalChallenge,
+} from './auth.js';
+export type { PortalAuth, PortalCredential } from './auth.js';
 export { openCardFile } from './card-store.js';
 export type { CardStore } from './card-store.js';
 export {

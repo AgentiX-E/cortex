@@ -5,10 +5,10 @@ idempotent human approvals, the AG-UI run surface that carries an approval pause
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
 person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
-warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext page and DSN descriptor inspection views, server-side SVG drawings (a SKOS concept tree, an XTM topic map and a SHACL validation report), a two-file SHACL validation page, an upload-to-export conversion route,
+warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext page and DSN descriptor inspection views, server-side SVG drawings (a SKOS concept tree, an XTM topic map and a SHACL validation report), a two-file SHACL validation page, a universal chunk inspector, an optional HTTP Basic gate, an upload-to-export conversion route,
 and — on the `./node` subpath — a file backed approval queue and card store plus an HTTP/SSE server
 that serves the capability map, upload readings, the memory-card replica, knowledge questions,
-ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext and DSN readings, the SHACL validation report, upload conversion
+ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext and DSN readings, the SHACL validation report, the chunk reading, upload conversion
 and the two approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
@@ -206,7 +206,7 @@ SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` 
 uploaded CSV tables to triples) and `POST /api/r2rml?name=` answers `{r2rml}`; `GET`/`POST /okf`
 serve the OKF concept page (form and multipart result) and `POST /api/okf?name=` answers `{okf}`; `GET`/`POST /rif`
 serve the RIF rules page (form and multipart result) and `POST /api/rif?name=` answers `{rif}`; `GET`/`POST /swrl`
-serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`; `GET`/`POST /wikitext` serve the Wikitext page (form and multipart result) and `POST /api/wikitext?name=` answers `{wikitext}`; `GET`/`POST /dsn` serve the DSN descriptor page (form and multipart result) and `POST /api/dsn?name=` answers `{dsn}`; `GET`/`POST /validate` serve the SHACL validation form (multipart `shapes` and `data` fields) and the rendered validation report, and `POST /api/validate` answers `{validation}` from the same two-file multipart body. The root
+serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`; `GET`/`POST /wikitext` serve the Wikitext page (form and multipart result) and `POST /api/wikitext?name=` answers `{wikitext}`; `GET`/`POST /dsn` serve the DSN descriptor page (form and multipart result) and `POST /api/dsn?name=` answers `{dsn}`; `GET`/`POST /validate` serve the SHACL validation form (multipart `shapes` and `data` fields) and the rendered validation report, and `POST /api/validate` answers `{validation}` from the same two-file multipart body; `GET`/`POST /chunks` serve the chunk inspector (form and multipart result) and `POST /api/chunks?name=` answers `{reading}`. When `auth` is passed to `createPlaygroundHandler` or `startPlaygroundServer`, every route answers 401 with a `WWW-Authenticate: Basic` challenge until a configured credential is presented, and a non-loopback host without `auth` is refused at start. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -749,3 +749,32 @@ neutral `pg-svg-other` for any other severity) that never changes the verdict, a
 single-box frame for a report with no result, and a "showing the first N of M" line when the cap
 cuts the list. The caption states the result and focus-node counts, the shape count, the cap and
 the number of unread shape predicates.
+
+## Universal chunk inspector
+
+`src/chunks.ts` (`readChunks`, `previewChunkText`, `chunksComponent`) shows the unified chunk
+contract for whichever of the 42 built-in formats an upload turns out to be. The reading carries
+`{ ok: true, fileName, formatId, formatVersion, sourceHash, anchors, chunks, refusals }` (or
+`{ ok: false, fileName, refusals }`), and each chunk row keeps its id, kind, code-point span, full
+text, and its labels and cells flattened to `{ key, value }` pairs sorted by key in the reading.
+`renderChunksPage` prints the closed summary and one row per chunk with id, kind, span, a text
+preview cut at a code point with an ellipsis (`CHUNK_TEXT_PREVIEW` = 160) and its label and cell
+pairs, every value escaped and no chunk text inside the component tree. At most `MAX_CHUNK_ROWS`
+(200) rows are drawn and the page states how many were left out. The portal routes are
+`GET`/`POST /chunks` (no-script form and multipart page) and `POST /api/chunks?name=` (raw bytes
+capped at 1 MiB, `{ reading }`, a missing or blank name is 400 `chunks needs a non-blank name query
+parameter`); the studio navigation links to `/chunks`.
+
+## Portal authentication
+
+`@agentix-e/cortex-playground/node` exports `authorizePortal`, `portalChallenge`,
+`assertPortalBinding`, `DEFAULT_PORTAL_REALM` and the `PortalAuth` / `PortalCredential` types.
+`PlaygroundServerOptions.auth` is an optional HTTP Basic gate: when it is set, every page and API
+route answers 401 with `Basic realm="…", charset="UTF-8"` and `{ error: "authentication required" }`
+until a configured `user:password` credential matches. Credentials are compared as SHA-256 digests
+with `timingSafeEqual` across every configured entry, so neither password length nor the first
+differing byte leaks, and a wrong password is indistinguishable from an unknown user. HTTP Basic is
+chosen because the portal is script-free: a browser sends the header after the challenge on every
+following navigation and form submission, and API clients send the same header. Without `auth` the
+loopback development portal stays open, but `startPlaygroundServer` refuses any host other than
+`127.0.0.1`, `::1` or `localhost`. There are no scopes or per-tenant marking yet.

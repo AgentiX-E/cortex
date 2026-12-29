@@ -896,9 +896,11 @@ entry that expects `./node` to reach `node:http`. `openQueueFile(path)` reads a 
 empty queue and writes through `<file>.tmp` plus `renameSync`, so an interrupted write leaves either
 the previous queue or the next one, never half of one.
 
-**The HTTP surface.** `createPlaygroundHandler({ tiles, approvalKey, store, now? })` returns a
-`node:http` handler; `startPlaygroundServer(options)` listens on it (port 0 and `127.0.0.1` by
-default) and returns `{ url, port, close }`. Routes:
+**The HTTP surface.** `createPlaygroundHandler({ tiles, approvalKey, store, cards?, auth?, now? })`
+returns a `node:http` handler; `startPlaygroundServer(options)` listens on it (port 0 and
+`127.0.0.1` by default) and returns `{ url, port, close }`. When `auth` is supplied every route is
+behind an HTTP Basic gate (round 205, §7.25), and a non-loopback host without `auth` is refused at
+start. Routes:
 
 | route | effect |
 | --- | --- |
@@ -906,11 +908,14 @@ default) and returns `{ url, port, close }`. Routes:
 | `GET /api/capabilities` | `{ tiles }` |
 | `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (42 input formats with version, capabilities, detector/connector/binding flags) |
 | `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
+| `POST /api/chunks?name=…` | body bytes → `readChunks(name, bytes)` → `{ reading }`; a missing or blank name is a named 400 (`chunks needs a non-blank name query parameter`) |
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
 | `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
 | `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 42 built-in input formats |
 | `POST /upload` | multipart form (one `file` part) → `readUpload` → HTML extraction page; a blank part renders the same refusal as `POST /api/upload` |
+| `GET /chunks` | the no-script universal chunk inspector form page (`renderChunksFormPage`, `form-action 'self'`) |
+| `POST /chunks` | multipart form (one `file` part) → `readChunks` → HTML chunk list (`renderChunksPage`) |
 | `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
 | `GET /vocabulary` | the no-script SKOS vocabulary form page (`renderVocabularyFormPage`, `form-action 'self'`) |
 | `POST /vocabulary` | multipart form (one `file` part) → `readVocabulary` → HTML vocabulary page (`renderVocabularyPage`) |
@@ -985,8 +990,8 @@ resumed node re-runs from its start — so its side effects have to be idempoten
 the same rule to the approval record: the queue file is the checkpoint, the interrupt id is the
 thread pointer, and a repeated decision is a replay rather than a second record.
 
-**What this is still not.** No authentication or tenant isolation on the routes (loopback binding
-is the boundary; a deployment puts its own proxy in front), no streaming before a run's terminal
+**What this is still not.** No tenant isolation on the routes (loopback binding is the default and
+the opt-in HTTP Basic gate of round 205 covers authentication), no streaming before a run's terminal
 event, no browser-side persistence of the queue (the in-tab app keeps its demo state in memory), and
 no Q&A or ontology-reasoning view yet, and the in-tab card replica is not yet persisted to OPFS /
 IndexedDB (the `./node` card store persists the server replica only).
@@ -1317,7 +1322,7 @@ specification (Apache-2.0, `open-knowledge-format/open-knowledge-format` `SPEC.m
 published bundles plus the `okf-v0-3-reference` bundle, read back by `tools/okf-suite.py` and
 committed as `cortex-docs/evidence/okf.json`. **What this is still not.** No staleness evaluation
 against a clock (only the `staleAfter` field is shown), no interactive concept/source graph, no
-attestation or executor verification, no editing, no authentication or multi-tenant isolation on
+attestation or executor verification, no editing, no tenant isolation (the opt-in HTTP Basic gate arrived in round 205) on
 the routes, and the export model does not yet carry the Attested Computation fields.
 
 ### 7.12 R2RML mapping inspection, as wired in round 196
@@ -1368,7 +1373,7 @@ committed as `cortex-docs/evidence/r2rml.json` (189 files, 63 mapping documents,
 materialisation cases lifted to exactly the mapped triples). **What this is still not.** No SQL
 execution (`rr:sqlQuery` is read and skipped by the lift), no graph-map, blank-node or referencing
 object-map materialisation, no R2RML-to-RML extension (CSV/JSON/XML logical sources are RML, not
-R2RML), no interactive mapping editor, no authentication or multi-tenant isolation on the routes.
+R2RML), no interactive mapping editor, no tenant isolation on the routes (the opt-in HTTP Basic gate arrived in round 205).
 
 ### 7.13 RIF rules inspection, as wired in round 197
 
@@ -1407,7 +1412,7 @@ non-blank name query parameter`).
 Group Test Cases Core v1.22 archive, read back by `tools/rif-suite.py` and committed as
 `cortex-docs/evidence/rif.json` (245 files, 80 `.rif`, 80 `.rifps`). **What this is still not.** No
 rule execution, no `Import` resolution or entailment checking, no RIF-BLD/PRD/FLD constructs outside
-Core, no SWRL translation, no rule editor, no authentication or multi-tenant isolation on the routes.
+Core, no SWRL translation, no rule editor, no tenant isolation on the routes (the opt-in HTTP Basic gate arrived in round 205).
 
 ### 7.14 SWRL rules inspection, as wired in round 198
 
@@ -1448,7 +1453,7 @@ by `tools/swrl-suite.py` and committed as `cortex-docs/evidence/swrl.json`. **Wh
 not.** No W3C conformance suite exists for SWRL (Member Submission level); no rule execution or
 DL-safe reasoning, no OWL class-description expressions as atom predicates (named classes and
 datatypes only, unsupported descriptions refused by name), no SWRL-FOL, no reasoner integration, no
-rule editor, and no authentication or multi-tenant isolation on the routes.
+rule editor, and no tenant isolation on the routes (the opt-in HTTP Basic gate arrived in round 205).
 
 ### 7.15 XTM topic maps inspection, as wired in round 199
 
@@ -1788,6 +1793,64 @@ no new validation semantics. **What this is still not.** The page validates one 
 request with no persistence, no SHACL-SPARQL or SHACL-AF support beyond what the kernel reports
 as `ignored`, no per-severity filtering and no downloadable report (Turtle/JSON-LD export of the
 report); the drawing shows the first 20 results and a count of the rest rather than paginating.
+
+### 7.24 Universal chunk inspector, as wired in round 205
+
+**What it is.** One page that shows the unified chunk contract for any of the 42 built-in input
+formats: `src/chunks.ts` (`readChunks`, `previewChunkText`, `chunksComponent`,
+`MAX_CHUNK_ROWS = 200`, `CHUNK_TEXT_PREVIEW = 160`) decodes an upload through the full registry and
+returns `{ ok: true, fileName, formatId, formatVersion, sourceHash, anchors, chunks, refusals }` or
+`{ ok: false, fileName, refusals }`; a blank name or a non-`Uint8Array` body throws with the public
+function's name, the same split `readUpload` makes. Each `ChunkRow` carries the chunk's id, kind,
+span (`start`–`end`, code points), full text, and its labels and cells flattened to `{ key, value }`
+pairs sorted by key in the reading, so two readings of one source compare equal and the page order
+is stable. `previewChunkText` cuts at a code-point boundary with a trailing `…` and gives `''` for a
+non-positive limit.
+
+**The page.** `renderChunksPage` draws the closed summary (`chunksComponent`: format, chunk count,
+anchor count, one badge per chunk kind present, refusal badges, or a single `refused` badge) and
+then up to `MAX_CHUNK_ROWS` rows: id, kind, span, a shortened `<pre>` text preview, a label line and
+a cell line, every value `escapeHtml`-escaped; chunk text and label values never enter the component
+tree. Past the cap the page states `showing the first N of M chunk(s).`; a refused upload prints
+`The file did not decode.` plus the refusals, an accepted decode with no chunk prints `No chunk was
+decoded.`, and a partial decode still lists its refusals under the rows. `renderChunksFormPage` is
+the no-script multipart form; `renderStudioPage` links to `/chunks`. The routes are `GET`/`POST
+/chunks` and `POST /api/chunks?name=` (raw bytes, 1 MiB body cap, `{ reading }`, blank name 400
+`chunks needs a non-blank name query parameter`).
+
+**What this is still not.** The page shows the source's own chunk text (a local tool reading the
+uploaded file), does not paginate beyond the 200-row drawing cap, does not diff two readings and
+does not let a reader edit a chunk; it is a read-only view of what `cortex-io` emitted.
+
+### 7.25 Portal authentication, as wired in round 205
+
+**Why Basic.** The portal is script-free: a browser submits forms and cannot attach a bearer token,
+while a token in a query string would land in history, proxy logs and `Referer`. HTTP Basic is the
+credential a browser sends on its own after a `401` challenge, and the same header is what an API
+client sets, so one check covers pages and JSON routes. `src/node/auth.ts` declares
+`PortalCredential { user, password }`, `PortalAuth { realm?, credentials }`,
+`DEFAULT_PORTAL_REALM = 'cortex-playground'`, `authorizePortal(auth, header)`,
+`portalChallenge(auth)` and `assertPortalBinding(host, auth)`.
+
+**The check.** `authorizePortal` accepts only `Basic` with a base64 `user:password` payload (the
+scheme compared case-insensitively), refuses a missing header, another scheme, malformed payloads,
+an empty user and an empty password, and compares SHA-256 digests with `timingSafeEqual` across
+every configured credential before deciding, so neither the password length nor the first differing
+byte leaks and a wrong password and an unknown user give the same refusal. `portalChallenge`
+returns `Basic realm="…", charset="UTF-8"`, naming the configured realm with `"` and `\` stripped
+and the default when it is absent or blank.
+
+**Wiring and the binding rule.** `PlaygroundServerOptions.auth` is optional; when present the
+handler answers `401` with the challenge and `{ error: 'authentication required' }` before dispatch,
+for every route. When absent the loopback development portal stays open, but `startPlaygroundServer`
+calls `assertPortalBinding`: only `127.0.0.1`, `::1` and `localhost` are allowed without `auth`, and
+any other host throws `refusing to bind <host> without portal auth: configure auth or bind a
+loopback address` before a socket is created.
+
+**What this is still not.** There are no roles or scopes (a valid credential may use every route),
+no per-credential tenant marking (ingestion `SourceRef.tenant` is still the literal `portal`), no
+session expiry or rate limiting, and no TLS terminator in the server (put it behind a proxy that
+speaks HTTPS when it leaves the host).
 
 ## 8. What we deliberately do not replicate
 
@@ -2674,3 +2737,28 @@ question is the portal's floor until the LLM proposer path is wired.
   playground root entry at 48 files / 462,678 B against 487 KiB (rebudgeted from 433 KiB by the
   1.08 rule); `coverage:gate` passes on four dimensions; `docs:crosscheck` and `pnpm check` are
   the closing gates.
+
+## 25. Status after round 205
+
+- Packages: `cortex-playground` — 573 tests in 56 test files (package mean 99.96/99.88/100.00/100.00
+  over its 54 gated files), new modules `chunks.ts` and `node/auth.ts` at 100/100/100/100; 31 new tests across
+  `chunks.test.ts` (9), `chunks-view.test.ts` (7), `chunks-routes.test.ts` (6) and `auth.test.ts`
+  (9); `chunks.*` exported from the root barrel, `authorizePortal`/`portalChallenge`/
+  `assertPortalBinding`/`PortalAuth`/`PortalCredential`/`DEFAULT_PORTAL_REALM` from `./node`;
+  `cortex-io` unchanged at 118 source files and 1,108 tests in 76 test files; repository total
+  12,349 tests in 671 test files.
+- Universal chunk inspector: one server-rendered page for all 42 built-in formats showing each
+  chunk's id, kind, span, code-point-shortened text preview and sorted label/cell pairs, capped at
+  200 drawn rows with the count of the rest stated; `GET`/`POST /chunks` and `POST /api/chunks?name=`
+  wired; studio navigation links to `/chunks`.
+- Portal authentication: an optional HTTP Basic gate on every route with constant-time digest
+  comparison, a `WWW-Authenticate` challenge, and a start-up refusal to bind a non-loopback host
+  without `auth`; the loopback default stays open.
+- Acceptance matrix: `U1` threshold advanced to 17 portal GET pages (all 17 answer 200); `F1` stays
+  42 built-in input formats; matrix 49 rows: 43 pass / 3 aim / 2 accept / 1 unrun.
+- Gates: export census 3,621 exports / 2,129 with a caller / 1,492 orphans in 34 groups (four new
+  playground names recorded: `ChunksAccepted`, `ChunksRefused`, `DEFAULT_PORTAL_REALM`,
+  `PortalCredential`); `entry-guard` holds the playground root entry at 49 files / 473,625 B
+  against 487 KiB and the `./node` entry at 54 files / 515,080 B; `install-smoke` 7 packages 1,596
+  files / 6,351 KiB (playground 165 files / 360 KiB); `coverage:gate` passes on four dimensions
+  (498 files); `docs:crosscheck` and `pnpm check` are the closing gates.

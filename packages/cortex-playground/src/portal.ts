@@ -91,6 +91,8 @@ import type {
 import { shapesComponent } from './shapes-view.js';
 import type { ShaclShapeView, ShapesReading } from './shapes.js';
 import { uploadComponent } from './upload.js';
+import { CHUNK_TEXT_PREVIEW, MAX_CHUNK_ROWS, chunksComponent, previewChunkText } from './chunks.js';
+import type { ChunkField, ChunkRow, ChunksReading } from './chunks.js';
 import type { UploadReading, UploadRefusal } from './upload.js';
 import { vocabularyComponent } from './vocabulary-view.js';
 import type {
@@ -1740,4 +1742,61 @@ export function renderValidationPage(reading: ValidationReading): string {
     `Cortex playground — SHACL validation report: ${reading.shapesFileName} against ${reading.dataFileName}`,
     body,
   );
+}
+
+function chunkFieldList(className: string, fields: readonly ChunkField[]): string {
+  if (fields.length === 0) return '';
+  const entries = fields
+    .map(
+      (field) =>
+        `<span class="pg-field"><code>${escapeHtml(field.key)}</code>=${escapeHtml(field.value)}</span>`,
+    )
+    .join(' · ');
+  return `<p class="${className}">${entries}</p>`;
+}
+
+function chunkItem(row: ChunkRow): string {
+  return (
+    `<li class="pg-chunk"><code>${escapeHtml(row.id)}</code> ` +
+    `<span class="pg-kind">${escapeHtml(row.kind)}</span> ` +
+    `<span class="pg-span">${String(row.start)}–${String(row.end)}</span>` +
+    `<pre class="pg-chunk-text">${escapeHtml(previewChunkText(row.text, CHUNK_TEXT_PREVIEW))}</pre>` +
+    chunkFieldList('pg-labels', row.labels) +
+    chunkFieldList('pg-cells', row.cells) +
+    '</li>'
+  );
+}
+
+/**
+ * Render the universal chunk inspector to HTML: the summary panel, then one row per decoded chunk
+ * with its id, kind, span, a shortened text preview, and its sorted label and cell pairs. At most
+ * {@link MAX_CHUNK_ROWS} rows are drawn and the page states how many were left out; every value
+ * is source text and is escaped.
+ */
+export function renderChunksPage(reading: ChunksReading): string {
+  const view = renderComponent(chunksComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the chunks view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The file did not decode.</p>' + refusalList(reading.refusals);
+  } else if (reading.chunks.length === 0) {
+    content = '<p class="pg-empty">No chunk was decoded.</p>' + refusalList(reading.refusals);
+  } else {
+    const drawn = reading.chunks.slice(0, MAX_CHUNK_ROWS);
+    const truncated =
+      reading.chunks.length > drawn.length
+        ? `<p class="pg-notes">showing the first ${String(drawn.length)} of ${String(reading.chunks.length)} chunk(s).</p>`
+        : '';
+    content =
+      `<h2>Chunks</h2>${truncated}<ol class="pg-chunks">${drawn.map(chunkItem).join('')}</ol>` +
+      refusalList(reading.refusals);
+  }
+  const body =
+    '<main class="pg-portal">' + `<h1>Chunks</h1>${file}${view.html}${content}` + '</main>';
+  return documentOf(`Cortex playground — chunks: ${reading.fileName}`, body);
 }

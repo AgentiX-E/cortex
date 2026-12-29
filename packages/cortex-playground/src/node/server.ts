@@ -63,6 +63,7 @@ import {
   renderShapesPage,
   renderUploadPage,
   renderValidationPage,
+  renderChunksPage,
   renderVocabularyPage,
   renderXtmPage,
 } from '../portal.js';
@@ -81,6 +82,7 @@ import {
   renderStudioPage,
   renderVocabularyFormPage,
   renderValidationFormPage,
+  renderChunksFormPage,
   renderXtmFormPage,
 } from '../studio.js';
 import { askKnowledge } from '../qa.js';
@@ -102,7 +104,10 @@ import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
 import { readValidation } from '../validation.js';
+import { readChunks } from '../chunks.js';
 import { convertUpload } from '../transfer.js';
+import { assertPortalBinding, authorizePortal, portalChallenge } from './auth.js';
+import type { PortalAuth } from './auth.js';
 import { parseMultipart } from './multipart.js';
 import type { MultipartPart, MultipartReading } from './multipart.js';
 import { enqueueApproval, resolveApproval } from '../queue.js';
@@ -119,6 +124,12 @@ export type PlaygroundServerOptions = {
   readonly approvalKey: string;
   readonly store: QueueStore;
   readonly cards?: CardStore;
+  /**
+   * Optional HTTP Basic gate in front of every route: when present, every request must carry a
+   * valid credential or is answered 401 with a challenge. Absent, the portal is open, which
+   * `startPlaygroundServer` allows only on a loopback host.
+   */
+  readonly auth?: PortalAuth;
   /** Returns the current instant as an ISO-8601 string; defaults to the system clock. */
   readonly now?: () => string;
 };
@@ -404,7 +415,7 @@ function resolveExport(
 export function createPlaygroundHandler(
   options: PlaygroundServerOptions,
 ): (req: IncomingMessage, res: ServerResponse) => void {
-  const { tiles, approvalKey, store, cards } = options;
+  const { tiles, approvalKey, store, cards, auth } = options;
   const now = options.now ?? (() => new Date().toISOString());
   const page = renderPortalPage({
     title: 'Cortex playground',
@@ -419,6 +430,14 @@ export function createPlaygroundHandler(
     const url = new URL(req.url as string, 'http://127.0.0.1');
     const path = url.pathname;
 
+    if (auth !== undefined && !authorizePortal(auth, req.headers.authorization)) {
+      res.writeHead(401, {
+        'content-type': 'application/json; charset=utf-8',
+        'www-authenticate': portalChallenge(auth),
+      });
+      res.end(JSON.stringify({ error: 'authentication required' }));
+      return;
+    }
     if (method === 'GET' && path === '/') {
       sendHtml(res, page);
       return;
@@ -430,6 +449,15 @@ export function createPlaygroundHandler(
     if (method === 'POST' && path === '/upload') {
       const file = requireUploadFile(await readStudioForm(req));
       sendHtml(res, renderUploadPage(await readUpload(file.fileName, file.bytes)));
+      return;
+    }
+    if (method === 'GET' && path === '/chunks') {
+      sendHtml(res, renderChunksFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/chunks') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderChunksPage(await readChunks(file.fileName, file.bytes)));
       return;
     }
     if (method === 'POST' && path === '/convert') {
@@ -641,6 +669,16 @@ export function createPlaygroundHandler(
       }
       const bytes = new Uint8Array(await readBody(req));
       const reading = await readUpload(name, bytes);
+      sendJson(res, 200, { reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/chunks') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'chunks needs a non-blank name query parameter');
+      }
+      const bytes = new Uint8Array(await readBody(req));
+      const reading = await readChunks(name, bytes);
       sendJson(res, 200, { reading });
       return;
     }
@@ -1065,6 +1103,7 @@ export async function startPlaygroundServer(
 ): Promise<RunningPlayground> {
   const port = options.port ?? 0;
   const host = options.host ?? '127.0.0.1';
+  assertPortalBinding(host, options.auth);
   const server = createServer(createPlaygroundHandler(options));
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);

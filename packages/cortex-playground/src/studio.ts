@@ -105,7 +105,7 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/xtm">XTM topic map</a> · <a href="/clif">Common Logic</a> · ' +
     '<a href="/biopax">BioPAX</a> · <a href="/ruleml">RuleML</a> · ' +
     '<a href="/wikitext">Wikitext</a> · <a href="/dsn">DSN</a> · ' +
-    '<a href="/validate">SHACL validation</a></p></nav>' +
+    '<a href="/validate">SHACL validation</a> · <a href="/chunks">Chunks</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);
 }
@@ -398,4 +398,26 @@ export function renderValidationFormPage(): string {
     '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — SHACL validation', body);
+}
+
+/**
+ * Render the universal chunk inspector form page: one multipart upload that posts to `/chunks` and
+ * lands on the chunk list. Any built-in input format may be uploaded; the page reports the format
+ * the registry detected and every unit the decoder emitted.
+ */
+export function renderChunksFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Chunks</h1>' +
+    '<p class="pg-notes">Upload any file the built-in decoders read to see every chunk it ' +
+    'produced: id, kind, span, text preview, labels and cells; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/chunks" enctype="multipart/form-data">' +
+    '<p><label>File <input type="file" name="file" required></label></p>' +
+    '<p><button type="submit">Inspect chunks</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — chunks', body);
 }

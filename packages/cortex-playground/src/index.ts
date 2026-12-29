@@ -398,3 +398,18 @@ export { validationComponent } from './validation-view.js';
 
 export { MAX_REPORT_RESULTS, validationReportSvg } from './validation-svg.js';
 export type { ValidationReportView } from './validation-svg.js';
+
+export {
+  CHUNK_TEXT_PREVIEW,
+  MAX_CHUNK_ROWS,
+  chunksComponent,
+  previewChunkText,
+  readChunks,
+} from './chunks.js';
+export type {
+  ChunkField,
+  ChunkRow,
+  ChunksAccepted,
+  ChunksReading,
+  ChunksRefused,
+} from './chunks.js';
