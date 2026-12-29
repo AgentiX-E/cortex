@@ -8,6 +8,7 @@ import type { NormalisedChunk } from '@agentix-e/cortex-io';
 import type { Term } from '@agentix-e/cortex-core/ontology';
 
 import {
+  mergedValidationReportOf,
   readValidation,
   readValidationBatch,
   readValidationReport,
@@ -16,7 +17,7 @@ import {
   validationOf,
   validationReportOf,
 } from '../index.js';
-import type { ValidationInput } from '../index.js';
+import type { BatchValidationReading, ValidationInput } from '../index.js';
 import { MAX_BATCH_FILES } from '../index.js';
 
 const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
@@ -491,6 +492,7 @@ describe('validationBatchOf', () => {
           conforms: true,
           results: [],
           focusCensus: [],
+          report: { conforms: true, results: [], focusCensus: {} },
         },
         {
           ok: false,
@@ -640,6 +642,154 @@ describe('readValidationBatch', () => {
     const many = Array.from({ length: MAX_BATCH_FILES + 1 }, () => data);
     expect(await errorOf(() => readValidationBatch(file, many))).toBe(
       `readValidationBatch accepts at most ${String(MAX_BATCH_FILES)} data files`,
+    );
+  });
+});
+
+describe('mergedValidationReportOf', () => {
+  const GOOD =
+    '@prefix ex: <http://example.org/> .\nex:alice a ex:Person ; ex:name "Alice" ; ex:age 30 .\n';
+
+  it('merges each validated file onto one report and names the file on every result', async () => {
+    const reading = await readValidationBatch(
+      { fileName: 'shapes.ttl', bytes: encode(SHAPES_TTL) },
+      [
+        { fileName: 'data.ttl', bytes: encode(DATA_TTL) },
+        { fileName: 'good.ttl', bytes: encode(GOOD) },
+        { fileName: 'bad.csv', bytes: encode('a,b\n1,2\n') },
+      ],
+      ' acme ',
+    );
+    const report = mergedValidationReportOf(reading, 'turtle');
+    expect(report.ok).toBe(true);
+    if (!report.ok) return;
+    expect(report.tenant).toBe('acme');
+    expect(report.format).toBe('turtle');
+    expect(report.fileName).toBe('batch-validation-report.ttl');
+    expect(report.mediaType).toBe('text/turtle');
+    expect(report.conforms).toBe(false);
+    expect(report.files).toBe(2);
+    expect(report.results).toBe(2);
+    expect(report.text).toContain('sh:ValidationReport');
+    expect(report.text).toContain('sh:conforms false');
+    expect(report.text).toContain('cortex:dataFile "data.ttl"');
+    expect(report.text).not.toContain('good.ttl');
+  });
+
+  it('answers conforms true and no results when every validated file conformed', async () => {
+    const reading = await readValidationBatch(
+      { fileName: 'shapes.ttl', bytes: encode(SHAPES_TTL) },
+      [{ fileName: 'good.ttl', bytes: encode(GOOD) }],
+    );
+    const report = mergedValidationReportOf(reading, 'jsonld');
+    expect(report.ok).toBe(true);
+    if (!report.ok) return;
+    expect(report.conforms).toBe(true);
+    expect(report.results).toBe(0);
+    expect(report.files).toBe(1);
+    expect(report.fileName).toBe('batch-validation-report.jsonld');
+    expect(report.mediaType).toBe('application/ld+json');
+    const parsed = JSON.parse(report.text) as unknown[];
+    expect(Array.isArray(parsed)).toBe(true);
+    expect(report.text).toContain('http://www.w3.org/ns/shacl#ValidationReport');
+  });
+
+  it('keeps two identical violations of two files as two distinct result nodes', async () => {
+    const reading = await readValidationBatch(
+      { fileName: 'shapes.ttl', bytes: encode(SHAPES_TTL) },
+      [
+        { fileName: 'first.ttl', bytes: encode(DATA_TTL) },
+        { fileName: 'second.ttl', bytes: encode(DATA_TTL) },
+      ],
+    );
+    const report = mergedValidationReportOf(reading, 'turtle');
+    expect(report.ok).toBe(true);
+    if (!report.ok) return;
+    expect(report.results).toBe(4);
+    expect(report.text).toContain('cortex:dataFile "first.ttl"');
+    expect(report.text).toContain('cortex:dataFile "second.ttl"');
+    expect(report.text).toContain('f0-');
+    expect(report.text).toContain('f1-');
+  });
+
+  it('refuses a shapes-level refusal and a batch with no validated file, and names a bad format', async () => {
+    const shapesRefused = mergedValidationReportOf(
+      {
+        ok: false,
+        shapesFileName: 'shapes.ttl',
+        refusals: [{ reason: 'shapes: empty', detail: 'shapes.ttl has no triples' }],
+      },
+      'turtle',
+    );
+    expect(shapesRefused).toEqual({
+      ok: false,
+      reason: 'shapes-refused',
+      refusals: [{ reason: 'shapes: empty', detail: 'shapes.ttl has no triples' }],
+    });
+
+    const reading = await readValidationBatch(
+      { fileName: 'shapes.ttl', bytes: encode(SHAPES_TTL) },
+      [{ fileName: 'bad.csv', bytes: encode('a,b\n1,2\n') }],
+    );
+    expect(mergedValidationReportOf(reading, 'turtle')).toEqual({
+      ok: false,
+      reason: 'no-validated-file',
+      refusals: [],
+    });
+
+    const good = await readValidationBatch({ fileName: 'shapes.ttl', bytes: encode(SHAPES_TTL) }, [
+      { fileName: 'good.ttl', bytes: encode(GOOD) },
+    ]);
+    expect(() => mergedValidationReportOf(good, 'ntriples' as never)).toThrow(
+      'mergedValidationReportOf needs format turtle or jsonld',
+    );
+  });
+
+  it('relabels a blank node inside a triple-term value before the exporter refuses it', () => {
+    const value = {
+      kind: 'triple' as const,
+      subject: { kind: 'iri' as const, value: 'http://example.org/s' },
+      predicate: { kind: 'iri' as const, value: 'http://example.org/p' },
+      object: { kind: 'blank' as const, label: 'inner' },
+    };
+    const reading: BatchValidationReading = {
+      ok: true,
+      tenant: 'portal',
+      shapesFileName: 'shapes.ttl',
+      shapesFormat: 'turtle',
+      shapeCount: 1,
+      ignored: [],
+      files: [
+        {
+          ok: true,
+          dataFileName: 'data.ttl',
+          dataFormat: 'turtle',
+          conforms: false,
+          results: [],
+          focusCensus: [],
+          report: {
+            conforms: false,
+            results: [
+              {
+                focusNode: { kind: 'iri', value: 'http://example.org/a' },
+                sourceConstraintComponent: 'sh:NodeConstraintComponent',
+                sourceShape: 'I<http://example.org/S>',
+                severity: 'Violation',
+                value,
+              },
+            ],
+            focusCensus: {},
+          },
+        },
+      ],
+      conformed: 0,
+      refused: 0,
+      results: 1,
+    };
+    // The relabel runs before the export; the Turtle exporter refuses triple terms by design (the
+    // single-report export does the same), so the refusal is the observable outcome here.
+    expect(() => mergedValidationReportOf(reading, 'turtle')).toThrow(
+      'triple terms are not written by the turtle exporter',
     );
   });
 });

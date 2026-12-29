@@ -2167,10 +2167,9 @@ block, or the refusal list when the shapes upload failed the batch. Routes: `GET
 part without a filename, a duplicate `shapes` part, a missing `shapes` file, no `data` file and
 more than 12 data files by name.
 
-**What this is still not.** The batch pages do not zip the converted artifacts into one archive
-(since round 213 `batchConvertArchive` and the `archive=zip` flag answer one stored ZIP download
-instead of the page; see §7.37), do not merge the validated reports into one graph and do not
-stream progress per file.
+**What this is still not.** The batch pages do not stream progress per file. The converted
+artifacts leave as one stored ZIP since round 213 (§7.37), and the validated reports fold into one
+merged SHACL report since round 214 (§7.39).
 
 ### 7.36 Approval amendment over the AG-UI resume payload and proposal expiry, as wired in round 212
 
@@ -2270,6 +2269,40 @@ on 127, with the disagreements clustering on RDF 1.2 features (`sh:condition`, `
 `maxListLength`, `memberShape`, `rootClass`, `subsetOf`, `deactivated`). The design consequence is
 recorded rather than acted on: `cortex-io` matches the suite where the suite speaks, and the
 remaining gap is one of *version* of the SHACL language, not of decoding behaviour.
+
+### 7.39 Batch validation merged report, as wired in round 214
+
+A validated batch leaves as one SHACL report through `mergedValidationReportOf(reading, format)`
+in `src/validation.ts`. Each `BatchValidationFile` now keeps the kernel's own `report` beside the
+display projection; the merge writes one `sh:ValidationReport` whose `sh:conforms` is true only
+when every validated file conformed and whose `sh:result` carries every file's results. Each
+file's report is written by `reportQuads` and its blank-node labels are prefixed per file
+(`f0-`, `f1-`, ...) before merging, because those labels are content-derived: two files with the
+same violation would otherwise collapse into one result node. Every result node names its upload
+through `cortex:dataFile` (`https://agentix-e.github.io/cortex/ns#dataFile`), so a reader can
+still attribute a finding without splitting the report. A batch whose shapes graph was refused, or
+where no data file was validated, answers `{ ok: false, reason: 'shapes-refused' |
+'no-validated-file' }` rather than an empty graph; the route maps both to 422 `batch validation
+report refused: …`.
+
+`POST /batch-validate` reads an optional `format` part: `turtle` or `jsonld` answers the merged
+report as a download (`batch-validation-report.ttl` / `.jsonld`, the exporter's media type,
+`x-cortex-export-format`), `json` answers the reading as `batch-validation.json`, an empty or absent field renders
+the page and any other value is 400 `format must be "json", "turtle" or "jsonld"`. The form
+renders a `format` select with those four choices. `POST /api/batch-validate` is unchanged
+(`{ batchValidation }`, now carrying each file's `report`).
+
+The release candidate is frozen beside it: `tools/release-candidate.mjs` packs the seven packages
+with `pnpm pack`, unpacks each tarball and records a canonical content digest (SHA-256 over the
+sorted `path\0file-sha256` lines, the packed `package.json` key-sorted first) plus file count and
+unpacked byte size, and writes the manifest to
+`cortex-docs/evidence/release-candidate-0.1.0.json` beside the release signal; `--check`
+re-derives the manifest and fails on one moved file, a version change, a missing package or a red
+signal. The digest is over the unpacked content and not the `.tgz` because `pnpm pack` writes the
+rewritten workspace-dependency keys of `cortex-memory` in an order that varied between two packs
+of the same tree (1,257,593 vs 1,257,592 bytes, same 207 files). `--self-test` holds twelve
+comparison assertions and `tools/__tests__/test_release_candidate.py` runs them plus a `--check`
+of the committed manifest and a drift mutation. `docs/RELEASE-CANDIDATE.md` describes the freeze.
 
 ## 8. What we deliberately do not replicate
 
@@ -3429,3 +3462,34 @@ question is the portal's floor until the LLM proposer path is wired.
   files / 471 KiB); `coverage:gate` passes on 507 files over four dimensions (29 exempt, 0
   ratcheted; playground 62 files 99.90/99.80/99.78/99.93); `docs:crosscheck` 84 of 85 markers
   (1 skipped, 412 documents) and `pnpm check` are the closing gates.
+
+## 34. Status after round 214
+
+- Packages: `cortex-playground` — 740 tests in 68 test files; `src/validation.ts`,
+  `src/node/server.ts` and `src/studio.ts` at 100/100/100/100; `src/portal.ts` stays
+  99.46/99.31/98.87/99.41; `cortex-core` 2,740 tests in 115 files; `cortex-io` 1,108 tests in 76
+  files; whole repo 12,523 tests in 684 files.
+- Batch validation merged report: `BatchValidationFile` keeps the kernel `report`;
+  `mergedValidationReportOf(reading, format)` writes one `sh:ValidationReport` (`sh:conforms` only
+  when every validated file conformed, per-file blank-node prefixes `f<i>-`, every result tagged
+  `cortex:dataFile`, `{ ok: false, reason }` for a refused shapes graph or a batch with no
+  validated file). `POST /batch-validate` reads `format` (`turtle`/`jsonld`/`json` download, empty
+  renders the page, anything else 400 `format must be "json", "turtle" or "jsonld"`); the form
+  carries a `format` select; 422 `batch validation report refused: …` when nothing can be written.
+- Release candidate: `tools/release-candidate.mjs` (schema `cortex-release-candidate/1`) packs the
+  seven packages, unpacks each tarball and records a canonical content digest (sorted `path` +
+  `sha256` lines, the packed `package.json` key-sorted first), file count and unpacked byte size
+  beside the release signal; evidence in `cortex-docs/evidence/release-candidate-0.1.0.json`;
+  `tools/__tests__/test_release_candidate.py` 4 tests; `--self-test` 12 assertions. Finding: the
+  `.tgz` bytes are not deterministic — `pnpm pack` writes the rewritten workspace-dependency keys
+  of `cortex-memory` in varying order (1,257,593 vs 1,257,592 B in two consecutive packs of the
+  same tree, the same 207 files) — hence the digest is over the unpacked content.
+- Acceptance matrix: `U1` stays 22 portal GET pages (22/22 answer 200); `F1` stays 42 built-in
+  input formats; matrix 49 rows: 43 pass / 3 aim / 2 accept / 1 unrun.
+- Gates: export census 3,714 exports / 2,198 with a non-test caller / 1,516 orphans in 34 groups
+  (+2/+2/+0, baseline rebuilt for the new totals and line shifts); `entry-guard` holds the
+  playground root entry at 54 files / 582,658 B against 592 KiB and the `./node` entry at 62 files
+  / 669,323 B; `install-smoke` 7 packages 1,629 files / 6,476 KiB (playground 195 files / 477
+  KiB); `coverage:gate` passes on 507 files over four dimensions (29 exempt, 0 ratcheted;
+  playground 62 files 99.90/99.80/99.78/99.93); `docs:crosscheck` 84 of 85 markers (1 skipped, 413
+  documents) and `pnpm check` are the closing gates.

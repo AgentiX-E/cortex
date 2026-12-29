@@ -521,6 +521,12 @@ export function renderBatchValidationFormPage(): string {
     '<form method="post" action="/batch-validate" enctype="multipart/form-data">' +
     '<p><label>Shapes graph <input type="file" name="shapes" required></label></p>' +
     '<p><label>Data graphs <input type="file" name="data" multiple required></label></p>' +
+    '<p><label>Output <select name="format">' +
+    '<option value="">Show every file on the page</option>' +
+    '<option value="turtle">Download one merged report (Turtle)</option>' +
+    '<option value="jsonld">Download one merged report (JSON-LD)</option>' +
+    '<option value="json">Download the reading (JSON)</option>' +
+    '</select></label></p>' +
     '<p><button type="submit">Validate batch</button></p>' +
     '</form>' +
     '</section>' +

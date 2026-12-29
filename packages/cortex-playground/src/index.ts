@@ -395,6 +395,7 @@ export type { XtmMapView } from './xtm-svg.js';
 
 export {
   VALIDATION_REPORT_FORMATS,
+  mergedValidationReportOf,
   readValidation,
   readValidationBatch,
   readValidationReport,
@@ -406,6 +407,7 @@ export {
 export type {
   BatchValidationFile,
   BatchValidationReading,
+  MergedValidationReportExport,
   ShapeFocusView,
   ValidationInput,
   ValidationReading,

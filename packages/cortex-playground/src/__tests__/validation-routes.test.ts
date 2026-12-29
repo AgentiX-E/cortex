@@ -521,3 +521,111 @@ describe('batch validation routes', () => {
     });
   });
 });
+
+describe('batch validation merged report', () => {
+  it('offers the output choice on the form and downloads one merged report as Turtle or JSON-LD', async () => {
+    const server = await serve();
+    const form = await (await fetch(`${server.url}/batch-validate`)).text();
+    expect(form).toContain('<select name="format">');
+    expect(form).toContain('<option value="turtle">Download one merged report (Turtle)</option>');
+    expect(form).toContain('<option value="jsonld">Download one merged report (JSON-LD)</option>');
+    expect(form).toContain('<option value="json">Download the reading (JSON)</option>');
+
+    const turtle = await postRaw(
+      `${server.url}/batch-validate`,
+      rawForm(
+        rawPart('format', 'turtle'),
+        rawPart('shapes', SHAPES_TTL, 'shapes.ttl'),
+        rawPart('data', BAD_DATA, 'bad.ttl'),
+        rawPart('data', GOOD_DATA, 'good.ttl'),
+        rawPart('data', 'a,b\n1,2\n', 'table.csv'),
+      ),
+    );
+    expect(turtle.status).toBe(200);
+    expect(turtle.headers.get('content-type')).toBe('text/turtle');
+    expect(turtle.headers.get('content-disposition')).toBe(
+      'attachment; filename="batch-validation-report.ttl"',
+    );
+    expect(turtle.headers.get('x-cortex-export-format')).toBe('turtle');
+    const turtleText = await turtle.text();
+    expect(turtleText).toContain('sh:ValidationReport');
+    expect(turtleText).toContain('sh:conforms false');
+    expect(turtleText).toContain('cortex:dataFile "bad.ttl"');
+    expect(turtleText).not.toContain('table.csv');
+
+    const jsonld = await postRaw(
+      `${server.url}/batch-validate`,
+      rawForm(
+        rawPart('format', 'jsonld'),
+        rawPart('shapes', SHAPES_TTL, 'shapes.ttl'),
+        rawPart('data', GOOD_DATA, 'good.ttl'),
+      ),
+    );
+    expect(jsonld.status).toBe(200);
+    expect(jsonld.headers.get('content-type')).toBe('application/ld+json');
+    expect(jsonld.headers.get('content-disposition')).toBe(
+      'attachment; filename="batch-validation-report.jsonld"',
+    );
+    const jsonldText = await jsonld.text();
+    expect(jsonldText).toContain('http://www.w3.org/ns/shacl#ValidationReport');
+    expect(jsonldText).toContain('http://www.w3.org/ns/shacl#conforms');
+  });
+
+  it('downloads the batch reading as JSON and refuses an unknown format by name', async () => {
+    const server = await serve();
+    const json = await postRaw(
+      `${server.url}/batch-validate`,
+      rawForm(
+        rawPart('format', 'json'),
+        rawPart('shapes', SHAPES_TTL, 'shapes.ttl'),
+        rawPart('data', GOOD_DATA, 'good.ttl'),
+      ),
+    );
+    expect(json.status).toBe(200);
+    expect(json.headers.get('content-type')).toBe('application/json; charset=utf-8');
+    expect(json.headers.get('content-disposition')).toBe(
+      'attachment; filename="batch-validation.json"',
+    );
+    const payload = (await json.json()) as { batchValidation: { ok: boolean } };
+    expect(payload.batchValidation.ok).toBe(true);
+
+    const bad = await postRaw(
+      `${server.url}/batch-validate`,
+      rawForm(
+        rawPart('format', 'xml'),
+        rawPart('shapes', SHAPES_TTL, 'shapes.ttl'),
+        rawPart('data', GOOD_DATA, 'good.ttl'),
+      ),
+    );
+    expect(bad.status).toBe(400);
+    expect(await bad.json()).toEqual({ error: 'format must be "json", "turtle" or "jsonld"' });
+  });
+
+  it('answers 422 when the shapes graph is refused or no data file was validated', async () => {
+    const server = await serve();
+    const shapesRefused = await postRaw(
+      `${server.url}/batch-validate`,
+      rawForm(
+        rawPart('format', 'turtle'),
+        rawPart('shapes', 'a,b\n1,2\n', 'shapes.csv'),
+        rawPart('data', GOOD_DATA, 'good.ttl'),
+      ),
+    );
+    expect(shapesRefused.status).toBe(422);
+    const refusal = (await shapesRefused.json()) as { error: string };
+    expect(refusal.error).toContain('batch validation report refused: shapes: no-detector');
+
+    const nothingValidated = await postRaw(
+      `${server.url}/batch-validate`,
+      rawForm(
+        rawPart('format', 'turtle'),
+        rawPart('shapes', SHAPES_TTL, 'shapes.ttl'),
+        rawPart('data', 'a,b\n1,2\n', 'table.csv'),
+      ),
+    );
+    expect(nothingValidated.status).toBe(422);
+    expect(await nothingValidated.json()).toEqual({
+      error: 'batch validation report refused: no data file was validated',
+    });
+  });
+});

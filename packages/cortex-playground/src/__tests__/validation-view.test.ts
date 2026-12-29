@@ -293,6 +293,7 @@ describe('batchValidationComponent', () => {
           conforms: true,
           results: [],
           focusCensus: [],
+          report: { conforms: true, results: [], focusCensus: {} },
         },
         {
           ok: true,
@@ -301,6 +302,7 @@ describe('batchValidationComponent', () => {
           conforms: false,
           results: [VIOLATION],
           focusCensus: [],
+          report: { conforms: false, results: [], focusCensus: {} },
         },
         {
           ok: false,
@@ -360,6 +362,7 @@ describe('renderBatchValidationPage', () => {
           conforms: true,
           results: [],
           focusCensus: [],
+          report: { conforms: true, results: [], focusCensus: {} },
         },
         {
           ok: true,
@@ -368,6 +371,7 @@ describe('renderBatchValidationPage', () => {
           conforms: false,
           results: [VIOLATION],
           focusCensus: [],
+          report: { conforms: false, results: [], focusCensus: {} },
         },
         {
           ok: false,

@@ -42,12 +42,17 @@ import {
 } from '@agentix-e/cortex-io';
 import type { GraphInput, NormalisedChunk } from '@agentix-e/cortex-io';
 import {
+  blankFrom,
   codePointCompare,
+  iri,
+  literal,
   readShapesGraph,
   reportQuads,
+  termKey,
   validateShapes,
 } from '@agentix-e/cortex-core/ontology';
 import type {
+  Iri,
   Quad,
   Term,
   ValidationReport,
@@ -449,6 +454,12 @@ export type BatchValidationFile =
       readonly conforms: boolean;
       readonly results: readonly ValidationResultView[];
       readonly focusCensus: readonly ShapeFocusView[];
+      /**
+       * The kernel's report for this data graph, kept whole so the batch can be downloaded as one
+       * merged SHACL report graph ({@link mergedValidationReportOf}). The display fields above are
+       * the projection; this is the report the projection was taken from and never read by the page.
+       */
+      readonly report: ValidationReport;
     }
   | {
       readonly ok: false;
@@ -542,6 +553,7 @@ function runBatchValidation(
         conforms: report.conforms,
         results: Object.freeze(report.results.map(resultViewOf)),
         focusCensus: Object.freeze(focusCensus),
+        report,
       }),
     );
   }
@@ -622,4 +634,141 @@ export async function readValidationBatch(
     entries.push({ kind: 'input', input: decoded.input });
   }
   return runBatchValidation(shapesDecoded.input, entries, resolvedTenant);
+}
+
+/** The namespace the merged report's own predicate is minted in; not a SHACL term. */
+const CORTEX_NS = 'https://agentix-e.github.io/cortex/ns#';
+
+/** One batch's merged validation report: the SHACL report graph, or why none was written. */
+export type MergedValidationReportExport =
+  | {
+      readonly ok: true;
+      readonly tenant: string;
+      readonly format: ValidationReportFormat;
+      readonly fileName: string;
+      readonly mediaType: string;
+      readonly text: string;
+      readonly conforms: boolean;
+      readonly files: number;
+      readonly results: number;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'shapes-refused' | 'no-validated-file';
+      readonly refusals: readonly UploadRefusal[];
+    };
+
+/**
+ * The same term with every blank-node label prefixed.
+ *
+ * Each file's report is written by `reportQuads`, whose blank-node labels are content-derived:
+ * two files with the same violation would write the same labels, and merging the graphs without a
+ * per-file prefix would silently collapse their result nodes into one. Prefixing keeps the labels
+ * unique per file while leaving IRIs and literals untouched; a triple term is relabelled inside.
+ */
+function relabelTerm(term: Term, prefix: string): Term {
+  switch (term.kind) {
+    case 'blank':
+      return { kind: 'blank', label: `${prefix}${term.label}` };
+    case 'triple':
+      return {
+        kind: 'triple',
+        subject: relabelTerm(term.subject, prefix),
+        predicate: term.predicate,
+        object: relabelTerm(term.object, prefix),
+      };
+    default:
+      return term;
+  }
+}
+
+/**
+ * Merge a batch validation reading into one SHACL report graph.
+ *
+ * The merged report is one `sh:ValidationReport` whose `sh:conforms` is true only when every
+ * validated file conformed and whose `sh:result` carries every file's results. Each result node
+ * names the data file it came from as `cortex:dataFile`, so a reader can still tell which upload a
+ * finding belongs to; a refused file contributed no result and is not a validated file. A batch
+ * whose shapes graph was refused, or where no data file was validated, has no merged report and
+ * answers `ok: false` with the reason -- the caller refuses it (422) rather than returning an empty
+ * graph that looks like a clean run.
+ */
+export function mergedValidationReportOf(
+  reading: BatchValidationReading,
+  format: ValidationReportFormat,
+): MergedValidationReportExport {
+  if (!(VALIDATION_REPORT_FORMATS as readonly string[]).includes(format)) {
+    throw new Error(
+      `mergedValidationReportOf needs format ${VALIDATION_REPORT_FORMATS.join(' or ')}`,
+    );
+  }
+  if (!reading.ok) {
+    return { ok: false, reason: 'shapes-refused', refusals: reading.refusals };
+  }
+  const validated = reading.files.filter(
+    (file): file is Extract<BatchValidationFile, { ok: true }> => file.ok,
+  );
+  if (validated.length === 0) {
+    return { ok: false, reason: 'no-validated-file', refusals: [] };
+  }
+  const reportNode = blankFrom('cortex-merged-validation-report');
+  const conforms = validated.every((file) => file.conforms);
+  const quads: Quad[] = [
+    { s: reportNode, p: iri(`${RDF_NS}type`), o: iri(`${SH_NS}ValidationReport`) },
+    {
+      s: reportNode,
+      p: iri(`${SH_NS}conforms`),
+      o: literal(conforms ? 'true' : 'false', `${XSD_NS}boolean`),
+    },
+  ];
+  let results = 0;
+  validated.forEach((file, index) => {
+    const prefix = `f${String(index)}-`;
+    const raw = reportQuads(file.report);
+    // The file's report node is the subject of `rdf:type sh:ValidationReport`; its own triples
+    // (`sh:conforms`, `sh:result`, ...) are replaced by the merged ones, while the result nodes and
+    // everything they carry stay as they are, relabelled per file. `reportQuads` returns the quads
+    // in its canonical order, so the type quad is found by predicate and object rather than position.
+    const typeQuad = raw.find(
+      (candidate) =>
+        (candidate.p as Iri).value === `${RDF_NS}type` &&
+        termKey(candidate.o) === `I<${SH_NS}ValidationReport>`,
+    ) as Quad;
+    const reportKey = termKey(relabelTerm(typeQuad.s, prefix));
+    for (const quad of raw) {
+      const s = relabelTerm(quad.s, prefix);
+      const o = relabelTerm(quad.o, prefix);
+      if (termKey(s) === reportKey) {
+        // A quad predicate is always an IRI: `reportQuads` writes every predicate with `iri()`.
+        if ((quad.p as Iri).value === `${SH_NS}result`) {
+          quads.push({ s: reportNode, p: iri(`${SH_NS}result`), o });
+          quads.push({
+            s: o,
+            p: iri(`${CORTEX_NS}dataFile`),
+            o: literal(file.dataFileName),
+          });
+          results += 1;
+        }
+        continue;
+      }
+      quads.push({ s, p: quad.p, o });
+    }
+  });
+  const graph: GraphInput = {
+    kind: 'graph',
+    quads,
+    prefixes: { sh: SH_NS, rdf: RDF_NS, xsd: XSD_NS, cortex: CORTEX_NS },
+  };
+  const artifact = exportKnowledge(graph, format);
+  return {
+    ok: true,
+    tenant: reading.tenant,
+    format,
+    fileName: `batch-validation-report.${artifact.extension}`,
+    mediaType: artifact.mediaType,
+    text: artifact.text,
+    conforms,
+    files: validated.length,
+    results,
+  };
 }

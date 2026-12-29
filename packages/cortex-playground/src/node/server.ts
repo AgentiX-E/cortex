@@ -115,7 +115,13 @@ import { readDsn } from '../dsn.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
-import { readValidation, readValidationBatch, readValidationReport } from '../validation.js';
+import {
+  mergedValidationReportOf,
+  readValidation,
+  readValidationBatch,
+  readValidationReport,
+} from '../validation.js';
+import type { MergedValidationReportExport } from '../validation.js';
 import type { ValidationUpload } from '../validation.js';
 import { readChunks } from '../chunks.js';
 import {
@@ -503,6 +509,7 @@ function wantsArchive(url: URL, form: BatchConvertForm): boolean {
 type BatchValidationForm = {
   readonly shapes: ValidationUpload;
   readonly data: readonly ValidationUpload[];
+  readonly format: string;
 };
 
 /**
@@ -518,7 +525,12 @@ async function readBatchValidationForm(req: IncomingMessage): Promise<BatchValid
   if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
   let shapes: ValidationUpload | undefined;
   const data: ValidationUpload[] = [];
+  let format = '';
   for (const part of parsed.parts) {
+    if (part.name === 'format') {
+      format = new TextDecoder('utf-8').decode(part.bytes).trim();
+      continue;
+    }
     if (part.name !== 'shapes' && part.name !== 'data') continue;
     if (part.fileName === undefined || part.fileName.trim() === '') {
       throw new HttpProblem(400, `the "${part.name}" field needs a filename`);
@@ -544,7 +556,7 @@ async function readBatchValidationForm(req: IncomingMessage): Promise<BatchValid
       `batch validation carries more than ${String(MAX_BATCH_FILES)} data files`,
     );
   }
-  return { shapes, data };
+  return { shapes, data, format };
 }
 
 type GraphEditForm = {
@@ -1183,6 +1195,36 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/batch-validate') {
       const form = await readBatchValidationForm(req);
+      if (form.format === 'json') {
+        const reading = await readValidationBatch(form.shapes, form.data, tenant);
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'content-disposition': 'attachment; filename="batch-validation.json"',
+        });
+        res.end(JSON.stringify({ batchValidation: reading }));
+        return;
+      }
+      if (form.format === 'turtle' || form.format === 'jsonld') {
+        const reading = await readValidationBatch(form.shapes, form.data, tenant);
+        const report: MergedValidationReportExport = mergedValidationReportOf(reading, form.format);
+        if (!report.ok) {
+          const detail =
+            report.reason === 'shapes-refused'
+              ? report.refusals.map((refusal) => `${refusal.reason}: ${refusal.detail}`).join('; ')
+              : 'no data file was validated';
+          throw new HttpProblem(422, `batch validation report refused: ${detail}`);
+        }
+        res.writeHead(200, {
+          'content-type': report.mediaType,
+          'content-disposition': `attachment; filename="${report.fileName}"`,
+          'x-cortex-export-format': report.format,
+        });
+        res.end(report.text);
+        return;
+      }
+      if (form.format !== '') {
+        throw new HttpProblem(400, 'format must be "json", "turtle" or "jsonld"');
+      }
       sendHtml(
         res,
         renderBatchValidationPage(await readValidationBatch(form.shapes, form.data, tenant)),

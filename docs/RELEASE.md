@@ -64,6 +64,14 @@ artifact (`deepseek-chat`, `glm-4.6`); a second 500-question dispatch is not req
 release action is the one this repository cannot take alone: set `NPM_TOKEN` and dispatch
 `release.yml` with the chosen version.
 
+The signal is about the matrix; the artifact is frozen separately. `tools/release-candidate.mjs`
+packs the seven packages (`pnpm pack`), records each tarball's canonical content digest (per-file
+SHA-256 over the sorted unpacked entries with the packed `package.json` key-sorted), file count
+and unpacked byte size beside the signal, and writes the manifest to
+`cortex-docs/evidence/release-candidate-0.1.0.json`; `--check` re-derives it and fails on one moved
+file or a red signal. `docs/RELEASE-CANDIDATE.md` describes what that manifest freezes and what it
+deliberately does not.
+
 `pnpm typecheck` must leave `dist` as `pnpm build` wrote it. `cortex-eval`'s `typecheck` runs its own
 `pnpm build` first -- a clean `tsconfig.build.json` emit, so the bench project never resolves a stale
 declaration -- and then two `--noEmit` passes; every other package's `typecheck` is `--noEmit` throughout.
