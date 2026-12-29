@@ -15,11 +15,16 @@ export { openQueueFile } from './store.js';
 export type { QueueStore } from './store.js';
 export {
   DEFAULT_PORTAL_REALM,
+  DEFAULT_PORTAL_SCOPES,
   assertPortalBinding,
+  authenticatePortal,
   authorizePortal,
+  hasPortalScope,
   portalChallenge,
 } from './auth.js';
-export type { PortalAuth, PortalCredential } from './auth.js';
+export type { PortalAuth, PortalCredential, PortalIdentity, PortalScope } from './auth.js';
+export { createRateLimiter } from './limits.js';
+export type { PortalLimits, RateLimitVerdict, RateLimiter } from './limits.js';
 export { openCardFile } from './card-store.js';
 export type { CardStore } from './card-store.js';
 export {

@@ -352,8 +352,12 @@ export function xtmOf(chunks: readonly NormalisedChunk[]): XtmProjection {
  * XTM construct is still an accepted reading with empty lists and `otherChunks` naming what was
  * there.
  */
-export async function readXtm(fileName: string, bytes: Uint8Array): Promise<XtmReading> {
-  const read = await readStructured('readXtm', fileName, bytes, 'xtm');
+export async function readXtm(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<XtmReading> {
+  const read = await readStructured('readXtm', fileName, bytes, 'xtm', tenant);
   if (!read.ok) return Object.freeze({ ok: false, fileName, refusals: read.refusals });
   const projection = xtmOf(read.chunks);
   return Object.freeze({

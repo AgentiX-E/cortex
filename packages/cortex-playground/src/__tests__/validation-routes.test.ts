@@ -246,4 +246,30 @@ describe('validation routes', () => {
       error: 'validation needs both a "shapes" file and a "data" file',
     });
   });
+
+  it('downloads the report as a JSON attachment when the form asks for format=json', async () => {
+    const server = await serve();
+    const form = await fetch(`${server.url}/validate`);
+    expect(await form.text()).toContain('<select name="format">');
+
+    const response = await postRaw(
+      `${server.url}/validate`,
+      rawForm(
+        rawPart('format', 'json'),
+        rawPart('shapes', SHAPES_TTL, 'shapes.ttl'),
+        rawPart('data', BAD_DATA, 'data.ttl'),
+      ),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    expect(response.headers.get('content-disposition')).toBe(
+      'attachment; filename="validation-report.json"',
+    );
+    const payload = (await response.json()) as {
+      validation: { ok: boolean; tenant: string; conforms: boolean };
+    };
+    expect(payload.validation.ok).toBe(true);
+    expect(payload.validation.tenant).toBe('portal');
+    expect(payload.validation.conforms).toBe(false);
+  });
 });

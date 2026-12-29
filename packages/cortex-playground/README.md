@@ -5,7 +5,7 @@ idempotent human approvals, the AG-UI run surface that carries an approval pause
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
 person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
-warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext page and DSN descriptor inspection views, server-side SVG drawings (a SKOS concept tree, an XTM topic map and a SHACL validation report), a two-file SHACL validation page, a universal chunk inspector, an optional HTTP Basic gate, an upload-to-export conversion route,
+warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext page and DSN descriptor inspection views, server-side SVG drawings (a SKOS concept tree, an XTM topic map and a SHACL validation report), a two-file SHACL validation page, a universal chunk inspector, a batch upload page, an optional HTTP Basic gate with scoped credentials, tenant marking and rate limits, an upload-to-export conversion route,
 and — on the `./node` subpath — a file backed approval queue and card store plus an HTTP/SSE server
 that serves the capability map, upload readings, the memory-card replica, knowledge questions,
 ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext and DSN readings, the SHACL validation report, the chunk reading, upload conversion
@@ -206,7 +206,7 @@ SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` 
 uploaded CSV tables to triples) and `POST /api/r2rml?name=` answers `{r2rml}`; `GET`/`POST /okf`
 serve the OKF concept page (form and multipart result) and `POST /api/okf?name=` answers `{okf}`; `GET`/`POST /rif`
 serve the RIF rules page (form and multipart result) and `POST /api/rif?name=` answers `{rif}`; `GET`/`POST /swrl`
-serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`; `GET`/`POST /wikitext` serve the Wikitext page (form and multipart result) and `POST /api/wikitext?name=` answers `{wikitext}`; `GET`/`POST /dsn` serve the DSN descriptor page (form and multipart result) and `POST /api/dsn?name=` answers `{dsn}`; `GET`/`POST /validate` serve the SHACL validation form (multipart `shapes` and `data` fields) and the rendered validation report, and `POST /api/validate` answers `{validation}` from the same two-file multipart body; `GET`/`POST /chunks` serve the chunk inspector (form and multipart result) and `POST /api/chunks?name=` answers `{reading}`. When `auth` is passed to `createPlaygroundHandler` or `startPlaygroundServer`, every route answers 401 with a `WWW-Authenticate: Basic` challenge until a configured credential is presented, and a non-loopback host without `auth` is refused at start. The root
+serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`; `GET`/`POST /wikitext` serve the Wikitext page (form and multipart result) and `POST /api/wikitext?name=` answers `{wikitext}`; `GET`/`POST /dsn` serve the DSN descriptor page (form and multipart result) and `POST /api/dsn?name=` answers `{dsn}`; `GET`/`POST /validate` serve the SHACL validation form (multipart `shapes` and `data` fields) and the rendered validation report, and `POST /api/validate` answers `{validation}` from the same two-file multipart body; `GET`/`POST /chunks` serve the chunk inspector (form and multipart result) and `POST /api/chunks?name=` answers `{reading}`; `GET`/`POST /batch` serve the batch upload page (form and multipart result over one or more `file` parts) and `POST /api/batch` answers `{batch}`; a `format=json` form field on `POST /validate` answers the report as a JSON attachment (`validation-report.json`) instead of the page. When `auth` is passed to `createPlaygroundHandler` or `startPlaygroundServer`, every route answers 401 with a `WWW-Authenticate: Basic` challenge until a configured credential is presented; a credential may carry `scopes` (`read` for `GET`/`HEAD`, `write` for every other method) and a `tenant`, and a missing scope answers 403. When `limits` is passed, each caller (the credential's user, or the anonymous bucket) is admitted `requests` times per `windowMs` and then answered 429 with `Retry-After`. A non-loopback host without `auth` is refused at start. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -778,3 +778,50 @@ chosen because the portal is script-free: a browser sends the header after the c
 following navigation and form submission, and API clients send the same header. Without `auth` the
 loopback development portal stays open, but `startPlaygroundServer` refuses any host other than
 `127.0.0.1`, `::1` or `localhost`. There are no scopes or per-tenant marking yet.
+
+## Batch uploads
+
+`src/batch.ts` (`readBatch`, `batchComponent`, `MAX_BATCH_FILES = 12`) reads several files in one
+request by running `readUpload` over each in order and keeping every per-file reading unchanged, so
+a refused file still names its own reason and a decoded file still reports its format, chunks,
+anchors and optional table shape. The batch reading carries the tenant and the collection counts
+(`accepted`, `refused`, `chunks`); an empty batch or one past the cap throws
+(`readBatch needs at least one file`, `readBatch accepts at most 12 files`). `renderBatchPage`
+prints the closed summary and one `<li>` per file with its escaped name, verdict badge, format,
+counts, table shape and refusal list; file names never enter the component tree.
+`renderBatchFormPage` is the no-script multi-file form, and the studio navigation links to
+`/batch`. The routes are `GET`/`POST /batch` and `POST /api/batch` (multipart `file` parts; a
+non-multipart body, a part without a filename, a body without any `file` part and a body past 12
+files are each a named 400).
+
+## Scoped credentials, tenant marking and rate limits
+
+`PortalCredential` carries two optional fields. `scopes` (`'read'` / `'write'`, default both)
+limits the credential to the matching half of the surface: `GET` and `HEAD` need `read`, every
+other method needs `write`, and a missing scope answers `403` with
+`{ error: 'the credential lacks the "write" scope' }` (or `"read"`). `tenant` is the label every
+ingestion through that credential is marked with; when it is absent or blank the user name is used,
+and an open server without `auth` reads as `portal`. `authenticatePortal(auth, header)` resolves
+`{ user, tenant, scopes }`, `authorizePortal` stays as its boolean form, `hasPortalScope` answers
+membership, and `DEFAULT_PORTAL_SCOPES` names the fallback list. The readers (`readUpload`,
+`readChunks`, `readValidation`, `convertUpload`, `readBatch` and the format readers) take an
+optional tenant argument resolved through `portalTenant` (`src/tenant.ts`), and their accepted
+readings carry the resolved `tenant`; the server passes the authenticated identity's tenant on
+every route.
+
+`src/node/limits.ts` exports `createRateLimiter(limits, now?)`, a per-key fixed window over
+`{ requests, windowMs }`: the first `requests` calls inside a window are admitted with the
+remaining budget, the next answers `{ allowed: false, retryAfterSeconds }` (whole seconds until the
+slice ends, never zero), and the window slides from the caller's first request rather than a clock
+boundary. A non-positive or non-integer count and a non-positive or non-finite window throw at
+construction. `PlaygroundServerOptions.limits` applies the limiter to every route keyed by the
+authenticated user (or `anonymous` without a gate); a refused request answers `429` with a
+`Retry-After` header and `{ error: 'rate limit exceeded' }`.
+
+## Validation report download
+
+`POST /validate` accepts a `format` field in its multipart body. `format=json` answers the
+validation reading as `application/json` with `Content-Disposition: attachment;
+filename="validation-report.json"` (`{ validation }`), so a browser form can download the report
+the form page's `Answer` select names; any other value renders the HTML report page. The report is
+the same reading the API returns, with `tenant` naming the credential's label.

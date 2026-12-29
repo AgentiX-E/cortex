@@ -232,8 +232,9 @@ export function vocabularyOf(chunks: readonly NormalisedChunk[]): VocabularyProj
 export async function readVocabulary(
   fileName: string,
   bytes: Uint8Array,
+  tenant?: string,
 ): Promise<VocabularyReading> {
-  const read = await readStructured('readVocabulary', fileName, bytes, 'vocabulary');
+  const read = await readStructured('readVocabulary', fileName, bytes, 'vocabulary', tenant);
   if (!read.ok) return Object.freeze({ ok: false, fileName, refusals: read.refusals });
   const projection = vocabularyOf(read.chunks);
   return Object.freeze({

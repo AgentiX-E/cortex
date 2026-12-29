@@ -381,8 +381,12 @@ export function clifOf(chunks: readonly NormalisedChunk[]): ClifProjection {
  * to no Common Logic construct is still an accepted reading with empty lists and `otherChunks`
  * naming what was there.
  */
-export async function readClif(fileName: string, bytes: Uint8Array): Promise<ClifReading> {
-  const read = await readStructured('readClif', fileName, bytes, 'clif');
+export async function readClif(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<ClifReading> {
+  const read = await readStructured('readClif', fileName, bytes, 'clif', tenant);
   if (!read.ok) return Object.freeze({ ok: false, fileName, refusals: read.refusals });
   const projection = clifOf(read.chunks);
   return Object.freeze({

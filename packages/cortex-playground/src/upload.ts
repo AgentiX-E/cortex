@@ -11,6 +11,7 @@
 import { ingest } from '@agentix-e/cortex-io';
 import type { NormalisedChunk, Refusal, TableCatalog } from '@agentix-e/cortex-io';
 import type { TreeNode } from './components.js';
+import { portalTenant } from './tenant.js';
 
 /** The chunk kinds a reading counts, in the order the SPI declares them. */
 const CHUNK_KINDS: readonly string[] = ['block', 'turn', 'row', 'symbol'];
@@ -41,6 +42,7 @@ export type UploadTable = {
 export type UploadAccepted = {
   readonly ok: true;
   readonly fileName: string;
+  readonly tenant: string;
   readonly formatId: string;
   readonly formatVersion: string;
   readonly sourceHash: string;
@@ -102,15 +104,20 @@ function tableOf(table: TableCatalog): UploadTable {
  * be decoded is an outcome and returns a rejected reading, because "this file did not decode" is
  * something a portal shows a person and not something it crashes on.
  */
-export async function readUpload(fileName: string, bytes: Uint8Array): Promise<UploadReading> {
+export async function readUpload(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<UploadReading> {
   if (typeof fileName !== 'string' || fileName.trim() === '') {
     throw new Error('readUpload needs a non-blank file name');
   }
   if (!(bytes instanceof Uint8Array)) {
     throw new Error('readUpload needs the file bytes as a Uint8Array');
   }
+  const resolvedTenant = portalTenant(tenant);
   const outcome = await ingest(
-    { uri: fileName, tenant: 'portal', workspace: 'upload' },
+    { uri: fileName, tenant: resolvedTenant, workspace: 'upload' },
     { readSource: async () => bytes },
   );
   if (!outcome.ok) {
@@ -125,6 +132,7 @@ export async function readUpload(fileName: string, bytes: Uint8Array): Promise<U
   return Object.freeze({
     ok: true,
     fileName,
+    tenant: resolvedTenant,
     formatId: bundle.formatId,
     formatVersion: bundle.formatVersion,
     sourceHash: bundle.sourceHash,

@@ -48,6 +48,8 @@ import type { ApprovalDecision } from '../approval.js';
 import { forgetCard, mergeCardReplicas, parseCardReplica, putCard } from '../cards.js';
 import type { CardReplica } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
+import { MAX_BATCH_FILES, readBatch } from '../batch.js';
+import type { BatchUpload } from '../batch.js';
 import {
   renderBiopaxPage,
   renderRulemlPage,
@@ -64,6 +66,7 @@ import {
   renderUploadPage,
   renderValidationPage,
   renderChunksPage,
+  renderBatchPage,
   renderVocabularyPage,
   renderXtmPage,
 } from '../portal.js';
@@ -83,6 +86,7 @@ import {
   renderVocabularyFormPage,
   renderValidationFormPage,
   renderChunksFormPage,
+  renderBatchFormPage,
   renderXtmFormPage,
 } from '../studio.js';
 import { askKnowledge } from '../qa.js';
@@ -106,8 +110,16 @@ import { readUpload } from '../upload.js';
 import { readValidation } from '../validation.js';
 import { readChunks } from '../chunks.js';
 import { convertUpload } from '../transfer.js';
-import { assertPortalBinding, authorizePortal, portalChallenge } from './auth.js';
-import type { PortalAuth } from './auth.js';
+import {
+  assertPortalBinding,
+  authenticatePortal,
+  hasPortalScope,
+  portalChallenge,
+} from './auth.js';
+import type { PortalAuth, PortalScope } from './auth.js';
+import { createRateLimiter } from './limits.js';
+import type { PortalLimits } from './limits.js';
+import { portalTenant } from '../tenant.js';
 import { parseMultipart } from './multipart.js';
 import type { MultipartPart, MultipartReading } from './multipart.js';
 import { enqueueApproval, resolveApproval } from '../queue.js';
@@ -130,6 +142,12 @@ export type PlaygroundServerOptions = {
    * `startPlaygroundServer` allows only on a loopback host.
    */
   readonly auth?: PortalAuth;
+  /**
+   * Optional per-caller rate limit over every route: `requests` admitted per `windowMs`, keyed
+   * by the authenticated user (or the anonymous bucket when no gate is configured). A refused
+   * request is answered 429 with `Retry-After`. Absent, no limit is applied.
+   */
+  readonly limits?: PortalLimits;
   /** Returns the current instant as an ISO-8601 string; defaults to the system clock. */
   readonly now?: () => string;
 };
@@ -263,6 +281,7 @@ function requireUploadFile(form: StudioForm): { fileName: string; bytes: Uint8Ar
 async function readValidationUploads(req: IncomingMessage): Promise<{
   shapes: { fileName: string; bytes: Uint8Array };
   data: { fileName: string; bytes: Uint8Array };
+  format: string;
 }> {
   const parsed: MultipartReading = parseMultipart(
     req.headers['content-type'],
@@ -270,7 +289,12 @@ async function readValidationUploads(req: IncomingMessage): Promise<{
   );
   if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
   const found = new Map<string, { fileName: string; bytes: Uint8Array }>();
+  let format = '';
   for (const part of parsed.parts) {
+    if (part.name === 'format') {
+      format = new TextDecoder('utf-8').decode(part.bytes).trim();
+      continue;
+    }
     if (part.name !== 'shapes' && part.name !== 'data') continue;
     if (part.fileName === undefined || part.fileName.trim() === '') {
       throw new HttpProblem(400, `the "${part.name}" field needs a filename`);
@@ -285,7 +309,35 @@ async function readValidationUploads(req: IncomingMessage): Promise<{
   if (shapes === undefined || data === undefined) {
     throw new HttpProblem(400, 'validation needs both a "shapes" file and a "data" file');
   }
-  return { shapes, data };
+  return { shapes, data, format };
+}
+
+/**
+ * Read a batch upload: one multipart body carrying one or more `file` parts. Parts under other
+ * names are ignored; a part without a filename, a body with no `file` part and a body past
+ * {@link MAX_BATCH_FILES} are each refused by name.
+ */
+async function readBatchUploads(req: IncomingMessage): Promise<readonly BatchUpload[]> {
+  const parsed: MultipartReading = parseMultipart(
+    req.headers['content-type'],
+    new Uint8Array(await readBody(req)),
+  );
+  if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
+  const files: BatchUpload[] = [];
+  for (const part of parsed.parts) {
+    if (part.name !== 'file') continue;
+    if (part.fileName === undefined || part.fileName.trim() === '') {
+      throw new HttpProblem(400, 'the "file" field needs a filename');
+    }
+    files.push({ fileName: part.fileName, bytes: part.bytes });
+  }
+  if (files.length === 0) {
+    throw new HttpProblem(400, 'the form needs at least one "file" field');
+  }
+  if (files.length > MAX_BATCH_FILES) {
+    throw new HttpProblem(400, `batch carries more than ${String(MAX_BATCH_FILES)} files`);
+  }
+  return files;
 }
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
@@ -415,7 +467,8 @@ function resolveExport(
 export function createPlaygroundHandler(
   options: PlaygroundServerOptions,
 ): (req: IncomingMessage, res: ServerResponse) => void {
-  const { tiles, approvalKey, store, cards, auth } = options;
+  const { tiles, approvalKey, store, cards, auth, limits } = options;
+  const limiter = limits === undefined ? undefined : createRateLimiter(limits);
   const now = options.now ?? (() => new Date().toISOString());
   const page = renderPortalPage({
     title: 'Cortex playground',
@@ -430,7 +483,9 @@ export function createPlaygroundHandler(
     const url = new URL(req.url as string, 'http://127.0.0.1');
     const path = url.pathname;
 
-    if (auth !== undefined && !authorizePortal(auth, req.headers.authorization)) {
+    const identity =
+      auth === undefined ? undefined : authenticatePortal(auth, req.headers.authorization);
+    if (auth !== undefined && identity === undefined) {
       res.writeHead(401, {
         'content-type': 'application/json; charset=utf-8',
         'www-authenticate': portalChallenge(auth),
@@ -438,6 +493,23 @@ export function createPlaygroundHandler(
       res.end(JSON.stringify({ error: 'authentication required' }));
       return;
     }
+    const required: PortalScope = method === 'GET' || method === 'HEAD' ? 'read' : 'write';
+    if (identity !== undefined && !hasPortalScope(identity, required)) {
+      sendJson(res, 403, { error: `the credential lacks the "${required}" scope` });
+      return;
+    }
+    if (limiter !== undefined) {
+      const verdict = limiter(identity === undefined ? 'anonymous' : identity.user);
+      if (!verdict.allowed) {
+        res.writeHead(429, {
+          'content-type': 'application/json; charset=utf-8',
+          'retry-after': String(verdict.retryAfterSeconds),
+        });
+        res.end(JSON.stringify({ error: 'rate limit exceeded' }));
+        return;
+      }
+    }
+    const tenant = portalTenant(identity?.tenant);
     if (method === 'GET' && path === '/') {
       sendHtml(res, page);
       return;
@@ -448,7 +520,16 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/upload') {
       const file = requireUploadFile(await readStudioForm(req));
-      sendHtml(res, renderUploadPage(await readUpload(file.fileName, file.bytes)));
+      sendHtml(res, renderUploadPage(await readUpload(file.fileName, file.bytes, tenant)));
+      return;
+    }
+    if (method === 'GET' && path === '/batch') {
+      sendHtml(res, renderBatchFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/batch') {
+      const files = await readBatchUploads(req);
+      sendHtml(res, renderBatchPage(await readBatch(files, tenant)));
       return;
     }
     if (method === 'GET' && path === '/chunks') {
@@ -457,13 +538,13 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/chunks') {
       const file = requireUploadFile(await readStudioForm(req));
-      sendHtml(res, renderChunksPage(await readChunks(file.fileName, file.bytes)));
+      sendHtml(res, renderChunksPage(await readChunks(file.fileName, file.bytes, tenant)));
       return;
     }
     if (method === 'POST' && path === '/convert') {
       const form = await readStudioForm(req);
       const file = requireUploadFile(form);
-      const converted = await convertUpload(file.fileName, file.bytes);
+      const converted = await convertUpload(file.fileName, file.bytes, tenant);
       const refused = (detail: string): void => {
         res.writeHead(422, { 'content-type': 'text/html; charset=utf-8' });
         res.end(renderStudioErrorPage(detail));
@@ -529,7 +610,7 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/vocabulary') {
       const file = requireUploadFile(await readStudioForm(req));
-      sendHtml(res, renderVocabularyPage(await readVocabulary(file.fileName, file.bytes)));
+      sendHtml(res, renderVocabularyPage(await readVocabulary(file.fileName, file.bytes, tenant)));
       return;
     }
     if (method === 'GET' && path === '/shapes') {
@@ -538,7 +619,7 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/shapes') {
       const file = requireUploadFile(await readStudioForm(req));
-      sendHtml(res, renderShapesPage(await readShapes(file.fileName, file.bytes)));
+      sendHtml(res, renderShapesPage(await readShapes(file.fileName, file.bytes, tenant)));
       return;
     }
     if (method === 'GET' && path === '/okf') {
@@ -547,7 +628,7 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/okf') {
       const file = requireUploadFile(await readStudioForm(req));
-      sendHtml(res, renderOkfPage(await readOkf(file.fileName, file.bytes)));
+      sendHtml(res, renderOkfPage(await readOkf(file.fileName, file.bytes, tenant)));
       return;
     }
     if (method === 'GET' && path === '/rif') {
@@ -556,7 +637,7 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/rif') {
       const file = requireUploadFile(await readStudioForm(req));
-      sendHtml(res, renderRifPage(await readRif(file.fileName, file.bytes)));
+      sendHtml(res, renderRifPage(await readRif(file.fileName, file.bytes, tenant)));
       return;
     }
     if (method === 'GET' && path === '/swrl') {
@@ -565,7 +646,7 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/swrl') {
       const file = requireUploadFile(await readStudioForm(req));
-      sendHtml(res, renderSwrlPage(await readSwrl(file.fileName, file.bytes)));
+      sendHtml(res, renderSwrlPage(await readSwrl(file.fileName, file.bytes, tenant)));
       return;
     }
     if (method === 'GET' && path === '/xtm') {
@@ -574,7 +655,7 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/xtm') {
       const file = requireUploadFile(await readStudioForm(req));
-      sendHtml(res, renderXtmPage(await readXtm(file.fileName, file.bytes)));
+      sendHtml(res, renderXtmPage(await readXtm(file.fileName, file.bytes, tenant)));
       return;
     }
     if (method === 'GET' && path === '/clif') {
@@ -583,7 +664,7 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/clif') {
       const file = requireUploadFile(await readStudioForm(req));
-      sendHtml(res, renderClifPage(await readClif(file.fileName, file.bytes)));
+      sendHtml(res, renderClifPage(await readClif(file.fileName, file.bytes, tenant)));
       return;
     }
     if (method === 'GET' && path === '/biopax') {
@@ -592,7 +673,7 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/biopax') {
       const file = requireUploadFile(await readStudioForm(req));
-      sendHtml(res, renderBiopaxPage(await readBiopax(file.fileName, file.bytes)));
+      sendHtml(res, renderBiopaxPage(await readBiopax(file.fileName, file.bytes, tenant)));
       return;
     }
 
@@ -602,7 +683,7 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/ruleml') {
       const file = requireUploadFile(await readStudioForm(req));
-      sendHtml(res, renderRulemlPage(await readRuleml(file.fileName, file.bytes)));
+      sendHtml(res, renderRulemlPage(await readRuleml(file.fileName, file.bytes, tenant)));
       return;
     }
     if (method === 'GET' && path === '/wikitext') {
@@ -611,7 +692,7 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/wikitext') {
       const file = requireUploadFile(await readStudioForm(req));
-      sendHtml(res, renderWikitextPage(await readWikitext(file.fileName, file.bytes)));
+      sendHtml(res, renderWikitextPage(await readWikitext(file.fileName, file.bytes, tenant)));
       return;
     }
     if (method === 'GET' && path === '/dsn') {
@@ -620,7 +701,7 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/dsn') {
       const file = requireUploadFile(await readStudioForm(req));
-      sendHtml(res, renderDsnPage(await readDsn(file.fileName, file.bytes)));
+      sendHtml(res, renderDsnPage(await readDsn(file.fileName, file.bytes, tenant)));
       return;
     }
     if (method === 'GET' && path === '/r2rml') {
@@ -630,10 +711,10 @@ export function createPlaygroundHandler(
     if (method === 'POST' && path === '/r2rml') {
       const form = await readStudioForm(req);
       const file = requireUploadFile(form);
-      const reading = await readR2rml(file.fileName, file.bytes);
+      const reading = await readR2rml(file.fileName, file.bytes, tenant);
       let lift: R2rmlLift | undefined;
       if (form.tables.length > 0) {
-        const tables = await readR2rmlTables(form.tables.map(tableUploadOf));
+        const tables = await readR2rmlTables(form.tables.map(tableUploadOf), tenant);
         if (!tables.ok) {
           const detail = tables.refusals
             .map((refusal) => `${refusal.reason}: ${refusal.detail}`)
@@ -651,7 +732,16 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/validate') {
       const files = await readValidationUploads(req);
-      sendHtml(res, renderValidationPage(await readValidation(files.shapes, files.data)));
+      const reading = await readValidation(files.shapes, files.data, tenant);
+      if (files.format === 'json') {
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'content-disposition': 'attachment; filename="validation-report.json"',
+        });
+        res.end(JSON.stringify({ validation: reading }));
+        return;
+      }
+      sendHtml(res, renderValidationPage(reading));
       return;
     }
     if (method === 'GET' && path === '/api/capabilities') {
@@ -668,8 +758,13 @@ export function createPlaygroundHandler(
         throw new HttpProblem(400, 'upload needs a non-blank name query parameter');
       }
       const bytes = new Uint8Array(await readBody(req));
-      const reading = await readUpload(name, bytes);
+      const reading = await readUpload(name, bytes, tenant);
       sendJson(res, 200, { reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/batch') {
+      const files = await readBatchUploads(req);
+      sendJson(res, 200, { batch: await readBatch(files, tenant) });
       return;
     }
     if (method === 'POST' && path === '/api/chunks') {
@@ -678,7 +773,7 @@ export function createPlaygroundHandler(
         throw new HttpProblem(400, 'chunks needs a non-blank name query parameter');
       }
       const bytes = new Uint8Array(await readBody(req));
-      const reading = await readChunks(name, bytes);
+      const reading = await readChunks(name, bytes, tenant);
       sendJson(res, 200, { reading });
       return;
     }
@@ -713,7 +808,7 @@ export function createPlaygroundHandler(
       if (name === null || name.trim() === '') {
         throw new HttpProblem(400, 'vocabulary needs a non-blank name query parameter');
       }
-      const reading = await readVocabulary(name, new Uint8Array(await readBody(req)));
+      const reading = await readVocabulary(name, new Uint8Array(await readBody(req)), tenant);
       sendJson(res, 200, { vocabulary: reading });
       return;
     }
@@ -722,7 +817,7 @@ export function createPlaygroundHandler(
       if (name === null || name.trim() === '') {
         throw new HttpProblem(400, 'shapes needs a non-blank name query parameter');
       }
-      const reading = await readShapes(name, new Uint8Array(await readBody(req)));
+      const reading = await readShapes(name, new Uint8Array(await readBody(req)), tenant);
       sendJson(res, 200, { shapes: reading });
       return;
     }
@@ -731,7 +826,7 @@ export function createPlaygroundHandler(
       if (name === null || name.trim() === '') {
         throw new HttpProblem(400, 'okf needs a non-blank name query parameter');
       }
-      const reading = await readOkf(name, new Uint8Array(await readBody(req)));
+      const reading = await readOkf(name, new Uint8Array(await readBody(req)), tenant);
       sendJson(res, 200, { okf: reading });
       return;
     }
@@ -740,7 +835,7 @@ export function createPlaygroundHandler(
       if (name === null || name.trim() === '') {
         throw new HttpProblem(400, 'rif needs a non-blank name query parameter');
       }
-      const reading = await readRif(name, new Uint8Array(await readBody(req)));
+      const reading = await readRif(name, new Uint8Array(await readBody(req)), tenant);
       sendJson(res, 200, { rif: reading });
       return;
     }
@@ -749,7 +844,7 @@ export function createPlaygroundHandler(
       if (name === null || name.trim() === '') {
         throw new HttpProblem(400, 'swrl needs a non-blank name query parameter');
       }
-      const reading = await readSwrl(name, new Uint8Array(await readBody(req)));
+      const reading = await readSwrl(name, new Uint8Array(await readBody(req)), tenant);
       sendJson(res, 200, { swrl: reading });
       return;
     }
@@ -758,7 +853,7 @@ export function createPlaygroundHandler(
       if (name === null || name.trim() === '') {
         throw new HttpProblem(400, 'xtm needs a non-blank name query parameter');
       }
-      const reading = await readXtm(name, new Uint8Array(await readBody(req)));
+      const reading = await readXtm(name, new Uint8Array(await readBody(req)), tenant);
       sendJson(res, 200, { xtm: reading });
       return;
     }
@@ -767,7 +862,7 @@ export function createPlaygroundHandler(
       if (name === null || name.trim() === '') {
         throw new HttpProblem(400, 'clif needs a non-blank name query parameter');
       }
-      const reading = await readClif(name, new Uint8Array(await readBody(req)));
+      const reading = await readClif(name, new Uint8Array(await readBody(req)), tenant);
       sendJson(res, 200, { clif: reading });
       return;
     }
@@ -776,7 +871,7 @@ export function createPlaygroundHandler(
       if (name === null || name.trim() === '') {
         throw new HttpProblem(400, 'biopax needs a non-blank name query parameter');
       }
-      const reading = await readBiopax(name, new Uint8Array(await readBody(req)));
+      const reading = await readBiopax(name, new Uint8Array(await readBody(req)), tenant);
       sendJson(res, 200, { biopax: reading });
       return;
     }
@@ -786,7 +881,7 @@ export function createPlaygroundHandler(
       if (name === null || name.trim() === '') {
         throw new HttpProblem(400, 'ruleml needs a non-blank name query parameter');
       }
-      const reading = await readRuleml(name, new Uint8Array(await readBody(req)));
+      const reading = await readRuleml(name, new Uint8Array(await readBody(req)), tenant);
       sendJson(res, 200, { ruleml: reading });
       return;
     }
@@ -795,7 +890,7 @@ export function createPlaygroundHandler(
       if (name === null || name.trim() === '') {
         throw new HttpProblem(400, 'wikitext needs a non-blank name query parameter');
       }
-      const reading = await readWikitext(name, new Uint8Array(await readBody(req)));
+      const reading = await readWikitext(name, new Uint8Array(await readBody(req)), tenant);
       sendJson(res, 200, { wikitext: reading });
       return;
     }
@@ -804,13 +899,13 @@ export function createPlaygroundHandler(
       if (name === null || name.trim() === '') {
         throw new HttpProblem(400, 'dsn needs a non-blank name query parameter');
       }
-      const reading = await readDsn(name, new Uint8Array(await readBody(req)));
+      const reading = await readDsn(name, new Uint8Array(await readBody(req)), tenant);
       sendJson(res, 200, { dsn: reading });
       return;
     }
     if (method === 'POST' && path === '/api/validate') {
       const files = await readValidationUploads(req);
-      const validation = await readValidation(files.shapes, files.data);
+      const validation = await readValidation(files.shapes, files.data, tenant);
       sendJson(res, 200, { validation });
       return;
     }
@@ -819,7 +914,7 @@ export function createPlaygroundHandler(
       if (name === null || name.trim() === '') {
         throw new HttpProblem(400, 'r2rml needs a non-blank name query parameter');
       }
-      const reading = await readR2rml(name, new Uint8Array(await readBody(req)));
+      const reading = await readR2rml(name, new Uint8Array(await readBody(req)), tenant);
       sendJson(res, 200, { r2rml: reading });
       return;
     }
@@ -840,7 +935,7 @@ export function createPlaygroundHandler(
       if (name === null || name.trim() === '') {
         throw new HttpProblem(400, 'convert needs a non-blank name query parameter');
       }
-      const converted = await convertUpload(name, new Uint8Array(await readBody(req)));
+      const converted = await convertUpload(name, new Uint8Array(await readBody(req)), tenant);
       if (!converted.ok) {
         const detail = converted.refusals
           .map((refusal) => `${refusal.reason}: ${refusal.detail}`)

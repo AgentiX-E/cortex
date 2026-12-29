@@ -10,12 +10,14 @@
 
 import { ingest } from '@agentix-e/cortex-io';
 import type { NormalisedChunk, Refusal } from '@agentix-e/cortex-io';
+import { portalTenant } from './tenant.js';
 import type { UploadRefusal } from './upload.js';
 
 /** One decoded upload as a chunk-oriented view sees it. */
 export type StructuredReading =
   | {
       readonly ok: true;
+      readonly tenant: string;
       readonly formatId: string;
       readonly chunks: readonly NormalisedChunk[];
       readonly refusals: readonly UploadRefusal[];
@@ -41,6 +43,7 @@ export async function readStructured(
   fileName: string,
   bytes: Uint8Array,
   workspace: string,
+  tenant?: string,
 ): Promise<StructuredReading> {
   if (typeof fileName !== 'string' || fileName.trim() === '') {
     throw new Error(`${operation} needs a non-blank file name`);
@@ -48,8 +51,9 @@ export async function readStructured(
   if (!(bytes instanceof Uint8Array)) {
     throw new Error(`${operation} needs the file bytes as a Uint8Array`);
   }
+  const resolvedTenant = portalTenant(tenant);
   const outcome = await ingest(
-    { uri: fileName, tenant: 'portal', workspace },
+    { uri: fileName, tenant: resolvedTenant, workspace },
     { readSource: async () => bytes },
   );
   if (!outcome.ok) {
@@ -60,6 +64,7 @@ export async function readStructured(
   }
   return Object.freeze({
     ok: true,
+    tenant: resolvedTenant,
     formatId: outcome.bundle.formatId,
     chunks: outcome.bundle.chunks,
     refusals: Object.freeze(outcome.bundle.refusals.map(refusalOf)),

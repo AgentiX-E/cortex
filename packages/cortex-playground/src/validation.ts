@@ -43,6 +43,7 @@ import type { NormalisedChunk } from '@agentix-e/cortex-io';
 import { codePointCompare, readShapesGraph, validateShapes } from '@agentix-e/cortex-core/ontology';
 import type { Term, ValidationReport, ValidationResult } from '@agentix-e/cortex-core/ontology';
 
+import { portalTenant } from './tenant.js';
 import { toExportInput } from './transfer.js';
 import type { UploadRefusal } from './upload.js';
 
@@ -93,6 +94,7 @@ export type ShapeFocusView = {
 export type ValidationReading =
   | {
       readonly ok: true;
+      readonly tenant: string;
       readonly shapesFileName: string;
       readonly dataFileName: string;
       readonly shapesFormat: string;
@@ -156,7 +158,11 @@ function refusedReading(
  * report is the kernel's own: `readShapesGraph` keeps the predicates it could not interpret in
  * `ignored`, and `validateShapes` decides `conforms`.
  */
-export function validationOf(shapes: ValidationInput, data: ValidationInput): ValidationReading {
+export function validationOf(
+  shapes: ValidationInput,
+  data: ValidationInput,
+  tenant?: string,
+): ValidationReading {
   const shapesGraph = toExportInput(shapes.chunks);
   if (shapesGraph === undefined || shapesGraph.kind !== 'graph') {
     return refusedReading(shapes.fileName, data.fileName, [
@@ -182,6 +188,7 @@ export function validationOf(shapes: ValidationInput, data: ValidationInput): Va
     .sort((a, b) => codePointCompare(a.shape, b.shape));
   return {
     ok: true,
+    tenant: portalTenant(tenant),
     shapesFileName: shapes.fileName,
     dataFileName: data.fileName,
     shapesFormat: shapes.formatId,
@@ -207,9 +214,9 @@ type DecodedGraph =
   | { readonly ok: true; readonly input: ValidationInput }
   | { readonly ok: false; readonly refusals: readonly UploadRefusal[] };
 
-async function decodeUpload(upload: ValidationUpload): Promise<DecodedGraph> {
+async function decodeUpload(upload: ValidationUpload, tenant: string): Promise<DecodedGraph> {
   const outcome = await ingest(
-    { uri: upload.fileName, tenant: 'portal', workspace: 'validate' },
+    { uri: upload.fileName, tenant, workspace: 'validate' },
     { readSource: async () => upload.bytes, adapters: RDF_REGISTRY },
   );
   if (!outcome.ok) {
@@ -235,10 +242,12 @@ async function decodeUpload(upload: ValidationUpload): Promise<DecodedGraph> {
 export async function readValidation(
   shapes: ValidationUpload,
   data: ValidationUpload,
+  tenant?: string,
 ): Promise<ValidationReading> {
   checkUpload(shapes);
   checkUpload(data);
-  const shapesGraph = await decodeUpload(shapes);
+  const resolvedTenant = portalTenant(tenant);
+  const shapesGraph = await decodeUpload(shapes, resolvedTenant);
   if (!shapesGraph.ok) {
     return refusedReading(
       shapes.fileName,
@@ -249,7 +258,7 @@ export async function readValidation(
       })),
     );
   }
-  const dataGraph = await decodeUpload(data);
+  const dataGraph = await decodeUpload(data, resolvedTenant);
   if (!dataGraph.ok) {
     return refusedReading(
       shapes.fileName,
@@ -260,5 +269,5 @@ export async function readValidation(
       })),
     );
   }
-  return validationOf(shapesGraph.input, dataGraph.input);
+  return validationOf(shapesGraph.input, dataGraph.input, resolvedTenant);
 }

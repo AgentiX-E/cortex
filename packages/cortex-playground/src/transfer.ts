@@ -21,6 +21,7 @@ import type { GraphInput, TableInput } from '@agentix-e/cortex-io';
 import type { Quad, Term } from '@agentix-e/cortex-core/ontology';
 import { ingest } from '@agentix-e/cortex-io';
 import type { NormalisedChunk } from '@agentix-e/cortex-io';
+import { portalTenant } from './tenant.js';
 
 const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
 const RDF_LANG_STRING = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString';
@@ -35,6 +36,7 @@ export type ConvertRefusal = {
 export type ConvertReading =
   | {
       readonly ok: true;
+      readonly tenant: string;
       readonly formatId: string;
       readonly kind: 'graph' | 'table';
       readonly sourceHash: string;
@@ -152,15 +154,20 @@ export function toExportInput(
  * `readUpload`); a source the built-in decoders refuse or whose chunks are not representable is an
  * outcome carrying every refusal.
  */
-export async function convertUpload(fileName: string, bytes: Uint8Array): Promise<ConvertReading> {
+export async function convertUpload(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<ConvertReading> {
   if (typeof fileName !== 'string' || fileName.trim() === '') {
     throw new Error('convertUpload needs a non-blank file name');
   }
   if (!(bytes instanceof Uint8Array)) {
     throw new Error('convertUpload needs the file bytes as a Uint8Array');
   }
+  const resolvedTenant = portalTenant(tenant);
   const outcome = await ingest(
-    { uri: fileName, tenant: 'portal', workspace: 'upload' },
+    { uri: fileName, tenant: resolvedTenant, workspace: 'upload' },
     { readSource: async () => bytes },
   );
   if (!outcome.ok) {
@@ -188,6 +195,7 @@ export async function convertUpload(fileName: string, bytes: Uint8Array): Promis
   }
   return Object.freeze({
     ok: true,
+    tenant: resolvedTenant,
     formatId: bundle.formatId,
     kind: input.kind,
     sourceHash: bundle.sourceHash,

@@ -413,3 +413,7 @@ export type {
   ChunksReading,
   ChunksRefused,
 } from './chunks.js';
+
+export { MAX_BATCH_FILES, batchComponent, readBatch } from './batch.js';
+export type { BatchReading, BatchUpload } from './batch.js';
+export { PORTAL_TENANT, portalTenant } from './tenant.js';

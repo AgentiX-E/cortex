@@ -28,6 +28,7 @@
 
 import { ingest } from '@agentix-e/cortex-io';
 import type { NormalisedChunk, Refusal } from '@agentix-e/cortex-io';
+import { portalTenant } from './tenant.js';
 import type { TreeNode } from './components.js';
 import type { UploadRefusal } from './upload.js';
 
@@ -58,6 +59,7 @@ export type ChunkRow = {
 export type ChunksAccepted = {
   readonly ok: true;
   readonly fileName: string;
+  readonly tenant: string;
   readonly formatId: string;
   readonly formatVersion: string;
   readonly sourceHash: string;
@@ -117,15 +119,20 @@ export function previewChunkText(text: string, limit: number): string {
  * A blank file name or a non-`Uint8Array` body is a caller mistake and throws; a source that does
  * not decode is an outcome and returns a refused reading, the same split `readUpload` makes.
  */
-export async function readChunks(fileName: string, bytes: Uint8Array): Promise<ChunksReading> {
+export async function readChunks(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<ChunksReading> {
   if (typeof fileName !== 'string' || fileName.trim() === '') {
     throw new Error('readChunks needs a non-blank file name');
   }
   if (!(bytes instanceof Uint8Array)) {
     throw new Error('readChunks needs the file bytes as a Uint8Array');
   }
+  const resolvedTenant = portalTenant(tenant);
   const outcome = await ingest(
-    { uri: fileName, tenant: 'portal', workspace: 'chunks' },
+    { uri: fileName, tenant: resolvedTenant, workspace: 'chunks' },
     { readSource: async () => bytes },
   );
   if (!outcome.ok) {
@@ -139,6 +146,7 @@ export async function readChunks(fileName: string, bytes: Uint8Array): Promise<C
   return Object.freeze({
     ok: true,
     fileName,
+    tenant: resolvedTenant,
     formatId: bundle.formatId,
     formatVersion: bundle.formatVersion,
     sourceHash: bundle.sourceHash,

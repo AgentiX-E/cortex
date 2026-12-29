@@ -463,8 +463,12 @@ export function rifOf(chunks: readonly NormalisedChunk[]): RifProjection {
  * sentence is still an accepted reading with `sentences` empty and `otherChunks` naming what was
  * there.
  */
-export async function readRif(fileName: string, bytes: Uint8Array): Promise<RifReading> {
-  const read = await readStructured('readRif', fileName, bytes, 'rif');
+export async function readRif(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<RifReading> {
+  const read = await readStructured('readRif', fileName, bytes, 'rif', tenant);
   if (!read.ok) return Object.freeze({ ok: false, fileName, refusals: read.refusals });
   const projection = rifOf(read.chunks);
   return Object.freeze({

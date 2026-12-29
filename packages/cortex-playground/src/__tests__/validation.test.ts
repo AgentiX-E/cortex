@@ -146,6 +146,7 @@ describe('validationOf', () => {
   it('validates two folded graphs and reports the kernel verdict', () => {
     expect(validationOf(SHAPE_GRAPH, SHAPE_GRAPH)).toEqual({
       ok: true,
+      tenant: 'portal',
       shapesFileName: 'shapes.ttl',
       dataFileName: 'shapes.ttl',
       shapesFormat: 'turtle',
@@ -197,6 +198,7 @@ describe('readValidation', () => {
     );
     expect(reading).toEqual({
       ok: true,
+      tenant: 'portal',
       shapesFileName: 'shapes.ttl',
       dataFileName: 'data.ttl',
       shapesFormat: 'turtle',

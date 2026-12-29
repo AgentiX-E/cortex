@@ -25,6 +25,7 @@ function accepted(chunks: readonly ChunkRow[], refusalCount = 0): ChunksReading 
   return {
     ok: true,
     fileName: 'sample.ttl',
+    tenant: 'portal',
     formatId: 'turtle',
     formatVersion: '1.0',
     sourceHash: 'a'.repeat(64),
@@ -118,6 +119,7 @@ describe('renderChunksPage', () => {
     const unsafe: ChunksReading = {
       ok: true,
       fileName: 'x.ttl',
+      tenant: 'portal',
       formatId: 'bad<x>',
       formatVersion: '1.0',
       sourceHash: 'a'.repeat(64),

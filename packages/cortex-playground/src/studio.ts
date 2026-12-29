@@ -105,7 +105,7 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/xtm">XTM topic map</a> · <a href="/clif">Common Logic</a> · ' +
     '<a href="/biopax">BioPAX</a> · <a href="/ruleml">RuleML</a> · ' +
     '<a href="/wikitext">Wikitext</a> · <a href="/dsn">DSN</a> · ' +
-    '<a href="/validate">SHACL validation</a> · <a href="/chunks">Chunks</a></p></nav>' +
+    '<a href="/validate">SHACL validation</a> · <a href="/chunks">Chunks</a> · <a href="/batch">Batch</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);
 }
@@ -392,6 +392,10 @@ export function renderValidationFormPage(): string {
     '<form method="post" action="/validate" enctype="multipart/form-data">' +
     '<p><label>Shapes graph <input type="file" name="shapes" required></label></p>' +
     '<p><label>Data graph <input type="file" name="data" required></label></p>' +
+    '<p><label>Answer <select name="format">' +
+    '<option value="html">Report page</option>' +
+    '<option value="json">JSON report download</option>' +
+    '</select></label></p>' +
     '<p><button type="submit">Validate</button></p>' +
     '</form>' +
     '</section>' +
@@ -420,4 +424,26 @@ export function renderChunksFormPage(): string {
     '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — chunks', body);
+}
+
+/**
+ * Render the batch upload form page: one multipart file input that accepts several files and posts
+ * to `/batch`. Every file is read with the upload reading and listed with its verdict, format and
+ * counts; the page states the batch limit.
+ */
+export function renderBatchFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Batch</h1>' +
+    '<p class="pg-notes">Upload up to 12 files in one request; each is decoded through the ' +
+    'built-in registry and listed with its format, chunk count and refusals; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/batch" enctype="multipart/form-data">' +
+    '<p><label>Files <input type="file" name="file" multiple required></label></p>' +
+    '<p><button type="submit">Read batch</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — batch', body);
 }

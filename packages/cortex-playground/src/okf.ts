@@ -287,8 +287,12 @@ export function okfOf(chunks: readonly NormalisedChunk[]): OkfProjection {
  * Read one uploaded file and project its OKF concept. A file that decodes to no concept is still
  * an accepted reading with `concept` absent and `otherChunks` naming what was there.
  */
-export async function readOkf(fileName: string, bytes: Uint8Array): Promise<OkfReading> {
-  const read = await readStructured('readOkf', fileName, bytes, 'okf');
+export async function readOkf(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<OkfReading> {
+  const read = await readStructured('readOkf', fileName, bytes, 'okf', tenant);
   if (!read.ok) return Object.freeze({ ok: false, fileName, refusals: read.refusals });
   const projection = okfOf(read.chunks);
   return Object.freeze({

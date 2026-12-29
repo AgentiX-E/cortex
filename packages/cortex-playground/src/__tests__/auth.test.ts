@@ -10,11 +10,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_PORTAL_REALM,
+  DEFAULT_PORTAL_SCOPES,
   assertPortalBinding,
+  authenticatePortal,
   authorizePortal,
+  hasPortalScope,
   portalChallenge,
 } from '../node/auth.js';
-import type { PortalAuth } from '../node/auth.js';
+import type { PortalAuth, PortalIdentity } from '../node/auth.js';
 import { openQueueFile, startPlaygroundServer } from '../node/index.js';
 import type { RunningPlayground } from '../node/index.js';
 import type { CapabilityTile } from '../index.js';
@@ -87,6 +90,39 @@ describe('authorizePortal', () => {
 
   it('refuses every header when no credential is configured', () => {
     expect(authorizePortal({ credentials: [] }, basic('alice', 'open sesame'))).toBe(false);
+  });
+});
+
+describe('authenticatePortal', () => {
+  it('resolves the user, tenant label and scopes of a matched credential', () => {
+    const scoped: PortalAuth = {
+      credentials: [
+        { user: 'alice', password: 'open sesame' },
+        { user: 'carol', password: 'pw', tenant: ' acme ', scopes: ['read'] },
+        { user: 'dave', password: 'pw2', tenant: '   ', scopes: [] },
+      ],
+    };
+    const alice = authenticatePortal(scoped, basic('alice', 'open sesame'));
+    expect(alice).toEqual({ user: 'alice', tenant: 'alice', scopes: ['read', 'write'] });
+    expect(alice?.scopes).toBe(DEFAULT_PORTAL_SCOPES);
+    expect(authenticatePortal(scoped, basic('carol', 'pw'))).toEqual({
+      user: 'carol',
+      tenant: 'acme',
+      scopes: ['read'],
+    });
+    expect(authenticatePortal(scoped, basic('dave', 'pw2'))).toEqual({
+      user: 'dave',
+      tenant: 'dave',
+      scopes: ['read', 'write'],
+    });
+    expect(authenticatePortal(scoped, basic('carol', 'wrong'))).toBeUndefined();
+    expect(authenticatePortal(scoped, undefined)).toBeUndefined();
+  });
+
+  it('answers scope membership from the identity', () => {
+    const identity: PortalIdentity = { user: 'reader', tenant: 'reader', scopes: ['read'] };
+    expect(hasPortalScope(identity, 'read')).toBe(true);
+    expect(hasPortalScope(identity, 'write')).toBe(false);
   });
 });
 
@@ -168,6 +204,77 @@ describe('the server gate', () => {
     const payload = (await accepted.json()) as { reading: { ok: boolean; formatId: string } };
     expect(payload.reading.ok).toBe(true);
     expect(payload.reading.formatId).toBe('turtle');
+  });
+
+  it('admits a credential only to the methods its scopes name', async () => {
+    const auth: PortalAuth = {
+      credentials: [
+        { user: 'reader', password: 'r', scopes: ['read'] },
+        { user: 'writer', password: 'w', scopes: ['write'] },
+      ],
+    };
+    const server = await serve(auth);
+    const body = '@prefix ex: <http://example.org/> .\nex:a ex:b "c" .\n';
+
+    const readOk = await fetch(`${server.url}/chunks`, {
+      headers: { authorization: basic('reader', 'r') },
+    });
+    expect(readOk.status).toBe(200);
+
+    const head = await fetch(`${server.url}/chunks`, {
+      method: 'HEAD',
+      headers: { authorization: basic('reader', 'r') },
+    });
+    // HEAD needs only the read scope: the gate lets it through and no route answers it.
+    expect(head.status).toBe(404);
+
+    const writeRefused = await fetch(`${server.url}/api/chunks?name=a.ttl`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain', authorization: basic('reader', 'r') },
+      body,
+    });
+    expect(writeRefused.status).toBe(403);
+    expect(await writeRefused.json()).toEqual({ error: 'the credential lacks the "write" scope' });
+
+    const readRefused = await fetch(`${server.url}/chunks`, {
+      headers: { authorization: basic('writer', 'w') },
+    });
+    expect(readRefused.status).toBe(403);
+    expect(await readRefused.json()).toEqual({ error: 'the credential lacks the "read" scope' });
+
+    const writeOk = await fetch(`${server.url}/api/chunks?name=a.ttl`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain', authorization: basic('writer', 'w') },
+      body,
+    });
+    expect(writeOk.status).toBe(200);
+  });
+
+  it('marks readings with the credential tenant and defaults to the user name', async () => {
+    const auth: PortalAuth = {
+      credentials: [
+        { user: 'alice', password: 'pw', tenant: 'acme' },
+        { user: 'bob', password: 'pw2' },
+      ],
+    };
+    const server = await serve(auth);
+    const body = '@prefix ex: <http://example.org/> .\nex:a ex:b "c" .\n';
+
+    const acme = await fetch(`${server.url}/api/chunks?name=a.ttl`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain', authorization: basic('alice', 'pw') },
+      body,
+    });
+    const acmePayload = (await acme.json()) as { reading: { tenant: string } };
+    expect(acmePayload.reading.tenant).toBe('acme');
+
+    const bob = await fetch(`${server.url}/api/chunks?name=a.ttl`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain', authorization: basic('bob', 'pw2') },
+      body,
+    });
+    const bobPayload = (await bob.json()) as { reading: { tenant: string } };
+    expect(bobPayload.reading.tenant).toBe('bob');
   });
 
   it('leaves a loopback server open when no auth is configured and refuses a non-loopback bind', async () => {

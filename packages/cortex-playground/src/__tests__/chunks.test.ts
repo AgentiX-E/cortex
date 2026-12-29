@@ -88,6 +88,7 @@ describe('chunksComponent', () => {
     const reading = {
       ok: true,
       fileName: 'x.ttl',
+      tenant: 'portal',
       formatId: 'turtle',
       formatVersion: '1.0',
       sourceHash: 'a'.repeat(64),

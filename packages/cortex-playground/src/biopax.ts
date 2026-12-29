@@ -157,8 +157,12 @@ export function biopaxOf(chunks: readonly NormalisedChunk[]): BiopaxProjection {
  * Read one uploaded file and project its BioPAX entities. A file that decodes to no BioPAX entity
  * is still an accepted reading with an empty entity list and `otherChunks` naming what was there.
  */
-export async function readBiopax(fileName: string, bytes: Uint8Array): Promise<BiopaxReading> {
-  const read = await readStructured('readBiopax', fileName, bytes, 'biopax');
+export async function readBiopax(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<BiopaxReading> {
+  const read = await readStructured('readBiopax', fileName, bytes, 'biopax', tenant);
   if (!read.ok) return Object.freeze({ ok: false, fileName, refusals: read.refusals });
   const projection = biopaxOf(read.chunks);
   return Object.freeze({

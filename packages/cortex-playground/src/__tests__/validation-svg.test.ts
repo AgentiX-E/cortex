@@ -12,6 +12,7 @@ type AcceptedReading = Extract<ValidationReading, { ok: true }>;
 function accepted(overrides: Partial<AcceptedReading> = {}): AcceptedReading {
   return {
     ok: true,
+    tenant: 'portal',
     shapesFileName: 'shapes.ttl',
     dataFileName: 'data.ttl',
     shapesFormat: 'turtle',

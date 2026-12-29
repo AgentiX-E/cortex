@@ -306,8 +306,12 @@ export function wikitextOf(chunks: readonly NormalisedChunk[]): WikitextProjecti
  * Read one uploaded file and project its wikitext structure. A file that decodes to no wikitext
  * construct is still an accepted reading with empty lists and `otherChunks` naming what was there.
  */
-export async function readWikitext(fileName: string, bytes: Uint8Array): Promise<WikitextReading> {
-  const read = await readStructured('readWikitext', fileName, bytes, 'wikitext');
+export async function readWikitext(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<WikitextReading> {
+  const read = await readStructured('readWikitext', fileName, bytes, 'wikitext', tenant);
   if (!read.ok) return Object.freeze({ ok: false, fileName, refusals: read.refusals });
   const projection = wikitextOf(read.chunks);
   return Object.freeze({

@@ -896,11 +896,12 @@ entry that expects `./node` to reach `node:http`. `openQueueFile(path)` reads a 
 empty queue and writes through `<file>.tmp` plus `renameSync`, so an interrupted write leaves either
 the previous queue or the next one, never half of one.
 
-**The HTTP surface.** `createPlaygroundHandler({ tiles, approvalKey, store, cards?, auth?, now? })`
-returns a `node:http` handler; `startPlaygroundServer(options)` listens on it (port 0 and
+**The HTTP surface.** `createPlaygroundHandler({ tiles, approvalKey, store, cards?, auth?, limits?,
+now? })` returns a `node:http` handler; `startPlaygroundServer(options)` listens on it (port 0 and
 `127.0.0.1` by default) and returns `{ url, port, close }`. When `auth` is supplied every route is
-behind an HTTP Basic gate (round 205, §7.25), and a non-loopback host without `auth` is refused at
-start. Routes:
+behind an HTTP Basic gate (round 205, §7.25) whose credentials may carry scopes and a tenant
+(round 206, §7.26), `limits` adds a per-caller rate limit (§7.28), and a non-loopback host without
+`auth` is refused at start. Routes:
 
 | route | effect |
 | --- | --- |
@@ -909,6 +910,7 @@ start. Routes:
 | `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (42 input formats with version, capabilities, detector/connector/binding flags) |
 | `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
 | `POST /api/chunks?name=…` | body bytes → `readChunks(name, bytes)` → `{ reading }`; a missing or blank name is a named 400 (`chunks needs a non-blank name query parameter`) |
+| `POST /api/batch` | multipart form (one or more `file` parts) → `readBatch` → `{ batch }`; a non-multipart body, a part without a filename, an empty batch and a batch past 12 files are named 400s |
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
 | `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
@@ -916,6 +918,8 @@ start. Routes:
 | `POST /upload` | multipart form (one `file` part) → `readUpload` → HTML extraction page; a blank part renders the same refusal as `POST /api/upload` |
 | `GET /chunks` | the no-script universal chunk inspector form page (`renderChunksFormPage`, `form-action 'self'`) |
 | `POST /chunks` | multipart form (one `file` part) → `readChunks` → HTML chunk list (`renderChunksPage`) |
+| `GET /batch` | the no-script batch upload form page (`renderBatchFormPage`, `form-action 'self'`, one multi-file `file` input) |
+| `POST /batch` | multipart form (one or more `file` parts) → `readBatch` → HTML batch list (`renderBatchPage`) |
 | `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
 | `GET /vocabulary` | the no-script SKOS vocabulary form page (`renderVocabularyFormPage`, `form-action 'self'`) |
 | `POST /vocabulary` | multipart form (one `file` part) → `readVocabulary` → HTML vocabulary page (`renderVocabularyPage`) |
@@ -1852,6 +1856,96 @@ no per-credential tenant marking (ingestion `SourceRef.tenant` is still the lite
 session expiry or rate limiting, and no TLS terminator in the server (put it behind a proxy that
 speaks HTTPS when it leaves the host).
 
+### 7.26 Scoped credentials and tenant marking, as wired in round 206
+
+**Scopes.** `PortalCredential` gains two optional fields. `scopes` is a list of `'read'` and
+`'write'`; a credential without it (or with an empty list) carries both, exposed as
+`DEFAULT_PORTAL_SCOPES`. The server asks `authenticatePortal(auth, header)` for the caller's
+`PortalIdentity { user, tenant, scopes }` instead of a bare boolean; `authorizePortal` stays as the
+boolean form and `hasPortalScope(identity, scope)` answers membership. After the 401 gate the
+handler checks one scope per request: `GET` and `HEAD` need `read`, every other method needs
+`write`, and a credential lacking it is answered `403` with
+`{ error: 'the credential lacks the "write" scope' }` (or `"read"`). A scoped credential is
+therefore admitted to the pages it may read without being able to post a form or call an API, and
+the reverse.
+
+**Tenant marking.** The portal never stored a tenant of its own: every reader passed the literal
+`portal` as `SourceRef.tenant`. A credential may now declare `tenant`; `identityOf` trims it,
+falls back to the credential's user name when it is absent or blank, and the handler resolves the
+request tenant through `portalTenant(identity?.tenant)` (`src/tenant.ts`; absent or blank reads as
+`PORTAL_TENANT = 'portal'`). Every reader takes an optional trailing `tenant` argument
+(`readUpload`, `readChunks`, `convertUpload`, `readValidation`, `readBatch`, `readStructured` and
+the thirteen format readers that call it) and every route passes the resolved tenant, so the
+`SourceRef` handed to `cortex-io` carries the authenticated caller's label from the first read to
+the last. The accepted readings (`UploadAccepted`, `ChunksAccepted`, the accepted
+`ValidationReading` and `ConvertReading`, and `StructuredReading`) carry the resolved `tenant`, so
+the label is visible on the JSON routes and in the component summaries without the page having to
+re-derive it. Why the credential's own tenant by default instead of sharing `portal`: two users
+configured on one server would otherwise write one tenant's label into every `SourceRef`, and the
+default being the user name makes the common case isolated without configuration.
+
+**What this is still not.** The scopes are two coarse halves, not per-route permissions; the
+tenant marks the `SourceRef` only — the portal still keeps no per-tenant storage, approval queue
+or card store, and the card and approval records carry no tenant field yet.
+
+### 7.27 Batch uploads, as wired in round 206
+
+**What it is.** `src/batch.ts` (`readBatch`, `batchComponent`, `MAX_BATCH_FILES = 12`) answers
+the question a directory of files asks: which of these decode? It runs `readUpload` over each
+upload in order with the resolved tenant and keeps every per-file reading unchanged — a refused
+file still names its refusal and a decoded file still reports format, chunks, anchors and optional
+table shape — and adds only the collection counts (`accepted`, `refused`, `chunks`) and the
+tenant. An empty batch or one past the cap throws (`readBatch needs at least one file`,
+`readBatch accepts at most 12 files`), so a caller that bypasses the route meets the same rule.
+
+**The page and routes.** `renderBatchPage` draws the closed summary (tenant, files, accepted,
+refused, chunks, one badge per file position naming the format or `refused`; file names and
+refusal details stay out of the component tree) and one `<li class="pg-batch-file">` per file with
+the escaped name, index, verdict badge, format, `chunks · anchors`, the `rows×columns` table shape
+when the file produced one, and the refusal list. `renderBatchFormPage` is the no-script form
+(`<input type="file" name="file" multiple required>`), the studio links to `/batch`, and the routes
+are `GET`/`POST /batch` plus `POST /api/batch` (multipart `file` parts, other parts ignored). A
+non-multipart body, a part without a filename, a body with no `file` part and a body past twelve
+files are each a named 400. The request body cap (1 MiB) applies to the whole multipart body as
+it does to every route.
+
+**What this is still not.** The batch is a list of independent readings, not an export: it does
+not convert, validate or merge the files, does not accept per-file metadata and does not paginate
+(the cap bounds the page at twelve rows).
+
+### 7.28 Request rate limiting, as wired in round 206
+
+`src/node/limits.ts` exports `createRateLimiter(limits, now?)`: a per-key fixed window over
+`{ requests, windowMs }`. The first `requests` calls inside a window are admitted, each answer
+carrying the remaining budget; the next answers `{ allowed: false, remaining: 0,
+retryAfterSeconds }` with the whole seconds until the caller's own window ends (never zero), and
+the window slides from the caller's first request rather than a wall-clock boundary so a burst
+near a minute edge is not charged to two slices. A non-positive or non-integer count and a
+non-positive or non-finite window throw at construction rather than admitting or refusing
+everything. `PlaygroundServerOptions.limits` installs one limiter per handler; the key is the
+authenticated user, or `anonymous` when no gate is configured, and a refused request is answered
+`429` with a `Retry-After` header and `{ error: 'rate limit exceeded' }`. Why a fixed window:
+the budget is predictable to a person and costs one map entry per caller with no timer; a token
+bucket would smooth bursts but its refill rate is harder to explain in one sentence on an error
+page.
+
+**What this is still not.** The limit is per credential and in memory, so it resets on restart
+and is not shared between two server processes; there is no per-route cost weighting and no
+concurrency limit on long uploads.
+
+### 7.29 Validation report download, as wired in round 206
+
+`POST /validate` now reads an optional `format` field from its multipart body (rendered as an
+`Answer` select on the form page: `html` default, `json` download). `format=json` answers the
+same reading the JSON API returns, wrapped as `{ validation }`, with
+`Content-Type: application/json; charset=utf-8` and
+`Content-Disposition: attachment; filename="validation-report.json"`, so a script-free page can
+hand a person a report file; any other value renders the HTML report page as before. The download
+is the portal's own reading, not an RDF re-serialisation: the kernel's `sh:sourceShape` and
+`sh:resultPath` are internal keys (`I<…>` / rendered path) and a faithful Turtle report would need
+the kernel's terms, which is deferred to a kernel-side report serialiser rather than guessed from
+display strings here.
+
 ## 8. What we deliberately do not replicate
 
 1. Product shells of competitors (four subsystems, nine client adapters, deployment orchestration).
@@ -2762,3 +2856,34 @@ question is the portal's floor until the LLM proposer path is wired.
   against 487 KiB and the `./node` entry at 54 files / 515,080 B; `install-smoke` 7 packages 1,596
   files / 6,351 KiB (playground 165 files / 360 KiB); `coverage:gate` passes on four dimensions
   (498 files); `docs:crosscheck` and `pnpm check` are the closing gates.
+
+## 26. Status after round 206
+
+- Packages: `cortex-playground` — 599 tests in 61 test files (package mean
+  99.95/99.87/100.00/100.00), new modules `tenant.ts`, `batch.ts` and `node/limits.ts` and the
+  changed `node/auth.ts`, `node/server.ts`, `portal.ts`, `studio.ts`, `upload.ts`, `chunks.ts`,
+  `transfer.ts`, `validation.ts` all at 100/100/100/100; 26 new tests across `tenant.test.ts` (4),
+  `batch.test.ts` (4), `batch-view.test.ts` (4), `batch-routes.test.ts` (4), `limits.test.ts` (5),
+  `auth.test.ts` (+4) and `validation-routes.test.ts` (+1), plus fixtures carrying the new
+  `tenant` field in `chunks-view.test.ts`, `chunks.test.ts`, `upload.test.ts`,
+  `validation.test.ts`, `validation-svg.test.ts` and `validation-view.test.ts`; `cortex-io`
+  unchanged at 118 source files and 1,108 tests in 76 test files.
+- Scoped credentials and tenant marking: `PortalCredential` carries optional `scopes` and
+  `tenant`, `authenticatePortal` resolves `{ user, tenant, scopes }`, a missing scope answers 403,
+  and `portalTenant` threads the credential's tenant through every reader into `SourceRef.tenant`;
+  accepted readings carry the resolved `tenant`.
+- Batch uploads: `readBatch`/`batchComponent`/`renderBatchPage`/`renderBatchFormPage`, `GET`/`POST
+  /batch` and `POST /api/batch` with four named 400s and `MAX_BATCH_FILES = 12`.
+- Rate limits: `createRateLimiter` fixed-window limiter, `PlaygroundServerOptions.limits`, 429
+  with `Retry-After`, keyed by user or the anonymous bucket.
+- Validation report download: `format=json` field on `POST /validate` answers the reading as
+  `validation-report.json`; the form page shows an `Answer` select.
+- Acceptance matrix: `U1` threshold advanced to 18 portal GET pages (all 18 answer 200); `F1`
+  stays 42 built-in input formats; matrix 49 rows: 43 pass / 3 aim / 2 accept / 1 unrun.
+- Gates: export census 3,639 exports / 2,141 with a non-test caller / 1,498 orphans in 34 groups
+  (six new playground names recorded: `DEFAULT_PORTAL_SCOPES`, `PORTAL_TENANT`, `PortalIdentity`,
+  `RateLimitVerdict`, `RateLimiter`, and `authorizePortal` whose production caller moved to
+  `authenticatePortal`); `entry-guard` holds the playground root entry at 51 files / 483,238 B
+  against 487 KiB and the `./node` entry at 57 files / 534,470 B; `install-smoke` 7 packages 1,611
+  files / 6,378 KiB (playground 180 files / 387 KiB); `coverage:gate` passes on four dimensions;
+  `docs:crosscheck` and `pnpm check` are the closing gates.

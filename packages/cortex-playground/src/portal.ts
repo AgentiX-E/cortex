@@ -90,6 +90,8 @@ import type {
 } from './r2rml.js';
 import { shapesComponent } from './shapes-view.js';
 import type { ShaclShapeView, ShapesReading } from './shapes.js';
+import { batchComponent } from './batch.js';
+import type { BatchReading } from './batch.js';
 import { uploadComponent } from './upload.js';
 import { CHUNK_TEXT_PREVIEW, MAX_CHUNK_ROWS, chunksComponent, previewChunkText } from './chunks.js';
 import type { ChunkField, ChunkRow, ChunksReading } from './chunks.js';
@@ -1799,4 +1801,50 @@ export function renderChunksPage(reading: ChunksReading): string {
   const body =
     '<main class="pg-portal">' + `<h1>Chunks</h1>${file}${view.html}${content}` + '</main>';
   return documentOf(`Cortex playground — chunks: ${reading.fileName}`, body);
+}
+
+function batchItem(file: UploadReading, index: number): string {
+  const name = `<code class="pg-batch-name">${escapeHtml(file.fileName)}</code>`;
+  if (!file.ok) {
+    return (
+      `<li class="pg-batch-file"><span class="pg-batch-index">${String(index + 1)}</span> ${name} ` +
+      `<span class="pg-badge">refused</span>${refusalList(file.refusals)}</li>`
+    );
+  }
+  const table =
+    file.table === undefined
+      ? ''
+      : `<span class="pg-batch-table">table ${String(file.table.rows)}×${String(file.table.columns)}</span> `;
+  return (
+    `<li class="pg-batch-file"><span class="pg-batch-index">${String(index + 1)}</span> ${name} ` +
+    `<span class="pg-badge">${escapeHtml(file.formatId)}</span> ` +
+    `<span class="pg-batch-counts">${String(file.chunks)} chunk(s) · ${String(file.anchors)} anchor(s)</span> ` +
+    table +
+    refusalList(file.refusals) +
+    '</li>'
+  );
+}
+
+/**
+ * Render one batch reading to HTML: the closed summary panel (tenant, file, acceptance and chunk
+ * counts, one badge per file position) and then one row per file with its name, verdict, format,
+ * chunk and anchor counts, optional table shape and refusals. Every file name and refusal detail is
+ * escaped; file names never enter the component tree.
+ */
+export function renderBatchPage(reading: BatchReading): string {
+  const view = renderComponent(batchComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the batch view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const body =
+    '<main class="pg-portal">' +
+    `<h1>Batch</h1><p class="pg-notes">${String(reading.files.length)} file(s): ` +
+    `${String(reading.accepted)} accepted, ${String(reading.refused)} refused, ` +
+    `${String(reading.chunks)} chunk(s) decoded.</p>` +
+    view.html +
+    `<ol class="pg-batch">${reading.files.map(batchItem).join('')}</ol>` +
+    '</main>';
+  return documentOf('Cortex playground — batch', body);
 }

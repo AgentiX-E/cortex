@@ -315,8 +315,12 @@ export function r2rmlOf(chunks: readonly NormalisedChunk[]): R2rmlProjection {
  * A blank file name or a non-byte body is a caller error and throws; a source the registry does
  * not decode as `r2rml` returns `{ok: false, refusals}`.
  */
-export async function readR2rml(fileName: string, bytes: Uint8Array): Promise<R2rmlReading> {
-  const reading = await readStructured('readR2rml', fileName, bytes, 'r2rml');
+export async function readR2rml(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<R2rmlReading> {
+  const reading = await readStructured('readR2rml', fileName, bytes, 'r2rml', tenant);
   if (!reading.ok) {
     return Object.freeze({ ok: false, fileName, refusals: reading.refusals });
   }
@@ -355,10 +359,17 @@ function tableNameOf(fileName: string): string {
  */
 export async function readR2rmlTables(
   uploads: readonly R2rmlTableUpload[],
+  tenant?: string,
 ): Promise<R2rmlTablesReading> {
   const tables: R2rmlTable[] = [];
   for (const upload of uploads) {
-    const reading = await readStructured('readR2rmlTables', upload.fileName, upload.bytes, 'r2rml');
+    const reading = await readStructured(
+      'readR2rmlTables',
+      upload.fileName,
+      upload.bytes,
+      'r2rml',
+      tenant,
+    );
     if (!reading.ok) return Object.freeze({ ok: false, refusals: reading.refusals });
     if (reading.formatId !== 'csv') {
       return Object.freeze({

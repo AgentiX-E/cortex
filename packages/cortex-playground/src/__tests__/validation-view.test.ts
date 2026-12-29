@@ -12,6 +12,7 @@ type AcceptedReading = Extract<ValidationReading, { ok: true }>;
 function accepted(overrides: Partial<AcceptedReading> = {}): AcceptedReading {
   return {
     ok: true,
+    tenant: 'portal',
     shapesFileName: 'shapes.ttl',
     dataFileName: 'data.ttl',
     shapesFormat: 'turtle',
@@ -219,6 +220,7 @@ describe('renderValidationPage', () => {
   it('escapes markup in every file name, result field, census row and ignored predicate', () => {
     const html = renderValidationPage({
       ok: true,
+      tenant: 'portal',
       shapesFileName: 's<1>.ttl',
       dataFileName: 'd<2>.ttl',
       shapesFormat: 'turtle',

@@ -365,8 +365,12 @@ export function swrlOf(chunks: readonly NormalisedChunk[]): SwrlProjection {
  * Read one uploaded file and project its SWRL rules. A file that decodes to no rule is still an
  * accepted reading with `rules` empty and `otherChunks` naming what was there.
  */
-export async function readSwrl(fileName: string, bytes: Uint8Array): Promise<SwrlReading> {
-  const read = await readStructured('readSwrl', fileName, bytes, 'swrl');
+export async function readSwrl(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<SwrlReading> {
+  const read = await readStructured('readSwrl', fileName, bytes, 'swrl', tenant);
   if (!read.ok) return Object.freeze({ ok: false, fileName, refusals: read.refusals });
   const projection = swrlOf(read.chunks);
   return Object.freeze({

@@ -110,8 +110,12 @@ export function shapesOf(chunks: readonly NormalisedChunk[]): ShapesProjection {
  * Read one uploaded file and project its SHACL shapes. A file that decodes to no shape is still an
  * accepted reading with an empty list and `otherChunks` naming what was there.
  */
-export async function readShapes(fileName: string, bytes: Uint8Array): Promise<ShapesReading> {
-  const read = await readStructured('readShapes', fileName, bytes, 'shapes');
+export async function readShapes(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<ShapesReading> {
+  const read = await readStructured('readShapes', fileName, bytes, 'shapes', tenant);
   if (!read.ok) return Object.freeze({ ok: false, fileName, refusals: read.refusals });
   const projection = shapesOf(read.chunks);
   return Object.freeze({

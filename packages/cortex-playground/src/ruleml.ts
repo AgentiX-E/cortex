@@ -465,8 +465,12 @@ export function rulemlOf(chunks: readonly NormalisedChunk[]): RulemlProjection {
  * RuleML construct is still an accepted reading with empty lists and `otherChunks` naming what
  * was there.
  */
-export async function readRuleml(fileName: string, bytes: Uint8Array): Promise<RulemlReading> {
-  const read = await readStructured('readRuleml', fileName, bytes, 'ruleml');
+export async function readRuleml(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<RulemlReading> {
+  const read = await readStructured('readRuleml', fileName, bytes, 'ruleml', tenant);
   if (!read.ok) return Object.freeze({ ok: false, fileName, refusals: read.refusals });
   const projection = rulemlOf(read.chunks);
   return Object.freeze({

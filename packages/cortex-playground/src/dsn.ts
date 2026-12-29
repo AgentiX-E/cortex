@@ -199,8 +199,12 @@ export function dsnOf(chunks: readonly NormalisedChunk[]): DsnProjection {
  * Read one uploaded file and project its DSN descriptor. A file that decodes to no descriptor
  * construct is still an accepted reading with empty lists and `otherChunks` naming what was there.
  */
-export async function readDsn(fileName: string, bytes: Uint8Array): Promise<DsnReading> {
-  const read = await readStructured('readDsn', fileName, bytes, 'dsn');
+export async function readDsn(
+  fileName: string,
+  bytes: Uint8Array,
+  tenant?: string,
+): Promise<DsnReading> {
+  const read = await readStructured('readDsn', fileName, bytes, 'dsn', tenant);
   if (!read.ok) return Object.freeze({ ok: false, fileName, refusals: read.refusals });
   const projection = dsnOf(read.chunks);
   return Object.freeze({

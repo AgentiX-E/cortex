@@ -182,6 +182,7 @@ describe('renderUploadPage', () => {
     const reading: UploadReading = {
       ok: true,
       fileName: 'x.csv',
+      tenant: 'portal',
       formatId: '<script>',
       formatVersion: '1',
       sourceHash: 'a'.repeat(64),
