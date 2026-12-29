@@ -1,6 +1,6 @@
 # Cortex IO: one exchange package, two directions, one contract
 
-**Status:** round 202. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+**Status:** round 203. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
 and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
 the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
 root barrel re-exports both. The public symbols are unchanged; the only contract change is the
@@ -131,7 +131,7 @@ level, sorted property labels and `@language` literals, and
 emit one `entity-N` symbol anchored to the statements about that subject; the 36-file fixture set
 (26 MIT-licensed upstream validator examples, 2 Turtle paths and 8 probes) reads back as 28 valid
 documents, 1,387 entities, 0 refusals, 28/28 `rdflib` oracle equality and 0 of 108 non-BioPAX
-probes claimed (§4, §6). Round 202 adds the fortieth built-in decoder, `ruleml` (Deliberation RuleML XML): `src/ingestion/rules/ruleml.ts` parses a `<RuleML>` document in the `http://ruleml.org/spec` namespace prefix-aware into one canonical formula tree per top-level formula (performatives, `act` wrappers, implications, equivalences, quantifiers, negations, equations, atoms and every term variant), refusing annotations outside the core grammar and grammar-breaking constructs by name while the other formulas decode, and `src/ingestion/adapters/structured/ruleml.ts` emits one `act-N`/`performative-N` block per wrapper and one `formula-N` symbol per accepted formula; the 14-file fixture set (8 examples from the `RuleML/deliberation-ruleml` 1.03 branch, 2 constructed documents and 4 probes) reads back as 10 valid documents, 14 blocks, 41 formulas, 7 named refusals, 10/10 Python `ElementTree` oracle equality and 0 of 104 non-RuleML probes claimed (§4, §6).
+probes claimed (§4, §6). Round 202 adds the fortieth built-in decoder, `ruleml` (Deliberation RuleML XML): `src/ingestion/rules/ruleml.ts` parses a `<RuleML>` document in the `http://ruleml.org/spec` namespace prefix-aware into one canonical formula tree per top-level formula (performatives, `act` wrappers, implications, equivalences, quantifiers, negations, equations, atoms and every term variant), refusing annotations outside the core grammar and grammar-breaking constructs by name while the other formulas decode, and `src/ingestion/adapters/structured/ruleml.ts` emits one `act-N`/`performative-N` block per wrapper and one `formula-N` symbol per accepted formula; the 14-file fixture set (8 examples from the `RuleML/deliberation-ruleml` 1.03 branch, 2 constructed documents and 4 probes) reads back as 10 valid documents, 14 blocks, 41 formulas, 7 named refusals, 10/10 Python `ElementTree` oracle equality and 0 of 104 non-RuleML probes claimed (§4, §6). Round 203 adds the forty-first and forty-second built-in decoders, `wikitext` (MediaWiki wikitext) and `dsn` (data-source descriptors): `src/ingestion/text/wikitext.ts` reads a page's heading-delimited sections, internal and external links, nested templates, tables and list-item count over comments and literal regions masked to spaces with every offset kept, and `src/ingestion/adapters/text/wikitext.ts` emits one `block` per section and one `symbol` per link, template and table; `src/ingestion/text/dsn.ts` reads connection URIs, connection strings and ODBC `.dsn`/`odbc.ini` files into one flat parameter list with a fixed category, never copying a credential value (a secret carries `secret: true`, `dsnSecret=present` and a span over the key token only), and `src/ingestion/adapters/text/dsn.ts` emits one `block` per INI section and one `symbol` per parameter. The wikitext suite (16 MediaWiki `parserTests.txt` inputs at tag 1.43.0, 13 constructed documents, 9 probes) reads back as 29 valid documents, 40 sections, 22 links, 11 templates, 7 tables, 16 list items, 8 named refusals, 29/29 Python oracle equality and 0 of 109 non-wikitext probes claimed; the DSN suite (16 constructed descriptors, 10 probes) reads back as 16 valid descriptors, 3 sections, 53 parameters, 5 withheld secrets, 0 secret leaks, 16/16 oracle equality and 0 of 110 non-DSN probes claimed (§4, §6).
 
 ## 1. Why one package instead of two
 
@@ -157,15 +157,15 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the forty built-ins) |
-| `src/ingestion/adapters/` | The forty built-in decoders |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the forty-two built-ins) |
+| `src/ingestion/adapters/` | The forty-two built-in decoders |
 | `src/ingestion/rdf/` | The shared positioned Turtle reader, the R2RML mapping reader, the SKOS vocabulary reader with entailments, the SHACL shapes reader, the BioPAX entity projection and the shared vocabulary probes for both domain projections |
 | `src/ingestion/rules/` | The rule readers: the RIF Core reader (Presentation Syntax lexer and parser, RIF/XML front-end, canonical formula tree, safeness and free-variable checks) and the SWRL reader (XML, RDF and human-readable syntaxes over one canonical atom tree, safeness and class-description checks) and the RuleML reader (prefix-aware XML, canonical formula trees, named grammar checks) |
 | `src/ingestion/topicmaps/` | The XTM reader: positioned XML tree over XTM 2.0/2.1, identity unions (item identifiers, subject identifiers, subject locators), names/variants/occurrences/associations, statement-signature folding and reifier/scope checks |
 | `src/ingestion/clauses/` | The Common Logic reader: positioned S-expression tokenizer and parser, CLIF/KIF dialect detection, `cl-text`/`cl-module`/`cl-imports`/`cl-comment` headers, typed bindings, formula and term trees, variable collection and named per-sentence refusals with code points |
 | `src/ingestion/derived/` | Positioned readers for the derived inputs: shared JSON value helpers, the CodeGraph envelope reader, the agent-trace JSON/OTLP/JSONL reader and the OBO Graphs document reader |
 | `src/ingestion/owl/` | The shared OWL 2 structural model, Functional-Style and XML serialization parsers, and the OWL 2 Mapping to RDF Graphs mapper |
-| `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution, the positioned XML tree reader, the positioned RFC 8259 JSON reader, the block-subset YAML reader and the OKF v0.3 concept reader |
+| `src/ingestion/text/` | Shared readers: code-point indexing, markup scanning, RFC 3986 IRI resolution, the positioned XML tree reader, the positioned RFC 8259 JSON reader, the block-subset YAML reader, the OKF v0.3 concept reader, the MediaWiki wikitext reader and the DSN descriptor reader |
 | `src/ingestion/assembly/` | The gates: learning, grounding, ontology, consistency, closure, shapes, query, certificate |
 | `src/export/index.ts` | Serialising direction: model, catalog, negotiation, writers |
 | `src/export/formats/` | The writers behind `exportKnowledge` |
@@ -179,7 +179,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `clif`, `biopax`, `ruleml`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `clif`, `biopax`, `ruleml`, `wikitext`, `dsn`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -192,7 +192,7 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — forty built-in formats.** Twenty-five input families are in scope for the product
+**Input — forty-two built-in formats.** Twenty-five input families are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
@@ -200,9 +200,10 @@ JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML
 traces and Open Knowledge Format. Twenty-three are implemented as graph/ontology/derived/rule decoders
 (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`,
 `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `clif`, `biopax`, `ruleml`), four as SPARQL
-1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus
+1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), two as page and descriptor readers
+(`wikitext`, `dsn`), and thirteen general corpus
 formats (`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`,
-`pdf`, `parquet`, `sql`) cover the table and document side — forty built-in decoders in
+`pdf`, `parquet`, `sql`) cover the table and document side — forty-two built-in decoders in
 total. The two derived-knowledge families,
 CodeGraph and agent behaviour traces, ship as `codegraph` and `agent-trace`; their meaning and
 boundaries remain documented in `docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`.
@@ -594,6 +595,10 @@ synthetic base.
 
 **RuleML input.** `ruleml` reads Deliberation RuleML 1.0-family documents in their XML syntax (`RuleML` root in `http://ruleml.org/spec`; `src/ingestion/rules/ruleml.ts`). Namespaces are resolved prefix-aware, so the default namespace, any bound prefix and mixed prefixes project the same; a document whose root is not `<RuleML>` or is outside the RuleML namespace is refused whole, as is malformed XML (internal DTD entities are expanded from the document itself, no external DTD or schema is fetched). The core grammar is claimed: `<act>` wrappers and `<Assert>`/`<Retract>`/`<Query>`/`<Rulebase>` performatives over `<Atom>`, `<Implies>`, `<Equivalent>`, `<And>`, `<Or>`, `<Forall>`, `<Exists>`, `<Neg>`/`<Naf>`, `<Equal>` and `<Expr>`, with terms `<Var>`, `<Ind>`, `<Data>`, `<Skolem>`, `<repo>`/`<resl>`, `<Fun>` and `<slot>`; annotations and extensions outside the core (`<meta>`, `<oid>`, `<degree>`, `<Reify>`, `<Subsumes>`, `<Abduce>`) and grammar-breaking constructs (an implication missing an edge, a quantifier without variables, a rest variable without a `<Var>`, …) are refused by name (`ruleml: …`) while the remaining formulas still decode. Each accepted formula is canonicalised — an `op` edge or direct `<Rel>`, `if`/`then` or positional implication, `left`/`right` or positional equation, a `declare` wrapper or bare quantifier variable produce one tree — and anchored on its source element; variable names are collected from the bindings and the body. `src/ingestion/adapters/structured/ruleml.ts` emits one `block` chunk per `act` wrapper (`act-N`) and per performative (`performative-N`), with `rulemlElement`, optional `rulemlPerformative`/`rulemlMapClosure`/`rulemlActIndex`, and one `symbol` chunk per accepted formula (`formula-N`) labelled `rulemlElement=formula`, `rulemlIndex`, `rulemlKind`, `rulemlPerformative`, the compact JSON `rulemlFormula` and optional `rulemlVariables`/`rulemlMapClosure`/`rulemlActIndex`/`rulemlName`; `.ruleml` hints at 0.97 and content at 0.96 (root `<RuleML>` in the RuleML namespace), so legacy 0.91, SWRL XML (`ruleml:imp`) and other XML stay theirs. Acceptance reads 14 fixture files (8 examples from the `RuleML/deliberation-ruleml` branch `1.03` at commit `aba0edfff41f98231879cdc2a161fa6112ecaba0`, 2 constructed documents and 4 probes): 10 valid documents decode to **14 blocks and 41 formulas** with 7 named refusals (46 variables, 10 formula kinds), 0 span/id/order/label violations, 10/10 equal to an independent Python `ElementTree` oracle, 10/10 detected by content and by `.ruleml` file name, and 0 of 104 non-RuleML probes claimed — `tools/ruleml-suite.py`, `evidence/ruleml.json`. Known limits: RuleML publishes grammars and examples, not one conformance suite, and the upstream repository has no standalone `LICENSE` file (its XSD/XSLT headers carry the RuleML Specification License 1.0, disclosed in `tools/fixtures/ruleml/LICENSE.txt`); only the core grammar is claimed and two official examples take the partial path (one `<meta>` annotation, one nameless `<Skolem/>`); legacy 0.91 is not claimed; the reader projects formulas and never runs a reasoner.
 
+**Wikitext input.** `wikitext` reads MediaWiki wikitext (`src/ingestion/text/wikitext.ts`): before any structural scan, comments (`<!-- … -->`) and the content of the literal extension tags `<nowiki>`, `<pre>` and `<code>` are masked to spaces with every offset kept, so a heading, link, template or table written inside one is never read as structure; a malformed comment or an unclosed literal tag is refused by name (`unclosed comment`, `unclosed nowiki`, …) and its text stays masked to the end of the document. The structural scan then reads `== Heading ==` lines (2-6 equal signs on both sides) as section boundaries (a preamble region before the first heading, `section-N` with `heading`/`level` after it), internal links (`[[Target|label]]`, `[[Target#fragment]]`), external links (`[https://… label]`, `<url>`, bare URLs), nested `{{template|arg}}` invocations with positional and named arguments, `{| … |}` tables counted by rows and cells with their first caption, and list items counted per document (`listItems`); a structurally malformed construct (`unclosed table`, `unclosed template`, `unclosed link`, `empty template name`, `empty link target`) is refused by name while the rest of the page still decodes. `src/ingestion/adapters/text/wikitext.ts` emits one `block` per section (`preamble` or `section-N`, labels `heading`/`level` or `region: preamble`) and one `symbol` per link (`link-N`: `wikitextElement=link`, `wikitextLinkKind`, `wikitextTarget`, optional `wikitextLabel`/`wikitextFragment`), template (`template-N`: `wikitextTemplate`, compact JSON `wikitextArguments`, `wikitextArgumentCount`) and table (`table-N`: `wikitextRows`, `wikitextCells`, optional `wikitextCaption`), sorted by `span.start`; `.wiki`, `.wikitext`, `.mediawiki` and `.wt` hint at 0.97 and content at 0.94 (a heading line, or two of `[[ ]]`, `{{ }}` and `{|`+`|}`), so XML, HTML, JSON, Markdown and plain prose stay theirs, and a page with no structure at all is refused `empty`. Acceptance reads 38 fixture files (16 inputs from the MediaWiki `parserTests.txt` at tag `1.43.0`, commit `8216997f`, sha256 `d2311ce3…`, 13 constructed documents and 9 probes; the upstream GPL-2.0-or-later licence is disclosed in `tools/fixtures/wikitext/LICENSE.txt`): the 29 valid documents decode to **40 sections, 22 links, 11 templates, 7 tables, 16 list items and 8 named refusals**, 0 span/id/order/label violations, 29/29 equal to an independent Python oracle, 8/29 content-detected, 29/29 file-name winners and hinted, and 0 of 109 non-wikitext probes claimed — `tools/wikitext-suite.py`, `evidence/wikitext.json`. Known limits: templates are not expanded and parser functions and extension tags are not evaluated, table rows and cells are counted by row and separator lines rather than parsed as HTML, links keep their source text without entity or percent-decoding, and list-only pages are recognised by file name, not by content.
+
+**DSN input.** `dsn` reads data-source descriptors in the three forms this repository claims (`src/ingestion/text/dsn.ts`): a connection URI (`postgresql://user:secret@host:5432/db?sslmode=require`, `jdbc:postgresql://…`, `mongodb+srv://…`, IPv6 hosts, query parameters), a `;`-separated connection string (`Server=…;Database=…`, with `{braced}`, `'single-quoted'` and `"double-quoted"` values that may contain separators) and an ODBC `.dsn`/`odbc.ini` section file (`[section]`, `key=value`, `;` and `#` comment lines). Every parameter is normalised to `{ key, category, value?, secret, section? }` with a fixed category (`driver`, `location`, `database`, `credential`, `option`); a credential key (`password`, `passwd`, `pwd`, `secret`, `token`, `apikey`, `accesskey`, `privatekey`, `passphrase`, `credential`, `accountkey`, `saslpassword`) is never copied out: the parameter carries `secret: true` and no value, and its span anchors the key token only (for a URI userinfo password, the `:` separator). A missing `=`, an empty key, an unclosed quote or brace, an empty section name and a malformed port are refused by name (`dsn: …`) while the other parameters still decode; a document that is not a descriptor (`not a data source descriptor`), carries an unsupported URI scheme, or has neither a host nor a database path is refused whole. `src/ingestion/adapters/text/dsn.ts` emits one `block` per INI section (`section-N`, `dsnElement=section`, `dsnSection`) and one `symbol` per parameter (`param-N`, `dsnElement=parameter`, `dsnForm`, `dsnKey`, `dsnCategory`, `dsnValue` or `dsnSecret=present`, optional `dsnSection`), sorted by `span.start`, and never emits a chunk whose text, labels, id or refusal detail contains a secret; `.dsn`, `.odbc.ini` and `odbc.ini` hint at 0.97 and content at 0.95 (a known-scheme URI, an INI file with an ODBC/DSN section or a recognised data-source key, or a connection string with at least one recognised identifier-shaped key), so generic `key=value` config, generic INI sections, web URLs and SQL stay theirs. Acceptance reads 26 fixture files (16 constructed descriptors in the three forms and 10 probes; the Microsoft ODBC and PostgreSQL libpq documents the descriptor shapes follow are disclosed in `tools/fixtures/dsn/LICENSE.txt`): the 16 valid descriptors decode to **3 sections, 53 parameters and 5 withheld secrets** with 0 secret leaks, 16/16 equal to an independent Python oracle, 12/16 content-detected, 16/16 file-name winners and hinted, and 0 of 110 non-DSN probes claimed — `tools/dsn-suite.py`, `evidence/dsn.json`. Known limits: the reader never resolves, validates or connects to a data source, the credential key list is a fixed normalised-name pattern rather than a schema per driver, non-ASCII or quoted secrets are withheld by position rather than decoded, and the three claimed forms are a subset of the driver-specific connection syntaxes in the wild.
+
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
 XML, CSV and TSV; tabular CSV and TSV; OKF v0.3 bundles with trust signals and `log.md`; OBO Flat
@@ -637,9 +642,7 @@ XTM parser is added, so `xtm` is self-built like the rest of the package), and
 `tools/clif-suite.py` proves the Common Logic reader against an independent Python
 S-expression/formula oracle over the 132-file COLORE subset (no npm Common Logic parser is added), and
 `tools/biopax-suite.py` proves the BioPAX reader against an independent `rdflib` parse and projection
-over the 36 fixtures (no npm BioPAX parser or wrapper is added), and `tools/ruleml-suite.py` proves
-the RuleML reader against an independent Python `ElementTree` projection over the 14 fixtures (no npm
-RuleML parser is added). They never ship.
+over the 36 fixtures (no npm BioPAX parser or wrapper is added), and `tools/ruleml-suite.py` proves the RuleML reader against an independent Python `ElementTree` projection over the 14 fixtures (no npm RuleML parser is added), and `tools/wikitext-suite.py` proves the wikitext reader against an independent Python projection over the 38 fixtures (no npm wikitext parser is added: the registry packages are single-purpose grammars or formatters without spans or refusals), and `tools/dsn-suite.py` proves the DSN reader against an independent Python oracle over the 26 fixtures (no npm DSN parser is added: the published parsers are single-dialect and carry neither spans nor a withhold contract). They never ship.
 
 If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
 injected port the host supplies, not a runtime dependency added to this package — the same pattern
@@ -647,19 +650,21 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 114 source files, 1,069 tests (962 ingestion + 107 export) in 74 test
+- `packages/cortex-io` — 118 source files, 1,108 tests (1,001 ingestion + 107 export) in 76 test
   files, 95/95/95/95 per-file coverage or better on every gated file (package mean
-  99.94/99.76/100.00/99.95), 100/100/100/100 on the JSON-LD reader, the XML tree
+  99.94/99.77/100.00/99.95), 100/100/100/100 on the JSON-LD reader, the XML tree
   reader, the five SPARQL result modules, the six RDFa modules, the five OWL 2 modules, the five
   derived-input modules, the six RDF/SKOS/SHACL modules, the three OBO Graphs modules, the three
-  OKF modules, the four rule modules, the two Common Logic modules and the two BioPAX modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
+  OKF modules, the four rule modules, the two Common Logic modules, the two BioPAX modules, the two
+  wikitext modules and the two DSN modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
   `sparql-csv.ts`, `sparql-tsv.ts`, `rdfa/{types,context,curie,evaluate,literal}.ts`,
   `adapters/structured/rdfa.ts`, `owl/{types,rdf,functional,owlxml}.ts`,
   `adapters/structured/owl.ts`, `derived/{support,codegraph,trace,obographs}.ts`,
   `adapters/structured/{codegraph,agent-trace,obo-graphs}.ts`,
   `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,r2rml,shacl,okf,swrl,xtm,ruleml}.ts`,
   `ingestion/rules/{swrl,ruleml}.ts`, `ingestion/topicmaps/xtm.ts`, `ingestion/clauses/common-logic.ts`,
-  `ingestion/rdf/biopax.ts`, `adapters/structured/biopax.ts`, `text/{yaml,okf}.ts`; `ingestion/rdf/r2rml.ts` at 99.4/97.43/100/100, the uncovered branches
+  `ingestion/rdf/biopax.ts`, `adapters/structured/biopax.ts`, `text/{yaml,okf}.ts`,
+  `text/{wikitext,dsn}.ts` and `adapters/text/{wikitext,dsn}.ts`; `ingestion/rdf/r2rml.ts` at 99.4/97.43/100/100, the uncovered branches
   defensive checks unreachable after the earlier refusals fire).
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,452/2,484 with zero
@@ -766,16 +771,34 @@ injected port the host supplies, not a runtime dependency added to this package 
   name, and 0 of 104 non-RuleML probes claimed; 46 variables and 10 formula kinds across the
   corpus. `tools/__tests__/test_ruleml_suite.py` (8 tests) pins the helpers, the oracle, the
   reading and the evidence consistency.
+- Wikitext read-back (`tools/wikitext-suite.py`, committed as `evidence/wikitext.json` in
+  `cortex-docs`): 38 fixture files (16 inputs from the MediaWiki `parserTests.txt` at tag `1.43.0`,
+  commit `8216997f`, 13 constructed documents and 9 probes), 38/38 sha256 matched; the 29 valid
+  documents carry **40 sections, 22 links, 11 templates, 7 tables, 16 list items and 8 named
+  refusals** with 0 span/id/order/label violations, 29/29 equal to an independent Python oracle,
+  8/29 content-detected, 29/29 file-name winners and hinted, and 0 of 109 non-wikitext probes
+  claimed; 30 official chunks and 50 constructed chunks, 7 failures.
+  `tools/__tests__/test_wikitext_suite.py` (12 tests) pins the helpers, the oracle, the reading
+  and the evidence consistency.
+- DSN read-back (`tools/dsn-suite.py`, committed as `evidence/dsn.json` in `cortex-docs`): 26
+  fixture files (16 constructed descriptors and 10 probes; the upstream carries no conformance
+  suite), 26/26 sha256 matched; the 16 valid descriptors carry **3 sections, 53 parameters and 5
+  withheld secrets** with 0 secret leaks, 16/16 equal to an independent Python oracle, 12/16
+  content-detected, 16/16 file-name winners and hinted, and 0 of 110 non-DSN probes claimed; the
+  16 documents decode in 7 uri, 4 string and 2 ini forms with 3 failed documents and 12 named
+  refusals. `tools/__tests__/test_dsn_suite.py` (10 tests) pins the helpers, the oracle, the
+  reading and the evidence consistency.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
-  are portable closures with no `node:` builtin; round 202 readings — `src/index.ts` 114 files,
-  1,237,437 B (1,209 KiB) against 1,216 KiB, `src/ingestion/index.ts` 93 files, 1,115,508 B
-  (1,089 KiB) against 1,176 KiB (rebudgeted by the 1.08 rule after the BioPAX and RuleML readers),
-  and the playground root entry 38 files, 376,437 B (367 KiB) against 396 KiB (rebudgeted by the
-  same rule after the RuleML page); `src/node/index.ts` is a control entry and carries no budget.
-- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 345 files, 900 KiB;
-  `cortex-playground` 135 files, 294 KiB; 7 packages, 1,554 files, 6,246 KiB).
+  are portable closures with no `node:` builtin; round 203 readings — `src/index.ts` 118 files,
+  1,288,135 B (1,257 KiB) against 1,356 KiB (rebudgeted after the wikitext and DSN
+  readers), `src/ingestion/index.ts` 97 files, 1,166,206 B (1,138 KiB) against 1,176 KiB, and
+  the playground root entry 42 files, 411,255 B (401 KiB) against 433 KiB (rebudgeted by the same
+  rule after the Wikitext and DSN pages); `src/node/index.ts` is a control entry and carries no
+  budget.
+- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 357 files, 939 KiB;
+  `cortex-playground` 147 files, 313 KiB; 7 packages, 1,578 files, 6,303 KiB).
 
 ## 7. What the merge changed outside the package
 
@@ -794,7 +817,7 @@ injected port the host supplies, not a runtime dependency added to this package 
   surface; round 199: 1,422 orphans after the XTM reader and portal surface; round 200: 1,432
   orphans after the Common Logic reader and portal surface; round 201: 1,440 orphans after the
   BioPAX reader and portal surface; round 202: 1,466 orphans after the RuleML reader and portal
-  surface); the coverage baseline
+  surface; round 203: 1,477 orphans after the Wikitext and DSN readers and portal surface, in 34 groups); the coverage baseline
   re-keys the moved files and exempts the new root barrel.
 - `packages/cortex-ingestion` and `packages/cortex-export` no longer exist in the tree. Historical
   design documents keep their package names: `docs/DESIGN-INGESTION-AND-PLAYGROUND.md` and

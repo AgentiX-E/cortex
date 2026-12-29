@@ -201,6 +201,19 @@ export type {
   RulemlVar,
 } from './rules/ruleml.js';
 export { rulemlAdapter } from './adapters/structured/ruleml.js';
+export { looksLikeWikitext, readWikitext } from './text/wikitext.js';
+export type {
+  WikitextArgument,
+  WikitextLink,
+  WikitextRead,
+  WikitextSection,
+  WikitextTable,
+  WikitextTemplate,
+} from './text/wikitext.js';
+export { wikitextAdapter } from './adapters/text/wikitext.js';
+export { categoryOf, isSecretKey, looksLikeDsn, readDsn } from './text/dsn.js';
+export type { DsnCategory, DsnForm, DsnParameter, DsnRead, DsnSection } from './text/dsn.js';
+export { dsnAdapter } from './adapters/text/dsn.js';
 export { looksLikeClif, readClif } from './clauses/common-logic.js';
 export type {
   ClifBinding,

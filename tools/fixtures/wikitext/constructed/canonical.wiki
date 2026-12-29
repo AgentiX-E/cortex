@@ -1,0 +1,30 @@
+Lead paragraph with [[Home|home page]] and [[Docs#Install|install]].
+
+== Features ==
+A list:
+* one
+# two
+: three
+; four
+
+See [https://example.org/spec the spec], <https://example.org/raw>, and https://example.org/free_(doc).
+
+=== Templates ===
+{{InfoBox|title=Alpha|1=first|plain}}
+Nested {{outer|{{inner|k=v}}}} tail.
+
+==== Tables ====
+{| class="wikitable"
+|+ Quarterly result
+|-
+! h1 !! h2
+|-
+| a || b
+|}
+{{Stub}}
+
+== See also ==
+== Final ==
+<!-- hidden [[NotALink]] {{NotATemplate}} |{ -->
+<nowiki>[[Hidden]] {{Hidden}} {|</nowiki>
+Done.

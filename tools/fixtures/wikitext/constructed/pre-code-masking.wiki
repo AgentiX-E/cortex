@@ -1,0 +1,6 @@
+<pre>
+== Not a heading ==
+[[NotALink]]
+{{NotATemplate}}
+</pre>
+<code>{{x}}</code> <nowiki>{{y}}</nowiki> real {{z}} [[Real]]

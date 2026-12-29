@@ -1,0 +1,1 @@
+Server=db.example.com;Database=warehouse;Uid=reader;Pwd=topsecret;TrustServerCertificate=True;Driver={ODBC Driver 18 for SQL Server};App={a}}b}

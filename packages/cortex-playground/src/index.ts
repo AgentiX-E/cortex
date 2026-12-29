@@ -67,6 +67,8 @@ export {
   PORTAL_STYLE,
   renderBiopaxPage,
   renderRulemlPage,
+  renderWikitextPage,
+  renderDsnPage,
   renderCardsPage,
   renderOkfPage,
   renderPortalPage,
@@ -86,6 +88,8 @@ export {
   STUDIO_CSP,
   renderBiopaxFormPage,
   renderRulemlFormPage,
+  renderWikitextFormPage,
+  renderDsnFormPage,
   renderClifFormPage,
   renderOkfFormPage,
   renderR2rmlFormPage,
@@ -245,6 +249,29 @@ export type {
   RulemlVarView,
 } from './ruleml.js';
 export { rulemlComponent } from './ruleml-view.js';
+
+export { readWikitext, wikitextOf } from './wikitext.js';
+export type {
+  WikitextArgumentView,
+  WikitextLinkView,
+  WikitextProjection,
+  WikitextReading,
+  WikitextSectionView,
+  WikitextTableView,
+  WikitextTemplateView,
+} from './wikitext.js';
+export { wikitextComponent } from './wikitext-view.js';
+
+export { readDsn, dsnOf } from './dsn.js';
+export type {
+  DsnCategoryView,
+  DsnFormView,
+  DsnParameterView,
+  DsnProjection,
+  DsnReading,
+  DsnSectionView,
+} from './dsn.js';
+export { dsnComponent } from './dsn-view.js';
 
 export { readShapes, shapesOf } from './shapes.js';
 export type { ShaclShapeView, ShapeParameter, ShapesProjection, ShapesReading } from './shapes.js';

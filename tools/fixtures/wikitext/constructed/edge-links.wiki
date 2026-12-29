@@ -1,0 +1,2 @@
+[[#Section]] [[Page|]] [[a#b|c]] mailto:no https://x.example/a. plain http://foo.example/(a)) xhttp://ignored.example
+[https://example.org] [ftp://files.example/f]

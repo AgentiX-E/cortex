@@ -1,0 +1,11 @@
+{|
+|+ Caption one
+|+ Caption two
+|-
+| a || b || c
+|-
+! h1 !! h2
+|}
+{|
+| single
+|}

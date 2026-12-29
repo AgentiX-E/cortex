@@ -51,6 +51,8 @@ import type { CapabilityTile } from '../capability-map.js';
 import {
   renderBiopaxPage,
   renderRulemlPage,
+  renderWikitextPage,
+  renderDsnPage,
   renderCardsPage,
   renderClifPage,
   renderOkfPage,
@@ -66,6 +68,8 @@ import {
 import {
   renderBiopaxFormPage,
   renderRulemlFormPage,
+  renderWikitextFormPage,
+  renderDsnFormPage,
   renderClifFormPage,
   renderOkfFormPage,
   renderRifFormPage,
@@ -90,6 +94,8 @@ import { readXtm } from '../xtm.js';
 import { readClif } from '../clif.js';
 import { readBiopax } from '../biopax.js';
 import { readRuleml } from '../ruleml.js';
+import { readWikitext } from '../wikitext.js';
+import { readDsn } from '../dsn.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
@@ -535,6 +541,24 @@ export function createPlaygroundHandler(
       sendHtml(res, renderRulemlPage(await readRuleml(file.fileName, file.bytes)));
       return;
     }
+    if (method === 'GET' && path === '/wikitext') {
+      sendHtml(res, renderWikitextFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/wikitext') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderWikitextPage(await readWikitext(file.fileName, file.bytes)));
+      return;
+    }
+    if (method === 'GET' && path === '/dsn') {
+      sendHtml(res, renderDsnFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/dsn') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderDsnPage(await readDsn(file.fileName, file.bytes)));
+      return;
+    }
     if (method === 'GET' && path === '/r2rml') {
       sendHtml(res, renderR2rmlFormPage());
       return;
@@ -681,6 +705,24 @@ export function createPlaygroundHandler(
       }
       const reading = await readRuleml(name, new Uint8Array(await readBody(req)));
       sendJson(res, 200, { ruleml: reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/wikitext') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'wikitext needs a non-blank name query parameter');
+      }
+      const reading = await readWikitext(name, new Uint8Array(await readBody(req)));
+      sendJson(res, 200, { wikitext: reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/dsn') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'dsn needs a non-blank name query parameter');
+      }
+      const reading = await readDsn(name, new Uint8Array(await readBody(req)));
+      sendJson(res, 200, { dsn: reading });
       return;
     }
     if (method === 'POST' && path === '/api/r2rml') {

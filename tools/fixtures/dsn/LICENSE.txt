@@ -1,0 +1,16 @@
+ODBC / connection descriptor fixture notice
+
+No single official conformance test suite exists for data-source descriptors;
+these fixtures are written for this suite. The descriptor syntaxes follow the
+published documentation:
+
+- Microsoft Learn, "ODBC DSN and connection string keywords"
+  (https://learn.microsoft.com/sql/connect/odbc/dsn-connection-string-attribute)
+- Microsoft Learn, "Managing ODBC data sources" (DSN in registry or .dsn file)
+- Microsoft Learn, "Using connection string keywords with OLE DB Driver"
+- JDBC URL syntax as documented by PostgreSQL, MySQL, MongoDB and SQLite drivers
+
+The files under constructed/ and probes/ are original to this repository and
+distributed under the repository's MIT license. Every credential value in the
+fixtures is a placeholder (s3cret, topsecret, onlypass, p""w) that exists only
+to prove the reader never copies it into a chunk.

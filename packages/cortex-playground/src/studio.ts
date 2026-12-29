@@ -103,7 +103,8 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/okf">OKF concept</a> · <a href="/r2rml">R2RML mapping</a> · ' +
     '<a href="/rif">RIF rules</a> · <a href="/swrl">SWRL rules</a> · ' +
     '<a href="/xtm">XTM topic map</a> · <a href="/clif">Common Logic</a> · ' +
-    '<a href="/biopax">BioPAX</a> · <a href="/ruleml">RuleML</a></p></nav>' +
+    '<a href="/biopax">BioPAX</a> · <a href="/ruleml">RuleML</a> · ' +
+    '<a href="/wikitext">Wikitext</a> · <a href="/dsn">DSN</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);
 }
@@ -318,6 +319,49 @@ export function renderRulemlFormPage(): string {
     '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — RuleML rules', body);
+}
+
+/**
+ * Render the wikitext form page: one multipart upload that posts to `/wikitext` and lands on the
+ * rendered section, link, template and table inspection.
+ */
+export function renderWikitextFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Wikitext page</h1>' +
+    '<p class="pg-notes">Upload a MediaWiki wikitext page (.wiki, .wikitext) to inspect its ' +
+    'sections, links, templates and tables; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/wikitext" enctype="multipart/form-data">' +
+    '<p><label>File <input type="file" name="file" required></label></p>' +
+    '<p><button type="submit">Read Wikitext</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — Wikitext page', body);
+}
+
+/**
+ * Render the DSN form page: one multipart upload that posts to `/dsn` and lands on the rendered
+ * descriptor inspection. Credential values are withheld from both the page and the JSON answer.
+ */
+export function renderDsnFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>DSN descriptor</h1>' +
+    '<p class="pg-notes">Upload a data-source descriptor (connection URI, connection string or ' +
+    'ODBC .dsn / odbc.ini) to inspect its sections and parameters; credential values stay ' +
+    'withheld; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/dsn" enctype="multipart/form-data">' +
+    '<p><label>File <input type="file" name="file" required></label></p>' +
+    '<p><button type="submit">Read DSN</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — DSN descriptor', body);
 }
 
 /** Render the 422 page a refused studio conversion lands on; the detail is escaped as text. */

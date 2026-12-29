@@ -12,6 +12,8 @@ import {
   renderR2rmlFormPage,
   renderRifFormPage,
   renderRulemlFormPage,
+  renderWikitextFormPage,
+  renderDsnFormPage,
   renderShapesFormPage,
   renderStudioErrorPage,
   renderStudioPage,
@@ -47,6 +49,8 @@ describe('renderStudioPage', () => {
     expect(html).toContain('<a href="/clif">Common Logic</a>');
     expect(html).toContain('<a href="/biopax">BioPAX</a>');
     expect(html).toContain('<a href="/ruleml">RuleML</a>');
+    expect(html).toContain('<a href="/wikitext">Wikitext</a>');
+    expect(html).toContain('<a href="/dsn">DSN</a>');
   });
 
   it('offers exactly the export formats the exporter answers', () => {
@@ -238,6 +242,36 @@ describe('renderRulemlFormPage', () => {
     expect(html).toContain('method="post" action="/ruleml" enctype="multipart/form-data"');
     expect(html).toContain('<input type="file" name="file" required>');
     expect(html).toContain('<button type="submit">Read RuleML</button>');
+    expect(html).toContain('<a href="/studio">Back to the studio</a>');
+  });
+});
+
+describe('renderWikitextFormPage', () => {
+  it('renders one multipart form posting to /wikitext without script', () => {
+    const html = renderWikitextFormPage();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain(`content="${STUDIO_CSP}"`);
+    expect(html).not.toContain('<script');
+    expect(html).toContain('<h1>Wikitext page</h1>');
+    expect(html).toContain('Upload a MediaWiki wikitext page');
+    expect(html).toContain('method="post" action="/wikitext" enctype="multipart/form-data"');
+    expect(html).toContain('<input type="file" name="file" required>');
+    expect(html).toContain('<button type="submit">Read Wikitext</button>');
+    expect(html).toContain('<a href="/studio">Back to the studio</a>');
+  });
+});
+
+describe('renderDsnFormPage', () => {
+  it('renders one multipart form posting to /dsn without script', () => {
+    const html = renderDsnFormPage();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain(`content="${STUDIO_CSP}"`);
+    expect(html).not.toContain('<script');
+    expect(html).toContain('<h1>DSN descriptor</h1>');
+    expect(html).toContain('credential values stay withheld');
+    expect(html).toContain('method="post" action="/dsn" enctype="multipart/form-data"');
+    expect(html).toContain('<input type="file" name="file" required>');
+    expect(html).toContain('<button type="submit">Read DSN</button>');
     expect(html).toContain('<a href="/studio">Back to the studio</a>');
   });
 });

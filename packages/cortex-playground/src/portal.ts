@@ -48,6 +48,17 @@ import type {
   RulemlSlotView,
   RulemlTermView,
 } from './ruleml.js';
+import { wikitextComponent } from './wikitext-view.js';
+import type {
+  WikitextArgumentView,
+  WikitextLinkView,
+  WikitextReading,
+  WikitextSectionView,
+  WikitextTableView,
+  WikitextTemplateView,
+} from './wikitext.js';
+import { dsnComponent } from './dsn-view.js';
+import type { DsnParameterView, DsnReading, DsnSectionView } from './dsn.js';
 import { swrlComponent } from './swrl-view.js';
 import { xtmComponent } from './xtm-view.js';
 import type {
@@ -144,7 +155,14 @@ export const PORTAL_STYLE =
   '.pg-ruleml-card{border:1px solid #d0d7de;border-radius:8px;padding:1rem;margin:.75rem 0}' +
   '.pg-ruleml-title{font-size:1.05rem;margin:0 0 .5rem}' +
   '.pg-ruleml-fields dt{font-weight:600;margin-top:.35rem}' +
-  '.pg-ruleml-fields dd{margin:0}';
+  '.pg-ruleml-fields dd{margin:0}' +
+  '.pg-wikitext-card,.pg-dsn-card{border:1px solid #d0d7de;border-radius:8px;padding:1rem;margin:.75rem 0}' +
+  '.pg-wikitext-title,.pg-dsn-title{font-size:1.05rem;margin:0 0 .5rem}' +
+  '.pg-wikitext-fields dt,.pg-dsn-fields dt{font-weight:600;margin-top:.35rem}' +
+  '.pg-wikitext-fields dd,.pg-dsn-fields dd{margin:0}' +
+  '.pg-wikitext-links,.pg-wikitext-arguments,.pg-wikitext-tables,.pg-dsn-sections' +
+  '{list-style:none;padding:0}' +
+  '.pg-wikitext-meta,.pg-dsn-meta{color:#57606a}';
 
 function documentOf(title: string, body: string): string {
   return (
@@ -1439,4 +1457,168 @@ export function renderRulemlPage(reading: RulemlReading): string {
   const body =
     '<main class="pg-portal">' + `<h1>RuleML rules</h1>${file}${view.html}${content}` + '</main>';
   return documentOf(`Cortex playground — RuleML rules: ${reading.fileName}`, body);
+}
+
+function wikitextSectionCard(section: WikitextSectionView): string {
+  if (section.kind === 'preamble') {
+    return (
+      '<section class="pg-wikitext-card"><h3 class="pg-wikitext-title">Preamble</h3>' +
+      '<dl class="pg-wikitext-fields"><dt>ordinal</dt><dd><code>0</code></dd></dl></section>'
+    );
+  }
+  return (
+    '<section class="pg-wikitext-card"><h3 class="pg-wikitext-title">Section ' +
+    `${escapeHtml(String(section.ordinal))} <span class="pg-kind">level ` +
+    `${escapeHtml(String(section.level))}</span></h3>` +
+    `<dl class="pg-wikitext-fields"><dt>heading</dt><dd><code>${escapeHtml(section.heading)}` +
+    '</code></dd></dl></section>'
+  );
+}
+
+function wikitextLinkRow(link: WikitextLinkView): string {
+  const parts = [
+    '<li>',
+    `<span class="pg-wikitext-meta">#${escapeHtml(String(link.ordinal))} ` +
+      `${escapeHtml(link.kind)}</span> `,
+    `<code>${escapeHtml(link.target)}</code>`,
+  ];
+  if (link.label !== undefined) parts.push(` label <code>${escapeHtml(link.label)}</code>`);
+  if (link.fragment !== undefined) {
+    parts.push(` fragment <code>${escapeHtml(link.fragment)}</code>`);
+  }
+  parts.push('</li>');
+  return parts.join('');
+}
+
+function wikitextArgumentRow(argument: WikitextArgumentView): string {
+  return argument.key === undefined
+    ? `<li><code>${escapeHtml(argument.value)}</code></li>`
+    : `<li><code>${escapeHtml(argument.key)}</code> = <code>${escapeHtml(argument.value)}</code></li>`;
+}
+
+function wikitextTemplateCard(template: WikitextTemplateView): string {
+  const args =
+    template.arguments.length === 0
+      ? '<p class="pg-empty">No arguments.</p>'
+      : `<ul class="pg-wikitext-arguments">${template.arguments.map(wikitextArgumentRow).join('')}</ul>`;
+  return (
+    `<section class="pg-wikitext-card"><h3 class="pg-wikitext-title">Template ` +
+    `${escapeHtml(String(template.ordinal))} <span class="pg-kind">` +
+    `${escapeHtml(template.name)}</span></h3>${args}</section>`
+  );
+}
+
+function wikitextTableRow(table: WikitextTableView): string {
+  const caption =
+    table.caption === undefined ? '' : ` caption <code>${escapeHtml(table.caption)}</code>`;
+  return (
+    `<li>#${escapeHtml(String(table.ordinal))} <span class="pg-wikitext-meta">` +
+    `${escapeHtml(String(table.rows))} rows · ${escapeHtml(String(table.cells))} cells</span>` +
+    `${caption}</li>`
+  );
+}
+
+/**
+ * Render one wikitext reading to HTML: the summary panel, one card per section, a list of links,
+ * one card per template with its arguments, a list of tables and any remaining refusals. Every
+ * field value is escaped as text. A reading without sections or a refused upload shows its empty
+ * state.
+ */
+export function renderWikitextPage(reading: WikitextReading): string {
+  const view = renderComponent(wikitextComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the wikitext view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The file did not decode.</p>' + refusalList(reading.refusals);
+  } else {
+    const sections =
+      reading.sections.length === 0
+        ? '<p class="pg-empty">No Wikitext section was decoded.</p>'
+        : '<h2>Sections</h2><div class="pg-wikitext-sections">' +
+          `${reading.sections.map(wikitextSectionCard).join('')}</div>`;
+    const links =
+      reading.links.length === 0
+        ? ''
+        : '<h2>Links</h2><ul class="pg-wikitext-links">' +
+          `${reading.links.map(wikitextLinkRow).join('')}</ul>`;
+    const templates =
+      reading.templates.length === 0
+        ? ''
+        : '<h2>Templates</h2><div class="pg-wikitext-templates">' +
+          `${reading.templates.map(wikitextTemplateCard).join('')}</div>`;
+    const tables =
+      reading.tables.length === 0
+        ? ''
+        : '<h2>Tables</h2><ul class="pg-wikitext-tables">' +
+          `${reading.tables.map(wikitextTableRow).join('')}</ul>`;
+    content = sections + links + templates + tables + refusalList(reading.refusals);
+  }
+  const body =
+    '<main class="pg-portal">' + `<h1>Wikitext page</h1>${file}${view.html}${content}` + '</main>';
+  return documentOf(`Cortex playground — Wikitext page: ${reading.fileName}`, body);
+}
+
+function dsnSectionRow(section: DsnSectionView): string {
+  return `<li>#${escapeHtml(String(section.ordinal))} <code>${escapeHtml(section.name)}</code></li>`;
+}
+
+function dsnParameterCard(parameter: DsnParameterView): string {
+  const rows = [
+    `<dt>form</dt><dd><code>${escapeHtml(parameter.form)}</code></dd>`,
+    `<dt>key</dt><dd><code>${escapeHtml(parameter.key)}</code></dd>`,
+    `<dt>category</dt><dd><code>${escapeHtml(parameter.category)}</code></dd>`,
+  ];
+  if (parameter.secret) {
+    rows.push('<dt>value</dt><dd><code>present</code> (withheld)</dd>');
+  } else {
+    rows.push(`<dt>value</dt><dd><code>${escapeHtml(parameter.value as string)}</code></dd>`);
+  }
+  if (parameter.section !== undefined) {
+    rows.push(`<dt>section</dt><dd><code>${escapeHtml(parameter.section)}</code></dd>`);
+  }
+  return (
+    '<section class="pg-dsn-card"><h3 class="pg-dsn-title">' +
+    `Parameter ${escapeHtml(String(parameter.ordinal))} <span class="pg-kind">` +
+    `${escapeHtml(parameter.category)}</span></h3>` +
+    `<dl class="pg-dsn-fields">${rows.join('')}</dl></section>`
+  );
+}
+
+/**
+ * Render one DSN reading to HTML: the summary panel, the section names, one card per parameter
+ * with its form, key, category and value (a credential shows `present (withheld)` and never its
+ * text) and any remaining refusals. Every field value is escaped as text.
+ */
+export function renderDsnPage(reading: DsnReading): string {
+  const view = renderComponent(dsnComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the dsn view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The file did not decode.</p>' + refusalList(reading.refusals);
+  } else {
+    const sections =
+      reading.sections.length === 0
+        ? ''
+        : '<h2>Sections</h2><ul class="pg-dsn-sections">' +
+          `${reading.sections.map(dsnSectionRow).join('')}</ul>`;
+    const parameters =
+      reading.parameters.length === 0
+        ? '<p class="pg-empty">No DSN parameter was decoded.</p>'
+        : '<h2>Parameters</h2><div class="pg-dsn-parameters">' +
+          `${reading.parameters.map(dsnParameterCard).join('')}</div>`;
+    content = sections + parameters + refusalList(reading.refusals);
+  }
+  const body =
+    '<main class="pg-portal">' + `<h1>DSN descriptor</h1>${file}${view.html}${content}` + '</main>';
+  return documentOf(`Cortex playground — DSN descriptor: ${reading.fileName}`, body);
 }

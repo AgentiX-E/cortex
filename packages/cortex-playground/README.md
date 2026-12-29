@@ -198,7 +198,7 @@ the request handler; `startPlaygroundServer(options)` listens (port 0 by default
 `POST /api/approvals/:id/decisions` resumed run streamed after `validateResume` and
 `resolveApproval`, `POST /api/convert?name=` converts an uploaded file to an export format,
 `GET /api/export` renders the capability map as an exported document, and the no-script studio
-page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 40 built-in
+page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 42 built-in
 input formats; `GET`/`POST /vocabulary` and `GET`/`POST /shapes` serve the SKOS vocabulary and
 SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` /
 `POST /api/shapes?name=` answer `{vocabulary}` / `{shapes}` from raw bytes;
@@ -206,7 +206,7 @@ SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` 
 uploaded CSV tables to triples) and `POST /api/r2rml?name=` answers `{r2rml}`; `GET`/`POST /okf`
 serve the OKF concept page (form and multipart result) and `POST /api/okf?name=` answers `{okf}`; `GET`/`POST /rif`
 serve the RIF rules page (form and multipart result) and `POST /api/rif?name=` answers `{rif}`; `GET`/`POST /swrl`
-serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`. The root
+serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`; `GET`/`POST /wikitext` serve the Wikitext page (form and multipart result) and `POST /api/wikitext?name=` answers `{wikitext}`; `GET`/`POST /dsn` serve the DSN descriptor page (form and multipart result) and `POST /api/dsn?name=` answers `{dsn}`. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -274,7 +274,7 @@ unmatchable `Accept` 406; a missing `Accept` header is treated as `*/*`.
 `GET /studio` serves the upload and convert conversions without script under a strict CSP
 (`default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'`): two
 multipart forms, one for `/upload` and one for `/convert` whose format `<select>` comes from
-`exportMetadata()` plus an `auto` first option, and a no-script list of the 40 built-in input
+`exportMetadata()` plus an `auto` first option, and a no-script list of the 42 built-in input
 formats from `createBuiltinRegistry().capabilities()`. `GET /api/formats` returns those same
 capability rows as JSON (`formatId`, `version`, `capabilities`, detector/connector/binding flags)
 so a host discovers the extraction surface without scraping HTML. `POST /upload` and
@@ -645,3 +645,46 @@ states (`No RuleML formula was decoded.`, `The file did not decode.`). The porta
 `ruleml needs a non-blank name query parameter`); the studio navigation links to `/ruleml`. The
 page projects the decoded formulas only — it does not run a RuleML reasoner or prover, fetch
 external DTDs or schemas, or claim legacy 0.91 documents.
+
+## Wikitext page inspection
+
+`readWikitext(fileName, bytes)` ingests a MediaWiki wikitext page through the built-in `wikitext`
+decoder and projects its labelled chunks into one reading: the sections in file order (a preamble
+with ordinal 0 before the first heading, then `section-N` entries with heading and level), the
+links, templates and tables in file order with one-based ordinals, and the chunks the page left
+outside those lists. `wikitextOf(chunks)` is the pure projection: it validates every element tag,
+section id and heading, link kind and target, template argument list and argument count, table
+row and cell counts and caption, and rejects a duplicate ordinal or a malformed label with a named
+error; chunks carrying no `wikitextElement`, `heading`, `level` or `region` label are counted as
+`otherChunks`.
+
+`wikitextComponent` is the closed summary (format, sections, links, templates, tables, other
+chunks, element-count badges and refusal badges) and `renderWikitextPage` prints one card per
+section with its heading, one row per link with its target, label and fragment, one card per
+template with every argument (named or positional) and one row per table with its row and cell
+counts and caption, every value escaped, plus the empty and refusal states (`No Wikitext section
+was decoded.`, `The file did not decode.`). The portal routes are `GET`/`POST /wikitext`
+(multipart `file`) and `POST /api/wikitext?name=` (raw bytes, blank name 400 `wikitext needs a
+non-blank name query parameter`); the studio navigation links to `/wikitext`. The page projects
+the decoded structure only -- it does not render HTML, expand templates or parser functions, or
+evaluate extension tags.
+
+## DSN descriptor inspection
+
+`readDsn(fileName, bytes)` ingests a data-source descriptor through the built-in `dsn` decoder
+and projects its labelled chunks into one reading: the INI sections in file order and the
+parameters in file order with their form, key, category, optional section and value. A credential
+parameter is projected with `secret: true` and no value at all: `dsnOf(chunks)` rejects a
+`dsnSecret` that is not `present`, a secret parameter outside the `credential` category, a
+parameter carrying both a secret marker and a value, and a non-credential parameter without a
+value, so the withheld secret cannot reappear in the projection either.
+
+`dsnComponent` is the closed summary (format, sections, parameters, credentials withheld, other
+chunks, form badges -- `uri`, `string`, `ini` -- parameter and credential badges and refusal
+badges) and `renderDsnPage` prints one card per parameter with its form, key, category, optional
+section and either its value or `present (withheld)` for a secret, every value escaped, plus the
+empty and refusal states (`No DSN parameter was decoded.`, `The file did not decode.`). The
+portal routes are `GET`/`POST /dsn` (multipart `file`) and `POST /api/dsn?name=` (raw bytes, blank
+name 400 `dsn needs a non-blank name query parameter`); the studio navigation links to `/dsn`.
+The page never shows a credential value, and the JSON API omits the value of every secret
+parameter for the same reason. It does not connect to or validate a data source.

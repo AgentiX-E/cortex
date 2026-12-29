@@ -1,5 +1,5 @@
 /**
- * The built-in adapter table: the forty formats this slice decodes.
+ * The built-in adapter table: the forty-two formats this slice decodes.
  *
  * They are registered through the same `createRegistry` a host would use, with the same validation
  * and the same collision rules — no shortcut for built-ins, so an adapter added here cannot have a
@@ -24,6 +24,8 @@ import { xtmAdapter } from '../adapters/structured/xtm.js';
 import { clifAdapter } from '../adapters/structured/clif.js';
 import { biopaxAdapter } from '../adapters/structured/biopax.js';
 import { rulemlAdapter } from '../adapters/structured/ruleml.js';
+import { wikitextAdapter } from '../adapters/text/wikitext.js';
+import { dsnAdapter } from '../adapters/text/dsn.js';
 import { docxAdapter } from '../adapters/structured/docx.js';
 import { emlAdapter } from '../adapters/structured/eml.js';
 import { jsonlAdapter } from '../adapters/structured/jsonl.js';
@@ -89,5 +91,7 @@ export function createBuiltinRegistry(): AdapterRegistryLike {
     clifAdapter,
     biopaxAdapter,
     rulemlAdapter,
+    wikitextAdapter,
+    dsnAdapter,
   ]);
 }

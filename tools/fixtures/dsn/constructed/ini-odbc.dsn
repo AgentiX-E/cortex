@@ -1,0 +1,13 @@
+; ODBC descriptor fixture
+[ODBC Data Sources]
+Warehouse=PostgreSQL
+
+# second section
+[Warehouse]
+Driver = {PostgreSQL}
+Server = db.example.com
+Port = 5432
+Database = analytics
+Uid = analyst
+Pwd = topsecret
+Description = Reporting warehouse

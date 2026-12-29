@@ -1,0 +1,17 @@
+MediaWiki parserTests notice
+
+The files under official/ are copied byte-for-byte from the wikitext input
+sections (!! wikitext) of the MediaWiki parser test corpus, file
+tests/parser/parserTests.txt in the wikimedia/mediawiki repository
+(https://github.com/wikimedia/mediawiki), tag 1.43.0, commit
+8216997ffcc956a610635f07044fb9a3b5dda9d9 (dereferenced tag object
+af3f8f9f9f3641686412788fe088697c306e5bd1). The selected test names are
+recorded per file in manifest.json.
+
+parserTests.txt states: "All (C) their respective authors and released under
+the GPL". MediaWiki COPYING states: "MediaWiki is licensed under the terms of
+the GNU General Public License, version 2 or later."
+
+These files are used only as conformance fixtures and are not modified. The
+constructed/ documents and probes/ files were written for this suite and are
+distributed under the repository's MIT license.

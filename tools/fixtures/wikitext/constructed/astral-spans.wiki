@@ -1,0 +1,2 @@
+== 𝒜 heading ==
+Lead 😀 [[Target|label 😀]] {{T|k=😀}} http://example.org/😀

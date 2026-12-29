@@ -550,7 +550,7 @@ describe('ruleml detection and registry', () => {
       hasConnector: false,
       hasBinding: false,
     });
-    expect(registry.capabilities()).toHaveLength(40);
+    expect(registry.capabilities()).toHaveLength(42);
     expect(registry.detectors().map((row) => row.id)).toContain('ruleml-detector');
 
     const named = await ingest(

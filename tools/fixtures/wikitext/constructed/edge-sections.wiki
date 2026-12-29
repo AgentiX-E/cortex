@@ -1,0 +1,8 @@
+= One =
+== Bad trailing == extra
+== No close
+======= Too deep =======
+==  Spaced  ==
+===
+== Valid ==
+Body

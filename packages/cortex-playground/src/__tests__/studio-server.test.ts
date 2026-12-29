@@ -1306,3 +1306,169 @@ describe('ruleml routes', () => {
     }
   });
 });
+
+const WIKITEXT_DOC = 'Lead.\n== Alpha ==\nSee [[Beta|b]] and {{cite|k=v}}.\n';
+
+describe('wikitext routes', () => {
+  it('serves the no-script wikitext form and reads a multipart upload', async () => {
+    const server = await serve();
+    const page = await fetch(`${server.url}/wikitext`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const formHtml = await page.text();
+    expect(formHtml).toContain('action="/wikitext"');
+    expect(formHtml).toContain('<input type="file" name="file" required>');
+    expect(formHtml).not.toContain('<script');
+
+    const form = new FormData();
+    form.set('file', new Blob([WIKITEXT_DOC], { type: 'text/plain' }), 'page.wiki');
+    const response = await fetch(`${server.url}/wikitext`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<h1>Wikitext page</h1>');
+    expect(html).toContain('<p class="pg-file">page.wiki</p>');
+    expect(html).toContain(
+      '<h3 class="pg-wikitext-title">Section 1 <span class="pg-kind">level 2</span></h3>',
+    );
+    expect(html).toContain('<code>Beta</code>');
+    expect(html).toContain('<span class="pg-kind">cite</span>');
+  });
+
+  it('shows the empty state for a non-wikitext upload and refuses a missing file', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set('file', new Blob([TURTLE], { type: 'text/turtle' }), 'plain.ttl');
+    const plain = await fetch(`${server.url}/wikitext`, { method: 'POST', body: form });
+    expect(plain.status).toBe(200);
+    const html = await plain.text();
+    expect(html).toContain('No Wikitext section was decoded.');
+
+    const missing = await postRaw(`${server.url}/wikitext`, rawForm(rawPart('note', 'x')));
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { error: string }).error).toBe(
+      'the form needs a "file" field',
+    );
+  });
+
+  it('answers the JSON wikitext route for bytes and refuses a blank name', async () => {
+    const server = await serve();
+    const ok = await fetch(`${server.url}/api/wikitext?name=${encodeURIComponent('page.wiki')}`, {
+      method: 'POST',
+      body: WIKITEXT_DOC,
+    });
+    expect(ok.status).toBe(200);
+    const payload = (await ok.json()) as {
+      wikitext: {
+        ok: boolean;
+        fileName: string;
+        formatId: string;
+        sections: { kind: string }[];
+        links: { target: string }[];
+      };
+    };
+    expect(payload.wikitext.ok).toBe(true);
+    expect(payload.wikitext.fileName).toBe('page.wiki');
+    expect(payload.wikitext.formatId).toBe('wikitext');
+    expect(payload.wikitext.sections.map((section) => section.kind)).toEqual([
+      'preamble',
+      'heading',
+    ]);
+    expect(payload.wikitext.links[0]?.target).toBe('Beta');
+
+    for (const query of ['', '?name=', '?name=%20']) {
+      const bad = await fetch(`${server.url}/api/wikitext${query}`, { method: 'POST', body: 'x' });
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toBe(
+        'wikitext needs a non-blank name query parameter',
+      );
+    }
+  });
+});
+
+const DSN_DOC = '[Warehouse]\nDriver={PostgreSQL}\nPwd=topsecret\n';
+
+describe('dsn routes', () => {
+  it('serves the no-script DSN form and reads a multipart upload without the credential', async () => {
+    const server = await serve();
+    const page = await fetch(`${server.url}/dsn`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const formHtml = await page.text();
+    expect(formHtml).toContain('action="/dsn"');
+    expect(formHtml).toContain('<input type="file" name="file" required>');
+    expect(formHtml).not.toContain('<script');
+
+    const form = new FormData();
+    form.set('file', new Blob([DSN_DOC], { type: 'text/plain' }), 'warehouse.dsn');
+    const response = await fetch(`${server.url}/dsn`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<h1>DSN descriptor</h1>');
+    expect(html).toContain('<p class="pg-file">warehouse.dsn</p>');
+    expect(html).toContain('<code>Warehouse</code>');
+    expect(html).toContain('<dt>value</dt><dd><code>present</code> (withheld)</dd>');
+    expect(html).not.toContain('topsecret');
+  });
+
+  it('shows the empty state for a non-DSN upload and refuses a missing file', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set('file', new Blob([TURTLE], { type: 'text/turtle' }), 'plain.ttl');
+    const plain = await fetch(`${server.url}/dsn`, { method: 'POST', body: form });
+    expect(plain.status).toBe(200);
+    const html = await plain.text();
+    expect(html).toContain('No DSN parameter was decoded.');
+
+    const missing = await postRaw(`${server.url}/dsn`, rawForm(rawPart('note', 'x')));
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { error: string }).error).toBe(
+      'the form needs a "file" field',
+    );
+  });
+
+  it('answers the JSON dsn route for bytes and refuses a blank name', async () => {
+    const server = await serve();
+    const ok = await fetch(`${server.url}/api/dsn?name=${encodeURIComponent('warehouse.dsn')}`, {
+      method: 'POST',
+      body: DSN_DOC,
+    });
+    expect(ok.status).toBe(200);
+    const text = await ok.text();
+    expect(text).not.toContain('topsecret');
+    const payload = JSON.parse(text) as {
+      dsn: {
+        ok: boolean;
+        fileName: string;
+        formatId: string;
+        sections: { name: string }[];
+        parameters: { key: string; secret: boolean; value?: string }[];
+      };
+    };
+    expect(payload.dsn.ok).toBe(true);
+    expect(payload.dsn.fileName).toBe('warehouse.dsn');
+    expect(payload.dsn.formatId).toBe('dsn');
+    expect(payload.dsn.sections[0]?.name).toBe('Warehouse');
+    const password = payload.dsn.parameters.find((parameter) => parameter.key === 'Pwd');
+    expect(password).toMatchObject({ secret: true });
+    expect(password?.value).toBeUndefined();
+
+    const refused = await fetch(`${server.url}/api/dsn?name=bad.dsn`, {
+      method: 'POST',
+      body: 'postgresql://',
+    });
+    expect(refused.status).toBe(200);
+    const refusedPayload = (await refused.json()) as {
+      dsn: { ok: boolean; refusals: { reason: string }[] };
+    };
+    expect(refusedPayload.dsn.ok).toBe(false);
+    expect(refusedPayload.dsn.refusals[0]?.reason).toBe('decode-failed');
+
+    for (const query of ['', '?name=', '?name=%20']) {
+      const bad = await fetch(`${server.url}/api/dsn${query}`, { method: 'POST', body: 'x' });
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toBe(
+        'dsn needs a non-blank name query parameter',
+      );
+    }
+  });
+});

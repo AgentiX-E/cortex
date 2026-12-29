@@ -1,0 +1,1 @@
+postgresql://analyst:s3cret@db.example.com:5432/analytics?sslmode=require&application_name=cortex

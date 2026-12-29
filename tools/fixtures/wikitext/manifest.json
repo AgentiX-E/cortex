@@ -1,0 +1,318 @@
+{
+ "source": "https://github.com/wikimedia/mediawiki",
+ "upstream": {
+  "repo": "wikimedia/mediawiki",
+  "tag": "1.43.0",
+  "tagObject": "af3f8f9f9f3641686412788fe088697c306e5bd1",
+  "commit": "8216997ffcc956a610635f07044fb9a3b5dda9d9",
+  "path": "tests/parser/parserTests.txt",
+  "sha256": "d2311ce35fe647eb63bfbe6a9613856e379acce453003cf47a1098a5fe9eed1f",
+  "license": "GPL-2.0-or-later",
+  "licenseNote": "parserTests.txt header: \"All (C) their respective authors and released under the GPL\"; MediaWiki COPYING: GPL version 2 or later.",
+  "officialFiles": 16
+ },
+ "files": [
+  {
+   "path": "official/bogus-heading.wiki",
+   "role": "official",
+   "bytes": 42,
+   "sha256": "8051856bad62e01cf791eef94d109e6d006797daa649a3769b145220024f8356",
+   "upstreamTestName": "Section extraction test with bogus heading (section 1)",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/comment-after-heading.wiki",
+   "role": "official",
+   "bytes": 27,
+   "sha256": "2d79ce0dd5a32b3fe97975c0ad6f5b624d659befa9400962f7adef09126474ef",
+   "upstreamTestName": "Section extraction test with comment after heading (section 1)",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/comments-follow-headings.wiki",
+   "role": "official",
+   "bytes": 53,
+   "sha256": "c62a4fabaa03cb1627d4931c1bf76033c4e8e7c9ce9ed0709fcedfe025718295",
+   "upstreamTestName": "Single-line or multiline-comments can follow headings",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/edit-comment-link-text.wiki",
+   "role": "official",
+   "bytes": 42,
+   "sha256": "974aaf883cb25302f9f4faa6b4c0a2b13fea5d9943a7e9bce12d01c8e2b0fdfd",
+   "upstreamTestName": "Edit comment with link and link text",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/external-localised.wiki",
+   "role": "official",
+   "bytes": 27,
+   "sha256": "659c371b8d1e39c78ba3b81d6b016d4ed91baa1f19551d9347230ef13da6e8e5",
+   "upstreamTestName": "T17196: localised external link numbers",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/indent-comment-table.wiki",
+   "role": "official",
+   "bytes": 27,
+   "sha256": "15598fc313074371c27b27e3680ad762926f206d621b8ff72314d325f3100c5e",
+   "upstreamTestName": "Indent and comment before table row",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/nested-lists-1.wiki",
+   "role": "official",
+   "bytes": 11,
+   "sha256": "a63564f639fbef333e86eb2419d4fa20b51160c8dd5f2b7f2068cac0978da831",
+   "upstreamTestName": "Nested lists 1",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/nested-lists-8.wiki",
+   "role": "official",
+   "bytes": 23,
+   "sha256": "0b9a9e2eaa187d8041c7c501e6a08a681a102c3bd00a96a209a99c6594ee79eb",
+   "upstreamTestName": "Nested lists 8 (multiple nesting transitions)",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/nowiki-list.wiki",
+   "role": "official",
+   "bytes": 55,
+   "sha256": "5b5891d64f907604566237778eff43c4c2b95165e3c4b1e8a70e3ec26d8abef6",
+   "upstreamTestName": "<nowiki> unordered list",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/piped-comment-link.wiki",
+   "role": "official",
+   "bytes": 40,
+   "sha256": "caf4e215e098ac97500197362491cb88c24b3ad2b2b662992a8a717bb0df1514",
+   "upstreamTestName": "Piped link with comment in link text",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/simple-list.wiki",
+   "role": "official",
+   "bytes": 16,
+   "sha256": "96003b71c4a59cf2070ac1af91a33c9b51129616e1f6084b52a934487d463f1d",
+   "upstreamTestName": "Simple list",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/subpage-link.wiki",
+   "role": "official",
+   "bytes": 32,
+   "sha256": "35f092422fd67c9773a4d56007cfb9cb670a01d073b3420da2aff91f601baadf",
+   "upstreamTestName": "Edit comment with subpage link (T16080)",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/table-cell-wikilink.wiki",
+   "role": "official",
+   "bytes": 106,
+   "sha256": "80fee1f8732811adf7186f8d7bd898eda97cdf241f7b0a89a1845d9dbe4d4610",
+   "upstreamTestName": "Bail on table cell attribute parsing on wikilink",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/table-empty-rows.wiki",
+   "role": "official",
+   "bytes": 26,
+   "sha256": "b713e1ab030007066c6dd48189010bdf2742015f99174aba78c64cdd3b2b89a2",
+   "upstreamTestName": "Empty LI and TR nodes should not be stripped from top-level content",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/table-one-cell.wiki",
+   "role": "official",
+   "bytes": 9,
+   "sha256": "9496665e48346972d83d67f0720e280572ef900ba0f7d779b05dec1ad8568f9f",
+   "upstreamTestName": "Testing selser after addition of new row before first row (T125419)",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "official/table-outside.wiki",
+   "role": "official",
+   "bytes": 113,
+   "sha256": "f8b27c20f263c6e1e03f78476e381295f4319177b3a4d875af4e78fc6ea7ca8f",
+   "upstreamTestName": "Table wikitext syntax outside wiki-tables",
+   "upstreamPath": "tests/parser/parserTests.txt"
+  },
+  {
+   "path": "constructed/astral-spans.wiki",
+   "role": "constructed",
+   "bytes": 88,
+   "sha256": "8e964cc03ffdd4f97861e77ea7a9786cb620994f11068de75f3feb385e639a4e"
+  },
+  {
+   "path": "constructed/canonical.wiki",
+   "role": "constructed",
+   "bytes": 541,
+   "sha256": "b876803b9ee8247ffb2d40af379b5057928ad663ea9ef19c26582483192ce9be"
+  },
+  {
+   "path": "constructed/crlf.wiki",
+   "role": "constructed",
+   "bytes": 33,
+   "sha256": "27ebc52569d6506256c4b497648ea921016e3a90c6dc0e3281b6cc3ced3b14a3"
+  },
+  {
+   "path": "constructed/edge-links.wiki",
+   "role": "constructed",
+   "bytes": 164,
+   "sha256": "f70a423d07c85294694c2bb8334ae842958739fb882aafaedf2ed18cad5d037c"
+  },
+  {
+   "path": "constructed/edge-sections.wiki",
+   "role": "constructed",
+   "bytes": 106,
+   "sha256": "e3dfeedddaea99839ec0bdf0da67a68b30e09280b663c0afd5c7fed8fc772946"
+  },
+  {
+   "path": "constructed/edge-templates.wiki",
+   "role": "constructed",
+   "bytes": 37,
+   "sha256": "36ba385391f42cd4ea1bf4d9b8c1f8f867c3f2d3fadce75382178eb56209ee3d"
+  },
+  {
+   "path": "constructed/pre-code-masking.wiki",
+   "role": "constructed",
+   "bytes": 125,
+   "sha256": "b83d1e64f1913eaff2a04f3c591273f5afb8a127b2aa5ae22d7c530e160dcd46"
+  },
+  {
+   "path": "constructed/refusals.wiki",
+   "role": "constructed",
+   "bytes": 49,
+   "sha256": "6ba2f6c80d8551e5beeb3cfe77f821b51a8b6bfb4b9b6328817d5919e98d85b0"
+  },
+  {
+   "path": "constructed/table-variants.wiki",
+   "role": "constructed",
+   "bytes": 82,
+   "sha256": "74162cb83c97c46b407cc98430c5a79060453f627bb1ebbfef02c677cb54d536"
+  },
+  {
+   "path": "constructed/unclosed-comment.wiki",
+   "role": "constructed",
+   "bytes": 36,
+   "sha256": "dd9aaffaded04e6226789cd2133ce4e4094972832591c0d4d4f14d5de3c68c0b"
+  },
+  {
+   "path": "constructed/unclosed-link.wiki",
+   "role": "constructed",
+   "bytes": 13,
+   "sha256": "7e06366301593bd78a6196b1ea06673696d43e0942fbffdc01c7fdace7d3bf94"
+  },
+  {
+   "path": "constructed/unclosed-nowiki.wiki",
+   "role": "constructed",
+   "bytes": 22,
+   "sha256": "39a49bedf93f796440799056090f9a217df56e96e6633bd9eb4c370b4359478b"
+  },
+  {
+   "path": "constructed/unclosed-template.wiki",
+   "role": "constructed",
+   "bytes": 14,
+   "sha256": "d88bce09bfb1bffbcde9988389b16af25867290731367790c1ad70e90625bfc9"
+  },
+  {
+   "path": "probes/html.html",
+   "role": "probe",
+   "bytes": 33,
+   "sha256": "6a83de66ff53c4bdd6368245b58df50e0a7345a9b8b93913e3940ed5ddcfd01c"
+  },
+  {
+   "path": "probes/json.json",
+   "role": "probe",
+   "bytes": 24,
+   "sha256": "b4b26462d9879b4dd9b30ec7bcbf2c59e09b26e093b9a465b46a49da6ac6f520"
+  },
+  {
+   "path": "probes/markdown.md",
+   "role": "probe",
+   "bytes": 38,
+   "sha256": "e99158f055d53562712862e4843d9f9cc7251d03012528edbf4f6ff4117c493b"
+  },
+  {
+   "path": "probes/one-template.txt",
+   "role": "probe",
+   "bytes": 9,
+   "sha256": "e436495a4f5cd6e0257f62799dcebb4ef17bda3f86d85c657d90e37df3cfd12a"
+  },
+  {
+   "path": "probes/plain.txt",
+   "role": "probe",
+   "bytes": 43,
+   "sha256": "31e36985f9b380f8db4dbc306c48d7d188e5779191e7bfece86c1e4ad2008309"
+  },
+  {
+   "path": "probes/table-only.txt",
+   "role": "probe",
+   "bytes": 10,
+   "sha256": "9c03eb88b2f5dbfb9ce570034111a85abf540d33ef6971cc92c72f6202ee9b50"
+  },
+  {
+   "path": "probes/turtle.ttl",
+   "role": "probe",
+   "bytes": 56,
+   "sha256": "c48313b16dcc9253a71653d59294b15087600d16b22246e8c9f584621ba35da7"
+  },
+  {
+   "path": "probes/xml.xml",
+   "role": "probe",
+   "bytes": 50,
+   "sha256": "f542fad299676fe692d1529b104810198952ab42329225108b8a5e913acfa019"
+  },
+  {
+   "path": "probes/yaml.yaml",
+   "role": "probe",
+   "bytes": 28,
+   "sha256": "4bc358d90e1471ccbe0b00ee2e76c9da8c71a50466061e363dfedc6699131c7f"
+  }
+ ],
+ "valid": [
+  "official/bogus-heading.wiki",
+  "official/comment-after-heading.wiki",
+  "official/comments-follow-headings.wiki",
+  "official/edit-comment-link-text.wiki",
+  "official/external-localised.wiki",
+  "official/indent-comment-table.wiki",
+  "official/nested-lists-1.wiki",
+  "official/nested-lists-8.wiki",
+  "official/nowiki-list.wiki",
+  "official/piped-comment-link.wiki",
+  "official/simple-list.wiki",
+  "official/subpage-link.wiki",
+  "official/table-cell-wikilink.wiki",
+  "official/table-empty-rows.wiki",
+  "official/table-one-cell.wiki",
+  "official/table-outside.wiki",
+  "constructed/astral-spans.wiki",
+  "constructed/canonical.wiki",
+  "constructed/crlf.wiki",
+  "constructed/edge-links.wiki",
+  "constructed/edge-sections.wiki",
+  "constructed/edge-templates.wiki",
+  "constructed/pre-code-masking.wiki",
+  "constructed/refusals.wiki",
+  "constructed/table-variants.wiki",
+  "constructed/unclosed-comment.wiki",
+  "constructed/unclosed-link.wiki",
+  "constructed/unclosed-nowiki.wiki",
+  "constructed/unclosed-template.wiki"
+ ],
+ "probes": [
+  "probes/html.html",
+  "probes/json.json",
+  "probes/markdown.md",
+  "probes/one-template.txt",
+  "probes/plain.txt",
+  "probes/table-only.txt",
+  "probes/turtle.ttl",
+  "probes/xml.xml",
+  "probes/yaml.yaml"
+ ]
+}

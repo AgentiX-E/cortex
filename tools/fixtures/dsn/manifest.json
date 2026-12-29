@@ -1,0 +1,201 @@
+{
+ "source": "constructed for this suite (no upstream conformance suite exists)",
+ "upstream": {
+  "suite": null,
+  "note": "ODBC DSN and connection strings have no single official conformance test suite; sees LICENSE.txt for the reference documentation.",
+  "officialFiles": 0
+ },
+ "references": [
+  "https://learn.microsoft.com/sql/connect/odbc/dsn-connection-string-attribute",
+  "https://learn.microsoft.com/sql/connect/odbc/using-connection-string-keywords-with-oledb-driver-for-sql-server",
+  "https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING"
+ ],
+ "files": [
+  {
+   "path": "constructed/failure-no-host.dsn",
+   "role": "constructed",
+   "bytes": 14,
+   "sha256": "b744e37414759c77d7b8a9dc1380ff89cf7626232a54bcee7ea9d2d9fd6aa32a"
+  },
+  {
+   "path": "constructed/failure-not-descriptor.dsn",
+   "role": "constructed",
+   "bytes": 16,
+   "sha256": "4d410f2577644b987ad5810b4ee6393dd54e7cafc2e4ae8b63240e9acec7b593"
+  },
+  {
+   "path": "constructed/failure-scheme.dsn",
+   "role": "constructed",
+   "bytes": 24,
+   "sha256": "e69adc2853d8e745c86a4eabca595bf545fa8b6c9929dfb7c5d1bdea5f35266d"
+  },
+  {
+   "path": "constructed/ini-malformed.dsn",
+   "role": "constructed",
+   "bytes": 38,
+   "sha256": "6570e56ae3617a50faba6cc0b2ea5f25982ea63d9c2d8b9f468ef2be80f862f2"
+  },
+  {
+   "path": "constructed/ini-odbc.dsn",
+   "role": "constructed",
+   "bytes": 240,
+   "sha256": "112675a58b371973b1d9ad3412c9f00017d2440c45a23d9bc557d2b6e7f02b4e"
+  },
+  {
+   "path": "constructed/string-ado.dsn",
+   "role": "constructed",
+   "bytes": 144,
+   "sha256": "4b9b72951b9472c1213c935d3434c411637393aa027ebcf31ac22d6f93ffc5e2"
+  },
+  {
+   "path": "constructed/string-malformed-brace.dsn",
+   "role": "constructed",
+   "bytes": 19,
+   "sha256": "e2836c32f86b8b08f593e06020f5f5b6958e6e9f142257fef6b95c1c1658c68d"
+  },
+  {
+   "path": "constructed/string-malformed-seg.dsn",
+   "role": "constructed",
+   "bytes": 18,
+   "sha256": "bb47c59e9a37fcafffb5a354dcb1b2a255d451fcc561bf38e4842867eca34763"
+  },
+  {
+   "path": "constructed/string-quotes.dsn",
+   "role": "constructed",
+   "bytes": 55,
+   "sha256": "1716e81b485e286e3a4fb4af28034896288781e088606a7077ef2a5f0e7f1905"
+  },
+  {
+   "path": "constructed/uri-ipv6.dsn",
+   "role": "constructed",
+   "bytes": 40,
+   "sha256": "46ce033a38c9227d4b5a210b628b8c78f9527adbf86a74414c6f0c5fad20c558"
+  },
+  {
+   "path": "constructed/uri-jdbc.dsn",
+   "role": "constructed",
+   "bytes": 45,
+   "sha256": "68ae002ffb83219b144c71b5cfc4e1475eca3ae6afb768f34ba8f3e105bcee48"
+  },
+  {
+   "path": "constructed/uri-malformed.dsn",
+   "role": "constructed",
+   "bytes": 38,
+   "sha256": "468e4639c8ed6bd3c7c1ce18d238610d5f2b7ab8620c94ec6a2217d7cf4255c1"
+  },
+  {
+   "path": "constructed/uri-mongodb.dsn",
+   "role": "constructed",
+   "bytes": 56,
+   "sha256": "2bac459821aa557ccc195e0736ad5ba84bd74a7f618846ea828f6c4ed93d367d"
+  },
+  {
+   "path": "constructed/uri-postgres.dsn",
+   "role": "constructed",
+   "bytes": 98,
+   "sha256": "c13debbed5a91a9a0634e1713c071a23b061254e336d340d8716e10c4be7903a"
+  },
+  {
+   "path": "constructed/uri-redis.dsn",
+   "role": "constructed",
+   "bytes": 39,
+   "sha256": "9e50f5ec92e07aaa6b27bbd81572abe8534f6f13d7ee36869b8b13838c19eb1f"
+  },
+  {
+   "path": "constructed/uri-sqlite.dsn",
+   "role": "constructed",
+   "bytes": 30,
+   "sha256": "a61aa691f934dc29067d7c06c18fd2c7ea87ba39ad6b0177561a6eebc1ae7587"
+  },
+  {
+   "path": "probes/csv.csv",
+   "role": "probe",
+   "bytes": 8,
+   "sha256": "492d5ea496056f1a6a6592241032fab764c321596317930b4fa0e1e8bc3b7470"
+  },
+  {
+   "path": "probes/generic.ini",
+   "role": "probe",
+   "bytes": 33,
+   "sha256": "876c347627f4fab8d9ab3930c1e7546b3dcc46223b010026584677529547fc96"
+  },
+  {
+   "path": "probes/generic.txt",
+   "role": "probe",
+   "bytes": 22,
+   "sha256": "8bb8cc94572905c9b265b2bcd9c9950a078d9b37fcb9f2dd154cea3a3e3c0e16"
+  },
+  {
+   "path": "probes/json.json",
+   "role": "probe",
+   "bytes": 41,
+   "sha256": "44fe577a2a8a681882ce3c13e2d89b45a09627813e624cb346a2ba3a1f7d22b7"
+  },
+  {
+   "path": "probes/markdown.md",
+   "role": "probe",
+   "bytes": 34,
+   "sha256": "0ed964d073727a5044199b8a61e7facac24dd8526576cc13388819087629dfa2"
+  },
+  {
+   "path": "probes/plain.txt",
+   "role": "probe",
+   "bytes": 49,
+   "sha256": "ebed820f3efeb7d1e086f2a76cf56d6b52aa986915da834975a6d4b83999f0c3"
+  },
+  {
+   "path": "probes/select.sql",
+   "role": "probe",
+   "bytes": 29,
+   "sha256": "00e5d2881e498d98e80c83c27b89a56d18467ed6be7d84693897713363f44b7f"
+  },
+  {
+   "path": "probes/turtle.ttl",
+   "role": "probe",
+   "bytes": 52,
+   "sha256": "f26cea56b542f4486cf5d46236ee7611fd00d19cfa26162e87b28c92cb651c61"
+  },
+  {
+   "path": "probes/url.txt",
+   "role": "probe",
+   "bytes": 21,
+   "sha256": "0f75cb1cf3445432b4fd260c155db5fb67fddf77d0dc40b424c7cb3819d9650f"
+  },
+  {
+   "path": "probes/xml.xml",
+   "role": "probe",
+   "bytes": 32,
+   "sha256": "8b6a8ece6d6c3313e0c6a0a90908bc7c042e28784b0e33b58ec1f3cc23180cab"
+  }
+ ],
+ "valid": [
+  "constructed/failure-no-host.dsn",
+  "constructed/failure-not-descriptor.dsn",
+  "constructed/failure-scheme.dsn",
+  "constructed/ini-malformed.dsn",
+  "constructed/ini-odbc.dsn",
+  "constructed/string-ado.dsn",
+  "constructed/string-malformed-brace.dsn",
+  "constructed/string-malformed-seg.dsn",
+  "constructed/string-quotes.dsn",
+  "constructed/uri-ipv6.dsn",
+  "constructed/uri-jdbc.dsn",
+  "constructed/uri-malformed.dsn",
+  "constructed/uri-mongodb.dsn",
+  "constructed/uri-postgres.dsn",
+  "constructed/uri-redis.dsn",
+  "constructed/uri-sqlite.dsn"
+ ],
+ "probes": [
+  "probes/csv.csv",
+  "probes/generic.ini",
+  "probes/generic.txt",
+  "probes/json.json",
+  "probes/markdown.md",
+  "probes/plain.txt",
+  "probes/select.sql",
+  "probes/turtle.ttl",
+  "probes/url.txt",
+  "probes/xml.xml"
+ ]
+}

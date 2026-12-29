@@ -1,0 +1,3 @@
+==a==
+==bogus== not a legal section
+==b==
