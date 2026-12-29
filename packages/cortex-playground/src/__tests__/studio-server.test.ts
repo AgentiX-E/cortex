@@ -1097,3 +1097,114 @@ describe('clif routes', () => {
     }
   });
 });
+
+const BIOPAX_DOC =
+  '@prefix bp: <http://www.biopax.org/release/biopax-level3.owl#> .\n' +
+  '@prefix ex: <https://example.org/> .\n' +
+  'ex:p a bp:Protein ; bp:displayName "Alpha"@en ; bp:entityReference ex:r .\n' +
+  'ex:r a bp:ProteinReference ; bp:standardName "Protein one" .\n';
+
+describe('biopax routes', () => {
+  it('serves the no-script BioPAX form and reads a multipart upload', async () => {
+    const server = await serve();
+    const page = await fetch(`${server.url}/biopax`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const formHtml = await page.text();
+    expect(formHtml).toContain('action="/biopax"');
+    expect(formHtml).toContain('<input type="file" name="file" required>');
+    expect(formHtml).not.toContain('<script');
+
+    const form = new FormData();
+    form.set('file', new Blob([BIOPAX_DOC], { type: 'text/turtle' }), 'pathway.biopax.ttl');
+    const response = await fetch(`${server.url}/biopax`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await response.text();
+    expect(html).toContain('<h1>BioPAX pathway</h1>');
+    expect(html).toContain('<p class="pg-file">pathway.biopax.ttl</p>');
+    expect(html).toContain(
+      '<h3 class="pg-biopax-title">Entity 1 <span class="pg-kind">level 3</span></h3>',
+    );
+    expect(html).toContain('<dt>IRI</dt><dd><code>https://example.org/p</code></dd>');
+    expect(html).toContain('<dt>classes</dt><dd><code>Protein</code></dd>');
+    expect(html).toContain('<dt>displayName</dt><dd>Alpha@en</dd>');
+  });
+
+  it('shows the empty state for a non-BioPAX upload and refuses a missing file', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set('file', new Blob([TURTLE], { type: 'text/turtle' }), 'plain.ttl');
+    const plain = await fetch(`${server.url}/biopax`, { method: 'POST', body: form });
+    expect(plain.status).toBe(200);
+    const html = await plain.text();
+    expect(html).toContain('No BioPAX entity was decoded.');
+
+    const missing = await postRaw(`${server.url}/biopax`, rawForm(rawPart('note', 'x')));
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { error: string }).error).toBe(
+      'the form needs a "file" field',
+    );
+  });
+
+  it('answers the JSON biopax route for bytes and refuses a blank name', async () => {
+    const server = await serve();
+    const ok = await fetch(
+      `${server.url}/api/biopax?name=${encodeURIComponent('pathway.biopax.ttl')}`,
+      {
+        method: 'POST',
+        body: BIOPAX_DOC,
+      },
+    );
+    expect(ok.status).toBe(200);
+    const payload = (await ok.json()) as {
+      biopax: {
+        ok: boolean;
+        fileName: string;
+        formatId: string;
+        entities: {
+          ordinal: number;
+          iri: string;
+          level: number;
+          classes: string[];
+          properties: { term: string; value: string }[];
+        }[];
+      };
+    };
+    expect(payload.biopax.ok).toBe(true);
+    expect(payload.biopax.fileName).toBe('pathway.biopax.ttl');
+    expect(payload.biopax.formatId).toBe('biopax');
+    expect(payload.biopax.entities[0]).toMatchObject({
+      ordinal: 1,
+      iri: 'https://example.org/p',
+      level: 3,
+      classes: ['Protein'],
+      properties: [
+        { term: 'displayName', value: 'Alpha@en' },
+        { term: 'entityReference', value: 'https://example.org/r' },
+      ],
+    });
+
+    const refused = await fetch(`${server.url}/api/biopax?name=bad.biopax.owl`, {
+      method: 'POST',
+      body: '<owl:Ontology',
+    });
+    expect(refused.status).toBe(200);
+    const refusedPayload = (await refused.json()) as {
+      biopax: { ok: boolean; refusals: { reason: string }[] };
+    };
+    expect(refusedPayload.biopax.ok).toBe(false);
+    expect(refusedPayload.biopax.refusals[0]?.reason).toBe('decode-failed');
+
+    for (const query of ['', '?name=', '?name=%20']) {
+      const bad = await fetch(`${server.url}/api/biopax${query}`, {
+        method: 'POST',
+        body: 'x',
+      });
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toBe(
+        'biopax needs a non-blank name query parameter',
+      );
+    }
+  });
+});

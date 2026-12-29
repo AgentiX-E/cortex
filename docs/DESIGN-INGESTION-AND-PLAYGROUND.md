@@ -4,7 +4,7 @@
 `cortex-export` into one exchange package, `@agentix-e/cortex-io` (`packages/cortex-io/src/ingestion/`
 and `packages/cortex-io/src/export/`), with the same public symbols on its root barrel and on the
 `./ingestion` and `./export` subpaths. The ingestion and portal slices below are unchanged in content;
-references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 192: the two derived inputs join the registry — `codegraph` (neutral code-graph envelope v1) and `agent-trace` (OTel GenAI OTLP JSON, neutral envelope v1 and flat JSONL) — and the read-back suite decodes 3 third-party fixtures with 29 chunks, 0 refusals and 0 span-contract violations (§4, §12). Round 193: the SKOS and SHACL domain projections join the registry as `skos` and `shacl` over a shared positioned Turtle reader, and `tools/skos-shacl-suite.py` reads 8 Skosmos vocabularies plus the W3C SHACL core and SHACL 1.2 core suites (§4, §12). Round 194: the OBO Graphs decoder `obo-graphs` joins the registry over a block-subset YAML reader and a positioned document reader, `tools/obographs-suite.py` reads the seven official geneontology/obographs JSON/YAML example pairs, and the playground gains SKOS vocabulary and SHACL shape inspection pages and routes (§4, §7.10, §13). Round 195: the Open Knowledge Format input decoder `okf` joins the registry over an extended YAML reader (single-line flow collections, folded plain scalars across lines) and reads the 86 official OKF v0.3 bundle documents (59 concepts, 27 index/log files) with 316 chunks, 0 concept refusals and 59/59 isomorphic labels, and the playground gains an OKF concept inspection page and routes (§4, §7.11, §14). Round 196: the R2RML mapping decoder `r2rml` joins the registry over the positioned Turtle reader, reads the W3C RDB2RDF R2RML test-case mappings (63 documents: 57 decoded, 6 structurally refused by name, 69 triple maps, 57/57 label-equal to an independent rdflib projection), and the playground gains an R2RML mapping page with a CSV table-to-graph lift and their routes (§4, §7.12, §16). Round 197: the RIF Core rule decoder `rif` joins the registry over a positioned Presentation Syntax reader and a RIF/XML front-end (internal DTD entities), reads the W3C RIF Core v1.22 test corpus (245 files: 77 RIF/XML and 54 Presentation files, including 21 fragments composed in the sibling premise's scope, projecting equal to an independent ElementTree oracle, 3 NegativeSyntaxTest inputs refused by name in both syntaxes, 160/160 hint detection), and the playground gains a RIF rules inspection page and their routes (§4, §7.13, §17). Round 198: the SWRL rule decoder `swrl` joins the registry over the XML, RDF and human-readable concrete syntaxes (W3C Member Submission 2004-05-21), reads the 9 official submission files plus 20 constructed cases and 3 probes (21 decoded, 25 rules, 12 refusals by name, 3 syntaxes consistent, 0 non-SWRL claims), and the playground gains a SWRL rules inspection page and their routes (§4, §7.14, §18). Round 199: the XTM topic-map decoder `xtm` joins the registry over the positioned XML tree (Topic Maps XML 2.0/2.1, ISO/IEC 13250-3: identity unions, item-identifier conflicts, reifier uniqueness, strict variant scopes, folded equivalent statements), reads the `heuer/cxtm` corpus (176 files: 161 valid, 13 invalid, 2 probes; 161/161 oracle-equal, 13/13 refusals by name, 0 span/id/order/label violations) and the playground gains an XTM topic-map inspection page and their routes (§4, §7.15, §19). Round 200: the Common Logic decoder `clif` joins the registry over a positioned S-expression reader for CLIF and KIF (ISO/IEC 24707: `cl-text`/`cl-module`/`cl-imports`/`cl-comment`, CLIF and KIF operators, typed bindings, strings, integers, function applications), reads the 132-file COLORE subset plus 2 cases and 2 probes (136 files: 132 decoded, 496 sentences, 8 sentence refusals, 132/132 oracle-equal, 0 span/id/order/label violations), and the playground gains a Common Logic inspection page and their routes (§4, §7.16, §20). Round 169: `@agentix-e/cortex-ingestion` exists as
+references to `cortex-ingestion` name that directory. See `docs/DESIGN-CORTEX-IO.md`. Round 187: the five RDF 1.1 syntax decoders read the full W3C suite (993/993), including the new `rdfxml` decoder (§4, §12). Round 188: `jsonld` joins the built-in decoders and reads the W3C JSON-LD 1.1 `toRdf` suite at 468/468 (§4, §12). Round 189: the four SPARQL 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`) join the registry and read the W3C result suite at 527/527, and the playground gains a no-script studio page (`GET /studio`, multipart `POST /upload` and `POST /convert`) over a new multipart reader (§4, §12). Round 190: the RDFa 1.1 decoder (`rdfa`) joins the registry and reads the W3C RDFa 1.1 suite at 1,117/1,119, and the playground adds `GET /api/formats` plus the built-in input-formats list on the studio page (§4, §7, §12). Round 191: the OWL 2 Functional-Style and XML Serialization decoders (`owl-functional`, `owl-xml`) join the registry over one shared structural model and the W3C OWL 2 Mapping to RDF Graphs; the W3C OWL 2 suite reads 103/103 Functional literals decoded and 70/77 RDF/XML counterparts isomorphic with 7 named suite defects and 0 failed (§4, §12). Round 192: the two derived inputs join the registry — `codegraph` (neutral code-graph envelope v1) and `agent-trace` (OTel GenAI OTLP JSON, neutral envelope v1 and flat JSONL) — and the read-back suite decodes 3 third-party fixtures with 29 chunks, 0 refusals and 0 span-contract violations (§4, §12). Round 193: the SKOS and SHACL domain projections join the registry as `skos` and `shacl` over a shared positioned Turtle reader, and `tools/skos-shacl-suite.py` reads 8 Skosmos vocabularies plus the W3C SHACL core and SHACL 1.2 core suites (§4, §12). Round 194: the OBO Graphs decoder `obo-graphs` joins the registry over a block-subset YAML reader and a positioned document reader, `tools/obographs-suite.py` reads the seven official geneontology/obographs JSON/YAML example pairs, and the playground gains SKOS vocabulary and SHACL shape inspection pages and routes (§4, §7.10, §13). Round 195: the Open Knowledge Format input decoder `okf` joins the registry over an extended YAML reader (single-line flow collections, folded plain scalars across lines) and reads the 86 official OKF v0.3 bundle documents (59 concepts, 27 index/log files) with 316 chunks, 0 concept refusals and 59/59 isomorphic labels, and the playground gains an OKF concept inspection page and routes (§4, §7.11, §14). Round 196: the R2RML mapping decoder `r2rml` joins the registry over the positioned Turtle reader, reads the W3C RDB2RDF R2RML test-case mappings (63 documents: 57 decoded, 6 structurally refused by name, 69 triple maps, 57/57 label-equal to an independent rdflib projection), and the playground gains an R2RML mapping page with a CSV table-to-graph lift and their routes (§4, §7.12, §16). Round 197: the RIF Core rule decoder `rif` joins the registry over a positioned Presentation Syntax reader and a RIF/XML front-end (internal DTD entities), reads the W3C RIF Core v1.22 test corpus (245 files: 77 RIF/XML and 54 Presentation files, including 21 fragments composed in the sibling premise's scope, projecting equal to an independent ElementTree oracle, 3 NegativeSyntaxTest inputs refused by name in both syntaxes, 160/160 hint detection), and the playground gains a RIF rules inspection page and their routes (§4, §7.13, §17). Round 198: the SWRL rule decoder `swrl` joins the registry over the XML, RDF and human-readable concrete syntaxes (W3C Member Submission 2004-05-21), reads the 9 official submission files plus 20 constructed cases and 3 probes (21 decoded, 25 rules, 12 refusals by name, 3 syntaxes consistent, 0 non-SWRL claims), and the playground gains a SWRL rules inspection page and their routes (§4, §7.14, §18). Round 199: the XTM topic-map decoder `xtm` joins the registry over the positioned XML tree (Topic Maps XML 2.0/2.1, ISO/IEC 13250-3: identity unions, item-identifier conflicts, reifier uniqueness, strict variant scopes, folded equivalent statements), reads the `heuer/cxtm` corpus (176 files: 161 valid, 13 invalid, 2 probes; 161/161 oracle-equal, 13/13 refusals by name, 0 span/id/order/label violations) and the playground gains an XTM topic-map inspection page and their routes (§4, §7.15, §19). Round 200: the Common Logic decoder `clif` joins the registry over a positioned S-expression reader for CLIF and KIF (ISO/IEC 24707: `cl-text`/`cl-module`/`cl-imports`/`cl-comment`, CLIF and KIF operators, typed bindings, strings, integers, function applications), reads the 132-file COLORE subset plus 2 cases and 2 probes (136 files: 132 decoded, 496 sentences, 8 sentence refusals, 132/132 oracle-equal, 0 span/id/order/label violations), and the playground gains a Common Logic inspection page and their routes (§4, §7.16, §20). Round 201: the BioPAX pathway decoder `biopax` joins the registry over the shared RDF/XML evaluator and Turtle reader (Level 3 and Level 2 classes, Paxtools name mappings, entity chunks anchored to statements about the subject), reads 36 fixture files (26 upstream validator examples, 2 Turtle paths and 8 probes: 28 decoded, 1,387 entities, 0 refusals, 28/28 `rdflib` oracle-equal, 0 span/id/order/label violations, 0/108 non-BioPAX claims), and the playground gains a BioPAX pathway inspection page and their routes (§4, §7.17, §21). Round 169: `@agentix-e/cortex-ingestion` exists as
 a package — the SPI (`src/spi/contracts.ts`), the adapter registry (`src/registry/`), the first four
 built-in decoders (`csv`, `jsonl`, `markdown`, `transcript`), physical anchors
 (`src/anchors/anchor.ts`), the physical catalogue (`src/catalog/catalog.ts`) and `ingest`
@@ -135,6 +135,7 @@ registration (which `capabilities()` order makes readable). This is why a two-li
 | `swrl` | one `symbol` chunk per accepted rule (`swrlElement=rule`) | `swrlIndex`, `swrlSyntax` (`xml`/`rdf`/`presentation`), `swrlHead`/`swrlBody` as compact JSON atom arrays, optional `swrlVariables` (space-separated) and `swrlName` | SWRL (W3C Member Submission 2004-05-21) in its three concrete syntaxes: XML (`swrlx:Ontology`, `ruleml:imp`, `_body`/`_head`, `_rlab/@href` rule names, `classAtom`/`datarangeAtom`/`individualPropertyAtom`/`datavaluedPropertyAtom`/`sameIndividualAtom`/`differentIndividualsAtom`/`builtinAtom`), RDF (`swrl:Imp`, the six atom classes, `swrl:Variable`, `rdf:parseType="Collection"` or explicit `swrl:AtomList`) over RDF/XML or Turtle, and the human-readable syntax (`a ∧ b -> c`, `→`/`⇒`, `?x`, `<IRI>`, `swrlb:`, literals); one canonical atom tree (`class`/`range`/`object`/`data`/`same`/`different`/`builtin`), safeness (`unsafe variable ?x`) and empty-head refusals, unsupported class descriptions refused by name while other rules are kept, rule names resolved against the base IRI, no document block; `.swrl`/`.swrlx` hint 0.97, content 0.96; test metadata, OWL documents and plain RDF/XML stay theirs |
 | `xtm` | one `block` for the topic map root (`topicMap`), one `symbol` per `<topic>` (`topic-N`) and per `<association>` (`association-N`) | `xtmElement`, `xtmVersion`, optional `xtmId`; `xtmItemIdentities`/`xtmMergeMaps`/`xtmSubjectIdentifiers`/`xtmSubjectLocators`/`xtmTypes`/`xtmNames`/`xtmOccurrences`/`xtmRoles`/`xtmScope` as compact JSON, optional `xtmIndex` | Topic Maps XML 2.0/2.1 (ISO/IEC 13250-3) over the positioned XML reader: `topicMap@version` (`2.0`/`2.1`), document-level `itemIdentity`/`mergeMap`/`reifier` (mergeMap recorded, not loaded), XTM 2.0 `topic@id` with `#fragment` topic references against XTM 2.1 `subjectIdentifierRef`/`subjectLocatorRef`/`reifier` elements, names with variants, occurrences (`resourceRef`/`resourceData`, `xsd:string` default, `xsd:anyURI` resolved against the document IRI, `xsd:anyType` refused), associations and roles; ID and `reifier` uniqueness, item-identifier conflicts refused (`item identifier "…" is shared by …`), equivalent statements folded, variant scope required to be a strict superset of its name scope; `.xtm` hint 0.97, content 0.96; XTM 1.0 (another namespace) and plain XML stay theirs |
 | `clif` | one `block` for the CLIF/KIF text header, one `block` per `cl-module`, one `symbol` per sentence | `clifElement`/`clifSyntax`, optional `clifName`, `clifImports` (JSON array), `clifModule`, `clifIndex`, `clifFormula` (typed JSON formula tree), optional `clifVariables` | Common Logic (ISO/IEC 24707) in CLIF and KIF: `cl-text`, top-level and module `cl-imports`/`cl-comment`/`cl-module`, CLIF `and`/`or`/`not`/`if`/`iff`/`forall`/`exists`/`=` and KIF `=>`/`<=>`, variables `?x`, typed bindings, names, strings, integers, function applications and nullary atoms; `;` line and `/* */` block comments; per-sentence refusal with its real code point while keeping the other sentences, document refusal for unbalanced parentheses or a malformed text/module header; `.clif`/`.kif` hint 0.97, content 0.96; plain S-expressions stay theirs |
+| `biopax` | one `symbol` per typed BioPAX entity (`entity-N`) | — | BioPAX (Biological Pathway Exchange, OWL DL ontologies serialised as RDF/XML or Turtle): Level 3 and Level 2 classes in the `biopax-level3.owl#` / `biopax-level2.owl#` namespaces, Level 2 classes and properties upgraded by name through Paxtools' mappings (`catalysisDirection` enumeration literals normalised) while unmapped terms keep their source spelling; every statement about a subject is one entity chunk with `biopaxElement=entity`, `biopaxClass` (sorted classes), `biopaxIri`, `biopaxLevel` (`2`/`3`) and one label per property (sorted, comma-joined values; literals keep `@language`); RDF/XML through the shared evaluator with code-point spans and Turtle through the shared reader; relative IRIs against the source URI or the deterministic synthetic base `https://cortex-e.invalid/biopax/document`; `.biopax.owl`/`.biopax.rdf`/`.biopax.ttl`/`.bp.owl` hint 0.97, content 0.96; Level 1, plain OWL/RDF and non-BioPAX Turtle stay theirs |
 | `codegraph` | one `symbol` chunk per node and per edge, one `block` for the header | node: `symbolId`/`qualifiedName`/`kind`/`language`/`file`/line and column ranges/`signature`/`doc`; edge: `source`/`target`/`kind`/`resolution`/`confidence`/`resolvedBy`/`callSite*` | Neutral code-graph envelope v1 (`schemaVersion: 1`): optional header (`generatedBy`/`language`/`repo`/`revision`/`generatedAt`), `nodes[]` and `edges[]`; document defects (non-object root, unsupported `schemaVersion`, non-array `nodes`/`edges`, duplicate id, `endLine` before `startLine`, wrong field types) refused `codegraph: …`; a bad node/edge refused individually; success labels carry `graphElement` (`header`/`node`/`edge`) and `repo`/`revision`; empty source or no units `empty` |
 | `agent-trace` | one `row` per span, one `block` header for JSON documents | `ordinal`/`traceId`/`spanId`/`parentSpanId`/`operation`/`status`/`durationMs` | OpenTelemetry GenAI spans in OTLP JSON (`resourceSpans[].scopeSpans[].spans[]`), neutral envelope v1 (`traceId` + `spans[]`) or flat JSONL (one span per line); header counts spans/traces/errors/orphans, sums tokens, spans wall-clock duration and reports `contentOmitted`; a `parentSpanId` absent from the span set sets `orphan=true`; content attributes (`gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.tool.call.arguments`, `input.value`, …) are never copied into labels/cells, only counted; every unit is `contentLevel=metadata` and keeps raw span text as the anchored slice; document defects and unparsable lines refused `agent-trace: …`, bad spans refused individually; empty source or no spans `empty` |
 | `srx`        | one `block` for the `<head>` variables, one `row` chunk per `<result>` | variable name → term text; per-cell `<var>.kind` (`uri`/`bnode`/`literal`/`triple`) + `.datatype`/`.language`/`.direction` | W3C SPARQL 1.1 XML results: `<sparql>` root, `<head>`/`<variable>`/`<link>`, `<boolean>` for `ASK`, `<binding>` with `<uri>`/`<bnode>`/`<literal>`/nested `<triple>` (RDF 1.2, printed `<<( s p o )>>`); malformed XML or structure refused as `srx: <detail>` (unclosed element named from the stack) |
@@ -165,6 +166,21 @@ decodes; unbalanced parentheses or a malformed text/module header fail the whole
 `sentence-N` symbol per sentence sorted by span start, with `clifElement`, `clifSyntax`, optional
 `clifName`/`clifImports`/`clifModule`, `clifIndex`, `clifFormula` (JSON) and optional
 `clifVariables`; `.clif`/`.kif` hint 0.97 and content 0.96.
+
+`biopax` reads BioPAX pathway documents (Biological Pathway Exchange — an OWL DL ontology
+serialised as RDF/XML, and in practice Turtle) over the shared RDF/XML evaluator and Turtle reader
+(`src/ingestion/rdf/biopax.ts`): a subject becomes an entity only when typed by a Level 3 or
+Level 2 BioPAX class; Level 2 class and property names are upgraded through Paxtools' published
+mapping tables (participants to `PhysicalEntity`, the Level 2 `DIRECTION` enumeration literals on
+`catalysisDirection` only) and an unmapped name keeps its source spelling; class names, property
+names and values are sorted and deduplicated, literals keep `text@language`, and RDF/XML
+code-unit spans are converted to code points. Relative IRIs resolve against the source URI or the
+fixed synthetic base `https://cortex-e.invalid/biopax/document` for portal uploads. The adapter
+emits one `entity-N` symbol per typed entity whose span covers every statement about that subject,
+with `biopaxElement`, `biopaxClass`, `biopaxIri`, `biopaxLevel` and one label per canonical
+property; `.biopax.owl`/`.biopax.rdf`/`.biopax.ttl`/`.bp.owl` hint 0.97 and content 0.96 (bound
+namespace plus a BioPAX class element in XML, or a BioPAX class term in Turtle), above the generic
+RDF/XML and Turtle hints.
 
 `csv` and `tsv` are one implementation (`createDelimitedAdapter`): the format is a declaration of
 name, delimiter and extensions. `html` keeps the raw inner markup as the chunk's text because the
@@ -879,12 +895,12 @@ default) and returns `{ url, port, close }`. Routes:
 | --- | --- |
 | `GET /` | the capability-map page (`renderPortalPage`, denying CSP) |
 | `GET /api/capabilities` | `{ tiles }` |
-| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (38 input formats with version, capabilities, detector/connector/binding flags) |
+| `GET /api/formats` | `{ formats }`: built-in registry `capabilities()` rows (39 input formats with version, capabilities, detector/connector/binding flags) |
 | `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
 | `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
-| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 38 built-in input formats |
+| `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 39 built-in input formats |
 | `POST /upload` | multipart form (one `file` part) → `readUpload` → HTML extraction page; a blank part renders the same refusal as `POST /api/upload` |
 | `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
 | `GET /vocabulary` | the no-script SKOS vocabulary form page (`renderVocabularyFormPage`, `form-action 'self'`) |
@@ -903,6 +919,8 @@ default) and returns `{ url, port, close }`. Routes:
 | `POST /xtm` | multipart form (one `file` part) → `readXtm` → HTML XTM topic-map page (`renderXtmPage`) |
 | `GET /clif` | the no-script Common Logic form page (`renderClifFormPage`, `form-action 'self'`) |
 | `POST /clif` | multipart form (one `file` part) → `readClif` → HTML Common Logic page (`renderClifPage`) |
+| `GET /biopax` | the no-script BioPAX pathway form page (`renderBiopaxFormPage`, `form-action 'self'`) |
+| `POST /biopax` | multipart form (one `file` part) → `readBiopax` → HTML BioPAX pathway page (`renderBiopaxPage`) |
 | `POST /api/vocabulary?name=…` | body bytes → `readVocabulary(name, bytes)` → `{ vocabulary }`; a missing or blank name is 400 |
 | `POST /api/shapes?name=…` | body bytes → `readShapes(name, bytes)` → `{ shapes }`; a missing or blank name is 400 |
 | `POST /api/r2rml?name=…` | body bytes → `readR2rml(name, bytes)` → `{ r2rml }`; a missing or blank name is 400 (`r2rml needs a non-blank name query parameter`) |
@@ -911,6 +929,7 @@ default) and returns `{ url, port, close }`. Routes:
 | `POST /api/swrl?name=…` | body bytes → `readSwrl(name, bytes)` → `{ swrl }`; a missing or blank name is 400 (`swrl needs a non-blank name query parameter`) |
 | `POST /api/xtm?name=…` | body bytes → `readXtm(name, bytes)` → `{ xtm }`; a missing or blank name is 400 (`xtm needs a non-blank name query parameter`) |
 | `POST /api/clif?name=…` | body bytes → `readClif(name, bytes)` → `{ clif }`; a missing or blank name is 400 (`clif needs a non-blank name query parameter`) |
+| `POST /api/biopax?name=…` | body bytes → `readBiopax(name, bytes)` → `{ biopax }`; a missing or blank name is 400 (`biopax needs a non-blank name query parameter`) |
 
 Both approval routes answer `content-type: text/event-stream`, with one `data: <event>` line per
 event, LF framing and the response closed after the terminal event — the framing of the AG-UI HTTP
@@ -1484,6 +1503,41 @@ constructed cases and 2 probes and committed as `cortex-docs/evidence/clif.json`
 still not.** ISO/IEC 24707 publishes no official conformance suite; the corpus is a community
 ontology repository, not a standard test set; `cl-imports` is recorded and never fetched; there is
 no theorem prover, model checker or S-expression editor on the page.
+
+### 7.17 BioPAX pathway inspection, as wired in round 201
+
+**What it does.** `src/biopax.ts` projects the `biopax` decoder labels into one reading.
+`biopaxOf(chunks)` returns `{ entities, otherChunks }`: each entity carries a one-based ordinal,
+its IRI, sharing level `2` or `3`, sorted class names and sorted property labels (`term`, `value`).
+`biopaxOf` validates the element tag, the class list, the level, IRI uniqueness and every property
+value, throwing named errors for a malformed or unknown label, a blank class or property name, a
+duplicate entity IRI or a non-string value; chunks without `biopaxElement` are counted in
+`otherChunks`. A property value stays whole because the adapter's comma-joined encoding cannot be
+split back losslessly when a literal contains a comma. `readBiopax` wraps
+`readStructured(..., 'biopax')` and returns `{ ok: true, fileName, formatId, ...projection,
+refusals }` or `{ ok: false, fileName, refusals }`.
+
+The view module `src/biopax-view.ts` (`biopaxComponent`) draws the closed summary of format,
+entity, class, Level 2, Level 3, property and other-chunk counts with entity and level badges.
+`renderBiopaxPage` in `portal.ts` prints one card per entity with its IRI, classes, level and every
+property row, every value escaped, with `No BioPAX entity was decoded.` and
+`The file did not decode.` plus refusals. The component refusal is rendered as
+`portal refused the biopax view: …`.
+
+**Routes and navigation.** `GET /biopax` renders the no-script form page (`renderBiopaxFormPage`,
+`STUDIO_CSP` with `form-action 'self'`), and `renderStudioPage()` links to it. `POST /biopax` reads
+a multipart `file` upload and answers the rendered page. `POST /api/biopax?name=` takes raw bytes
+(1 MiB cap) and answers `{ biopax }`, with a missing or blank `name` a named 400 (`biopax needs a
+non-blank name query parameter`).
+
+**External frame (cited as the frame, not a benchmark).** BioPAX (Level 3 ontology and the
+MIT-licensed `BioPAX/validator` examples), read back by `tools/biopax-suite.py` over 36 fixture
+files (26 upstream validator examples, 2 Turtle paths, 8 probes) with an independent `rdflib` parse
+and projection and committed as `cortex-docs/evidence/biopax.json`. **What this is still not.**
+BioPAX publishes no conformance test suite; the Level 2 upgrade is by name and does not rebuild
+participant or stoichiometry models; Level 1 is not claimed; `owl:imports` is recorded and never
+fetched; semantic validator rules are not run; the page offers no pathway graph visualisation or
+pathway execution.
 
 ## 8. What we deliberately do not replicate
 
@@ -2219,3 +2273,43 @@ question is the portal's floor until the LLM proposer path is wired.
 - Not yet: RuleML, BioPAX, DSN and Wiki input decoders; portal interactive concept-tree and SHACL
   validation report views; server authentication and multi-tenant isolation; batch conversion and
   the LLM proposer path; a theorem prover or import resolution for Common Logic.
+
+## 21. Status after round 201
+
+- Packages: `cortex-io` — 112 source files, 1,046 tests in 73 test files (package mean
+  99.93/99.75/100.00/99.95), the new modules (`rdf/biopax.ts`, `adapters/structured/biopax.ts`) at
+  100/100/100/100; 16 new tests in `biopax.test.ts` plus the built-in format count advanced from 38
+  to 39 in `okf.test.ts`, `rif.test.ts`, `swrl.test.ts`, `xtm.test.ts` and `clif.test.ts`;
+  `biopaxAdapter` registered after `clifAdapter` as the 39th built-in format and exported from the
+  package barrel with `readBiopax`, `biopaxLevelOf`, `looksLikeBiopaxXml`, `looksLikeBiopaxTurtle`,
+  the Level constants and the model types; `cortex-playground` — 434 tests in 39 test files (package
+  mean 99.94/99.83/100.00/100.00), new modules `biopax.ts` and `biopax-view.ts` at
+  100/100/100/100; 19 new tests across `biopax.test.ts` (8), `biopax-view.test.ts` (7) and the
+  studio/route suites (4); `/api/formats` and the studio format list at 39; `biopax.ts`,
+  `biopax-view.ts`, `portal.ts`, `studio.ts`, `node/server.ts` and `index.ts` export the new
+  surface.
+- BioPAX read-back (`tools/biopax-suite.py`, committed as `evidence/biopax.json` in `cortex-docs`):
+  36 fixture files (26 `.owl` from `BioPAX/validator` at commit `9c4dae68`, 2 Turtle paths, 8
+  probes), 36/36 sha256 matched; 28 valid documents decode to **1,387 entities** (1,379 validator,
+  8 Turtle; 1,190 Level 2 and 197 Level 3 across 3 Level 2 files; 1,387 class assignments, 3,154
+  property labels; largest file 1,133 entities) with 0 refusals and 0 span/id/order/label
+  violations, 28/28 `rdflib` oracle-equal, 28/28 content-detected, 28/28 file-name winners and
+  hinted, and 0 of 108 non-BioPAX probes claimed. `tools/__tests__/test_biopax_suite.py` (8 tests)
+  pins the helpers, the oracle and the reading.
+- Portal: `GET`/`POST /biopax` delegates to `src/biopax.ts` (`readBiopax`, pure `biopaxOf`) and
+  renders `src/biopax-view.ts` plus the portal page: summary panel, one card per entity with IRI,
+  classes, level and property rows, refusal list and empty states; `POST /api/biopax?name=` answers
+  the JSON reading and refuses a blank name with 400; the studio navigation links to `/biopax`.
+- Acceptance matrix: `F1` threshold advanced to 39 distinct built-in input formats and `U1` to 12
+  portal GET pages; matrix 49 rows: 43 pass / 3 aim / 2 accept / 1 unrun.
+- Gates: export census 1,440 orphans in 34 groups (baseline rebuilt with the `Biopax*` types, the
+  projection/component names and the route recorded); `entry-guard` holds `cortex-io/src/index.ts`
+  at 112 files / 1,206,924 B and `ingestion/index.ts` at 91 files / 1,084,995 B, and rebudgets the
+  playground root entry to 367 KiB after its 36 files / 348,366 B reading; `install-smoke` 7
+  packages 1,542 files / 6,210 KiB; `coverage:gate` passes; `docs:crosscheck` and `pnpm check` are
+  the closing gates.
+- Not yet: RuleML, DSN and Wiki input decoders (21 of the 24 template families are complete);
+  portal interactive concept-tree and SHACL validation report views; server authentication and
+  multi-tenant isolation; batch conversion and the LLM proposer path; a pathway graph view or
+  semantic validator for BioPAX.
+

@@ -1,6 +1,6 @@
 # Cortex IO: one exchange package, two directions, one contract
 
-**Status:** round 200. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+**Status:** round 201. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
 and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
 the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
 root barrel re-exports both. The public symbols are unchanged; the only contract change is the
@@ -122,7 +122,16 @@ per sentence with the typed JSON formula tree; the 132-file COLORE corpus plus 2
 and 2 probes read back as 136 fixture files (132 decoded, 496 sentences, 8 sentence refusals, 2
 invalid documents, 2 probes) with 132/132 oracle-equal documents, 6/6 refusal files matching, 0
 span/id/order/label violations, 132/132 name and content detection and 0 of 80 non-CLIF probes
-claimed (§4, §6).
+claimed (§4, §6). Round 201 adds the thirty-ninth built-in decoder, `biopax` (BioPAX pathway
+exchange, an OWL DL ontology serialised as RDF/XML or Turtle): `src/ingestion/rdf/biopax.ts`
+projects every subject typed by a Level 3 or Level 2 BioPAX class into one entity with its
+canonical class names (Level 2 names upgraded through Paxtools' published mappings), sharing
+level, sorted property labels and `@language` literals, and
+`src/ingestion/adapters/structured/biopax.ts` reuses the RDF/XML evaluator and Turtle reader to
+emit one `entity-N` symbol anchored to the statements about that subject; the 36-file fixture set
+(26 MIT-licensed upstream validator examples, 2 Turtle paths and 8 probes) reads back as 28 valid
+documents, 1,387 entities, 0 refusals, 28/28 `rdflib` oracle equality and 0 of 108 non-BioPAX
+probes claimed (§4, §6).
 
 ## 1. Why one package instead of two
 
@@ -148,9 +157,9 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-eight built-ins) |
-| `src/ingestion/adapters/` | The thirty-eight built-in decoders |
-| `src/ingestion/rdf/` | The shared positioned Turtle reader, the R2RML mapping reader, the SKOS vocabulary reader with entailments, the SHACL shapes reader and the shared vocabulary probes for both domain projections |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-nine built-ins) |
+| `src/ingestion/adapters/` | The thirty-nine built-in decoders |
+| `src/ingestion/rdf/` | The shared positioned Turtle reader, the R2RML mapping reader, the SKOS vocabulary reader with entailments, the SHACL shapes reader, the BioPAX entity projection and the shared vocabulary probes for both domain projections |
 | `src/ingestion/rules/` | The rule readers: the RIF Core reader (Presentation Syntax lexer and parser, RIF/XML front-end, canonical formula tree, safeness and free-variable checks) and the SWRL reader (XML, RDF and human-readable syntaxes over one canonical atom tree, safeness and class-description checks) |
 | `src/ingestion/topicmaps/` | The XTM reader: positioned XML tree over XTM 2.0/2.1, identity unions (item identifiers, subject identifiers, subject locators), names/variants/occurrences/associations, statement-signature folding and reifier/scope checks |
 | `src/ingestion/clauses/` | The Common Logic reader: positioned S-expression tokenizer and parser, CLIF/KIF dialect detection, `cl-text`/`cl-module`/`cl-imports`/`cl-comment` headers, typed bindings, formula and term trees, variable collection and named per-sentence refusals with code points |
@@ -170,7 +179,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `clif`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `clif`, `biopax`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -183,17 +192,17 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — thirty-eight built-in formats.** Twenty-five input families are in scope for the product
+**Input — thirty-nine built-in formats.** Twenty-five input families are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
 (CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
 traces and Open Knowledge Format. Twenty-one are implemented as graph/ontology/derived/rule decoders
 (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`,
-`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `clif`), four as SPARQL
+`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `clif`, `biopax`), four as SPARQL
 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus
 formats (`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`,
-`pdf`, `parquet`, `sql`) cover the table and document side — thirty-eight built-in decoders in
+`pdf`, `parquet`, `sql`) cover the table and document side — thirty-nine built-in decoders in
 total. The two derived-knowledge families,
 CodeGraph and agent behaviour traces, ship as `codegraph` and `agent-trace`; their meaning and
 boundaries remain documented in `docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`.
@@ -547,6 +556,42 @@ detected by name and content with `clif` winning the tie, and 0 of 80 non-CLIF p
 conformance suite and the corpus is a community ontology repository; KIF, strings, modules and
 typed variables are constructed fixtures; imports are recorded and not resolved.
 
+
+**BioPAX input.** `biopax` reads BioPAX pathway documents — Biological Pathway Exchange, an OWL DL
+ontology serialised as RDF/XML and, in practice, Turtle (`src/ingestion/rdf/biopax.ts`). A subject
+becomes an entity only when typed by a class in the Level 3 namespace
+(`http://www.biopax.org/release/biopax-level3.owl#`) or the Level 2 namespace
+(`http://www.biopax.org/release/biopax-level2.owl#`); a subject that only appears as the object of
+a property is a reference and a subject with BioPAX predicates but no BioPAX type is not projected.
+Level 2 class and property names are upgraded by name through Paxtools' published
+`classesmap.properties` and `propsmap.properties` tables (participants map to `PhysicalEntity`, and
+the Level 2 `DIRECTION` literals `PHYSIOL-LEFT-TO-RIGHT`/`IRREVERSIBLE-LEFT-TO-RIGHT`/`L-R` and
+their right-to-left spellings normalise on `catalysisDirection` only), while an unmapped term keeps
+its source spelling instead of being guessed. Literals keep a language tag as `text@language`,
+datatypes are not spelled, and class names, property names and property values are sorted by code
+unit and deduplicated. XML input runs through the shared RDF/XML evaluator with its code-unit spans
+converted to code points, Turtle input through the shared Turtle reader; a relative IRI resolves
+against the source URI or, on a portal upload without an absolute URI, against the fixed synthetic
+base `https://cortex-e.invalid/biopax/document`. `src/ingestion/adapters/structured/biopax.ts`
+emits one `symbol` chunk per typed entity (`entity-N`) whose span covers every statement about that
+subject, labelled `biopaxElement=entity`, `biopaxClass` (sorted canonical classes), `biopaxIri`,
+`biopaxLevel` (`2`/`3`) and one label per canonical property name holding its sorted comma-joined
+values; the detector scores `.biopax.owl`/`.biopax.rdf`/`.biopax.ttl`/`.bp.owl` at 0.97 and content
+at 0.96 (a bound namespace plus a BioPAX class element in XML, or a bound namespace plus a BioPAX
+class term in Turtle), above the generic RDF/XML and Turtle hints so a BioPAX `.owl` keeps its own
+decoder; Level 1, plain OWL/RDF and non-BioPAX Turtle stay theirs. Acceptance reads 36 fixture files
+(26 `.owl` examples from the MIT-licensed `BioPAX/validator` repository at commit `9c4dae68`, two
+Turtle paths and eight probes): 28 valid documents decode to **1,387 entities** (1,379 from the
+validator examples, 8 from Turtle; 1,190 Level 2 and 197 Level 3 across 3 Level 2 documents; 1,387
+class assignments, 3,154 property labels, largest file 1,133 entities) with 0 refusals, 0
+span/id/order/label violations, 28/28 equal to an independent `rdflib` projection, 28/28 detected
+by content and file-name hint, and 0 of 108 non-BioPAX probes claimed — `tools/biopax-suite.py`,
+`evidence/biopax.json`. Known limits: BioPAX publishes no conformance test suite and the fixtures
+are the upstream validator examples; the Level 2 upgrade is by name and does not rebuild
+participant/stoichiometry models; Level 1 is not claimed; `owl:imports` is recorded and not fetched;
+semantic validator rules are not run; Turtle fixtures are constructed; relative IRIs use the fixed
+synthetic base.
+
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
 XML, CSV and TSV; tabular CSV and TSV; OKF v0.3 bundles with trust signals and `log.md`; OBO Flat
@@ -588,7 +633,9 @@ Python `ElementTree` projection, and `tools/xtm-suite.py` projects the 161 valid
 documents with an independent `ElementTree` oracle (an external corpus, not a W3C suite; no npm
 XTM parser is added, so `xtm` is self-built like the rest of the package), and
 `tools/clif-suite.py` proves the Common Logic reader against an independent Python
-S-expression/formula oracle over the 132-file COLORE subset (no npm Common Logic parser is added). They never ship.
+S-expression/formula oracle over the 132-file COLORE subset (no npm Common Logic parser is added), and
+`tools/biopax-suite.py` proves the BioPAX reader against an independent `rdflib` parse and projection
+over the 36 fixtures (no npm BioPAX parser or wrapper is added). They never ship.
 
 If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
 injected port the host supplies, not a runtime dependency added to this package — the same pattern
@@ -596,18 +643,19 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 110 source files, 1,030 tests (923 ingestion + 107 export) in 72 test
+- `packages/cortex-io` — 112 source files, 1,046 tests (939 ingestion + 107 export) in 73 test
   files, 95/95/95/95 per-file coverage or better on every gated file (package mean
   99.93/99.75/100.00/99.95), 100/100/100/100 on the JSON-LD reader, the XML tree
   reader, the five SPARQL result modules, the six RDFa modules, the five OWL 2 modules, the five
   derived-input modules, the six RDF/SKOS/SHACL modules, the three OBO Graphs modules, the three
-  OKF modules, the three rule modules and the two Common Logic modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
+  OKF modules, the three rule modules, the two Common Logic modules and the two BioPAX modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
   `sparql-csv.ts`, `sparql-tsv.ts`, `rdfa/{types,context,curie,evaluate,literal}.ts`,
   `adapters/structured/rdfa.ts`, `owl/{types,rdf,functional,owlxml}.ts`,
   `adapters/structured/owl.ts`, `derived/{support,codegraph,trace,obographs}.ts`,
   `adapters/structured/{codegraph,agent-trace,obo-graphs}.ts`,
   `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,r2rml,shacl,okf,swrl,xtm}.ts`,
-  `ingestion/rules/swrl.ts`, `ingestion/topicmaps/xtm.ts`, `ingestion/clauses/common-logic.ts`, `text/{yaml,okf}.ts`; `ingestion/rdf/r2rml.ts` at 99.4/97.43/100/100, the uncovered branches
+  `ingestion/rules/swrl.ts`, `ingestion/topicmaps/xtm.ts`, `ingestion/clauses/common-logic.ts`,
+  `ingestion/rdf/biopax.ts`, `adapters/structured/biopax.ts`, `text/{yaml,okf}.ts`; `ingestion/rdf/r2rml.ts` at 99.4/97.43/100/100, the uncovered branches
   defensive checks unreachable after the earlier refusals fire).
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
   313, n-triples 70, n-quads 87, trig 357, rdf-xml 166), export round-trip 2,452/2,484 with zero
@@ -698,16 +746,24 @@ injected port the host supplies, not a runtime dependency added to this package 
   132/132 detected by name and content with `clif` winning 132/132 ties, and 0 of 80 non-CLIF
   probes claimed. `tools/__tests__/test_clif_suite.py` (11 tests) pins the helpers, the oracle,
   the reading and the evidence consistency.
+- BioPAX read-back (`tools/biopax-suite.py`, committed as `evidence/biopax.json` in
+  `cortex-docs`): 36 fixture files (26 upstream validator `.owl`, 2 Turtle and 8 probes), 36/36
+  sha256 matched; the 28 valid documents carry **1,387 entities** (1,379 validator + 8 Turtle;
+  1,190 Level 2 and 197 Level 3 across 3 Level 2 files; 1,387 class assignments, 3,154 property
+  labels; largest file 1,133 entities), 0 refusals, 0 span/id/order/label violations, 28/28
+  `rdflib` oracle-equal, 28/28 content-detected, 28/28 file-name winners and hinted, and 0 of 108
+  non-BioPAX probes claimed. `tools/__tests__/test_biopax_suite.py` (8 tests) pins the helpers, the
+  oracle, the reading and the evidence consistency.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
-  are portable closures with no `node:` builtin; round 199 rebudgets the first two by the 1.08 rule
-  from the new readings — `src/index.ts` 108 files, 1,153,786 B (1,126 KiB) → 1,216 KiB, and
-  `src/ingestion/index.ts` 87 files, 1,031,857 B (1,007 KiB) → 1,087 KiB (the playground root
-  entry crosses its 300 KiB default at 312,479 B and records 329 KiB; `src/node/index.ts` is a
-  control entry and carries no budget).
-- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 333 files, 860 KiB;
-  `cortex-playground` 123 files, 270 KiB; 7 packages, 1,530 files, 6,183 KiB).
+  are portable closures with no `node:` builtin; round 201 readings stay inside the round 200
+  budgets for the io entries — `src/index.ts` 112 files, 1,206,924 B (1,178 KiB) against 1,216 KiB,
+  `src/ingestion/index.ts` 91 files, 1,084,995 B (1,059 KiB) against 1,087 KiB — while the
+  playground root entry grew to 36 files, 348,366 B (340 KiB) and was rebudgeted by the 1.08 rule to
+  367 KiB (`src/node/index.ts` is a control entry and carries no budget).
+- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 339 files, 878 KiB;
+  `cortex-playground` 129 files, 279 KiB; 7 packages, 1,542 files, 6,210 KiB).
 
 ## 7. What the merge changed outside the package
 
@@ -724,7 +780,8 @@ injected port the host supplies, not a runtime dependency added to this package 
   `R2rmlMapping` and the portal's nine R2RML surface names; round 197: 1,400 orphans after the
   RIF reader and portal surface; round 198: 1,411 orphans after the SWRL reader and portal
   surface; round 199: 1,422 orphans after the XTM reader and portal surface; round 200: 1,432
-  orphans after the Common Logic reader and portal surface); the coverage baseline
+  orphans after the Common Logic reader and portal surface; round 201: 1,440 orphans after the
+  BioPAX reader and portal surface); the coverage baseline
   re-keys the moved files and exempts the new root barrel.
 - `packages/cortex-ingestion` and `packages/cortex-export` no longer exist in the tree. Historical
   design documents keep their package names: `docs/DESIGN-INGESTION-AND-PLAYGROUND.md` and

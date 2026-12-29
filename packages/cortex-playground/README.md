@@ -5,10 +5,10 @@ idempotent human approvals, the AG-UI run surface that carries an approval pause
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
 person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
-warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic and XTM topic map inspection views, an upload-to-export conversion route,
+warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map and BioPAX pathway inspection views, an upload-to-export conversion route,
 and — on the `./node` subpath — a file backed approval queue and card store plus an HTTP/SSE server
 that serves the capability map, upload readings, the memory-card replica, knowledge questions,
-ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic and XTM topic map readings, upload conversion
+ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map and BioPAX pathway readings, upload conversion
 and the two approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
@@ -198,7 +198,7 @@ the request handler; `startPlaygroundServer(options)` listens (port 0 by default
 `POST /api/approvals/:id/decisions` resumed run streamed after `validateResume` and
 `resolveApproval`, `POST /api/convert?name=` converts an uploaded file to an export format,
 `GET /api/export` renders the capability map as an exported document, and the no-script studio
-page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 38 built-in
+page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 39 built-in
 input formats; `GET`/`POST /vocabulary` and `GET`/`POST /shapes` serve the SKOS vocabulary and
 SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` /
 `POST /api/shapes?name=` answer `{vocabulary}` / `{shapes}` from raw bytes;
@@ -206,7 +206,7 @@ SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` 
 uploaded CSV tables to triples) and `POST /api/r2rml?name=` answers `{r2rml}`; `GET`/`POST /okf`
 serve the OKF concept page (form and multipart result) and `POST /api/okf?name=` answers `{okf}`; `GET`/`POST /rif`
 serve the RIF rules page (form and multipart result) and `POST /api/rif?name=` answers `{rif}`; `GET`/`POST /swrl`
-serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`. The root
+serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -274,7 +274,7 @@ unmatchable `Accept` 406; a missing `Accept` header is treated as `*/*`.
 `GET /studio` serves the upload and convert conversions without script under a strict CSP
 (`default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'`): two
 multipart forms, one for `/upload` and one for `/convert` whose format `<select>` comes from
-`exportMetadata()` plus an `auto` first option, and a no-script list of the 38 built-in input
+`exportMetadata()` plus an `auto` first option, and a no-script list of the 39 built-in input
 formats from `createBuiltinRegistry().capabilities()`. `GET /api/formats` returns those same
 capability rows as JSON (`formatId`, `version`, `capabilities`, detector/connector/binding flags)
 so a host discovers the extraction surface without scraping HTML. `POST /upload` and
@@ -599,4 +599,24 @@ scope, roles as `types → player`), with every value escaped and `No topic was 
 `No association was decoded.` for an accepted reading without them. The page shows the topic map
 as written: it does not merge or load external documents, compute a canonical CXTM form or run a
 topic-map engine.
+
+## BioPAX pathway inspection
+
+`readBiopax(fileName, bytes)` ingests a BioPAX pathway document (RDF/XML or Turtle) through the
+built-in `biopax` decoder and projects its labelled chunks into one reading: the entities in file
+order with a one-based ordinal, IRI, sharing level (`2` or `3`), sorted class names and sorted
+property labels. `biopaxOf(chunks)` is the pure projection: it validates the element tag, class
+list, level, IRI uniqueness and property values, throwing named errors for a malformed or unknown
+label, a blank class or property name, a duplicate IRI or a non-string value; chunks without
+`biopaxElement` are counted as `otherChunks`. A property label value is kept whole because the
+adapter's comma-joined encoding cannot be split back losslessly when a literal contains a comma.
+A document the decoder refused returns `{ ok: false, refusals }`.
+
+`biopaxComponent` is the closed summary (format, entities, classes, Level 2, Level 3, properties
+and other chunks, with entity and level badges) and `renderBiopaxPage` prints one card per entity
+with its IRI, classes, level and every property row, all values escaped, plus the empty and refusal
+states (`No BioPAX entity was decoded.`, `The file did not decode.`). The portal routes are
+`GET`/`POST /biopax` (multipart `file`) and `POST /api/biopax?name=` (raw bytes, blank name 400);
+the studio navigation links to `/biopax`. The page projects the decoded entities only — it does not
+run BioPAX semantic validation, resolve `owl:imports`, or execute pathway logic.
 

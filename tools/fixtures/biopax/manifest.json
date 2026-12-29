@@ -1,0 +1,307 @@
+{
+ "corpus": "BioPAX Level 2 and Level 3 exchange documents (RDF/XML and Turtle), official validator rule examples",
+ "source": "BioPAX/validator @ 9c4dae68f320975b586f8bf1bb68223d4143f2dc (MIT) plus self-authored Turtle cases and non-BioPAX probes",
+ "license": "MIT for the BioPAX/validator files (LICENSE kept upstream); constructed cases are original",
+ "validator": {
+  "source": "https://github.com/BioPAX/validator",
+  "commit": "9c4dae68f320975b586f8bf1bb68223d4143f2dc",
+  "license": "MIT",
+  "note": "The 26 unique .owl documents shipped in the official BioPAX validator repository (its rule test inputs and distribution examples), copied byte-for-byte. Two are BioPAX Level 2 (biopax-example-short-pathway.owl and biopax_id_557861_mTor_signaling.owl) and the rest Level 3.",
+  "uniqueOwlFiles": 26,
+  "expectedRefusalCount": 0
+ },
+ "files": [
+  {
+   "path": "probes/comment-only.ttl",
+   "bytes": 128,
+   "sha256": "7eebcec21692901711bd2b32c290af0952aeba6d5cb7d9738aac235843dabc9b",
+   "role": "probe",
+   "source": "constructed for this corpus"
+  },
+  {
+   "path": "probes/embedded.json",
+   "bytes": 175,
+   "sha256": "02d0e8deaa1a139b5cb37697d8e2ab88347576beb066cbce6713c8aed8b45961",
+   "role": "probe",
+   "source": "constructed for this corpus"
+  },
+  {
+   "path": "probes/level1.owl",
+   "bytes": 219,
+   "sha256": "9cb5c8dd29f9b93dd2cfa854b31d6170f4af9d5ce2f29f3f60c9c6a70403aee4",
+   "role": "probe",
+   "source": "constructed for this corpus"
+  },
+  {
+   "path": "probes/plain-owl.owl",
+   "bytes": 382,
+   "sha256": "d594d57227df20dbdbd00e6519f8bc66f0c12819f5e8fca9ec33460c81ed41f7",
+   "role": "probe",
+   "source": "constructed for this corpus"
+  },
+  {
+   "path": "probes/plain-rdf.rdf",
+   "bytes": 255,
+   "sha256": "cf6c42dff230f247958e2cd37693c13f704a21e4368e6c6a98f2f952aed9a25b",
+   "role": "probe",
+   "source": "constructed for this corpus"
+  },
+  {
+   "path": "probes/prefix-only.ttl",
+   "bytes": 65,
+   "sha256": "bea4c7288d05458b0f472e4bc126524823475fce596f619e6d26a5b7d6d9d707",
+   "role": "probe",
+   "source": "constructed for this corpus"
+  },
+  {
+   "path": "probes/string-only.ttl",
+   "bytes": 114,
+   "sha256": "f1c267acf8f5ecf4615064416256d1419a6e8d1998c7b40fb2a0ae166eefc2da",
+   "role": "probe",
+   "source": "constructed for this corpus"
+  },
+  {
+   "path": "probes/trig.trig",
+   "bytes": 100,
+   "sha256": "aa92b1e788d7c1efa7deebbf33a967643737c8d196f87fbdbfa79bb24049f3dc",
+   "role": "probe",
+   "source": "constructed for this corpus"
+  },
+  {
+   "path": "turtle/hello.ttl",
+   "bytes": 502,
+   "sha256": "128de9701f3440b59d0bb50237a542502d8435cce0fbbc5579306e07377e0aa5",
+   "role": "turtle",
+   "source": "constructed for this corpus"
+  },
+  {
+   "path": "turtle/level2-pathway.ttl",
+   "bytes": 424,
+   "sha256": "de245c8c502cb390b569993a10474ec7e455cbed421a5eee6fb6a13559debf8b",
+   "role": "turtle",
+   "source": "constructed for this corpus"
+  },
+  {
+   "path": "validator/biopax-example-short-pathway.owl",
+   "bytes": 41152,
+   "sha256": "dd45d2848b05ea356eb12540eafe0d3a203c9e499e37215ee80cc33f3844e78e",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/biopax-example-short-pathway.owl"
+  },
+  {
+   "path": "validator/biopax3-genetic-interaction.owl",
+   "bytes": 5679,
+   "sha256": "b98d326d7bdf1426f53991c4a0554d7f667e2da09dde9c5a7a1ae23b26bf01f3",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/biopax3-genetic-interaction.owl"
+  },
+  {
+   "path": "validator/biopax3-phosphorylation-reaction.owl",
+   "bytes": 18657,
+   "sha256": "f60bec08dc6c94c9ff6353a769e8fbecbb57f4e4f4494a7b047f7776793341ce",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/biopax-validator/src/test/resources/biopax3-phosphorylation-reaction.owl"
+  },
+  {
+   "path": "validator/biopax3-short-metabolic-pathway.owl",
+   "bytes": 30803,
+   "sha256": "110f07edc12100fb2e7e7e1f30600d44def3bb56b46b282e7b1095327770a22e",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/biopax-validator/src/test/resources/biopax3-short-metabolic-pathway.owl"
+  },
+  {
+   "path": "validator/biopax_id_557861_mTor_signaling.owl",
+   "bytes": 336630,
+   "sha256": "0b0c5144fe134b2800fbe8ff73e1447d4cdea9bc1e2503cf002ff4465143f62d",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/biopax-validator/src/test/resources/biopax_id_557861_mTor_signaling.owl"
+  },
+  {
+   "path": "validator/for_cv_tests.owl",
+   "bytes": 2024,
+   "sha256": "d4a0c6cc07ffae26b3bec19604733b27822fa5a4b35fbcd1f073128eec359d59",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/biopax-validator/src/test/resources/for_cv_tests.owl"
+  },
+  {
+   "path": "validator/testAcyclicComplexRule.owl",
+   "bytes": 575,
+   "sha256": "24dc9af221090e6e096574ecf1a4ee7076a0a4c8f516114c5511f948c0b15e4f",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testAcyclicComplexRule.owl"
+  },
+  {
+   "path": "validator/testBiochemPathwayStepOneConversionRule.owl",
+   "bytes": 999,
+   "sha256": "7e6c38000fd4d59ca79d43b33349acd84dc4806c443ba46f5d84e91349420a11",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/biopax-validator/src/test/resources/testBiochemPathwayStepOneConversionRule.owl"
+  },
+  {
+   "path": "validator/testBiochemReactParticipantsLocationRule.owl",
+   "bytes": 2245,
+   "sha256": "7bc3734497dc24e65976294293b15f7faf79c78f6680433ba35a40951b67c1f1",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testBiochemReactParticipantsLocationRule.owl"
+  },
+  {
+   "path": "validator/testBiochemReactParticipantsLocationRule_Transport.owl",
+   "bytes": 2475,
+   "sha256": "bad3d75211163a27705cc3a73ff4ba0e45502c1280299875c18aec14d10c596b",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testBiochemReactParticipantsLocationRule_Transport.owl"
+  },
+  {
+   "path": "validator/testBiopaxElementIdRule.owl",
+   "bytes": 799,
+   "sha256": "d2beb3aac67fae85598013ad0cb8acc2e34e26c366a2656bfea9f6839fa2011c",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/biopax-validator-client/src/test/resources/testBiopaxElementIdRule.owl"
+  },
+  {
+   "path": "validator/testClonedUtilityClassRule.owl",
+   "bytes": 2372,
+   "sha256": "f7c8d48a430c62630ee5b97abbc3975c640aa4d8803077f163bc4257498d6425",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testClonedUtilityClassRule.owl"
+  },
+  {
+   "path": "validator/testClonedUtilityClassRuleFixed.owl",
+   "bytes": 2145,
+   "sha256": "0998aeaa7bc91f41ead54249fd1063718852edb65c95bd9d2df0c721788b5129",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testClonedUtilityClassRuleFixed.owl"
+  },
+  {
+   "path": "validator/testControlTypeRule.owl",
+   "bytes": 973,
+   "sha256": "284f74ac5a00b005cd62106110751630f1028d2c0000065dfda8dd043c907fe8",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testControlTypeRule.owl"
+  },
+  {
+   "path": "validator/testConversionStoichiometryCheckRule.owl",
+   "bytes": 1600,
+   "sha256": "4bb2a00477cb0f664aed38dad17c52df9ce0d36cc14f643f3baf5f1a61bca8d9",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testConversionStoichiometryCheckRule.owl"
+  },
+  {
+   "path": "validator/testConversionToComplexAssemblyRule.owl",
+   "bytes": 999,
+   "sha256": "5e40e63c5d6bb55341718748ee673fb3df30290907836657e54d0c8fd4bedaec",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testConversionToComplexAssemblyRule.owl"
+  },
+  {
+   "path": "validator/testDegradationConversionDirectionRule.owl",
+   "bytes": 702,
+   "sha256": "18e350bd7ca794490c40723b6e5949feac1e0ae866b7de6308c5380dff000f11",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testDegradationConversionDirectionRule.owl"
+  },
+  {
+   "path": "validator/testDuplicateNamesByExporter.owl",
+   "bytes": 694,
+   "sha256": "ffa4122d8f77984fb5264f9c8e6ed8df6a59aa721106997a0da21d3d682f74a7",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testDuplicateNamesByExporter.owl"
+  },
+  {
+   "path": "validator/testEvidenceEquivalence.owl",
+   "bytes": 1404,
+   "sha256": "2055489b0527f0f535cc87b4d11181a7a3b9d49fa26d9f6b8931f7d87830f523",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testEvidenceEquivalence.owl"
+  },
+  {
+   "path": "validator/testInteractionTypeRule.owl",
+   "bytes": 1340,
+   "sha256": "6e50b4470c1c0a741a2a75789774197cd0ec0aa2866e5664fce54c839bb3371a",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testInteractionTypeRule.owl"
+  },
+  {
+   "path": "validator/testPhysicalEntityAmbiguousFeatureRule.owl",
+   "bytes": 720,
+   "sha256": "53a38578b1bb9c19d4d402589a3c1083b3f8d486d837e371c87b68ac1b56aa80",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testPhysicalEntityAmbiguousFeatureRule.owl"
+  },
+  {
+   "path": "validator/testProteinReferenceOrganismCRRule.owl",
+   "bytes": 1206,
+   "sha256": "1c52558b81da7fc9ffac34482e60b1ab6d4d0f5f8229bb2508e9b5dc62e8282d",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testProteinReferenceOrganismCRRule.owl"
+  },
+  {
+   "path": "validator/testSharedUnificationXrefRule.owl",
+   "bytes": 830,
+   "sha256": "c45ba92b80c5ce7fcafbd34b83cf1b7f34ff0f1fcffabe6a20670dc3b2c55bc8",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testSharedUnificationXrefRule.owl"
+  },
+  {
+   "path": "validator/testSimplePhysicalEntityFeaturesRule.owl",
+   "bytes": 814,
+   "sha256": "ad22c397a36d791097db4634cea4a4b7e53d8b678b3ed8c6373d61502691e531",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testSimplePhysicalEntityFeaturesRule.owl"
+  },
+  {
+   "path": "validator/testSimplePhysicalEntityFeaturesRuleFixed.owl",
+   "bytes": 915,
+   "sha256": "5e26514e06fc66061780411c5db4106c4cb9b3bfec4357acda1dd228ecd890b2",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/distr/src/main/etc/examples/testSimplePhysicalEntityFeaturesRuleFixed.owl"
+  },
+  {
+   "path": "validator/testSyntaxErrors.owl",
+   "bytes": 942,
+   "sha256": "cfda6b628cd9f79764ac9d72720457cb182f51d02e1ca1e1c98f16a51b032ffd",
+   "role": "validator",
+   "source": "https://raw.githubusercontent.com/BioPAX/validator/9c4dae68f320975b586f8bf1bb68223d4143f2dc/biopax-validator-client/src/test/resources/testSyntaxErrors.owl"
+  }
+ ],
+ "valid": [
+  "turtle/hello.ttl",
+  "turtle/level2-pathway.ttl",
+  "validator/biopax-example-short-pathway.owl",
+  "validator/biopax3-genetic-interaction.owl",
+  "validator/biopax3-phosphorylation-reaction.owl",
+  "validator/biopax3-short-metabolic-pathway.owl",
+  "validator/biopax_id_557861_mTor_signaling.owl",
+  "validator/for_cv_tests.owl",
+  "validator/testAcyclicComplexRule.owl",
+  "validator/testBiochemPathwayStepOneConversionRule.owl",
+  "validator/testBiochemReactParticipantsLocationRule.owl",
+  "validator/testBiochemReactParticipantsLocationRule_Transport.owl",
+  "validator/testBiopaxElementIdRule.owl",
+  "validator/testClonedUtilityClassRule.owl",
+  "validator/testClonedUtilityClassRuleFixed.owl",
+  "validator/testControlTypeRule.owl",
+  "validator/testConversionStoichiometryCheckRule.owl",
+  "validator/testConversionToComplexAssemblyRule.owl",
+  "validator/testDegradationConversionDirectionRule.owl",
+  "validator/testDuplicateNamesByExporter.owl",
+  "validator/testEvidenceEquivalence.owl",
+  "validator/testInteractionTypeRule.owl",
+  "validator/testPhysicalEntityAmbiguousFeatureRule.owl",
+  "validator/testProteinReferenceOrganismCRRule.owl",
+  "validator/testSharedUnificationXrefRule.owl",
+  "validator/testSimplePhysicalEntityFeaturesRule.owl",
+  "validator/testSimplePhysicalEntityFeaturesRuleFixed.owl",
+  "validator/testSyntaxErrors.owl"
+ ],
+ "probes": [
+  "probes/comment-only.ttl",
+  "probes/embedded.json",
+  "probes/level1.owl",
+  "probes/plain-owl.owl",
+  "probes/plain-rdf.rdf",
+  "probes/prefix-only.ttl",
+  "probes/string-only.ttl",
+  "probes/trig.trig"
+ ]
+}

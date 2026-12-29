@@ -33,6 +33,7 @@ export const PORTAL_PAGES = Object.freeze([
   '/swrl',
   '/xtm',
   '/clif',
+  '/biopax',
   '/cards',
 ]);
 

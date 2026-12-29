@@ -2255,7 +2255,7 @@ export const CRITERIA: readonly Criterion[] = [
     metric: 'distinct built-in input formats the runtime registry resolves',
     dataset: 'the `cortex-io` built-in adapter table',
     comparator: 'at-least',
-    threshold: 38,
+    threshold: 39,
     unit: 'count',
     kind: 'gate',
     source: { kind: 'formats' },
@@ -2269,7 +2269,7 @@ export const CRITERIA: readonly Criterion[] = [
     dataset:
       'the `cortex-playground` server started on an ephemeral port against the documented page routes',
     comparator: 'at-least',
-    threshold: 11,
+    threshold: 12,
     unit: 'count',
     kind: 'gate',
     source: { kind: 'portal' },

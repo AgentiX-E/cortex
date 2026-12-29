@@ -194,11 +194,14 @@ const PLAN = {
     // stayed under the default 300 KiB budget without naming one. Round 199 added the XTM topic-map
     // inspection (the projection, the view component, the page renderer, the studio form and the
     // route wiring) and the closure crossed that default at 312,479 B (305 KiB); by the same 1.08
-    // headroom rule the other entries use, 305 x 1.08 = 329.4 KiB, recorded as 329.
+    // headroom rule the other entries use, 305 x 1.08 = 329.4 KiB, recorded as 329. Round 201 added
+    // the BioPAX pathway inspection (the projection, the view component, the page renderer, the
+    // studio form and the route wiring): 36 files, 348,366 B (340 KiB); 340 x 1.08 = 367.2 KiB,
+    // recorded as 367.
     {
       entry: 'src/index.ts',
       portable: true,
-      budget: 329 * 1024,
+      budget: 367 * 1024,
     },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],

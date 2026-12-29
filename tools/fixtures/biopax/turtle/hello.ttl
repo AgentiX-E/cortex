@@ -1,0 +1,18 @@
+@prefix bp: <http://www.biopax.org/release/biopax-level3.owl#> .
+@prefix ex: <https://example.org/biopax#> .
+
+ex:Protein_1 a bp:Protein ;
+    bp:displayName "Hello protein"@en ;
+    bp:entityReference ex:ProteinReference_1 ;
+    bp:xref ex:Xref_1 .
+
+ex:ProteinReference_1 a bp:ProteinReference ;
+    bp:standardName "P1" ;
+    bp:organism ex:BioSource_1 .
+
+ex:BioSource_1 a bp:BioSource ;
+    bp:displayName "Homo sapiens" .
+
+ex:Xref_1 a bp:UnificationXref ;
+    bp:db "UniProt" ;
+    bp:id "P12345" .

@@ -6,6 +6,7 @@ import { createBuiltinRegistry, exportMetadata } from '@agentix-e/cortex-io';
 import { describe, expect, it } from 'vitest';
 import {
   STUDIO_CSP,
+  renderBiopaxFormPage,
   renderClifFormPage,
   renderOkfFormPage,
   renderR2rmlFormPage,
@@ -43,6 +44,7 @@ describe('renderStudioPage', () => {
     expect(html).toContain('<a href="/swrl">SWRL rules</a>');
     expect(html).toContain('<a href="/xtm">XTM topic map</a>');
     expect(html).toContain('<a href="/clif">Common Logic</a>');
+    expect(html).toContain('<a href="/biopax">BioPAX</a>');
   });
 
   it('offers exactly the export formats the exporter answers', () => {
@@ -205,6 +207,20 @@ describe('renderClifFormPage', () => {
     expect(html).toContain('method="post" action="/clif" enctype="multipart/form-data"');
     expect(html).toContain('<input type="file" name="file" required>');
     expect(html).toContain('<button type="submit">Read Common Logic</button>');
+    expect(html).toContain('<a href="/studio">Back to the studio</a>');
+  });
+});
+
+describe('renderBiopaxFormPage', () => {
+  it('renders one multipart form posting to /biopax without script', () => {
+    const html = renderBiopaxFormPage();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain(`content="${STUDIO_CSP}"`);
+    expect(html).not.toContain('<script');
+    expect(html).toContain('<h1>BioPAX pathway</h1>');
+    expect(html).toContain('method="post" action="/biopax" enctype="multipart/form-data"');
+    expect(html).toContain('<input type="file" name="file" required>');
+    expect(html).toContain('<button type="submit">Read BioPAX</button>');
     expect(html).toContain('<a href="/studio">Back to the studio</a>');
   });
 });

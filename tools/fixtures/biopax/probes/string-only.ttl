@@ -1,0 +1,2 @@
+@prefix ex: <https://example.org/> .
+ex:a ex:note "bp:Protein http://www.biopax.org/release/biopax-level3.owl#" .

@@ -49,6 +49,7 @@ import { forgetCard, mergeCardReplicas, parseCardReplica, putCard } from '../car
 import type { CardReplica } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
 import {
+  renderBiopaxPage,
   renderCardsPage,
   renderClifPage,
   renderOkfPage,
@@ -62,6 +63,7 @@ import {
   renderXtmPage,
 } from '../portal.js';
 import {
+  renderBiopaxFormPage,
   renderClifFormPage,
   renderOkfFormPage,
   renderRifFormPage,
@@ -84,6 +86,7 @@ import { readRif } from '../rif.js';
 import { readSwrl } from '../swrl.js';
 import { readXtm } from '../xtm.js';
 import { readClif } from '../clif.js';
+import { readBiopax } from '../biopax.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
@@ -510,6 +513,15 @@ export function createPlaygroundHandler(
       sendHtml(res, renderClifPage(await readClif(file.fileName, file.bytes)));
       return;
     }
+    if (method === 'GET' && path === '/biopax') {
+      sendHtml(res, renderBiopaxFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/biopax') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderBiopaxPage(await readBiopax(file.fileName, file.bytes)));
+      return;
+    }
     if (method === 'GET' && path === '/r2rml') {
       sendHtml(res, renderR2rmlFormPage());
       return;
@@ -637,6 +649,15 @@ export function createPlaygroundHandler(
       }
       const reading = await readClif(name, new Uint8Array(await readBody(req)));
       sendJson(res, 200, { clif: reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/biopax') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'biopax needs a non-blank name query parameter');
+      }
+      const reading = await readBiopax(name, new Uint8Array(await readBody(req)));
+      sendJson(res, 200, { biopax: reading });
       return;
     }
     if (method === 'POST' && path === '/api/r2rml') {

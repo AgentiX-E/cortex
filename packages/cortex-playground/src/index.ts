@@ -65,6 +65,7 @@ export type {
 
 export {
   PORTAL_STYLE,
+  renderBiopaxPage,
   renderCardsPage,
   renderOkfPage,
   renderPortalPage,
@@ -82,6 +83,7 @@ export {
 export type { PortalPage } from './portal.js';
 export {
   STUDIO_CSP,
+  renderBiopaxFormPage,
   renderClifFormPage,
   renderOkfFormPage,
   renderR2rmlFormPage,
@@ -208,6 +210,16 @@ export type {
   ClifTermView,
 } from './clif.js';
 export { clifComponent } from './clif-view.js';
+
+export { readBiopax, biopaxOf } from './biopax.js';
+export type {
+  BiopaxEntityView,
+  BiopaxLevelView,
+  BiopaxProjection,
+  BiopaxPropertyView,
+  BiopaxReading,
+} from './biopax.js';
+export { biopaxComponent } from './biopax-view.js';
 
 export { readShapes, shapesOf } from './shapes.js';
 export type { ShaclShapeView, ShapeParameter, ShapesProjection, ShapesReading } from './shapes.js';

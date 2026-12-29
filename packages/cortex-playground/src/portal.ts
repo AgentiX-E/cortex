@@ -37,6 +37,8 @@ import type {
   ClifSentenceView,
   ClifTermView,
 } from './clif.js';
+import { biopaxComponent } from './biopax-view.js';
+import type { BiopaxEntityView, BiopaxPropertyView, BiopaxReading } from './biopax.js';
 import { swrlComponent } from './swrl-view.js';
 import { xtmComponent } from './xtm-view.js';
 import type {
@@ -125,7 +127,11 @@ export const PORTAL_STYLE =
   '.pg-r2rml-fields dd{margin:0}' +
   '.pg-r2rml-poms,.pg-r2rml-triples,.pg-r2rml-skipped{list-style:none;padding:0}' +
   '.pg-r2rml-poms li,.pg-r2rml-triples li,.pg-r2rml-skipped li{margin:.2rem 0}' +
-  '.pg-r2rml-meta{color:#57606a}';
+  '.pg-r2rml-meta{color:#57606a}' +
+  '.pg-biopax-card{border:1px solid #d0d7de;border-radius:8px;padding:1rem;margin:.75rem 0}' +
+  '.pg-biopax-title{font-size:1.05rem;margin:0 0 .5rem}' +
+  '.pg-biopax-fields dt{font-weight:600;margin-top:.35rem}' +
+  '.pg-biopax-fields dd{margin:0}';
 
 function documentOf(title: string, body: string): string {
   return (
@@ -1256,4 +1262,56 @@ export function renderXtmPage(reading: XtmReading): string {
   const body =
     '<main class="pg-portal">' + `<h1>XTM topic map</h1>${file}${view.html}${content}` + '</main>';
   return documentOf(`Cortex playground — XTM topic map: ${reading.fileName}`, body);
+}
+
+function biopaxClassesText(entity: BiopaxEntityView): string {
+  return entity.classes.map((name) => `<code>${escapeHtml(name)}</code>`).join(', ');
+}
+
+function biopaxPropertyRow(property: BiopaxPropertyView): string {
+  return `<dt>${escapeHtml(property.term)}</dt><dd>${escapeHtml(property.value)}</dd>`;
+}
+
+function biopaxEntityCard(entity: BiopaxEntityView): string {
+  const rows = [
+    `<dt>IRI</dt><dd><code>${escapeHtml(entity.iri)}</code></dd>`,
+    `<dt>classes</dt><dd>${biopaxClassesText(entity)}</dd>`,
+    `<dt>level</dt><dd>${escapeHtml(String(entity.level))}</dd>`,
+    ...entity.properties.map(biopaxPropertyRow),
+  ];
+  return (
+    `<section class="pg-biopax-card"><h3 class="pg-biopax-title">` +
+    `Entity ${escapeHtml(String(entity.ordinal))} ` +
+    `<span class="pg-kind">level ${escapeHtml(String(entity.level))}</span></h3>` +
+    `<dl class="pg-biopax-fields">${rows.join('')}</dl></section>`
+  );
+}
+
+/**
+ * Render one BioPAX reading to HTML: the summary panel, one card per entity (IRI, classes, level
+ * and every property label), plus any remaining refusals. Every field value is escaped as text. A
+ * reading without entities or a refused upload shows its empty state.
+ */
+export function renderBiopaxPage(reading: BiopaxReading): string {
+  const view = renderComponent(biopaxComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the biopax view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The file did not decode.</p>' + refusalList(reading.refusals);
+  } else {
+    const entities =
+      reading.entities.length === 0
+        ? '<p class="pg-empty">No BioPAX entity was decoded.</p>'
+        : `<h2>Entities</h2><div class="pg-biopax-entities">` +
+          `${reading.entities.map(biopaxEntityCard).join('')}</div>`;
+    content = entities + refusalList(reading.refusals);
+  }
+  const body =
+    '<main class="pg-portal">' + `<h1>BioPAX pathway</h1>${file}${view.html}${content}` + '</main>';
+  return documentOf(`Cortex playground — BioPAX pathway: ${reading.fileName}`, body);
 }

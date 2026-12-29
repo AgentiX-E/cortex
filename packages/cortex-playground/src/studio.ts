@@ -102,7 +102,8 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/vocabulary">SKOS vocabulary</a> · <a href="/shapes">SHACL shapes</a> · ' +
     '<a href="/okf">OKF concept</a> · <a href="/r2rml">R2RML mapping</a> · ' +
     '<a href="/rif">RIF rules</a> · <a href="/swrl">SWRL rules</a> · ' +
-    '<a href="/xtm">XTM topic map</a> · <a href="/clif">Common Logic</a></p></nav>' +
+    '<a href="/xtm">XTM topic map</a> · <a href="/clif">Common Logic</a> · ' +
+    '<a href="/biopax">BioPAX</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);
 }
@@ -275,6 +276,27 @@ export function renderClifFormPage(): string {
     '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — Common Logic', body);
+}
+
+/**
+ * Render the BioPAX pathway form page: one multipart upload that posts to `/biopax` and lands on
+ * the rendered entity, class and property inspection.
+ */
+export function renderBiopaxFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>BioPAX pathway</h1>' +
+    '<p class="pg-notes">Upload a BioPAX pathway document (RDF/XML or Turtle) to inspect its ' +
+    'entities, classes, levels and property values; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/biopax" enctype="multipart/form-data">' +
+    '<p><label>File <input type="file" name="file" required></label></p>' +
+    '<p><button type="submit">Read BioPAX</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — BioPAX pathway', body);
 }
 
 /** Render the 422 page a refused studio conversion lands on; the detail is escaped as text. */

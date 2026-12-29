@@ -1,0 +1,2 @@
+@prefix bp: <http://www.biopax.org/release/biopax-level3.owl#> .
+<urn:g> { <urn:p> a bp:Protein . }

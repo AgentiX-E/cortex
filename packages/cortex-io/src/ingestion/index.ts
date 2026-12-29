@@ -176,6 +176,13 @@ export type {
   XtmVersion,
 } from './topicmaps/xtm.js';
 export { clifAdapter } from './adapters/structured/clif.js';
+export {
+  biopaxAdapter,
+  looksLikeBiopaxTurtle,
+  looksLikeBiopaxXml,
+} from './adapters/structured/biopax.js';
+export { readBiopax } from './rdf/biopax.js';
+export type { BiopaxEntity, BiopaxModel, BiopaxProperty } from './rdf/biopax.js';
 export { looksLikeClif, readClif } from './clauses/common-logic.js';
 export type {
   ClifBinding,

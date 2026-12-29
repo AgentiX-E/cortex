@@ -1,0 +1,16 @@
+@prefix bp: <http://www.biopax.org/release/biopax-level2.owl#> .
+@prefix ex: <https://example.org/level2#> .
+
+ex:p1 a bp:pathway ;
+    bp:NAME "Level two pathway" ;
+    bp:PATHWAY-COMPONENTS ex:r1 .
+
+ex:r1 a bp:biochemicalReaction ;
+    bp:DIRECTION "PHYSIOL-LEFT-TO-RIGHT" ;
+    bp:LEFT ex:pep1 .
+
+ex:pep1 a bp:physicalEntityParticipant ;
+    bp:PHYSICAL-ENTITY ex:prot1 .
+
+ex:prot1 a bp:protein ;
+    bp:SYNONYMS "TP53" .
