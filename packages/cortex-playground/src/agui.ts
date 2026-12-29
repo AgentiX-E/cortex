@@ -163,6 +163,7 @@ export type ResumeProblemKind =
   | 'duplicate-interrupt'
   | 'unexpected-payload'
   | 'bad-payload'
+  | 'bad-amendment'
   | 'expired'
   | 'uncovered-interrupt';
 
@@ -173,9 +174,26 @@ export type ResumeProblem = {
   readonly detail: string;
 };
 
+/**
+ * What a reviewer may change in the answer a paused run asked about: the approve-with-edits half
+ * of the AG-UI interrupt contract, where the payload a person answers with is not only a yes or a
+ * no but the content they would rather approve. Shape only — whether the answer is uncited or
+ * cites a passage that was never offered is the proposal book's question, asked by
+ * `decideProposal`. At least one field is present when the object is.
+ */
+export type ResumeAmendment = {
+  readonly answer?: string;
+  readonly citations?: readonly string[];
+};
+
 /** One answer after validation: a boolean the portal can render as a decision. */
 export type ResolvedResume =
-  | { readonly interruptId: string; readonly status: 'resolved'; readonly approved: boolean }
+  | {
+      readonly interruptId: string;
+      readonly status: 'resolved';
+      readonly approved: boolean;
+      readonly amendment?: ResumeAmendment;
+    }
   | { readonly interruptId: string; readonly status: 'cancelled' };
 
 /** The resume check's verdict. */
@@ -199,12 +217,32 @@ export type PausedRun = {
 /** The custom reason every approval ask carries, in AG-UI's `<framework>:<name>` form. */
 export const APPROVAL_INTERRUPT_REASON = 'cortex:approval';
 
-/** The JSON Schema a `resume` payload for an approval must satisfy. */
+/**
+ * The JSON Schema a `resume` payload for an approval must satisfy.
+ *
+ * `approved` is the decision; `amendment` is the optional approve-with-edits answer — an answer, a
+ * citation list or both that the person would approve in place of what the proposer wrote. It is
+ * absent from `required` because a plain approve or deny carries no edit, and `additionalProperties`
+ * is closed on both objects so a client that invents a field learns from validation rather than
+ * from a silently ignored key.
+ */
 export const APPROVAL_RESPONSE_SCHEMA: JsonValue = Object.freeze({
   type: 'object',
-  properties: { approved: { type: 'boolean' } },
+  properties: {
+    approved: { type: 'boolean' },
+    amendment: {
+      type: 'object',
+      properties: {
+        answer: { type: 'string' },
+        citations: { type: 'array', items: { type: 'string' } },
+      },
+      additionalProperties: false,
+    },
+  },
   required: ['approved'],
 });
+
+const AMENDMENT_FIELDS: readonly string[] = ['answer', 'citations'];
 
 const INDEX = /^(0|[1-9][0-9]*)$/;
 const BAD_ESCAPE = /~(?![01])/;
@@ -588,15 +626,65 @@ function resumeProblem(
   return { ok: false, problems: Object.freeze([Object.freeze({ kind, index, detail })]) };
 }
 
+type AmendmentRead =
+  | { readonly ok: true; readonly amendment: ResumeAmendment }
+  | { readonly ok: false; readonly detail: string };
+
+/**
+ * Read the shape of one resume amendment: an object over `answer` and `citations` only, carrying
+ * at least one of them, a non-blank answer when present and a non-blank citation list when
+ * present. Content — whether a citation was offered, whether the edit changes anything, whether a
+ * denial may edit at all — belongs to `decideProposal`, which owns the proposal's offered set.
+ */
+function readAmendment(raw: unknown): AmendmentRead {
+  if (!isRecord(raw)) return { ok: false, detail: 'an amendment must be an object' };
+  for (const key of Object.keys(raw)) {
+    if (!AMENDMENT_FIELDS.includes(key)) {
+      return { ok: false, detail: `amendment has unexpected field "${key}"` };
+    }
+  }
+  const answer = raw['answer'];
+  const citations = raw['citations'];
+  if (answer === undefined && citations === undefined) {
+    return { ok: false, detail: 'an amendment needs an answer or citations' };
+  }
+  if (answer !== undefined && !nonBlankString(answer)) {
+    return { ok: false, detail: 'an amendment answer must be a non-blank string' };
+  }
+  let listed: readonly string[] | undefined;
+  if (citations !== undefined) {
+    if (!Array.isArray(citations)) {
+      return { ok: false, detail: 'amendment citations must be an array' };
+    }
+    const kept: string[] = [];
+    for (const item of citations) {
+      if (!nonBlankString(item)) {
+        return { ok: false, detail: 'every amended citation must be a non-blank string' };
+      }
+      kept.push(item);
+    }
+    listed = Object.freeze(kept);
+  }
+  return {
+    ok: true,
+    amendment: Object.freeze({
+      ...(answer === undefined ? {} : { answer }),
+      ...(listed === undefined ? {} : { citations: listed }),
+    }),
+  };
+}
+
 /**
  * Check the `resume` half of the AG-UI interrupt contract before a decision is acted on.
  *
  * Implements the specification's rules as named refusals: the input must be an object on the paused
  * thread; the resume array must be non-empty and address every open interrupt exactly once; each
  * entry's status is `resolved` or `cancelled`; a `cancelled` entry carries no payload; a `resolved`
- * entry for an approval interrupt carries `{ approved: boolean }`; and an entry whose interrupt has
- * an `expiresAt` at or before `nowIso` is stale. Nothing is signed here — an approved result is
- * handed to `signApproval` by the caller that holds the key.
+ * entry for an approval interrupt carries `{ approved: boolean }` and, for an approve-with-edits
+ * answer, an `amendment` whose shape `readAmendment` reads (`bad-amendment` when it does not, and
+ * a denial cannot carry one); and an entry whose interrupt has an `expiresAt` at or before `nowIso`
+ * is stale. Nothing is signed here — an approved result is handed to `signApproval` by the caller
+ * that holds the key.
  */
 export function validateResume(input: unknown, paused: PausedRun, nowIso: string): ResumeOutcome {
   if (!isRecord(input))
@@ -657,8 +745,23 @@ export function validateResume(input: unknown, paused: PausedRun, nowIso: string
         'a resolved approval payload needs { approved: boolean }',
       );
     }
+    const rawAmendment = payload['amendment'];
+    let amendment: ResumeAmendment | undefined;
+    if (rawAmendment !== undefined) {
+      if (payload['approved'] !== true) {
+        return resumeProblem('bad-amendment', index, 'a denial cannot carry an amendment');
+      }
+      const read = readAmendment(rawAmendment);
+      if (!read.ok) return resumeProblem('bad-amendment', index, read.detail);
+      amendment = read.amendment;
+    }
     entries.push(
-      Object.freeze({ interruptId, status: 'resolved' as const, approved: payload['approved'] }),
+      Object.freeze({
+        interruptId,
+        status: 'resolved' as const,
+        approved: payload['approved'],
+        ...(amendment === undefined ? {} : { amendment }),
+      }),
     );
   }
   const untouched = paused.interrupts.find((interrupt) => !answered.has(interrupt.id));
@@ -677,4 +780,14 @@ export function validateResume(input: unknown, paused: PausedRun, nowIso: string
 export function resumeDecision(entry: ResolvedResume): ApprovalDecision | undefined {
   if (entry.status === 'cancelled') return undefined;
   return entry.approved ? 'approve' : 'deny';
+}
+
+/**
+ * The edit a validated answer carries, or undefined when the person answered without one.
+ *
+ * The amendment is returned as validated by `validateResume` — shape only. A caller hands it to
+ * the proposal book, which checks the offered set and records it as the immutable amendment.
+ */
+export function resumeAmendment(entry: ResolvedResume): ResumeAmendment | undefined {
+  return entry.status === 'resolved' ? entry.amendment : undefined;
 }

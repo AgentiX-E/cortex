@@ -64,7 +64,7 @@ import type { TreeNode } from './components.js';
 import type { Passage } from './qa.js';
 
 /** The version tag a serialised proposal book carries; a reader refuses any other number. */
-export const PROPOSAL_BOOK_VERSION = 2;
+export const PROPOSAL_BOOK_VERSION = 3;
 
 /** Where a proposal is in its lifecycle. Closed. */
 export const PROPOSAL_STATUSES = ['pending', 'approved', 'denied'] as const;
@@ -117,6 +117,8 @@ export type Proposal = {
   readonly citations: readonly string[];
   /** Every passage id the proposer was offered; an amended citation must come from this set. */
   readonly offered: readonly string[];
+  /** ISO-8601 instant after which no decision is recorded; absent when the portal sets no expiry. */
+  readonly expiresAt?: string;
   readonly status: ProposalStatus;
   readonly decidedBy?: string;
   readonly decidedAt?: string;
@@ -137,7 +139,8 @@ export type ProposalProblemKind =
   | 'unknown-citation'
   | 'duplicate-id'
   | 'unknown-proposal'
-  | 'decision-conflict';
+  | 'decision-conflict'
+  | 'expired';
 
 /** One named problem with the detail a person can read. */
 export type ProposalProblem = {
@@ -182,6 +185,7 @@ const PROPOSAL_FIELDS: readonly string[] = [
   'answer',
   'citations',
   'offered',
+  'expiresAt',
   'status',
   ...STATUS_FIELDS,
   'amendment',
@@ -271,8 +275,13 @@ export function proposalOf(
   question: string,
   reply: unknown,
   offeredIds: readonly string[],
+  options: { readonly expiresAt?: string } = {},
 ): ProposalOutcome {
   if (!nonBlankString(question)) throw new Error('proposalOf needs a non-blank question');
+  const expiresAt = options.expiresAt;
+  if (expiresAt !== undefined && Number.isNaN(Date.parse(expiresAt))) {
+    throw new Error('proposalOf needs an ISO-8601 expiresAt instant when given one');
+  }
   const offered: string[] = [];
   for (const id of offeredIds) {
     if (!nonBlankString(id)) throw new Error('proposalOf needs non-blank offered passage ids');
@@ -314,6 +323,7 @@ export function proposalOf(
       answer,
       citations: Object.freeze(citations),
       offered: Object.freeze(offered),
+      ...(expiresAt === undefined ? {} : { expiresAt }),
       status: 'pending' as const,
     }),
   };
@@ -444,6 +454,11 @@ export function decideProposal(
       ),
     ]);
   }
+  if (proposal.expiresAt !== undefined && Date.parse(at) >= Date.parse(proposal.expiresAt)) {
+    return refused([
+      problem('expired', `proposal "${proposal.id}" expired at ${proposal.expiresAt}`),
+    ]);
+  }
   const amendment: ProposalAmendment | undefined = planned.changed
     ? Object.freeze({
         answer: planned.answer,
@@ -483,6 +498,28 @@ export function proposalCard(proposal: Proposal): CardDraft {
 }
 
 /**
+ * The canonical form of a proposal without its expiry.
+ *
+ * Two proposals with the same id differ only by the question and the answer they were derived
+ * from, so an expiry is metadata: a re-ask that repeats the same question and answer at a later
+ * instant must be a replay, and the expiry recorded by the first admission must not be moved
+ * forward by it. The comparison therefore ignores the field while the book keeps the stored one.
+ */
+function withoutExpiry(proposal: Proposal): string {
+  return canonicalJson({
+    id: proposal.id,
+    question: proposal.question,
+    answer: proposal.answer,
+    citations: proposal.citations,
+    offered: proposal.offered,
+    status: proposal.status,
+    ...(proposal.decidedBy === undefined ? {} : { decidedBy: proposal.decidedBy }),
+    ...(proposal.decidedAt === undefined ? {} : { decidedAt: proposal.decidedAt }),
+    ...(proposal.amendment === undefined ? {} : { amendment: proposal.amendment }),
+  });
+}
+
+/**
  * Admit one proposal into a book.
  *
  * A proposal whose id is already present is a replay when the stored proposal is the same one by
@@ -492,7 +529,7 @@ export function proposalCard(proposal: Proposal): CardDraft {
 export function putProposal(book: ProposalBook, proposal: Proposal): PutOutcome {
   const existing = book.proposals.find((one) => one.id === proposal.id);
   if (existing !== undefined) {
-    if (canonicalJson(existing) !== canonicalJson(proposal)) {
+    if (withoutExpiry(existing) !== withoutExpiry(proposal)) {
       return refused([
         problem(
           'duplicate-id',
@@ -582,6 +619,14 @@ function parseProposal(value: unknown, index: number): Proposal {
       throw new Error(`${at} cites "${cited}" which was not offered`);
     }
   }
+  const expiresAtRaw = value['expiresAt'];
+  let expiresAt: string | undefined;
+  if (expiresAtRaw !== undefined) {
+    if (!nonBlankString(expiresAtRaw) || Number.isNaN(Date.parse(expiresAtRaw))) {
+      throw new Error(`${at} field "expiresAt" must be an ISO-8601 instant`);
+    }
+    expiresAt = expiresAtRaw;
+  }
   const status = value['status'];
   if (!isStatus(status)) {
     throw new Error(`${at} field "status" must be pending, approved or denied`);
@@ -666,6 +711,7 @@ function parseProposal(value: unknown, index: number): Proposal {
     answer,
     citations: Object.freeze(citations),
     offered: Object.freeze(offered),
+    ...(expiresAt === undefined ? {} : { expiresAt }),
     status,
     ...(status === 'pending'
       ? {}

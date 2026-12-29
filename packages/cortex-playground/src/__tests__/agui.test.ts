@@ -8,6 +8,7 @@ import {
   foldRun,
   interruptsOf,
   pauseForApproval,
+  resumeAmendment,
   resumeDecision,
   validateResume,
   type AguiEvent,
@@ -475,6 +476,165 @@ describe('validating a resume against a paused run', () => {
       expect(outcome.ok).toBe(false);
       if (!outcome.ok) expect(outcome.problems[0]?.kind).toBe(kind);
     }
+  });
+
+  it('reads an approve-with-edits amendment off a resumed payload and exposes it', () => {
+    const edited = validateResume(
+      {
+        threadId: 'thread-1',
+        resume: [
+          {
+            interruptId: 'approval-1',
+            status: 'resolved',
+            payload: {
+              approved: true,
+              amendment: { answer: 'three books about orchids', citations: ['passage-2'] },
+            },
+          },
+        ],
+      },
+      run,
+      NOW,
+    );
+    expect(edited.ok).toBe(true);
+    if (!edited.ok) return;
+    expect(edited.entries).toEqual([
+      {
+        interruptId: 'approval-1',
+        status: 'resolved',
+        approved: true,
+        amendment: { answer: 'three books about orchids', citations: ['passage-2'] },
+      },
+    ]);
+    expect(resumeAmendment(edited.entries[0]!)).toEqual({
+      answer: 'three books about orchids',
+      citations: ['passage-2'],
+    });
+    expect(resumeDecision(edited.entries[0]!)).toBe('approve');
+
+    const answerOnly = validateResume(
+      {
+        threadId: 'thread-1',
+        resume: [
+          {
+            interruptId: 'approval-1',
+            status: 'resolved',
+            payload: { approved: true, amendment: { answer: 'two books' } },
+          },
+        ],
+      },
+      run,
+      NOW,
+    );
+    expect(answerOnly.ok).toBe(true);
+    if (answerOnly.ok) {
+      expect(resumeAmendment(answerOnly.entries[0]!)).toEqual({ answer: 'two books' });
+    }
+
+    const citationsOnly = validateResume(
+      {
+        threadId: 'thread-1',
+        resume: [
+          {
+            interruptId: 'approval-1',
+            status: 'resolved',
+            payload: { approved: true, amendment: { citations: ['passage-3'] } },
+          },
+        ],
+      },
+      run,
+      NOW,
+    );
+    expect(citationsOnly.ok).toBe(true);
+    if (citationsOnly.ok) {
+      expect(resumeAmendment(citationsOnly.entries[0]!)).toEqual({ citations: ['passage-3'] });
+    }
+
+    const plain = validateResume(
+      {
+        threadId: 'thread-1',
+        resume: [{ interruptId: 'approval-1', status: 'resolved', payload: { approved: true } }],
+      },
+      run,
+      NOW,
+    );
+    expect(plain.ok).toBe(true);
+    if (plain.ok) expect(resumeAmendment(plain.entries[0]!)).toBeUndefined();
+
+    const cancelled = validateResume(
+      { threadId: 'thread-1', resume: [{ interruptId: 'approval-1', status: 'cancelled' }] },
+      run,
+      NOW,
+    );
+    expect(cancelled.ok).toBe(true);
+    if (cancelled.ok) expect(resumeAmendment(cancelled.entries[0]!)).toBeUndefined();
+  });
+
+  it('refuses a malformed amendment and one carried by a denial as bad-amendment', () => {
+    const cases: Array<[unknown, string]> = [
+      [7, 'an amendment must be an object'],
+      [{ answer: 'a', extra: 1 }, 'amendment has unexpected field "extra"'],
+      [{}, 'an amendment needs an answer or citations'],
+      [{ answer: ' ' }, 'an amendment answer must be a non-blank string'],
+      [{ citations: 'passage-1' }, 'amendment citations must be an array'],
+      [{ citations: [1] }, 'every amended citation must be a non-blank string'],
+      [{ citations: [''] }, 'every amended citation must be a non-blank string'],
+    ];
+    for (const [amendment, detail] of cases) {
+      const outcome = validateResume(
+        {
+          threadId: 'thread-1',
+          resume: [
+            {
+              interruptId: 'approval-1',
+              status: 'resolved',
+              payload: { approved: true, amendment },
+            },
+          ],
+        },
+        run,
+        NOW,
+      );
+      expect(outcome.ok).toBe(false);
+      if (outcome.ok) continue;
+      expect(outcome.problems[0]).toMatchObject({ kind: 'bad-amendment', index: 0 });
+      expect(outcome.problems[0]?.detail).toContain(detail);
+    }
+
+    const denied = validateResume(
+      {
+        threadId: 'thread-1',
+        resume: [
+          {
+            interruptId: 'approval-1',
+            status: 'resolved',
+            payload: { approved: false, amendment: { answer: 'a' } },
+          },
+        ],
+      },
+      run,
+      NOW,
+    );
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) {
+      expect(denied.problems[0]).toMatchObject({ kind: 'bad-amendment', index: 0 });
+      expect(denied.problems[0]?.detail).toContain('a denial cannot carry an amendment');
+    }
+  });
+
+  it('names the amendment in the approval response schema without requiring it', () => {
+    expect(APPROVAL_RESPONSE_SCHEMA).toMatchObject({
+      type: 'object',
+      properties: {
+        approved: { type: 'boolean' },
+        amendment: {
+          type: 'object',
+          properties: { answer: { type: 'string' }, citations: { type: 'array' } },
+          additionalProperties: false,
+        },
+      },
+      required: ['approved'],
+    });
   });
 
   it('refuses a resume once its interrupt has expired or has no usable expiry', () => {

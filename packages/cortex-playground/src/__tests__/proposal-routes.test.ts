@@ -11,16 +11,24 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  createPlaygroundHandler,
   openCardFile,
   openProposalFile,
   openQueueFile,
   startPlaygroundServer,
 } from '../node/index.js';
 import type { PortalAuth, RunningPlayground } from '../node/index.js';
-import type { CapabilityTile, LlmProposer, ProposalReply, ProposalRequest } from '../index.js';
+import type {
+  AguiEvent,
+  CapabilityTile,
+  LlmProposer,
+  ProposalReply,
+  ProposalRequest,
+} from '../index.js';
 import {
   amendmentDigest,
   emptyProposalBook,
+  foldRun,
   proposalDigest,
   proposalId,
   proposalOf,
@@ -74,6 +82,7 @@ async function serve(
     readonly now?: () => string;
     readonly withProposals?: boolean;
     readonly auth?: PortalAuth;
+    readonly proposalTtlMs?: number;
   } = {},
 ): Promise<Harness> {
   const root = mkdtempSync(join(tmpdir(), 'cortex-proposals-'));
@@ -97,6 +106,7 @@ async function serve(
     ...(options.noProposer === true ? {} : { proposer }),
     ...(options.now === undefined ? {} : { now: options.now }),
     ...(options.auth === undefined ? {} : { auth: options.auth }),
+    ...(options.proposalTtlMs === undefined ? {} : { proposalTtlMs: options.proposalTtlMs }),
   });
   servers.push(server);
   return { url: server.url, root, queueFile, cardFile, proposalFile, calls };
@@ -178,7 +188,7 @@ describe('proposal pages and routes', () => {
     expect(refused.status).toBe(503);
 
     const api = await fetch(`${harness.url}/api/proposals`);
-    expect(await api.json()).toEqual({ book: { version: 2, proposals: [] } });
+    expect(await api.json()).toEqual({ book: { version: 3, proposals: [] } });
   });
 
   it('answers 404 for the proposal routes when no proposal store is configured', async () => {
@@ -817,5 +827,240 @@ describe('proposal pages and routes', () => {
     const acme = openProposalFile(harness.proposalFile).forTenant('acme').read();
     expect(acme.proposals[0]?.status).toBe('approved');
     expect(openProposalFile(harness.proposalFile).read().proposals).toEqual([]);
+  });
+});
+
+function sseEvents(text: string): AguiEvent[] {
+  return text
+    .split('\n\n')
+    .filter((frame) => frame !== '')
+    .map((frame) => JSON.parse(frame.slice('data: '.length)) as AguiEvent);
+}
+
+describe('proposal expiry and the resumed decision route', () => {
+  it('stamps an expiry on the proposal and its approval ask, then refuses a late decision with 410', async () => {
+    let clock = '2026-12-29T12:00:00Z';
+    const harness = await serve({ now: () => clock, proposalTtlMs: 3_600_000 });
+    const id = await bookProposal(harness);
+    expect(openProposalFile(harness.proposalFile).read().proposals[0]?.expiresAt).toBe(
+      '2026-12-29T13:00:00.000Z',
+    );
+    expect(openQueueFile(harness.queueFile).read().entries[0]).toMatchObject({
+      interruptId: id,
+      expiresAt: '2026-12-29T13:00:00.000Z',
+    });
+
+    const open = await fetch(`${harness.url}/proposals`);
+    const openHtml = await open.text();
+    expect(openHtml).toContain('Expires at 2026-12-29T13:00:00.000Z');
+    expect(openHtml).not.toContain('— expired');
+
+    clock = '2026-12-29T13:00:00.000Z';
+    const page = await fetch(`${harness.url}/proposals`);
+    const expiredHtml = await page.text();
+    expect(expiredHtml).toContain('Expires at 2026-12-29T13:00:00.000Z — expired');
+    expect(expiredHtml).toContain(
+      'This proposal expired at 2026-12-29T13:00:00.000Z and can no longer be decided.',
+    );
+    expect(expiredHtml).not.toContain(`action="/proposals/${id}/decisions"`);
+
+    const late = await fetch(`${harness.url}/api/proposals/${id}/decisions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'approve', actor: 'alice' }),
+    });
+    expect(late.status).toBe(410);
+    expect(((await late.json()) as { error: string }).error).toContain(
+      'decision refused: expired:',
+    );
+    expect(openProposalFile(harness.proposalFile).read().proposals[0]?.status).toBe('pending');
+    expect(openCardFile(harness.cardFile).read().cards).toEqual([]);
+  });
+
+  it('decides before the expiry and replays that decision after it', async () => {
+    let clock = '2026-12-29T12:00:00Z';
+    const harness = await serve({ now: () => clock, proposalTtlMs: 3_600_000 });
+    const id = await bookProposal(harness);
+    const decided = await fetch(`${harness.url}/api/proposals/${id}/decisions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'approve', actor: 'alice' }),
+    });
+    expect(decided.status).toBe(200);
+
+    clock = '2026-12-29T18:00:00Z';
+    const replay = await fetch(`${harness.url}/api/proposals/${id}/decisions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'approve', actor: 'alice' }),
+    });
+    expect(replay.status).toBe(200);
+    expect(((await replay.json()) as { replay: boolean }).replay).toBe(true);
+  });
+
+  it('applies an amendment carried by the AG-UI resume payload through the approval route', async () => {
+    const harness = await serve({ now: () => '2026-12-29T12:00:00Z' });
+    const id = await bookProposal(harness);
+    const resumed = await fetch(`${harness.url}/api/approvals/${id}/decisions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        decision: 'approve',
+        actor: 'alice',
+        reason: 'checked the excerpt',
+        amendment: { answer: 'three books about orchids', citations: ['passage-2'] },
+      }),
+    });
+    expect(resumed.status).toBe(200);
+    expect(resumed.headers.get('content-type')).toBe('text/event-stream; charset=utf-8');
+    const folded = foldRun(sseEvents(await resumed.text()));
+    expect(folded.ok).toBe(true);
+    if (!folded.ok) return;
+    expect(folded.state).toMatchObject({
+      changeSetHash: proposalDigest(
+        openProposalFile(harness.proposalFile).read().proposals[0] as never,
+      ),
+      approvalId: id,
+      decision: 'approve',
+      replay: false,
+      amendment: { answer: 'three books about orchids', citations: ['passage-2'] },
+    });
+
+    const stored = openProposalFile(harness.proposalFile).read().proposals[0];
+    expect(stored?.status).toBe('approved');
+    expect(stored?.amendment).toMatchObject({
+      answer: 'three books about orchids',
+      citations: ['passage-2'],
+      editedBy: 'alice',
+    });
+    expect(openCardFile(harness.cardFile).read().cards).toEqual([
+      expect.objectContaining({
+        id,
+        text: 'Q: how many books about orchids does alice own\nA: three books about orchids',
+        tags: ['proposal', 'amended', 'cited:passage-2'],
+      }),
+    ]);
+    expect(openQueueFile(harness.queueFile).read().entries[0]).toMatchObject({
+      status: 'resolved',
+      decision: 'approve',
+    });
+  });
+
+  it('approves a proposal-bound approval without an amendment and replays it', async () => {
+    const harness = await serve({ now: () => '2026-12-29T12:00:00Z' });
+    const id = await bookProposal(harness);
+    const body = JSON.stringify({ decision: 'approve', actor: 'bob', reason: 'checked' });
+    const first = await fetch(`${harness.url}/api/approvals/${id}/decisions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+    expect(first.status).toBe(200);
+    const folded = foldRun(sseEvents(await first.text()));
+    expect(folded.ok).toBe(true);
+    if (!folded.ok) return;
+    expect(folded.state).toEqual({
+      changeSetHash: expect.any(String),
+      approvalId: id,
+      decision: 'approve',
+      replay: false,
+      applied: 1,
+    });
+    expect(openCardFile(harness.cardFile).read().cards[0]).toMatchObject({
+      text: 'Q: how many books about orchids does alice own\nA: three books',
+    });
+
+    const again = await fetch(`${harness.url}/api/approvals/${id}/decisions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body,
+    });
+    expect(again.status).toBe(200);
+    const replayed = foldRun(sseEvents(await again.text()));
+    if (!replayed.ok) throw new Error('replay did not fold');
+    expect(replayed.state).toMatchObject({ replay: true, applied: 1 });
+  });
+
+  it('refuses a malformed amendment and an amendment on a denial by name', async () => {
+    const harness = await serve({ now: () => '2026-12-29T12:00:00Z' });
+    const id = await bookProposal(harness);
+    const malformed = await fetch(`${harness.url}/api/approvals/${id}/decisions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        decision: 'approve',
+        actor: 'alice',
+        reason: 'checked',
+        amendment: { answer: ' ' },
+      }),
+    });
+    expect(malformed.status).toBe(400);
+    expect(((await malformed.json()) as { error: string }).error).toContain(
+      'resume refused: bad-amendment: an amendment answer must be a non-blank string',
+    );
+
+    const denied = await fetch(`${harness.url}/api/approvals/${id}/decisions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        decision: 'deny',
+        actor: 'alice',
+        reason: 'checked',
+        amendment: { answer: 'a' },
+      }),
+    });
+    expect(denied.status).toBe(400);
+    expect(((await denied.json()) as { error: string }).error).toContain(
+      'resume refused: bad-amendment: a denial cannot carry an amendment',
+    );
+    expect(openProposalFile(harness.proposalFile).read().proposals[0]?.status).toBe('pending');
+  });
+
+  it('refuses an amendment on an approval that is not bound to a proposal', async () => {
+    const harness = await serve();
+    const asked = await fetch(`${harness.url}/api/approvals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        interruptId: 'ask-1',
+        threadId: 'thread-1',
+        runId: 'run-1',
+        changeSetHash: '0'.repeat(64),
+        reason: 'merge the change set',
+        openedAt: '2026-12-29T00:00:00Z',
+      }),
+    });
+    expect(asked.status).toBe(200);
+    await asked.text();
+
+    const refused = await fetch(`${harness.url}/api/approvals/ask-1/decisions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        decision: 'approve',
+        actor: 'alice',
+        reason: 'checked',
+        amendment: { answer: 'a' },
+      }),
+    });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual({
+      error: 'amendment refused: the approval is not bound to a proposal',
+    });
+  });
+
+  it('refuses a non-positive proposal lifetime before the server is built', () => {
+    const root = mkdtempSync(join(tmpdir(), 'cortex-ttl-'));
+    roots.push(root);
+    for (const ttl of [0, Number.NaN]) {
+      expect(() =>
+        createPlaygroundHandler({
+          tiles: [tile()],
+          approvalKey: KEY,
+          store: openQueueFile(join(root, 'queue.json')),
+          proposalTtlMs: ttl,
+        }),
+      ).toThrow('proposalTtlMs must be a positive number of milliseconds');
+    }
   });
 });

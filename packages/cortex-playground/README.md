@@ -116,6 +116,12 @@ A pause for a human is an AG-UI run that ends with an interrupt, followed by a n
 `STATE_SNAPSHOT`, then `RUN_FINISHED` with the interrupt); `foldRun` checks event order and applies
 `STATE_DELTA` as an atomic RFC 6902 patch; `validateResume` enforces the resume contract (same
 thread, linked ids, every open interrupt covered, `{ approved: boolean }` payload, expiry).
+A resolved payload may also carry an optional `amendment` (`{ answer?, citations? }`, the
+approve-with-edits shape `APPROVAL_RESPONSE_SCHEMA` names beside `approved`); `readAmendment`
+refuses a non-object, an unexpected field, an empty amendment, a blank answer, a non-array
+citations list and a blank citation as `bad-amendment`, and a denial that carries an amendment
+is the same `bad-amendment` (`a denial cannot carry an amendment`). `resumeAmendment(entry)`
+reads the edit (`ResumeAmendment`) back off a resolved entry for the caller that writes the decision.
 
 ```ts
 import {
@@ -151,7 +157,10 @@ void decision;
 
 `resumeDecision` maps a resolved answer to `approve`/`deny` and a cancelled one to `undefined`; the
 caller that holds the key then seals the approval token with `signApproval` and applies it with
-`applyApproval`. The protocol layer never holds a signing key and never sends events.
+`applyApproval`. The protocol layer never holds a signing key and never sends events. The
+resumed decision route (`POST /api/approvals/:id/decisions`) runs `validateResume` against the
+pending ask before it records anything, so an amendment is refused at the protocol layer with the
+same `bad-amendment` detail the proposal book reports for its own edits.
 
 ## Upload readings and the portal app
 
@@ -794,10 +803,14 @@ a named 400.
 `src/proposal.ts` is the provider-agnostic proposer port and the pure book over what it returns.
 `LlmProposer` is a host-injected function `(request: ProposalRequest) => Promise<ProposalReply>`
 over `{ question, passages }`; the portal imports no model client and names no provider.
-`proposalOf(question, reply, offeredIds)` refuses a non-object reply, a blank or non-string answer
-or a bad citations array as `bad-reply`, an empty citation list as `uncited` and a citation that
-was not offered as `unknown-citation`, dedupes repeated citations and derives the id from the
-question and answer (`proposalId`, `proposal-` plus 16 hex). `decideProposal` and
+`proposalOf(question, reply, offeredIds, options?)` refuses a non-object reply, a blank or
+non-string answer or a bad citations array as `bad-reply`, an empty citation list as `uncited`
+and a citation that was not offered as `unknown-citation`, dedupes repeated citations, derives
+the id from the question and answer (`proposalId`, `proposal-` plus 16 hex), and records an
+optional `expiresAt` ISO-8601 instant when the caller sets one (an unparseable instant throws).
+An expired proposal cannot be decided (`expired`, `proposal "…" expired at …`) while a decision
+already recorded before the instant still replays; a re-ask that only moves the expiry replays
+the first admission and keeps the stored instant, and the book version is 3. `decideProposal` and
 `decideProposalBook` record a human approve or deny with actor and instant, replay the same
 decision and refuse the opposite one as `decision-conflict`; `proposalCard` names the memory card
 an approval writes (`Q: …\nA: …`, tags `proposal` and `cited:<passage>`), `proposalDigest` is the
@@ -830,6 +843,21 @@ the same effective content (another answer is a `decision-conflict`). The summar
 amendments. The page's pending `answer` textarea and `citations` input are prefilled from the
 proposal and post back to the same decision route; the JSON twin takes `answer` and `citations`
 beside `decision` and `actor`.
+
+`PlaygroundServerOptions.proposalTtlMs` is an optional positive number of milliseconds: when
+set, every admitted proposal is stamped with an expiry that long after `now()` and its approval
+ask carries the same instant, so both the book and `validateResume` answer 410 to a late
+decision. `GET /proposals` prints `Expires at …` on the item and, once the instant has passed,
+replaces the decision form with `This proposal expired at … and can no longer be decided.`
+
+`POST /api/approvals/<id>/decisions` delegates to the proposal decision when the approval entry
+is bound to a proposal (its thread is `proposal:<interruptId>` and the server holds both a
+proposal book and a card store). Its body may carry `amendment` (`answer`, `citations` or both);
+the route validates it through `validateResume` against the pending ask (`resume refused:
+bad-amendment: …`, 400, or 410 once the ask has expired), passes the edit to `decide`, and its
+resumed `STATE_SNAPSHOT` echoes the amendment that was recorded. An approval that is not bound
+to a proposal refuses an amendment with 409 `amendment refused: the approval is not bound to a
+proposal` and keeps the plain `resolveApproval` path.
 
 A proposal decision is its own authority: the `decide` scope. `POST /proposals/<id>/decisions`,
 `POST /api/proposals/<id>/decisions` and the raw approval decision route

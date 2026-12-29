@@ -43,8 +43,8 @@ import {
   exportMetadata,
   negotiate,
 } from '@agentix-e/cortex-io';
-import { approvalInterrupt, pauseForApproval, validateResume } from '../agui.js';
-import type { AguiEvent, ResumeInput } from '../agui.js';
+import { approvalInterrupt, pauseForApproval, resumeAmendment, validateResume } from '../agui.js';
+import type { AguiEvent, JsonValue, ResolvedResume, ResumeInput } from '../agui.js';
 import type { ApprovalDecision } from '../approval.js';
 import { forgetCard, mergeCardReplicas, parseCardReplica, putCard } from '../cards.js';
 import type { CardReplica, MemoryCard } from '../cards.js';
@@ -184,6 +184,13 @@ export type PlaygroundServerOptions = {
    * `POST /proposals` answers 503; the portal itself never imports a model client.
    */
   readonly proposer?: LlmProposer;
+  /**
+   * Optional lifetime of one proposal in milliseconds. When given, a proposal admitted at `now()`
+   * carries `expiresAt = now() + proposalTtlMs` and the approval ask opened with it carries the
+   * same instant: a decision attempted at or after it is refused as `expired`, by the proposal
+   * book and by the AG-UI resume check alike. Absent, proposals do not expire.
+   */
+  readonly proposalTtlMs?: number;
   /** Returns the current instant as an ISO-8601 string; defaults to the system clock. */
   readonly now?: () => string;
 };
@@ -708,6 +715,65 @@ export function resumeRefusalStatus(kind: string): number {
   return kind === 'expired' ? 410 : 400;
 }
 
+/** The fields of the paused ask a resumed decision reports over the AG-UI stream. */
+type ResumedAsk = {
+  readonly threadId: string;
+  readonly runId: string;
+  readonly changeSetHash: string;
+  readonly interruptId: string;
+};
+
+/**
+ * The event stream of one resumed decision: start, the recorded step, a snapshot of what was
+ * decided and the success that closes the resumed run.
+ *
+ * The snapshot carries the amendment when the person approved an edited answer, so an AG-UI
+ * client sees the content that was actually approved rather than only that something was. An
+ * unamended decision carries no `amendment` key at all, which keeps the plain approve/deny stream
+ * byte-for-byte what it was before amendments existed.
+ */
+function resumedEvents(outcome: {
+  readonly ask: ResumedAsk;
+  readonly decision: ApprovalDecision;
+  readonly replay: boolean;
+  readonly applied: number;
+  readonly amendment?: {
+    readonly answer: string;
+    readonly citations: readonly string[];
+  };
+}): readonly AguiEvent[] {
+  const runId = `${outcome.ask.runId}-resume`;
+  const amendment =
+    outcome.amendment === undefined
+      ? undefined
+      : {
+          answer: outcome.amendment.answer,
+          citations: [...outcome.amendment.citations],
+        };
+  return [
+    { type: 'RUN_STARTED', threadId: outcome.ask.threadId, runId },
+    { type: 'STEP_STARTED', stepName: 'record-approval' },
+    { type: 'STEP_FINISHED', stepName: 'record-approval' },
+    {
+      type: 'STATE_SNAPSHOT',
+      snapshot: {
+        changeSetHash: outcome.ask.changeSetHash,
+        approvalId: outcome.ask.interruptId,
+        decision: outcome.decision,
+        replay: outcome.replay,
+        applied: outcome.applied,
+        ...(amendment === undefined ? {} : { amendment }),
+      },
+    },
+    {
+      type: 'RUN_FINISHED',
+      threadId: outcome.ask.threadId,
+      runId,
+      outcome: { type: 'success' },
+    },
+  ];
+}
+
 /** The IRI namespace and vocabulary the capability-map export writes. */
 const CAPABILITY_IRI = 'https://cortex.local/capability/';
 const CAPABILITY_VOCAB = 'https://cortex.local/vocab#';
@@ -822,6 +888,10 @@ export function createPlaygroundHandler(
   } = options;
   const limiter = injectedLimiter ?? (limits === undefined ? undefined : createRateLimiter(limits));
   const now = options.now ?? (() => new Date().toISOString());
+  const proposalTtlMs = options.proposalTtlMs;
+  if (proposalTtlMs !== undefined && (!Number.isFinite(proposalTtlMs) || proposalTtlMs <= 0)) {
+    throw new Error('proposalTtlMs must be a positive number of milliseconds');
+  }
 
   /**
    * Ask the configured proposer one question over an upload's chunks.
@@ -870,10 +940,15 @@ export function createPlaygroundHandler(
     } catch (error) {
       throw new HttpProblem(502, `proposer failed: ${(error as Error).message}`);
     }
+    const expiresAt =
+      proposalTtlMs === undefined
+        ? undefined
+        : new Date(Date.parse(now()) + proposalTtlMs).toISOString();
     const outcome = proposalOf(
       form.question,
       reply,
       selected.map((passage) => passage.id),
+      expiresAt === undefined ? undefined : { expiresAt },
     );
     if (!outcome.ok) {
       throw new HttpProblem(422, `proposal refused: ${problemText(outcome.problems)}`);
@@ -890,6 +965,7 @@ export function createPlaygroundHandler(
         changeSetHash: proposalDigest(admitted.proposal),
         reason: admitted.proposal.question,
         openedAt: now(),
+        ...(expiresAt === undefined ? {} : { expiresAt }),
       });
       if (!asked.ok) {
         throw new HttpProblem(409, `approval ask refused: ${problemText(asked.problems)}`);
@@ -935,7 +1011,9 @@ export function createPlaygroundHandler(
         ? 404
         : kinds.includes('bad-field')
           ? 400
-          : 409;
+          : kinds.includes('expired')
+            ? 410
+            : 409;
       throw new HttpProblem(status, `decision refused: ${problemText(decided.problems)}`);
     }
     if (decided.replay) return { book: decided.book, proposal: decided.proposal, replay: true };
@@ -1666,7 +1744,10 @@ export function createPlaygroundHandler(
     }
     if (proposals !== undefined && cards !== undefined) {
       if (method === 'GET' && path === '/proposals') {
-        sendHtml(res, renderProposalsPage(proposals.read(), proposer !== undefined, canDecide));
+        sendHtml(
+          res,
+          renderProposalsPage(proposals.read(), proposer !== undefined, canDecide, now()),
+        );
         return;
       }
       if (method === 'GET' && path === '/api/proposals') {
@@ -1676,7 +1757,7 @@ export function createPlaygroundHandler(
       if (method === 'POST' && path === '/proposals') {
         const form = await readProposalForm(req);
         const asked = await propose(form, tenant, store, proposals);
-        sendHtml(res, renderProposalsPage(asked.book, true, canDecide));
+        sendHtml(res, renderProposalsPage(asked.book, true, canDecide, now()));
         return;
       }
       if (method === 'POST' && path === '/api/proposals') {
@@ -1698,7 +1779,7 @@ export function createPlaygroundHandler(
           proposals,
           cards,
         );
-        sendHtml(res, renderProposalsPage(decided.book, proposer !== undefined, canDecide));
+        sendHtml(res, renderProposalsPage(decided.book, proposer !== undefined, canDecide, now()));
         return;
       }
       const apiDecision = PROPOSAL_API_DECISION_ROUTE.exec(path);
@@ -1772,10 +1853,19 @@ export function createPlaygroundHandler(
       if (typeof reason !== 'string' || reason.trim() === '') {
         throw new HttpProblem(400, 'reason must be a non-blank string');
       }
+      const amendment = body['amendment'];
       const queue = store.read();
       const entry = queue.entries.find((one) => one.interruptId === id);
       if (entry === undefined) throw new HttpProblem(404, `no approval has id "${id}"`);
       const decision: ApprovalDecision = chosen;
+      const bound =
+        proposals !== undefined &&
+        cards !== undefined &&
+        entry.threadId === `proposal:${entry.interruptId}`;
+      if (amendment !== undefined && !bound) {
+        throw new HttpProblem(409, 'amendment refused: the approval is not bound to a proposal');
+      }
+      let edit: unknown = amendment;
       if (entry.status === 'pending') {
         const interrupt = approvalInterrupt(
           { id: entry.interruptId, changeSetHash: entry.changeSetHash, reason: entry.reason },
@@ -1787,7 +1877,10 @@ export function createPlaygroundHandler(
             {
               interruptId: entry.interruptId,
               status: 'resolved',
-              payload: { approved: decision === 'approve' },
+              payload: {
+                approved: decision === 'approve',
+                ...(amendment === undefined ? {} : { amendment: amendment as JsonValue }),
+              },
             },
           ],
         };
@@ -1803,6 +1896,24 @@ export function createPlaygroundHandler(
             `resume refused: ${first.kind}: ${first.detail}`,
           );
         }
+        edit = resumeAmendment(checked.entries[0] as ResolvedResume);
+      }
+      if (bound) {
+        const decided = decide(id, decision, actor, edit, store, proposals, cards);
+        const amended = decided.proposal.amendment;
+        sendEvents(
+          res,
+          resumedEvents({
+            ask: entry,
+            decision,
+            replay: decided.replay,
+            applied: store.read().state.applied.length,
+            ...(amended === undefined
+              ? {}
+              : { amendment: { answer: amended.answer, citations: amended.citations } }),
+          }),
+        );
+        return;
       }
       const resolved = resolveApproval(
         queue,
@@ -1813,29 +1924,15 @@ export function createPlaygroundHandler(
         throw new HttpProblem(409, `decision refused: ${problemText(resolved.problems)}`);
       }
       store.write(resolved.queue);
-      const resumedRunId = `${entry.runId}-resume`;
-      const events: readonly AguiEvent[] = [
-        { type: 'RUN_STARTED', threadId: entry.threadId, runId: resumedRunId },
-        { type: 'STEP_STARTED', stepName: 'record-approval' },
-        { type: 'STEP_FINISHED', stepName: 'record-approval' },
-        {
-          type: 'STATE_SNAPSHOT',
-          snapshot: {
-            changeSetHash: entry.changeSetHash,
-            approvalId: entry.interruptId,
-            decision: resolved.decision,
-            replay: resolved.replay,
-            applied: resolved.queue.state.applied.length,
-          },
-        },
-        {
-          type: 'RUN_FINISHED',
-          threadId: entry.threadId,
-          runId: resumedRunId,
-          outcome: { type: 'success' },
-        },
-      ];
-      sendEvents(res, events);
+      sendEvents(
+        res,
+        resumedEvents({
+          ask: entry,
+          decision: resolved.decision,
+          replay: resolved.replay,
+          applied: resolved.queue.state.applied.length,
+        }),
+      );
       return;
     }
     throw new HttpProblem(404, `no route for ${method} ${path}`);

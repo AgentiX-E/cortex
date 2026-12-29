@@ -2171,6 +2171,47 @@ more than 12 data files by name.
 (each artifact is printed on the page and returned whole by the JSON route), do not merge the
 validated reports into one graph and do not stream progress per file.
 
+### 7.36 Approval amendment over the AG-UI resume payload and proposal expiry, as wired in round 212
+
+The AG-UI 1.0 interrupt contract lets a resumed run answer an open ask with a payload the ask's
+`responseSchema` describes, and the approve-with-edits pattern (LangGraph's `edit` / `update`
+resume value, open-ui's editable approval) puts the edited content inside that payload rather
+than in a second channel. `src/agui.ts` therefore widens the resolved payload to an optional
+`amendment: { answer?: string; citations?: string[] }` (`ResumeAmendment`): `APPROVAL_RESPONSE_SCHEMA`
+names it beside `approved` without requiring it, `readAmendment` refuses the shape errors
+(`bad-amendment`: non-object, unexpected field, neither field, blank answer, non-array citations,
+blank citation), and a denial that carries an amendment is refused by name (`a denial cannot
+carry an amendment`) because the approve-with-edits contract expresses refusal in `approved`.
+`resumeAmendment(entry)` returns the edit off a resolved entry (and `undefined` for a cancelled
+one) for the caller that records the decision; `PROPOSAL_BOOK_VERSION` is 3.
+
+`src/proposal.ts` completes the expiry half: `Proposal.expiresAt` is an optional ISO-8601
+instant set through `proposalOf(question, reply, offeredIds, { expiresAt })`, and
+`decideProposal` refuses a decision at or after that instant with `expired` after the replay
+branch, so a decision recorded before the expiry still replays. `putProposal` compares the
+proposal without its expiry (`withoutExpiry`), so a re-ask that only moves the expiry replays
+the first admission and keeps the first instant; `parseProposalBook` checks the field is a
+parseable instant. `PlaygroundServerOptions.proposalTtlMs` (positive finite milliseconds, checked
+at handler construction) stamps both the proposal and its approval ask with the same instant;
+the approval decision route maps `expired` to 410 and `GET /proposals` prints `Expires at …`,
+adds `— expired` once the instant has passed and replaces the decision form with a note.
+
+`POST /api/approvals/<id>/decisions` now validates a pending ask through `validateResume` against
+the queued entry's own interrupt (`approvalInterrupt`), mapping a refused problem to 410 for
+`expired` and 400 for the rest (`resume refused: <kind>: <detail>`), then reads the edit with
+`resumeAmendment`. When the entry is bound to a proposal (`threadId` is `proposal:<interruptId>`
+and both a proposal book and a card store are configured) the route delegates to the proposal
+decision instead of `resolveApproval`: the edit is written into the proposal book, the approval
+is resolved and the card (on approval) carries the amended text, and the resumed run's
+`STATE_SNAPSHOT` echoes the recorded amendment beside the decision, replay and applied count.
+An amendment on an approval that is not bound to a proposal is refused as 409 `amendment
+refused: the approval is not bound to a proposal`; the unbound path keeps the previous event
+bytes unchanged.
+
+**What this is still not.** Amendments do not keep a revision history (the book holds one
+immutable amendment per proposal), the protocol layer still never signs or sends events, and
+`proposalTtlMs` is one TTL for every proposal rather than a per-request deadline.
+
 ## 8. What we deliberately do not replicate
 
 1. Product shells of competitors (four subsystems, nine client adapters, deployment orchestration).
@@ -3263,3 +3304,36 @@ question is the portal's floor until the LLM proposer path is wired.
   592 KiB and the `./node` entry at 61 files / 642,234 B; `install-smoke` 7 packages 1,626 files
   / 6,455 KiB (playground 192 files / 456 KiB); `coverage:gate` passes on four dimensions;
   `docs:crosscheck` and `pnpm check` are the closing gates.
+
+## 32. Status after round 212
+
+- Packages: `cortex-playground` — 721 tests in 67 test files; `src/agui.ts`, `src/proposal.ts` and
+  `src/node/server.ts` at 100/100/100/100; `src/portal.ts` at 99.46/99.31/98.87/99.41 (the only
+  gaps are the pre-existing unreachable component-refusal throws on the graph-edit and proposal
+  pages); new tests: `agui.test.ts` +3, `proposal.test.ts` +6, `proposal-routes.test.ts` +7;
+  `cortex-core` unchanged at 2,740 tests in 115 files; `cortex-io` unchanged at 1,108 tests in 76
+  files; whole repo 12,504 tests in 683 files.
+- AG-UI amendment: `ResumeAmendment` (`answer?` / `citations?`) on the resolved `ResolvedResume`
+  branch, optional `amendment` in `APPROVAL_RESPONSE_SCHEMA`, `readAmendment` shape refusals as
+  `bad-amendment` (including a denial that carries one), and `resumeAmendment(entry)` to read the
+  edit back.
+- Proposal expiry: `Proposal.expiresAt`, `expired` problem, `PROPOSAL_BOOK_VERSION` 3,
+  `withoutExpiry` replay comparison (a re-ask that only moves the expiry replays the first
+  admission), `parseProposalBook` validation; `PlaygroundServerOptions.proposalTtlMs` stamps both
+  the proposal and its approval ask, `decide` maps `expired` to 410, and the proposals page prints
+  `Expires at …` / `— expired` and withholds the decision form once passed.
+- Approval decision route: a proposal-bound entry (`threadId` is `proposal:<interruptId>`) with a
+  proposal book and card store delegates to the proposal decision after `validateResume`
+  (`resume refused: …`, 410 for expired) and echoes the recorded `amendment` in the resumed
+  `STATE_SNAPSHOT`; an unbound approval carrying an amendment answers 409 and keeps the previous
+  event bytes.
+- Acceptance matrix: `U1` stays 22 portal GET pages (22/22 answer 200); `F1` stays 42 built-in
+  input formats; matrix 49 rows: 43 pass / 3 aim / 2 accept / 1 unrun.
+- Gates: export census 3,709 exports / 2,193 with a non-test caller / 1,516 orphans in 34 groups
+  (one new playground name recorded: `ResumeAmendment`, the payload shape of the optional
+  `amendment` field); `entry-guard` holds the playground root entry at 53 files / 569,465 B
+  against 592 KiB and the `./node` entry at 61 files / 652,820 B; `install-smoke` 7 packages
+  1,626 files / 6,463 KiB (playground 192 files / 464 KiB); `coverage:gate` passes on 506 files
+  over four dimensions (29 exempt, 0 ratcheted; playground 61 files 99.90/99.80/99.78/99.92);
+  `docs:crosscheck` 84 of 85 markers (1 skipped, 412 documents) and `pnpm check` are the closing
+  gates.

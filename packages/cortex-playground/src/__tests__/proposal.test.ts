@@ -120,6 +120,18 @@ describe('proposalOf', () => {
       proposalOf('q', { answer: 'a', citations: ['passage-1'] }, [' ', 'passage-1']),
     ).toThrow('proposalOf needs non-blank offered passage ids');
   });
+
+  it('records an expiry instant when given one and refuses one it cannot parse', () => {
+    const expiring = proposalOf('q', { answer: 'a', citations: ['passage-1'] }, OFFERED, {
+      expiresAt: '2026-12-30T00:00:00Z',
+    });
+    expect(expiring.ok).toBe(true);
+    if (!expiring.ok) return;
+    expect(expiring.proposal.expiresAt).toBe('2026-12-30T00:00:00Z');
+    expect(() =>
+      proposalOf('q', { answer: 'a', citations: ['passage-1'] }, OFFERED, { expiresAt: 'nope' }),
+    ).toThrow('proposalOf needs an ISO-8601 expiresAt instant when given one');
+  });
 });
 
 describe('decideProposal', () => {
@@ -308,6 +320,49 @@ describe('decideProposal with an approval edit', () => {
   });
 });
 
+function expiringWithExpiry(): Proposal {
+  const outcome = proposalOf('q', { answer: 'a', citations: ['passage-1'] }, OFFERED, {
+    expiresAt: '2026-12-30T00:00:00Z',
+  });
+  if (!outcome.ok) throw new Error('fixture refused');
+  return outcome.proposal;
+}
+
+describe('decideProposal with an expiry', () => {
+  function expiring(): Proposal {
+    const outcome = proposalOf('q', { answer: 'a', citations: ['passage-1'] }, OFFERED, {
+      expiresAt: '2026-12-30T00:00:00Z',
+    });
+    if (!outcome.ok) throw new Error('fixture refused');
+    return outcome.proposal;
+  }
+
+  it('decides before the expiry and refuses at or after it', () => {
+    const early = decideProposal(expiring(), 'approve', 'alice', '2026-12-29T23:59:59Z');
+    expect(early.ok).toBe(true);
+    for (const at of ['2026-12-30T00:00:00Z', '2026-12-30T00:00:01Z']) {
+      const late = decideProposal(expiring(), 'approve', 'alice', at);
+      expect(late.ok).toBe(false);
+      if (late.ok) continue;
+      expect(late.problems).toEqual([
+        {
+          kind: 'expired',
+          detail: `proposal "${expiring().id}" expired at 2026-12-30T00:00:00Z`,
+        },
+      ]);
+    }
+  });
+
+  it('refuses a late denial and still replays a decision already recorded', () => {
+    const lateDeny = decideProposal(expiring(), 'deny', 'alice', '2026-12-30T00:00:00Z');
+    expect(lateDeny.ok).toBe(false);
+    const decided = decideProposal(expiring(), 'approve', 'alice', '2026-12-29T12:00:00Z');
+    if (!decided.ok) throw new Error('fixture refused');
+    const replay = decideProposal(decided.proposal, 'approve', 'alice', '2026-12-31T00:00:00Z');
+    expect(replay).toMatchObject({ ok: true, replay: true });
+  });
+});
+
 describe('proposalCard and proposalDigest', () => {
   it('names the card an approval stands for, with the question, answer and citation tags', () => {
     const card = proposalCard(admitted());
@@ -350,6 +405,49 @@ describe('proposalCard and proposalDigest', () => {
 });
 
 describe('putProposal and decideProposalBook', () => {
+  it('replays a re-ask that only carries a later expiry and keeps the stored expiry', () => {
+    const early = proposalOf('q', { answer: 'a', citations: ['passage-1'] }, OFFERED, {
+      expiresAt: '2026-12-30T00:00:00Z',
+    });
+    const later = proposalOf('q', { answer: 'a', citations: ['passage-1'] }, OFFERED, {
+      expiresAt: '2027-01-01T00:00:00Z',
+    });
+    if (!early.ok || !later.ok) throw new Error('fixture refused');
+    const seeded = putProposal(emptyProposalBook(), early.proposal);
+    if (!seeded.ok) throw new Error('fixture refused');
+    const again = putProposal(seeded.book, later.proposal);
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.replay).toBe(true);
+    expect(again.book).toBe(seeded.book);
+    expect(again.proposal.expiresAt).toBe('2026-12-30T00:00:00Z');
+
+    const other = proposalOf('q', { answer: 'a', citations: ['passage-2'] }, OFFERED);
+    if (!other.ok) throw new Error('fixture refused');
+    expect(putProposal(seeded.book, other.proposal)).toMatchObject({ ok: false });
+  });
+
+  it('replays a decided and amended proposal by comparing its whole record, expiry aside', () => {
+    const decided = decideProposal(
+      expiringWithExpiry(),
+      'approve',
+      'alice',
+      '2026-12-29T00:00:00Z',
+      {
+        answer: 'a',
+        citations: ['passage-2'],
+      },
+    );
+    if (!decided.ok) throw new Error('fixture refused');
+    const seeded = putProposal(emptyProposalBook(), decided.proposal);
+    if (!seeded.ok) throw new Error('fixture refused');
+    const again = putProposal(seeded.book, decided.proposal);
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.replay).toBe(true);
+    expect(again.book).toBe(seeded.book);
+  });
+
   it('admits a new proposal, replays the same one and refuses a different one under a taken id', () => {
     const book = emptyProposalBook();
     expect(book).toEqual({ version: PROPOSAL_BOOK_VERSION, proposals: [] });
@@ -461,10 +559,12 @@ describe('parseProposalBook', () => {
     const cases: readonly [string, string][] = [
       ['{not json', 'proposal book is not valid JSON'],
       ['[]', 'a proposal book must be a JSON object'],
-      [JSON.stringify({ ...good, version: 3 }), 'must have version 2'],
+      [JSON.stringify({ ...good, version: 2 }), 'must have version 3'],
       [JSON.stringify({ ...good, proposals: {} }), 'proposals must be an array'],
       [JSON.stringify({ ...good, proposals: [7] }), 'entry 0 must be an object'],
       [withEntry({ extra: 1 }), 'has unexpected field "extra"'],
+      [withEntry({ expiresAt: 'tomorrow' }), 'field "expiresAt" must be an ISO-8601 instant'],
+      [withEntry({ expiresAt: '' }), 'field "expiresAt" must be an ISO-8601 instant'],
       [withEntry({ id: '' }), 'field "id" must be a non-blank string'],
       [withEntry({ question: '' }), 'field "question" must be a non-blank string'],
       [withEntry({ answer: 5 }), 'field "answer" must be a non-blank string'],
@@ -499,6 +599,9 @@ describe('parseProposalBook', () => {
       expect(() => parseProposalBook(text)).toThrow(detail);
     }
     expect(parseProposalBook(withEntry({ amendment })).proposals[0]?.amendment).toEqual(amendment);
+    expect(
+      parseProposalBook(withEntry({ expiresAt: '2026-12-30T00:00:00Z' })).proposals[0]?.expiresAt,
+    ).toBe('2026-12-30T00:00:00Z');
 
     const amendmentCases: readonly [string, string][] = [
       [
@@ -616,5 +719,30 @@ describe('renderProposalsPage', () => {
     const html = renderProposalsPage(seeded.book, false);
     expect(html).toContain(`action="/proposals/${admitted().id}/decisions"`);
     expect(html).toContain('A denial cannot carry an edit.');
+  });
+
+  it('prints the expiry and replaces the decision form once it has passed', () => {
+    const sealed = proposalOf('q', { answer: 'a', citations: ['passage-1'] }, OFFERED, {
+      expiresAt: '2026-12-30T00:00:00Z',
+    });
+    if (!sealed.ok) throw new Error('fixture refused');
+    const seeded = putProposal(emptyProposalBook(), sealed.proposal);
+    if (!seeded.ok) throw new Error('fixture refused');
+
+    const undated = renderProposalsPage(seeded.book, false);
+    expect(undated).toContain('Expires at 2026-12-30T00:00:00Z');
+    expect(undated).toContain('action="/proposals/');
+
+    const open = renderProposalsPage(seeded.book, false, true, '2026-12-29T12:00:00Z');
+    expect(open).toContain('Expires at 2026-12-30T00:00:00Z');
+    expect(open).not.toContain('— expired');
+    expect(open).toContain('action="/proposals/');
+
+    const past = renderProposalsPage(seeded.book, false, true, '2026-12-30T00:00:00Z');
+    expect(past).toContain('Expires at 2026-12-30T00:00:00Z — expired');
+    expect(past).toContain(
+      'This proposal expired at 2026-12-30T00:00:00Z and can no longer be decided.',
+    );
+    expect(past).not.toContain('action="/proposals/');
   });
 });

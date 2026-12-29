@@ -334,6 +334,7 @@ export {
   foldRun,
   interruptsOf,
   pauseForApproval,
+  resumeAmendment,
   resumeDecision,
   validateResume,
 } from './agui.js';
@@ -352,6 +353,7 @@ export type {
   JsonValue,
   PausedRun,
   ResolvedResume,
+  ResumeAmendment,
   ResumeEntry,
   ResumeInput,
   ResumeOutcome,
