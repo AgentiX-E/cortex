@@ -173,7 +173,9 @@ function maskRegions(cps: readonly string[]): Masked {
 }
 
 function headingOf(line: string): { readonly level: number; readonly title: string } | undefined {
-  const trimmed = line.replace(/\s+$/u, '');
+  // `trimEnd` removes exactly the `\s` set, and unlike `/\s+$/u` it does not backtrack
+  // quadratically over a long run of trailing whitespace (CodeQL js/polynomial-redos).
+  const trimmed = line.trimEnd();
   let lead = 0;
   while (lead < trimmed.length && trimmed.charAt(lead) === '=') lead += 1;
   if (lead < 2 || lead > 6) return undefined;

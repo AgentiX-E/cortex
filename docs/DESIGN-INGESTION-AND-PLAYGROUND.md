@@ -2504,12 +2504,12 @@ question is the portal's floor until the LLM proposer path is wired.
   documents decode to **40 sections, 22 links, 11 templates, 7 tables, 16 list items and 8 named
   refusals** with 0 span/id/order/label violations, 29/29 oracle-equal, 8/29 content-detected,
   29/29 file-name winners and hinted, and 0 of 109 non-wikitext probes claimed.
-  `tools/__tests__/test_wikitext_suite.py` (12 tests) pins the helpers, the oracle and the reading.
+  `tools/__tests__/test_wikitext_suite.py` (11 tests) pins the helpers, the oracle and the reading.
 - DSN read-back (`tools/dsn-suite.py`, committed as `evidence/dsn.json` in `cortex-docs`): 26
   fixture files (16 constructed descriptors and 10 probes), 26/26 sha256 matched; 16 valid
   descriptors decode to **3 sections, 53 parameters and 5 withheld secrets** with 0 secret leaks,
   16/16 oracle-equal, 12/16 content-detected, 16/16 file-name winners and hinted, and 0 of 110
-  non-DSN probes claimed. `tools/__tests__/test_dsn_suite.py` (10 tests) pins the helpers, the
+  non-DSN probes claimed. `tools/__tests__/test_dsn_suite.py` (11 tests) pins the helpers, the
   oracle and the reading.
 - Portal: `GET`/`POST /wikitext` and `GET`/`POST /dsn` delegate to `src/wikitext.ts` / `src/dsn.ts`
   and render `src/wikitext-view.ts` / `src/dsn-view.ts` plus the portal pages (summary panel, one

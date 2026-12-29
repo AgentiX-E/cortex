@@ -778,7 +778,7 @@ injected port the host supplies, not a runtime dependency added to this package 
   refusals** with 0 span/id/order/label violations, 29/29 equal to an independent Python oracle,
   8/29 content-detected, 29/29 file-name winners and hinted, and 0 of 109 non-wikitext probes
   claimed; 30 official chunks and 50 constructed chunks, 7 failures.
-  `tools/__tests__/test_wikitext_suite.py` (12 tests) pins the helpers, the oracle, the reading
+  `tools/__tests__/test_wikitext_suite.py` (11 tests) pins the helpers, the oracle, the reading
   and the evidence consistency.
 - DSN read-back (`tools/dsn-suite.py`, committed as `evidence/dsn.json` in `cortex-docs`): 26
   fixture files (16 constructed descriptors and 10 probes; the upstream carries no conformance
@@ -786,7 +786,7 @@ injected port the host supplies, not a runtime dependency added to this package 
   withheld secrets** with 0 secret leaks, 16/16 equal to an independent Python oracle, 12/16
   content-detected, 16/16 file-name winners and hinted, and 0 of 110 non-DSN probes claimed; the
   16 documents decode in 7 uri, 4 string and 2 ini forms with 3 failed documents and 12 named
-  refusals. `tools/__tests__/test_dsn_suite.py` (10 tests) pins the helpers, the oracle, the
+  refusals. `tools/__tests__/test_dsn_suite.py` (11 tests) pins the helpers, the oracle, the
   reading and the evidence consistency.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
