@@ -4,8 +4,13 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { renderValidationPage, validationComponent } from '../index.js';
-import type { ValidationReading, ValidationResultView } from '../index.js';
+import {
+  batchValidationComponent,
+  renderBatchValidationPage,
+  renderValidationPage,
+  validationComponent,
+} from '../index.js';
+import type { BatchValidationReading, ValidationReading, ValidationResultView } from '../index.js';
 
 type AcceptedReading = Extract<ValidationReading, { ok: true }>;
 
@@ -267,6 +272,146 @@ describe('renderValidationPage', () => {
   it('refuses to print a page around a summary the catalogue refuses', () => {
     expect(errorOf(() => renderValidationPage(accepted({ shapesFormat: 'bad<x>' })))).toBe(
       'portal refused the validation view: root.children[0].props.value',
+    );
+  });
+});
+
+describe('batchValidationComponent', () => {
+  it('summarises the shapes and totals with one badge per data file position', () => {
+    const tree = batchValidationComponent({
+      ok: true,
+      tenant: 'portal',
+      shapesFileName: 'secret-shapes.ttl',
+      shapesFormat: 'turtle',
+      shapeCount: 3,
+      ignored: [],
+      files: [
+        {
+          ok: true,
+          dataFileName: 'secret<1>.ttl',
+          dataFormat: 'turtle',
+          conforms: true,
+          results: [],
+          focusCensus: [],
+        },
+        {
+          ok: true,
+          dataFileName: 'secret<2>.ttl',
+          dataFormat: 'turtle',
+          conforms: false,
+          results: [VIOLATION],
+          focusCensus: [],
+        },
+        {
+          ok: false,
+          dataFileName: 'secret<3>.ttl',
+          refusals: [{ reason: 'empty', detail: 'secret detail' }],
+        },
+      ],
+      conformed: 1,
+      refused: 1,
+      results: 1,
+    });
+    expect(tree.kind).toBe('panel');
+    const texts = (tree.children ?? []).map(
+      (child) => (child.props ?? {})['text'] ?? (child.props ?? {})['value'],
+    );
+    expect(texts).toEqual([
+      'turtle',
+      '3',
+      '3',
+      '1',
+      '1',
+      '1',
+      'file 1: conforms',
+      'file 2: 1 result(s)',
+      'file 3: refused',
+    ]);
+    expect(JSON.stringify(tree)).not.toContain('secret');
+  });
+
+  it('shows the refusal badges when the shapes graph failed the batch', () => {
+    const tree = batchValidationComponent({
+      ok: false,
+      shapesFileName: 'shapes.ttl',
+      refusals: [{ reason: 'shapes: empty', detail: 'shapes.ttl: turtle source has no triples' }],
+    });
+    const texts = (tree.children ?? []).map(
+      (child) => (child.props ?? {})['text'] ?? (child.props ?? {})['value'],
+    );
+    expect(texts).toEqual(['refused', 'refused: shapes: empty']);
+  });
+});
+
+describe('renderBatchValidationPage', () => {
+  function batchReading(): BatchValidationReading {
+    return {
+      ok: true,
+      tenant: 'portal',
+      shapesFileName: 's<1>.ttl',
+      shapesFormat: 'turtle',
+      shapeCount: 3,
+      ignored: [],
+      files: [
+        {
+          ok: true,
+          dataFileName: 'a<1>.ttl',
+          dataFormat: 'turtle',
+          conforms: true,
+          results: [],
+          focusCensus: [],
+        },
+        {
+          ok: true,
+          dataFileName: 'b<2>.ttl',
+          dataFormat: 'ntriples',
+          conforms: false,
+          results: [VIOLATION],
+          focusCensus: [],
+        },
+        {
+          ok: false,
+          dataFileName: 'c<3>.ttl',
+          refusals: [{ reason: 'empty', detail: 'c.ttl: turtle source has no triples' }],
+        },
+      ],
+      conformed: 1,
+      refused: 1,
+      results: 1,
+    };
+  }
+
+  it('prints the shapes line, one row per data file and the results in a details block', () => {
+    const html = renderBatchValidationPage(batchReading());
+    expect(html).toContain('<h1>Batch validation</h1>');
+    expect(html).toContain('shapes: s&lt;1&gt;.ttl · 3 shape(s) against 3 data file(s)');
+    expect(html).toContain('a&lt;1&gt;.ttl');
+    expect(html).not.toContain('a<1>.ttl');
+    expect(html).toContain('<span class="pg-badge">conforms</span>');
+    expect(html).toContain('<span class="pg-badge">1 result(s)</span>');
+    expect(html).toContain('<summary>results</summary>');
+    expect(html).toContain('MinCountConstraintComponent');
+    expect(html).toContain('<span class="pg-badge">refused</span>');
+    expect(html).toContain('empty: c.ttl: turtle source has no triples');
+    expect(html).not.toContain('<script');
+  });
+
+  it('prints the refusals when the shapes upload failed the batch', () => {
+    const html = renderBatchValidationPage({
+      ok: false,
+      shapesFileName: 's<1>.ttl',
+      refusals: [{ reason: 'shapes: empty', detail: 's.ttl: turtle source has no triples' }],
+    });
+    expect(html).toContain('shapes: s&lt;1&gt;.ttl');
+    expect(html).toContain('The batch validation did not run.');
+    expect(html).toContain('shapes: empty: s.ttl: turtle source has no triples');
+    expect(html).not.toContain('<ol class="pg-batch">');
+  });
+
+  it('refuses to print a page around a summary the catalogue refuses', () => {
+    const unsafe = { ...batchReading(), shapesFormat: 'bad<x>' } as BatchValidationReading;
+    expect(() => renderBatchValidationPage(unsafe)).toThrow(
+      'portal refused the batch validation view: root.children[0].props.value',
     );
   });
 });

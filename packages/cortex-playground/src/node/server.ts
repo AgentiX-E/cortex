@@ -49,8 +49,8 @@ import type { ApprovalDecision } from '../approval.js';
 import { forgetCard, mergeCardReplicas, parseCardReplica, putCard } from '../cards.js';
 import type { CardReplica, MemoryCard } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
-import { MAX_BATCH_FILES, readBatch } from '../batch.js';
-import type { BatchUpload } from '../batch.js';
+import { MAX_BATCH_FILES, batchConvert, readBatch } from '../batch.js';
+import type { BatchConvertReading, BatchUpload } from '../batch.js';
 import {
   renderBiopaxPage,
   renderRulemlPage,
@@ -69,6 +69,8 @@ import {
   renderChunksPage,
   renderProposalsPage,
   renderBatchPage,
+  renderBatchConvertPage,
+  renderBatchValidationPage,
   renderGraphEditPage,
   renderVocabularyPage,
   renderXtmPage,
@@ -90,6 +92,8 @@ import {
   renderValidationFormPage,
   renderChunksFormPage,
   renderBatchFormPage,
+  renderBatchConvertFormPage,
+  renderBatchValidationFormPage,
   renderGraphEditFormPage,
   renderXtmFormPage,
 } from '../studio.js';
@@ -111,7 +115,8 @@ import { readDsn } from '../dsn.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
-import { readValidation, readValidationReport } from '../validation.js';
+import { readValidation, readValidationBatch, readValidationReport } from '../validation.js';
+import type { ValidationUpload } from '../validation.js';
 import { readChunks } from '../chunks.js';
 import {
   decideProposalBook,
@@ -380,6 +385,122 @@ async function readBatchUploads(req: IncomingMessage): Promise<readonly BatchUpl
     throw new HttpProblem(400, `batch carries more than ${String(MAX_BATCH_FILES)} files`);
   }
   return files;
+}
+
+type BatchConvertForm = {
+  readonly files: readonly BatchUpload[];
+  readonly format: string;
+  readonly variant: string;
+};
+
+/**
+ * Read a batch convert form: one or more `file` parts, a `format` field and an optional `variant`.
+ * The batch reader's named 400s apply to the files (a non-multipart body, a file part without a
+ * filename, no file and past the cap), plus a missing `format` field. Other fields are ignored.
+ */
+async function readBatchConvertForm(req: IncomingMessage): Promise<BatchConvertForm> {
+  const parsed: MultipartReading = parseMultipart(
+    req.headers['content-type'],
+    new Uint8Array(await readBody(req)),
+  );
+  if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
+  const files: BatchUpload[] = [];
+  let format = '';
+  let variant = '';
+  for (const part of parsed.parts) {
+    if (part.name === 'format') {
+      format = new TextDecoder('utf-8').decode(part.bytes).trim();
+      continue;
+    }
+    if (part.name === 'variant') {
+      variant = new TextDecoder('utf-8').decode(part.bytes).trim();
+      continue;
+    }
+    if (part.name !== 'file') continue;
+    if (part.fileName === undefined || part.fileName.trim() === '') {
+      throw new HttpProblem(400, 'the "file" field needs a filename');
+    }
+    files.push({ fileName: part.fileName, bytes: part.bytes });
+  }
+  if (files.length === 0) {
+    throw new HttpProblem(400, 'the form needs at least one "file" field');
+  }
+  if (files.length > MAX_BATCH_FILES) {
+    throw new HttpProblem(400, `batch carries more than ${String(MAX_BATCH_FILES)} files`);
+  }
+  if (format === '') {
+    throw new HttpProblem(400, 'batch convert needs a "format" field');
+  }
+  return { files, format, variant };
+}
+
+/**
+ * Resolve the requested export row and variant against the export catalog and convert the batch.
+ * An unknown format or an undeclared variant is a named 400 before any file is read.
+ */
+async function convertBatchRequest(
+  form: BatchConvertForm,
+  tenant: string,
+): Promise<BatchConvertReading> {
+  const row = EXPORT_ROWS.get(form.format);
+  if (row === undefined) {
+    throw new HttpProblem(400, `format "${form.format}" is not exported by cortex-io`);
+  }
+  const variant = form.variant === '' ? row.variants[0] : form.variant;
+  if (!row.variants.includes(variant)) {
+    throw new HttpProblem(
+      400,
+      `format "${row.format}" has no variant "${variant}" (known: ${row.variants.join(', ')})`,
+    );
+  }
+  return batchConvert(form.files, row.format, { variant, tenant });
+}
+
+type BatchValidationForm = {
+  readonly shapes: ValidationUpload;
+  readonly data: readonly ValidationUpload[];
+};
+
+/**
+ * Read a batch validation form: one `shapes` file and one or more `data` files. Parts under other
+ * names are ignored; a part without a filename, a duplicate `shapes` part, a missing `shapes`
+ * file, no `data` file and more than {@link MAX_BATCH_FILES} data files are each refused by name.
+ */
+async function readBatchValidationForm(req: IncomingMessage): Promise<BatchValidationForm> {
+  const parsed: MultipartReading = parseMultipart(
+    req.headers['content-type'],
+    new Uint8Array(await readBody(req)),
+  );
+  if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
+  let shapes: ValidationUpload | undefined;
+  const data: ValidationUpload[] = [];
+  for (const part of parsed.parts) {
+    if (part.name !== 'shapes' && part.name !== 'data') continue;
+    if (part.fileName === undefined || part.fileName.trim() === '') {
+      throw new HttpProblem(400, `the "${part.name}" field needs a filename`);
+    }
+    if (part.name === 'shapes') {
+      if (shapes !== undefined) {
+        throw new HttpProblem(400, 'the form carries more than one "shapes" part');
+      }
+      shapes = { fileName: part.fileName, bytes: part.bytes };
+      continue;
+    }
+    data.push({ fileName: part.fileName, bytes: part.bytes });
+  }
+  if (shapes === undefined) {
+    throw new HttpProblem(400, 'batch validation needs a "shapes" file');
+  }
+  if (data.length === 0) {
+    throw new HttpProblem(400, 'batch validation needs at least one "data" file');
+  }
+  if (data.length > MAX_BATCH_FILES) {
+    throw new HttpProblem(
+      400,
+      `batch validation carries more than ${String(MAX_BATCH_FILES)} data files`,
+    );
+  }
+  return { shapes, data };
 }
 
 type GraphEditForm = {
@@ -927,6 +1048,27 @@ export function createPlaygroundHandler(
       sendHtml(res, renderBatchPage(await readBatch(files, tenant)));
       return;
     }
+    if (method === 'GET' && path === '/batch-convert') {
+      sendHtml(res, renderBatchConvertFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/batch-convert') {
+      const form = await readBatchConvertForm(req);
+      sendHtml(res, renderBatchConvertPage(await convertBatchRequest(form, tenant)));
+      return;
+    }
+    if (method === 'GET' && path === '/batch-validate') {
+      sendHtml(res, renderBatchValidationFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/batch-validate') {
+      const form = await readBatchValidationForm(req);
+      sendHtml(
+        res,
+        renderBatchValidationPage(await readValidationBatch(form.shapes, form.data, tenant)),
+      );
+      return;
+    }
     if (method === 'GET' && path === '/chunks') {
       sendHtml(res, renderChunksFormPage());
       return;
@@ -1207,6 +1349,18 @@ export function createPlaygroundHandler(
     if (method === 'POST' && path === '/api/batch') {
       const files = await readBatchUploads(req);
       sendJson(res, 200, { batch: await readBatch(files, tenant) });
+      return;
+    }
+    if (method === 'POST' && path === '/api/batch-convert') {
+      const form = await readBatchConvertForm(req);
+      sendJson(res, 200, { batchConvert: await convertBatchRequest(form, tenant) });
+      return;
+    }
+    if (method === 'POST' && path === '/api/batch-validate') {
+      const form = await readBatchValidationForm(req);
+      sendJson(res, 200, {
+        batchValidation: await readValidationBatch(form.shapes, form.data, tenant),
+      });
       return;
     }
     if (method === 'POST' && path === '/api/graph-edit') {

@@ -911,6 +911,8 @@ behind an HTTP Basic gate (round 205, §7.25) whose credentials may carry scopes
 | `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
 | `POST /api/chunks?name=…` | body bytes → `readChunks(name, bytes)` → `{ reading }`; a missing or blank name is a named 400 (`chunks needs a non-blank name query parameter`) |
 | `POST /api/batch` | multipart form (one or more `file` parts) → `readBatch` → `{ batch }`; a non-multipart body, a part without a filename, an empty batch and a batch past 12 files are named 400s |
+| `POST /api/batch-convert` | multipart form (one or more `file` parts, `format` and optional `variant`) → `batchConvert` → `{ batchConvert }`; a non-multipart body, a part without a filename, an empty batch, a batch past 12 files, a missing format, an unknown format and an undeclared variant are named 400s |
+| `POST /api/batch-validate` | multipart form (one `shapes` file and one or more `data` files) → `readValidationBatch` → `{ batchValidation }`; a non-multipart body, a part without a filename, a duplicate `shapes` part, a missing `shapes` file, no `data` file and more than 12 data files are named 400s |
 | `POST /api/graph-edit` | the same graph editor form → `readGraphEdit` / `graphEditTextOf` → `{ edit }`; a non-multipart body, a duplicate file part, neither a file nor a graph field, a non-positive row number and an unknown format are named 400s |
 | `GET /proposals` | the no-script proposal page (`renderProposalsPage`): the closed summary, the ask form when a proposer port is configured (or the note that none is) and one entry per proposal with an approve/deny form whose `answer` textarea and `citations` field are prefilled for an edit while it is pending; a `read`-only credential sees the note that recording needs `decide` instead of the form |
 | `POST /proposals` | multipart form (`question` and one `file` upload whose chunks become passages) → `readChunks` → `askKnowledge` → the host-injected `LlmProposer` → `proposalOf` citation check → `putProposal` → `enqueueApproval`; HTML page; 503 without a proposer, 422 on a refused upload, an unmatched question or a refused reply, 502 when the proposer throws, 409 on a taken id or an existing queue ask |
@@ -927,6 +929,10 @@ behind an HTTP Basic gate (round 205, §7.25) whose credentials may carry scopes
 | `POST /chunks` | multipart form (one `file` part) → `readChunks` → HTML chunk list (`renderChunksPage`) |
 | `GET /batch` | the no-script batch upload form page (`renderBatchFormPage`, `form-action 'self'`, one multi-file `file` input) |
 | `POST /batch` | multipart form (one or more `file` parts) → `readBatch` → HTML batch list (`renderBatchPage`) |
+| `GET /batch-convert` | the no-script batch convert form page (`renderBatchConvertFormPage`, `form-action 'self'`, one multi-file `file` input, a `format` select built from `exportMetadata()` and an optional `variant` field) |
+| `POST /batch-convert` | multipart form (one or more `file` parts, `format`, optional `variant`) → `batchConvert` → HTML batch conversion page (`renderBatchConvertPage`); each artifact prints in a details block truncated to 2,000 characters |
+| `GET /batch-validate` | the no-script batch validation form page (`renderBatchValidationFormPage`, `form-action 'self'`, one `shapes` input and one multi-file `data` input) |
+| `POST /batch-validate` | multipart form (one `shapes` file and one or more `data` files) → `readValidationBatch` → HTML batch validation page (`renderBatchValidationPage`) |
 | `GET /graph-edit` | the no-script graph editor upload form page (`renderGraphEditFormPage`, `form-action 'self'`, one `file` input) |
 | `POST /graph-edit` | multipart form (one `file` upload or a `graph` carrier field, repeated `remove` row numbers, an `add` N-Triples textarea and an optional `format`) → `readGraphEdit` / `graphEditTextOf` → HTML editor/result page (`renderGraphEditPage`); `format=turtle` answers `graph-edit.ttl` (422 on a refused edit) |
 | `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
@@ -1918,9 +1924,10 @@ non-multipart body, a part without a filename, a body with no `file` part and a 
 files are each a named 400. The request body cap (1 MiB) applies to the whole multipart body as
 it does to every route.
 
-**What this is still not.** The batch is a list of independent readings, not an export: it does
-not convert, validate or merge the files, does not accept per-file metadata and does not paginate
-(the cap bounds the page at twelve rows).
+**What this is still not.** The batch reading is a list of independent readings: it does not
+merge the files, does not accept per-file metadata and does not paginate (the cap bounds the page
+at twelve rows). Converting the batch to one export format and validating many data graphs
+against one shapes graph are the separate routes of §7.35.
 
 ### 7.28 Request rate limiting, as wired in round 206
 
@@ -2124,6 +2131,45 @@ trimmed, empty pieces dropped) parts; the JSON twin reads `answer` and `citation
 `PlaygroundServerOptions.limiter` is a host-injected `RateLimiter` that replaces the per-process
 limiter built from `limits`, so a multi-process host can pass a limiter over shared state and
 keep one budget across its processes; the portal ships no shared backend.
+
+### 7.35 Batch convert and batch validation, as wired in round 211
+
+`src/batch.ts` gains `batchConvert(files, format, { variant?, tenant? })`: the requested format
+and variant are resolved once against the `cortex-io` export catalog (an unknown format or an
+undeclared variant throws, and the server maps both to named 400s before any file is read), each
+file goes through the same `convertUpload` `/convert` uses and then `exportKnowledge`, and the
+reading carries one `BatchConvertFile` per file (artifact text, extension, media type, variant,
+source and target format, kind and byte count, or the converter's own refusals) plus `converted`,
+`refused` and total `bytes`. A file that converted to a table cannot pass as a graph export: it
+gets one `input-kind` refusal naming the format, its accepted kinds and the converted kind.
+`batchConvertComponent` is the closed summary (counts, bytes and one badge per file position
+`file N: source → target` or `refused`); `renderBatchConvertPage` prints the summary and one row
+per file, each artifact inside a `<details>` block cut at `MAX_CONVERT_PREVIEW = 2000`
+characters with a note; `renderBatchConvertFormPage` is the no-script form whose `format` select
+is built from `exportMetadata()`. Routes: `GET`/`POST /batch-convert` and `POST
+/api/batch-convert` (the batch reader's 400s plus `batch convert needs a "format" field`, `format
+"…" is not exported by cortex-io` and `format "…" has no variant "…"`).
+
+`src/validation.ts` gains `readValidationBatch(shapes, data, tenant?)` and the pure
+`validationBatchOf(shapes, data, tenant?)`: the shapes upload is decoded once, each data upload is
+decoded on its own, and `runBatchValidation` folds the shapes graph once (`foldGraph`, shared with
+`validationRun`) and then either keeps a decode-failed entry as a refused file or folds and
+validates the data graph against that shape graph. A shapes upload that cannot be decoded fails
+the whole batch with the mapped `shapes:` refusals; a shapes input that does not fold to a graph
+fails with `shapes-not-a-graph`. The reading carries the shapes format and count, `ignored`, the
+per-file entries (`conforms`, `results`, sorted `focusCensus`, or `refusals`) and the totals
+`conformed`, `refused` and `results`; an empty data list, more than 12 data files or a bad upload
+shape throws. `batchValidationComponent` draws the closed summary with one badge per data file
+position (`conforms`, `N result(s)` or `refused`); `renderBatchValidationPage` prints the
+summary, one row per file with its verdict, decoded format and the results in a `<details>`
+block, or the refusal list when the shapes upload failed the batch. Routes: `GET`/`POST
+/batch-validate` and `POST /api/batch-validate`; the form reader refuses a non-multipart body, a
+part without a filename, a duplicate `shapes` part, a missing `shapes` file, no `data` file and
+more than 12 data files by name.
+
+**What this is still not.** The batch pages do not zip the converted artifacts into one archive
+(each artifact is printed on the page and returned whole by the JSON route), do not merge the
+validated reports into one graph and do not stream progress per file.
 
 ## 8. What we deliberately do not replicate
 
@@ -3188,4 +3234,32 @@ question is the portal's floor until the LLM proposer path is wired.
   `entry-guard` holds the playground root entry at 53 files / 539,681 B against 531 KiB and the
   `./node` entry at 61 files / 613,994 B; `install-smoke` 7 packages 1,626 files / 6,440 KiB
   (playground 192 files / 441 KiB); `coverage:gate` passes on four dimensions;
+  `docs:crosscheck` and `pnpm check` are the closing gates.
+
+## 31. Status after round 211
+
+- Packages: `cortex-playground` — 705 tests in 67 test files; `src/batch.ts`, `src/validation.ts`,
+  `src/validation-view.ts`, `src/studio.ts` and `src/node/server.ts` at 100/100/100/100;
+  `src/portal.ts` at 99.46/99.30/98.87/99.41 (the only gaps are the pre-existing unreachable
+  component-refusal throws on the graph-edit and proposal pages); new tests: `batch.test.ts`
+  +5, `batch-view.test.ts` +4, `batch-routes.test.ts` +4, `validation.test.ts` +6,
+  `validation-view.test.ts` +6, `validation-routes.test.ts` +5; `cortex-core` unchanged at 2,740
+  tests in 115 files; `cortex-io` unchanged at 1,108 tests in 76 files.
+- Batch convert: `batchConvert` / `batchConvertComponent` in `src/batch.ts`,
+  `renderBatchConvertPage` and `renderBatchConvertFormPage`, `GET`/`POST /batch-convert` and
+  `POST /api/batch-convert`; `MAX_BATCH_FILES = 12` cap, per-file refusals, `input-kind` refusal
+  for a table-to-graph request, 2,000-character artifact preview in the page.
+- Batch validation: `readValidationBatch` / `validationBatchOf` and `runBatchValidation` with the
+  shared `foldGraph` in `src/validation.ts`, `batchValidationComponent` in
+  `src/validation-view.ts`, `renderBatchValidationPage` and `renderBatchValidationFormPage`,
+  `GET`/`POST /batch-validate` and `POST /api/batch-validate`; shapes decoded once, per-file
+  refusals, totals `conformed` / `refused` / `results`, sorted focus census per file.
+- Acceptance matrix: `U1` advanced to 22 portal GET pages (22/22 answer 200, `/batch-convert`
+  and `/batch-validate` added to `tools/portal-coverage.mjs`); `F1` stays 42 built-in input
+  formats; matrix 49 rows: 43 pass / 3 aim / 2 accept / 1 unrun.
+- Gates: export census 3,707 exports / 2,190 with a non-test caller / 1,517 orphans in 34 groups
+  (one new playground name recorded: `validationBatchOf`, the pure half `readValidationBatch`
+  delegates to); `entry-guard` holds the playground root entry at 53 files / 562,384 B against
+  592 KiB and the `./node` entry at 61 files / 642,234 B; `install-smoke` 7 packages 1,626 files
+  / 6,454 KiB (playground 192 files / 455 KiB); `coverage:gate` passes on four dimensions;
   `docs:crosscheck` and `pnpm check` are the closing gates.

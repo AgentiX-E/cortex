@@ -5,7 +5,7 @@ idempotent human approvals, the AG-UI run surface that carries an approval pause
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
 person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
-warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext page and DSN descriptor inspection views, server-side SVG drawings (a SKOS concept tree, an XTM topic map and a SHACL validation report), a two-file SHACL validation page, a universal chunk inspector, a batch upload page, an optional HTTP Basic gate with scoped credentials (including a separate `decide` scope for human decisions), tenant marking and rate limits (with a host-injected limiter port), an upload-to-export conversion route,
+warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext page and DSN descriptor inspection views, server-side SVG drawings (a SKOS concept tree, an XTM topic map and a SHACL validation report), a two-file SHACL validation page, a universal chunk inspector, a batch upload page, a batch convert page and a batch validation page, an optional HTTP Basic gate with scoped credentials (including a separate `decide` scope for human decisions), tenant marking and rate limits (with a host-injected limiter port), an upload-to-export conversion route,
 and — on the `./node` subpath — a file backed approval queue and card store plus an HTTP/SSE server
 that serves the capability map, upload readings, the memory-card replica, knowledge questions,
 ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext and DSN readings, the SHACL validation report, the chunk reading, upload conversion
@@ -206,7 +206,7 @@ SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` 
 uploaded CSV tables to triples) and `POST /api/r2rml?name=` answers `{r2rml}`; `GET`/`POST /okf`
 serve the OKF concept page (form and multipart result) and `POST /api/okf?name=` answers `{okf}`; `GET`/`POST /rif`
 serve the RIF rules page (form and multipart result) and `POST /api/rif?name=` answers `{rif}`; `GET`/`POST /swrl`
-serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`; `GET`/`POST /wikitext` serve the Wikitext page (form and multipart result) and `POST /api/wikitext?name=` answers `{wikitext}`; `GET`/`POST /dsn` serve the DSN descriptor page (form and multipart result) and `POST /api/dsn?name=` answers `{dsn}`; `GET`/`POST /validate` serve the SHACL validation form (multipart `shapes` and `data` fields) and the rendered validation report, and `POST /api/validate` answers `{validation}` from the same two-file multipart body; `GET`/`POST /chunks` serve the chunk inspector (form and multipart result) and `POST /api/chunks?name=` answers `{reading}`; `GET`/`POST /batch` serve the batch upload page (form and multipart result over one or more `file` parts) and `POST /api/batch` answers `{batch}`; a `format=json` form field on `POST /validate` answers the report as a JSON attachment (`validation-report.json`) instead of the page. When `auth` is passed to `createPlaygroundHandler` or `startPlaygroundServer`, every route answers 401 with a `WWW-Authenticate: Basic` challenge until a configured credential is presented; a credential may carry `scopes` (`read` for `GET`/`HEAD`, `decide` for the decision routes, `write` for every other method) and a `tenant`, and a missing scope answers 403. When `limits` is passed, each caller (the credential's user, or the anonymous bucket) is admitted `requests` times per `windowMs` and then answered 429 with `Retry-After`; a host-injected `limiter` replaces that per-process limiter. A non-loopback host without `auth` is refused at start. The root
+serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`; `GET`/`POST /wikitext` serve the Wikitext page (form and multipart result) and `POST /api/wikitext?name=` answers `{wikitext}`; `GET`/`POST /dsn` serve the DSN descriptor page (form and multipart result) and `POST /api/dsn?name=` answers `{dsn}`; `GET`/`POST /validate` serve the SHACL validation form (multipart `shapes` and `data` fields) and the rendered validation report, and `POST /api/validate` answers `{validation}` from the same two-file multipart body; `GET`/`POST /chunks` serve the chunk inspector (form and multipart result) and `POST /api/chunks?name=` answers `{reading}`; `GET`/`POST /batch` serve the batch upload page (form and multipart result over one or more `file` parts) and `POST /api/batch` answers `{batch}`; `GET`/`POST /batch-convert` serve the batch convert page (multipart `file` parts plus `format` and optional `variant`) and `POST /api/batch-convert` answers `{batchConvert}`; `GET`/`POST /batch-validate` serve the batch validation page (multipart `shapes` and one or more `data` parts) and `POST /api/batch-validate` answers `{batchValidation}`; a `format=json` form field on `POST /validate` answers the report as a JSON attachment (`validation-report.json`) instead of the page. When `auth` is passed to `createPlaygroundHandler` or `startPlaygroundServer`, every route answers 401 with a `WWW-Authenticate: Basic` challenge until a configured credential is presented; a credential may carry `scopes` (`read` for `GET`/`HEAD`, `decide` for the decision routes, `write` for every other method) and a `tenant`, and a missing scope answers 403. When `limits` is passed, each caller (the credential's user, or the anonymous bucket) is admitted `requests` times per `windowMs` and then answered 429 with `Retry-After`; a host-injected `limiter` replaces that per-process limiter. A non-loopback host without `auth` is refused at start. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -865,6 +865,45 @@ counts, table shape and refusal list; file names never enter the component tree.
 `/batch`. The routes are `GET`/`POST /batch` and `POST /api/batch` (multipart `file` parts; a
 non-multipart body, a part without a filename, a body without any `file` part and a body past 12
 files are each a named 400).
+
+### Batch convert
+
+`batchConvert(files, format, { variant?, tenant? })` answers the next question a directory asks:
+what do these files look like as one format? It resolves the requested format and variant once
+against the `cortex-io` export catalog (an unknown format or an undeclared variant throws
+`batchConvert needs an export format; … is not exported by cortex-io` /
+`format "…" has no variant "…" (known: …)`), runs the same `convertUpload` each file would go
+through on its own and then the exporter, and returns one `BatchConvertFile` per file: the
+artifact text, extension, media type, variant, source and target format, byte count and kind, or
+the file's own converter refusals. A file that converted to a table cannot pass as a graph export:
+it gets one `input-kind` refusal naming the format, its accepted kinds and the converted kind. The
+reading additionally carries `converted`, `refused` and total `bytes`. `batchConvertComponent`
+draws the closed summary (tenant, format, variant, files, converted, refused, bytes, one badge per
+file position `file N: source → target` or `refused`; file names, exported text and refusal
+details stay outside the tree). `renderBatchConvertPage` prints the summary and one row per file
+with its escaped name, target badge, variant, bytes, media type and the artifact inside a
+`<details>` block truncated to 2,000 characters with a note; the studio links `/batch-convert`.
+Routes: `GET`/`POST /batch-convert` and `POST /api/batch-convert` (the same named 400s as the
+batch reader plus `batch convert needs a "format" field`, `format "…" is not exported by
+cortex-io` and `format "…" has no variant "…"`).
+
+### Batch validation
+
+`readValidationBatch(shapes, data, tenant?)` validates one SHACL shapes upload against many data
+uploads through the RDF syntax table: the shapes graph is decoded and read once, each data file is
+decoded on its own, and `runBatchValidation` (the pure half `validationBatchOf` exposes for
+decoded inputs) folds and validates each one, so a data file that cannot be decoded or does not
+fold to a graph is one refused entry rather than a failed batch. A shapes upload that cannot be
+decoded fails the whole batch with the mapped `shapes:` refusals. The reading carries the shapes
+format and count, the unread predicates, the per-file entries (verdict, results, focus census or
+refusals) and the totals `conformed`, `refused` and `results`; an empty data list, one past the cap
+or a bad upload shape throws. `batchValidationComponent` draws the closed summary; the page
+`renderBatchValidationPage` prints the summary, one row per data file with its verdict badge,
+decoded format and the results inside a `<details>` block, or the refusal list when the shapes
+upload failed the batch. The studio links `/batch-validate`. Routes: `GET`/`POST /batch-validate`
+and `POST /api/batch-validate`; the reader refuses a non-multipart body, a part without a
+filename, a duplicate `shapes` part, a missing `shapes` file, no `data` file and more than 12 data
+files by name.
 
 ## Scoped credentials, tenant marking and rate limits
 

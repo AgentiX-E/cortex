@@ -147,3 +147,156 @@ describe('batch routes', () => {
     });
   });
 });
+
+describe('batch convert routes', () => {
+  it('serves the no-script batch convert form and links both batch pages from the studio', async () => {
+    const server = await serve();
+    const studio = await (await fetch(`${server.url}/studio`)).text();
+    expect(studio).toContain('<a href="/batch-convert">Batch convert</a>');
+    expect(studio).toContain('<a href="/batch-validate">Batch validation</a>');
+
+    const page = await fetch(`${server.url}/batch-convert`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await page.text();
+    expect(html).toContain('<title>Cortex playground — batch convert</title>');
+    expect(html).toContain('action="/batch-convert"');
+    expect(html).toContain('name="file" multiple required');
+    expect(html).toContain('<select name="format">');
+    expect(html).not.toContain('<script');
+  });
+
+  it('converts every file of a batch and lists refusals beside the artifacts', async () => {
+    const server = await serve();
+    const response = await postRaw(
+      `${server.url}/batch-convert`,
+      rawForm(
+        rawPart('format', 'turtle'),
+        rawPart('variant', 'full'),
+        rawPart('note', 'ignored'),
+        rawPart('file', TURTLE, 'good.ttl'),
+        rawPart('file', '', 'empty.ttl'),
+      ),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<h1>Batch convert</h1>');
+    expect(html).toContain('2 file(s) to turtle (full): 1 converted, 1 refused');
+    expect(html).toContain('good.ttl');
+    expect(html).toContain('<span class="pg-badge">turtle → turtle</span>');
+    expect(html).toContain('<summary>converted.ttl</summary>');
+    expect(html).toContain('empty.ttl');
+    expect(html).toContain('<span class="pg-badge">refused</span>');
+    expect(html).not.toContain('>ignored<');
+    expect(html).not.toContain('<script');
+  });
+
+  it('truncates a long artifact in the page and returns the whole text over the JSON route', async () => {
+    const server = await serve();
+    const long = '@prefix ex: <http://example.org/> .\nex:a ex:b "' + 'y'.repeat(2100) + '" .\n';
+    const api = await postRaw(
+      `${server.url}/api/batch-convert`,
+      rawForm(rawPart('format', 'turtle'), rawPart('file', long, 'long.ttl')),
+    );
+    expect(api.status).toBe(200);
+    const payload = (await api.json()) as {
+      batchConvert: {
+        tenant: string;
+        format: string;
+        variant: string;
+        converted: number;
+        refused: number;
+        bytes: number;
+        files: { ok: boolean; fileName: string; text?: string }[];
+      };
+    };
+    const text = payload.batchConvert.files[0]?.text ?? '';
+    expect(payload.batchConvert).toMatchObject({
+      tenant: 'portal',
+      format: 'turtle',
+      variant: 'compact',
+      converted: 1,
+      refused: 0,
+    });
+    expect(payload.batchConvert.bytes).toBe(text.length);
+    expect(text).toContain('y'.repeat(2100));
+
+    const page = await postRaw(
+      `${server.url}/batch-convert`,
+      rawForm(rawPart('format', 'turtle'), rawPart('file', long, 'long.ttl')),
+    );
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain(`showing the first 2000 of ${String(text.length)} character(s).`);
+    expect(html).not.toContain('y'.repeat(2001));
+  });
+
+  it('names each refusal of the batch convert route by name', async () => {
+    const server = await serve();
+
+    const plain = await fetch(`${server.url}/api/batch-convert`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: TURTLE,
+    });
+    expect(plain.status).toBe(400);
+    expect(((await plain.json()) as { error: string }).error).toMatch(
+      /^multipart\/form-data refused: /,
+    );
+
+    const noName = await postRaw(
+      `${server.url}/batch-convert`,
+      rawForm(rawPart('format', 'turtle'), rawPart('file', TURTLE)),
+    );
+    expect(noName.status).toBe(400);
+    expect(await noName.json()).toEqual({ error: 'the "file" field needs a filename' });
+
+    const empty = await postRaw(
+      `${server.url}/api/batch-convert`,
+      rawForm(rawPart('format', 'turtle')),
+    );
+    expect(empty.status).toBe(400);
+    expect(await empty.json()).toEqual({ error: 'the form needs at least one "file" field' });
+
+    const noFormat = await postRaw(
+      `${server.url}/api/batch-convert`,
+      rawForm(rawPart('file', TURTLE, 'a.ttl')),
+    );
+    expect(noFormat.status).toBe(400);
+    expect(await noFormat.json()).toEqual({ error: 'batch convert needs a "format" field' });
+
+    const unknownFormat = await postRaw(
+      `${server.url}/api/batch-convert`,
+      rawForm(rawPart('format', 'nope'), rawPart('file', TURTLE, 'a.ttl')),
+    );
+    expect(unknownFormat.status).toBe(400);
+    expect(await unknownFormat.json()).toEqual({
+      error: 'format "nope" is not exported by cortex-io',
+    });
+
+    const badVariant = await postRaw(
+      `${server.url}/api/batch-convert`,
+      rawForm(
+        rawPart('format', 'turtle'),
+        rawPart('variant', 'huge'),
+        rawPart('file', TURTLE, 'a.ttl'),
+      ),
+    );
+    expect(badVariant.status).toBe(400);
+    expect(await badVariant.json()).toEqual({
+      error: 'format "turtle" has no variant "huge" (known: compact, full)',
+    });
+
+    const many = Array.from({ length: MAX_BATCH_FILES + 1 }, (_unused, index) =>
+      rawPart('file', TURTLE, `f${String(index)}.ttl`),
+    );
+    const past = await postRaw(
+      `${server.url}/api/batch-convert`,
+      rawForm(rawPart('format', 'turtle'), ...many),
+    );
+    expect(past.status).toBe(400);
+    expect(await past.json()).toEqual({
+      error: `batch carries more than ${String(MAX_BATCH_FILES)} files`,
+    });
+  });
+});

@@ -2269,7 +2269,7 @@ export const CRITERIA: readonly Criterion[] = [
     dataset:
       'the `cortex-playground` server started on an ephemeral port against the documented page routes',
     comparator: 'at-least',
-    threshold: 20,
+    threshold: 22,
     unit: 'count',
     kind: 'gate',
     source: { kind: 'portal' },

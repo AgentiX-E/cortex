@@ -90,8 +90,8 @@ import type {
 } from './r2rml.js';
 import { shapesComponent } from './shapes-view.js';
 import type { ShaclShapeView, ShapesReading } from './shapes.js';
-import { batchComponent } from './batch.js';
-import type { BatchReading } from './batch.js';
+import { batchComponent, batchConvertComponent } from './batch.js';
+import type { BatchConvertFile, BatchConvertReading, BatchReading } from './batch.js';
 import { uploadComponent } from './upload.js';
 import { CHUNK_TEXT_PREVIEW, MAX_CHUNK_ROWS, chunksComponent, previewChunkText } from './chunks.js';
 import type { ChunkField, ChunkRow, ChunksReading } from './chunks.js';
@@ -107,9 +107,15 @@ import type {
   VocabularyReading,
   VocabularyScheme,
 } from './vocabulary.js';
-import { validationComponent } from './validation-view.js';
+import { batchValidationComponent, validationComponent } from './validation-view.js';
 import { validationReportSvg } from './validation-svg.js';
-import type { ShapeFocusView, ValidationReading, ValidationResultView } from './validation.js';
+import type {
+  BatchValidationFile,
+  BatchValidationReading,
+  ShapeFocusView,
+  ValidationReading,
+  ValidationResultView,
+} from './validation.js';
 import { vocabularyTreeSvg } from './vocabulary-svg.js';
 import { xtmMapSvg } from './xtm-svg.js';
 
@@ -1851,6 +1857,107 @@ export function renderBatchPage(reading: BatchReading): string {
     `<ol class="pg-batch">${reading.files.map(batchItem).join('')}</ol>` +
     '</main>';
   return documentOf('Cortex playground — batch', body);
+}
+
+/** How many characters of one converted artifact the batch convert page prints per file. */
+const MAX_CONVERT_PREVIEW = 2000;
+
+function batchConvertItem(file: BatchConvertFile, index: number): string {
+  const name = `<code class="pg-batch-name">${escapeHtml(file.fileName)}</code>`;
+  const position = `<span class="pg-batch-index">${String(index + 1)}</span>`;
+  if (!file.ok) {
+    return (
+      `<li class="pg-batch-file">${position} ${name} <span class="pg-badge">refused</span>` +
+      `${refusalList(file.refusals)}</li>`
+    );
+  }
+  const truncated = file.text.length > MAX_CONVERT_PREVIEW;
+  const shown = truncated ? file.text.slice(0, MAX_CONVERT_PREVIEW) : file.text;
+  const note = truncated
+    ? `<p class="pg-notes">showing the first ${String(MAX_CONVERT_PREVIEW)} of ${String(file.text.length)} character(s).</p>`
+    : '';
+  return (
+    `<li class="pg-batch-file">${position} ${name} ` +
+    `<span class="pg-badge">${escapeHtml(file.formatId)} → ${escapeHtml(file.format)}</span> ` +
+    `<span class="pg-batch-counts">${escapeHtml(file.variant)} · ${String(file.bytes)} byte(s) · ` +
+    `${escapeHtml(file.mediaType)}</span> ` +
+    `<details><summary>converted.${escapeHtml(file.extension)}</summary>${note}` +
+    `<pre class="pg-converted">${escapeHtml(shown)}</pre></details></li>`
+  );
+}
+
+/**
+ * Render one batch conversion to HTML: the closed summary panel (tenant, target, variant, counts
+ * and bytes, one badge per file position) and one row per file with its name, verdict, source and
+ * target format, variant, byte count and media type. Each converted file's artifact is printed in a
+ * details block, truncated to {@link MAX_CONVERT_PREVIEW} characters with a note; every file name,
+ * exported text and refusal detail is escaped.
+ */
+export function renderBatchConvertPage(reading: BatchConvertReading): string {
+  const view = renderComponent(batchConvertComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the batch convert view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Batch convert</h1>' +
+    `<p class="pg-notes">${String(reading.files.length)} file(s) to ${escapeHtml(reading.format)} ` +
+    `(${escapeHtml(reading.variant)}): ${String(reading.converted)} converted, ` +
+    `${String(reading.refused)} refused, ${String(reading.bytes)} byte(s) written.</p>` +
+    view.html +
+    `<ol class="pg-batch">${reading.files.map(batchConvertItem).join('')}</ol>` +
+    '</main>';
+  return documentOf('Cortex playground — batch convert', body);
+}
+
+function batchValidationItem(file: BatchValidationFile, index: number): string {
+  const name = `<code class="pg-batch-name">${escapeHtml(file.dataFileName)}</code>`;
+  const position = `<span class="pg-batch-index">${String(index + 1)}</span>`;
+  if (!file.ok) {
+    return (
+      `<li class="pg-batch-file">${position} ${name} <span class="pg-badge">refused</span>` +
+      `${refusalList(file.refusals)}</li>`
+    );
+  }
+  const verdict = file.conforms
+    ? '<span class="pg-badge">conforms</span>'
+    : `<span class="pg-badge">${String(file.results.length)} result(s)</span>`;
+  const detail =
+    file.results.length === 0
+      ? ''
+      : `<details><summary>results</summary><ol class="pg-results">${file.results.map(validationResultItem).join('')}</ol></details>`;
+  return (
+    `<li class="pg-batch-file">${position} ${name} ${verdict} ` +
+    `<span class="pg-batch-counts">${escapeHtml(file.dataFormat)}</span> ${detail}</li>`
+  );
+}
+
+/**
+ * Render one batch validation to HTML: the closed summary panel (shapes syntax and count, data
+ * file totals, one badge per file position) and one row per data file with its name, verdict,
+ * decoded format and, when results were reported, the results inside a details block. A shapes
+ * upload that failed the batch prints its refusals instead of a list; every value is escaped.
+ */
+export function renderBatchValidationPage(reading: BatchValidationReading): string {
+  const view = renderComponent(batchValidationComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the batch validation view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const content = reading.ok
+    ? `<p class="pg-file">shapes: ${escapeHtml(reading.shapesFileName)} · ` +
+      `${String(reading.shapeCount)} shape(s) against ${String(reading.files.length)} data file(s)</p>` +
+      view.html +
+      `<ol class="pg-batch">${reading.files.map(batchValidationItem).join('')}</ol>`
+    : `<p class="pg-file">shapes: ${escapeHtml(reading.shapesFileName)}</p>` +
+      view.html +
+      '<p class="pg-empty">The batch validation did not run.</p>' +
+      refusalList(reading.refusals);
+  const body = '<main class="pg-portal"><h1>Batch validation</h1>' + content + '</main>';
+  return documentOf('Cortex playground — batch validation', body);
 }
 
 function graphTripleItem(triple: GraphEditTriple, marker: string): string {

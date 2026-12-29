@@ -9,12 +9,15 @@ import type { Term } from '@agentix-e/cortex-core/ontology';
 
 import {
   readValidation,
+  readValidationBatch,
   readValidationReport,
   termText,
+  validationBatchOf,
   validationOf,
   validationReportOf,
 } from '../index.js';
 import type { ValidationInput } from '../index.js';
+import { MAX_BATCH_FILES } from '../index.js';
 
 const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
 const RDF_LANG_STRING = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString';
@@ -467,5 +470,176 @@ describe('readValidationReport', () => {
         readValidationReport({ fileName: ' ', bytes: encode('') }, file, 'turtle'),
       ),
     ).toBe('readValidation needs a non-blank file name');
+  });
+});
+
+describe('validationBatchOf', () => {
+  it('validates decoded inputs and refuses a data input that does not fold to a graph', () => {
+    const reading = validationBatchOf(SHAPE_GRAPH, [SHAPE_GRAPH, emptyInput('d.ttl')], 'acme');
+    expect(reading).toEqual({
+      ok: true,
+      tenant: 'acme',
+      shapesFileName: 'shapes.ttl',
+      shapesFormat: 'turtle',
+      shapeCount: 1,
+      ignored: [],
+      files: [
+        {
+          ok: true,
+          dataFileName: 'shapes.ttl',
+          dataFormat: 'turtle',
+          conforms: true,
+          results: [],
+          focusCensus: [],
+        },
+        {
+          ok: false,
+          dataFileName: 'd.ttl',
+          refusals: [
+            {
+              reason: 'data-not-a-graph',
+              detail: 'data (d.ttl) decoded as turtle chunks that are not RDF triples',
+            },
+          ],
+        },
+      ],
+      conformed: 1,
+      refused: 1,
+      results: 0,
+    });
+  });
+
+  it('refuses a shapes input that does not fold to a graph', () => {
+    expect(validationBatchOf(emptyInput('s.ttl'), [SHAPE_GRAPH])).toEqual({
+      ok: false,
+      shapesFileName: 's.ttl',
+      refusals: [
+        {
+          reason: 'shapes-not-a-graph',
+          detail: 'shapes (s.ttl) decoded as turtle chunks that are not RDF triples',
+        },
+      ],
+    });
+  });
+});
+
+describe('readValidationBatch', () => {
+  const GOOD =
+    '@prefix ex: <http://example.org/> .\nex:alice a ex:Person ; ex:name "Alice" ; ex:age 30 .\n';
+
+  it('validates many data uploads against one shapes upload and keeps per-file refusals', async () => {
+    const reading = await readValidationBatch(
+      { fileName: 'shapes.ttl', bytes: encode(SHAPES_TTL) },
+      [
+        { fileName: 'data.ttl', bytes: encode(DATA_TTL) },
+        { fileName: 'good.ttl', bytes: encode(GOOD) },
+        { fileName: 'bad.csv', bytes: encode('a,b\n1,2\n') },
+        { fileName: 'notes.ttl', bytes: encode('# only a comment\n') },
+      ],
+      ' acme ',
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.tenant).toBe('acme');
+    expect(reading.shapesFileName).toBe('shapes.ttl');
+    expect(reading.shapesFormat).toBe('turtle');
+    expect(reading.shapeCount).toBe(3);
+    expect(reading.ignored).toHaveLength(1);
+    expect(reading.conformed).toBe(1);
+    expect(reading.refused).toBe(2);
+    expect(reading.results).toBe(2);
+    expect(reading.files).toHaveLength(4);
+
+    const violating = reading.files[0];
+    if (violating === undefined || !violating.ok) throw new Error('fixture refused');
+    expect(violating).toMatchObject({
+      dataFileName: 'data.ttl',
+      dataFormat: 'turtle',
+      conforms: false,
+    });
+    expect(violating.results).toHaveLength(2);
+    expect(violating.focusCensus).toEqual([
+      { shape: 'I<http://example.org/PersonShape>', focus: 1 },
+    ]);
+
+    const good = reading.files[1];
+    if (good === undefined || !good.ok) throw new Error('fixture refused');
+    expect(good).toMatchObject({ dataFileName: 'good.ttl', conforms: true, results: [] });
+
+    const undecoded = reading.files[2];
+    if (undecoded === undefined || undecoded.ok) throw new Error('fixture accepted');
+    expect(undecoded.refusals[0]).toMatchObject({
+      reason: 'no-detector',
+      detail: 'bad.csv: bad.csv was not recognised by any of 7 detectors',
+    });
+
+    const empty = reading.files[3];
+    if (empty === undefined || empty.ok) throw new Error('fixture accepted');
+    expect(empty.refusals[0]?.reason).toBe('empty');
+  });
+
+  it('fails the whole batch when the shapes upload cannot be decoded', async () => {
+    const reading = await readValidationBatch(
+      { fileName: 'bad.csv', bytes: encode('a,b\n1,2\n') },
+      [{ fileName: 'data.ttl', bytes: encode(DATA_TTL) }],
+    );
+    expect(reading).toEqual({
+      ok: false,
+      shapesFileName: 'bad.csv',
+      refusals: [
+        {
+          reason: 'shapes: no-detector',
+          detail: 'bad.csv: bad.csv was not recognised by any of 7 detectors',
+        },
+      ],
+    });
+  });
+
+  it('sorts the focus census per file by shape id', async () => {
+    const reading = await readValidationBatch(
+      {
+        fileName: 'shapes.ttl',
+        bytes: encode(
+          '@prefix sh: <http://www.w3.org/ns/shacl#> .\n' +
+            '@prefix ex: <http://example.org/> .\n' +
+            'ex:ZShape a sh:NodeShape ; sh:targetClass ex:Z .\n' +
+            'ex:AShape a sh:NodeShape ; sh:targetClass ex:A .\n',
+        ),
+      },
+      [
+        {
+          fileName: 'data.ttl',
+          bytes: encode('@prefix ex: <http://example.org/> .\nex:z a ex:Z .\nex:a a ex:A .\n'),
+        },
+      ],
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    const file = reading.files[0];
+    if (file === undefined || !file.ok) throw new Error('fixture refused');
+    expect(file.focusCensus).toEqual([
+      { shape: 'I<http://example.org/AShape>', focus: 1 },
+      { shape: 'I<http://example.org/ZShape>', focus: 1 },
+    ]);
+  });
+
+  it('throws on a blank name, a bad body, an empty data list and more data than the cap', async () => {
+    const file = { fileName: 's.ttl', bytes: encode(SHAPES_BASE) };
+    const data = { fileName: 'd.ttl', bytes: encode(DATA_TTL) };
+    expect(
+      await errorOf(() => readValidationBatch({ fileName: ' ', bytes: encode('') }, [data])),
+    ).toBe('readValidation needs a non-blank file name');
+    expect(
+      await errorOf(() =>
+        readValidationBatch(file, [{ fileName: 'd.ttl', bytes: 'x' as unknown as Uint8Array }]),
+      ),
+    ).toBe('readValidation needs the file bytes as a Uint8Array');
+    expect(await errorOf(() => readValidationBatch(file, []))).toBe(
+      'readValidationBatch needs at least one data file',
+    );
+    const many = Array.from({ length: MAX_BATCH_FILES + 1 }, () => data);
+    expect(await errorOf(() => readValidationBatch(file, many))).toBe(
+      `readValidationBatch accepts at most ${String(MAX_BATCH_FILES)} data files`,
+    );
   });
 });

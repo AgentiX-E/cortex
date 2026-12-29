@@ -206,11 +206,14 @@ const PLAN = {
     // the XTM topic map and the SHACL report) and the validation reading, view, page and routes:
     // 48 files, 462,678 B (451 KiB); 451 x 1.08 = 487.08 KiB, recorded as 487. Round 208 added the
     // stateless graph editor (the edit/diff module, the editor page renderer, the studio form and
-    // the routes): 52 files, 504,125 B (492 KiB); 492 x 1.08 = 531.36 KiB, recorded as 531.
+    // the routes): 52 files, 504,125 B (492 KiB); 492 x 1.08 = 531.36 KiB, recorded as 531. Round
+    // 211 added the batch convert and batch validation slices (two pure readers and their summary
+    // components, the batch validation view component, two page renderers, two studio forms and
+    // the route wiring): 53 files, 562,384 B (549 KiB); 549 x 1.08 = 592.9 KiB, recorded as 592.
     {
       entry: 'src/index.ts',
       portable: true,
-      budget: 531 * 1024,
+      budget: 592 * 1024,
     },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],

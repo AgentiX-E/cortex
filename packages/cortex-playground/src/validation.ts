@@ -47,8 +47,14 @@ import {
   reportQuads,
   validateShapes,
 } from '@agentix-e/cortex-core/ontology';
-import type { Term, ValidationReport, ValidationResult } from '@agentix-e/cortex-core/ontology';
+import type {
+  Quad,
+  Term,
+  ValidationReport,
+  ValidationResult,
+} from '@agentix-e/cortex-core/ontology';
 
+import { MAX_BATCH_FILES } from './batch.js';
 import { portalTenant } from './tenant.js';
 import { toExportInput } from './transfer.js';
 import type { UploadRefusal } from './upload.js';
@@ -178,8 +184,33 @@ function refusedReading(
   shapesFileName: string,
   dataFileName: string,
   refusals: readonly UploadRefusal[],
-): ValidationReading {
+): Extract<ValidationReading, { readonly ok: false }> {
   return { ok: false, shapesFileName, dataFileName, refusals };
+}
+
+type FoldedGraph =
+  | { readonly ok: true; readonly quads: readonly Quad[] }
+  | { readonly ok: false; readonly refusals: readonly UploadRefusal[] };
+
+/**
+ * Fold one decoded input into the quads a validator reads, or refuse it by role. A chunk list that
+ * maps to a table or to nothing is refused as `shapes-not-a-graph` or `data-not-a-graph` naming
+ * the file and the format it decoded as, rather than validated as an empty graph.
+ */
+function foldGraph(input: ValidationInput, role: 'shapes' | 'data'): FoldedGraph {
+  const folded = toExportInput(input.chunks);
+  if (folded === undefined || folded.kind !== 'graph') {
+    return {
+      ok: false,
+      refusals: [
+        {
+          reason: `${role}-not-a-graph`,
+          detail: `${role} (${input.fileName}) decoded as ${input.formatId} chunks that are not RDF triples`,
+        },
+      ],
+    };
+  }
+  return { ok: true, quads: folded.quads };
 }
 
 /**
@@ -193,12 +224,12 @@ function refusedReading(
 type ValidationRun =
   | {
       readonly ok: true;
-      readonly reading: ValidationReading;
+      readonly reading: Extract<ValidationReading, { readonly ok: true }>;
       readonly report: ValidationReport;
     }
   | {
       readonly ok: false;
-      readonly reading: ValidationReading;
+      readonly reading: Extract<ValidationReading, { readonly ok: false }>;
       readonly refusals: readonly UploadRefusal[];
     };
 
@@ -207,40 +238,28 @@ function validationRun(
   data: ValidationInput,
   tenant?: string,
 ): ValidationRun {
-  const shapesGraph = toExportInput(shapes.chunks);
-  if (shapesGraph === undefined || shapesGraph.kind !== 'graph') {
-    const refusals: readonly UploadRefusal[] = [
-      {
-        reason: 'shapes-not-a-graph',
-        detail: `shapes (${shapes.fileName}) decoded as ${shapes.formatId} chunks that are not RDF triples`,
-      },
-    ];
+  const shapesFolded = foldGraph(shapes, 'shapes');
+  if (!shapesFolded.ok) {
     return {
       ok: false,
-      reading: refusedReading(shapes.fileName, data.fileName, refusals),
-      refusals,
+      reading: refusedReading(shapes.fileName, data.fileName, shapesFolded.refusals),
+      refusals: shapesFolded.refusals,
     };
   }
-  const dataGraph = toExportInput(data.chunks);
-  if (dataGraph === undefined || dataGraph.kind !== 'graph') {
-    const refusals: readonly UploadRefusal[] = [
-      {
-        reason: 'data-not-a-graph',
-        detail: `data (${data.fileName}) decoded as ${data.formatId} chunks that are not RDF triples`,
-      },
-    ];
+  const dataFolded = foldGraph(data, 'data');
+  if (!dataFolded.ok) {
     return {
       ok: false,
-      reading: refusedReading(shapes.fileName, data.fileName, refusals),
-      refusals,
+      reading: refusedReading(shapes.fileName, data.fileName, dataFolded.refusals),
+      refusals: dataFolded.refusals,
     };
   }
-  const graph = readShapesGraph(shapesGraph.quads);
-  const report: ValidationReport = validateShapes(dataGraph.quads, graph);
+  const graph = readShapesGraph(shapesFolded.quads);
+  const report: ValidationReport = validateShapes(dataFolded.quads, graph);
   const focusCensus = Object.entries(report.focusCensus)
     .map(([shape, focus]) => ({ shape, focus }))
     .sort((a, b) => codePointCompare(a.shape, b.shape));
-  const reading: ValidationReading = {
+  const reading: Extract<ValidationReading, { readonly ok: true }> = {
     ok: true,
     tenant: portalTenant(tenant),
     shapesFileName: shapes.fileName,
@@ -419,4 +438,188 @@ export async function readValidationReport(
     };
   }
   return validationReportOf(pair.shapes, pair.data, format, resolvedTenant);
+}
+
+/** One data file's outcome in a batch validation: its report summary, or the refusals. */
+export type BatchValidationFile =
+  | {
+      readonly ok: true;
+      readonly dataFileName: string;
+      readonly dataFormat: string;
+      readonly conforms: boolean;
+      readonly results: readonly ValidationResultView[];
+      readonly focusCensus: readonly ShapeFocusView[];
+    }
+  | {
+      readonly ok: false;
+      readonly dataFileName: string;
+      readonly refusals: readonly UploadRefusal[];
+    };
+
+/** One batch validation: one shapes graph against many data graphs under one tenant. */
+export type BatchValidationReading =
+  | {
+      readonly ok: false;
+      readonly shapesFileName: string;
+      readonly refusals: readonly UploadRefusal[];
+    }
+  | {
+      readonly ok: true;
+      readonly tenant: string;
+      readonly shapesFileName: string;
+      readonly shapesFormat: string;
+      readonly shapeCount: number;
+      readonly ignored: readonly string[];
+      readonly files: readonly BatchValidationFile[];
+      readonly conformed: number;
+      readonly refused: number;
+      readonly results: number;
+    };
+
+/** One data side of a batch: a decoded input, or the refusals that stopped decoding it. */
+type BatchDataEntry =
+  | { readonly kind: 'input'; readonly input: ValidationInput }
+  | {
+      readonly kind: 'refused';
+      readonly dataFileName: string;
+      readonly refusals: readonly UploadRefusal[];
+    };
+
+/**
+ * Fold and validate the batch: the shapes input is folded and read once, then every entry is either
+ * kept as its decode refusals or folded and validated against that shape graph. Counts aggregate
+ * over the entries; a shapes input that does not fold fails the whole batch by name.
+ */
+function runBatchValidation(
+  shapes: ValidationInput,
+  entries: readonly BatchDataEntry[],
+  tenant?: string,
+): BatchValidationReading {
+  const shapesFolded = foldGraph(shapes, 'shapes');
+  if (!shapesFolded.ok) {
+    return { ok: false, shapesFileName: shapes.fileName, refusals: shapesFolded.refusals };
+  }
+  const graph = readShapesGraph(shapesFolded.quads);
+  const files: BatchValidationFile[] = [];
+  let conformed = 0;
+  let refused = 0;
+  let results = 0;
+  for (const entry of entries) {
+    if (entry.kind === 'refused') {
+      refused += 1;
+      files.push(
+        Object.freeze({
+          ok: false as const,
+          dataFileName: entry.dataFileName,
+          refusals: entry.refusals,
+        }),
+      );
+      continue;
+    }
+    const folded = foldGraph(entry.input, 'data');
+    if (!folded.ok) {
+      refused += 1;
+      files.push(
+        Object.freeze({
+          ok: false as const,
+          dataFileName: entry.input.fileName,
+          refusals: folded.refusals,
+        }),
+      );
+      continue;
+    }
+    const report = validateShapes(folded.quads, graph);
+    if (report.conforms) conformed += 1;
+    results += report.results.length;
+    const focusCensus = Object.entries(report.focusCensus)
+      .map(([shape, focus]) => ({ shape, focus }))
+      .sort((a, b) => codePointCompare(a.shape, b.shape));
+    files.push(
+      Object.freeze({
+        ok: true as const,
+        dataFileName: entry.input.fileName,
+        dataFormat: entry.input.formatId,
+        conforms: report.conforms,
+        results: Object.freeze(report.results.map(resultViewOf)),
+        focusCensus: Object.freeze(focusCensus),
+      }),
+    );
+  }
+  return Object.freeze({
+    ok: true,
+    tenant: portalTenant(tenant),
+    shapesFileName: shapes.fileName,
+    shapesFormat: shapes.formatId,
+    shapeCount: graph.shapes.length,
+    ignored: graph.ignored,
+    files: Object.freeze(files),
+    conformed,
+    refused,
+    results,
+  });
+}
+
+/**
+ * Validate many decoded data inputs against one decoded shapes input, without decoding.
+ *
+ * The pure half of {@link readValidationBatch}: a shapes or data input that does not fold to a
+ * graph is refused by name (`shapes-not-a-graph` / `data-not-a-graph`), matching `validationOf`.
+ */
+export function validationBatchOf(
+  shapes: ValidationInput,
+  data: readonly ValidationInput[],
+  tenant?: string,
+): BatchValidationReading {
+  return runBatchValidation(
+    shapes,
+    data.map((input) => ({ kind: 'input' as const, input })),
+    tenant,
+  );
+}
+
+/**
+ * Validate many data graphs against one shapes graph through the RDF syntax table.
+ *
+ * The shapes upload is decoded once; each data upload is decoded on its own and the decoded batch
+ * is handed to the pure `runBatchValidation`, so a data file that cannot be decoded or does not
+ * fold to a graph is one refused entry rather than a failed batch. A shapes upload that cannot be
+ * decoded fails the whole batch with the mapped `shapes:` refusals the single validation reports.
+ * An empty data list, one past {@link MAX_BATCH_FILES}, or a blank name or non-`Uint8Array` body
+ * throws before anything is decoded.
+ */
+export async function readValidationBatch(
+  shapes: ValidationUpload,
+  data: readonly ValidationUpload[],
+  tenant?: string,
+): Promise<BatchValidationReading> {
+  checkUpload(shapes);
+  if (data.length === 0) {
+    throw new Error('readValidationBatch needs at least one data file');
+  }
+  if (data.length > MAX_BATCH_FILES) {
+    throw new Error(`readValidationBatch accepts at most ${String(MAX_BATCH_FILES)} data files`);
+  }
+  for (const upload of data) checkUpload(upload);
+  const resolvedTenant = portalTenant(tenant);
+  const shapesDecoded = await decodeUpload(shapes, resolvedTenant);
+  if (!shapesDecoded.ok) {
+    return {
+      ok: false,
+      shapesFileName: shapes.fileName,
+      refusals: shapesDecoded.refusals.map((refusal) => ({
+        reason: `shapes: ${refusal.reason}`,
+        detail: refusal.detail,
+      })),
+    };
+  }
+  const entries: BatchDataEntry[] = [];
+  for (const upload of data) {
+    const decoded = await decodeUpload(upload, resolvedTenant);
+    if (!decoded.ok) {
+      entries.push({ kind: 'refused', dataFileName: upload.fileName, refusals: decoded.refusals });
+      continue;
+    }
+    entries.push({ kind: 'input', input: decoded.input });
+  }
+  return runBatchValidation(shapesDecoded.input, entries, resolvedTenant);
 }

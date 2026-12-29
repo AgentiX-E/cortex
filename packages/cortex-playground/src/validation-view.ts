@@ -8,7 +8,7 @@
  */
 
 import type { TreeNode } from './components.js';
-import type { ValidationReading } from './validation.js';
+import type { BatchValidationReading, ValidationReading } from './validation.js';
 
 function metric(label: string, value: string): TreeNode {
   return { kind: 'metric', props: { label, value } };
@@ -50,4 +50,39 @@ export function validationComponent(reading: ValidationReading): TreeNode {
     }
   }
   return { kind: 'panel', props: { title: 'SHACL validation' }, children };
+}
+
+/**
+ * The batch validation summary tree: a shapes-level refusal shows the refusal badges; otherwise
+ * the shapes syntax and count, the data-file totals and one badge per data file position carrying
+ * only the verdict and the result count. Focus nodes, paths and messages stay outside the tree.
+ */
+export function batchValidationComponent(reading: BatchValidationReading): TreeNode {
+  if (!reading.ok) {
+    const refused: TreeNode[] = [badge('refused', 'gap')];
+    for (const refusal of reading.refusals) {
+      refused.push(badge(`refused: ${refusal.reason}`, 'gap'));
+    }
+    return { kind: 'panel', props: { title: 'Batch validation' }, children: refused };
+  }
+  const children: TreeNode[] = [
+    metric('shapes format', reading.shapesFormat),
+    metric('shapes', String(reading.shapeCount)),
+    metric('data files', String(reading.files.length)),
+    metric('conformed', String(reading.conformed)),
+    metric('refused', String(reading.refused)),
+    metric('results', String(reading.results)),
+  ];
+  reading.files.forEach((file, index) => {
+    if (!file.ok) {
+      children.push(badge(`file ${String(index + 1)}: refused`, 'gap'));
+      return;
+    }
+    children.push(
+      file.conforms
+        ? badge(`file ${String(index + 1)}: conforms`, 'product')
+        : badge(`file ${String(index + 1)}: ${String(file.results.length)} result(s)`, 'gap'),
+    );
+  });
+  return { kind: 'panel', props: { title: 'Batch validation' }, children };
 }

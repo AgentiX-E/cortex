@@ -4,9 +4,9 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import type { BatchReading } from '../batch.js';
-import { renderBatchPage } from '../portal.js';
-import { renderBatchFormPage } from '../studio.js';
+import type { BatchConvertReading, BatchReading } from '../batch.js';
+import { renderBatchConvertPage, renderBatchPage } from '../portal.js';
+import { renderBatchConvertFormPage, renderBatchFormPage } from '../studio.js';
 import type { UploadReading } from '../upload.js';
 
 function accepted(fileName: string, extra: { readonly table?: boolean } = {}): UploadReading {
@@ -94,6 +94,83 @@ describe('renderBatchFormPage', () => {
     expect(html).toContain('enctype="multipart/form-data"');
     expect(html).toContain('type="file" name="file" multiple required');
     expect(html).toContain('up to 12 files');
+    expect(html).toContain('<a href="/studio">Back to the studio</a>');
+    expect(html).not.toContain('<script');
+  });
+});
+
+describe('renderBatchConvertPage', () => {
+  const converted = (fileName: string, text: string): BatchConvertReading => ({
+    tenant: 'acme',
+    format: 'turtle',
+    variant: 'compact',
+    files: [
+      {
+        ok: true,
+        fileName,
+        formatId: 'turtle',
+        kind: 'graph',
+        format: 'turtle',
+        variant: 'compact',
+        extension: 'ttl',
+        mediaType: 'text/turtle',
+        text,
+        bytes: new TextEncoder().encode(text).length,
+      },
+      {
+        ok: false,
+        fileName: 'bad<2>.ttl',
+        refusals: [{ reason: 'empty', detail: 'the file has no bytes' }],
+      },
+    ],
+    converted: 1,
+    refused: 1,
+    bytes: new TextEncoder().encode(text).length,
+  });
+
+  it('prints the summary, one row per file and each artifact in a details block', () => {
+    const html = renderBatchConvertPage(converted('a<1>.ttl', '<s> <p> "o" .\n'));
+    expect(html).toContain('<h1>Batch convert</h1>');
+    expect(html).toContain('2 file(s) to turtle (compact): 1 converted, 1 refused');
+    expect(html).toContain('a&lt;1&gt;.ttl');
+    expect(html).not.toContain('a<1>.ttl');
+    expect(html).toContain('turtle → turtle');
+    expect(html).toContain('compact · 14 byte(s) · text/turtle');
+    expect(html).toContain('<summary>converted.ttl</summary>');
+    expect(html).toContain('&lt;s&gt; &lt;p&gt; &quot;o&quot; .');
+    expect(html).toContain('<span class="pg-badge">refused</span>');
+    expect(html).toContain('empty: the file has no bytes');
+    expect(html).not.toContain('<script');
+  });
+
+  it('truncates a long artifact and says how much it left out', () => {
+    const long = 'x'.repeat(2500);
+    const html = renderBatchConvertPage(converted('wide.ttl', long));
+    expect(html).toContain('showing the first 2000 of 2500 character(s).');
+    expect(html).toContain(`<pre class="pg-converted">${'x'.repeat(2000)}</pre>`);
+    expect(html).not.toContain('x'.repeat(2001));
+  });
+
+  it('refuses to print a page around a summary the catalogue refuses', () => {
+    const unsafe = {
+      ...converted('a.ttl', 'x'),
+      format: 'bad<x>',
+    } as unknown as BatchConvertReading;
+    expect(() => renderBatchConvertPage(unsafe)).toThrow(
+      'portal refused the batch convert view: root.children[1].props.value',
+    );
+  });
+});
+
+describe('renderBatchConvertFormPage', () => {
+  it('serves a no-script multi-file form with the export formats', () => {
+    const html = renderBatchConvertFormPage();
+    expect(html).toContain('action="/batch-convert"');
+    expect(html).toContain('enctype="multipart/form-data"');
+    expect(html).toContain('type="file" name="file" multiple required');
+    expect(html).toContain('<select name="format">');
+    expect(html).toContain('<option value="turtle">turtle</option>');
+    expect(html).toContain('name="variant"');
     expect(html).toContain('<a href="/studio">Back to the studio</a>');
     expect(html).not.toContain('<script');
   });

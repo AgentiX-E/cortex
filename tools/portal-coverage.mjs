@@ -41,6 +41,8 @@ export const PORTAL_PAGES = Object.freeze([
   '/validate',
   '/chunks',
   '/batch',
+  '/batch-convert',
+  '/batch-validate',
   '/graph-edit',
   '/cards',
   '/proposals',

@@ -80,6 +80,8 @@ export {
   renderShapesPage,
   renderUploadPage,
   renderValidationPage,
+  renderBatchConvertPage,
+  renderBatchValidationPage,
   renderGraphEditPage,
   renderProposalsPage,
   renderVocabularyPage,
@@ -392,12 +394,16 @@ export type { XtmMapView } from './xtm-svg.js';
 export {
   VALIDATION_REPORT_FORMATS,
   readValidation,
+  readValidationBatch,
   readValidationReport,
   termText,
+  validationBatchOf,
   validationOf,
   validationReportOf,
 } from './validation.js';
 export type {
+  BatchValidationFile,
+  BatchValidationReading,
   ShapeFocusView,
   ValidationInput,
   ValidationReading,
@@ -406,7 +412,7 @@ export type {
   ValidationResultView,
   ValidationUpload,
 } from './validation.js';
-export { validationComponent } from './validation-view.js';
+export { batchValidationComponent, validationComponent } from './validation-view.js';
 
 export { MAX_REPORT_RESULTS, validationReportSvg } from './validation-svg.js';
 export type { ValidationReportView } from './validation-svg.js';
@@ -426,8 +432,14 @@ export type {
   ChunksRefused,
 } from './chunks.js';
 
-export { MAX_BATCH_FILES, batchComponent, readBatch } from './batch.js';
-export type { BatchReading, BatchUpload } from './batch.js';
+export {
+  MAX_BATCH_FILES,
+  batchComponent,
+  batchConvert,
+  batchConvertComponent,
+  readBatch,
+} from './batch.js';
+export type { BatchConvertFile, BatchConvertReading, BatchReading, BatchUpload } from './batch.js';
 export {
   MAX_GRAPH_ROWS,
   graphEditComponent,

@@ -11,10 +11,25 @@
  * The cap is part of the contract, not a surprise: `MAX_BATCH_FILES` files per request and
  * `readBatch` throws when given none or more than the cap, so a caller that bypasses a route still
  * gets the same rule.
+ *
+ * ## Batch conversion
+ *
+ * Reading a directory answers "which files decode"; converting it answers "what do they look like
+ * as one format". `batchConvert` runs the same `convertUpload` each file would go through on its
+ * own (`/convert`) and then the `cortex-io` exporter for the one requested target, so a refusal is
+ * still the file's own refusal with its reason, and a file that converted to a table cannot pass as
+ * a graph export: it gets an `input-kind` refusal naming both kinds. The requested target and
+ * variant are checked once against the export catalog. `batchConvertComponent` is the closed
+ * summary tree over the same reading.
  */
+
+import { exportKnowledge, exportMetadata } from '@agentix-e/cortex-io';
+import type { ExportFormat } from '@agentix-e/cortex-io';
 
 import type { TreeNode } from './components.js';
 import { portalTenant } from './tenant.js';
+import { convertUpload } from './transfer.js';
+import type { ConvertRefusal } from './transfer.js';
 import { readUpload } from './upload.js';
 import type { UploadReading } from './upload.js';
 
@@ -101,4 +116,155 @@ export function batchComponent(reading: BatchReading): TreeNode {
     });
   });
   return { kind: 'panel', props: { title: 'Batch' }, children };
+}
+
+/** One file's outcome in a batch conversion: the exported text, or the refusals that stopped it. */
+export type BatchConvertFile =
+  | {
+      readonly ok: true;
+      readonly fileName: string;
+      readonly formatId: string;
+      readonly kind: 'graph' | 'table';
+      readonly format: ExportFormat;
+      readonly variant: string;
+      readonly extension: string;
+      readonly mediaType: string;
+      readonly text: string;
+      readonly bytes: number;
+    }
+  | {
+      readonly ok: false;
+      readonly fileName: string;
+      readonly refusals: readonly ConvertRefusal[];
+    };
+
+/** One batch conversion: the requested target plus every file's own outcome and the totals. */
+export type BatchConvertReading = {
+  readonly tenant: string;
+  readonly format: ExportFormat;
+  readonly variant: string;
+  readonly files: readonly BatchConvertFile[];
+  readonly converted: number;
+  readonly refused: number;
+  readonly bytes: number;
+};
+
+/**
+ * Convert every file in a batch to one export format.
+ *
+ * The target format and variant are resolved once against the export catalog: an unknown format, a
+ * variant the format does not declare, an empty batch or a batch past {@link MAX_BATCH_FILES} is a
+ * caller mistake and throws before any file is read. Each file goes through `convertUpload` and
+ * then the exporter; a source the converter refuses keeps its own refusals, and a file whose
+ * converted kind the target format does not accept gets one `input-kind` refusal naming both kinds.
+ */
+export async function batchConvert(
+  files: readonly BatchUpload[],
+  format: string,
+  options: { readonly variant?: string; readonly tenant?: string } = {},
+): Promise<BatchConvertReading> {
+  if (files.length === 0) {
+    throw new Error('batchConvert needs at least one file');
+  }
+  if (files.length > MAX_BATCH_FILES) {
+    throw new Error(`batchConvert accepts at most ${String(MAX_BATCH_FILES)} files`);
+  }
+  const row = exportMetadata().find((one) => one.format === format);
+  if (row === undefined) {
+    throw new Error(
+      `batchConvert needs an export format; "${format}" is not exported by cortex-io`,
+    );
+  }
+  const variant = options.variant ?? row.variants[0];
+  if (!row.variants.includes(variant)) {
+    throw new Error(
+      `format "${row.format}" has no variant "${variant}" (known: ${row.variants.join(', ')})`,
+    );
+  }
+  const resolvedTenant = portalTenant(options.tenant);
+  const outcomes: BatchConvertFile[] = [];
+  let bytes = 0;
+  for (const file of files) {
+    const converted = await convertUpload(file.fileName, file.bytes, resolvedTenant);
+    if (!converted.ok) {
+      outcomes.push(
+        Object.freeze({
+          ok: false as const,
+          fileName: file.fileName,
+          refusals: converted.refusals,
+        }),
+      );
+      continue;
+    }
+    if (!row.inputKinds.includes(converted.kind)) {
+      outcomes.push(
+        Object.freeze({
+          ok: false as const,
+          fileName: file.fileName,
+          refusals: Object.freeze([
+            Object.freeze({
+              reason: 'input-kind',
+              detail: `${converted.formatId}: format "${row.format}" needs the "${row.inputKinds.join('/')}" input kind, the upload converted to "${converted.kind}"`,
+            }),
+          ]),
+        }),
+      );
+      continue;
+    }
+    const artifact = exportKnowledge(converted.input, row.format, { variant });
+    const size = new TextEncoder().encode(artifact.text).length;
+    bytes += size;
+    outcomes.push(
+      Object.freeze({
+        ok: true as const,
+        fileName: file.fileName,
+        formatId: converted.formatId,
+        kind: converted.kind,
+        format: artifact.format,
+        variant: artifact.variant,
+        extension: artifact.extension,
+        mediaType: artifact.mediaType,
+        text: artifact.text,
+        bytes: size,
+      }),
+    );
+  }
+  const frozen = Object.freeze(outcomes);
+  let convertedCount = 0;
+  for (const one of frozen) if (one.ok) convertedCount += 1;
+  return Object.freeze({
+    tenant: resolvedTenant,
+    format: row.format,
+    variant,
+    files: frozen,
+    converted: convertedCount,
+    refused: frozen.length - convertedCount,
+    bytes,
+  });
+}
+
+/**
+ * The component view of one batch conversion: the tenant, target, variant and totals, plus one
+ * badge per file named by its position. Only the labels, counts and format ids enter the tree; file
+ * names, exported text and refusal details stay outside it.
+ */
+export function batchConvertComponent(reading: BatchConvertReading): TreeNode {
+  const children: TreeNode[] = [
+    metric('tenant', reading.tenant),
+    metric('format', reading.format),
+    metric('variant', reading.variant),
+    metric('files', String(reading.files.length)),
+    metric('converted', String(reading.converted)),
+    metric('refused', String(reading.refused)),
+    metric('bytes', String(reading.bytes)),
+  ];
+  reading.files.forEach((file, index) => {
+    children.push({
+      kind: 'badge',
+      props: file.ok
+        ? { text: `file ${String(index + 1)}: ${file.formatId} → ${file.format}`, tone: 'product' }
+        : { text: `file ${String(index + 1)}: refused`, tone: 'gap' },
+    });
+  });
+  return { kind: 'panel', props: { title: 'Batch convert' }, children };
 }

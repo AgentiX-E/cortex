@@ -128,6 +128,7 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/biopax">BioPAX</a> · <a href="/ruleml">RuleML</a> · ' +
     '<a href="/wikitext">Wikitext</a> · <a href="/dsn">DSN</a> · ' +
     '<a href="/validate">SHACL validation</a> · <a href="/chunks">Chunks</a> · <a href="/batch">Batch</a> · ' +
+    '<a href="/batch-convert">Batch convert</a> · <a href="/batch-validate">Batch validation</a> · ' +
     '<a href="/graph-edit">Graph editor</a> · ' +
     '<a href="/proposals">Proposals</a></p></nav>' +
     '</main>';
@@ -469,7 +470,59 @@ export function renderBatchFormPage(): string {
     '<p><button type="submit">Read batch</button></p>' +
     '</form>' +
     '</section>' +
-    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '<nav class="pg-export"><p><a href="/batch-convert">Batch convert</a> · ' +
+    '<a href="/batch-validate">Batch validation</a> · <a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — batch', body);
+}
+
+/**
+ * Render the batch convert form page: several files and one export format (plus an optional
+ * variant) posting to `/batch-convert`. Every file is converted and exported in the one format the
+ * form names; the format choices come from `exportMetadata()` so the select cannot drift.
+ */
+export function renderBatchConvertFormPage(): string {
+  const choices = exportMetadata()
+    .map((row) => `<option value="${escapeHtml(row.format)}">${escapeHtml(row.format)}</option>`)
+    .join('');
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Batch convert</h1>' +
+    '<p class="pg-notes">Upload up to 12 files and convert each to one export format; each file ' +
+    'is decoded, converted and exported, and a file that cannot be converted or whose kind the ' +
+    'format does not take is listed with its refusal; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/batch-convert" enctype="multipart/form-data">' +
+    '<p><label>Files <input type="file" name="file" multiple required></label></p>' +
+    `<p><label>Format <select name="format">${choices}</select></label></p>` +
+    '<p><label>Variant <input type="text" name="variant" placeholder="default"></label></p>' +
+    '<p><button type="submit">Convert batch</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — batch convert', body);
+}
+
+/**
+ * Render the batch validation form page: one shapes graph and several data graphs posting to
+ * `/batch-validate`. The shapes graph is read once and every data graph is validated against it.
+ */
+export function renderBatchValidationFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Batch validation</h1>' +
+    '<p class="pg-notes">Upload one SHACL shapes graph and up to 12 data graphs (Turtle, TriG, ' +
+    'N-Triples, N-Quads, RDF/XML, JSON-LD or RDFa); each data graph is validated against the ' +
+    'shapes and listed with its verdict and results; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/batch-validate" enctype="multipart/form-data">' +
+    '<p><label>Shapes graph <input type="file" name="shapes" required></label></p>' +
+    '<p><label>Data graphs <input type="file" name="data" multiple required></label></p>' +
+    '<p><button type="submit">Validate batch</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — batch validation', body);
 }

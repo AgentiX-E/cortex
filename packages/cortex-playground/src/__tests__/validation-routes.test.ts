@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { openQueueFile, startPlaygroundServer } from '../node/index.js';
 import type { RunningPlayground } from '../node/index.js';
+import { MAX_BATCH_FILES } from '../index.js';
 import type { CapabilityTile } from '../index.js';
 
 const KEY = 'validation-test-key';
@@ -326,5 +327,197 @@ describe('validation routes', () => {
     expect(refused.status).toBe(422);
     const failure = (await refused.json()) as { error: string };
     expect(failure.error).toContain('validation report refused: shapes: empty');
+  });
+});
+
+describe('batch validation routes', () => {
+  it('serves the no-script batch validation form and links it from the studio', async () => {
+    const server = await serve();
+    const studio = await (await fetch(`${server.url}/studio`)).text();
+    expect(studio).toContain('<a href="/batch-validate">Batch validation</a>');
+
+    const page = await fetch(`${server.url}/batch-validate`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await page.text();
+    expect(html).toContain('<title>Cortex playground — batch validation</title>');
+    expect(html).toContain(
+      '<form method="post" action="/batch-validate" enctype="multipart/form-data">',
+    );
+    expect(html).toContain('<input type="file" name="shapes" required>');
+    expect(html).toContain('<input type="file" name="data" multiple required>');
+    expect(html).not.toContain('<script');
+  });
+
+  it('validates many data graphs against one shapes graph through the HTML route', async () => {
+    const server = await serve();
+    const response = await postRaw(
+      `${server.url}/batch-validate`,
+      rawForm(
+        rawPart('shapes', SHAPES_TTL, 'shapes.ttl'),
+        rawPart('note', 'ignored'),
+        rawPart('data', BAD_DATA, 'bad.ttl'),
+        rawPart('data', GOOD_DATA, 'good.ttl'),
+        rawPart('data', 'a,b\n1,2\n', 'table.csv'),
+      ),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('<h1>Batch validation</h1>');
+    expect(html).toContain('shapes: shapes.ttl · 2 shape(s) against 3 data file(s)');
+    expect(html).toContain('bad.ttl');
+    expect(html).toContain('<span class="pg-badge">1 result(s)</span>');
+    expect(html).toContain('<summary>results</summary>');
+    expect(html).toContain(
+      '<span class="pg-result-component">sh:MinCountConstraintComponent</span>',
+    );
+    expect(html).toContain('<span class="pg-badge">conforms</span>');
+    expect(html).toContain('table.csv');
+    expect(html).toContain('<span class="pg-badge">refused</span>');
+    expect(html).not.toContain('>ignored<');
+    expect(html).not.toContain('<script');
+  });
+
+  it('answers the JSON batch validation route with the per-file verdicts and totals', async () => {
+    const server = await serve();
+    const response = await postRaw(
+      `${server.url}/api/batch-validate`,
+      rawForm(
+        rawPart('shapes', SHAPES_TTL, 'shapes.ttl'),
+        rawPart('data', BAD_DATA, 'bad.ttl'),
+        rawPart('data', GOOD_DATA, 'good.ttl'),
+      ),
+    );
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as {
+      batchValidation: {
+        ok: boolean;
+        tenant: string;
+        shapesFileName: string;
+        shapesFormat: string;
+        shapeCount: number;
+        ignored: string[];
+        conformed: number;
+        refused: number;
+        results: number;
+        files: { ok: boolean; dataFileName: string; conforms?: boolean }[];
+      };
+    };
+    expect(payload.batchValidation).toMatchObject({
+      ok: true,
+      tenant: 'portal',
+      shapesFileName: 'shapes.ttl',
+      shapesFormat: 'turtle',
+      shapeCount: 2,
+      ignored: [],
+      conformed: 1,
+      refused: 0,
+      results: 1,
+    });
+    expect(payload.batchValidation.files.map((file) => [file.dataFileName, file.conforms])).toEqual(
+      [
+        ['bad.ttl', false],
+        ['good.ttl', true],
+      ],
+    );
+  });
+
+  it('prints the refusal page when the shapes upload fails the whole batch', async () => {
+    const server = await serve();
+    const page = await postRaw(
+      `${server.url}/batch-validate`,
+      rawForm(
+        rawPart('shapes', 'a,b\n1,2\n', 'shapes.csv'),
+        rawPart('data', GOOD_DATA, 'good.ttl'),
+      ),
+    );
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain('The batch validation did not run.');
+    expect(html).toContain('shapes: shapes.csv');
+    expect(html).toContain('shapes: no-detector');
+    expect(html).not.toContain('<ol class="pg-batch">');
+
+    const api = await postRaw(
+      `${server.url}/api/batch-validate`,
+      rawForm(
+        rawPart('shapes', 'a,b\n1,2\n', 'shapes.csv'),
+        rawPart('data', GOOD_DATA, 'good.ttl'),
+      ),
+    );
+    expect(api.status).toBe(200);
+    const payload = (await api.json()) as { batchValidation: { ok: boolean } };
+    expect(payload.batchValidation.ok).toBe(false);
+  });
+
+  it('names each refusal of the batch validation route by name', async () => {
+    const server = await serve();
+
+    const plain = await fetch(`${server.url}/api/batch-validate`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain' },
+      body: SHAPES_TTL,
+    });
+    expect(plain.status).toBe(400);
+    expect(((await plain.json()) as { error: string }).error).toMatch(
+      /^multipart\/form-data refused: /,
+    );
+
+    const noShapesName = await postRaw(
+      `${server.url}/batch-validate`,
+      rawForm(rawPart('shapes', SHAPES_TTL), rawPart('data', GOOD_DATA, 'good.ttl')),
+    );
+    expect(noShapesName.status).toBe(400);
+    expect(await noShapesName.json()).toEqual({
+      error: 'the "shapes" field needs a filename',
+    });
+
+    const noDataName = await postRaw(
+      `${server.url}/batch-validate`,
+      rawForm(rawPart('shapes', SHAPES_TTL, 'shapes.ttl'), rawPart('data', GOOD_DATA)),
+    );
+    expect(noDataName.status).toBe(400);
+    expect(await noDataName.json()).toEqual({ error: 'the "data" field needs a filename' });
+
+    const twoShapes = await postRaw(
+      `${server.url}/api/batch-validate`,
+      rawForm(
+        rawPart('shapes', SHAPES_TTL, 'shapes.ttl'),
+        rawPart('shapes', SHAPES_TTL, 'again.ttl'),
+        rawPart('data', GOOD_DATA, 'good.ttl'),
+      ),
+    );
+    expect(twoShapes.status).toBe(400);
+    expect(await twoShapes.json()).toEqual({
+      error: 'the form carries more than one "shapes" part',
+    });
+
+    const noShapes = await postRaw(
+      `${server.url}/api/batch-validate`,
+      rawForm(rawPart('data', GOOD_DATA, 'good.ttl')),
+    );
+    expect(noShapes.status).toBe(400);
+    expect(await noShapes.json()).toEqual({ error: 'batch validation needs a "shapes" file' });
+
+    const noData = await postRaw(
+      `${server.url}/api/batch-validate`,
+      rawForm(rawPart('shapes', SHAPES_TTL, 'shapes.ttl')),
+    );
+    expect(noData.status).toBe(400);
+    expect(await noData.json()).toEqual({
+      error: 'batch validation needs at least one "data" file',
+    });
+
+    const many = Array.from({ length: MAX_BATCH_FILES + 1 }, (_unused, index) =>
+      rawPart('data', GOOD_DATA, `d${String(index)}.ttl`),
+    );
+    const past = await postRaw(
+      `${server.url}/api/batch-validate`,
+      rawForm(rawPart('shapes', SHAPES_TTL, 'shapes.ttl'), ...many),
+    );
+    expect(past.status).toBe(400);
+    expect(await past.json()).toEqual({
+      error: `batch validation carries more than ${String(MAX_BATCH_FILES)} data files`,
+    });
   });
 });
