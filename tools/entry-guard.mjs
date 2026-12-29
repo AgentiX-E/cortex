@@ -204,11 +204,13 @@ const PLAN = {
     // wiring): 42 files, 411,255 B (401 KiB); 401 x 1.08 = 433.08 KiB, recorded as 433. Round 204
     // added the three server-side SVG drawings (the shared SVG primitives, the SKOS concept tree,
     // the XTM topic map and the SHACL report) and the validation reading, view, page and routes:
-    // 48 files, 462,678 B (451 KiB); 451 x 1.08 = 487.08 KiB, recorded as 487.
+    // 48 files, 462,678 B (451 KiB); 451 x 1.08 = 487.08 KiB, recorded as 487. Round 208 added the
+    // stateless graph editor (the edit/diff module, the editor page renderer, the studio form and
+    // the routes): 52 files, 504,125 B (492 KiB); 492 x 1.08 = 531.36 KiB, recorded as 531.
     {
       entry: 'src/index.ts',
       portable: true,
-      budget: 487 * 1024,
+      budget: 531 * 1024,
     },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],

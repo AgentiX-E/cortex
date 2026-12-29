@@ -35,6 +35,7 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+import { parseNTriples } from '@agentix-e/cortex-core/ontology';
 import type { ExportFormatInfo, GraphInput } from '@agentix-e/cortex-io';
 import {
   createBuiltinRegistry,
@@ -67,6 +68,7 @@ import {
   renderValidationPage,
   renderChunksPage,
   renderBatchPage,
+  renderGraphEditPage,
   renderVocabularyPage,
   renderXtmPage,
 } from '../portal.js';
@@ -87,6 +89,7 @@ import {
   renderValidationFormPage,
   renderChunksFormPage,
   renderBatchFormPage,
+  renderGraphEditFormPage,
   renderXtmFormPage,
 } from '../studio.js';
 import { askKnowledge } from '../qa.js';
@@ -109,6 +112,8 @@ import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
 import { readValidation, readValidationReport } from '../validation.js';
 import { readChunks } from '../chunks.js';
+import { graphEditTextOf, readGraphEdit } from '../graph-edit.js';
+import type { GraphEdits } from '../graph-edit.js';
 import { convertUpload } from '../transfer.js';
 import {
   assertPortalBinding,
@@ -338,6 +343,69 @@ async function readBatchUploads(req: IncomingMessage): Promise<readonly BatchUpl
     throw new HttpProblem(400, `batch carries more than ${String(MAX_BATCH_FILES)} files`);
   }
   return files;
+}
+
+type GraphEditForm = {
+  readonly file?: { readonly fileName: string; readonly bytes: Uint8Array };
+  readonly graph: string;
+  readonly edits: GraphEdits;
+  readonly format: string;
+};
+
+/**
+ * Read the graph editor form: either one `file` upload or a `graph` text field (the hidden carrier
+ * of the result graph), plus repeated `remove` row numbers, an `add` textarea of N-Triples and an
+ * optional `format` (`html` or `turtle`). A non-multipart body, a duplicate file part, a file part
+ * without a filename, neither a file nor a graph field, a row number that is not a positive integer
+ * and an unknown format are each refused by name.
+ */
+async function readGraphEditForm(req: IncomingMessage): Promise<GraphEditForm> {
+  const parsed: MultipartReading = parseMultipart(
+    req.headers['content-type'],
+    new Uint8Array(await readBody(req)),
+  );
+  if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
+  let file: { fileName: string; bytes: Uint8Array } | undefined;
+  let graph: string | undefined;
+  let add = '';
+  let format = '';
+  const removeRows: number[] = [];
+  for (const part of parsed.parts) {
+    if (part.name === 'file') {
+      if (file !== undefined) {
+        throw new HttpProblem(400, 'the form carries more than one file field');
+      }
+      if (part.fileName === undefined || part.fileName.trim() === '') {
+        throw new HttpProblem(400, 'the "file" field needs a filename');
+      }
+      file = { fileName: part.fileName, bytes: part.bytes };
+    } else if (part.name === 'graph') {
+      graph = new TextDecoder('utf-8').decode(part.bytes);
+    } else if (part.name === 'add') {
+      add = new TextDecoder('utf-8').decode(part.bytes);
+    } else if (part.name === 'format') {
+      format = new TextDecoder('utf-8').decode(part.bytes).trim();
+    } else if (part.name === 'remove') {
+      const text = new TextDecoder('utf-8').decode(part.bytes).trim();
+      if (text === '') continue;
+      if (!/^[1-9][0-9]*$/.test(text)) {
+        throw new HttpProblem(400, `graph edit row "${text}" is not a positive integer`);
+      }
+      removeRows.push(Number(text));
+    }
+  }
+  if (file === undefined && graph === undefined) {
+    throw new HttpProblem(400, 'graph edit needs a "file" upload or a "graph" field');
+  }
+  if (format !== '' && format !== 'html' && format !== 'turtle') {
+    throw new HttpProblem(400, `graph edit format "${format}" is not html or turtle`);
+  }
+  return {
+    ...(file === undefined ? {} : { file }),
+    graph: graph ?? '',
+    edits: { removeRows, addTriples: add.trim() === '' ? [] : [add] },
+    format,
+  };
 }
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
@@ -728,6 +796,36 @@ export function createPlaygroundHandler(
       sendHtml(res, renderR2rmlPage(reading, lift));
       return;
     }
+    if (method === 'GET' && path === '/graph-edit') {
+      sendHtml(res, renderGraphEditFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/graph-edit') {
+      const form = await readGraphEditForm(req);
+      const reading =
+        form.file !== undefined
+          ? await readGraphEdit(form.file, form.edits, tenant)
+          : graphEditTextOf(form.graph, form.edits, tenant);
+      if (form.format === 'turtle') {
+        if (!reading.ok) {
+          const detail = reading.refusals
+            .map((refusal) => `${refusal.reason}: ${refusal.detail}`)
+            .join('; ');
+          throw new HttpProblem(422, `graph edit refused: ${detail}`);
+        }
+        const graph: GraphInput = { kind: 'graph', quads: parseNTriples(reading.resultText) };
+        const artifact = exportKnowledge(graph, 'turtle');
+        res.writeHead(200, {
+          'content-type': artifact.mediaType,
+          'content-disposition': 'attachment; filename="graph-edit.ttl"',
+          'x-cortex-export-format': artifact.format,
+        });
+        res.end(artifact.text);
+        return;
+      }
+      sendHtml(res, renderGraphEditPage(reading));
+      return;
+    }
     if (method === 'GET' && path === '/validate') {
       sendHtml(res, renderValidationFormPage());
       return;
@@ -784,6 +882,15 @@ export function createPlaygroundHandler(
     if (method === 'POST' && path === '/api/batch') {
       const files = await readBatchUploads(req);
       sendJson(res, 200, { batch: await readBatch(files, tenant) });
+      return;
+    }
+    if (method === 'POST' && path === '/api/graph-edit') {
+      const form = await readGraphEditForm(req);
+      const reading =
+        form.file !== undefined
+          ? await readGraphEdit(form.file, form.edits, tenant)
+          : graphEditTextOf(form.graph, form.edits, tenant);
+      sendJson(res, 200, { edit: reading });
       return;
     }
     if (method === 'POST' && path === '/api/chunks') {

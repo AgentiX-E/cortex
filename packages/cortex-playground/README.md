@@ -765,6 +765,30 @@ pairs, every value escaped and no chunk text inside the component tree. At most 
 capped at 1 MiB, `{ reading }`, a missing or blank name is 400 `chunks needs a non-blank name query
 parameter`); the studio navigation links to `/chunks`.
 
+## Graph editor
+
+`src/graph-edit.ts` edits an RDF graph without server state. `readGraphEdit(upload, edits, tenant?)`
+decodes one upload through the seven-syntax registry (Turtle, TriG, N-Triples, N-Quads, RDF/XML,
+JSON-LD, RDFa), folds the chunks to a graph (`graph-not-a-graph` otherwise), canonicalises the
+quads, validates every 1-based `remove` row (`row-out-of-range`), parses the `add` lines with the
+kernel's `parseNTriples` (`add-triple-invalid`), and reports the canonical diff: `{ ok: true,
+tenant, fileName, formatId, before, after, unchanged, removed, added, rows, resultText }` where
+each row carries its 1-based number and each triple its `subject`/`predicate`/`object` display
+text, and `resultText` is the result graph as N-Triples. `graphEditOf(input, edits, tenant?)` is
+the pure projection over one decoded input, `graphEditTextOf(text, edits, tenant?)` applies an edit
+to the N-Triples carrier the page posts back (`graph-invalid` on unparseable text), and
+`graphEditComponent` is the closed summary tree (counts, `edited` / `no change` and refusal badges;
+no triple text). `renderGraphEditPage` prints the summary, the removed and added lists and a
+no-script form over the result graph — one checkbox per numbered row (`MAX_GRAPH_ROWS` = 200 rows
+drawn, the rest stated), an `add` textarea, a hidden `graph` field holding the result and an
+`Answer` select (`html` result page or `turtle` download) — so edits compose without server state.
+`renderGraphEditFormPage` is the upload form and the studio navigation links to `/graph-edit`. The
+routes are `GET`/`POST /graph-edit` and `POST /api/graph-edit` (`{ edit }`); `format=turtle` answers
+`graph-edit.ttl` (`text/turtle`, attachment headers, `x-cortex-export-format`) and a refused edit
+answers 422. A non-multipart body, a duplicate file part, a file part without a filename, neither a
+file nor a graph field, a row number that is not a positive integer and an unknown format are each
+a named 400.
+
 ## Portal authentication
 
 `@agentix-e/cortex-playground/node` exports `authorizePortal`, `portalChallenge`,

@@ -49,6 +49,28 @@ function studioDocument(title: string, body: string): string {
 }
 
 /**
+ * Render the graph editor's upload form page: one multipart RDF upload that posts to
+ * `/graph-edit` and lands on the editor (numbered rows, add textarea, canonical diff).
+ */
+export function renderGraphEditFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>Graph editor</h1>' +
+    '<p class="pg-notes">Upload an RDF graph (Turtle, TriG, N-Triples, N-Quads, RDF/XML, ' +
+    'JSON-LD or RDFa) to remove numbered triples, add N-Triples lines and see the canonical diff; ' +
+    'the result downloads as Turtle; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/graph-edit" enctype="multipart/form-data">' +
+    '<p><label>Graph <input type="file" name="file" required></label></p>' +
+    '<p><button type="submit">Open graph editor</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — graph editor', body);
+}
+
+/**
  * Render the studio page: one upload form that prints the extraction reading and one convert form
  * that returns the exported artifact.
  */
@@ -105,7 +127,8 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/xtm">XTM topic map</a> · <a href="/clif">Common Logic</a> · ' +
     '<a href="/biopax">BioPAX</a> · <a href="/ruleml">RuleML</a> · ' +
     '<a href="/wikitext">Wikitext</a> · <a href="/dsn">DSN</a> · ' +
-    '<a href="/validate">SHACL validation</a> · <a href="/chunks">Chunks</a> · <a href="/batch">Batch</a></p></nav>' +
+    '<a href="/validate">SHACL validation</a> · <a href="/chunks">Chunks</a> · <a href="/batch">Batch</a> · ' +
+    '<a href="/graph-edit">Graph editor</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);
 }

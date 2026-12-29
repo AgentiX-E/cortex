@@ -80,6 +80,7 @@ export {
   renderShapesPage,
   renderUploadPage,
   renderValidationPage,
+  renderGraphEditPage,
   renderVocabularyPage,
   renderClifPage,
   renderXtmPage,
@@ -100,6 +101,7 @@ export {
   renderStudioErrorPage,
   renderStudioPage,
   renderValidationFormPage,
+  renderGraphEditFormPage,
   renderVocabularyFormPage,
   renderXtmFormPage,
 } from './studio.js';
@@ -425,4 +427,19 @@ export type {
 
 export { MAX_BATCH_FILES, batchComponent, readBatch } from './batch.js';
 export type { BatchReading, BatchUpload } from './batch.js';
+export {
+  MAX_GRAPH_ROWS,
+  graphEditComponent,
+  graphEditOf,
+  graphEditTextOf,
+  readGraphEdit,
+} from './graph-edit.js';
+export type {
+  GraphEditInput,
+  GraphEditReading,
+  GraphEditRow,
+  GraphEdits,
+  GraphEditTriple,
+  GraphEditUpload,
+} from './graph-edit.js';
 export { PORTAL_TENANT, portalTenant } from './tenant.js';

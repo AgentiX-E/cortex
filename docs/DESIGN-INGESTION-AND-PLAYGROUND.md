@@ -911,6 +911,7 @@ behind an HTTP Basic gate (round 205, §7.25) whose credentials may carry scopes
 | `POST /api/upload?name=…` | body bytes → `readUpload(name, bytes)` → `{ reading }`; a missing or blank name is 400 |
 | `POST /api/chunks?name=…` | body bytes → `readChunks(name, bytes)` → `{ reading }`; a missing or blank name is a named 400 (`chunks needs a non-blank name query parameter`) |
 | `POST /api/batch` | multipart form (one or more `file` parts) → `readBatch` → `{ batch }`; a non-multipart body, a part without a filename, an empty batch and a batch past 12 files are named 400s |
+| `POST /api/graph-edit` | the same graph editor form → `readGraphEdit` / `graphEditTextOf` → `{ edit }`; a non-multipart body, a duplicate file part, neither a file nor a graph field, a non-positive row number and an unknown format are named 400s |
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
 | `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
@@ -920,6 +921,8 @@ behind an HTTP Basic gate (round 205, §7.25) whose credentials may carry scopes
 | `POST /chunks` | multipart form (one `file` part) → `readChunks` → HTML chunk list (`renderChunksPage`) |
 | `GET /batch` | the no-script batch upload form page (`renderBatchFormPage`, `form-action 'self'`, one multi-file `file` input) |
 | `POST /batch` | multipart form (one or more `file` parts) → `readBatch` → HTML batch list (`renderBatchPage`) |
+| `GET /graph-edit` | the no-script graph editor upload form page (`renderGraphEditFormPage`, `form-action 'self'`, one `file` input) |
+| `POST /graph-edit` | multipart form (one `file` upload or a `graph` carrier field, repeated `remove` row numbers, an `add` N-Triples textarea and an optional `format`) → `readGraphEdit` / `graphEditTextOf` → HTML editor/result page (`renderGraphEditPage`); `format=turtle` answers `graph-edit.ttl` (422 on a refused edit) |
 | `POST /convert` | multipart form (`file`, optional `format`, `variant`) → `convertUpload` → the export artifact inline, or a 422 HTML refusal page (`renderStudioErrorPage`) for a refusal, unknown format, wrong input kind or wrong variant |
 | `GET /vocabulary` | the no-script SKOS vocabulary form page (`renderVocabularyFormPage`, `form-action 'self'`) |
 | `POST /vocabulary` | multipart form (one `file` part) → `readVocabulary` → HTML vocabulary page (`renderVocabularyPage`) |
@@ -2013,6 +2016,40 @@ headers.
 **What this is still not.** The report is serialised only in Turtle and JSON-LD (the portal's two
 RDF exporters), not RDF/XML or N-Quads; there is no SPARQL endpoint and no persisted report history.
 
+### 7.32 Stateless graph editor, as wired in round 208
+
+The portal is script-free, so an editor cannot keep an uploaded graph in a browser variable between
+two requests. It carries the graph instead: `src/graph-edit.ts` folds the decoded chunks with
+`toExportInput` (a non-graph upload is refused `graph-not-a-graph`), canonicalises the quads with
+`canonicalQuads`, validates every 1-based `remove` row against `1..before` (`row-out-of-range`),
+parses the `add` textarea with the kernel's `parseNTriples` (`add-triple-invalid` on a bad line),
+and computes the canonical set difference over `quadKey`: `before`, `after`, `unchanged`,
+`removed`, `added`, numbered `rows` of the result and the result graph as N-Triples
+(`resultText`). `graphEditOf` is the pure projection over one decoded input, `graphEditTextOf`
+reads the N-Triples carrier the page posts back (`graph-invalid` on unparseable text), and
+`readGraphEdit` decodes one RDF upload through the same seven-syntax registry the validation page
+uses (Turtle, TriG, N-Triples, N-Quads, RDF/XML, JSON-LD, RDFa) and applies the edit. A blank name
+or a non-`Uint8Array` body throws; everything a user can get wrong is a refusal reading.
+
+`renderGraphEditPage` prints the closed summary component (`graphEditComponent`: format, before,
+after, removed, added, unchanged, an `edited` / `no change` badge and a `no refusals` or refusal
+badges, no triple text in the tree), the removed and added lists of the last edit, and a no-script
+form over the result graph: one checkbox per numbered row (`MAX_GRAPH_ROWS = 200` rows drawn, with
+the count left out stated), an `add` textarea, a hidden `graph` field holding `resultText` and an
+`Answer` select (`html` result page or `turtle` download). Posting the form applies the next edit
+to that carrier, so edits compose without server state; `format=turtle` exports the result through
+`exportKnowledge` as `graph-edit.ttl` (`text/turtle`, `Content-Disposition: attachment`,
+`x-cortex-export-format`), answering 422 when the edit is refused. `GET /graph-edit`,
+`POST /graph-edit` and `POST /api/graph-edit` (`{ edit }`) are wired in the server; the studio
+navigation links to `/graph-edit`. Every 400 path of the form reader is named: a non-multipart
+body, a duplicate `file` part, a `file` part without a filename, neither a `file` nor a `graph`
+field, a `remove` value that is not a positive integer, and a `format` other than `html`/`turtle`.
+
+**What this is still not.** The editor works on triples only (no RDF-star triple terms are
+authored, though parsed ones round-trip), has no blank-node relabelling, no named-graph selector
+(TriG graph labels are folded by the export transfer), no undo history and no persistence; the
+result is downloaded or carried forward in the form, never stored.
+
 ## 8. What we deliberately do not replicate
 
 1. Product shells of competitors (four subsystems, nine client adapters, deployment orchestration).
@@ -2994,3 +3031,31 @@ question is the portal's floor until the LLM proposer path is wired.
   58 files / 542,305 B; `install-smoke` 7 packages 1,617 files / 6,393 KiB (playground 183 files
   / 394 KiB); `coverage:gate` passes on four dimensions (503 files gated, 29 exempt);
   `docs:crosscheck` and `pnpm check` are the closing gates.
+
+## 28. Status after round 208
+
+- Packages: `cortex-playground` — 630 tests in 64 test files; new module `src/graph-edit.ts`
+  (`MAX_GRAPH_ROWS`, `graphEditOf`, `graphEditTextOf`, `readGraphEdit`, `graphEditComponent`) at
+  100/100/100/100 and `src/node/server.ts` at 100/100/100/100; new tests
+  `graph-edit.test.ts` (13) and `graph-edit-routes.test.ts` (9); `cortex-core` unchanged at 2,740
+  tests in 115 files; `cortex-io` unchanged at 1,108 tests in 76 files.
+- Stateless graph editor: `readGraphEdit` decodes an RDF upload through the seven-syntax registry,
+  validates 1-based `remove` rows, parses N-Triples additions with `parseNTriples`, and reports
+  the canonical diff (`before`, `after`, `unchanged`, `removed`, `added`, numbered `rows`) plus
+  the N-Triples carrier `resultText`; `graphEditTextOf` applies an edit to the carrier posted back
+  by the page. Routes `GET`/`POST /graph-edit` and `POST /api/graph-edit` (`{ edit }`), with
+  `format=turtle` answering `graph-edit.ttl` (422 on a refused edit) and the studio navigation
+  linking `/graph-edit`.
+- Acceptance matrix: `U1` advanced to 19 portal GET pages (19/19 answer 200, `/graph-edit` added
+  to `tools/portal-coverage.mjs`); `F1` stays 42 built-in input formats; matrix 49 rows: 43 pass /
+  3 aim / 2 accept / 1 unrun.
+- E0 correction: `cortex-docs/docs/ANALYSIS-E0-MR-RERANK-OFFLINE.md` now records that the naive
+  deterministic counting/summing guard was already measured and refuted (`mr-plan-refuted.md`:
+  COUNT -14, SUM -28), so the paid arm is withheld and the budget is not spent on a refuted
+  direction; the residual MR failure is semantic enumeration, not arithmetic.
+- Gates: export census 3,659 exports / 2,156 with a non-test caller / 1,503 orphans in 34 groups
+  (`termText` retired because `graph-edit.ts` calls it; three new names recorded: `GraphEditInput`,
+  `GraphEditUpload`, `graphEditOf`); `entry-guard` holds the playground root entry at 52 files /
+  504,125 B against 531 KiB (re-based by the 1.08 rule) and the `./node` entry at 59 files /
+  562,424 B; `install-smoke` 7 packages 1,620 files / 6,406 KiB (playground 186 files / 407 KiB); `coverage:gate` passes on four
+  dimensions; `docs:crosscheck` and `pnpm check` are the closing gates.

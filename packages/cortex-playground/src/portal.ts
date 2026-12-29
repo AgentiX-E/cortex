@@ -95,6 +95,8 @@ import type { BatchReading } from './batch.js';
 import { uploadComponent } from './upload.js';
 import { CHUNK_TEXT_PREVIEW, MAX_CHUNK_ROWS, chunksComponent, previewChunkText } from './chunks.js';
 import type { ChunkField, ChunkRow, ChunksReading } from './chunks.js';
+import { MAX_GRAPH_ROWS, graphEditComponent } from './graph-edit.js';
+import type { GraphEditReading, GraphEditRow, GraphEditTriple } from './graph-edit.js';
 import type { UploadReading, UploadRefusal } from './upload.js';
 import { vocabularyComponent } from './vocabulary-view.js';
 import type {
@@ -1847,4 +1849,87 @@ export function renderBatchPage(reading: BatchReading): string {
     `<ol class="pg-batch">${reading.files.map(batchItem).join('')}</ol>` +
     '</main>';
   return documentOf('Cortex playground — batch', body);
+}
+
+function graphTripleItem(triple: GraphEditTriple, marker: string): string {
+  return (
+    `<li class="pg-graph-change">${marker} ` +
+    `<code>${escapeHtml(triple.subject)}</code> ` +
+    `<code>${escapeHtml(triple.predicate)}</code> ` +
+    `<code>${escapeHtml(triple.object)}</code></li>`
+  );
+}
+
+function graphRowItem(row: GraphEditRow): string {
+  return (
+    '<li class="pg-graph-row"><label>' +
+    `<input type="checkbox" name="remove" value="${String(row.row)}"> ` +
+    `<span class="pg-graph-index">${String(row.row)}</span> ` +
+    `<code>${escapeHtml(row.subject)}</code> ` +
+    `<code>${escapeHtml(row.predicate)}</code> ` +
+    `<code>${escapeHtml(row.object)}</code></label></li>`
+  );
+}
+
+/**
+ * Render one graph edit reading to HTML: the closed summary panel, the canonical diff of the last
+ * edit (removed and added triples), and a no-script editor form over the result graph — one
+ * checkbox per numbered row, a textarea for added N-Triples, the result graph carried in a hidden
+ * `graph` field and an answer select (result page or Turtle download). At most
+ * {@link MAX_GRAPH_ROWS} rows are drawn and the page states how many were left out; every triple
+ * term is escaped.
+ */
+export function renderGraphEditPage(reading: GraphEditReading): string {
+  const view = renderComponent(graphEditComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the graph edit view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The graph was not edited.</p>' + refusalList(reading.refusals);
+  } else {
+    const removed =
+      reading.removed.length === 0
+        ? ''
+        : `<h2>Removed</h2><ul class="pg-graph-removed">${reading.removed
+            .map((triple) => graphTripleItem(triple, '-'))
+            .join('')}</ul>`;
+    const added =
+      reading.added.length === 0
+        ? ''
+        : `<h2>Added</h2><ul class="pg-graph-added">${reading.added
+            .map((triple) => graphTripleItem(triple, '+'))
+            .join('')}</ul>`;
+    const drawn = reading.rows.slice(0, MAX_GRAPH_ROWS);
+    const truncated =
+      reading.rows.length > drawn.length
+        ? `<p class="pg-notes">showing the first ${String(drawn.length)} of ${String(reading.rows.length)} row(s).</p>`
+        : '';
+    const rows =
+      reading.rows.length === 0
+        ? '<p class="pg-empty">The graph has no triples yet; add N-Triples lines to start it.</p>'
+        : `<ol class="pg-graph-rows">${drawn.map(graphRowItem).join('')}</ol>`;
+    const editor =
+      '<section class="pg-panel">' +
+      '<h2>Edit the graph</h2>' +
+      '<form method="post" action="/graph-edit" enctype="multipart/form-data">' +
+      `<input type="hidden" name="graph" value="${escapeHtml(reading.resultText)}">` +
+      rows +
+      truncated +
+      '<p><label>Add triples (N-Triples, one per line) ' +
+      '<textarea name="add" rows="3" cols="60"></textarea></label></p>' +
+      '<p><label>Answer <select name="format">' +
+      '<option value="html">Result page</option>' +
+      '<option value="turtle">Turtle download</option>' +
+      '</select></label></p>' +
+      '<p><button type="submit">Apply edits</button></p>' +
+      '</form></section>';
+    content = removed + added + editor;
+  }
+  const body =
+    '<main class="pg-portal">' + `<h1>Graph editor</h1>${file}${view.html}${content}` + '</main>';
+  return documentOf(`Cortex playground — graph edit: ${reading.fileName}`, body);
 }
