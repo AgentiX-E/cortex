@@ -201,11 +201,14 @@ const PLAN = {
     // the page renderer, the studio form and the route wiring): 38 files, 376,437 B (367 KiB);
     // 367 x 1.08 = 396.4 KiB, recorded as 396. Round 203 added the Wikitext and DSN inspections
     // (two projections, two view components, two page renderers, two studio forms and the route
-    // wiring): 42 files, 411,255 B (401 KiB); 401 x 1.08 = 433.08 KiB, recorded as 433.
+    // wiring): 42 files, 411,255 B (401 KiB); 401 x 1.08 = 433.08 KiB, recorded as 433. Round 204
+    // added the three server-side SVG drawings (the shared SVG primitives, the SKOS concept tree,
+    // the XTM topic map and the SHACL report) and the validation reading, view, page and routes:
+    // 48 files, 462,678 B (451 KiB); 451 x 1.08 = 487.08 KiB, recorded as 487.
     {
       entry: 'src/index.ts',
       portable: true,
-      budget: 433 * 1024,
+      budget: 487 * 1024,
     },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],

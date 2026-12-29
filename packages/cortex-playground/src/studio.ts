@@ -104,7 +104,8 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/rif">RIF rules</a> · <a href="/swrl">SWRL rules</a> · ' +
     '<a href="/xtm">XTM topic map</a> · <a href="/clif">Common Logic</a> · ' +
     '<a href="/biopax">BioPAX</a> · <a href="/ruleml">RuleML</a> · ' +
-    '<a href="/wikitext">Wikitext</a> · <a href="/dsn">DSN</a></p></nav>' +
+    '<a href="/wikitext">Wikitext</a> · <a href="/dsn">DSN</a> · ' +
+    '<a href="/validate">SHACL validation</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);
 }
@@ -373,4 +374,28 @@ export function renderStudioErrorPage(detail: string): string {
     '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — conversion refused', body);
+}
+
+/**
+ * Render the SHACL validation form page: two multipart file fields (`shapes` and `data`) that post
+ * to `/validate` and land on the rendered validation report. Both files are required by the form;
+ * the server names whichever one is missing.
+ */
+export function renderValidationFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>SHACL validation</h1>' +
+    '<p class="pg-notes">Upload a SHACL shapes graph and an RDF data graph (Turtle, TriG, ' +
+    'N-Triples, N-Quads, RDF/XML, JSON-LD or RDFa) to validate the data against the shapes; the ' +
+    'report shows every result and the focus census; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/validate" enctype="multipart/form-data">' +
+    '<p><label>Shapes graph <input type="file" name="shapes" required></label></p>' +
+    '<p><label>Data graph <input type="file" name="data" required></label></p>' +
+    '<p><button type="submit">Validate</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — SHACL validation', body);
 }

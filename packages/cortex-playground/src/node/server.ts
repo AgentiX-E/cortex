@@ -62,6 +62,7 @@ import {
   renderR2rmlPage,
   renderShapesPage,
   renderUploadPage,
+  renderValidationPage,
   renderVocabularyPage,
   renderXtmPage,
 } from '../portal.js';
@@ -79,6 +80,7 @@ import {
   renderStudioErrorPage,
   renderStudioPage,
   renderVocabularyFormPage,
+  renderValidationFormPage,
   renderXtmFormPage,
 } from '../studio.js';
 import { askKnowledge } from '../qa.js';
@@ -99,6 +101,7 @@ import { readDsn } from '../dsn.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
+import { readValidation } from '../validation.js';
 import { convertUpload } from '../transfer.js';
 import { parseMultipart } from './multipart.js';
 import type { MultipartPart, MultipartReading } from './multipart.js';
@@ -239,6 +242,39 @@ function requireUploadFile(form: StudioForm): { fileName: string; bytes: Uint8Ar
     throw new HttpProblem(400, 'the "file" field needs a filename');
   }
   return { fileName: form.file.fileName, bytes: form.file.bytes };
+}
+
+/**
+ * Read the two-file validation form: one multipart body carrying a `shapes` file and a `data`
+ * file. Parts under other names (a text field a browser adds) are ignored; a repeated file part,
+ * a part without a filename and a missing file are each refused by name.
+ */
+async function readValidationUploads(req: IncomingMessage): Promise<{
+  shapes: { fileName: string; bytes: Uint8Array };
+  data: { fileName: string; bytes: Uint8Array };
+}> {
+  const parsed: MultipartReading = parseMultipart(
+    req.headers['content-type'],
+    new Uint8Array(await readBody(req)),
+  );
+  if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
+  const found = new Map<string, { fileName: string; bytes: Uint8Array }>();
+  for (const part of parsed.parts) {
+    if (part.name !== 'shapes' && part.name !== 'data') continue;
+    if (part.fileName === undefined || part.fileName.trim() === '') {
+      throw new HttpProblem(400, `the "${part.name}" field needs a filename`);
+    }
+    if (found.has(part.name)) {
+      throw new HttpProblem(400, `the form carries more than one "${part.name}" part`);
+    }
+    found.set(part.name, { fileName: part.fileName, bytes: part.bytes });
+  }
+  const shapes = found.get('shapes');
+  const data = found.get('data');
+  if (shapes === undefined || data === undefined) {
+    throw new HttpProblem(400, 'validation needs both a "shapes" file and a "data" file');
+  }
+  return { shapes, data };
 }
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
@@ -581,6 +617,15 @@ export function createPlaygroundHandler(
       sendHtml(res, renderR2rmlPage(reading, lift));
       return;
     }
+    if (method === 'GET' && path === '/validate') {
+      sendHtml(res, renderValidationFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/validate') {
+      const files = await readValidationUploads(req);
+      sendHtml(res, renderValidationPage(await readValidation(files.shapes, files.data)));
+      return;
+    }
     if (method === 'GET' && path === '/api/capabilities') {
       sendJson(res, 200, { tiles });
       return;
@@ -723,6 +768,12 @@ export function createPlaygroundHandler(
       }
       const reading = await readDsn(name, new Uint8Array(await readBody(req)));
       sendJson(res, 200, { dsn: reading });
+      return;
+    }
+    if (method === 'POST' && path === '/api/validate') {
+      const files = await readValidationUploads(req);
+      const validation = await readValidation(files.shapes, files.data);
+      sendJson(res, 200, { validation });
       return;
     }
     if (method === 'POST' && path === '/api/r2rml') {

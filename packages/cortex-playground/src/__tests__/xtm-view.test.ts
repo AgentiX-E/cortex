@@ -208,6 +208,12 @@ describe('renderXtmPage', () => {
     expect(html).toContain('<li>&lt;#rt2&gt; → subject identifier &lt;urn:p2&gt;</li>');
     expect(html.match(/<dt>scope<\/dt>/g)).toHaveLength(1);
     expect(html).not.toContain('<script');
+    expect(html).toContain('<figure class="pg-figure"><svg xmlns="http://www.w3.org/2000/svg"');
+    expect(html).toContain(
+      '<figcaption>Topic map: 2 of 2 topic(s) and 0 of 2 association(s) drawn. ' +
+        '2 element(s) not drawn (caps: 24 topics, 24 associations). ' +
+        '2 role(s) name a topic this drawing does not carry.</figcaption></figure>',
+    );
   });
 
   it('shows empty states for a document without topics or associations', () => {
@@ -217,6 +223,7 @@ describe('renderXtmPage', () => {
     expect(empty).not.toContain('<h2>Topic map</h2>');
     expect(empty).not.toContain('<h2>Topics</h2>');
     expect(empty).not.toContain('<h2>Associations</h2>');
+    expect(empty).not.toContain('<figure');
 
     const docOnly = renderXtmPage(
       readingOf([

@@ -37,6 +37,7 @@ export const PORTAL_PAGES = Object.freeze([
   '/ruleml',
   '/wikitext',
   '/dsn',
+  '/validate',
   '/cards',
 ]);
 

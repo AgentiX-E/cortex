@@ -5,10 +5,10 @@ idempotent human approvals, the AG-UI run surface that carries an approval pause
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
 person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
-warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway and RuleML rule inspection views, an upload-to-export conversion route,
+warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext page and DSN descriptor inspection views, server-side SVG drawings (a SKOS concept tree, an XTM topic map and a SHACL validation report), a two-file SHACL validation page, an upload-to-export conversion route,
 and — on the `./node` subpath — a file backed approval queue and card store plus an HTTP/SSE server
 that serves the capability map, upload readings, the memory-card replica, knowledge questions,
-ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway and RuleML rule readings, upload conversion
+ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext and DSN readings, the SHACL validation report, upload conversion
 and the two approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
@@ -206,7 +206,7 @@ SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` 
 uploaded CSV tables to triples) and `POST /api/r2rml?name=` answers `{r2rml}`; `GET`/`POST /okf`
 serve the OKF concept page (form and multipart result) and `POST /api/okf?name=` answers `{okf}`; `GET`/`POST /rif`
 serve the RIF rules page (form and multipart result) and `POST /api/rif?name=` answers `{rif}`; `GET`/`POST /swrl`
-serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`; `GET`/`POST /wikitext` serve the Wikitext page (form and multipart result) and `POST /api/wikitext?name=` answers `{wikitext}`; `GET`/`POST /dsn` serve the DSN descriptor page (form and multipart result) and `POST /api/dsn?name=` answers `{dsn}`. The root
+serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`; `GET`/`POST /wikitext` serve the Wikitext page (form and multipart result) and `POST /api/wikitext?name=` answers `{wikitext}`; `GET`/`POST /dsn` serve the DSN descriptor page (form and multipart result) and `POST /api/dsn?name=` answers `{dsn}`; `GET`/`POST /validate` serve the SHACL validation form (multipart `shapes` and `data` fields) and the rendered validation report, and `POST /api/validate` answers `{validation}` from the same two-file multipart body. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -688,3 +688,64 @@ portal routes are `GET`/`POST /dsn` (multipart `file`) and `POST /api/dsn?name=`
 name 400 `dsn needs a non-blank name query parameter`); the studio navigation links to `/dsn`.
 The page never shows a credential value, and the JSON API omits the value of every secret
 parameter for the same reason. It does not connect to or validate a data source.
+
+## Server-side SVG drawings
+
+Three portal views carry a server-rendered SVG drawing: the SKOS vocabulary page draws the concept
+tree, the XTM topic-map page draws the ring of topics and associations, and the SHACL validation
+report page draws one result row per `sh:result`. The portal is script-free by contract (one static
+document under a denying CSP), so each drawing is plain markup computed on the server: no layout
+engine, no canvas, no client graph library, and the same reading produces the same bytes. Each
+`<svg>` carries `role="img"`, `focusable="false"`, a `<title>` and a `<desc>` wired by
+`aria-labelledby` -- the W3C WAI pattern for an inline SVG image -- and every label is drawn as
+`<text>`, not as a path.
+
+`src/svg.ts` holds the shared primitives: `escapeHtml` (from `components.ts`) for every source
+text, `numberText(value)` (finite, at most one decimal place, throws on a non-finite coordinate),
+`fitText(text, width)` (cuts on a code point boundary with an ellipsis at a fixed 6.4-unit glyph
+advance, never splitting a surrogate pair), `localName(iri)`, and `svgDocument(options)` which
+validates a lower-case document id and positive dimensions and writes the accessible frame.
+`src/vocabulary-svg.ts` (`vocabularyTreeSvg`) draws an indented tree of the `broader` edges: roots
+and siblings order by label then IRI, a concept with a resolved parent is never a root, a concept
+reached through several parents is placed under the first parent the traversal reaches (later edges
+count as `skippedLinks`), a broader cycle starts at its first concept in order, self-links and
+unresolved parents are counted, a deprecated concept gets `pg-svg-node-deprecated`, and at most
+`MAX_TREE_CONCEPTS` (48) concepts are drawn. `src/xtm-svg.ts` (`xtmMapSvg`) places up to
+`MAX_MAP_TOPICS` (24) topics on an ellipse using a fixed 24-slot unit-circle table (no `Math.cos`,
+which is not byte-identical across engines), resolves association players by topic id, subject
+identifier or subject locator, draws one diamond per association at the centroid of its resolved
+players with an edge and role label per player, counts unresolved roles, skips an association with
+no resolved player, and caps associations at `MAX_MAP_ASSOCIATIONS` (24). Each drawing returns a
+view carrying its caption -- counts, caps, skips and unresolved references -- printed as the
+figure's `<figcaption>` and as the SVG description, so a drawing is never presented as complete
+when it is not.
+
+## SHACL validation report
+
+`src/validation.ts` validates one data graph against one shapes graph through the kernel's
+`readShapesGraph` and `validateShapes`. A shapes upload in Turtle is detected as the `shacl` format
+by the full registry and decoded into shape chunks rather than triples, so `readValidation` decodes
+both uploads through the RDF syntax table only (Turtle, TriG, N-Triples, N-Quads, RDF/XML, JSON-LD,
+RDFa) and folds the chunks back to graphs with the export transfer mapping. An upload the syntax
+table refuses keeps the ingest reason prefixed `shapes:` or `data:` with its file name; a decoded
+input that is not an RDF graph is refused by name (`shapes-not-a-graph`, `data-not-a-graph`).
+`validationOf(shapes, data)` is the pure projection: `{ ok: true, shapesFileName, dataFileName,
+shapesFormat, dataFormat, shapeCount, ignored, conforms, results, focusCensus }`, where every
+result carries the kernel's focus node, optional path and value, constraint component, severity,
+source shape and optional message printed by `termText` (IRI verbatim, `_:label` for a blank node,
+quoted literals with `@lang` or `^^datatype` and no suffix for `xsd:string`, triple terms in
+`<< s p o >>`), and `focusCensus` is sorted by shape id. `validationComponent` draws the closed
+summary (formats, shapes, results, focus nodes, unread predicates, the verdict badge and the unread
+predicate badge, or the refusal badges) and `renderValidationPage` prints the drawing, every result
+item, the focus census and the unread `sh:` predicates this build did not interpret. The portal
+routes are `GET`/`POST /validate` (multipart `shapes` and `data` files; a non-multipart body, a
+missing filename, a repeated part or a missing file is a named 400) and `POST /api/validate`
+answering `{ validation }`; the studio navigation links to `/validate`.
+
+`src/validation-svg.ts` (`validationReportSvg`, `MAX_REPORT_RESULTS` = 20) draws the report: the
+kernel's verdict as a header, one row per result with the focus node, result and source-shape
+columns and connectors, severity colouring (`pg-svg-violation`, `pg-svg-warning`, `pg-svg-info`, a
+neutral `pg-svg-other` for any other severity) that never changes the verdict, a conforming
+single-box frame for a report with no result, and a "showing the first N of M" line when the cap
+cuts the list. The caption states the result and focus-node counts, the shape count, the cap and
+the number of unread shape predicates.

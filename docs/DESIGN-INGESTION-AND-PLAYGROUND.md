@@ -948,6 +948,9 @@ default) and returns `{ url, port, close }`. Routes:
 | `POST /dsn` | multipart form (one `file` part) → `readDsn` → HTML DSN descriptor page (`renderDsnPage`) |
 | `POST /api/wikitext?name=…` | body bytes → `readWikitext(name, bytes)` → `{ wikitext }`; a missing or blank name is 400 (`wikitext needs a non-blank name query parameter`) |
 | `POST /api/dsn?name=…` | body bytes → `readDsn(name, bytes)` → `{ dsn }`; a missing or blank name is 400 (`dsn needs a non-blank name query parameter`) |
+| `GET /validate` | the no-script SHACL validation form page (`renderValidationFormPage`, `form-action 'self'`, two file inputs `shapes` and `data`) |
+| `POST /validate` | multipart form (one `shapes` file and one `data` file) → `readValidation` → HTML validation report page (`renderValidationPage`) |
+| `POST /api/validate` | multipart form (one `shapes` file and one `data` file) → `readValidation` → `{ validation }`; a missing filename, a duplicate part, a missing part or a non-multipart body is a named 400 |
 
 Both approval routes answer `content-type: text/event-stream`, with one `data: <event>` line per
 event, LF framing and the response closed after the terminal event — the framing of the AG-UI HTTP
@@ -1675,6 +1678,116 @@ credential key list is a fixed normalised-name pattern rather than a per-driver 
 or quoted secrets are withheld by position rather than decoded, and the three claimed forms are a
 subset of the driver-specific connection syntaxes in the wild; the page does not probe a data
 source or show connection diagnostics.
+
+### 7.21 Server-side SVG primitives and the SKOS concept tree, as wired in round 204
+
+**Why the drawings are server-rendered.** The portal is script-free by contract — every page is
+one static document under a denying Content Security Policy — so a diagram cannot be a client-side
+graph library, a canvas or a layout engine. Three diagrams (the SKOS concept tree, the XTM topic
+map, the SHACL validation report) are therefore generated on the server as static SVG. That keeps
+the contract and adds two properties a browser renderer does not have: the same reading always
+produces byte-identical markup, and the picture is present in the page source a reader or a test
+can inspect. No layout package was added: `dagre@0.8.5`, `@dagrejs/dagre@3.1.5`,
+`d3-hierarchy@3.1.3` and `elkjs@0.12.2` were measured (sizes, ESM packaging, determinism of their
+coordinate output) and all four were rejected in favour of ~1,100 lines of layout code that is
+deterministic by construction.
+
+**Shared primitives.** `src/svg.ts` holds only the parts that would otherwise be copied three
+times: `numberText(value)` (finite only, at most one decimal place, throws
+`svg coordinates must be finite, received …` instead of writing `NaN`), `fitText(text, width)` (a
+fixed 6.4-unit average glyph advance, truncation at code-point boundaries with a trailing `…`),
+`localName(iri)` and `svgDocument(options)` (the `<svg role="img" aria-labelledby="…-title …-desc"
+focusable="false" class="pg-svg" viewBox="0 0 W H">` frame with `<title>` and `<desc>`; the id must
+match `/^[a-z][a-z0-9-]*$/` and the dimensions must be positive). Every interpolated value passes
+`escapeHtml`; the emitted markup has no script, no event handler, no external reference and no
+`href`. Each node group also carries its own `<title>` with the untruncated text, the way visual
+graphs give a hover reading.
+
+**The SKOS concept tree.** `src/vocabulary-svg.ts` (`vocabularyTreeSvg`, `MAX_TREE_CONCEPTS = 48`)
+lays out one indented row per concept in label order (preferred label, then notation, then the IRI
+local name, ties broken by IRI), 18 units per level, 22 per row, a 200×16 node box, an elbow edge
+from the parent row to a child, and a `pg-svg-node-deprecated` class on a deprecated concept. Concepts
+with no resolved broader parent are the roots; a concept with a resolved parent is never a root
+even when its label sorts before the parent's, and a second pass then places whatever the first
+pass could not reach (cycles and subtrees of cycles) so nothing is silently dropped. Self-referencing
+broaders are counted in `skippedLinks`, missing broader targets in `unresolvedParents`, a concept
+with more than one resolvable broader is placed under the first and its other links counted, and a
+duplicate broader link is ignored. The view carries `placed`, `total`, `truncated`, `roots`,
+`maxDepth`, `skippedLinks`, `unresolvedParents` and a caption that states every shortfall; a
+refused upload or a vocabulary with no concepts returns `undefined` and the page prints no figure.
+The vocabulary page now draws the figure above its concept cards, with the caption as its
+`<figcaption>`.
+
+### 7.22 The XTM topic map as a server-rendered SVG, as wired in round 204
+
+`src/xtm-svg.ts` (`xtmMapSvg`, `MAX_MAP_TOPICS = 24`, `MAX_MAP_ASSOCIATIONS = 24`) draws a topic
+map as topics on an ellipse (`WIDTH = 640`, `HEIGHT = 420`, centre 320/200, radii 232/156), one
+diamond of radius 7 per association at the centroid of the players it resolved to, an edge from
+the diamond to each player with the role type at 58% of the edge, and the association type on the
+diamond. Topic properties (names, occurrences, variants) stay in the cards below the picture.
+The ring uses a literal table of 24 unit-circle points 15° apart instead of `Math.cos`: a cosine
+differs in the last bit between JavaScript runtimes and a byte-identical reading cannot rest on
+that; `n` topics take every `24 / n`-th slot. A player resolves by topic id, subject identifier
+or subject locator against the placed topics; an unresolved role is counted in `unresolvedRoles`
+and not drawn, and an association with no resolved player is skipped. A topic's display label
+falls back name → id → si → sl → `topic N`. Caps, skips and unresolved roles are stated in the
+caption and the description; a refused upload or an empty topic map returns `undefined`. The XTM
+page draws the figure with its caption above the topic cards.
+
+### 7.23 SHACL validation page and report drawing, as wired in round 204
+
+**Decoding both uploads through the RDF syntax table only.** `src/validation.ts` does not use the
+`shacl` decoder: an upload that is a SHACL shapes graph in Turtle is detected as `shacl` and
+projected into shape chunks, not triples, while a validator needs the quads. `RDF_REGISTRY` holds
+the seven RDF syntax adapters (Turtle, TriG, N-Triples, N-Quads, RDF/XML, JSON-LD, RDFa), and
+`readValidation(shapes, data)` decodes each upload through it, folds each chunk list back to a
+graph with `toExportInput` and hands the pair to the kernel's `readShapesGraph` / `validateShapes`
+(`cortex-core/ontology`). A blank name or a non-`Uint8Array` body throws; an upload the syntax table
+refuses keeps its refusal prefixed `shapes: ` or `data: ` with the file name; chunks that fold to a
+table or to nothing become `shapes-not-a-graph` / `data-not-a-graph`. The validation itself cannot
+refuse: the kernel returns a report for every pair of graphs. `validationOf(shapes, data)` is the
+pure half for already-decoded inputs.
+
+**The reading.** `{ ok: true, shapesFileName, dataFileName, shapesFormat, dataFormat, shapeCount,
+ignored, conforms, results, focusCensus }` — the kernel's verdict and `sh:result` list unchanged,
+each result projected to display strings with `termText` (IRI verbatim, blank node `_:label`,
+literal `"value"` plus `@lang` or `^^datatype` with no suffix for `xsd:string`, triple term
+`<< s p o >>`), plus `focusCensus` sorted by code point. `ignored` keeps the `sh:` predicates the
+shapes graph declared that this build does not interpret, and the page prints them under
+`Unread shape predicates` so a report over the readable part is never presented as complete.
+
+**The report drawing.** `src/validation-svg.ts` (`validationReportSvg`, `MAX_REPORT_RESULTS = 20`)
+draws one row per result: three columns (focus node 150 wide at x=12, `component · severity` 268
+wide at x=204, source shape 154 wide at x=514), connectors between them, the result cell coloured
+by severity (`Violation` / `Warning` / `Info`, any other severity neutral) while the kernel's
+`conforms` verdict is printed unchanged. Row height 36, box height 22, top at y=44; a zero-result
+report draws the verdict in a 92-high frame; beyond 20 results the height is
+`44 + 20 × 36 + 12 + 18 = 794` and a final line states “showing the first N of M result(s)”. The
+row `<title>` is `focus | component | severity | shape`, and the caption and description state
+result, focus-node and unread-predicate counts. `src/validation-view.ts` (`validationComponent`)
+is the closed summary tree: formats, shape and result counts, focus-node count, unread-predicate
+count, a `conforms` or `N result(s)` badge and one badge per refusal; source text (focus nodes,
+paths, values, shape ids, messages) never enters the tree and is escaped at the page.
+
+**Routes and navigation.** `GET /validate` renders the no-script two-file form page
+(`renderValidationFormPage`, `STUDIO_CSP` with `form-action 'self'`), and `renderStudioPage()`
+links to it. `POST /validate` reads a multipart form with exactly one `shapes` part and one `data`
+part and answers the rendered page; `POST /api/validate` reads the same form and answers
+`{ validation }`. A non-multipart body, a part without a filename, a duplicated part or a missing
+part is a named 400 (`multipart/form-data refused: …`, `the "shapes" field needs a filename`,
+`the form carries more than one "shapes" part`, `validation needs both a "shapes" file and a "data"
+file`). Unrelated form fields are ignored.
+
+**External frame (cited as the frame, not a benchmark).** The report shape is the W3C SHACL core
+validation report (`sh:conforms`, `sh:result`, `sh:focusNode`, `sh:resultPath`, `sh:value`,
+`sh:sourceConstraintComponent`, `sh:resultSeverity`, `sh:sourceShape`, `sh:resultMessage`), and
+the accessible-document pattern is the W3C WAI inline-SVG tutorial (`role="img"` plus
+`aria-labelledby` pointing at `<title>` and `<desc>`). The validator itself is the kernel's,
+already read against the W3C SHACL core and SHACL 1.2 core suites in round 193; this page adds
+no new validation semantics. **What this is still not.** The page validates one pair of graphs per
+request with no persistence, no SHACL-SPARQL or SHACL-AF support beyond what the kernel reports
+as `ignored`, no per-severity filtering and no downloadable report (Turtle/JSON-LD export of the
+report); the drawing shows the first 20 results and a count of the rest rather than paginating.
 
 ## 8. What we deliberately do not replicate
 
@@ -2526,3 +2639,38 @@ question is the portal's floor until the LLM proposer path is wired.
   against 1,176 KiB, and rebudgets the playground root entry to 433 KiB after its 42 files /
   411,255 B reading; `install-smoke` 7 packages 1,578 files / 6,303 KiB; `coverage:gate` passes on
   four dimensions; `docs:crosscheck` and `pnpm check` are the closing gates.
+
+## 24. Status after round 204
+
+- Packages: `cortex-playground` — 542 tests in 52 test files (package mean
+  99.96/99.87/100.00/100.00), the six new modules (`svg.ts`, `vocabulary-svg.ts`, `xtm-svg.ts`,
+  `validation.ts`, `validation-view.ts`, `validation-svg.ts`) all at 100/100/100/100; 50 new tests
+  across `svg.test.ts`, `vocabulary-svg.test.ts`, `xtm-svg.test.ts`, `validation.test.ts`,
+  `validation-view.test.ts`, `validation-svg.test.ts` and `validation-routes.test.ts`, plus the
+  vocabulary and XTM view suites extended for the figure and caption; `svg.ts`,
+  `vocabulary-svg.ts`, `xtm-svg.ts`, `validation.ts`, `validation-view.ts` and
+  `validation-svg.ts` exported from the package barrel; `cortex-io` unchanged at 118 source files
+  and 1,108 tests in 76 test files; repository total 12,318 tests in 667 test files.
+- Three server-side SVG drawings: the SKOS concept tree on the vocabulary page (`MAX_TREE_CONCEPTS
+  = 48`, root detection fixed so a child whose label sorts before its parent's is never a root),
+  the XTM topic map on the topic-map page (`MAX_MAP_TOPICS = 24`, `MAX_MAP_ASSOCIATIONS = 24`, a
+  literal 24-slot unit-circle table instead of `Math.cos`), and the SHACL report on the new
+  validation page (`MAX_REPORT_RESULTS = 20`); all three share `svg.ts` (`numberText`, `fitText`,
+  `localName`, `svgDocument`), the W3C WAI `role="img"` + `aria-labelledby` frame, and the
+  no-script, no-event-handler, no-`href` safety rule.
+- SHACL validation: `src/validation.ts` decodes both uploads through the seven-adapter
+  `RDF_REGISTRY` only, folds them with `toExportInput`, and returns the kernel's
+  `readShapesGraph` / `validateShapes` report verbatim with `termText` display strings, sorted
+  `focusCensus` and the `ignored` predicate list; `GET`/`POST /validate` and `POST /api/validate`
+  are wired with named 400s for a non-multipart body, a missing filename, a duplicate part and a
+  missing part; the studio navigation links to `/validate`.
+- Acceptance matrix: `U1` threshold advanced to 16 portal GET pages (all 16 answer 200);
+  `F1` stays 42 built-in input formats (24 of 24 template families); matrix 49 rows: 43 pass /
+  3 aim / 2 accept / 1 unrun.
+- Gates: export census 1,488 orphans in 34 groups (twelve new playground names recorded:
+  `MAX_MAP_ASSOCIATIONS`, `MAX_MAP_TOPICS`, `MAX_REPORT_RESULTS`, `MAX_TREE_CONCEPTS`,
+  `SvgDocumentOptions`, `ValidationInput`, `ValidationReportView`, `ValidationUpload`,
+  `VocabularyTreeView`, `XtmMapView`, `termText`, `validationOf`); `entry-guard` holds the
+  playground root entry at 48 files / 462,678 B against 487 KiB (rebudgeted from 433 KiB by the
+  1.08 rule); `coverage:gate` passes on four dimensions; `docs:crosscheck` and `pnpm check` are
+  the closing gates.

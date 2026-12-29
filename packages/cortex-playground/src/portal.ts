@@ -99,6 +99,11 @@ import type {
   VocabularyReading,
   VocabularyScheme,
 } from './vocabulary.js';
+import { validationComponent } from './validation-view.js';
+import { validationReportSvg } from './validation-svg.js';
+import type { ShapeFocusView, ValidationReading, ValidationResultView } from './validation.js';
+import { vocabularyTreeSvg } from './vocabulary-svg.js';
+import { xtmMapSvg } from './xtm-svg.js';
 
 /** What one capability-map page shows. */
 export type PortalPage = {
@@ -162,7 +167,42 @@ export const PORTAL_STYLE =
   '.pg-wikitext-fields dd,.pg-dsn-fields dd{margin:0}' +
   '.pg-wikitext-links,.pg-wikitext-arguments,.pg-wikitext-tables,.pg-dsn-sections' +
   '{list-style:none;padding:0}' +
-  '.pg-wikitext-meta,.pg-dsn-meta{color:#57606a}';
+  '.pg-wikitext-meta,.pg-dsn-meta{color:#57606a}' +
+  '.pg-figure{margin:1rem 0}' +
+  '.pg-figure svg{display:block;max-width:100%;height:auto;border:1px solid #d0d7de;' +
+  'border-radius:8px;background:#ffffff}' +
+  '.pg-figure figcaption{color:#57606a;margin:.35rem 0}' +
+  '.pg-svg text{font-family:system-ui,sans-serif;font-size:11px;fill:#24292f}' +
+  '.pg-svg-verdict{font-size:13px;font-weight:600}' +
+  '.pg-svg-verdict-good{fill:#1a7f37}' +
+  '.pg-svg-verdict-bad{fill:#cf222e}' +
+  '.pg-svg-header{fill:#57606a;font-size:10px}' +
+  '.pg-svg-edge{stroke:#8c959f;stroke-width:1;fill:none}' +
+  '.pg-svg-node rect{fill:#f6f8fa;stroke:#afb8c1}' +
+  '.pg-svg-node-deprecated rect{fill:#fff8c5;stroke:#d4a72c}' +
+  '.pg-svg-topic circle{fill:#ddf4ff;stroke:#54aeff;stroke-width:1.5}' +
+  '.pg-svg-association{fill:#ffffff;stroke:#8250df;stroke-width:1.5}' +
+  '.pg-svg-role{fill:#57606a;font-size:9px}' +
+  '.pg-svg-box{stroke-width:1}' +
+  '.pg-svg-focus{fill:#f6f8fa;stroke:#afb8c1}' +
+  '.pg-svg-violation{fill:#ffebe9;stroke:#cf222e}' +
+  '.pg-svg-warning{fill:#fff8c5;stroke:#d4a72c}' +
+  '.pg-svg-info{fill:#ddf4ff;stroke:#54aeff}' +
+  '.pg-svg-other{fill:#ffffff;stroke:#8c959f}' +
+  '.pg-svg-shape{fill:#dafbe1;stroke:#4ac26b}' +
+  '.pg-results,.pg-census,.pg-ignored{list-style:none;padding:0}' +
+  '.pg-result,.pg-census-row,.pg-ignored-row{margin:.35rem 0}' +
+  '.pg-result-meta,.pg-result-path,.pg-result-value,.pg-result-message,.pg-result-shape,' +
+  '.pg-census-count{color:#57606a}' +
+  '.pg-result-severity{font-weight:600}';
+
+/** Render one drawing as a figure with its caption: the SVG markup plus the caption sentence. */
+function figureOf(view: { readonly svg: string; readonly caption: string }): string {
+  return (
+    `<figure class="pg-figure">${view.svg}` +
+    `<figcaption>${escapeHtml(view.caption)}</figcaption></figure>`
+  );
+}
 
 function documentOf(title: string, body: string): string {
   return (
@@ -450,7 +490,9 @@ export function renderVocabularyPage(reading: VocabularyReading): string {
       reading.concepts.length === 0
         ? ''
         : `<ul class="pg-concepts">${reading.concepts.map(conceptItem).join('')}</ul>`;
-    content = schemes + collections + concepts + refusalList(reading.refusals);
+    const tree = vocabularyTreeSvg(reading);
+    const diagram = tree === undefined ? '' : figureOf(tree);
+    content = diagram + schemes + collections + concepts + refusalList(reading.refusals);
   }
   const body =
     '<main class="pg-portal">' +
@@ -1288,7 +1330,10 @@ export function renderXtmPage(reading: XtmReading): string {
       reading.associations.length === 0
         ? '<p class="pg-empty">No association was decoded.</p>'
         : `<h2>Associations</h2><div class="pg-xtm-associations">${reading.associations.map(xtmAssociationCard).join('')}</div>`;
-    content = xtmDocumentSection(reading) + topics + associations + refusalList(reading.refusals);
+    const map = xtmMapSvg(reading);
+    const diagram = map === undefined ? '' : figureOf(map);
+    content =
+      diagram + xtmDocumentSection(reading) + topics + associations + refusalList(reading.refusals);
   }
   const body =
     '<main class="pg-portal">' + `<h1>XTM topic map</h1>${file}${view.html}${content}` + '</main>';
@@ -1621,4 +1666,78 @@ export function renderDsnPage(reading: DsnReading): string {
   const body =
     '<main class="pg-portal">' + `<h1>DSN descriptor</h1>${file}${view.html}${content}` + '</main>';
   return documentOf(`Cortex playground — DSN descriptor: ${reading.fileName}`, body);
+}
+
+function validationResultItem(result: ValidationResultView): string {
+  return (
+    `<li class="pg-result"><div class="pg-result-meta">` +
+    `<span class="pg-result-severity">${escapeHtml(result.severity)}</span> ` +
+    `<span class="pg-result-component">${escapeHtml(result.component)}</span></div>` +
+    `<div class="pg-result-focus">focus <code>${escapeHtml(result.focus)}</code></div>` +
+    (result.path === undefined
+      ? ''
+      : `<div class="pg-result-path">path <code>${escapeHtml(result.path)}</code></div>`) +
+    (result.value === undefined
+      ? ''
+      : `<div class="pg-result-value">value <code>${escapeHtml(result.value)}</code></div>`) +
+    `<div class="pg-result-shape">shape <code>${escapeHtml(result.sourceShape)}</code></div>` +
+    (result.message === undefined
+      ? ''
+      : `<div class="pg-result-message">${escapeHtml(result.message)}</div>`) +
+    '</li>'
+  );
+}
+
+function focusCensusItem(row: ShapeFocusView): string {
+  return (
+    `<li class="pg-census-row"><code>${escapeHtml(row.shape)}</code> ` +
+    `<span class="pg-census-count">${String(row.focus)} focus node(s)</span></li>`
+  );
+}
+
+/**
+ * Render one SHACL validation reading to HTML: the summary panel, the validation report diagram
+ * when the validation ran, every result with its focus node, path, value, constraint component,
+ * severity, source shape and message, the focus census per shape, and the shape predicates this
+ * build did not read. Every field value is escaped as text; a refused validation prints its
+ * refusals instead of a report.
+ */
+export function renderValidationPage(reading: ValidationReading): string {
+  const view = renderComponent(validationComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the validation view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file =
+    `<p class="pg-file">shapes: ${escapeHtml(reading.shapesFileName)} · ` +
+    `data: ${escapeHtml(reading.dataFileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The validation did not run.</p>' + refusalList(reading.refusals);
+  } else {
+    const diagram = figureOf(validationReportSvg(reading));
+    const results =
+      reading.results.length === 0
+        ? '<p class="pg-empty">The data graph conforms: no result was reported.</p>'
+        : `<h2>Results</h2><ol class="pg-results">${reading.results.map(validationResultItem).join('')}</ol>`;
+    const census =
+      reading.focusCensus.length === 0
+        ? ''
+        : `<h2>Focus census</h2><ul class="pg-census">${reading.focusCensus.map(focusCensusItem).join('')}</ul>`;
+    const ignored =
+      reading.ignored.length === 0
+        ? ''
+        : '<h2>Unread shape predicates</h2><ul class="pg-ignored">' +
+          `${reading.ignored.map((predicate) => `<li class="pg-ignored-row"><code>${escapeHtml(predicate)}</code></li>`).join('')}</ul>`;
+    content = diagram + results + census + ignored;
+  }
+  const body =
+    '<main class="pg-portal">' +
+    `<h1>SHACL validation report</h1>${file}${view.html}${content}` +
+    '</main>';
+  return documentOf(
+    `Cortex playground — SHACL validation report: ${reading.shapesFileName} against ${reading.dataFileName}`,
+    body,
+  );
 }

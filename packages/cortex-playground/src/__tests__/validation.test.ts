@@ -1,0 +1,361 @@
+/**
+ * SHACL validation readings: term display text, graph refusal by name, the kernel report projected
+ * with its focus census, unread shape predicates, and the two-upload reader over real RDF syntaxes.
+ */
+import { describe, expect, it } from 'vitest';
+
+import type { NormalisedChunk } from '@agentix-e/cortex-io';
+import type { Term } from '@agentix-e/cortex-core/ontology';
+
+import { readValidation, termText, validationOf } from '../index.js';
+import type { ValidationInput } from '../index.js';
+
+const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
+const RDF_LANG_STRING = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#langString';
+const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer';
+const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+
+const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+function errorOf(call: () => unknown): string | Promise<string> {
+  try {
+    const outcome = call();
+    if (outcome instanceof Promise) {
+      return outcome.then(
+        () => {
+          throw new Error('the call was expected to throw');
+        },
+        (error: Error) => error.message,
+      );
+    }
+  } catch (error) {
+    return (error as Error).message;
+  }
+  throw new Error('the call was expected to throw');
+}
+
+describe('termText', () => {
+  it('prints an IRI verbatim and a blank node as a labelled blank', () => {
+    expect(termText({ kind: 'iri', value: 'http://example.org/a' })).toBe('http://example.org/a');
+    expect(termText({ kind: 'blank', label: 'b0' })).toBe('_:b0');
+  });
+
+  it('quotes a literal with its language tag or datatype and omits the plain string suffix', () => {
+    expect(termText({ kind: 'literal', value: 'plain', datatype: XSD_STRING })).toBe('"plain"');
+    expect(
+      termText({ kind: 'literal', value: 'hello', datatype: RDF_LANG_STRING, language: 'en' }),
+    ).toBe('"hello"@en');
+    expect(termText({ kind: 'literal', value: '1', datatype: XSD_INTEGER })).toBe(
+      `"1"^^${XSD_INTEGER}`,
+    );
+  });
+
+  it('prints a triple term recursively in angle brackets', () => {
+    const term: Term = {
+      kind: 'triple',
+      subject: { kind: 'iri', value: 'http://example.org/s' },
+      predicate: { kind: 'iri', value: 'http://example.org/p' },
+      object: { kind: 'literal', value: 'o', datatype: XSD_STRING },
+    };
+    expect(termText(term)).toBe('<< http://example.org/s http://example.org/p "o" >>');
+  });
+});
+
+function rowChunk(): NormalisedChunk {
+  return { id: 'r', kind: 'row', span: { start: 0, end: 1 }, text: '1', cells: { a: '1' } };
+}
+
+function emptyInput(fileName: string): ValidationInput {
+  return { fileName, formatId: 'turtle', chunks: [] };
+}
+
+const SHAPE_GRAPH: ValidationInput = {
+  fileName: 'shapes.ttl',
+  formatId: 'turtle',
+  chunks: [
+    {
+      id: 's',
+      kind: 'symbol',
+      span: { start: 0, end: 1 },
+      text: 'x',
+      labels: {
+        subject: 'http://example.org/PersonShape',
+        predicate: RDF_TYPE,
+        objectKind: 'iri',
+        object: 'http://www.w3.org/ns/shacl#NodeShape',
+      },
+    },
+  ],
+};
+
+describe('validationOf', () => {
+  it('refuses shapes and data inputs that fold to nothing or to a table, naming the file', () => {
+    expect(validationOf(emptyInput('s.ttl'), emptyInput('d.ttl'))).toEqual({
+      ok: false,
+      shapesFileName: 's.ttl',
+      dataFileName: 'd.ttl',
+      refusals: [
+        {
+          reason: 'shapes-not-a-graph',
+          detail: 'shapes (s.ttl) decoded as turtle chunks that are not RDF triples',
+        },
+      ],
+    });
+    expect(
+      validationOf(
+        { fileName: 's.csv', formatId: 'csv', chunks: [rowChunk()] },
+        emptyInput('d.ttl'),
+      ),
+    ).toEqual({
+      ok: false,
+      shapesFileName: 's.csv',
+      dataFileName: 'd.ttl',
+      refusals: [
+        {
+          reason: 'shapes-not-a-graph',
+          detail: 'shapes (s.csv) decoded as csv chunks that are not RDF triples',
+        },
+      ],
+    });
+    expect(validationOf(SHAPE_GRAPH, emptyInput('d.ttl'))).toEqual({
+      ok: false,
+      shapesFileName: 'shapes.ttl',
+      dataFileName: 'd.ttl',
+      refusals: [
+        {
+          reason: 'data-not-a-graph',
+          detail: 'data (d.ttl) decoded as turtle chunks that are not RDF triples',
+        },
+      ],
+    });
+    expect(
+      validationOf(SHAPE_GRAPH, { fileName: 'd.csv', formatId: 'csv', chunks: [rowChunk()] }),
+    ).toEqual({
+      ok: false,
+      shapesFileName: 'shapes.ttl',
+      dataFileName: 'd.csv',
+      refusals: [
+        {
+          reason: 'data-not-a-graph',
+          detail: 'data (d.csv) decoded as csv chunks that are not RDF triples',
+        },
+      ],
+    });
+  });
+
+  it('validates two folded graphs and reports the kernel verdict', () => {
+    expect(validationOf(SHAPE_GRAPH, SHAPE_GRAPH)).toEqual({
+      ok: true,
+      shapesFileName: 'shapes.ttl',
+      dataFileName: 'shapes.ttl',
+      shapesFormat: 'turtle',
+      dataFormat: 'turtle',
+      shapeCount: 1,
+      ignored: [],
+      conforms: true,
+      results: [],
+      focusCensus: [],
+    });
+  });
+});
+
+const SHAPES_BASE = [
+  '@prefix sh: <http://www.w3.org/ns/shacl#> .',
+  '@prefix ex: <http://example.org/> .',
+  '@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .',
+  'ex:PersonShape a sh:NodeShape ;',
+  '  sh:targetClass ex:Person ;',
+  '  sh:property ex:NameShape ;',
+  '  sh:property ex:AgeShape .',
+  'ex:NameShape a sh:PropertyShape ;',
+  '  sh:path ex:name ;',
+  '  sh:minCount 1 ;',
+  '  sh:message "a person needs a name" .',
+  'ex:AgeShape a sh:PropertyShape ;',
+  '  sh:path ex:age ;',
+  '  sh:datatype xsd:integer ;',
+  '  sh:severity sh:Warning .',
+  '',
+].join('\n');
+
+const SHAPES_TTL = SHAPES_BASE.replace(
+  '  sh:property ex:AgeShape .',
+  '  sh:property ex:AgeShape ;\n  sh:sparql [ sh:select "SELECT ?this WHERE { }" ] .',
+);
+
+const DATA_TTL = [
+  '@prefix ex: <http://example.org/> .',
+  'ex:alice a ex:Person ; ex:age "abc" .',
+  '',
+].join('\n');
+
+describe('readValidation', () => {
+  it('reports every result, the focus census and the unread shape predicates', async () => {
+    const reading = await readValidation(
+      { fileName: 'shapes.ttl', bytes: encode(SHAPES_TTL) },
+      { fileName: 'data.ttl', bytes: encode(DATA_TTL) },
+    );
+    expect(reading).toEqual({
+      ok: true,
+      shapesFileName: 'shapes.ttl',
+      dataFileName: 'data.ttl',
+      shapesFormat: 'turtle',
+      dataFormat: 'turtle',
+      shapeCount: 3,
+      ignored: [
+        'sh:sparql (SPARQL-based constraints are not implemented) on I<http://example.org/PersonShape>',
+      ],
+      conforms: false,
+      results: [
+        {
+          focus: 'http://example.org/alice',
+          path: 'http://example.org/age',
+          value: '"abc"',
+          component: 'sh:DatatypeConstraintComponent',
+          severity: 'Warning',
+          sourceShape: 'I<http://example.org/AgeShape>',
+        },
+        {
+          focus: 'http://example.org/alice',
+          path: 'http://example.org/name',
+          component: 'sh:MinCountConstraintComponent',
+          severity: 'Violation',
+          sourceShape: 'I<http://example.org/NameShape>',
+          message: 'a person needs a name',
+        },
+      ],
+      focusCensus: [{ shape: 'I<http://example.org/PersonShape>', focus: 1 }],
+    });
+  });
+
+  it('reports a conforming data graph, a second syntax and a sorted focus census', async () => {
+    const good = await readValidation(
+      { fileName: 'shapes.ttl', bytes: encode(SHAPES_BASE) },
+      {
+        fileName: 'data.ttl',
+        bytes: encode(
+          '@prefix ex: <http://example.org/> .\n' +
+            'ex:alice a ex:Person ; ex:name "Alice" ; ex:age 30 .\n',
+        ),
+      },
+    );
+    expect(good.ok).toBe(true);
+    if (good.ok) {
+      expect(good.conforms).toBe(true);
+      expect(good.results).toEqual([]);
+      expect(good.ignored).toEqual([]);
+      expect(good.focusCensus).toEqual([{ shape: 'I<http://example.org/PersonShape>', focus: 1 }]);
+    }
+
+    const nested = await readValidation(
+      { fileName: 'shapes.ttl', bytes: encode(SHAPES_BASE) },
+      {
+        fileName: 'data.nt',
+        bytes: encode(
+          '<http://example.org/alice> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> ' +
+            '<http://example.org/Person> .\n' +
+            '<http://example.org/alice> <http://example.org/name> "Alice" .\n' +
+            '<http://example.org/alice> <http://example.org/age> 30 .\n',
+        ),
+      },
+    );
+    expect(nested.ok).toBe(true);
+    if (nested.ok) {
+      expect(nested.dataFormat).toBe('ntriples');
+      expect(nested.conforms).toBe(true);
+    }
+
+    const twoShapes = await readValidation(
+      {
+        fileName: 'shapes.ttl',
+        bytes: encode(
+          '@prefix sh: <http://www.w3.org/ns/shacl#> .\n' +
+            '@prefix ex: <http://example.org/> .\n' +
+            'ex:ZShape a sh:NodeShape ; sh:targetClass ex:Z .\n' +
+            'ex:AShape a sh:NodeShape ; sh:targetClass ex:A .\n',
+        ),
+      },
+      {
+        fileName: 'data.ttl',
+        bytes: encode('@prefix ex: <http://example.org/> .\nex:z a ex:Z .\nex:a a ex:A .\n'),
+      },
+    );
+    expect(twoShapes.ok).toBe(true);
+    if (twoShapes.ok) {
+      expect(twoShapes.focusCensus).toEqual([
+        { shape: 'I<http://example.org/AShape>', focus: 1 },
+        { shape: 'I<http://example.org/ZShape>', focus: 1 },
+      ]);
+    }
+  });
+
+  it('keeps a node-shape result that carries no result path', async () => {
+    const reading = await readValidation(
+      {
+        fileName: 'shapes.ttl',
+        bytes: encode(
+          '@prefix sh: <http://www.w3.org/ns/shacl#> .\n' +
+            '@prefix ex: <http://example.org/> .\n' +
+            'ex:HumanShape a sh:NodeShape ; sh:targetClass ex:Person ; sh:class ex:Human .\n',
+        ),
+      },
+      { fileName: 'data.ttl', bytes: encode(DATA_TTL) },
+    );
+    expect(reading.ok).toBe(true);
+    if (!reading.ok) return;
+    expect(reading.results).toHaveLength(1);
+    expect(reading.results[0]?.path).toBeUndefined();
+    expect(reading.results[0]?.value).toBe('http://example.org/alice');
+    expect(reading.results[0]?.component).toBe('sh:ClassConstraintComponent');
+    expect(reading.results[0]?.sourceShape).toBe('I<http://example.org/HumanShape>');
+  });
+
+  it('names the upload and prefixes the ingest reason when a file cannot be decoded', async () => {
+    const shapesRefused = await readValidation(
+      { fileName: 'empty.ttl', bytes: encode('') },
+      { fileName: 'data.ttl', bytes: encode(DATA_TTL) },
+    );
+    expect(shapesRefused).toEqual({
+      ok: false,
+      shapesFileName: 'empty.ttl',
+      dataFileName: 'data.ttl',
+      refusals: [{ reason: 'shapes: empty', detail: 'empty.ttl: empty.ttl has no bytes' }],
+    });
+
+    const dataRefused = await readValidation(
+      { fileName: 'shapes.ttl', bytes: encode(SHAPES_TTL) },
+      { fileName: 'bad.csv', bytes: encode('a,b\n1,2\n') },
+    );
+    expect(dataRefused).toEqual({
+      ok: false,
+      shapesFileName: 'shapes.ttl',
+      dataFileName: 'bad.csv',
+      refusals: [
+        {
+          reason: 'data: no-detector',
+          detail: 'bad.csv: bad.csv was not recognised by any of 7 detectors',
+        },
+      ],
+    });
+  });
+
+  it('throws on a blank name or non-byte body for either upload', async () => {
+    const ok = { fileName: 'a.ttl', bytes: encode('') };
+    expect(await errorOf(() => readValidation({ fileName: ' ', bytes: encode('') }, ok))).toBe(
+      'readValidation needs a non-blank file name',
+    );
+    expect(await errorOf(() => readValidation(ok, { fileName: '', bytes: encode('') }))).toBe(
+      'readValidation needs a non-blank file name',
+    );
+    expect(
+      await errorOf(() =>
+        readValidation({ fileName: 'a.ttl', bytes: 'text' as unknown as Uint8Array }, ok),
+      ),
+    ).toBe('readValidation needs the file bytes as a Uint8Array');
+    expect(
+      await errorOf(() =>
+        readValidation(ok, { fileName: 'b.ttl', bytes: null as unknown as Uint8Array }),
+      ),
+    ).toBe('readValidation needs the file bytes as a Uint8Array');
+  });
+});

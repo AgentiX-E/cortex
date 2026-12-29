@@ -79,6 +79,7 @@ export {
   renderSwrlPage,
   renderShapesPage,
   renderUploadPage,
+  renderValidationPage,
   renderVocabularyPage,
   renderClifPage,
   renderXtmPage,
@@ -98,6 +99,7 @@ export {
   renderShapesFormPage,
   renderStudioErrorPage,
   renderStudioPage,
+  renderValidationFormPage,
   renderVocabularyFormPage,
   renderXtmFormPage,
 } from './studio.js';
@@ -374,3 +376,25 @@ export type {
   R2rmlTriplesMapView,
 } from './r2rml.js';
 export { r2rmlComponent } from './r2rml-view.js';
+
+export { fitText, localName, numberText, svgDocument } from './svg.js';
+export type { SvgDocumentOptions } from './svg.js';
+
+export { MAX_TREE_CONCEPTS, vocabularyTreeSvg } from './vocabulary-svg.js';
+export type { VocabularyTreeView } from './vocabulary-svg.js';
+
+export { MAX_MAP_ASSOCIATIONS, MAX_MAP_TOPICS, xtmMapSvg } from './xtm-svg.js';
+export type { XtmMapView } from './xtm-svg.js';
+
+export { readValidation, termText, validationOf } from './validation.js';
+export type {
+  ShapeFocusView,
+  ValidationInput,
+  ValidationReading,
+  ValidationResultView,
+  ValidationUpload,
+} from './validation.js';
+export { validationComponent } from './validation-view.js';
+
+export { MAX_REPORT_RESULTS, validationReportSvg } from './validation-svg.js';
+export type { ValidationReportView } from './validation-svg.js';

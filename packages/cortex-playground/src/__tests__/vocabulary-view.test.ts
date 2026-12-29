@@ -214,6 +214,10 @@ describe('renderVocabularyPage', () => {
     );
     expect(html).toContain('<span class="pg-warning">deprecated</span>');
     expect(html).toContain('<li class="pg-concept"><code>http://example.org/c1</code></li>');
+    expect(html).toContain('<figure class="pg-figure"><svg xmlns="http://www.w3.org/2000/svg"');
+    expect(html).toContain(
+      '<figcaption>Concept tree: 2 of 2 concept(s) placed in 1 root(s), depth 1.</figcaption></figure>',
+    );
   });
 
   it('prints only the sections a reading carries', () => {
@@ -248,6 +252,7 @@ describe('renderVocabularyPage', () => {
     expect(empty).toContain('No SKOS scheme, collection or concept was found.');
     expect(empty).not.toContain('<ul class="pg-schemes">');
     expect(empty).not.toContain('<ul class="pg-refusals">');
+    expect(empty).not.toContain('<figure');
   });
 
   it('prints refusal details for a refused or partially refused reading', () => {
