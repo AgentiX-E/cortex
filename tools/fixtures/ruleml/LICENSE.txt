@@ -1,0 +1,12 @@
+RuleML Deliberation RuleML example notice
+
+The files under official/ are copied byte-for-byte from the RuleML
+deliberation-ruleml repository (https://github.com/RuleML/deliberation-ruleml),
+branch 1.03, commit aba0edfff41f98231879cdc2a161fa6112ecaba0, directory exa/.
+The upstream repository publishes no standalone LICENSE file or GitHub license
+metadata; its XSD/XSLT headers state: "Copyright 2015 RuleML Inc. - Licensed
+under the RuleML Specification License, Version 1.0 (RSL1.0)."
+
+These example documents are used only as conformance fixtures and are not
+modified. The constructed/ documents and probes/ files were written for this
+suite and are distributed under the repository's MIT license.

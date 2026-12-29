@@ -1,0 +1,124 @@
+{
+ "source": "https://github.com/RuleML/deliberation-ruleml",
+ "upstream": {
+  "repo": "RuleML/deliberation-ruleml",
+  "branch": "1.03",
+  "commit": "aba0edfff41f98231879cdc2a161fa6112ecaba0",
+  "path": "exa",
+  "license": "RuleML Specification License, Version 1.0 (RSL1.0)",
+  "licenseNote": "The repository has no standalone LICENSE file or GitHub license metadata; the XSD/XSLT headers carry the RSL1.0 notice.",
+  "officialFiles": 8
+ },
+ "files": [
+  {
+   "path": "official/own.ruleml",
+   "role": "official",
+   "bytes": 4425,
+   "sha256": "a8e20b5c554114b867d475b426e436757b6350ffc52fcbd1f99103b815c6881a",
+   "upstreamPath": "exa/Datalog/own.ruleml"
+  },
+  {
+   "path": "official/datalog.ruleml",
+   "role": "official",
+   "bytes": 2751,
+   "sha256": "3fee9aaa0dcdca33062dab110ef449c9e08fa114c1144121b579697c03f6d649",
+   "upstreamPath": "exa/Datalog/datalog.ruleml"
+  },
+  {
+   "path": "official/exists.ruleml",
+   "role": "official",
+   "bytes": 978,
+   "sha256": "41fe89a373c4e66f638f1f99575f133dddd7531f040e2f2339b05d53161ea3dd",
+   "upstreamPath": "exa/Datalog/exists.ruleml"
+  },
+  {
+   "path": "official/functional.ruleml",
+   "role": "official",
+   "bytes": 3594,
+   "sha256": "93e5d961e4aff60404ac4c7907f33a2292380e9aea09534faee5639d5de97a15",
+   "upstreamPath": "exa/Hornlog/hornlogeq/functional.ruleml"
+  },
+  {
+   "path": "official/folog.ruleml",
+   "role": "official",
+   "bytes": 4629,
+   "sha256": "ceeaa6adef1a3112714a2cf91143dcc37f33f9e2baf25e714607b190c34e5ba4",
+   "upstreamPath": "exa/Folog/folog.ruleml"
+  },
+  {
+   "path": "official/nafdatalog.ruleml",
+   "role": "official",
+   "bytes": 2505,
+   "sha256": "8ffe745d8e3ab85c8b8d53dc9d3df57874151c0af0c73acccb0790e3c210b262",
+   "upstreamPath": "exa/NegationDatalog/nafdatalog/nafdatalog.ruleml"
+  },
+  {
+   "path": "official/evenodd.ruleml",
+   "role": "official",
+   "bytes": 824,
+   "sha256": "d446265ad9e858f80544ca288d3626a771f2ce4de4359ae5e2b69fea1f382642",
+   "upstreamPath": "exa/DatalogPlus/evenodd.ruleml"
+  },
+  {
+   "path": "official/swrl-built-ins.ruleml",
+   "role": "official",
+   "bytes": 1010,
+   "sha256": "129280baf0c1ba9630e594f6b5edd212b1406cc10dbc5b65c82a3147ac0598f0",
+   "upstreamPath": "exa/Datalog/swrl-built-ins.ruleml"
+  },
+  {
+   "path": "constructed/canonical.ruleml",
+   "role": "constructed",
+   "bytes": 2221,
+   "sha256": "3f0f3f05c241f341957f6ffcc5a42ca406e4d63a70e83fa6a118592411b398fb"
+  },
+  {
+   "path": "constructed/partial.ruleml",
+   "role": "constructed",
+   "bytes": 469,
+   "sha256": "3d0c3e4a6f8c1be6f4e22258ca1c922872fde30dee0c1755395b510335b6468e"
+  },
+  {
+   "path": "probes/legacy-091.xml",
+   "role": "probe",
+   "bytes": 154,
+   "sha256": "df8cf078ff96af84ae37b890aa2f60bfc84280e3b2266cb377ab51e326d696bb"
+  },
+  {
+   "path": "probes/swrl-fragment.xml",
+   "role": "probe",
+   "bytes": 206,
+   "sha256": "682ac87734c6377aa2d30fc7a9b8686738255dc4817d017c15875979a6e6201a"
+  },
+  {
+   "path": "probes/other-root.xml",
+   "role": "probe",
+   "bytes": 110,
+   "sha256": "4f353e554c0276f6956829e6d00cbf08046bc00bfdad55fade4abfcb938e83d8"
+  },
+  {
+   "path": "probes/plain.txt",
+   "role": "probe",
+   "bytes": 31,
+   "sha256": "a7253790dff252c395d4face32fff5ccbc15e52730e62292cd6cdbea2f78e7f4"
+  }
+ ],
+ "valid": [
+  "official/own.ruleml",
+  "official/datalog.ruleml",
+  "official/exists.ruleml",
+  "official/functional.ruleml",
+  "official/folog.ruleml",
+  "official/nafdatalog.ruleml",
+  "official/evenodd.ruleml",
+  "official/swrl-built-ins.ruleml",
+  "constructed/canonical.ruleml",
+  "constructed/partial.ruleml"
+ ],
+ "probes": [
+  "probes/legacy-091.xml",
+  "probes/swrl-fragment.xml",
+  "probes/other-root.xml",
+  "probes/plain.txt"
+ ]
+}

@@ -228,6 +228,7 @@ def test_non_biopax_samples_are_spread_over_fixture_families() -> None:
         'okf',
         'r2rml',
         'rif',
+        'ruleml',
         'shacl-core',
         'shacl12-core',
         'skos',

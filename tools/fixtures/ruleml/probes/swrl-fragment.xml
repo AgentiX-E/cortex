@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<swrl:Imp xmlns:swrl="http://www.w3.org/2003/11/swrl"
+          xmlns:ruleml="http://www.ruleml.org/0.91/xsd">
+  <ruleml:body><ruleml:Atom/></ruleml:body>
+</swrl:Imp>

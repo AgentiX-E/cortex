@@ -1208,3 +1208,101 @@ describe('biopax routes', () => {
     }
   });
 });
+
+const RULEML_DOC =
+  '<RuleML xmlns="http://ruleml.org/spec"><Assert>' +
+  '<Atom><op><Rel>p</Rel></op><Ind>a</Ind></Atom>' +
+  '</Assert></RuleML>';
+
+describe('ruleml routes', () => {
+  it('serves the no-script RuleML form and reads a multipart upload', async () => {
+    const server = await serve();
+    const page = await fetch(`${server.url}/ruleml`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const formHtml = await page.text();
+    expect(formHtml).toContain('action="/ruleml"');
+    expect(formHtml).toContain('<input type="file" name="file" required>');
+    expect(formHtml).not.toContain('<script');
+
+    const form = new FormData();
+    form.set('file', new Blob([RULEML_DOC], { type: 'application/xml' }), 'rules.ruleml');
+    const response = await fetch(`${server.url}/ruleml`, { method: 'POST', body: form });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('text/html; charset=utf-8');
+    const html = await response.text();
+    expect(html).toContain('<h1>RuleML rules</h1>');
+    expect(html).toContain('<p class="pg-file">rules.ruleml</p>');
+    expect(html).toContain(
+      '<h3 class="pg-ruleml-title">Formula 1 <span class="pg-kind">atom · assert</span></h3>',
+    );
+    expect(html).toContain('<dt>formula</dt><dd><code>(p a)</code></dd>');
+  });
+
+  it('shows the empty state for a non-RuleML upload and refuses a missing file', async () => {
+    const server = await serve();
+    const form = new FormData();
+    form.set('file', new Blob([TURTLE], { type: 'text/turtle' }), 'plain.ttl');
+    const plain = await fetch(`${server.url}/ruleml`, { method: 'POST', body: form });
+    expect(plain.status).toBe(200);
+    const html = await plain.text();
+    expect(html).toContain('No RuleML formula was decoded.');
+
+    const missing = await postRaw(`${server.url}/ruleml`, rawForm(rawPart('note', 'x')));
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { error: string }).error).toBe(
+      'the form needs a "file" field',
+    );
+  });
+
+  it('answers the JSON ruleml route for bytes and refuses a blank name', async () => {
+    const server = await serve();
+    const ok = await fetch(`${server.url}/api/ruleml?name=${encodeURIComponent('rules.ruleml')}`, {
+      method: 'POST',
+      body: RULEML_DOC,
+    });
+    expect(ok.status).toBe(200);
+    const payload = (await ok.json()) as {
+      ruleml: {
+        ok: boolean;
+        fileName: string;
+        formatId: string;
+        formulas: {
+          ordinal: number;
+          performative: string;
+          formula: { k: string; rel: string; a: { t: string; v: string }[] };
+        }[];
+      };
+    };
+    expect(payload.ruleml.ok).toBe(true);
+    expect(payload.ruleml.fileName).toBe('rules.ruleml');
+    expect(payload.ruleml.formatId).toBe('ruleml');
+    expect(payload.ruleml.formulas[0]).toMatchObject({
+      ordinal: 1,
+      performative: 'assert',
+      formula: { k: 'atom', rel: 'p', a: [{ t: 'i', v: 'a' }] },
+    });
+
+    const refused = await fetch(`${server.url}/api/ruleml?name=bad.ruleml`, {
+      method: 'POST',
+      body: '<RuleML',
+    });
+    expect(refused.status).toBe(200);
+    const refusedPayload = (await refused.json()) as {
+      ruleml: { ok: boolean; refusals: { reason: string }[] };
+    };
+    expect(refusedPayload.ruleml.ok).toBe(false);
+    expect(refusedPayload.ruleml.refusals[0]?.reason).toBe('decode-failed');
+
+    for (const query of ['', '?name=', '?name=%20']) {
+      const bad = await fetch(`${server.url}/api/ruleml${query}`, {
+        method: 'POST',
+        body: 'x',
+      });
+      expect(bad.status).toBe(400);
+      expect(((await bad.json()) as { error: string }).error).toBe(
+        'ruleml needs a non-blank name query parameter',
+      );
+    }
+  });
+});

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<RuleML xmlns="http://ruleml.org/spec" xmlns:ex="urn:ex">
+  <Assert>
+    <Implies><if><Atom><Rel>good</Rel></Atom></if></Implies>
+    <Atom><Rel>ok</Rel><Ind>a</Ind></Atom>
+    <Forall><Atom><Rel>no-bindings</Rel></Atom></Forall>
+    <Atom><op><Var>bad</Var></op></Atom>
+    <meta><Atom><Rel>ignored</Rel></Atom></meta>
+    <Atom><Rel>foreign</Rel><ex:Ind>x</ex:Ind></Atom>
+    <Atom><Rel>after</Rel></Atom>
+  </Assert>
+</RuleML>

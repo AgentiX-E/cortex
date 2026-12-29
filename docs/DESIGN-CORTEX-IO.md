@@ -1,6 +1,6 @@
 # Cortex IO: one exchange package, two directions, one contract
 
-**Status:** round 201. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
+**Status:** round 202. `@agentix-e/cortex-io` replaces the two carrier packages `cortex-ingestion`
 and `cortex-export`, which are deleted: `packages/cortex-io/src/ingestion/` holds the decoders and
 the SPI, `packages/cortex-io/src/export/` holds the serialisers and the negotiation table, and the
 root barrel re-exports both. The public symbols are unchanged; the only contract change is the
@@ -131,7 +131,7 @@ level, sorted property labels and `@language` literals, and
 emit one `entity-N` symbol anchored to the statements about that subject; the 36-file fixture set
 (26 MIT-licensed upstream validator examples, 2 Turtle paths and 8 probes) reads back as 28 valid
 documents, 1,387 entities, 0 refusals, 28/28 `rdflib` oracle equality and 0 of 108 non-BioPAX
-probes claimed (§4, §6).
+probes claimed (§4, §6). Round 202 adds the fortieth built-in decoder, `ruleml` (Deliberation RuleML XML): `src/ingestion/rules/ruleml.ts` parses a `<RuleML>` document in the `http://ruleml.org/spec` namespace prefix-aware into one canonical formula tree per top-level formula (performatives, `act` wrappers, implications, equivalences, quantifiers, negations, equations, atoms and every term variant), refusing annotations outside the core grammar and grammar-breaking constructs by name while the other formulas decode, and `src/ingestion/adapters/structured/ruleml.ts` emits one `act-N`/`performative-N` block per wrapper and one `formula-N` symbol per accepted formula; the 14-file fixture set (8 examples from the `RuleML/deliberation-ruleml` 1.03 branch, 2 constructed documents and 4 probes) reads back as 10 valid documents, 14 blocks, 41 formulas, 7 named refusals, 10/10 Python `ElementTree` oracle equality and 0 of 104 non-RuleML probes claimed (§4, §6).
 
 ## 1. Why one package instead of two
 
@@ -157,10 +157,10 @@ ingests can import the ingestion subpath and pay for only that closure.
 | `src/index.ts` | Root barrel: `export *` of both directions |
 | `src/ingestion/index.ts` | Decoding direction: SPI types, registry, adapters, anchors, assembly, catalogue |
 | `src/ingestion/spi/contracts.ts` | The SPI contract: `FormatId`, `Capability`, `SourceRef`/`SourceBlob`, `Span`, `NormalisedChunk`, `ProbeResult`, `Refusal`/`RefusalReason`, `Decoder`, `FormatDetector`, `IngestionPorts` |
-| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the thirty-nine built-ins) |
-| `src/ingestion/adapters/` | The thirty-nine built-in decoders |
+| `src/ingestion/registry/` | `createRegistry` (validation and collision rules) and `createBuiltinRegistry` (the forty built-ins) |
+| `src/ingestion/adapters/` | The forty built-in decoders |
 | `src/ingestion/rdf/` | The shared positioned Turtle reader, the R2RML mapping reader, the SKOS vocabulary reader with entailments, the SHACL shapes reader, the BioPAX entity projection and the shared vocabulary probes for both domain projections |
-| `src/ingestion/rules/` | The rule readers: the RIF Core reader (Presentation Syntax lexer and parser, RIF/XML front-end, canonical formula tree, safeness and free-variable checks) and the SWRL reader (XML, RDF and human-readable syntaxes over one canonical atom tree, safeness and class-description checks) |
+| `src/ingestion/rules/` | The rule readers: the RIF Core reader (Presentation Syntax lexer and parser, RIF/XML front-end, canonical formula tree, safeness and free-variable checks) and the SWRL reader (XML, RDF and human-readable syntaxes over one canonical atom tree, safeness and class-description checks) and the RuleML reader (prefix-aware XML, canonical formula trees, named grammar checks) |
 | `src/ingestion/topicmaps/` | The XTM reader: positioned XML tree over XTM 2.0/2.1, identity unions (item identifiers, subject identifiers, subject locators), names/variants/occurrences/associations, statement-signature folding and reifier/scope checks |
 | `src/ingestion/clauses/` | The Common Logic reader: positioned S-expression tokenizer and parser, CLIF/KIF dialect detection, `cl-text`/`cl-module`/`cl-imports`/`cl-comment` headers, typed bindings, formula and term trees, variable collection and named per-sentence refusals with code points |
 | `src/ingestion/derived/` | Positioned readers for the derived inputs: shared JSON value helpers, the CodeGraph envelope reader, the agent-trace JSON/OTLP/JSONL reader and the OBO Graphs document reader |
@@ -179,7 +179,7 @@ built-in lacks. An adapter declares:
 
 1. `formatId` (any string; built-ins are `csv`, `jsonl`, `markdown`, `transcript`, `tsv`, `html`,
    `xml`, `eml`, `docx`, `xlsx`, `pdf`, `parquet`, `sql`, `turtle`, `ntriples`, `nquads`, `trig`,
-   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `clif`, `biopax`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
+   `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`, `owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `clif`, `biopax`, `ruleml`, `srx`, `srj`, `sparql-csv`, `sparql-tsv`), `kind`, and `capabilities` from the closed set (`streaming`, `span-addressable`,
    `stable-row-id`, `incremental-cursor`, `bitemporal-columns`, `qualified-names`);
 2. detection through `ProbeResult` (`formatId`, `version`, `encoding`, `confidence`) or a signature,
    so a host can choose a path without sniffing bytes itself;
@@ -192,17 +192,17 @@ to text, and every refusal is an `ExportError` with a closed `code`.
 
 ## 4. Format coverage today
 
-**Input — thirty-nine built-in formats.** Twenty-five input families are in scope for the product
+**Input — forty built-in formats.** Twenty-five input families are in scope for the product
 roadmap: `Turtle` (`.ttl`), `N-Triples` (`.nt`), `N-Quads` (`.nq`), `TriG` (`.trig`), `RDF/XML`,
 `JSON-LD`, `RDFa`, OWL 2 Functional Syntax (`.ofn`), OWL/XML, OBO Flat File (`.obo`), OBO Graphs
 JSON/YAML, SKOS, SPARQL Query Results (JSON/XML/CSV/TSV), SHACL, RIF/SWRL, R2RML, Common Logic
 (CLIF/KIF), Topic Maps (XTM), RuleML, BioPAX, plus the corpus carriers DSN, Wiki, CodeGraph, plan
-traces and Open Knowledge Format. Twenty-one are implemented as graph/ontology/derived/rule decoders
+traces and Open Knowledge Format. Twenty-three are implemented as graph/ontology/derived/rule decoders
 (`turtle`, `ntriples`, `nquads`, `trig`, `rdfxml`, `jsonld`, `rdfa`, `obo`, `obo-graphs`,
-`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `clif`, `biopax`), four as SPARQL
+`owl-functional`, `owl-xml`, `codegraph`, `agent-trace`, `shacl`, `skos`, `r2rml`, `okf`, `rif`, `swrl`, `xtm`, `clif`, `biopax`, `ruleml`), four as SPARQL
 1.1 result decoders (`srx`, `srj`, `sparql-csv`, `sparql-tsv`), and thirteen general corpus
 formats (`csv`, `tsv`, `jsonl`, `markdown`, `transcript`, `html`, `xml`, `eml`, `docx`, `xlsx`,
-`pdf`, `parquet`, `sql`) cover the table and document side — thirty-nine built-in decoders in
+`pdf`, `parquet`, `sql`) cover the table and document side — forty built-in decoders in
 total. The two derived-knowledge families,
 CodeGraph and agent behaviour traces, ship as `codegraph` and `agent-trace`; their meaning and
 boundaries remain documented in `docs/DESIGN-CODEGRAPH-AND-AGENT-TRACES.md`.
@@ -592,6 +592,8 @@ participant/stoichiometry models; Level 1 is not claimed; `owl:imports` is recor
 semantic validator rules are not run; Turtle fixtures are constructed; relative IRIs use the fixed
 synthetic base.
 
+**RuleML input.** `ruleml` reads Deliberation RuleML 1.0-family documents in their XML syntax (`RuleML` root in `http://ruleml.org/spec`; `src/ingestion/rules/ruleml.ts`). Namespaces are resolved prefix-aware, so the default namespace, any bound prefix and mixed prefixes project the same; a document whose root is not `<RuleML>` or is outside the RuleML namespace is refused whole, as is malformed XML (internal DTD entities are expanded from the document itself, no external DTD or schema is fetched). The core grammar is claimed: `<act>` wrappers and `<Assert>`/`<Retract>`/`<Query>`/`<Rulebase>` performatives over `<Atom>`, `<Implies>`, `<Equivalent>`, `<And>`, `<Or>`, `<Forall>`, `<Exists>`, `<Neg>`/`<Naf>`, `<Equal>` and `<Expr>`, with terms `<Var>`, `<Ind>`, `<Data>`, `<Skolem>`, `<repo>`/`<resl>`, `<Fun>` and `<slot>`; annotations and extensions outside the core (`<meta>`, `<oid>`, `<degree>`, `<Reify>`, `<Subsumes>`, `<Abduce>`) and grammar-breaking constructs (an implication missing an edge, a quantifier without variables, a rest variable without a `<Var>`, …) are refused by name (`ruleml: …`) while the remaining formulas still decode. Each accepted formula is canonicalised — an `op` edge or direct `<Rel>`, `if`/`then` or positional implication, `left`/`right` or positional equation, a `declare` wrapper or bare quantifier variable produce one tree — and anchored on its source element; variable names are collected from the bindings and the body. `src/ingestion/adapters/structured/ruleml.ts` emits one `block` chunk per `act` wrapper (`act-N`) and per performative (`performative-N`), with `rulemlElement`, optional `rulemlPerformative`/`rulemlMapClosure`/`rulemlActIndex`, and one `symbol` chunk per accepted formula (`formula-N`) labelled `rulemlElement=formula`, `rulemlIndex`, `rulemlKind`, `rulemlPerformative`, the compact JSON `rulemlFormula` and optional `rulemlVariables`/`rulemlMapClosure`/`rulemlActIndex`/`rulemlName`; `.ruleml` hints at 0.97 and content at 0.96 (root `<RuleML>` in the RuleML namespace), so legacy 0.91, SWRL XML (`ruleml:imp`) and other XML stay theirs. Acceptance reads 14 fixture files (8 examples from the `RuleML/deliberation-ruleml` branch `1.03` at commit `aba0edfff41f98231879cdc2a161fa6112ecaba0`, 2 constructed documents and 4 probes): 10 valid documents decode to **14 blocks and 41 formulas** with 7 named refusals (46 variables, 10 formula kinds), 0 span/id/order/label violations, 10/10 equal to an independent Python `ElementTree` oracle, 10/10 detected by content and by `.ruleml` file name, and 0 of 104 non-RuleML probes claimed — `tools/ruleml-suite.py`, `evidence/ruleml.json`. Known limits: RuleML publishes grammars and examples, not one conformance suite, and the upstream repository has no standalone `LICENSE` file (its XSD/XSLT headers carry the RuleML Specification License 1.0, disclosed in `tools/fixtures/ruleml/LICENSE.txt`); only the core grammar is claimed and two official examples take the partial path (one `<meta>` annotation, one nameless `<Skolem/>`); legacy 0.91 is not claimed; the reader projects formulas and never runs a reasoner.
+
 **Output — twenty-one formats.** RDF 1.1 Turtle, N-Triples, N-Quads, TriG, RDF/XML and JSON-LD;
 OWL 2 Functional, OWL/XML and Manchester; SKOS and SHACL as profiled Turtle; SPARQL results JSON,
 XML, CSV and TSV; tabular CSV and TSV; OKF v0.3 bundles with trust signals and `log.md`; OBO Flat
@@ -635,7 +637,9 @@ XTM parser is added, so `xtm` is self-built like the rest of the package), and
 `tools/clif-suite.py` proves the Common Logic reader against an independent Python
 S-expression/formula oracle over the 132-file COLORE subset (no npm Common Logic parser is added), and
 `tools/biopax-suite.py` proves the BioPAX reader against an independent `rdflib` parse and projection
-over the 36 fixtures (no npm BioPAX parser or wrapper is added). They never ship.
+over the 36 fixtures (no npm BioPAX parser or wrapper is added), and `tools/ruleml-suite.py` proves
+the RuleML reader against an independent Python `ElementTree` projection over the 14 fixtures (no npm
+RuleML parser is added). They never ship.
 
 If a future syntax (for example full SPARQL 1.1 evaluation) demands a mature engine, the route is an
 injected port the host supplies, not a runtime dependency added to this package — the same pattern
@@ -643,18 +647,18 @@ injected port the host supplies, not a runtime dependency added to this package 
 
 ## 6. Evidence gates
 
-- `packages/cortex-io` — 112 source files, 1,046 tests (939 ingestion + 107 export) in 73 test
+- `packages/cortex-io` — 114 source files, 1,069 tests (962 ingestion + 107 export) in 74 test
   files, 95/95/95/95 per-file coverage or better on every gated file (package mean
-  99.93/99.75/100.00/99.95), 100/100/100/100 on the JSON-LD reader, the XML tree
+  99.94/99.76/100.00/99.95), 100/100/100/100 on the JSON-LD reader, the XML tree
   reader, the five SPARQL result modules, the six RDFa modules, the five OWL 2 modules, the five
   derived-input modules, the six RDF/SKOS/SHACL modules, the three OBO Graphs modules, the three
-  OKF modules, the three rule modules, the two Common Logic modules and the two BioPAX modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
+  OKF modules, the four rule modules, the two Common Logic modules and the two BioPAX modules (`text/xml.ts`, `adapters/structured/sparql-results.ts`, `srx.ts`, `srj.ts`,
   `sparql-csv.ts`, `sparql-tsv.ts`, `rdfa/{types,context,curie,evaluate,literal}.ts`,
   `adapters/structured/rdfa.ts`, `owl/{types,rdf,functional,owlxml}.ts`,
   `adapters/structured/owl.ts`, `derived/{support,codegraph,trace,obographs}.ts`,
   `adapters/structured/{codegraph,agent-trace,obo-graphs}.ts`,
-  `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,r2rml,shacl,okf,swrl,xtm}.ts`,
-  `ingestion/rules/swrl.ts`, `ingestion/topicmaps/xtm.ts`, `ingestion/clauses/common-logic.ts`,
+  `ingestion/rdf/{turtle,skos,shacl,vocabulary}.ts`, `adapters/structured/{skos,r2rml,shacl,okf,swrl,xtm,ruleml}.ts`,
+  `ingestion/rules/{swrl,ruleml}.ts`, `ingestion/topicmaps/xtm.ts`, `ingestion/clauses/common-logic.ts`,
   `ingestion/rdf/biopax.ts`, `adapters/structured/biopax.ts`, `text/{yaml,okf}.ts`; `ingestion/rdf/r2rml.ts` at 99.4/97.43/100/100, the uncovered branches
   defensive checks unreachable after the earlier refusals fire).
 - W3C RDF 1.1 suite (`tools/w3c-rdf-suite.py`): decoding 993/993 across the five decoders (turtle
@@ -754,16 +758,24 @@ injected port the host supplies, not a runtime dependency added to this package 
   `rdflib` oracle-equal, 28/28 content-detected, 28/28 file-name winners and hinted, and 0 of 108
   non-BioPAX probes claimed. `tools/__tests__/test_biopax_suite.py` (8 tests) pins the helpers, the
   oracle, the reading and the evidence consistency.
+- RuleML read-back (`tools/ruleml-suite.py`, committed as `evidence/ruleml.json` in
+  `cortex-docs`): 14 fixture files (8 upstream examples from `RuleML/deliberation-ruleml` branch
+  `1.03` at commit `aba0edff`, 2 constructed documents and 4 probes), 14/14 sha256 matched; the 10
+  valid documents carry **14 blocks and 41 formulas** with 7 named refusals (0 span/id/order/label
+  violations), 10/10 `ElementTree` oracle-equal, 10/10 detected by content and by `.ruleml` file
+  name, and 0 of 104 non-RuleML probes claimed; 46 variables and 10 formula kinds across the
+  corpus. `tools/__tests__/test_ruleml_suite.py` (8 tests) pins the helpers, the oracle, the
+  reading and the evidence consistency.
 - `tools/__tests__/test_export_interop.py` (15 tests) and the four decoder interop fixtures compare
   against rdflib, PyYAML and obonet rather than against this package's own expectations.
 - `entry-guard`: all three entries (`src/index.ts`, `src/ingestion/index.ts`, `src/export/index.ts`)
-  are portable closures with no `node:` builtin; round 201 readings stay inside the round 200
-  budgets for the io entries — `src/index.ts` 112 files, 1,206,924 B (1,178 KiB) against 1,216 KiB,
-  `src/ingestion/index.ts` 91 files, 1,084,995 B (1,059 KiB) against 1,087 KiB — while the
-  playground root entry grew to 36 files, 348,366 B (340 KiB) and was rebudgeted by the 1.08 rule to
-  367 KiB (`src/node/index.ts` is a control entry and carries no budget).
-- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 339 files, 878 KiB;
-  `cortex-playground` 129 files, 279 KiB; 7 packages, 1,542 files, 6,210 KiB).
+  are portable closures with no `node:` builtin; round 202 readings — `src/index.ts` 114 files,
+  1,237,437 B (1,209 KiB) against 1,216 KiB, `src/ingestion/index.ts` 93 files, 1,115,508 B
+  (1,089 KiB) against 1,176 KiB (rebudgeted by the 1.08 rule after the BioPAX and RuleML readers),
+  and the playground root entry 38 files, 376,437 B (367 KiB) against 396 KiB (rebudgeted by the
+  same rule after the RuleML page); `src/node/index.ts` is a control entry and carries no budget.
+- `install-smoke`: the tarball installs and carries no tests (`cortex-io` 345 files, 900 KiB;
+  `cortex-playground` 135 files, 294 KiB; 7 packages, 1,554 files, 6,246 KiB).
 
 ## 7. What the merge changed outside the package
 
@@ -781,7 +793,8 @@ injected port the host supplies, not a runtime dependency added to this package 
   RIF reader and portal surface; round 198: 1,411 orphans after the SWRL reader and portal
   surface; round 199: 1,422 orphans after the XTM reader and portal surface; round 200: 1,432
   orphans after the Common Logic reader and portal surface; round 201: 1,440 orphans after the
-  BioPAX reader and portal surface); the coverage baseline
+  BioPAX reader and portal surface; round 202: 1,466 orphans after the RuleML reader and portal
+  surface); the coverage baseline
   re-keys the moved files and exempts the new root barrel.
 - `packages/cortex-ingestion` and `packages/cortex-export` no longer exist in the tree. Historical
   design documents keep their package names: `docs/DESIGN-INGESTION-AND-PLAYGROUND.md` and

@@ -183,6 +183,24 @@ export {
 } from './adapters/structured/biopax.js';
 export { readBiopax } from './rdf/biopax.js';
 export type { BiopaxEntity, BiopaxModel, BiopaxProperty } from './rdf/biopax.js';
+export { looksLikeRuleml, readRuleml, RULEML_LEGACY_NS, RULEML_NS } from './rules/ruleml.js';
+export type {
+  RulemlBinding,
+  RulemlBlock,
+  RulemlData,
+  RulemlExpr,
+  RulemlFormula,
+  RulemlInd,
+  RulemlPerformative,
+  RulemlRead,
+  RulemlRecord,
+  RulemlRest,
+  RulemlSkolem,
+  RulemlSlot,
+  RulemlTerm,
+  RulemlVar,
+} from './rules/ruleml.js';
+export { rulemlAdapter } from './adapters/structured/ruleml.js';
 export { looksLikeClif, readClif } from './clauses/common-logic.js';
 export type {
   ClifBinding,

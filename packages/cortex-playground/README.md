@@ -5,10 +5,10 @@ idempotent human approvals, the AG-UI run surface that carries an approval pause
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
 person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
-warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map and BioPAX pathway inspection views, an upload-to-export conversion route,
+warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway and RuleML rule inspection views, an upload-to-export conversion route,
 and — on the `./node` subpath — a file backed approval queue and card store plus an HTTP/SSE server
 that serves the capability map, upload readings, the memory-card replica, knowledge questions,
-ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map and BioPAX pathway readings, upload conversion
+ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway and RuleML rule readings, upload conversion
 and the two approval routes.
 
 Cortex reads an extraction as evidence, judges it in pure kernel functions and seals the result in a
@@ -198,7 +198,7 @@ the request handler; `startPlaygroundServer(options)` listens (port 0 by default
 `POST /api/approvals/:id/decisions` resumed run streamed after `validateResume` and
 `resolveApproval`, `POST /api/convert?name=` converts an uploaded file to an export format,
 `GET /api/export` renders the capability map as an exported document, and the no-script studio
-page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 39 built-in
+page `GET /studio` takes multipart `POST /upload` / `POST /convert` and lists the 40 built-in
 input formats; `GET`/`POST /vocabulary` and `GET`/`POST /shapes` serve the SKOS vocabulary and
 SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` /
 `POST /api/shapes?name=` answer `{vocabulary}` / `{shapes}` from raw bytes;
@@ -206,7 +206,7 @@ SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` 
 uploaded CSV tables to triples) and `POST /api/r2rml?name=` answers `{r2rml}`; `GET`/`POST /okf`
 serve the OKF concept page (form and multipart result) and `POST /api/okf?name=` answers `{okf}`; `GET`/`POST /rif`
 serve the RIF rules page (form and multipart result) and `POST /api/rif?name=` answers `{rif}`; `GET`/`POST /swrl`
-serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`. The root
+serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -274,7 +274,7 @@ unmatchable `Accept` 406; a missing `Accept` header is treated as `*/*`.
 `GET /studio` serves the upload and convert conversions without script under a strict CSP
 (`default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'`): two
 multipart forms, one for `/upload` and one for `/convert` whose format `<select>` comes from
-`exportMetadata()` plus an `auto` first option, and a no-script list of the 39 built-in input
+`exportMetadata()` plus an `auto` first option, and a no-script list of the 40 built-in input
 formats from `createBuiltinRegistry().capabilities()`. `GET /api/formats` returns those same
 capability rows as JSON (`formatId`, `version`, `capabilities`, detector/connector/binding flags)
 so a host discovers the extraction surface without scraping HTML. `POST /upload` and
@@ -620,3 +620,28 @@ states (`No BioPAX entity was decoded.`, `The file did not decode.`). The portal
 the studio navigation links to `/biopax`. The page projects the decoded entities only — it does not
 run BioPAX semantic validation, resolve `owl:imports`, or execute pathway logic.
 
+
+## RuleML rules inspection
+
+`readRuleml(fileName, bytes)` ingests a Deliberation RuleML document through the built-in
+`ruleml` decoder and projects its labelled chunks into one reading: the `act` and performative
+blocks in file order and the top-level formulas in file order with a one-based ordinal, kind and
+introducing performative, optional name, map closure and act index, sorted variable names and the
+canonical formula tree (atoms with positional arguments and slots, implications, equivalences,
+quantifiers, negations and equations over variable, individual, data, Skolem, rest-variable and
+expression terms). `rulemlOf(chunks)` is the pure projection: it validates the element tag, index,
+kind, performative and every formula and term shape, throwing named errors for a malformed label,
+an unknown element, performative or kind, a disagreeing `rulemlKind`, a duplicate formula index or
+variable name and a malformed formula JSON; chunks without a `rulemlElement` label are counted as
+`otherChunks`. A document the reader refused whole returns `{ ok: false, refusals }`; a reading
+with refused formulas keeps the accepted formulas and carries the remaining refusals.
+
+`rulemlComponent` is the closed summary (format, blocks, formulas, variables, other chunks, the
+performatives present and formula, block and refusal badges) and `renderRulemlPage` prints one
+card per formula with its kind, performative, optional name, map closure, act index, variables
+and the canonical formula as an S-expression, every value escaped, plus the empty and refusal
+states (`No RuleML formula was decoded.`, `The file did not decode.`). The portal routes are
+`GET`/`POST /ruleml` (multipart `file`) and `POST /api/ruleml?name=` (raw bytes, blank name 400
+`ruleml needs a non-blank name query parameter`); the studio navigation links to `/ruleml`. The
+page projects the decoded formulas only — it does not run a RuleML reasoner or prover, fetch
+external DTDs or schemas, or claim legacy 0.91 documents.

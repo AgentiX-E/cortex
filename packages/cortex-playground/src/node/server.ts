@@ -50,6 +50,7 @@ import type { CardReplica } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
 import {
   renderBiopaxPage,
+  renderRulemlPage,
   renderCardsPage,
   renderClifPage,
   renderOkfPage,
@@ -64,6 +65,7 @@ import {
 } from '../portal.js';
 import {
   renderBiopaxFormPage,
+  renderRulemlFormPage,
   renderClifFormPage,
   renderOkfFormPage,
   renderRifFormPage,
@@ -87,6 +89,7 @@ import { readSwrl } from '../swrl.js';
 import { readXtm } from '../xtm.js';
 import { readClif } from '../clif.js';
 import { readBiopax } from '../biopax.js';
+import { readRuleml } from '../ruleml.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
@@ -522,6 +525,16 @@ export function createPlaygroundHandler(
       sendHtml(res, renderBiopaxPage(await readBiopax(file.fileName, file.bytes)));
       return;
     }
+
+    if (method === 'GET' && path === '/ruleml') {
+      sendHtml(res, renderRulemlFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/ruleml') {
+      const file = requireUploadFile(await readStudioForm(req));
+      sendHtml(res, renderRulemlPage(await readRuleml(file.fileName, file.bytes)));
+      return;
+    }
     if (method === 'GET' && path === '/r2rml') {
       sendHtml(res, renderR2rmlFormPage());
       return;
@@ -658,6 +671,16 @@ export function createPlaygroundHandler(
       }
       const reading = await readBiopax(name, new Uint8Array(await readBody(req)));
       sendJson(res, 200, { biopax: reading });
+      return;
+    }
+
+    if (method === 'POST' && path === '/api/ruleml') {
+      const name = url.searchParams.get('name');
+      if (name === null || name.trim() === '') {
+        throw new HttpProblem(400, 'ruleml needs a non-blank name query parameter');
+      }
+      const reading = await readRuleml(name, new Uint8Array(await readBody(req)));
+      sendJson(res, 200, { ruleml: reading });
       return;
     }
     if (method === 'POST' && path === '/api/r2rml') {

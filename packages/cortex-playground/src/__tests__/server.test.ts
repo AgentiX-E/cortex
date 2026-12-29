@@ -152,7 +152,7 @@ describe('playground HTTP server', () => {
         hasDetector: boolean;
       }[];
     };
-    expect(payload.formats).toHaveLength(39);
+    expect(payload.formats).toHaveLength(40);
     const rdfa = payload.formats.find((row) => row.formatId === 'rdfa');
     expect(rdfa).toEqual({
       formatId: 'rdfa',

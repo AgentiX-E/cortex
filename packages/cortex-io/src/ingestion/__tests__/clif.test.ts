@@ -547,7 +547,7 @@ describe('clif adapter', () => {
       hasConnector: false,
       hasBinding: false,
     });
-    expect(registry.capabilities()).toHaveLength(39);
+    expect(registry.capabilities()).toHaveLength(40);
     expect(registry.detectors().map((row) => row.id)).toContain('clif-detector');
 
     const clif = '(cl-text T (forall (x) (if (Cat x) (Animal x))))';

@@ -39,6 +39,15 @@ import type {
 } from './clif.js';
 import { biopaxComponent } from './biopax-view.js';
 import type { BiopaxEntityView, BiopaxPropertyView, BiopaxReading } from './biopax.js';
+import { rulemlComponent } from './ruleml-view.js';
+import type {
+  RulemlBindingView,
+  RulemlFormulaRecordView,
+  RulemlFormulaView,
+  RulemlReading,
+  RulemlSlotView,
+  RulemlTermView,
+} from './ruleml.js';
 import { swrlComponent } from './swrl-view.js';
 import { xtmComponent } from './xtm-view.js';
 import type {
@@ -131,7 +140,11 @@ export const PORTAL_STYLE =
   '.pg-biopax-card{border:1px solid #d0d7de;border-radius:8px;padding:1rem;margin:.75rem 0}' +
   '.pg-biopax-title{font-size:1.05rem;margin:0 0 .5rem}' +
   '.pg-biopax-fields dt{font-weight:600;margin-top:.35rem}' +
-  '.pg-biopax-fields dd{margin:0}';
+  '.pg-biopax-fields dd{margin:0}' +
+  '.pg-ruleml-card{border:1px solid #d0d7de;border-radius:8px;padding:1rem;margin:.75rem 0}' +
+  '.pg-ruleml-title{font-size:1.05rem;margin:0 0 .5rem}' +
+  '.pg-ruleml-fields dt{font-weight:600;margin-top:.35rem}' +
+  '.pg-ruleml-fields dd{margin:0}';
 
 function documentOf(title: string, body: string): string {
   return (
@@ -1314,4 +1327,116 @@ export function renderBiopaxPage(reading: BiopaxReading): string {
   const body =
     '<main class="pg-portal">' + `<h1>BioPAX pathway</h1>${file}${view.html}${content}` + '</main>';
   return documentOf(`Cortex playground — BioPAX pathway: ${reading.fileName}`, body);
+}
+
+function rulemlTermText(term: RulemlTermView): string {
+  if (term.t === 'v') return term.ty === undefined ? `?${term.n}` : `?${term.n}:${term.ty}`;
+  if (term.t === 'i') return term.v;
+  if (term.t === 'd') {
+    const literal = JSON.stringify(term.v);
+    return term.d === undefined ? literal : `${literal}^^${term.d}`;
+  }
+  if (term.t === 'k') return `~${term.v}`;
+  if (term.t === 'r') return `(${term.k} ${rulemlTermText(term.x)})`;
+  const parts = [
+    ...term.a.map(rulemlTermText),
+    ...(term.s ?? []).map((slot) => rulemlSlotText(slot)),
+  ];
+  return parts.length === 0 ? `(${term.f})` : `(${term.f} ${parts.join(' ')})`;
+}
+
+function rulemlSlotText(slot: RulemlSlotView): string {
+  return `[${rulemlTermText(slot.r)} ${rulemlTermText(slot.v)}]`;
+}
+
+function rulemlBindingText(binding: RulemlBindingView): string {
+  return binding.ty === undefined ? binding.n : `${binding.n}:${binding.ty}`;
+}
+
+function rulemlFormulaText(formula: RulemlFormulaView): string {
+  if (formula.k === 'atom') {
+    const head =
+      formula.rel !== '' ? formula.rel : formula.iri !== undefined ? `<${formula.iri}>` : '';
+    const parts = [
+      ...formula.a.map(rulemlTermText),
+      ...(formula.s ?? []).map((slot) => rulemlSlotText(slot)),
+    ];
+    if (head === '') return `(${parts.join(' ')})`;
+    return parts.length === 0 ? `(${head})` : `(${head} ${parts.join(' ')})`;
+  }
+  if (formula.k === 'and' || formula.k === 'or' || formula.k === 'equivalent') {
+    const parts = formula.a.map(rulemlFormulaText);
+    return parts.length === 0 ? `(${formula.k})` : `(${formula.k} ${parts.join(' ')})`;
+  }
+  if (formula.k === 'implies') {
+    return `(implies ${rulemlFormulaText(formula.if)} ${rulemlFormulaText(formula.then)})`;
+  }
+  if (formula.k === 'forall' || formula.k === 'exists') {
+    const bindings = formula.v.map(rulemlBindingText).join(' ');
+    return `(${formula.k} (${bindings}) ${rulemlFormulaText(formula.f)})`;
+  }
+  if (formula.k === 'neg' || formula.k === 'naf') {
+    return `(${formula.k} ${rulemlFormulaText(formula.f)})`;
+  }
+  const equal = formula as Extract<RulemlFormulaView, { k: 'equal' }>;
+  return `(= ${rulemlTermText(equal.l)} ${rulemlTermText(equal.r)})`;
+}
+
+function rulemlCodeList(values: readonly string[]): string {
+  return values.map((value) => `<code>${escapeHtml(value)}</code>`).join(', ');
+}
+
+function rulemlFormulaCard(record: RulemlFormulaRecordView): string {
+  const rows: string[] = [];
+  if (record.name !== undefined) {
+    rows.push(`<dt>name</dt><dd><code>${escapeHtml(record.name)}</code></dd>`);
+  }
+  if (record.mapClosure !== undefined) {
+    rows.push(`<dt>mapClosure</dt><dd><code>${escapeHtml(record.mapClosure)}</code></dd>`);
+  }
+  if (record.actIndex !== undefined) {
+    rows.push(`<dt>act</dt><dd><code>${escapeHtml(record.actIndex)}</code></dd>`);
+  }
+  if (record.variables.length > 0) {
+    rows.push(`<dt>variables</dt><dd>${rulemlCodeList(record.variables)}</dd>`);
+  }
+  rows.push(
+    `<dt>formula</dt><dd><code>${escapeHtml(rulemlFormulaText(record.formula))}</code></dd>`,
+  );
+  return (
+    `<section class="pg-ruleml-card"><h3 class="pg-ruleml-title">Formula ` +
+    `${escapeHtml(String(record.ordinal))} <span class="pg-kind">` +
+    `${escapeHtml(record.formula.k)} · ${escapeHtml(record.performative)}</span></h3>` +
+    `<dl class="pg-ruleml-fields">${rows.join('')}</dl></section>`
+  );
+}
+
+/**
+ * Render one RuleML reading to HTML: the summary panel, one card per top-level formula with its
+ * kind, performative, variables, optional name and context, and its canonical formula rendered as
+ * an S-expression, plus any remaining refusals. Every field value is escaped as text. A reading
+ * without formulas or a refused upload shows its empty state.
+ */
+export function renderRulemlPage(reading: RulemlReading): string {
+  const view = renderComponent(rulemlComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the ruleml view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file = `<p class="pg-file">${escapeHtml(reading.fileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The file did not decode.</p>' + refusalList(reading.refusals);
+  } else {
+    const formulas =
+      reading.formulas.length === 0
+        ? '<p class="pg-empty">No RuleML formula was decoded.</p>'
+        : `<h2>Formulas</h2><div class="pg-ruleml-formulas">` +
+          `${reading.formulas.map(rulemlFormulaCard).join('')}</div>`;
+    content = formulas + refusalList(reading.refusals);
+  }
+  const body =
+    '<main class="pg-portal">' + `<h1>RuleML rules</h1>${file}${view.html}${content}` + '</main>';
+  return documentOf(`Cortex playground — RuleML rules: ${reading.fileName}`, body);
 }

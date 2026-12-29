@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<RuleML xmlns="http://www.ruleml.org/0.91/xsd">
+  <Assert><Atom><Rel>p</Rel><Ind>a</Ind></Atom></Assert>
+</RuleML>

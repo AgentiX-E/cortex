@@ -66,6 +66,7 @@ export type {
 export {
   PORTAL_STYLE,
   renderBiopaxPage,
+  renderRulemlPage,
   renderCardsPage,
   renderOkfPage,
   renderPortalPage,
@@ -84,6 +85,7 @@ export type { PortalPage } from './portal.js';
 export {
   STUDIO_CSP,
   renderBiopaxFormPage,
+  renderRulemlFormPage,
   renderClifFormPage,
   renderOkfFormPage,
   renderR2rmlFormPage,
@@ -220,6 +222,29 @@ export type {
   BiopaxReading,
 } from './biopax.js';
 export { biopaxComponent } from './biopax-view.js';
+
+export { readRuleml, rulemlOf } from './ruleml.js';
+export type {
+  RulemlActBlockView,
+  RulemlBindingView,
+  RulemlBlockView,
+  RulemlDataView,
+  RulemlExprView,
+  RulemlFormulaKindView,
+  RulemlFormulaRecordView,
+  RulemlFormulaView,
+  RulemlIndView,
+  RulemlPerformativeBlockView,
+  RulemlPerformativeView,
+  RulemlProjection,
+  RulemlReading,
+  RulemlRestView,
+  RulemlSkolemView,
+  RulemlSlotView,
+  RulemlTermView,
+  RulemlVarView,
+} from './ruleml.js';
+export { rulemlComponent } from './ruleml-view.js';
 
 export { readShapes, shapesOf } from './shapes.js';
 export type { ShaclShapeView, ShapeParameter, ShapesProjection, ShapesReading } from './shapes.js';

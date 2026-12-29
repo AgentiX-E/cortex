@@ -197,11 +197,13 @@ const PLAN = {
     // headroom rule the other entries use, 305 x 1.08 = 329.4 KiB, recorded as 329. Round 201 added
     // the BioPAX pathway inspection (the projection, the view component, the page renderer, the
     // studio form and the route wiring): 36 files, 348,366 B (340 KiB); 340 x 1.08 = 367.2 KiB,
-    // recorded as 367.
+    // recorded as 367. Round 202 added the RuleML inspection (the projection, the view component,
+    // the page renderer, the studio form and the route wiring): 38 files, 376,437 B (367 KiB);
+    // 367 x 1.08 = 396.4 KiB, recorded as 396.
     {
       entry: 'src/index.ts',
       portable: true,
-      budget: 367 * 1024,
+      budget: 396 * 1024,
     },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],
@@ -264,10 +266,13 @@ const PLAN = {
       // 927 x 1.08 = 1001.16 KiB, recorded as 1001. Round 198 added the SWRL rule reader and
       // its adapter: 85 files, 992,402 B (969 KiB); 969 x 1.08 = 1046.52 KiB, recorded as 1046.
       // Round 199 added the XTM topic-map reader and its adapter: 87 files, 1,031,857 B (1,007 KiB);
-      // 1007 x 1.08 = 1,087.56 KiB, recorded as 1087.
+      // 1007 x 1.08 = 1,087.56 KiB, recorded as 1087. Round 201 added the BioPAX pathway reader and
+      // its adapter: 91 files, 1,084,995 B (1,059 KiB). Round 202 added the RuleML rule reader and
+      // its adapter: 93 files, 1,115,508 B (1,089 KiB); 1089 x 1.08 = 1,176.12 KiB, recorded as
+      // 1176.
       // An accidental dependency (an ONNX runtime or a native driver) is orders of
       // magnitude over this; a node: builtin fails the portable walk before size is consulted.
-      budget: 1087 * 1024,
+      budget: 1176 * 1024,
     },
     { entry: 'src/export/index.ts', portable: true },
   ],

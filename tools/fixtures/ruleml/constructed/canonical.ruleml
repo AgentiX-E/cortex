@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<r:RuleML xmlns:r="http://ruleml.org/spec"
+          xmlns:xs="http://www.w3.org/2001/XMLSchema"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <r:act index="7">
+    <r:Assert mapClosure="universal">
+      <r:Implies node="this:#rule1">
+        <r:if>
+          <r:Atom>
+            <r:Rel>p</r:Rel>
+            <r:Var type="xs:string">x</r:Var>
+            <r:Ind iri="urn:i"/>
+            <r:Data xsi:type="xs:integer">3</r:Data>
+            <r:Skolem>k</r:Skolem>
+            <r:Expr>
+              <r:Fun>f</r:Fun>
+              <r:arg><r:Var>y</r:Var></r:arg>
+              <r:slot><r:Ind>role</r:Ind><r:Var>x</r:Var></r:slot>
+              <r:repo><r:Var>r</r:Var></r:repo>
+            </r:Expr>
+            <r:resl><r:Var>q</r:Var></r:resl>
+          </r:Atom>
+        </r:if>
+        <r:then>
+          <r:Atom><r:op><r:Rel iri="urn:p"/></r:op><r:Var>x</r:Var></r:Atom>
+        </r:then>
+      </r:Implies>
+      <r:Implies>
+        <r:Atom><r:Rel>a</r:Rel></r:Atom>
+        <r:Atom><r:Rel>b</r:Rel></r:Atom>
+      </r:Implies>
+      <r:Equivalent>
+        <r:torso><r:Atom><r:Rel>a</r:Rel></r:Atom></r:torso>
+        <r:torso><r:Atom><r:Rel>b</r:Rel></r:Atom></r:torso>
+      </r:Equivalent>
+      <r:Equal><r:Var>x</r:Var><r:Var>y</r:Var></r:Equal>
+      <r:Equal>
+        <r:left><r:Ind>a</r:Ind></r:left>
+        <r:right><r:Ind>b</r:Ind></r:right>
+      </r:Equal>
+      <r:Forall>
+        <r:declare><r:Var type="xs:string">x</r:Var></r:declare>
+        <r:Atom><r:Rel>q</r:Rel><r:Var>x</r:Var></r:Atom>
+      </r:Forall>
+      <r:Exists>
+        <r:Var>x</r:Var>
+        <r:Atom><r:Rel>q</r:Rel><r:Var>x</r:Var></r:Atom>
+      </r:Exists>
+      <r:Neg><r:strong><r:Atom><r:Rel>q</r:Rel></r:Atom></r:strong></r:Neg>
+      <r:Naf><r:weak><r:Atom><r:Rel>q</r:Rel></r:Atom></r:weak></r:Naf>
+      <r:And><r:Atom><r:Rel>a</r:Rel></r:Atom></r:And>
+      <r:Or><r:Atom><r:Rel>a</r:Rel></r:Atom></r:Or>
+    </r:Assert>
+    <r:Retract><r:Atom><r:Rel>p</r:Rel><r:Ind>a</r:Ind></r:Atom></r:Retract>
+    <r:Query><r:Atom><r:Rel>p</r:Rel><r:Var>x</r:Var></r:Atom></r:Query>
+    <r:Rulebase><r:Atom><r:Rel>p</r:Rel></r:Atom></r:Rulebase>
+  </r:act>
+</r:RuleML>

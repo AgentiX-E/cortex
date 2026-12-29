@@ -11,6 +11,7 @@ import {
   renderOkfFormPage,
   renderR2rmlFormPage,
   renderRifFormPage,
+  renderRulemlFormPage,
   renderShapesFormPage,
   renderStudioErrorPage,
   renderStudioPage,
@@ -45,6 +46,7 @@ describe('renderStudioPage', () => {
     expect(html).toContain('<a href="/xtm">XTM topic map</a>');
     expect(html).toContain('<a href="/clif">Common Logic</a>');
     expect(html).toContain('<a href="/biopax">BioPAX</a>');
+    expect(html).toContain('<a href="/ruleml">RuleML</a>');
   });
 
   it('offers exactly the export formats the exporter answers', () => {
@@ -221,6 +223,21 @@ describe('renderBiopaxFormPage', () => {
     expect(html).toContain('method="post" action="/biopax" enctype="multipart/form-data"');
     expect(html).toContain('<input type="file" name="file" required>');
     expect(html).toContain('<button type="submit">Read BioPAX</button>');
+    expect(html).toContain('<a href="/studio">Back to the studio</a>');
+  });
+});
+
+describe('renderRulemlFormPage', () => {
+  it('renders one multipart form posting to /ruleml without script', () => {
+    const html = renderRulemlFormPage();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).toContain(`content="${STUDIO_CSP}"`);
+    expect(html).not.toContain('<script');
+    expect(html).toContain('<h1>RuleML rules</h1>');
+    expect(html).toContain('Upload a RuleML document (Deliberation RuleML XML)');
+    expect(html).toContain('method="post" action="/ruleml" enctype="multipart/form-data"');
+    expect(html).toContain('<input type="file" name="file" required>');
+    expect(html).toContain('<button type="submit">Read RuleML</button>');
     expect(html).toContain('<a href="/studio">Back to the studio</a>');
   });
 });
