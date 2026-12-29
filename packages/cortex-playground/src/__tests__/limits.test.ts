@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { createRateLimiter } from '../node/index.js';
 import { openQueueFile, startPlaygroundServer } from '../node/index.js';
-import type { PortalAuth } from '../node/index.js';
+import type { PortalAuth, RateLimiter } from '../node/index.js';
 import type { RunningPlayground } from '../node/index.js';
 import type { CapabilityTile } from '../index.js';
 
@@ -70,6 +70,7 @@ async function serve(
   options: {
     readonly auth?: PortalAuth;
     readonly limits?: { readonly requests: number; readonly windowMs: number };
+    readonly limiter?: RateLimiter;
   } = {},
 ): Promise<RunningPlayground> {
   const root = mkdtempSync(join(tmpdir(), 'cortex-limits-'));
@@ -80,6 +81,7 @@ async function serve(
     store: openQueueFile(join(root, 'queue.json')),
     ...(options.auth === undefined ? {} : { auth: options.auth }),
     ...(options.limits === undefined ? {} : { limits: options.limits }),
+    ...(options.limiter === undefined ? {} : { limiter: options.limiter }),
   });
   servers.push(server);
   return server;
@@ -128,5 +130,21 @@ describe('the server rate limit', () => {
       headers: { authorization: header('bob', 'b') },
     });
     expect(other.status).toBe(200);
+  });
+
+  it('lets a host-injected limiter replace the per-process budget', async () => {
+    const seen: string[] = [];
+    const server = await serve({
+      limits: { requests: 100, windowMs: 60_000 },
+      limiter: (key) => {
+        seen.push(key);
+        return { allowed: false, remaining: 0, retryAfterSeconds: 3 };
+      },
+    });
+    const refused = await fetch(`${server.url}/api/capabilities`);
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('3');
+    expect(await refused.json()).toEqual({ error: 'rate limit exceeded' });
+    expect(seen).toEqual(['anonymous']);
   });
 });

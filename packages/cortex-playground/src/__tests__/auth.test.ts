@@ -103,7 +103,7 @@ describe('authenticatePortal', () => {
       ],
     };
     const alice = authenticatePortal(scoped, basic('alice', 'open sesame'));
-    expect(alice).toEqual({ user: 'alice', tenant: 'alice', scopes: ['read', 'write'] });
+    expect(alice).toEqual({ user: 'alice', tenant: 'alice', scopes: ['read', 'write', 'decide'] });
     expect(alice?.scopes).toBe(DEFAULT_PORTAL_SCOPES);
     expect(authenticatePortal(scoped, basic('carol', 'pw'))).toEqual({
       user: 'carol',
@@ -113,7 +113,7 @@ describe('authenticatePortal', () => {
     expect(authenticatePortal(scoped, basic('dave', 'pw2'))).toEqual({
       user: 'dave',
       tenant: 'dave',
-      scopes: ['read', 'write'],
+      scopes: ['read', 'write', 'decide'],
     });
     expect(authenticatePortal(scoped, basic('carol', 'wrong'))).toBeUndefined();
     expect(authenticatePortal(scoped, undefined)).toBeUndefined();
@@ -123,6 +123,14 @@ describe('authenticatePortal', () => {
     const identity: PortalIdentity = { user: 'reader', tenant: 'reader', scopes: ['read'] };
     expect(hasPortalScope(identity, 'read')).toBe(true);
     expect(hasPortalScope(identity, 'write')).toBe(false);
+    expect(hasPortalScope(identity, 'decide')).toBe(false);
+    const reviewer: PortalIdentity = {
+      user: 'reviewer',
+      tenant: 'reviewer',
+      scopes: ['read', 'decide'],
+    };
+    expect(hasPortalScope(reviewer, 'decide')).toBe(true);
+    expect(hasPortalScope(reviewer, 'write')).toBe(false);
   });
 });
 
@@ -248,6 +256,44 @@ describe('the server gate', () => {
       body,
     });
     expect(writeOk.status).toBe(200);
+  });
+
+  it('requires the decide scope on the decision routes and does not imply write from it', async () => {
+    const auth: PortalAuth = {
+      credentials: [
+        { user: 'writer', password: 'w', scopes: ['read', 'write'] },
+        { user: 'reviewer', password: 'r', scopes: ['read', 'decide'] },
+      ],
+    };
+    const server = await serve(auth);
+    const body = JSON.stringify({ decision: 'approve', actor: 'writer', reason: 'r' });
+    for (const route of [
+      '/api/approvals/x/decisions',
+      '/proposals/x/decisions',
+      '/api/proposals/x/decisions',
+    ]) {
+      const refused = await fetch(`${server.url}${route}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: basic('writer', 'w') },
+        body,
+      });
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toEqual({ error: 'the credential lacks the "decide" scope' });
+    }
+    const review = await fetch(`${server.url}/api/approvals/x/decisions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: basic('reviewer', 'r') },
+      body,
+    });
+    // The gate admits the reviewer (404: no approval has that id); decide does not imply write.
+    expect(review.status).toBe(404);
+    const writeRefused = await fetch(`${server.url}/api/chunks?name=a.ttl`, {
+      method: 'POST',
+      headers: { 'content-type': 'text/plain', authorization: basic('reviewer', 'r') },
+      body: '@prefix ex: <http://example.org/> .\nex:a ex:b "c" .\n',
+    });
+    expect(writeRefused.status).toBe(403);
+    expect(await writeRefused.json()).toEqual({ error: 'the credential lacks the "write" scope' });
   });
 
   it('marks readings with the credential tenant and defaults to the user name', async () => {

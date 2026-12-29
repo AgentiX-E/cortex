@@ -25,9 +25,11 @@
  *
  * ## Scopes and tenants
  *
- * A credential may carry `scopes` and a `tenant`. A scoped credential is admitted only for the
- * half of the surface its scopes name: `read` covers `GET` and `HEAD`, `write` covers every other
- * method. A credential without `scopes` (or with an empty list) carries both, and a credential
+ * A credential may carry `scopes` and a `tenant`. Each scope names a band of the surface:
+ * `read` covers `GET` and `HEAD`, `write` covers every other method except the proposal decision
+ * routes, and `decide` covers those decision routes — recording an approve or deny over a proposed
+ * answer is a human review authority, so a credential that may upload files does not thereby gain
+ * it. A credential without `scopes` (or with an empty list) carries all three, and a credential
  * without `tenant` is marked with its own user name, so two configured users never share one
  * `SourceRef.tenant` by accident.
  *
@@ -42,11 +44,15 @@
 
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
-/** The two halves of the portal surface a credential may be admitted to. */
-export type PortalScope = 'read' | 'write';
+/** The bands of the portal surface a credential may be admitted to. */
+export type PortalScope = 'read' | 'write' | 'decide';
 
 /** The scopes a credential carries when it does not name its own. */
-export const DEFAULT_PORTAL_SCOPES: readonly PortalScope[] = Object.freeze(['read', 'write']);
+export const DEFAULT_PORTAL_SCOPES: readonly PortalScope[] = Object.freeze([
+  'read',
+  'write',
+  'decide',
+]);
 
 /** One credential the gate accepts. */
 export type PortalCredential = {

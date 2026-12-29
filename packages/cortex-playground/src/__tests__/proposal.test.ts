@@ -1,14 +1,17 @@
 /**
- * The pure proposal module: the citation-checked reply, the content-derived id, the decision
- * transition and its replay and conflict rules, the memory card an approval stands for, the book
- * round-trip and the closed component summary.
+ * The pure proposal module: the citation-checked reply, the content-derived id, the offered
+ * evidence set, the decision transition with its optional amendment, replay and conflict rules,
+ * the memory card an approval stands for, the book round-trip and the closed component summary.
  */
 import { describe, expect, it } from 'vitest';
 
 import {
   PROPOSAL_BOOK_VERSION,
+  amendmentDigest,
   decideProposal,
   decideProposalBook,
+  effectiveAnswer,
+  effectiveCitations,
   emptyProposalBook,
   parseProposalBook,
   proposalCard,
@@ -20,6 +23,7 @@ import {
   serialiseProposalBook,
 } from '../proposal.js';
 import type { Proposal, ProposalBook } from '../proposal.js';
+import { renderProposalsPage } from '../portal.js';
 
 const OFFERED = ['passage-1', 'passage-2', 'passage-3'];
 
@@ -33,12 +37,21 @@ function admitted(): Proposal {
   return outcome.proposal;
 }
 
+function approvedAmended(): Proposal {
+  const outcome = decideProposal(admitted(), 'approve', 'alice', '2026-12-29T00:00:00Z', {
+    answer: 'three books about orchids',
+    citations: ['passage-2'],
+  });
+  if (!outcome.ok) throw new Error('fixture refused');
+  return outcome.proposal;
+}
+
 describe('proposalOf', () => {
-  it('builds a frozen pending proposal with a content-derived id and deduped citations', () => {
+  it('builds a frozen pending proposal with a content-derived id, the offered set and deduped citations', () => {
     const outcome = proposalOf(
       'how many books does alice own',
       { answer: 'three books', citations: ['passage-2', 'passage-1', 'passage-2'] },
-      OFFERED,
+      ['passage-1', 'passage-2', 'passage-3', 'passage-2'],
     );
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
@@ -47,10 +60,12 @@ describe('proposalOf', () => {
       question: 'how many books does alice own',
       answer: 'three books',
       citations: ['passage-2', 'passage-1'],
+      offered: OFFERED,
       status: 'pending',
     });
     expect(Object.isFrozen(outcome.proposal)).toBe(true);
     expect(Object.isFrozen(outcome.proposal.citations)).toBe(true);
+    expect(Object.isFrozen(outcome.proposal.offered)).toBe(true);
     expect(outcome.proposal.id).toMatch(/^proposal-[0-9a-f]{16}$/);
   });
 
@@ -97,10 +112,13 @@ describe('proposalOf', () => {
     ]);
   });
 
-  it('throws on a blank question, which is a caller mistake', () => {
+  it('throws on a blank question or a blank offered id, which are caller mistakes', () => {
     expect(() => proposalOf('  ', { answer: 'a', citations: ['passage-1'] }, OFFERED)).toThrow(
       'proposalOf needs a non-blank question',
     );
+    expect(() =>
+      proposalOf('q', { answer: 'a', citations: ['passage-1'] }, [' ', 'passage-1']),
+    ).toThrow('proposalOf needs non-blank offered passage ids');
   });
 });
 
@@ -150,6 +168,146 @@ describe('decideProposal', () => {
   });
 });
 
+describe('decideProposal with an approval edit', () => {
+  it('records an amended answer and citations beside the original, with editor, instant and digest', () => {
+    const outcome = decideProposal(admitted(), 'approve', 'alice', '2026-12-29T00:00:00Z', {
+      answer: 'three books about orchids',
+      citations: ['passage-2'],
+    });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.replay).toBe(false);
+    expect(outcome.proposal.answer).toBe('three books');
+    expect(outcome.proposal.citations).toEqual(['passage-1']);
+    expect(outcome.proposal.amendment).toEqual({
+      answer: 'three books about orchids',
+      citations: ['passage-2'],
+      editedBy: 'alice',
+      editedAt: '2026-12-29T00:00:00Z',
+      digest: amendmentDigest('three books about orchids', ['passage-2']),
+    });
+    expect(outcome.proposal.amendment?.digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(Object.isFrozen(outcome.proposal)).toBe(true);
+    expect(Object.isFrozen(outcome.proposal.amendment)).toBe(true);
+    expect(Object.isFrozen(outcome.proposal.amendment?.citations)).toBe(true);
+    expect(effectiveAnswer(outcome.proposal)).toBe('three books about orchids');
+    expect(effectiveCitations(outcome.proposal)).toEqual(['passage-2']);
+  });
+
+  it('dedupes amended citations keeping the first occurrence and re-cites any offered passage', () => {
+    const outcome = decideProposal(admitted(), 'approve', 'alice', 'at', {
+      citations: ['passage-3', 'passage-2', 'passage-3'],
+    });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(outcome.proposal.amendment).toMatchObject({
+      answer: 'three books',
+      citations: ['passage-3', 'passage-2'],
+    });
+  });
+
+  it('treats an edit that changes nothing as a plain approval without an amendment', () => {
+    const unchanged = decideProposal(admitted(), 'approve', 'alice', 'at', {
+      answer: 'three books',
+      citations: ['passage-1'],
+    });
+    expect(unchanged.ok).toBe(true);
+    if (!unchanged.ok) return;
+    expect('amendment' in unchanged.proposal).toBe(false);
+    const empty = decideProposal(admitted(), 'approve', 'alice', 'at', {});
+    expect(empty.ok).toBe(true);
+    if (!empty.ok) return;
+    expect('amendment' in empty.proposal).toBe(false);
+  });
+
+  it('refuses every malformed edit by name and records nothing', () => {
+    const cases: readonly [unknown, string, string][] = [
+      ['three books', 'bad-field', 'an amendment must be an object'],
+      [{ headline: 'x' }, 'bad-field', 'amendment has unexpected field "headline"'],
+      [{ answer: '  ' }, 'bad-field', 'an amendment answer must be a non-blank string'],
+      [{ answer: 7 }, 'bad-field', 'an amendment answer must be a non-blank string'],
+      [{ citations: 'passage-1' }, 'bad-field', 'amendment citations must be an array'],
+      [{ citations: [1] }, 'bad-field', 'every amended citation must be a non-blank string'],
+      [{ citations: [''] }, 'bad-field', 'every amended citation must be a non-blank string'],
+      [{ citations: ['passage-9'] }, 'unknown-citation', 'citation "passage-9" was not offered'],
+      [{ citations: [] }, 'uncited', 'an amendment must cite at least one passage'],
+      [
+        { answer: 'edited', citations: [] },
+        'uncited',
+        'an amendment must cite at least one passage',
+      ],
+    ];
+    for (const [edit, kind, detail] of cases) {
+      const outcome = decideProposal(admitted(), 'approve', 'alice', 'at', edit);
+      expect(outcome.ok).toBe(false);
+      if (outcome.ok) continue;
+      expect(outcome.problems[0]?.kind).toBe(kind);
+      expect(outcome.problems[0]?.detail).toBe(detail);
+    }
+  });
+
+  it('refuses a changed edit on a denial but accepts an unchanged one', () => {
+    const changed = decideProposal(admitted(), 'deny', 'bob', 'at', { answer: 'two books' });
+    expect(changed.ok).toBe(false);
+    if (changed.ok) return;
+    expect(changed.problems[0]).toEqual({
+      kind: 'bad-field',
+      detail: 'a denial cannot carry an amendment',
+    });
+    const unchanged = decideProposal(admitted(), 'deny', 'bob', 'at', {
+      answer: 'three books',
+      citations: ['passage-1'],
+    });
+    expect(unchanged.ok).toBe(true);
+    if (!unchanged.ok) return;
+    expect(unchanged.proposal.status).toBe('denied');
+    expect('amendment' in unchanged.proposal).toBe(false);
+  });
+
+  it('replays an amended approval only with the same effective content and refuses another answer', () => {
+    const approved = approvedAmended();
+    const same = decideProposal(approved, 'approve', 'carol', 'later', {
+      answer: 'three books about orchids',
+      citations: ['passage-2'],
+    });
+    expect(same.ok).toBe(true);
+    if (!same.ok) return;
+    expect(same.replay).toBe(true);
+    expect(same.proposal).toBe(approved);
+
+    const bare = decideProposal(approved, 'approve', 'carol', 'later');
+    expect(bare.ok).toBe(false);
+    if (bare.ok) return;
+    expect(bare.problems[0]).toEqual({
+      kind: 'decision-conflict',
+      detail: `proposal "${approved.id}" was approved with a different answer`,
+    });
+
+    const other = decideProposal(approved, 'approve', 'carol', 'later', {
+      answer: 'four books',
+    });
+    expect(other.ok).toBe(false);
+    if (other.ok) return;
+    expect(other.problems[0]?.kind).toBe('decision-conflict');
+
+    const opposite = decideProposal(approved, 'deny', 'carol', 'later');
+    expect(opposite.ok).toBe(false);
+    if (opposite.ok) return;
+    expect(opposite.problems[0]?.kind).toBe('decision-conflict');
+  });
+
+  it('refuses an edit on replay of a plain approval', () => {
+    const approved = decideProposal(admitted(), 'approve', 'alice', 'at');
+    if (!approved.ok) throw new Error('fixture refused');
+    const replay = decideProposal(approved.proposal, 'approve', 'bob', 'later', {
+      answer: 'three books about orchids',
+    });
+    expect(replay.ok).toBe(false);
+    if (replay.ok) return;
+    expect(replay.problems[0]?.kind).toBe('decision-conflict');
+  });
+});
+
 describe('proposalCard and proposalDigest', () => {
   it('names the card an approval stands for, with the question, answer and citation tags', () => {
     const card = proposalCard(admitted());
@@ -173,6 +331,21 @@ describe('proposalCard and proposalDigest', () => {
     );
     if (!other.ok) throw new Error('fixture refused');
     expect(proposalDigest(other.proposal)).not.toBe(digest);
+    // The asked change set is the original proposal: an amendment does not move its digest.
+    expect(proposalDigest(approvedAmended())).toBe(digest);
+  });
+
+  it('writes an amended card from the effective answer with the amended tag and citations', () => {
+    const card = proposalCard(approvedAmended());
+    expect(card).toEqual({
+      id: approvedAmended().id,
+      text: 'Q: how many books does alice own\nA: three books about orchids',
+      tags: ['proposal', 'amended', 'cited:passage-2'],
+    });
+    expect(amendmentDigest('three books about orchids', ['passage-2'])).toMatch(/^[0-9a-f]{64}$/);
+    expect(amendmentDigest('three books about orchids', ['passage-2'])).not.toBe(
+      amendmentDigest('three books', ['passage-2']),
+    );
   });
 });
 
@@ -243,10 +416,29 @@ describe('parseProposalBook', () => {
     return serialiseProposalBook(decided.book);
   }
 
-  it('round-trips a serialised book', () => {
+  it('round-trips a serialised book with and without an amendment', () => {
     const text = bookText();
     expect(text.endsWith('\n')).toBe(true);
     expect(parseProposalBook(text)).toEqual(JSON.parse(text) as ProposalBook);
+
+    const seeded = putProposal(emptyProposalBook(), admitted());
+    if (!seeded.ok) throw new Error('fixture refused');
+    const amended = decideProposalBook(seeded.book, admitted().id, 'approve', 'alice', 'at', {
+      answer: 'three books about orchids',
+      citations: ['passage-2'],
+    });
+    if (!amended.ok) throw new Error('fixture refused');
+    const parsed = parseProposalBook(serialiseProposalBook(amended.book));
+    expect(parsed.proposals[0]).toEqual(amended.book.proposals[0]);
+    expect(parsed.proposals[0]?.amendment).toMatchObject({
+      answer: 'three books about orchids',
+      citations: ['passage-2'],
+      editedBy: 'alice',
+      editedAt: 'at',
+    });
+    expect(parsed.proposals[0]?.amendment?.digest).toBe(
+      amendmentDigest('three books about orchids', ['passage-2']),
+    );
   });
 
   it('refuses a malformed document, version, list or entry shape by name', () => {
@@ -257,16 +449,35 @@ describe('parseProposalBook', () => {
     const proposal = good.proposals[0] as Record<string, unknown>;
     const withEntry = (patch: Record<string, unknown>): string =>
       JSON.stringify({ ...good, proposals: [{ ...proposal, ...patch }] });
+    const amendment = {
+      answer: 'three books about orchids',
+      citations: ['passage-2'],
+      editedBy: 'alice',
+      editedAt: 'at',
+      digest: amendmentDigest('three books about orchids', ['passage-2']),
+    };
+    const withAmendment = (patch: Record<string, unknown>): string =>
+      withEntry({ amendment: { ...amendment, ...patch } });
     const cases: readonly [string, string][] = [
       ['{not json', 'proposal book is not valid JSON'],
       ['[]', 'a proposal book must be a JSON object'],
-      [JSON.stringify({ ...good, version: 2 }), 'must have version 1'],
+      [JSON.stringify({ ...good, version: 3 }), 'must have version 2'],
       [JSON.stringify({ ...good, proposals: {} }), 'proposals must be an array'],
       [JSON.stringify({ ...good, proposals: [7] }), 'entry 0 must be an object'],
       [withEntry({ extra: 1 }), 'has unexpected field "extra"'],
       [withEntry({ id: '' }), 'field "id" must be a non-blank string'],
       [withEntry({ question: '' }), 'field "question" must be a non-blank string'],
       [withEntry({ answer: 5 }), 'field "answer" must be a non-blank string'],
+      [withEntry({ offered: 'x' }), 'field "offered" must be an array'],
+      [withEntry({ offered: [1] }), 'field "offered" must hold non-blank strings'],
+      [
+        withEntry({ offered: ['passage-1', 'passage-2', 'passage-1'] }),
+        'field "offered" repeats passage "passage-1"',
+      ],
+      [
+        withEntry({ offered: ['passage-2', 'passage-3'] }),
+        'cites "passage-1" which was not offered',
+      ],
       [withEntry({ citations: 'x' }), 'field "citations" must be an array'],
       [withEntry({ citations: [1] }), 'must hold non-blank strings'],
       [withEntry({ citations: [] }), 'must cite at least one passage'],
@@ -287,6 +498,49 @@ describe('parseProposalBook', () => {
     for (const [text, detail] of cases) {
       expect(() => parseProposalBook(text)).toThrow(detail);
     }
+    expect(parseProposalBook(withEntry({ amendment })).proposals[0]?.amendment).toEqual(amendment);
+
+    const amendmentCases: readonly [string, string][] = [
+      [
+        withEntry({ status: 'pending', decidedBy: undefined, decidedAt: undefined, amendment }),
+        'is pending and must not carry an amendment',
+      ],
+      [
+        withEntry({ status: 'denied', decidedAt: 'at', amendment }),
+        'is denied and must not carry an amendment',
+      ],
+      [withEntry({ amendment: 'x' }), 'field "amendment" must be an object'],
+      [withAmendment({ extra: 1 }), 'amendment has unexpected field "extra"'],
+      [withAmendment({ answer: ' ' }), 'amendment answer must be a non-blank string'],
+      [withAmendment({ citations: 'passage-2' }), 'amendment citations must be an array'],
+      [withAmendment({ citations: [1] }), 'amendment citations must hold non-blank strings'],
+      [
+        withAmendment({ citations: ['passage-9'] }),
+        'amendment cites "passage-9" which was not offered',
+      ],
+      [withAmendment({ citations: [] }), 'amendment must cite at least one passage'],
+      [
+        withAmendment({ citations: ['passage-2', 'passage-2'] }),
+        'amendment citations must not repeat "passage-2"',
+      ],
+      [withAmendment({ editedBy: '' }), 'amendment needs editedBy and editedAt'],
+      [withAmendment({ editedAt: undefined }), 'amendment needs editedBy and editedAt'],
+      [
+        withAmendment({ digest: '0'.repeat(64) }),
+        'amendment digest does not match its answer and citations',
+      ],
+      [
+        withAmendment({
+          answer: 'three books',
+          citations: ['passage-1'],
+          digest: amendmentDigest('three books', ['passage-1']),
+        }),
+        'amendment repeats the original answer and citations',
+      ],
+    ];
+    for (const [text, detail] of amendmentCases) {
+      expect(() => parseProposalBook(text)).toThrow(detail);
+    }
   });
 });
 
@@ -304,7 +558,26 @@ describe('proposalComponent', () => {
     expect(text).toContain('approved');
     expect(text).not.toContain('three books');
     expect(tree.kind).toBe('panel');
-    expect(tree.children?.length).toBe(5);
+    expect(tree.children?.length).toBe(6);
+    const metrics = (tree.children ?? [])
+      .filter((child) => child.kind === 'metric')
+      .map((child) => [child.props?.['label'], child.props?.['value']]);
+    expect(metrics).toEqual([
+      ['proposals', '1'],
+      ['pending', '0'],
+      ['approved', '1'],
+      ['amended', '0'],
+      ['denied', '0'],
+    ]);
+
+    const amendedBook = putProposal(emptyProposalBook(), approvedAmended());
+    if (!amendedBook.ok) throw new Error('fixture refused');
+    const amendedTree = proposalComponent(amendedBook.book);
+    expect(
+      (amendedTree.children ?? []).find(
+        (child) => child.kind === 'metric' && child.props?.['label'] === 'amended',
+      )?.props?.['value'],
+    ).toBe('1');
 
     const second = proposalOf(
       'who owns books',
@@ -333,5 +606,15 @@ describe('proposalComponent', () => {
       `${second.proposal.id}: denied`,
       `${third.proposal.id}: pending`,
     ]);
+  });
+});
+
+describe('renderProposalsPage', () => {
+  it('defaults to showing the decision form when no decide flag is passed', () => {
+    const seeded = putProposal(emptyProposalBook(), admitted());
+    if (!seeded.ok) throw new Error('fixture refused');
+    const html = renderProposalsPage(seeded.book, false);
+    expect(html).toContain(`action="/proposals/${admitted().id}/decisions"`);
+    expect(html).toContain('A denial cannot carry an edit.');
   });
 });

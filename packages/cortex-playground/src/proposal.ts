@@ -35,6 +35,26 @@
  * approval stands for and the HTTP layer writes it only when the decision is the first approval,
  * after the decision itself was recorded. Keeping the transition pure is what lets a test replay
  * a decision without a disk and lets the caller order the writes.
+ *
+ * ## Reviewing is not only approving or denying
+ *
+ * A person reading a model-proposed answer can see that the answer is right in substance and
+ * wrong in detail — a wrong number in a sentence, a citation to the passage beside the one that
+ * carries the fact. The two-way gate of round 209 forced that reviewer to deny a nearly correct
+ * answer or approve a wrong one. A decision therefore carries an optional edit: `decideProposal`
+ * takes an `answer` and/or `citations` replacement, checked against the proposal's `offered`
+ * evidence set exactly as the proposer's own citations were (non-blank answer, at least one
+ * citation, every citation offered), and records the result as an immutable `amendment` beside the
+ * original answer, with the editor, the instant and a digest of the amended pair. A denial cannot
+ * carry an edit: there is no record to amend when the answer is rejected.
+ *
+ * The identity and the asked change set stay the original ones. The id of a proposal is derived
+ * from the question and the answer the proposer gave, and `proposalDigest` — the value the approval
+ * queue holds as `changeSetHash` — stays the digest of that original answer. An amendment has its
+ * own digest, and the card written on approval uses the amended answer and citations, because the
+ * amended text is the sentence a person actually approved. A replay of an approval must repeat the
+ * same effective content: approving an amended proposal again without the edit, or with another
+ * edit, is a `decision-conflict` rather than a silent second record.
  */
 
 import { canonicalJson, sha256Hex } from '@agentix-e/cortex-core/ontology';
@@ -44,7 +64,7 @@ import type { TreeNode } from './components.js';
 import type { Passage } from './qa.js';
 
 /** The version tag a serialised proposal book carries; a reader refuses any other number. */
-export const PROPOSAL_BOOK_VERSION = 1;
+export const PROPOSAL_BOOK_VERSION = 2;
 
 /** Where a proposal is in its lifecycle. Closed. */
 export const PROPOSAL_STATUSES = ['pending', 'approved', 'denied'] as const;
@@ -73,15 +93,34 @@ export type ProposalReply = {
 /** The host-injected LLM port. One call, one question, no state the portal can see. */
 export type LlmProposer = (request: ProposalRequest) => Promise<ProposalReply>;
 
+/** One human amendment of a proposed answer, recorded beside the answer the proposer gave. */
+export type ProposalAmendment = {
+  readonly answer: string;
+  readonly citations: readonly string[];
+  readonly editedBy: string;
+  readonly editedAt: string;
+  /** 64-hex digest of the amended answer and citations; a reader refuses an amendment that does not match. */
+  readonly digest: string;
+};
+
+/** What a reviewer may replace when deciding: the answer, the citations or both. */
+export type ProposalEdit = {
+  readonly answer?: string;
+  readonly citations?: readonly string[];
+};
+
 /** One proposal: the question, the answer, the checked citations and the human decision so far. */
 export type Proposal = {
   readonly id: string;
   readonly question: string;
   readonly answer: string;
   readonly citations: readonly string[];
+  /** Every passage id the proposer was offered; an amended citation must come from this set. */
+  readonly offered: readonly string[];
   readonly status: ProposalStatus;
   readonly decidedBy?: string;
   readonly decidedAt?: string;
+  readonly amendment?: ProposalAmendment;
 };
 
 /** The whole proposal book: every proposal in admission order. */
@@ -142,9 +181,19 @@ const PROPOSAL_FIELDS: readonly string[] = [
   'question',
   'answer',
   'citations',
+  'offered',
   'status',
   ...STATUS_FIELDS,
+  'amendment',
 ];
+const AMENDMENT_FIELDS: readonly string[] = [
+  'answer',
+  'citations',
+  'editedBy',
+  'editedAt',
+  'digest',
+];
+const EDIT_FIELDS: readonly string[] = ['answer', 'citations'];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -194,6 +243,21 @@ export function proposalDigest(proposal: Proposal): string {
   );
 }
 
+/** The digest of one amended answer and its citations, stored on the amendment it belongs to. */
+export function amendmentDigest(answer: string, citations: readonly string[]): string {
+  return sha256Hex(canonicalJson({ answer, citations }));
+}
+
+/** The answer a decision reads: the amended one when an amendment was recorded, else the original. */
+export function effectiveAnswer(proposal: Proposal): string {
+  return proposal.amendment === undefined ? proposal.answer : proposal.amendment.answer;
+}
+
+/** The citations a decision reads: the amended ones when recorded, else the original ones. */
+export function effectiveCitations(proposal: Proposal): readonly string[] {
+  return proposal.amendment === undefined ? proposal.citations : proposal.amendment.citations;
+}
+
 /**
  * Turn one proposer reply into a proposal, checking the citation discipline.
  *
@@ -209,6 +273,11 @@ export function proposalOf(
   offeredIds: readonly string[],
 ): ProposalOutcome {
   if (!nonBlankString(question)) throw new Error('proposalOf needs a non-blank question');
+  const offered: string[] = [];
+  for (const id of offeredIds) {
+    if (!nonBlankString(id)) throw new Error('proposalOf needs non-blank offered passage ids');
+    if (!offered.includes(id)) offered.push(id);
+  }
   if (!isRecord(reply)) {
     return refused([problem('bad-reply', 'the proposer reply is not an object')]);
   }
@@ -221,14 +290,13 @@ export function proposalOf(
     return refused([problem('bad-reply', 'the proposer reply needs a citations array')]);
   }
   const problems: ProposalProblem[] = [];
-  const offered = new Set(offeredIds);
   const citations: string[] = [];
   for (const item of raw) {
     if (!nonBlankString(item)) {
       problems.push(problem('bad-reply', 'every citation must be a non-blank string'));
       continue;
     }
-    if (!offered.has(item)) {
+    if (!offered.includes(item)) {
       problems.push(problem('unknown-citation', `citation "${item}" was not offered`));
       continue;
     }
@@ -245,24 +313,102 @@ export function proposalOf(
       question,
       answer,
       citations: Object.freeze(citations),
+      offered: Object.freeze(offered),
       status: 'pending' as const,
     }),
   };
 }
 
+type PlannedEdit =
+  | {
+      readonly ok: true;
+      readonly answer: string;
+      readonly citations: readonly string[];
+      readonly changed: boolean;
+    }
+  | { readonly ok: false; readonly problems: readonly ProposalProblem[] };
+
 /**
- * Record one human decision over a proposal.
+ * Resolve one requested edit against the proposal it is applied to, without touching any state.
+ *
+ * An absent edit (or an edit naming neither field) is the original content unchanged. A
+ * replacement citation is checked against the proposal's `offered` set exactly as the proposer's
+ * own citations were, so an edit can re-cite any offered passage but cannot invent one.
+ */
+function planEdit(proposal: Proposal, edit: unknown): PlannedEdit {
+  if (edit === undefined) {
+    return { ok: true, answer: proposal.answer, citations: proposal.citations, changed: false };
+  }
+  if (!isRecord(edit)) {
+    return refused([problem('bad-field', 'an amendment must be an object')]);
+  }
+  for (const field of Object.keys(edit)) {
+    if (!EDIT_FIELDS.includes(field)) {
+      return refused([problem('bad-field', `amendment has unexpected field "${field}"`)]);
+    }
+  }
+  const rawAnswer = edit['answer'];
+  const rawCitations = edit['citations'];
+  if (rawAnswer === undefined && rawCitations === undefined) {
+    return { ok: true, answer: proposal.answer, citations: proposal.citations, changed: false };
+  }
+  const problems: ProposalProblem[] = [];
+  if (rawAnswer !== undefined && !nonBlankString(rawAnswer)) {
+    problems.push(problem('bad-field', 'an amendment answer must be a non-blank string'));
+  }
+  const citations: string[] = [];
+  if (rawCitations !== undefined) {
+    if (!Array.isArray(rawCitations)) {
+      problems.push(problem('bad-field', 'amendment citations must be an array'));
+    } else {
+      for (const item of rawCitations) {
+        if (!nonBlankString(item)) {
+          problems.push(problem('bad-field', 'every amended citation must be a non-blank string'));
+          continue;
+        }
+        if (!proposal.offered.includes(item)) {
+          problems.push(problem('unknown-citation', `citation "${item}" was not offered`));
+          continue;
+        }
+        if (!citations.includes(item)) citations.push(item);
+      }
+    }
+  }
+  const answer = nonBlankString(rawAnswer) ? rawAnswer : proposal.answer;
+  let finalCitations: readonly string[];
+  if (rawCitations === undefined) finalCitations = proposal.citations;
+  else if (Array.isArray(rawCitations)) finalCitations = citations;
+  else finalCitations = [];
+  if (problems.length === 0 && finalCitations.length === 0) {
+    problems.push(problem('uncited', 'an amendment must cite at least one passage'));
+  }
+  if (problems.length > 0) return refused(problems);
+  const changed =
+    answer !== proposal.answer ||
+    finalCitations.length !== proposal.citations.length ||
+    finalCitations.some((id, index) => id !== proposal.citations[index]);
+  return { ok: true, answer, citations: finalCitations, changed };
+}
+
+/**
+ * Record one human decision over a proposal, optionally with an edit.
  *
  * A pending proposal becomes approved or denied with the actor and instant; deciding it the same
  * way again is `replay: true` with the same proposal; deciding it the other way is a
- * `decision-conflict`. A blank decision, actor or instant is a `bad-field` refusal rather than a
- * throw, because the HTTP layer maps form fields straight here.
+ * `decision-conflict`. With an edit whose answer or citations differ from the proposal, an
+ * approval records the edited pair as an `amendment` (editor, instant, digest) — the edited
+ * citations must come from the proposal's offered set, and at least one must remain. A denial
+ * cannot carry a changed edit. A replay of an amended approval must repeat the same effective
+ * content; another answer under an already approved id is a `decision-conflict`. A blank
+ * decision, actor or instant is a `bad-field` refusal rather than a throw, because the HTTP layer
+ * maps form fields straight here.
  */
 export function decideProposal(
   proposal: Proposal,
   decision: unknown,
   actor: unknown,
   at: unknown,
+  edit?: unknown,
 ): DecisionOutcome {
   if (!isDecision(decision)) {
     return refused([problem('bad-field', 'decision must be approve or deny')]);
@@ -273,33 +419,66 @@ export function decideProposal(
   if (!nonBlankString(at)) {
     return refused([problem('bad-field', 'at must be a non-blank string')]);
   }
+  const planned = planEdit(proposal, edit);
+  if (!planned.ok) return planned;
+  if (decision === 'deny' && planned.changed) {
+    return refused([problem('bad-field', 'a denial cannot carry an amendment')]);
+  }
   if (proposal.status !== 'pending') {
     const chosen: ProposalStatus = decision === 'approve' ? 'approved' : 'denied';
-    if (proposal.status === chosen) {
-      return { ok: true, replay: true, proposal };
+    if (proposal.status !== chosen) {
+      return refused([
+        problem('decision-conflict', `proposal "${proposal.id}" is already ${proposal.status}`),
+      ]);
     }
+    const stored = effectiveCitations(proposal);
+    const same =
+      planned.answer === effectiveAnswer(proposal) &&
+      planned.citations.length === stored.length &&
+      planned.citations.every((id, index) => id === stored[index]);
+    if (same) return { ok: true, replay: true, proposal };
     return refused([
-      problem('decision-conflict', `proposal "${proposal.id}" is already ${proposal.status}`),
+      problem(
+        'decision-conflict',
+        `proposal "${proposal.id}" was approved with a different answer`,
+      ),
     ]);
   }
+  const amendment: ProposalAmendment | undefined = planned.changed
+    ? Object.freeze({
+        answer: planned.answer,
+        citations: Object.freeze([...planned.citations]),
+        editedBy: actor,
+        editedAt: at,
+        digest: amendmentDigest(planned.answer, planned.citations),
+      })
+    : undefined;
   const next: Proposal = Object.freeze({
     ...proposal,
     status: decision === 'approve' ? ('approved' as const) : ('denied' as const),
     decidedBy: actor,
     decidedAt: at,
+    ...(amendment === undefined ? {} : { amendment }),
   });
   return { ok: true, replay: false, proposal: next };
 }
 
 /**
- * The memory card an approval of this proposal stands for: the answer and its question, tagged as
- * a proposal, under the proposal's own id so a repeated approval replaces the same card.
+ * The memory card an approval of this proposal stands for: the effective answer and its question,
+ * tagged as a proposal, under the proposal's own id so a repeated approval replaces the same card.
+ * The effective answer is the amended one when a reviewer edited the proposal before approving;
+ * an amended card carries the `amended` tag beside the citations the amendment rests on.
  */
 export function proposalCard(proposal: Proposal): CardDraft {
+  const citations = effectiveCitations(proposal);
   return Object.freeze({
     id: proposal.id,
-    text: `Q: ${proposal.question}\nA: ${proposal.answer}`,
-    tags: Object.freeze(['proposal', ...proposal.citations.map((id) => `cited:${id}`)]),
+    text: `Q: ${proposal.question}\nA: ${effectiveAnswer(proposal)}`,
+    tags: Object.freeze([
+      'proposal',
+      ...(proposal.amendment === undefined ? [] : ['amended']),
+      ...citations.map((id) => `cited:${id}`),
+    ]),
   });
 }
 
@@ -337,12 +516,13 @@ export function decideProposalBook(
   decision: unknown,
   actor: unknown,
   at: unknown,
+  edit?: unknown,
 ): DecideOutcome {
   const proposal = book.proposals.find((one) => one.id === id);
   if (proposal === undefined) {
     return refused([problem('unknown-proposal', `no proposal has id "${id}"`)]);
   }
-  const decided = decideProposal(proposal, decision, actor, at);
+  const decided = decideProposal(proposal, decision, actor, at, edit);
   if (!decided.ok) return decided;
   if (decided.replay) {
     return { ok: true, replay: true, book, proposal: decided.proposal };
@@ -375,6 +555,18 @@ function parseProposal(value: unknown, index: number): Proposal {
   }
   const answer = value['answer'];
   if (!nonBlankString(answer)) throw new Error(`${at} field "answer" must be a non-blank string`);
+  const offeredRaw = value['offered'];
+  if (!Array.isArray(offeredRaw)) throw new Error(`${at} field "offered" must be an array`);
+  const offered: string[] = [];
+  for (const item of offeredRaw) {
+    if (!nonBlankString(item)) {
+      throw new Error(`${at} field "offered" must hold non-blank strings`);
+    }
+    if (offered.includes(item)) {
+      throw new Error(`${at} field "offered" repeats passage "${item}"`);
+    }
+    offered.push(item);
+  }
   const raw = value['citations'];
   if (!Array.isArray(raw)) throw new Error(`${at} field "citations" must be an array`);
   const citations: string[] = [];
@@ -385,6 +577,11 @@ function parseProposal(value: unknown, index: number): Proposal {
     citations.push(item);
   }
   if (citations.length === 0) throw new Error(`${at} must cite at least one passage`);
+  for (const cited of citations) {
+    if (!offered.includes(cited)) {
+      throw new Error(`${at} cites "${cited}" which was not offered`);
+    }
+  }
   const status = value['status'];
   if (!isStatus(status)) {
     throw new Error(`${at} field "status" must be pending, approved or denied`);
@@ -399,6 +596,66 @@ function parseProposal(value: unknown, index: number): Proposal {
       throw new Error(`${at} is ${status} and needs decidedBy and decidedAt`);
     }
   }
+  const amendmentRaw = value['amendment'];
+  let amendment: ProposalAmendment | undefined;
+  if (amendmentRaw !== undefined) {
+    if (status !== 'approved') {
+      throw new Error(`${at} is ${status} and must not carry an amendment`);
+    }
+    if (!isRecord(amendmentRaw)) throw new Error(`${at} field "amendment" must be an object`);
+    for (const field of Object.keys(amendmentRaw)) {
+      if (!AMENDMENT_FIELDS.includes(field)) {
+        throw new Error(`${at} amendment has unexpected field "${field}"`);
+      }
+    }
+    const amendedAnswer = amendmentRaw['answer'];
+    if (!nonBlankString(amendedAnswer)) {
+      throw new Error(`${at} amendment answer must be a non-blank string`);
+    }
+    const amendedRaw = amendmentRaw['citations'];
+    if (!Array.isArray(amendedRaw)) {
+      throw new Error(`${at} amendment citations must be an array`);
+    }
+    const amendedCitations: string[] = [];
+    for (const item of amendedRaw) {
+      if (!nonBlankString(item)) {
+        throw new Error(`${at} amendment citations must hold non-blank strings`);
+      }
+      if (!offered.includes(item)) {
+        throw new Error(`${at} amendment cites "${item}" which was not offered`);
+      }
+      if (amendedCitations.includes(item)) {
+        throw new Error(`${at} amendment citations must not repeat "${item}"`);
+      }
+      amendedCitations.push(item);
+    }
+    if (amendedCitations.length === 0) {
+      throw new Error(`${at} amendment must cite at least one passage`);
+    }
+    const editedBy = amendmentRaw['editedBy'];
+    const editedAt = amendmentRaw['editedAt'];
+    if (!nonBlankString(editedBy) || !nonBlankString(editedAt)) {
+      throw new Error(`${at} amendment needs editedBy and editedAt`);
+    }
+    const digest = amendmentRaw['digest'];
+    if (digest !== amendmentDigest(amendedAnswer, amendedCitations)) {
+      throw new Error(`${at} amendment digest does not match its answer and citations`);
+    }
+    if (
+      amendedAnswer === answer &&
+      amendedCitations.length === citations.length &&
+      amendedCitations.every((item, index) => item === citations[index])
+    ) {
+      throw new Error(`${at} amendment repeats the original answer and citations`);
+    }
+    amendment = Object.freeze({
+      answer: amendedAnswer,
+      citations: Object.freeze(amendedCitations),
+      editedBy,
+      editedAt,
+      digest,
+    });
+  }
   const expected = proposalId(question, answer);
   if (id !== expected) {
     throw new Error(`${at} id "${id}" does not match its question and answer ("${expected}")`);
@@ -408,10 +665,12 @@ function parseProposal(value: unknown, index: number): Proposal {
     question,
     answer,
     citations: Object.freeze(citations),
+    offered: Object.freeze(offered),
     status,
     ...(status === 'pending'
       ? {}
       : { decidedBy: decidedBy as string, decidedAt: decidedAt as string }),
+    ...(amendment === undefined ? {} : { amendment }),
   });
 }
 
@@ -460,19 +719,21 @@ function statusTone(status: ProposalStatus): string {
 }
 
 /**
- * The component view of one proposal book: the counts by status and one badge per proposal named
- * by its id and status. Answers, questions and citations stay out of the tree; the page prints
- * them as escaped text.
+ * The component view of one proposal book: the counts by status, the count of approvals that carry
+ * an amendment, and one badge per proposal named by its id and status. Answers, questions and
+ * citations stay out of the tree; the page prints them as escaped text.
  */
 export function proposalComponent(book: ProposalBook): TreeNode {
   let pending = 0;
   let approved = 0;
   let denied = 0;
+  let amended = 0;
   const badges: TreeNode[] = [];
   for (const proposal of book.proposals) {
     if (proposal.status === 'approved') approved += 1;
     else if (proposal.status === 'denied') denied += 1;
     else pending += 1;
+    if (proposal.amendment !== undefined) amended += 1;
     badges.push({
       kind: 'badge',
       props: { text: `${proposal.id}: ${proposal.status}`, tone: statusTone(proposal.status) },
@@ -485,6 +746,7 @@ export function proposalComponent(book: ProposalBook): TreeNode {
       metric('proposals', String(book.proposals.length)),
       metric('pending', String(pending)),
       metric('approved', String(approved)),
+      metric('amended', String(amended)),
       metric('denied', String(denied)),
       ...badges,
     ],

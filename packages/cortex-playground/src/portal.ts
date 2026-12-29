@@ -96,7 +96,7 @@ import { uploadComponent } from './upload.js';
 import { CHUNK_TEXT_PREVIEW, MAX_CHUNK_ROWS, chunksComponent, previewChunkText } from './chunks.js';
 import type { ChunkField, ChunkRow, ChunksReading } from './chunks.js';
 import { MAX_GRAPH_ROWS, graphEditComponent } from './graph-edit.js';
-import { proposalComponent } from './proposal.js';
+import { effectiveAnswer, effectiveCitations, proposalComponent } from './proposal.js';
 import type { Proposal, ProposalBook } from './proposal.js';
 import type { GraphEditReading, GraphEditRow, GraphEditTriple } from './graph-edit.js';
 import type { UploadReading, UploadRefusal } from './upload.js';
@@ -1936,13 +1936,18 @@ export function renderGraphEditPage(reading: GraphEditReading): string {
   return documentOf(`Cortex playground — graph edit: ${reading.fileName}`, body);
 }
 
-function proposalItem(proposal: Proposal): string {
-  const citations =
-    proposal.citations.length === 0
+function proposalItem(proposal: Proposal, canDecide: boolean): string {
+  const answer = effectiveAnswer(proposal);
+  const citations = effectiveCitations(proposal);
+  const cited = `<p class="pg-citations">Cited: ${citations
+    .map((id) => `<code>${escapeHtml(id)}</code>`)
+    .join(', ')}</p>`;
+  const amended =
+    proposal.amendment === undefined
       ? ''
-      : `<p class="pg-citations">Cited: ${proposal.citations
-          .map((id) => `<code>${escapeHtml(id)}</code>`)
-          .join(', ')}</p>`;
+      : `<p class="pg-amended">Edited by ${escapeHtml(proposal.amendment.editedBy)} at ${escapeHtml(
+          proposal.amendment.editedAt,
+        )} — proposed: ${escapeHtml(proposal.answer)}</p>`;
   const decided =
     proposal.decidedBy === undefined
       ? ''
@@ -1950,21 +1955,32 @@ function proposalItem(proposal: Proposal): string {
   const decide =
     proposal.status !== 'pending'
       ? ''
-      : '<form method="post" action="/proposals/' +
-        encodeURIComponent(proposal.id) +
-        '/decisions">' +
-        '<p><label>Decision <select name="decision">' +
-        '<option value="approve">Approve</option>' +
-        '<option value="deny">Deny</option>' +
-        '</select></label> ' +
-        '<label>Actor <input type="text" name="actor" required></label> ' +
-        '<button type="submit">Record decision</button></p></form>';
+      : canDecide
+        ? '<form method="post" action="/proposals/' +
+          encodeURIComponent(proposal.id) +
+          '/decisions">' +
+          '<p><label>Decision <select name="decision">' +
+          '<option value="approve">Approve</option>' +
+          '<option value="deny">Deny</option>' +
+          '</select></label> ' +
+          '<label>Actor <input type="text" name="actor" required></label></p>' +
+          `<p><label>Answer <textarea name="answer" rows="3" cols="60">${escapeHtml(proposal.answer)}</textarea></label></p>` +
+          `<p><label>Citations <input type="text" name="citations" value="${escapeHtml(
+            proposal.citations.join(', '),
+          )}"></label></p>` +
+          '<p class="pg-notes">Approve as proposed, or edit the answer or citations first to approve ' +
+          'an amended answer; every citation must be an offered passage (' +
+          proposal.offered.map((id) => `<code>${escapeHtml(id)}</code>`).join(', ') +
+          '). A denial cannot carry an edit.</p>' +
+          '<p><button type="submit">Record decision</button></p></form>'
+        : '<p class="pg-notes">Recording a decision needs the "decide" scope.</p>';
   return (
     `<li class="pg-proposal pg-proposal-${escapeHtml(proposal.status)}">` +
     `<code>${escapeHtml(proposal.id)}</code> <span class="pg-proposal-status">${escapeHtml(proposal.status)}</span>` +
     `<p class="pg-question">${escapeHtml(proposal.question)}</p>` +
-    `<p class="pg-answer">${escapeHtml(proposal.answer)}</p>` +
-    citations +
+    `<p class="pg-answer">${escapeHtml(answer)}</p>` +
+    cited +
+    amended +
     decided +
     decide +
     '</li>'
@@ -1973,10 +1989,17 @@ function proposalItem(proposal: Proposal): string {
 
 /**
  * Render the proposal book page: the closed summary panel, the ask form when a proposer port is
- * configured (or the note that none is), and one entry per proposal with its question, answer and
- * checked citations; a pending proposal carries a no-script approve/deny form.
+ * configured (or the note that none is), and one entry per proposal with its question, the
+ * effective answer (the amended one when a reviewer edited it before approving) and its
+ * citations. A pending proposal carries the no-script decision form — approve or deny, with the
+ * proposed answer and citations prefilled for an edit — while the requesting credential may
+ * decide; a credential without the `decide` scope reads the note that recording needs it.
  */
-export function renderProposalsPage(book: ProposalBook, hasProposer: boolean): string {
+export function renderProposalsPage(
+  book: ProposalBook,
+  hasProposer: boolean,
+  canDecide = true,
+): string {
   const view = renderComponent(proposalComponent(book));
   if (!view.ok) {
     throw new Error(
@@ -1992,7 +2015,7 @@ export function renderProposalsPage(book: ProposalBook, hasProposer: boolean): s
       'its answer is kept as a pending proposal only when every citation names an offered passage.</p>' +
       '<p><button type="submit">Ask for a proposal</button></p></form></section>'
     : '<p class="pg-notes">No proposer is configured on this server; the portal makes no model call.</p>';
-  const items = book.proposals.map(proposalItem).join('');
+  const items = book.proposals.map((proposal) => proposalItem(proposal, canDecide)).join('');
   const list =
     items === ''
       ? '<p class="pg-empty">No proposals yet.</p>'

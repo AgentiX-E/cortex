@@ -912,15 +912,15 @@ behind an HTTP Basic gate (round 205, §7.25) whose credentials may carry scopes
 | `POST /api/chunks?name=…` | body bytes → `readChunks(name, bytes)` → `{ reading }`; a missing or blank name is a named 400 (`chunks needs a non-blank name query parameter`) |
 | `POST /api/batch` | multipart form (one or more `file` parts) → `readBatch` → `{ batch }`; a non-multipart body, a part without a filename, an empty batch and a batch past 12 files are named 400s |
 | `POST /api/graph-edit` | the same graph editor form → `readGraphEdit` / `graphEditTextOf` → `{ edit }`; a non-multipart body, a duplicate file part, neither a file nor a graph field, a non-positive row number and an unknown format are named 400s |
-| `GET /proposals` | the no-script proposal page (`renderProposalsPage`): the closed summary, the ask form when a proposer port is configured (or the note that none is) and one entry per proposal with an approve/deny form while it is pending |
+| `GET /proposals` | the no-script proposal page (`renderProposalsPage`): the closed summary, the ask form when a proposer port is configured (or the note that none is) and one entry per proposal with an approve/deny form whose `answer` textarea and `citations` field are prefilled for an edit while it is pending; a `read`-only credential sees the note that recording needs `decide` instead of the form |
 | `POST /proposals` | multipart form (`question` and one `file` upload whose chunks become passages) → `readChunks` → `askKnowledge` → the host-injected `LlmProposer` → `proposalOf` citation check → `putProposal` → `enqueueApproval`; HTML page; 503 without a proposer, 422 on a refused upload, an unmatched question or a refused reply, 502 when the proposer throws, 409 on a taken id or an existing queue ask |
-| `POST /proposals/<id>/decisions` | multipart decision form (`decision`, `actor`) → `decideProposalBook` → `resolveApproval` → `putCard` on approval; HTML page; 404 for an unknown proposal, 400 for bad fields, 409 for a conflict or a refused queue ask / card |
+| `POST /proposals/<id>/decisions` | multipart decision form (`decision`, `actor`, optional `answer` and comma-separated `citations`) → `decideProposalBook` with the edit → `resolveApproval` → `putCard` on approval (the amended text when an amendment was recorded); HTML page; requires the `decide` scope; 404 for an unknown proposal, 400 for bad fields, an edit shape or an edit on a denial, 409 for a conflict, an uncited or unknown-citation edit, or a refused queue ask / card |
 | `GET /api/proposals` | `{ book }`: the tenant's whole proposal book |
 | `POST /api/proposals` | the same proposal form → `{ proposal, replay }` |
-| `POST /api/proposals/<id>/decisions` | JSON `{ decision, actor }` → `{ proposal, replay, card? }` |
+| `POST /api/proposals/<id>/decisions` | JSON `{ decision, actor, answer?, citations? }` → `{ proposal, replay, card? }`; requires the `decide` scope |
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
-| `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
+| `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE; requires the `decide` scope |
 | `GET /studio` | the no-script studio page (`renderStudioPage`): a strict CSP, one multipart upload form and one multipart convert form whose format `<select>` is built from `exportMetadata()`, plus a no-script list of the 42 built-in input formats |
 | `POST /upload` | multipart form (one `file` part) → `readUpload` → HTML extraction page; a blank part renders the same refusal as `POST /api/upload` |
 | `GET /chunks` | the no-script universal chunk inspector form page (`renderChunksFormPage`, `form-action 'self'`) |
@@ -2086,8 +2086,44 @@ each proposal's escaped text with an approve/deny form while it is pending. Prop
 and the queue, live in a per-tenant file (`openProposalFile` + `forTenant`).
 
 **What this is still not.** The proposer port is not wired to a provider in this repository (no
-SDK, no key, no base URL here), a decision has no free-text edit (approve or deny only), there is
-no proposal expiry and no edit of an answer before approval.
+SDK, no key, no base URL here), there is no proposal expiry and no history of superseded edits
+beyond the single recorded amendment.
+
+### 7.34 Review authority and approval-with-amendment, as wired in round 210
+
+A decision over a proposal is a separate authority, not a side effect of being able to upload:
+`PortalScope` gains `decide` beside `read` and `write`. The decision routes (`POST
+/api/approvals/<id>/decisions`, `POST /proposals/<id>/decisions`, `POST
+/api/proposals/<id>/decisions`) require `decide`; every other non-`GET` route still requires
+`write`; a credential without `scopes` carries all three. `GET /proposals` still needs only
+`read`, and `renderProposalsPage(book, hasProposer, canDecide = true)` prints the decision form
+only when `canDecide`, else the note that recording a decision needs the `decide` scope.
+
+The review is no longer two-way. `proposalOf` stores the `offered` passage set on the proposal
+(book version 2, so an amended citation can be checked against the same evidence universe) and
+`decideProposal(proposal, decision, actor, at, edit?)` accepts an `edit` of `answer` and/or
+`citations`. An edit is validated in the transition: an unknown field or non-string answer /
+citations is `bad-field`, an empty citation list is `uncited`, a citation outside `offered` is
+`unknown-citation`, and a changed edit on `deny` is `bad-field`. An approval whose edit differs
+from the proposal records an immutable `amendment` — `{ answer, citations, editedBy, editedAt,
+digest }` with `digest = amendmentDigest(answer, citations)` — beside the original answer and
+citations. The id and `proposalDigest` remain the ones derived from the original proposal, so the
+queue's `changeSetHash` is still the proposal as asked; `effectiveAnswer` /
+`effectiveCitations` read the amended pair, `proposalCard` writes the amended text with an
+`amended` tag, and a replay of the same decision must repeat the same effective content (a bare
+approve of an amended approval, or another answer, is a `decision-conflict`). `parseProposalBook`
+validates `offered` (unique, citations ⊆ offered), the amendment (only on an approved proposal,
+its digest and its difference from the original), and refuses a repeated amended citation. The
+summary tree counts `amended`.
+
+The multipart decision form reads optional `answer` (trimmed) and `citations` (comma-separated,
+trimmed, empty pieces dropped) parts; the JSON twin reads `answer` and `citations` beside
+`decision` and `actor`; a form naming neither field is a plain decision. `decide` maps
+`bad-field` to 400, `unknown-proposal` to 404, and everything else (conflict, `uncited`,
+`unknown-citation`) to 409, writing nothing on a refusal. Finally the rate limiter gains a port:
+`PlaygroundServerOptions.limiter` is a host-injected `RateLimiter` that replaces the per-process
+limiter built from `limits`, so a multi-process host can pass a limiter over shared state and
+keep one budget across its processes; the portal ships no shared backend.
 
 ## 8. What we deliberately do not replicate
 
@@ -3127,3 +3163,29 @@ question is the portal's floor until the LLM proposer path is wired.
   `./node` entry at 61 files / 597,578 B; `install-smoke` 7 packages 1,626 files / 6,428 KiB
   (playground 192 files / 429 KiB); `coverage:gate` passes on four dimensions; `docs:crosscheck`
   and `pnpm check` are the closing gates.
+
+## 30. Status after round 210
+
+- Packages: `cortex-playground` — 676 tests in 67 test files; `src/proposal.ts` at
+  100/100/100/100, `src/node/server.ts`, `src/node/auth.ts` and `src/node/limits.ts` at
+  100/100/100/100; `src/portal.ts` at 99.44/99.28/98.83/99.39 (the only gaps are the unreachable
+  component-refusal throws); new tests: `proposal.test.ts` 15 → 24, `proposal-routes.test.ts`
+  11 → 17, `auth.test.ts` +1 and `limits.test.ts` +1; `cortex-core` unchanged at 2,740 tests in
+  115 files; `cortex-io` unchanged at 1,108 tests in 76 files.
+- Review authority: `PortalScope` gains `decide`; the decision routes require it and the proposal
+  page prints the decision form only for a credential that holds it.
+- Approval with amendment: `Proposal.offered` (book version 2), `decideProposal(..., edit?)`,
+  `ProposalAmendment` with `amendmentDigest`, `effectiveAnswer` / `effectiveCitations`, an
+  `amended` card tag, the `amended` summary metric, and the prefilled `answer` / `citations`
+  form fields plus the JSON twin; `parseProposalBook` validates the offered set and the
+  amendment.
+- Host-injected limiter port: `PlaygroundServerOptions.limiter` replaces the per-process limiter
+  built from `limits`.
+- Acceptance matrix: `U1` stays 20 portal GET pages, `F1` stays 42 built-in input formats;
+  matrix 49 rows: 43 pass / 3 aim / 2 accept / 1 unrun.
+- Gates: export census 3,694 exports / 2,176 with a non-test caller / 1,518 orphans in 34 groups
+  (three new playground names recorded: `ProposalAmendment`, `ProposalEdit`, `amendmentDigest`);
+  `entry-guard` holds the playground root entry at 53 files / 539,681 B against 531 KiB and the
+  `./node` entry at 61 files / 613,994 B; `install-smoke` 7 packages 1,626 files / 6,440 KiB
+  (playground 192 files / 441 KiB); `coverage:gate` passes on four dimensions;
+  `docs:crosscheck` and `pnpm check` are the closing gates.

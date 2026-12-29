@@ -16,9 +16,16 @@ import {
   openQueueFile,
   startPlaygroundServer,
 } from '../node/index.js';
-import type { RunningPlayground } from '../node/index.js';
+import type { PortalAuth, RunningPlayground } from '../node/index.js';
 import type { CapabilityTile, LlmProposer, ProposalReply, ProposalRequest } from '../index.js';
-import { emptyProposalBook, proposalId, proposalOf, putProposal } from '../index.js';
+import {
+  amendmentDigest,
+  emptyProposalBook,
+  proposalDigest,
+  proposalId,
+  proposalOf,
+  putProposal,
+} from '../index.js';
 import { enqueueApproval } from '../queue.js';
 
 const KEY = 'proposal-test-key';
@@ -66,6 +73,7 @@ async function serve(
     readonly noProposer?: boolean;
     readonly now?: () => string;
     readonly withProposals?: boolean;
+    readonly auth?: PortalAuth;
   } = {},
 ): Promise<Harness> {
   const root = mkdtempSync(join(tmpdir(), 'cortex-proposals-'));
@@ -88,6 +96,7 @@ async function serve(
     ...(options.withProposals === false ? {} : { proposals: openProposalFile(proposalFile) }),
     ...(options.noProposer === true ? {} : { proposer }),
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.auth === undefined ? {} : { auth: options.auth }),
   });
   servers.push(server);
   return { url: server.url, root, queueFile, cardFile, proposalFile, calls };
@@ -125,6 +134,24 @@ function decideForm(decision: string, actor: string): string {
   return rawForm(rawPart('decision', decision), rawPart('actor', actor));
 }
 
+function editDecisionForm(
+  decision: string,
+  actor: string,
+  answer: string,
+  citations: string,
+): string {
+  return rawForm(
+    rawPart('decision', decision),
+    rawPart('actor', actor),
+    rawPart('answer', answer),
+    rawPart('citations', citations),
+  );
+}
+
+function basic(user: string, password: string): string {
+  return `Basic ${Buffer.from(`${user}:${password}`, 'utf8').toString('base64')}`;
+}
+
 async function bookProposal(harness: Harness): Promise<string> {
   const response = await postRaw(`${harness.url}/proposals`, askForm(QUESTION, TURTLE));
   expect(response.status).toBe(200);
@@ -151,7 +178,7 @@ describe('proposal pages and routes', () => {
     expect(refused.status).toBe(503);
 
     const api = await fetch(`${harness.url}/api/proposals`);
-    expect(await api.json()).toEqual({ book: { version: 1, proposals: [] } });
+    expect(await api.json()).toEqual({ book: { version: 2, proposals: [] } });
   });
 
   it('answers 404 for the proposal routes when no proposal store is configured', async () => {
@@ -201,16 +228,19 @@ describe('proposal pages and routes', () => {
     expect(openProposalFile(harness.proposalFile).read().proposals.length).toBe(1);
 
     const api = await postRaw(`${harness.url}/api/proposals`, askForm(QUESTION, TURTLE));
-    expect(await api.json()).toEqual({
-      proposal: {
-        id,
-        question: QUESTION,
-        answer: 'three books',
-        citations: ['passage-1'],
-        status: 'pending',
-      },
-      replay: true,
+    const payload = (await api.json()) as {
+      proposal: Record<string, unknown>;
+      replay: boolean;
+    };
+    expect(payload.replay).toBe(true);
+    expect(payload.proposal).toMatchObject({
+      id,
+      question: QUESTION,
+      answer: 'three books',
+      citations: ['passage-1'],
+      status: 'pending',
     });
+    expect(payload.proposal['offered']).toContain('passage-1');
   });
 
   it('names every malformed proposal form field', async () => {
@@ -514,5 +544,278 @@ describe('proposal pages and routes', () => {
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(html).not.toContain('<script>alert(1)</script>');
     expect(html).toContain('&lt;b&gt;who&lt;/b&gt;');
+  });
+
+  it('shows the proposed answer and citations as prefilled edit controls beside the offered passages', async () => {
+    const harness = await serve();
+    const id = await bookProposal(harness);
+    const page = await (await fetch(`${harness.url}/proposals`)).text();
+    expect(page).toContain('<textarea name="answer" rows="3" cols="60">three books</textarea>');
+    expect(page).toContain('name="citations" value="passage-1"');
+    expect(page).toContain(
+      'every citation must be an offered passage (<code>passage-1</code>, <code>passage-2</code>)',
+    );
+    expect(page).toContain('A denial cannot carry an edit.');
+    expect(page).toContain(`action="/proposals/${id}/decisions"`);
+  });
+
+  it('approves an amended answer from the page: records the amendment, writes the amended card and keeps the asked digest', async () => {
+    const harness = await serve();
+    const id = await bookProposal(harness);
+    const asked = openProposalFile(harness.proposalFile).read().proposals[0];
+    if (asked === undefined) throw new Error('fixture refused');
+    const askedDigest = proposalDigest(asked);
+
+    const response = await postRaw(
+      `${harness.url}/proposals/${id}/decisions`,
+      editDecisionForm(
+        'approve',
+        'alice',
+        ' three books about orchids ',
+        ' passage-1 , passage-2 ',
+      ),
+    );
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('proposal-approved');
+    expect(html).toContain('Edited by alice at');
+    expect(html).toContain('proposed: three books');
+    expect(html).toContain('three books about orchids');
+    expect(html).toContain('Cited: <code>passage-1</code>, <code>passage-2</code>');
+    expect(html).not.toContain(`action="/proposals/${id}/decisions"`);
+
+    const book = openProposalFile(harness.proposalFile).read();
+    expect(book.proposals[0]).toMatchObject({
+      id,
+      answer: 'three books',
+      citations: ['passage-1'],
+      status: 'approved',
+      decidedBy: 'alice',
+      amendment: {
+        answer: 'three books about orchids',
+        citations: ['passage-1', 'passage-2'],
+        editedBy: 'alice',
+        digest: amendmentDigest('three books about orchids', ['passage-1', 'passage-2']),
+      },
+    });
+    expect(book.proposals[0]?.amendment?.editedAt).toBe(book.proposals[0]?.decidedAt);
+
+    const queue = openQueueFile(harness.queueFile).read();
+    expect(queue.entries[0]).toMatchObject({
+      status: 'resolved',
+      decision: 'approve',
+      changeSetHash: askedDigest,
+    });
+    const cards = openCardFile(harness.cardFile).read();
+    expect(cards.cards[0]).toMatchObject({
+      id,
+      text: 'Q: how many books about orchids does alice own\nA: three books about orchids',
+      tags: ['proposal', 'amended', 'cited:passage-1', 'cited:passage-2'],
+    });
+  });
+
+  it('amends through the JSON API, replays the same effective approval and refuses another answer', async () => {
+    const harness = await serve();
+    const id = await bookProposal(harness);
+    const decision = (body: Record<string, unknown>): Promise<Response> =>
+      fetch(`${harness.url}/api/proposals/${id}/decisions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    const first = await decision({
+      decision: 'approve',
+      actor: 'alice',
+      answer: 'three books!',
+      citations: ['passage-2'],
+    });
+    expect(first.status).toBe(200);
+    const firstBody = (await first.json()) as {
+      proposal: { amendment?: { answer: string; citations: string[] } };
+      replay: boolean;
+      card: { text: string; tags: string[] };
+    };
+    expect(firstBody.replay).toBe(false);
+    expect(firstBody.proposal.amendment).toMatchObject({
+      answer: 'three books!',
+      citations: ['passage-2'],
+    });
+    expect(firstBody.card.text).toBe(
+      'Q: how many books about orchids does alice own\nA: three books!',
+    );
+    expect(firstBody.card.tags).toEqual(['proposal', 'amended', 'cited:passage-2']);
+
+    const replay = await decision({
+      decision: 'approve',
+      actor: 'carol',
+      answer: 'three books!',
+      citations: ['passage-2'],
+    });
+    expect(replay.status).toBe(200);
+    expect(((await replay.json()) as { replay: boolean }).replay).toBe(true);
+
+    const bare = await decision({ decision: 'approve', actor: 'carol' });
+    expect(bare.status).toBe(409);
+    expect(((await bare.json()) as { error: string }).error).toContain(
+      'was approved with a different answer',
+    );
+    const other = await decision({ decision: 'approve', actor: 'carol', answer: 'four books' });
+    expect(other.status).toBe(409);
+
+    const fresh = await serve();
+    const freshId = await bookProposal(fresh);
+    const api = (body: Record<string, unknown>): Promise<Response> =>
+      fetch(`${fresh.url}/api/proposals/${freshId}/decisions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    const unknown = await api({ decision: 'approve', actor: 'alice', citations: ['passage-9'] });
+    expect(unknown.status).toBe(409);
+    expect(((await unknown.json()) as { error: string }).error).toContain('unknown-citation');
+    const uncited = await api({ decision: 'approve', actor: 'alice', citations: [] });
+    expect(uncited.status).toBe(409);
+    expect(((await uncited.json()) as { error: string }).error).toContain('uncited');
+    const badAnswer = await api({ decision: 'approve', actor: 'alice', answer: 7 });
+    expect(badAnswer.status).toBe(400);
+    expect(((await badAnswer.json()) as { error: string }).error).toContain('bad-field');
+    const badCitations = await api({ decision: 'approve', actor: 'alice', citations: 'passage-1' });
+    expect(badCitations.status).toBe(400);
+    expect(((await badCitations.json()) as { error: string }).error).toContain('bad-field');
+    const denial = await api({ decision: 'deny', actor: 'alice', answer: 'three books!' });
+    expect(denial.status).toBe(400);
+    expect(((await denial.json()) as { error: string }).error).toContain(
+      'a denial cannot carry an amendment',
+    );
+    expect(openProposalFile(fresh.proposalFile).read().proposals[0]?.status).toBe('pending');
+  });
+
+  it('takes a partial edit from the form: an answer alone or citations alone', async () => {
+    const harness = await serve();
+    const id = await bookProposal(harness);
+    const answerOnly = await postRaw(
+      `${harness.url}/proposals/${id}/decisions`,
+      rawForm(
+        rawPart('decision', 'approve'),
+        rawPart('actor', 'alice'),
+        rawPart('answer', 'three books about orchids'),
+      ),
+    );
+    expect(answerOnly.status).toBe(200);
+    expect(openProposalFile(harness.proposalFile).read().proposals[0]?.amendment).toMatchObject({
+      answer: 'three books about orchids',
+      citations: ['passage-1'],
+    });
+
+    const other = await serve();
+    const otherId = await bookProposal(other);
+    const citationsOnly = await postRaw(
+      `${other.url}/proposals/${otherId}/decisions`,
+      rawForm(
+        rawPart('decision', 'approve'),
+        rawPart('actor', 'bob'),
+        rawPart('citations', 'passage-2'),
+      ),
+    );
+    expect(citationsOnly.status).toBe(200);
+    expect(openProposalFile(other.proposalFile).read().proposals[0]?.amendment).toMatchObject({
+      answer: 'three books',
+      citations: ['passage-2'],
+    });
+  });
+
+  it('names every refused edit sent through the multipart decision form', async () => {
+    const harness = await serve();
+    const id = await bookProposal(harness);
+    const cases: readonly [string, number, string][] = [
+      [
+        editDecisionForm('deny', 'alice', 'three books!', 'passage-1'),
+        400,
+        'a denial cannot carry an amendment',
+      ],
+      [
+        editDecisionForm('approve', 'alice', '   ', 'passage-1'),
+        400,
+        'an amendment answer must be a non-blank string',
+      ],
+      [editDecisionForm('approve', 'alice', 'three books!', 'passage-9'), 409, 'unknown-citation'],
+      [editDecisionForm('approve', 'alice', 'three books!', '  ,  '), 409, 'uncited'],
+    ];
+    for (const [body, status, detail] of cases) {
+      const response = await postRaw(`${harness.url}/proposals/${id}/decisions`, body);
+      expect(response.status).toBe(status);
+      expect(((await response.json()) as { error: string }).error).toContain(detail);
+    }
+    expect(openProposalFile(harness.proposalFile).read().proposals[0]?.status).toBe('pending');
+  });
+
+  it('admits proposal decisions only to a credential with the decide scope', async () => {
+    const auth: PortalAuth = {
+      credentials: [
+        { user: 'writer', password: 'w', tenant: 'acme', scopes: ['read', 'write'] },
+        { user: 'reviewer', password: 'r', tenant: 'acme', scopes: ['read', 'decide'] },
+        { user: 'observer', password: 'o', tenant: 'acme', scopes: ['read'] },
+      ],
+    };
+    const harness = await serve({ auth });
+    const ask = await fetch(`${harness.url}/api/proposals`, {
+      method: 'POST',
+      headers: {
+        'content-type': `multipart/form-data; boundary=${BOUNDARY}`,
+        authorization: basic('writer', 'w'),
+      },
+      body: askForm(QUESTION, TURTLE),
+    });
+    expect(ask.status).toBe(200);
+    const id = proposalId(QUESTION, 'three books');
+
+    const writerDecision = await fetch(`${harness.url}/api/proposals/${id}/decisions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: basic('writer', 'w') },
+      body: JSON.stringify({ decision: 'approve', actor: 'writer' }),
+    });
+    expect(writerDecision.status).toBe(403);
+    expect(await writerDecision.json()).toEqual({
+      error: 'the credential lacks the "decide" scope',
+    });
+
+    const reviewerPage = await fetch(`${harness.url}/proposals`, {
+      headers: { authorization: basic('reviewer', 'r') },
+    });
+    expect(reviewerPage.status).toBe(200);
+    expect(await reviewerPage.text()).toContain(`action="/proposals/${id}/decisions"`);
+
+    const reviewerAsk = await fetch(`${harness.url}/api/proposals`, {
+      method: 'POST',
+      headers: {
+        'content-type': `multipart/form-data; boundary=${BOUNDARY}`,
+        authorization: basic('reviewer', 'r'),
+      },
+      body: askForm(QUESTION, TURTLE),
+    });
+    expect(reviewerAsk.status).toBe(403);
+    expect(await reviewerAsk.json()).toEqual({
+      error: 'the credential lacks the "write" scope',
+    });
+
+    const observerPage = await fetch(`${harness.url}/proposals`, {
+      headers: { authorization: basic('observer', 'o') },
+    });
+    const observerHtml = await observerPage.text();
+    expect(observerPage.status).toBe(200);
+    expect(observerHtml).toContain('Recording a decision needs the "decide" scope.');
+    expect(observerHtml).not.toContain(`action="/proposals/${id}/decisions"`);
+
+    const decided = await fetch(`${harness.url}/api/proposals/${id}/decisions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: basic('reviewer', 'r') },
+      body: JSON.stringify({ decision: 'approve', actor: 'reviewer', answer: 'three books' }),
+    });
+    expect(decided.status).toBe(200);
+    const acme = openProposalFile(harness.proposalFile).forTenant('acme').read();
+    expect(acme.proposals[0]?.status).toBe('approved');
+    expect(openProposalFile(harness.proposalFile).read().proposals).toEqual([]);
   });
 });

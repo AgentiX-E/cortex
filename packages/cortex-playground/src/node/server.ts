@@ -132,7 +132,7 @@ import {
 } from './auth.js';
 import type { PortalAuth, PortalScope } from './auth.js';
 import { createRateLimiter } from './limits.js';
-import type { PortalLimits } from './limits.js';
+import type { PortalLimits, RateLimiter } from './limits.js';
 import { portalTenant } from '../tenant.js';
 import { parseMultipart } from './multipart.js';
 import type { MultipartPart, MultipartReading } from './multipart.js';
@@ -163,6 +163,12 @@ export type PlaygroundServerOptions = {
    * request is answered 429 with `Retry-After`. Absent, no limit is applied.
    */
   readonly limits?: PortalLimits;
+  /**
+   * Optional host-injected limiter port. When given it replaces the per-process limiter built
+   * from `limits`, so a host running several server processes can pass a limiter backed by shared
+   * state and make the budget one across them; the portal ships no shared backend of its own.
+   */
+  readonly limiter?: RateLimiter;
   /**
    * Optional proposal book: when present beside `cards`, the `/proposals` routes list the
    * proposer's proposals and record a human approve or deny; without it those routes answer 404.
@@ -447,7 +453,44 @@ type ProposalForm = {
 type DecisionForm = {
   readonly decision: string;
   readonly actor: string;
+  readonly answer?: string;
+  readonly citations?: string;
 };
+
+/** Split the comma-separated citations field of a decision form into passage ids. */
+function parseCitationList(text: string): string[] {
+  const ids: string[] = [];
+  for (const piece of text.split(',')) {
+    const id = piece.trim();
+    if (id !== '') ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * The edit a multipart decision form requests: absent when the form names neither field, else the
+ * trimmed answer and the parsed citation list. A blank answer is passed on as `''`, which the
+ * decision transition refuses as a `bad-field` rather than the reader silently dropping it.
+ */
+function formEdit(form: DecisionForm): unknown {
+  if (form.answer === undefined && form.citations === undefined) return undefined;
+  return {
+    ...(form.answer === undefined ? {} : { answer: form.answer }),
+    ...(form.citations === undefined ? {} : { citations: parseCitationList(form.citations) }),
+  };
+}
+
+/**
+ * The edit a JSON decision body requests: the `answer` and `citations` fields when either is
+ * present, passed through untyped so the decision transition reports a bad shape by name.
+ */
+function bodyEdit(body: Readonly<Record<string, unknown>>): unknown {
+  if (body['answer'] === undefined && body['citations'] === undefined) return undefined;
+  return {
+    ...(body['answer'] === undefined ? {} : { answer: body['answer'] }),
+    ...(body['citations'] === undefined ? {} : { citations: body['citations'] }),
+  };
+}
 
 /**
  * Read one multipart form: a `question` text field and one `file` upload. A non-multipart body,
@@ -485,8 +528,9 @@ async function readProposalForm(req: IncomingMessage): Promise<ProposalForm> {
 }
 
 /**
- * Read one multipart proposal decision form: the `decision` select and the `actor` text field.
- * Unknown fields are ignored; an empty field reaches the transition, which names it.
+ * Read one multipart proposal decision form: the `decision` select, the `actor` text field and the
+ * optional `answer` and `citations` fields of an approval edit. Unknown fields are ignored; an
+ * empty field reaches the transition, which names it.
  */
 async function readDecisionForm(req: IncomingMessage): Promise<DecisionForm> {
   const parsed: MultipartReading = parseMultipart(
@@ -496,14 +540,25 @@ async function readDecisionForm(req: IncomingMessage): Promise<DecisionForm> {
   if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
   let decision = '';
   let actor = '';
+  let answer: string | undefined;
+  let citations: string | undefined;
   for (const part of parsed.parts) {
     if (part.name === 'decision') {
       decision = new TextDecoder('utf-8').decode(part.bytes).trim();
     } else if (part.name === 'actor') {
       actor = new TextDecoder('utf-8').decode(part.bytes).trim();
+    } else if (part.name === 'answer') {
+      answer = new TextDecoder('utf-8').decode(part.bytes).trim();
+    } else if (part.name === 'citations') {
+      citations = new TextDecoder('utf-8').decode(part.bytes);
     }
   }
-  return { decision, actor };
+  return {
+    decision,
+    actor,
+    ...(answer === undefined ? {} : { answer }),
+    ...(citations === undefined ? {} : { citations }),
+  };
 }
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
@@ -642,8 +697,9 @@ export function createPlaygroundHandler(
     proposer,
     auth,
     limits,
+    limiter: injectedLimiter,
   } = options;
-  const limiter = limits === undefined ? undefined : createRateLimiter(limits);
+  const limiter = injectedLimiter ?? (limits === undefined ? undefined : createRateLimiter(limits));
   const now = options.now ?? (() => new Date().toISOString());
 
   /**
@@ -726,12 +782,15 @@ export function createPlaygroundHandler(
   /**
    * Record one human decision over a proposal: the proposal first, then the approval queue entry
    * opened with it, then — only on approval — the memory card the proposal stands for. Every
-   * transition is computed before the first write, so a refusal writes nothing.
+   * transition is computed before the first write, so a refusal writes nothing. `edit` is the
+   * optional approval edit (an amended answer and/or citations); a field-shaped edit refusal is
+   * a 400, a content refusal (`uncited`, `unknown-citation`) or conflict a 409.
    */
   const decide = (
     id: string,
     decision: unknown,
     actor: unknown,
+    edit: unknown,
     store: QueueStore,
     bookStore: ProposalStore,
     cards: CardStore,
@@ -748,13 +807,15 @@ export function createPlaygroundHandler(
       throw new HttpProblem(400, 'actor must be a non-blank string');
     }
     const at = now();
-    const decided = decideProposalBook(bookStore.read(), id, decision, actor, at);
+    const decided = decideProposalBook(bookStore.read(), id, decision, actor, at, edit);
     if (!decided.ok) {
-      const unknown = decided.problems.some((one) => one.kind === 'unknown-proposal');
-      throw new HttpProblem(
-        unknown ? 404 : 409,
-        `decision refused: ${problemText(decided.problems)}`,
-      );
+      const kinds = decided.problems.map((one) => one.kind);
+      const status = kinds.includes('unknown-proposal')
+        ? 404
+        : kinds.includes('bad-field')
+          ? 400
+          : 409;
+      throw new HttpProblem(status, `decision refused: ${problemText(decided.problems)}`);
     }
     if (decided.replay) return { book: decided.book, proposal: decided.proposal, replay: true };
     const resolved = resolveApproval(
@@ -815,7 +876,12 @@ export function createPlaygroundHandler(
       res.end(JSON.stringify({ error: 'authentication required' }));
       return;
     }
-    const required: PortalScope = method === 'GET' || method === 'HEAD' ? 'read' : 'write';
+    const decisionRoute =
+      DECISION_ROUTE.test(path) ||
+      PROPOSAL_DECISION_ROUTE.test(path) ||
+      PROPOSAL_API_DECISION_ROUTE.test(path);
+    const required: PortalScope =
+      method === 'GET' || method === 'HEAD' ? 'read' : decisionRoute ? 'decide' : 'write';
     if (identity !== undefined && !hasPortalScope(identity, required)) {
       sendJson(res, 403, { error: `the credential lacks the "${required}" scope` });
       return;
@@ -832,6 +898,7 @@ export function createPlaygroundHandler(
       }
     }
     const tenant = portalTenant(identity?.tenant);
+    const canDecide = identity === undefined || hasPortalScope(identity, 'decide');
     const store = queueStore.forTenant(tenant);
     const cards = cardStore === undefined ? undefined : cardStore.forTenant(tenant);
     const proposals =
@@ -1445,7 +1512,7 @@ export function createPlaygroundHandler(
     }
     if (proposals !== undefined && cards !== undefined) {
       if (method === 'GET' && path === '/proposals') {
-        sendHtml(res, renderProposalsPage(proposals.read(), proposer !== undefined));
+        sendHtml(res, renderProposalsPage(proposals.read(), proposer !== undefined, canDecide));
         return;
       }
       if (method === 'GET' && path === '/api/proposals') {
@@ -1455,7 +1522,7 @@ export function createPlaygroundHandler(
       if (method === 'POST' && path === '/proposals') {
         const form = await readProposalForm(req);
         const asked = await propose(form, tenant, store, proposals);
-        sendHtml(res, renderProposalsPage(asked.book, true));
+        sendHtml(res, renderProposalsPage(asked.book, true, canDecide));
         return;
       }
       if (method === 'POST' && path === '/api/proposals') {
@@ -1468,8 +1535,16 @@ export function createPlaygroundHandler(
       if (method === 'POST' && htmlDecision !== null) {
         const id = proposalIdOf(htmlDecision[1] as string);
         const form = await readDecisionForm(req);
-        const decided = decide(id, form.decision, form.actor, store, proposals, cards);
-        sendHtml(res, renderProposalsPage(decided.book, proposer !== undefined));
+        const decided = decide(
+          id,
+          form.decision,
+          form.actor,
+          formEdit(form),
+          store,
+          proposals,
+          cards,
+        );
+        sendHtml(res, renderProposalsPage(decided.book, proposer !== undefined, canDecide));
         return;
       }
       const apiDecision = PROPOSAL_API_DECISION_ROUTE.exec(path);
@@ -1477,7 +1552,15 @@ export function createPlaygroundHandler(
         const id = proposalIdOf(apiDecision[1] as string);
         const body = await readJson(req);
         if (!isRecord(body)) throw new HttpProblem(400, 'a decision must be a JSON object');
-        const decided = decide(id, body['decision'], body['actor'], store, proposals, cards);
+        const decided = decide(
+          id,
+          body['decision'],
+          body['actor'],
+          bodyEdit(body),
+          store,
+          proposals,
+          cards,
+        );
         sendJson(res, 200, {
           proposal: decided.proposal,
           replay: decided.replay,

@@ -5,7 +5,7 @@ idempotent human approvals, the AG-UI run surface that carries an approval pause
 memory cards whose two replicas merge deterministically, a browser card vault that persists one
 replica to an asynchronous key-value backend, an extractive knowledge question over the passages a
 person extracted, an ontology reasoning view (subclass closure, property inheritance and open-model
-warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext page and DSN descriptor inspection views, server-side SVG drawings (a SKOS concept tree, an XTM topic map and a SHACL validation report), a two-file SHACL validation page, a universal chunk inspector, a batch upload page, an optional HTTP Basic gate with scoped credentials, tenant marking and rate limits, an upload-to-export conversion route,
+warnings), SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext page and DSN descriptor inspection views, server-side SVG drawings (a SKOS concept tree, an XTM topic map and a SHACL validation report), a two-file SHACL validation page, a universal chunk inspector, a batch upload page, an optional HTTP Basic gate with scoped credentials (including a separate `decide` scope for human decisions), tenant marking and rate limits (with a host-injected limiter port), an upload-to-export conversion route,
 and — on the `./node` subpath — a file backed approval queue and card store plus an HTTP/SSE server
 that serves the capability map, upload readings, the memory-card replica, knowledge questions,
 ontology reasoning, SKOS vocabulary, SHACL shape, R2RML mapping, OKF concept, RIF rule, SWRL rule, Common Logic, XTM topic map, BioPAX pathway, RuleML rule, Wikitext and DSN readings, the SHACL validation report, the chunk reading, upload conversion
@@ -206,7 +206,7 @@ SHACL shape pages (form and multipart result), and `POST /api/vocabulary?name=` 
 uploaded CSV tables to triples) and `POST /api/r2rml?name=` answers `{r2rml}`; `GET`/`POST /okf`
 serve the OKF concept page (form and multipart result) and `POST /api/okf?name=` answers `{okf}`; `GET`/`POST /rif`
 serve the RIF rules page (form and multipart result) and `POST /api/rif?name=` answers `{rif}`; `GET`/`POST /swrl`
-serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`; `GET`/`POST /wikitext` serve the Wikitext page (form and multipart result) and `POST /api/wikitext?name=` answers `{wikitext}`; `GET`/`POST /dsn` serve the DSN descriptor page (form and multipart result) and `POST /api/dsn?name=` answers `{dsn}`; `GET`/`POST /validate` serve the SHACL validation form (multipart `shapes` and `data` fields) and the rendered validation report, and `POST /api/validate` answers `{validation}` from the same two-file multipart body; `GET`/`POST /chunks` serve the chunk inspector (form and multipart result) and `POST /api/chunks?name=` answers `{reading}`; `GET`/`POST /batch` serve the batch upload page (form and multipart result over one or more `file` parts) and `POST /api/batch` answers `{batch}`; a `format=json` form field on `POST /validate` answers the report as a JSON attachment (`validation-report.json`) instead of the page. When `auth` is passed to `createPlaygroundHandler` or `startPlaygroundServer`, every route answers 401 with a `WWW-Authenticate: Basic` challenge until a configured credential is presented; a credential may carry `scopes` (`read` for `GET`/`HEAD`, `write` for every other method) and a `tenant`, and a missing scope answers 403. When `limits` is passed, each caller (the credential's user, or the anonymous bucket) is admitted `requests` times per `windowMs` and then answered 429 with `Retry-After`. A non-loopback host without `auth` is refused at start. The root
+serve the SWRL rules page (form and multipart result) and `POST /api/swrl?name=` answers `{swrl}`; `GET`/`POST /xtm` serve the XTM topic map page (form and multipart result) and `POST /api/xtm?name=` answers `{xtm}`; `GET`/`POST /clif` serve the Common Logic page (form and multipart result) and `POST /api/clif?name=` answers `{clif}`; `GET`/`POST /biopax` serve the BioPAX pathway page (form and multipart result) and `POST /api/biopax?name=` answers `{biopax}`; `GET`/`POST /ruleml` serve the RuleML rules page (form and multipart result) and `POST /api/ruleml?name=` answers `{ruleml}`; `GET`/`POST /wikitext` serve the Wikitext page (form and multipart result) and `POST /api/wikitext?name=` answers `{wikitext}`; `GET`/`POST /dsn` serve the DSN descriptor page (form and multipart result) and `POST /api/dsn?name=` answers `{dsn}`; `GET`/`POST /validate` serve the SHACL validation form (multipart `shapes` and `data` fields) and the rendered validation report, and `POST /api/validate` answers `{validation}` from the same two-file multipart body; `GET`/`POST /chunks` serve the chunk inspector (form and multipart result) and `POST /api/chunks?name=` answers `{reading}`; `GET`/`POST /batch` serve the batch upload page (form and multipart result over one or more `file` parts) and `POST /api/batch` answers `{batch}`; a `format=json` form field on `POST /validate` answers the report as a JSON attachment (`validation-report.json`) instead of the page. When `auth` is passed to `createPlaygroundHandler` or `startPlaygroundServer`, every route answers 401 with a `WWW-Authenticate: Basic` challenge until a configured credential is presented; a credential may carry `scopes` (`read` for `GET`/`HEAD`, `decide` for the decision routes, `write` for every other method) and a `tenant`, and a missing scope answers 403. When `limits` is passed, each caller (the credential's user, or the anonymous bucket) is admitted `requests` times per `windowMs` and then answered 429 with `Retry-After`; a host-injected `limiter` replaces that per-process limiter. A non-loopback host without `auth` is refused at start. The root
 entry stays portable: it reaches no `node:` builtin.
 
 ```ts
@@ -816,6 +816,27 @@ beside the queue and card files. `GET /proposals` prints the ask form when a pro
 configured (or the note that none is) and each proposal's escaped text with an approve/deny form
 while it is pending; the studio navigation links `/proposals`.
 
+The proposed answer and its citations are also the prefill of an edit. `proposalOf` stores the
+`offered` passage set beside the citations (book version 2), and `decideProposal(proposal,
+decision, actor, at, edit?)` takes an optional `edit` — an `answer`, a `citations` list or both.
+An amended citation must come from `offered`, at least one must remain and the answer must be
+non-blank (`bad-field` / `uncited` / `unknown-citation`); a denial cannot carry a changed edit. An
+approval whose edit differs from the proposal records an immutable `amendment` (`answer`,
+`citations`, `editedBy`, `editedAt` and a `digest` from `amendmentDigest`) beside the original
+fields. The id and `proposalDigest` stay the original ones — the queue's `changeSetHash` is still
+the proposal as asked — while `effectiveAnswer` / `effectiveCitations` read the amended pair, the
+card written on approval carries the amended text with an `amended` tag, and a replay must repeat
+the same effective content (another answer is a `decision-conflict`). The summary tree counts the
+amendments. The page's pending `answer` textarea and `citations` input are prefilled from the
+proposal and post back to the same decision route; the JSON twin takes `answer` and `citations`
+beside `decision` and `actor`.
+
+A proposal decision is its own authority: the `decide` scope. `POST /proposals/<id>/decisions`,
+`POST /api/proposals/<id>/decisions` and the raw approval decision route
+`POST /api/approvals/<id>/decisions` require `decide` rather than `write`, so a credential that may
+upload does not thereby approve. `GET /proposals` needs only `read`; when the identity lacks
+`decide` the page prints the note instead of the decision form.
+
 ## Portal authentication
 
 `@agentix-e/cortex-playground/node` exports `authorizePortal`, `portalChallenge`,
@@ -847,10 +868,12 @@ files are each a named 400).
 
 ## Scoped credentials, tenant marking and rate limits
 
-`PortalCredential` carries two optional fields. `scopes` (`'read'` / `'write'`, default both)
-limits the credential to the matching half of the surface: `GET` and `HEAD` need `read`, every
-other method needs `write`, and a missing scope answers `403` with
-`{ error: 'the credential lacks the "write" scope' }` (or `"read"`). `tenant` is the label every
+`PortalCredential` carries two optional fields. `scopes` (`'read'` / `'write'` / `'decide'`,
+default all three) limits the credential to the band of the surface it names: `GET` and `HEAD`
+need `read`, the decision routes (`/api/approvals/<id>/decisions`, `/proposals/<id>/decisions`
+and `/api/proposals/<id>/decisions`) need `decide`, and every other method needs `write`; a
+missing scope answers `403` with `{ error: 'the credential lacks the "write" scope' }` (or
+`"read"` / `"decide"`). `tenant` is the label every
 ingestion through that credential is marked with; when it is absent or blank the user name is used,
 and an open server without `auth` reads as `portal`. `authenticatePortal(auth, header)` resolves
 `{ user, tenant, scopes }`, `authorizePortal` stays as its boolean form, `hasPortalScope` answers
@@ -867,7 +890,10 @@ slice ends, never zero), and the window slides from the caller's first request r
 boundary. A non-positive or non-integer count and a non-positive or non-finite window throw at
 construction. `PlaygroundServerOptions.limits` applies the limiter to every route keyed by the
 authenticated user (or `anonymous` without a gate); a refused request answers `429` with a
-`Retry-After` header and `{ error: 'rate limit exceeded' }`.
+`Retry-After` header and `{ error: 'rate limit exceeded' }`. `PlaygroundServerOptions.limiter` is
+a host-injected `RateLimiter` port that replaces the per-process limiter built from `limits`: a
+host running several server processes passes a limiter backed by shared state so the budget is
+one across them. The portal ships no shared backend of its own.
 
 ## Validation report download
 
