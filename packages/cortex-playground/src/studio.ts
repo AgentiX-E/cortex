@@ -128,7 +128,8 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/biopax">BioPAX</a> · <a href="/ruleml">RuleML</a> · ' +
     '<a href="/wikitext">Wikitext</a> · <a href="/dsn">DSN</a> · ' +
     '<a href="/validate">SHACL validation</a> · <a href="/chunks">Chunks</a> · <a href="/batch">Batch</a> · ' +
-    '<a href="/graph-edit">Graph editor</a></p></nav>' +
+    '<a href="/graph-edit">Graph editor</a> · ' +
+    '<a href="/proposals">Proposals</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);
 }

@@ -17,6 +17,7 @@ import process from 'node:process';
 
 import {
   openCardFile,
+  openProposalFile,
   openQueueFile,
   startPlaygroundServer,
 } from '../packages/cortex-playground/dist/node/index.js';
@@ -42,6 +43,7 @@ export const PORTAL_PAGES = Object.freeze([
   '/batch',
   '/graph-edit',
   '/cards',
+  '/proposals',
 ]);
 
 const TILE = {
@@ -60,6 +62,7 @@ async function measure() {
     approvalKey: 'portal-coverage-key',
     store: openQueueFile(join(root, 'queue.json')),
     cards: openCardFile(join(root, 'cards.json')),
+    proposals: openProposalFile(join(root, 'proposals.json')),
   });
   try {
     const pages = [];

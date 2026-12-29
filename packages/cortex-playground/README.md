@@ -789,6 +789,33 @@ answers 422. A non-multipart body, a duplicate file part, a file part without a 
 file nor a graph field, a row number that is not a positive integer and an unknown format are each
 a named 400.
 
+## Proposals and the human decision
+
+`src/proposal.ts` is the provider-agnostic proposer port and the pure book over what it returns.
+`LlmProposer` is a host-injected function `(request: ProposalRequest) => Promise<ProposalReply>`
+over `{ question, passages }`; the portal imports no model client and names no provider.
+`proposalOf(question, reply, offeredIds)` refuses a non-object reply, a blank or non-string answer
+or a bad citations array as `bad-reply`, an empty citation list as `uncited` and a citation that
+was not offered as `unknown-citation`, dedupes repeated citations and derives the id from the
+question and answer (`proposalId`, `proposal-` plus 16 hex). `decideProposal` and
+`decideProposalBook` record a human approve or deny with actor and instant, replay the same
+decision and refuse the opposite one as `decision-conflict`; `proposalCard` names the memory card
+an approval writes (`Q: …\nA: …`, tags `proposal` and `cited:<passage>`), `proposalDigest` is the
+64-hex digest the approval token is signed over, `serialiseProposalBook` / `parseProposalBook`
+round-trip the book and check the derived id, and `proposalComponent` is the closed summary tree
+(counts and one badge per proposal id and status, no question or answer text).
+
+The routes are `GET`/`POST /proposals`, `POST /proposals/<id>/decisions` (HTML form),
+`GET`/`POST /api/proposals` and `POST /api/proposals/<id>/decisions` (`{ proposal, replay, card? }`).
+`POST /proposals` turns the upload into positional passages (`passage-1` …) through `readChunks`,
+ranks them with `askKnowledge`, hands only the ranked hits to the proposer, checks the reply and
+admits the proposal — on first admission it opens an approval ask whose interrupt id is the
+proposal id. A decision computes the proposal transition, the queue resolution and (on approval)
+the card write before writing any of them; `openProposalFile` keeps the book in a per-tenant file
+beside the queue and card files. `GET /proposals` prints the ask form when a proposer is
+configured (or the note that none is) and each proposal's escaped text with an approve/deny form
+while it is pending; the studio navigation links `/proposals`.
+
 ## Portal authentication
 
 `@agentix-e/cortex-playground/node` exports `authorizePortal`, `portalChallenge`,

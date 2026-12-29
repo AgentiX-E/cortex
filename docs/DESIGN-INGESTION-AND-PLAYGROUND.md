@@ -912,6 +912,12 @@ behind an HTTP Basic gate (round 205, §7.25) whose credentials may carry scopes
 | `POST /api/chunks?name=…` | body bytes → `readChunks(name, bytes)` → `{ reading }`; a missing or blank name is a named 400 (`chunks needs a non-blank name query parameter`) |
 | `POST /api/batch` | multipart form (one or more `file` parts) → `readBatch` → `{ batch }`; a non-multipart body, a part without a filename, an empty batch and a batch past 12 files are named 400s |
 | `POST /api/graph-edit` | the same graph editor form → `readGraphEdit` / `graphEditTextOf` → `{ edit }`; a non-multipart body, a duplicate file part, neither a file nor a graph field, a non-positive row number and an unknown format are named 400s |
+| `GET /proposals` | the no-script proposal page (`renderProposalsPage`): the closed summary, the ask form when a proposer port is configured (or the note that none is) and one entry per proposal with an approve/deny form while it is pending |
+| `POST /proposals` | multipart form (`question` and one `file` upload whose chunks become passages) → `readChunks` → `askKnowledge` → the host-injected `LlmProposer` → `proposalOf` citation check → `putProposal` → `enqueueApproval`; HTML page; 503 without a proposer, 422 on a refused upload, an unmatched question or a refused reply, 502 when the proposer throws, 409 on a taken id or an existing queue ask |
+| `POST /proposals/<id>/decisions` | multipart decision form (`decision`, `actor`) → `decideProposalBook` → `resolveApproval` → `putCard` on approval; HTML page; 404 for an unknown proposal, 400 for bad fields, 409 for a conflict or a refused queue ask / card |
+| `GET /api/proposals` | `{ book }`: the tenant's whole proposal book |
+| `POST /api/proposals` | the same proposal form → `{ proposal, replay }` |
+| `POST /api/proposals/<id>/decisions` | JSON `{ decision, actor }` → `{ proposal, replay, card? }` |
 | `GET /api/approvals` | `{ entries }` from the store |
 | `POST /api/approvals` | body ask → `enqueueApproval` → store write → pause run events as SSE |
 | `POST /api/approvals/:id/decisions` | body `{ decision, actor, reason }` → `validateResume` for a pending entry → `resolveApproval` (seal, apply, persist) → resumed run events as SSE |
@@ -2050,6 +2056,39 @@ authored, though parsed ones round-trip), has no blank-node relabelling, no name
 (TriG graph labels are folded by the export transfer), no undo history and no persistence; the
 result is downloaded or carried forward in the form, never stored.
 
+### 7.33 Host-injected proposer port and human decision over proposals, as wired in round 209
+
+The portal still makes no model call of its own: a host that wants a model-proposed answer injects
+one function, `LlmProposer = (request: ProposalRequest) => Promise<ProposalReply>`, into the server
+options. `src/proposal.ts` holds the port type and the pure book over what the port returned:
+`proposalOf(question, reply, offeredIds)` refuses a non-object reply, a blank or non-string answer
+and a non-array / non-string citations list as `bad-reply`, an empty citation list as `uncited`
+and a citation that was not among the offered passage ids as `unknown-citation`, dedupes repeated
+citations keeping first occurrence and derives the id from the question and answer
+(`proposalId` = `proposal-` plus 16 hex of the canonical JSON digest). `decideProposal` /
+`decideProposalBook` record a human `approve` or `deny` with actor and instant, replay the same
+decision and refuse the opposite one as `decision-conflict`; `proposalCard` names the memory card
+an approval stands for (the question, the answer, `proposal` and `cited:<id>` tags) and
+`proposalDigest` is the 64-hex digest the approval token is signed over. `serialiseProposalBook` /
+`parseProposalBook` round-trip the book and check the derived id, so a hand-edited answer cannot
+slip in under an id an approval already references. `proposalComponent` is the closed summary
+(counts plus one badge per proposal id and status, no question or answer text).
+
+`POST /proposals` turns an upload into passages with positional ids (`passage-1` … from the
+`readChunks` rows), ranks them with `askKnowledge`, hands only the ranked hits to the proposer
+(so a reply can only cite passages the reader already chose), checks the reply and admits the
+proposal; on first admission it opens an approval ask whose `interruptId` is the proposal id and
+whose `changeSetHash` is `proposalDigest`, so the existing queue, its decisions and the AG-UI
+resume contract cover the proposal unchanged. `POST /proposals/<id>/decisions` and the JSON twin
+compute every transition before the first write: the proposal decision, the queue resolution and —
+only on approval — the card write; a refusal writes nothing. `GET /proposals` prints the form and
+each proposal's escaped text with an approve/deny form while it is pending. Proposals, like cards
+and the queue, live in a per-tenant file (`openProposalFile` + `forTenant`).
+
+**What this is still not.** The proposer port is not wired to a provider in this repository (no
+SDK, no key, no base URL here), a decision has no free-text edit (approve or deny only), there is
+no proposal expiry and no edit of an answer before approval.
+
 ## 8. What we deliberately do not replicate
 
 1. Product shells of competitors (four subsystems, nine client adapters, deployment orchestration).
@@ -3059,3 +3098,32 @@ question is the portal's floor until the LLM proposer path is wired.
   504,125 B against 531 KiB (re-based by the 1.08 rule) and the `./node` entry at 59 files /
   562,424 B; `install-smoke` 7 packages 1,620 files / 6,406 KiB (playground 186 files / 407 KiB); `coverage:gate` passes on four
   dimensions; `docs:crosscheck` and `pnpm check` are the closing gates.
+
+
+## 29. Status after round 209
+
+- Packages: `cortex-playground` — 659 tests in 67 test files; new module `src/proposal.ts`
+  (`proposalOf`, `decideProposal`, `decideProposalBook`, `putProposal`, `proposalCard`,
+  `proposalDigest`, `proposalId`, `serialiseProposalBook`, `parseProposalBook`,
+  `proposalComponent`) at 100/100/100/100 and `src/node/proposal-store.ts` (`openProposalFile`)
+  at 100/100/100/100; `src/node/server.ts` at 100/100/100/100 and `src/portal.ts` at
+  99.44/99.09/98.81/99.38 (the only gaps are the unreachable component-refusal throws); new
+  tests `proposal.test.ts` (15), `proposal-routes.test.ts` (11) and `proposal-store.test.ts` (3);
+  `cortex-core` unchanged at 2,740 tests in 115 files; `cortex-io` unchanged at 1,108 tests in
+  76 files.
+- Host-injected proposer port and proposals: `LlmProposer` in the server options; `proposalOf`
+  enforces the citation discipline (`bad-reply`, `uncited`, `unknown-citation`); `decideProposal`
+  / `decideProposalBook` replay the same decision and refuse the opposite one; `proposalCard`
+  names the card an approval writes; `proposalDigest` signs the queue ask; `parseProposalBook`
+  checks the derived id. Routes `GET`/`POST /proposals`, `POST /proposals/<id>/decisions`,
+  `GET`/`POST /api/proposals`, `POST /api/proposals/<id>/decisions`; the studio navigation links
+  `/proposals`.
+- Acceptance matrix: `U1` advanced to 20 portal GET pages (20/20 answer 200, `/proposals` added
+  to `tools/portal-coverage.mjs` with a proposal store); `F1` stays 42 built-in input formats;
+  matrix 49 rows: 43 pass / 3 aim / 2 accept / 1 unrun.
+- Gates: export census 3,689 exports / 2,173 with a non-test caller / 1,516 orphans in 34 groups
+  (fifteen new playground names recorded: the proposal module's vocabulary and pure transition);
+  `entry-guard` holds the playground root entry at 53 files / 526,573 B against 531 KiB and the
+  `./node` entry at 61 files / 597,578 B; `install-smoke` 7 packages 1,626 files / 6,428 KiB
+  (playground 192 files / 429 KiB); `coverage:gate` passes on four dimensions; `docs:crosscheck`
+  and `pnpm check` are the closing gates.

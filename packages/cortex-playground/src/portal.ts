@@ -96,6 +96,8 @@ import { uploadComponent } from './upload.js';
 import { CHUNK_TEXT_PREVIEW, MAX_CHUNK_ROWS, chunksComponent, previewChunkText } from './chunks.js';
 import type { ChunkField, ChunkRow, ChunksReading } from './chunks.js';
 import { MAX_GRAPH_ROWS, graphEditComponent } from './graph-edit.js';
+import { proposalComponent } from './proposal.js';
+import type { Proposal, ProposalBook } from './proposal.js';
 import type { GraphEditReading, GraphEditRow, GraphEditTriple } from './graph-edit.js';
 import type { UploadReading, UploadRefusal } from './upload.js';
 import { vocabularyComponent } from './vocabulary-view.js';
@@ -1932,4 +1934,73 @@ export function renderGraphEditPage(reading: GraphEditReading): string {
   const body =
     '<main class="pg-portal">' + `<h1>Graph editor</h1>${file}${view.html}${content}` + '</main>';
   return documentOf(`Cortex playground — graph edit: ${reading.fileName}`, body);
+}
+
+function proposalItem(proposal: Proposal): string {
+  const citations =
+    proposal.citations.length === 0
+      ? ''
+      : `<p class="pg-citations">Cited: ${proposal.citations
+          .map((id) => `<code>${escapeHtml(id)}</code>`)
+          .join(', ')}</p>`;
+  const decided =
+    proposal.decidedBy === undefined
+      ? ''
+      : `<p class="pg-decided">Decided by ${escapeHtml(proposal.decidedBy)} at ${escapeHtml(proposal.decidedAt ?? '')}</p>`;
+  const decide =
+    proposal.status !== 'pending'
+      ? ''
+      : '<form method="post" action="/proposals/' +
+        encodeURIComponent(proposal.id) +
+        '/decisions">' +
+        '<p><label>Decision <select name="decision">' +
+        '<option value="approve">Approve</option>' +
+        '<option value="deny">Deny</option>' +
+        '</select></label> ' +
+        '<label>Actor <input type="text" name="actor" required></label> ' +
+        '<button type="submit">Record decision</button></p></form>';
+  return (
+    `<li class="pg-proposal pg-proposal-${escapeHtml(proposal.status)}">` +
+    `<code>${escapeHtml(proposal.id)}</code> <span class="pg-proposal-status">${escapeHtml(proposal.status)}</span>` +
+    `<p class="pg-question">${escapeHtml(proposal.question)}</p>` +
+    `<p class="pg-answer">${escapeHtml(proposal.answer)}</p>` +
+    citations +
+    decided +
+    decide +
+    '</li>'
+  );
+}
+
+/**
+ * Render the proposal book page: the closed summary panel, the ask form when a proposer port is
+ * configured (or the note that none is), and one entry per proposal with its question, answer and
+ * checked citations; a pending proposal carries a no-script approve/deny form.
+ */
+export function renderProposalsPage(book: ProposalBook, hasProposer: boolean): string {
+  const view = renderComponent(proposalComponent(book));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the proposal summary: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const ask = hasProposer
+    ? '<section class="pg-panel"><h2>Ask the proposer</h2>' +
+      '<form method="post" action="/proposals" enctype="multipart/form-data">' +
+      '<p><label>Question <textarea name="question" rows="2" cols="60" required></textarea></label></p>' +
+      '<p><label>Passages <input type="file" name="file" required></label></p>' +
+      '<p class="pg-notes">The best passages for the question are handed to the configured proposer; ' +
+      'its answer is kept as a pending proposal only when every citation names an offered passage.</p>' +
+      '<p><button type="submit">Ask for a proposal</button></p></form></section>'
+    : '<p class="pg-notes">No proposer is configured on this server; the portal makes no model call.</p>';
+  const items = book.proposals.map(proposalItem).join('');
+  const list =
+    items === ''
+      ? '<p class="pg-empty">No proposals yet.</p>'
+      : `<ul class="pg-proposals">${items}</ul>`;
+  const body =
+    '<main class="pg-portal">' +
+    `<h1>Proposals</h1>${view.html}${ask}${list}` +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return documentOf('Cortex playground — proposals', body);
 }

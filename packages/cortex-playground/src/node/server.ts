@@ -47,7 +47,7 @@ import { approvalInterrupt, pauseForApproval, validateResume } from '../agui.js'
 import type { AguiEvent, ResumeInput } from '../agui.js';
 import type { ApprovalDecision } from '../approval.js';
 import { forgetCard, mergeCardReplicas, parseCardReplica, putCard } from '../cards.js';
-import type { CardReplica } from '../cards.js';
+import type { CardReplica, MemoryCard } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
 import { MAX_BATCH_FILES, readBatch } from '../batch.js';
 import type { BatchUpload } from '../batch.js';
@@ -67,6 +67,7 @@ import {
   renderUploadPage,
   renderValidationPage,
   renderChunksPage,
+  renderProposalsPage,
   renderBatchPage,
   renderGraphEditPage,
   renderVocabularyPage,
@@ -112,6 +113,14 @@ import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
 import { readValidation, readValidationReport } from '../validation.js';
 import { readChunks } from '../chunks.js';
+import {
+  decideProposalBook,
+  proposalCard,
+  proposalDigest,
+  proposalOf,
+  putProposal,
+} from '../proposal.js';
+import type { LlmProposer, Proposal, ProposalBook } from '../proposal.js';
 import { graphEditTextOf, readGraphEdit } from '../graph-edit.js';
 import type { GraphEdits } from '../graph-edit.js';
 import { convertUpload } from '../transfer.js';
@@ -130,6 +139,7 @@ import type { MultipartPart, MultipartReading } from './multipart.js';
 import { enqueueApproval, resolveApproval } from '../queue.js';
 import type { CardStore } from './card-store.js';
 import type { QueueStore } from './store.js';
+import type { ProposalStore } from './proposal-store.js';
 
 /**
  * What a portal server needs: the ledger tiles, the signing key, the queue store and a clock.
@@ -153,6 +163,16 @@ export type PlaygroundServerOptions = {
    * request is answered 429 with `Retry-After`. Absent, no limit is applied.
    */
   readonly limits?: PortalLimits;
+  /**
+   * Optional proposal book: when present beside `cards`, the `/proposals` routes list the
+   * proposer's proposals and record a human approve or deny; without it those routes answer 404.
+   */
+  readonly proposals?: ProposalStore;
+  /**
+   * Optional host-injected proposer port. Absent, `GET /proposals` still lists the book and
+   * `POST /proposals` answers 503; the portal itself never imports a model client.
+   */
+  readonly proposer?: LlmProposer;
   /** Returns the current instant as an ISO-8601 string; defaults to the system clock. */
   readonly now?: () => string;
 };
@@ -176,6 +196,17 @@ export type RunningPlayground = {
 export const MAX_BODY_BYTES = 1024 * 1024;
 
 const DECISION_ROUTE = /^\/api\/approvals\/([^/]+)\/decisions$/;
+const PROPOSAL_DECISION_ROUTE = /^\/proposals\/([^/]+)\/decisions$/;
+const PROPOSAL_API_DECISION_ROUTE = /^\/api\/proposals\/([^/]+)\/decisions$/;
+
+/** Decode one path segment of a proposal route; invalid percent-encoding is a named 400. */
+function proposalIdOf(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    throw new HttpProblem(400, 'proposal id is not valid percent-encoding');
+  }
+}
 
 /** A refusal with the HTTP status it maps to. Anything else that escapes is a 500. */
 class HttpProblem extends Error {
@@ -408,6 +439,73 @@ async function readGraphEditForm(req: IncomingMessage): Promise<GraphEditForm> {
   };
 }
 
+type ProposalForm = {
+  readonly question: string;
+  readonly file: { readonly fileName: string; readonly bytes: Uint8Array };
+};
+
+type DecisionForm = {
+  readonly decision: string;
+  readonly actor: string;
+};
+
+/**
+ * Read one multipart form: a `question` text field and one `file` upload. A non-multipart body,
+ * a duplicate file part, a file part without a filename, a missing file, and a blank question are
+ * each a named 400; unknown fields are ignored.
+ */
+async function readProposalForm(req: IncomingMessage): Promise<ProposalForm> {
+  const parsed: MultipartReading = parseMultipart(
+    req.headers['content-type'],
+    new Uint8Array(await readBody(req)),
+  );
+  if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
+  let question = '';
+  let file: { fileName: string; bytes: Uint8Array } | undefined;
+  for (const part of parsed.parts) {
+    if (part.name === 'question') {
+      question = new TextDecoder('utf-8').decode(part.bytes);
+    } else if (part.name === 'file') {
+      if (file !== undefined) {
+        throw new HttpProblem(400, 'the form carries more than one file field');
+      }
+      if (part.fileName === undefined || part.fileName.trim() === '') {
+        throw new HttpProblem(400, 'the "file" field needs a filename');
+      }
+      file = { fileName: part.fileName, bytes: part.bytes };
+    }
+  }
+  if (question.trim() === '') {
+    throw new HttpProblem(400, 'a proposal needs a non-blank question');
+  }
+  if (file === undefined) {
+    throw new HttpProblem(400, 'a proposal needs a "file" upload to draw passages from');
+  }
+  return { question: question.trim(), file };
+}
+
+/**
+ * Read one multipart proposal decision form: the `decision` select and the `actor` text field.
+ * Unknown fields are ignored; an empty field reaches the transition, which names it.
+ */
+async function readDecisionForm(req: IncomingMessage): Promise<DecisionForm> {
+  const parsed: MultipartReading = parseMultipart(
+    req.headers['content-type'],
+    new Uint8Array(await readBody(req)),
+  );
+  if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
+  let decision = '';
+  let actor = '';
+  for (const part of parsed.parts) {
+    if (part.name === 'decision') {
+      decision = new TextDecoder('utf-8').decode(part.bytes).trim();
+    } else if (part.name === 'actor') {
+      actor = new TextDecoder('utf-8').decode(part.bytes).trim();
+    }
+  }
+  return { decision, actor };
+}
+
 async function readJson(req: IncomingMessage): Promise<unknown> {
   const body = await readBody(req);
   try {
@@ -535,9 +633,165 @@ function resolveExport(
 export function createPlaygroundHandler(
   options: PlaygroundServerOptions,
 ): (req: IncomingMessage, res: ServerResponse) => void {
-  const { tiles, approvalKey, store: queueStore, cards: cardStore, auth, limits } = options;
+  const {
+    tiles,
+    approvalKey,
+    store: queueStore,
+    cards: cardStore,
+    proposals: proposalStore,
+    proposer,
+    auth,
+    limits,
+  } = options;
   const limiter = limits === undefined ? undefined : createRateLimiter(limits);
   const now = options.now ?? (() => new Date().toISOString());
+
+  /**
+   * Ask the configured proposer one question over an upload's chunks.
+   *
+   * The chunks become passages with positional ids, the extractive reader ranks them and only the
+   * ranked hits are handed to the proposer, so a reply can only cite passages the reader already
+   * chose. The proposal is admitted into the book and, on first admission, an approval ask with
+   * the proposal id is opened in the queue; a re-asked question whose answer repeats is a replay
+   * that writes nothing.
+   */
+  const propose = async (
+    form: ProposalForm,
+    tenant: string,
+    store: QueueStore,
+    bookStore: ProposalStore,
+  ): Promise<{
+    readonly book: ProposalBook;
+    readonly proposal: Proposal;
+    readonly replay: boolean;
+  }> => {
+    if (proposer === undefined) {
+      throw new HttpProblem(503, 'no proposer is configured on this server');
+    }
+    const reading = await readChunks(form.file.fileName, form.file.bytes, tenant);
+    if (!reading.ok) {
+      const detail = reading.refusals
+        .map((refusal) => `${refusal.reason}: ${refusal.detail}`)
+        .join('; ');
+      throw new HttpProblem(422, `proposal passages refused: ${detail}`);
+    }
+    const passages: Passage[] = reading.chunks.map((row, index) => ({
+      id: `passage-${String(index + 1)}`,
+      text: row.text,
+    }));
+    // `ingest` refuses an empty bundle, so an accepted reading always carries at least one chunk.
+    const answer = askKnowledge(form.question, passages);
+    if (answer.hits.length === 0) {
+      throw new HttpProblem(422, 'proposal refused: no passage matches the question');
+    }
+    const selected = answer.hits.flatMap((hit) =>
+      passages.filter((passage) => passage.id === hit.id),
+    );
+    let reply: unknown;
+    try {
+      reply = await proposer({ question: form.question, passages: selected });
+    } catch (error) {
+      throw new HttpProblem(502, `proposer failed: ${(error as Error).message}`);
+    }
+    const outcome = proposalOf(
+      form.question,
+      reply,
+      selected.map((passage) => passage.id),
+    );
+    if (!outcome.ok) {
+      throw new HttpProblem(422, `proposal refused: ${problemText(outcome.problems)}`);
+    }
+    const admitted = putProposal(bookStore.read(), outcome.proposal);
+    if (!admitted.ok) {
+      throw new HttpProblem(409, `proposal refused: ${problemText(admitted.problems)}`);
+    }
+    if (!admitted.replay) {
+      const asked = enqueueApproval(store.read(), {
+        interruptId: admitted.proposal.id,
+        threadId: `proposal:${admitted.proposal.id}`,
+        runId: `proposal:${admitted.proposal.id}`,
+        changeSetHash: proposalDigest(admitted.proposal),
+        reason: admitted.proposal.question,
+        openedAt: now(),
+      });
+      if (!asked.ok) {
+        throw new HttpProblem(409, `approval ask refused: ${problemText(asked.problems)}`);
+      }
+      bookStore.write(admitted.book);
+      store.write(asked.queue);
+    }
+    return { book: admitted.book, proposal: admitted.proposal, replay: admitted.replay };
+  };
+
+  /**
+   * Record one human decision over a proposal: the proposal first, then the approval queue entry
+   * opened with it, then — only on approval — the memory card the proposal stands for. Every
+   * transition is computed before the first write, so a refusal writes nothing.
+   */
+  const decide = (
+    id: string,
+    decision: unknown,
+    actor: unknown,
+    store: QueueStore,
+    bookStore: ProposalStore,
+    cards: CardStore,
+  ): {
+    readonly book: ProposalBook;
+    readonly proposal: Proposal;
+    readonly replay: boolean;
+    readonly card?: MemoryCard;
+  } => {
+    if (decision !== 'approve' && decision !== 'deny') {
+      throw new HttpProblem(400, 'decision must be approve or deny');
+    }
+    if (typeof actor !== 'string' || actor.trim() === '') {
+      throw new HttpProblem(400, 'actor must be a non-blank string');
+    }
+    const at = now();
+    const decided = decideProposalBook(bookStore.read(), id, decision, actor, at);
+    if (!decided.ok) {
+      const unknown = decided.problems.some((one) => one.kind === 'unknown-proposal');
+      throw new HttpProblem(
+        unknown ? 404 : 409,
+        `decision refused: ${problemText(decided.problems)}`,
+      );
+    }
+    if (decided.replay) return { book: decided.book, proposal: decided.proposal, replay: true };
+    const resolved = resolveApproval(
+      store.read(),
+      {
+        interruptId: id,
+        decision,
+        actor,
+        reason: decided.proposal.question,
+        at,
+      },
+      approvalKey,
+    );
+    if (!resolved.ok) {
+      throw new HttpProblem(409, `approval decision refused: ${problemText(resolved.problems)}`);
+    }
+    let card: MemoryCard | undefined;
+    let replica: CardReplica | undefined;
+    if (decision === 'approve') {
+      const written = putCard(cards.read(), proposalCard(decided.proposal), at);
+      if (!written.ok) {
+        throw new HttpProblem(409, `card refused: ${problemText(written.problems)}`);
+      }
+      card = written.card;
+      replica = written.replica;
+    }
+    bookStore.write(decided.book);
+    store.write(resolved.queue);
+    if (replica !== undefined) cards.write(replica);
+    return {
+      book: decided.book,
+      proposal: decided.proposal,
+      replay: false,
+      ...(card === undefined ? {} : { card }),
+    };
+  };
+
   const page = renderPortalPage({
     title: 'Cortex playground',
     tiles,
@@ -580,6 +834,10 @@ export function createPlaygroundHandler(
     const tenant = portalTenant(identity?.tenant);
     const store = queueStore.forTenant(tenant);
     const cards = cardStore === undefined ? undefined : cardStore.forTenant(tenant);
+    const proposals =
+      proposalStore === undefined || cards === undefined
+        ? undefined
+        : proposalStore.forTenant(tenant);
     if (method === 'GET' && path === '/') {
       sendHtml(res, page);
       return;
@@ -1182,6 +1440,49 @@ export function createPlaygroundHandler(
         const merged = mergeCardReplicas(current, incoming);
         cards.write(merged.local);
         sendJson(res, 200, { server: merged.local, client: merged.remote, report: merged.report });
+        return;
+      }
+    }
+    if (proposals !== undefined && cards !== undefined) {
+      if (method === 'GET' && path === '/proposals') {
+        sendHtml(res, renderProposalsPage(proposals.read(), proposer !== undefined));
+        return;
+      }
+      if (method === 'GET' && path === '/api/proposals') {
+        sendJson(res, 200, { book: proposals.read() });
+        return;
+      }
+      if (method === 'POST' && path === '/proposals') {
+        const form = await readProposalForm(req);
+        const asked = await propose(form, tenant, store, proposals);
+        sendHtml(res, renderProposalsPage(asked.book, true));
+        return;
+      }
+      if (method === 'POST' && path === '/api/proposals') {
+        const form = await readProposalForm(req);
+        const asked = await propose(form, tenant, store, proposals);
+        sendJson(res, 200, { proposal: asked.proposal, replay: asked.replay });
+        return;
+      }
+      const htmlDecision = PROPOSAL_DECISION_ROUTE.exec(path);
+      if (method === 'POST' && htmlDecision !== null) {
+        const id = proposalIdOf(htmlDecision[1] as string);
+        const form = await readDecisionForm(req);
+        const decided = decide(id, form.decision, form.actor, store, proposals, cards);
+        sendHtml(res, renderProposalsPage(decided.book, proposer !== undefined));
+        return;
+      }
+      const apiDecision = PROPOSAL_API_DECISION_ROUTE.exec(path);
+      if (method === 'POST' && apiDecision !== null) {
+        const id = proposalIdOf(apiDecision[1] as string);
+        const body = await readJson(req);
+        if (!isRecord(body)) throw new HttpProblem(400, 'a decision must be a JSON object');
+        const decided = decide(id, body['decision'], body['actor'], store, proposals, cards);
+        sendJson(res, 200, {
+          proposal: decided.proposal,
+          replay: decided.replay,
+          ...(decided.card === undefined ? {} : { card: decided.card }),
+        });
         return;
       }
     }

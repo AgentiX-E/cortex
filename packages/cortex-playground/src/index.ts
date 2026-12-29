@@ -81,6 +81,7 @@ export {
   renderUploadPage,
   renderValidationPage,
   renderGraphEditPage,
+  renderProposalsPage,
   renderVocabularyPage,
   renderClifPage,
   renderXtmPage,
@@ -443,3 +444,35 @@ export type {
   GraphEditUpload,
 } from './graph-edit.js';
 export { PORTAL_TENANT, portalTenant } from './tenant.js';
+
+export {
+  PROPOSAL_BOOK_VERSION,
+  PROPOSAL_DECISIONS,
+  PROPOSAL_STATUSES,
+  decideProposal,
+  decideProposalBook,
+  emptyProposalBook,
+  parseProposalBook,
+  proposalCard,
+  proposalComponent,
+  proposalDigest,
+  proposalId,
+  proposalOf,
+  putProposal,
+  serialiseProposalBook,
+} from './proposal.js';
+export type {
+  DecideOutcome,
+  DecisionOutcome,
+  LlmProposer,
+  Proposal,
+  ProposalBook,
+  ProposalDecision,
+  ProposalOutcome,
+  ProposalProblem,
+  ProposalProblemKind,
+  ProposalReply,
+  ProposalRequest,
+  ProposalStatus,
+  PutOutcome,
+} from './proposal.js';

@@ -27,6 +27,8 @@ export { createRateLimiter } from './limits.js';
 export type { PortalLimits, RateLimitVerdict, RateLimiter } from './limits.js';
 export { openCardFile } from './card-store.js';
 export type { CardStore } from './card-store.js';
+export { openProposalFile } from './proposal-store.js';
+export type { ProposalStore } from './proposal-store.js';
 export {
   MAX_BODY_BYTES,
   capabilityGraph,
