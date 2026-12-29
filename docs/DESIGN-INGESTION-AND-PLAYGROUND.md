@@ -3261,5 +3261,5 @@ question is the portal's floor until the LLM proposer path is wired.
   (one new playground name recorded: `validationBatchOf`, the pure half `readValidationBatch`
   delegates to); `entry-guard` holds the playground root entry at 53 files / 562,384 B against
   592 KiB and the `./node` entry at 61 files / 642,234 B; `install-smoke` 7 packages 1,626 files
-  / 6,454 KiB (playground 192 files / 455 KiB); `coverage:gate` passes on four dimensions;
+  / 6,455 KiB (playground 192 files / 456 KiB); `coverage:gate` passes on four dimensions;
   `docs:crosscheck` and `pnpm check` are the closing gates.
