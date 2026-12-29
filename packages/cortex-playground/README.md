@@ -771,13 +771,13 @@ parameter`); the studio navigation links to `/chunks`.
 `assertPortalBinding`, `DEFAULT_PORTAL_REALM` and the `PortalAuth` / `PortalCredential` types.
 `PlaygroundServerOptions.auth` is an optional HTTP Basic gate: when it is set, every page and API
 route answers 401 with `Basic realm="…", charset="UTF-8"` and `{ error: "authentication required" }`
-until a configured `user:password` credential matches. Credentials are compared as SHA-256 digests
+until a configured `user:password` credential matches. Credentials are compared as HMAC-SHA256 digests (under a per-process random key, never persisted)
 with `timingSafeEqual` across every configured entry, so neither password length nor the first
 differing byte leaks, and a wrong password is indistinguishable from an unknown user. HTTP Basic is
 chosen because the portal is script-free: a browser sends the header after the challenge on every
 following navigation and form submission, and API clients send the same header. Without `auth` the
 loopback development portal stays open, but `startPlaygroundServer` refuses any host other than
-`127.0.0.1`, `::1` or `localhost`. There are no scopes or per-tenant marking yet.
+`127.0.0.1`, `::1` or `localhost`.
 
 ## Batch uploads
 

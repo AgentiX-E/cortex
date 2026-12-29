@@ -1838,7 +1838,7 @@ client sets, so one check covers pages and JSON routes. `src/node/auth.ts` decla
 
 **The check.** `authorizePortal` accepts only `Basic` with a base64 `user:password` payload (the
 scheme compared case-insensitively), refuses a missing header, another scheme, malformed payloads,
-an empty user and an empty password, and compares SHA-256 digests with `timingSafeEqual` across
+an empty user and an empty password, and compares HMAC-SHA256 digests (per-process key) with `timingSafeEqual` across
 every configured credential before deciding, so neither the password length nor the first differing
 byte leaks and a wrong password and an unknown user give the same refusal. `portalChallenge`
 returns `Basic realm="…", charset="UTF-8"`, naming the configured realm with `"` and `\` stripped
@@ -1851,10 +1851,10 @@ calls `assertPortalBinding`: only `127.0.0.1`, `::1` and `localhost` are allowed
 any other host throws `refusing to bind <host> without portal auth: configure auth or bind a
 loopback address` before a socket is created.
 
-**What this is still not.** There are no roles or scopes (a valid credential may use every route),
-no per-credential tenant marking (ingestion `SourceRef.tenant` is still the literal `portal`), no
-session expiry or rate limiting, and no TLS terminator in the server (put it behind a proxy that
-speaks HTTPS when it leaves the host).
+**What this is still not.** The two coarse scopes and the tenant label of round 206 (§7.26) and
+the opt-in rate limit of §7.28 arrived later; there are still no per-route permissions, no
+per-tenant storage, no session expiry and no TLS terminator in the server (put it behind a proxy
+that speaks HTTPS when it leaves the host).
 
 ### 7.26 Scoped credentials and tenant marking, as wired in round 206
 

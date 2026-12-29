@@ -14,11 +14,14 @@
  *
  * ## What is compared, and how
  *
- * A presented `user:password` is compared against each configured credential by SHA-256 digest
- * with `timingSafeEqual`, so the comparison leaks neither the password length nor where two
- * strings first differ, and every credential is compared before the decision is taken. The
- * password is compared as a whole; a user that matches with the wrong password is a refusal, not a
- * different answer, so the gate does not tell a caller which half was wrong.
+ * A presented `user:password` is compared against each configured credential by an HMAC-SHA256
+ * digest under a per-process random key with `timingSafeEqual`, so the comparison leaks neither
+ * the password length nor where two strings first differ, and every credential is compared before
+ * the decision is taken. The password is compared as a whole; a user that matches with the wrong
+ * password is a refusal, not a different answer, so the gate does not tell a caller which half was
+ * wrong. The HMAC key is generated when the module loads and never leaves the process: the digest
+ * exists only to give two values one length for a constant-time comparison, not to store a
+ * password hash, and the random key keeps the comparison value useless to anyone who reads it.
  *
  * ## Scopes and tenants
  *
@@ -37,7 +40,7 @@
  * the caller.
  */
 
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 /** The two halves of the portal surface a credential may be admitted to. */
 export type PortalScope = 'read' | 'write';
@@ -73,12 +76,15 @@ export const DEFAULT_PORTAL_REALM = 'cortex-playground';
 
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['127.0.0.1', '::1', 'localhost']);
 
+/** The per-process key the comparison digest is computed under; it is never persisted. */
+const COMPARISON_KEY = randomBytes(32);
+
 function digest(text: string): Buffer {
-  return createHash('sha256').update(text, 'utf8').digest();
+  return createHmac('sha256', COMPARISON_KEY).update(text, 'utf8').digest();
 }
 
 /**
- * The SHA-256 digest of the `user:password` an `Authorization` header presents, or `undefined`
+ * The HMAC-SHA256 digest of the `user:password` an `Authorization` header presents, or `undefined`
  * when the header is not a well-formed Basic pair.
  *
  * The header must be `Basic` with a base64 `user:password` payload (the scheme is compared
