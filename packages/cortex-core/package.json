@@ -1,7 +1,7 @@
 {
   "name": "@agentix-e/cortex-core",
   "version": "0.1.0",
-  "description": "cortex-core — value-driven cognitive memory contracts and pure algorithms (zero I/O, Node + browser)",
+  "description": "cortex-core \u2014 value-driven cognitive memory contracts and pure algorithms (zero I/O, Node + browser)",
   "keywords": [
     "ai",
     "agents",
@@ -43,6 +43,14 @@
       "node": "./dist/ontology/index.js",
       "import": "./dist/ontology/index.js",
       "default": "./dist/ontology/index.js"
+    },
+    "./observability": {
+      "types": "./dist/observability/index.d.ts",
+      "browser": "./dist/observability/index.js",
+      "worker": "./dist/observability/index.js",
+      "node": "./dist/observability/index.js",
+      "import": "./dist/observability/index.js",
+      "default": "./dist/observability/index.js"
     }
   },
   "files": [

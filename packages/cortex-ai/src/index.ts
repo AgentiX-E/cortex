@@ -145,3 +145,15 @@ export {
   type RequestPacer,
   type AdaptivePacerReading,
 } from './pacing.js';
+/**
+ * Per-call observation decorators. They wrap the `LLM`, `EmbeddingModel` and `RerankScoreFn`
+ * contracts rather than reaching into an adapter, so a host can observe any implementation with one
+ * dependency-free telemetry sink.
+ */
+export {
+  observeEmbedding,
+  observeLLM,
+  observeRerank,
+  type ObserveOptions,
+  type ObserveRerankOptions,
+} from './observe.js';

@@ -43,6 +43,8 @@
 import { answerRouteFor, type AnswerRoute } from '@agentix-e/cortex-core';
 import { declareCorpus, verifyCitation, type Citation, type CiteRefusal } from './ontology.js';
 
+import type { TelemetryScope } from '@agentix-e/cortex-core/observability';
+import type { AugmentationReading } from './augment.js';
 import type { PolicyPort, QaScope, VisibilityOf } from './scope.js';
 
 /** The status of one answer envelope. */
@@ -445,6 +447,8 @@ export type AnswerEnvelope = {
   readonly usage?: EnvelopeUsage | undefined;
   readonly asOf: number;
   readonly detail?: string | undefined;
+  /** Metadata for injected context blocks; absent when no augmenter contributed. */
+  readonly augmentations?: readonly AugmentationReading[] | undefined;
 };
 
 /** The empty verification carried by envelopes that never reached an answer. */
@@ -466,6 +470,8 @@ export type RetrievalOptions = {
   readonly k?: number | undefined;
   readonly capability?: string | undefined;
   readonly questionType?: string | undefined;
+  /** Correlation and host dimensions for this call's spans, metrics and logs. */
+  readonly telemetry?: TelemetryScope | undefined;
 };
 
 /** What one retrieval call produced: ranked evidence or a typed scope refusal. */
@@ -509,6 +515,8 @@ export type AnswerEnvelopeOptions = {
   readonly expectedCorpusFingerprint?: string | undefined;
   /** Token counts supplied by the caller's reader metering, when it has them. */
   readonly usage?: (() => EnvelopeUsage | undefined) | undefined;
+  /** Correlation and host dimensions for this call's spans, metrics and logs. */
+  readonly telemetry?: TelemetryScope | undefined;
 };
 
 /** The answer route for an envelope is the shared dispatch table's target. */

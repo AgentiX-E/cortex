@@ -7,6 +7,8 @@
  * were covered by their own unit tests and imported by the barrel, and nothing
  * else. See `docs/AUDIT-CODE-VS-DOCS.md` §6.
  */
+import type { CortexTelemetry } from '@agentix-e/cortex-core/observability';
+import type { ContextAugmenter } from './augment.js';
 import type { LLM, ValueFunction } from '@agentix-e/cortex-core';
 import type { Corpus } from './corpus.js';
 import type { EvidenceAsk, PromptContract, RelevanceUnits, TurnCutMarker } from './prompt.js';
@@ -1165,6 +1167,21 @@ export type CortexMemoryOptions = {
    * each route's gate declines.
    */
   retrievalGateRoutes?: readonly TurnCapRoute[];
+
+  /**
+   * Optional telemetry instance. Absent keeps every reading and every prompt byte-identical: the
+   * pipeline calls the shared no-op telemetry, so no span, metric or log is produced and no clock
+   * is read. Present, `retrieve` and `answerEnvelope` emit named spans, retrieval funnel metrics,
+   * abstention and citation counters, and validation failures by closed surface/reason.
+   */
+  telemetry?: CortexTelemetry;
+
+  /**
+   * Optional context augmenters, run in order for one answering call. Each receives the question,
+   * route, scope and remaining prompt budget — never the evidence text — and contributes at most
+   * one bounded stable block. Absent leaves every prompt byte-identical.
+   */
+  contextAugmenters?: readonly ContextAugmenter[];
 };
 
 /**

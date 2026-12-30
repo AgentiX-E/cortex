@@ -30,7 +30,7 @@
  *
  * ## What is frozen, and what is deliberately not
  *
- * * **Frozen**: the seven package names, the seven versions, and for each tarball its canonical
+ * * **Frozen**: the eight package names, the eight versions, and for each tarball its canonical
  *   content digest, its file count and its unpacked byte size, plus the release signal verdict.
  * * **Not frozen**: the commit id (the repository rewrites its own commit when it pushes through the
  *   Git Data API), the date (`generated`) and the Node version (`node`) -- a manifest that named
@@ -73,6 +73,7 @@ export const SCHEMA = 'cortex-release-candidate/1';
 /** The published packages, in dependency order (the order `install-smoke` installs them). */
 export const PACKAGES = Object.freeze([
   'cortex-core',
+  'cortex-otel',
   'cortex-storage',
   'cortex-ai',
   'cortex-eval',

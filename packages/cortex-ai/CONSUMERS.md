@@ -39,11 +39,9 @@ nothing else, and neither reaches this package's HTTP client.
 
 ## Closure guarantee
 
-The root entry's source closure is **13 files**. Its only external specifier is
-`@agentix-e/cortex-core`, and it contains **no `node:` builtin** — that is why per-request usage
-scoping (`AsyncLocalStorage`) lives in the caller, not here. `tools/entry-guard.mjs` enforces the
-portable entry set, and `src/__tests__/entry-surface.test.ts` pins the root closure count, the lone
-external specifier and a failure fixture for a new builtin (including one reached through a
+The root entry's source closure is **14 files** (`src/observe.ts`, the R228 observation decorators, joined in round 228). Its external specifiers are only `@agentix-e/cortex-core` and its `./observability` subpath, and it contains **no `node:` builtin** — that is why per-request usage scoping (`AsyncLocalStorage`) lives in the caller, not here. `tools/entry-guard.mjs` enforces the
+portable entry set, and `src/__tests__/entry-surface.test.ts` pins the root closure count, its two
+external specifiers and a failure fixture for a new builtin (including one reached through a
 relative import). Adding a `node:` import to the root graph is a contract break, not a refactor; a
 new file in the graph changes the pinned count and must update this contract with it.
 

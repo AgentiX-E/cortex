@@ -149,6 +149,9 @@ const TARGETS = {
   // instead of the root barrel, whose graph reaches `ml-matrix` through `math/ot.ts`; importing the
   // root would make the raw `dist/` page fail to evaluate and report "the page never became ready".
   './isolation': 'browser',
+  // Telemetry contracts are pure types and small pure functions: no clock reads at import time, no
+  // exporter, no node: builtin. A browser host that supplies a sink uses this subpath directly.
+  './observability': 'browser',
 };
 
 /**

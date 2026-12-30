@@ -129,6 +129,10 @@
     "cortex-storage/src/index.ts": {
       "kind": "nothing-to-execute",
       "reason": "The root exports nothing on purpose (`export {}`), so importing the package root cannot link a native addon or a socket client; each backend is its own subpath. Zero statements by design, not a gap."
+    },
+    "cortex-core/src/observability/index.ts": {
+      "kind": "nothing-to-execute",
+      "reason": "The `./observability` subpath barrel: `export ... from` only, so it produces no counter under the v8 provider while every module it re-exports (`contract.ts`, `catalog.ts`, `dimensions.ts`, `telemetry.ts`) is measured on its own entry."
     }
   },
   "files": {

@@ -37,7 +37,10 @@ import {
   decideRetrievalCalibrated,
   leastRetained,
 } from '@agentix-e/cortex-core';
-import { applyScope, type ScopeCandidate } from './scope.js';
+import { applyScope, type QaScope, type ScopeCandidate } from './scope.js';
+import { createMemoryObserver, MEMORY_SIGNALS, type MemoryObserver } from './observe.js';
+import { augmentContext, type AugmentationReading, type AugmentRequest } from './augment.js';
+import type { CortexSpan, TelemetryScope } from '@agentix-e/cortex-core/observability';
 import {
   ANSWER_REFUSAL_MEANING,
   CITATION_INSTRUCTION,
@@ -72,6 +75,7 @@ import {
 } from './admission.js';
 import {
   ASSEMBLY_BY_CONTRACT,
+  DEFAULT_MAX_PROMPT_CHARS,
   RENDERING_BY_CONTRACT,
   buildAuditPrompt,
   buildCommitPrompt,
@@ -293,8 +297,15 @@ export class CortexMemory implements SessionAwareMemorySystem {
   readonly #llm: LLM;
   readonly #now: number;
   readonly #options: CortexMemoryOptions;
+  /** Telemetry emitter built once from the optional telemetry; the shared no-op when absent. */
+  readonly #observer: MemoryObserver;
   /** The resolved role filter, or `undefined` when no roles were named. */
   readonly #roleFilter: RoleFilter | undefined;
+  /** Per-question augmentation result, absent until an augmenter runs or when none are configured. */
+  #augmentation: { block: string; readings: readonly AugmentationReading[] } | undefined;
+  /** Scope and telemetry for the answering call in flight; read by the prompt augmentation step. */
+  #questionScope: QaScope | undefined;
+  #questionTelemetry: TelemetryScope | undefined;
 
   /**
    * Why each abstention happened, accumulated across every route that can decline.
@@ -1123,6 +1134,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     this.#llm = options.llm;
     this.#now = options.now;
     this.#options = options;
+    this.#observer = createMemoryObserver(options.telemetry);
     // Calibrated retrieval reads `retrievalThreshold` in a different unit from
     // the raw gate: a calibrated probability lives in (0, 1), while the raw
     // utility tops out below 0.5 (DEFAULT_SOURCE_TRUST). Both endpoints are
@@ -1554,6 +1566,23 @@ export class CortexMemory implements SessionAwareMemorySystem {
       capability: options.capability,
       questionType: options.questionType,
     });
+    const scope = options.telemetry;
+    const span = this.#observer.span(MEMORY_SIGNALS.retrieveSpan, { 'cortex.route': route }, scope);
+    try {
+      return await this.#retrieveScoped(question, options, route, span, scope);
+    } finally {
+      span.end();
+    }
+  }
+
+  /** Retrieval body of {@link retrieve}, below the retrieval span. */
+  async #retrieveScoped(
+    question: string,
+    options: RetrievalOptions,
+    route: AnswerRoute,
+    span: CortexSpan,
+    scope: TelemetryScope | undefined,
+  ): Promise<RetrievalReading> {
     const stored = await this.#requireCorpus('retrieve').turns();
     const candidates: ScopeCandidate[] = stored.map((turn) => ({
       id: turn.id,
@@ -1567,6 +1596,9 @@ export class CortexMemory implements SessionAwareMemorySystem {
       ...(options.visibilityOf === undefined ? {} : { visibilityOf: options.visibilityOf }),
     });
     if (!scoped.ok) {
+      this.#observer.validation('scope', scoped.refusal, scope);
+      span.setStatus('error', scoped.refusal);
+      span.setAttribute('cortex.outcome', scoped.refusal);
       return {
         ok: false,
         refusal: scoped.refusal,
@@ -1588,16 +1620,17 @@ export class CortexMemory implements SessionAwareMemorySystem {
       score,
       asOf: row.at,
     }));
-    return {
-      ok: true,
-      route,
-      items,
-      census: {
-        candidates: candidates.length,
-        admitted: scoped.admitted.length,
-        delivered: items.length,
-      },
+    const census: RetrievalCensus = {
+      candidates: candidates.length,
+      admitted: scoped.admitted.length,
+      delivered: items.length,
     };
+    this.#observer.retrieval(route, census, scope);
+    span.setAttribute('cortex.retrieval.candidates', census.candidates);
+    span.setAttribute('cortex.retrieval.admitted', census.admitted);
+    span.setAttribute('cortex.retrieval.delivered', census.delivered);
+    span.setStatus('ok');
+    return { ok: true, route, items, census };
   }
 
   /**
@@ -1616,6 +1649,59 @@ export class CortexMemory implements SessionAwareMemorySystem {
       capability: options.capability,
       questionType: options.questionType,
     });
+    const scope = options.telemetry;
+    const span = this.#observer.span(MEMORY_SIGNALS.answerSpan, { 'cortex.route': route }, scope);
+    this.#augmentation = undefined;
+    this.#questionScope = options.scope;
+    this.#questionTelemetry = scope;
+    try {
+      const envelope = await this.#answerEnvelopeBody(question, options, route);
+      const reason = envelope.reason;
+      if (envelope.status !== 'answered') {
+        // Every non-answered envelope is built by a decline or abstain exit that names a reason.
+        const refusal = reason as AnswerRefusalReason;
+        if (refusal === 'provider-error') {
+          this.#observer.validation('reply', refusal, scope);
+        } else if (refusal !== 'out-of-scope' && refusal !== 'policy-denied') {
+          this.#observer.abstention(refusal, route, scope);
+        }
+      }
+      if (envelope.citationVerdicts.length > 0) {
+        this.#observer.citations(envelope.citationVerdicts, scope);
+      }
+      if (envelope.status === 'declined' && !envelope.citationCensus.ok) {
+        this.#observer.validation('citation', 'declined', scope);
+      }
+      span.setAttribute('cortex.envelope.status', envelope.status);
+      if (reason !== undefined) span.setAttribute('cortex.abstention.reason', reason);
+      span.setAttribute('cortex.retrieval.candidates', envelope.retrieval.candidates);
+      span.setAttribute('cortex.retrieval.admitted', envelope.retrieval.admitted);
+      span.setAttribute('cortex.retrieval.delivered', envelope.retrieval.delivered);
+      if (envelope.promptDigest !== null) {
+        span.setAttribute('cortex.prompt.digest', envelope.promptDigest);
+      }
+      span.setAttribute('cortex.answer.chars', envelope.answer?.length ?? 0);
+      span.setStatus(envelope.status === 'answered' ? 'ok' : 'error', reason ?? envelope.status);
+      const readings = this.#augmentationReadings();
+      return readings.length === 0 ? envelope : { ...envelope, augmentations: readings };
+    } finally {
+      this.#questionScope = undefined;
+      this.#questionTelemetry = undefined;
+      span.end();
+    }
+  }
+
+  /** The augmentation readings recorded for the question in flight, or an empty list. */
+  #augmentationReadings(): readonly AugmentationReading[] {
+    return this.#augmentation === undefined ? [] : this.#augmentation.readings;
+  }
+
+  /** Body of {@link answerEnvelope}, below the answer span and envelope-level signal emission. */
+  async #answerEnvelopeBody(
+    question: string,
+    options: AnswerEnvelopeOptions,
+    route: AnswerRoute,
+  ): Promise<AnswerEnvelope> {
     const asOf = options.asOf ?? this.#now;
     const citationsEnabled = this.#options.citations === true;
     const reading = await this.retrieve(question, {
@@ -1625,6 +1711,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
       ...(options.k === undefined ? {} : { k: options.k }),
       ...(options.capability === undefined ? {} : { capability: options.capability }),
       ...(options.questionType === undefined ? {} : { questionType: options.questionType }),
+      ...(options.telemetry === undefined ? {} : { telemetry: options.telemetry }),
     });
     if (!reading.ok) {
       return declinedEnvelope(
@@ -3020,6 +3107,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     this.#lastAdmittedEvidence = null;
     this.#lastPromptEvidenceChars = null;
     this.#lastPromptText = null;
+    this.#augmentation = undefined;
     // The census goes with the window it describes: a window that was never shown has no roles, and a
     // census that survived would report the previous question's composition under this question's name --
     // the exact shape of the defect this method exists for.
@@ -3261,7 +3349,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     this.#recordRanking(question, this.#rankingIsProductOwn ? assembled.ranking : undefined);
     // §13.107: the outcome is recorded once per question, here rather than inside `#consult`, so a route that
     // consults twice does not enter the census twice.
-    const first = await this.#consult(assembled.prompt, route);
+    const first = await this.#consult(assembled.prompt, route, question);
     // §13.334. The reply-contract repair, read before the bare retry and before the guard below, because the two
     // declines it acts on are the ones that guard returns early on: a prose refusal parses as an answer
     // (`first !== null`), and a reply of `None` names no token at all. The ordering with `reviewBareDecline` is
@@ -3322,6 +3410,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     const second = await this.#consult(
       buildRetryPrompt(question, assembled.carried, options),
       route,
+      question,
     );
     if (second !== null) this.#bareRetries.answered += 1;
     return this.#recordOutcome(second);
@@ -3372,7 +3461,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     // Counted before the call, so `attempted` means "a consultation was issued" rather than "a
     // consultation returned something" -- the rule the audit and spec branches both follow.
     this.#supersessions.attempted += 1;
-    const raw = await this.#consult(built.prompt, route);
+    const raw = await this.#consult(built.prompt, route, question);
     // Annotated rather than inferred, so the two shapes the census is read against are the types this file
     // names and not two anonymous literals that could drift from the module's own declaration.
     const report: SupersessionReport = parseSupersessionReport(
@@ -3546,6 +3635,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
           ? buildEchoPrompt(question, assembled.carried, options)
           : buildShapePrompt(question, assembled.carried, options),
       route,
+      question,
     );
     const census = this.#repairs[repair.kind];
     census.attempted += 1;
@@ -3728,7 +3818,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     const answers: Answer[] = [];
     const raws: string[] = [];
     for (let index = 0; index < samples; index++) {
-      answers.push(await this.#consult(delivered.prompt, 'multi-session'));
+      answers.push(await this.#consult(delivered.prompt, 'multi-session', question));
       raws.push(this.#lastRawOutput as string);
     }
     const vote = samples === 1 ? null : voteAnswers(answers);
@@ -3771,6 +3861,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
       const retried = await this.#consult(
         buildRecoveryPrompt(question, recovery.items),
         'multi-session',
+        question,
       );
       // A retry that declines again leaves its own text in `#lastRawOutput`, which is the honest
       // one to keep: the record's `answer` is null either way, and the last thing the reader said
@@ -3835,6 +3926,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
       const second = await this.#consult(
         buildRetryPrompt(question, assembled.carried, options),
         'multi-session',
+        question,
       );
       if (second !== null) this.#bareRetries.answered += 1;
       this.#recordEvidence(
@@ -3866,7 +3958,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
       );
       const plan = buildSpecPrompt(question, ledger);
       this.#audits.attempted += 1;
-      await this.#consult(plan.prompt, 'multi-session');
+      await this.#consult(plan.prompt, 'multi-session', question);
       const parsed = parseEventSpec(this.#lastRawOutput as string, ledger.steps, ledger.sessions);
       const result = parsed.kind === 'spec' ? executeSpec(ledger, parsed.spec) : null;
       const answered = result === null ? null : renderAggregate(result);
@@ -3927,7 +4019,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
       // Counted before the call and compared after it, for the reason the audit branch gives: `attempted`
       // has to mean "a consultation was issued".
       this.#audits.attempted += 1;
-      await this.#consult(tallyPrompt.prompt, 'multi-session');
+      await this.#consult(tallyPrompt.prompt, 'multi-session', question);
       const ledger = parseTallyLedger(this.#lastRawOutput as string);
       if (ledger.kind === 'refused') {
         this.#tallyRefusals += 1;
@@ -3979,7 +4071,7 @@ export class CortexMemory implements SessionAwareMemorySystem {
     // issued": a counter incremented on the returned value would report a provider fault as a pass that never
     // fired, and the two are different findings about the run.
     this.#audits.attempted += 1;
-    const final = await this.#consult(audit.prompt, 'multi-session');
+    const final = await this.#consult(audit.prompt, 'multi-session', question);
     if (final !== first) this.#audits.changed += 1;
     this.#lastReview = { first, final, changed: first !== final };
     // Two facts, two sources (§13.262). Coverage comes from the prompt the **answer came from**:
@@ -4039,14 +4131,48 @@ export class CortexMemory implements SessionAwareMemorySystem {
    * tallying every route the abstention route would otherwise count one decline
    * twice -- and it would overstate exactly the route that was already correct.
    */
-  async #consult(prompt: string, route: TurnCapRoute): Promise<Answer> {
+  async #consult(prompt: string, route: TurnCapRoute, question: string): Promise<Answer> {
     const asked =
       this.#options.citations === true ? `${prompt}\n\n${CITATION_INSTRUCTION}` : prompt;
-    const raw = await this.#completeReader(asked, route);
+    const augmented = await this.#withAugmentation(asked, route, question);
+    const raw = await this.#completeReader(augmented, route);
     // Retained before the parse, not after: `parseAnswer` returns the summary
     // and the text it summarised is gone by then. See `#lastRawOutput`.
     this.#lastRawOutput = raw;
     return parseAnswer(raw);
+  }
+
+  /**
+   * Prepends the stable augmentation block for this question, once.
+   *
+   * The block is bounded by the room the route's prompt still has, computed from the assembled
+   * prompt rather than a constant, and is cached per question so a retry or a second look sees the
+   * same prefix. Without configured augmenters this is the identity on bytes.
+   */
+  async #withAugmentation(prompt: string, route: TurnCapRoute, question: string): Promise<string> {
+    const augmenters = this.#options.contextAugmenters;
+    if (augmenters === undefined || augmenters.length === 0) return prompt;
+    if (this.#augmentation === undefined) {
+      const room = this.#promptCharsFor(route) ?? DEFAULT_MAX_PROMPT_CHARS;
+      const request: AugmentRequest = {
+        question,
+        route,
+        budgetChars: Math.max(0, room - prompt.length),
+        ...(this.#questionScope === undefined ? {} : { scope: this.#questionScope }),
+        ...(this.#questionTelemetry === undefined ? {} : { telemetry: this.#questionTelemetry }),
+      };
+      const result = await augmentContext({
+        augmenters,
+        request,
+        telemetry: this.#observer.telemetry,
+      });
+      this.#augmentation = { block: result.text, readings: result.readings };
+      if (result.text.length > 0 && this.#lastPromptText !== null) {
+        this.#lastPromptText = `${result.text}\n\n${this.#lastPromptText}`;
+      }
+    }
+    const block = this.#augmentation.block;
+    return block.length === 0 ? prompt : `${block}\n\n${prompt}`;
   }
 
   /**

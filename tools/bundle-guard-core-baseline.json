@@ -10,9 +10,13 @@
       "gzip": 694,
       "bytes": 1364
     },
+    "./observability": {
+      "gzip": 2973,
+      "bytes": 9166
+    },
     "./ontology": {
-      "gzip": 100985,
-      "bytes": 341313
+      "gzip": 102375,
+      "bytes": 345355
     }
   }
 }

@@ -2,7 +2,7 @@
  * OpenAI-compatible LLM adapter. Talks to any OpenAI-compatible /chat/completions
  * endpoint via fetch. Structured output uses JSON mode + schema-guided prompt.
  */
-import type { CompleteOptions, JsonSchema, LLM } from '@agentix-e/cortex-core';
+import type { CompletionUsage, CompleteOptions, JsonSchema, LLM } from '@agentix-e/cortex-core';
 import { parseJson } from '../json.js';
 import { sharedRequestGate, type RequestPacer } from '../pacing.js';
 import {
@@ -189,6 +189,26 @@ export class OpenAICompatibleLLM implements LLM {
       truncated,
       this.options.model,
     );
+    // The per-call observer runs after the process ledger so both see the same reading, and its
+    // failure is contained: a host observer that throws must not turn a paid response into an error.
+    const notifyUsage = opts.onUsage;
+    if (notifyUsage !== undefined) {
+      const reported: CompletionUsage =
+        usage === undefined
+          ? {
+              promptTokens: 0,
+              completionTokens: 0,
+              answerChars: answer.length,
+              truncated,
+              priced: false,
+            }
+          : { ...usage, answerChars: answer.length, truncated, priced: true };
+      try {
+        notifyUsage(reported);
+      } catch {
+        // Fail-open: observation must never change a product result.
+      }
+    }
     return { content: answer, contentPresent, finishReason };
   }
 

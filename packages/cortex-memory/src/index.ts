@@ -809,3 +809,22 @@ export {
   type PointCluster,
   type VectorPoint,
 } from './induction/index.js';
+
+// Structured observation and the generic context-augmenter port.
+export {
+  createMemoryObserver,
+  MEMORY_SIGNALS,
+  type MemoryObserver,
+  type MemoryValidationSurface,
+} from './observe.js';
+export {
+  augmentContext,
+  type Augmentation,
+  type AugmentationReading,
+  type AugmentAttempt,
+  type AugmentContextOptions,
+  type AugmentContextResult,
+  type AugmentOutcome,
+  type AugmentRequest,
+  type ContextAugmenter,
+} from './augment.js';

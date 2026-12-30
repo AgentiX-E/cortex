@@ -233,12 +233,20 @@ export interface TelemetrySink {
   record(event: TelemetryEvent): void;
 }
 
+import type { CortexTelemetry } from '@agentix-e/cortex-core/observability';
+
 /** Everything the host injects. `readSource` is the only required I/O; the rest is optional. */
 export type IngestionPorts = {
   readonly readSource: (ref: SourceRef) => Promise<Uint8Array>;
   readonly now?: () => string;
   readonly adapters?: AdapterRegistryLike;
   readonly telemetry?: TelemetrySink;
+  /**
+   * Structured observer (spans, metrics, logs) using the shared `@agentix-e/cortex-core`
+   * observability contract. Coexists with the legacy `telemetry` sink: the sink keeps receiving the
+   * same three events, the observer additionally receives named spans and refusal counters.
+   */
+  readonly observer?: CortexTelemetry;
 };
 
 /**

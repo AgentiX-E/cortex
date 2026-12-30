@@ -8,7 +8,7 @@ export type {
   QueryPredicate,
 } from './interfaces/storage.js';
 export type { VectorIndex, VectorHit, VectorFilter } from './interfaces/vector.js';
-export type { LLM, CompleteOptions, JsonSchema } from './interfaces/llm.js';
+export type { LLM, CompleteOptions, CompletionUsage, JsonSchema } from './interfaces/llm.js';
 export type { EmbeddingIdentity, EmbeddingModel } from './interfaces/embedding.js';
 
 // domain

@@ -112,13 +112,16 @@ describe('import closures', () => {
   });
 
   it('pins the root closure at relative imports plus cortex-core and no node builtin', () => {
-    // The number 13, the lone external specifier and the empty forbidden list are the contract a
+    // The number 14, the two core specifiers and the empty forbidden list are the contract a
     // non-ontology consumer pins (`packages/cortex-ai/CONSUMERS.md`). A new file added to the
     // graph changes the count deliberately and has to update the contract with it; a new specifier
-    // fails here before it reaches a consumer's bundler.
+    // fails here before it reaches a consumer's bundler. R228 added `src/observe.ts` to the root
+    // closure, making it 14.
     const result = walk('src/index.ts');
-    expect(result.files).toHaveLength(13);
-    expect(result.bare).toEqual(['@agentix-e/cortex-core']);
+    expect(result.files).toHaveLength(14);
+    // R228: the observation decorators import the core observability subpath, so the root closure
+    // names two specifiers, both inside the @agentix-e/cortex-core package.
+    expect(result.bare).toEqual(['@agentix-e/cortex-core', '@agentix-e/cortex-core/observability']);
     expect(forbiddenIn(result.bare)).toEqual([]);
   });
 

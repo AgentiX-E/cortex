@@ -73,6 +73,7 @@ const ROOT = resolve(HERE, '..');
 /** The packages this repository publishes, in dependency order. */
 const PACKAGES = [
   'cortex-core',
+  'cortex-otel',
   'cortex-storage',
   'cortex-ai',
   'cortex-eval',

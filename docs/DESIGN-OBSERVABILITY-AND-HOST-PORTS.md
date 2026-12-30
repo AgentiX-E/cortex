@@ -480,3 +480,46 @@ evidence in R232, ship the contract + a documented reference adapter and defer t
 playground page (R233) blocks the critical path, defer it. The P0 contract, memory/ai/io
 instrumentation and the `ContextAugmenter` port are not cut. If P-S1 fails its preregistered rule,
 skip P-S2 and make no accuracy claim.
+
+---
+
+## Implementation status (round 227)
+
+Round 227 landed the contract and most instrumentation in parallel, at CNY 0 and with no npm
+package published:
+
+- **R227 done** — `packages/cortex-core/src/observability/` (`contract.ts`, `catalog.ts` with 21 spans / 15
+  metrics / 10 validation surfaces, `dimensions.ts`, `telemetry.ts`, `index.ts`), `./observability`
+  export, 41 tests at 100/100/100/100, bundle baseline written (2,973 B gzip).
+- **R228 done** — `CompleteOptions.onUsage` + `CompletionUsage`; `cortex-ai/src/observe.ts`
+  (`observeLLM`/`observeEmbedding`/`observeRerank`); `OpenAICompatibleLLM` forwards usage at the
+  `recordUsage` site with `priced: false` when no usage block exists; 15 tests, 100/100/100/100;
+  root closure 13→14 files in `CONSUMERS.md`.
+- **R229 done (read path)** — `cortex-memory/src/observe.ts`, `retrieve` span + funnel + scope
+  validation, `answerEnvelope` outer span with envelope-level abstention/reply/citation signals;
+  scope refusal counted once.
+- **R230 partial** — unified validation exit for the read path and option/envelope type extension;
+  write/consolidate/disclosure spans not yet wired.
+- **R231 done** — `IngestionPorts.observer?: CortexTelemetry` beside the legacy sink; refusal
+  counter by closed reason; root/probe/decode/anchor/profile spans; 8 new tests at 100%.
+- **R232 done** — `@agentix-e/cortex-otel`, the eighth release unit (optional peer
+  `@opentelemetry/api`), mapping onto tracer/meter/logger with explicit parent context, dimension
+  sanitisation, `metricKeys` projection, `onLog` branch and fail-open guards; 12 tests against the
+  real SDK with in-memory exporters; README, publish metadata, install-smoke and release-candidate
+  lists updated.
+- **R233 not started** — playground `/observability` page deferred under the design's stop rule.
+- **R234 done (code/tests)** — `cortex-memory/src/augment.ts` and `#consult`-time stable block:
+  budget from the route room minus the assembled prompt, refusal (never truncation) on over-budget,
+  digest recomputation, timeout via `setTimeout` + `AbortController`, failure isolation, metadata-only
+  `AnswerEnvelope.augmentations`, promptDigest coverage; 100/100/100/100.
+
+Deviations recorded: budget uses `#promptCharsFor(route) ?? DEFAULT_MAX_PROMPT_CHARS`; the block is
+prepended at the single `#consult` choke point instead of threading `PromptOptions.stableBlock`
+through every builder; per-question augmentation state on the instance matches the class's existing
+per-question fields (no `AsyncLocalStorage`).
+
+Gates: 12,924 tests / 708 files across eight packages; coverage gate 527 files × 4 dimensions,
+31 exempt, 0 ratcheted; export census 3,865 / 2,299 with caller / 1,566 orphans / 35 groups; manual
+check 12 pages / 114 examples / 95 of 95 options demonstrated; publish metadata 8 packages × 13
+rules 0 red; install-smoke 8 packages / 1,698 files / 6,752 KiB; release candidate matches
+(8 packages, 31 gates, publishable). Cumulative cost unchanged at CNY 1090.109243.

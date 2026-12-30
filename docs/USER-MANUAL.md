@@ -662,8 +662,52 @@ Three fields are required and each is required for a reason:
 | `extraction`            | `ExtractionPipeline \| ExtractionOptions`                                                                          | absent              | The extraction rendering seam: pass either a pre-built pipeline or its options (the constructor builds one via `prepareExtraction`). It prints atoms instead of turns and was measured at 80.00% against a 95.00% control on `IE`; reachable on `CortexMemory` but absent from every profile and from `assembleMemory`. §6.1.3 has the numbers.                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `citations`             | `boolean`                                                                                                            | absent (off)        | Asks the reader to carry inline `[#N]` citations and verifies them against the declared evidence corpus; absent is the historical prompt byte for byte |
 | `retrievalGateRoutes`   | `readonly TurnCapRoute[]`                                                                                            | absent (`['abstention']`) | Which routes the machine abstention gate reaches. Empty means every decline is the model's decision |
+| `telemetry`             | `CortexTelemetry`                                                                                                    | absent (no-op)      | Structured observation: `retrieve` and `answerEnvelope` emit spans, retrieval funnel histograms, abstention and citation counters, and validation failures by closed surface and reason. Absent calls the shared no-op telemetry, so no span, metric or log is produced and no clock is read; every answer and prompt stays byte-identical. Host dimensions travel on `TelemetryScope.attributes` and are sanitized by the core contract (reserved prefixes refused, scalar values only, 64 keys per signal). §6.1.5. |
+| `contextAugmenters`     | `readonly ContextAugmenter[]`                                                                                        | absent (empty)      | Generic provider ports run in order for one answering call before the prompt is sent. Each receives the question, route, scope and the remaining prompt budget — never the evidence text — and contributes at most one bounded `placement: 'stable'` block. Over-budget, malformed, throwing or timed-out blocks are refused, never truncated, and the answer proceeds without augmentation. Successful blocks are recorded in `AnswerEnvelope.augmentations` (digest and length only) and covered by `promptDigest`. §6.1.5. |
 
 <!-- /contract-table -->
+
+### 6.1.5 Observing a memory and injecting bounded context
+
+`telemetry` and `contextAugmenters` are both optional and absent means byte-identical: no span, metric
+or log is produced and no augmenter runs. The core contract has no runtime dependency; a host names a
+sink through `createCortexTelemetry` from `@agentix-e/cortex-core/observability`, or borrows
+`createOtelTelemetry` from `@agentix-e/cortex-otel` to map onto an existing OpenTelemetry SDK.
+Per-call dimensions travel on the `telemetry` option of `retrieve` / `answerEnvelope`.
+
+```ts
+import type { LLM } from '@agentix-e/cortex-core';
+import { createCortexTelemetry } from '@agentix-e/cortex-core/observability';
+import { CortexMemory, digestOfText, type ContextAugmenter } from '@agentix-e/cortex-memory';
+
+const telemetry = createCortexTelemetry({
+  sink: {
+    span: (record) => console.log('span', record.name, record.status),
+    metric: (record) => console.log('metric', record.name, record.value),
+    log: (record) => console.log('log', record.severity, record.body),
+  },
+  attributes: { 'service.name': 'ticket-assistant' },
+});
+
+const rules: ContextAugmenter = {
+  id: 'rules',
+  timeoutMs: 50,
+  augment: (request) => {
+    const text = `RULE: ${request.route} answers cite the invoice date.`;
+    if (text.length > request.budgetChars) return undefined;
+    return { provider: 'rules', text, digest: digestOfText(text), placement: 'stable' };
+  },
+};
+
+declare const llm: LLM;
+const memory = new CortexMemory({
+  llm,
+  now: Date.UTC(2026, 0, 1),
+  gate: { threshold: 0, retrievalThreshold: 0, sessionBudget: 64 },
+  telemetry,
+  contextAugmenters: [rules],
+});
+```
 
 ### 6.1.1 Turning on the semantic carry, and what it cannot do
 

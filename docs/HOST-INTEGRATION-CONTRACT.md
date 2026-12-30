@@ -155,6 +155,28 @@ own call site, hits/misses from `retrieval` and `lastDeclineReason()`, and denia
 `envelope.reason` / `reading.refusal`. The product ships no counter aggregator and no exporter; adding one
 would be a second definition of "what was denied" next to the typed refusal the envelope already carries.
 
+### 3.2 Optional structured telemetry
+
+The default stays readings-only and byte-identical. A host that wants OpenTelemetry-compatible spans,
+metrics and logs can opt in by injecting a `CortexTelemetry` into `CortexMemoryOptions.telemetry` or
+`IngestionPorts.observer`. The contract lives in `@agentix-e/cortex-core/observability` with zero runtime
+dependencies; `@agentix-e/cortex-otel` is a separate optional adapter package (optional peer
+`@opentelemetry/api`) that maps the same records onto the host's tracer, meter and logger.
+
+- Signal names, units and the closed validation surfaces are frozen in the catalogue module; host
+  dimensions travel on `TelemetryScope.attributes`, are sanitized by the core (reserved `cortex.`/`gen_ai.`/
+  `error.`/`otel.` prefixes refused, scalar values only, 64 keys per signal) and never carry prompt, evidence
+  or answer text.
+- Parent trace context is passed explicitly (`TelemetryScope.parent`); the core uses no
+  `AsyncLocalStorage` and reads no ambient clock.
+- Every sink call is fail-open: a throwing exporter never changes an answer, an envelope or a refusal.
+- `CompleteOptions.onUsage` delivers per-call token usage to the caller without replacing the existing
+  `observeUsage` pipe.
+- `ContextAugmenter` (`CortexMemoryOptions.contextAugmenters`) is the generic provider port for bounded
+  stable prefix blocks contributed by an external experience/rule service; budgets are computed from the
+  prompt's remaining room, over-budget blocks are refused rather than truncated, and successful blocks are
+  recorded as metadata in `AnswerEnvelope.augmentations` and covered by `promptDigest`.
+
 ## 4. Adapter boundary
 
 Four ports, all in `@agentix-e/cortex-core`, are the whole extension surface. Implement the port, inject
