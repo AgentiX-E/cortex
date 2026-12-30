@@ -212,5 +212,6 @@ def test_the_contract_page_is_in_the_compiled_default_set() -> None:
     # cortex-export README example (the twelfth page), the turtle example in the cortex-ingestion
     # README and the capability export example in the cortex-playground README (round 184);
     # 111 with the SKOS vocabulary and SHACL shapes inspection example in the cortex-playground
-    # README (round 194).
-    assert '111 example(s) compiled' in result.stdout
+    # README (round 194); 112 with the merge-preview and browser sync client examples added to the
+    # same README (round 225).
+    assert '112 example(s) compiled' in result.stdout
