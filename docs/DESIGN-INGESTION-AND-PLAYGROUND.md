@@ -879,6 +879,34 @@ are referenced by production callers, so the export census has no new orphans; t
 baseline's total exports move 3,754 → 3,764 and withCaller 2,229 → 2,239, with line locations
 shifted by the added lines.
 
+**Round 221: SHACL 1.2 inference rules.** `packages/cortex-core/src/ontology/shapes.ts` now
+executes the inference-rules draft. `executeRules(data, shapes, options)` returns the inferred
+triples and the rule failures without mutating the data graph, scheduling rules by `sh:layer`,
+`sh:order` (one snapshot per order group, merged after the group) and `sh:runOnce` (once per focus
+node before the fixpoint loop, 32-pass bound reported by name). `sh:TripleRule` evaluates
+`sh:subject`/`sh:predicate`/`sh:object` node expressions per focus node and infers every well-formed
+cross-product, skipping literal subjects and non-IRI predicates; `sh:SPARQLRule` runs its
+`sh:construct` through the injected query port with `$this` pre-bound or unbound for a global rule.
+Rules come from `sh:rule` links or stand alone as global rules; focus nodes are deduplicated across
+owner shapes, deactivated shapes/rules are skipped, and `sh:condition` expands through
+`rdfs:subClassOf` shape classes. `sh:RuleSet` declarations (`sh:hasRule`, transitive
+`sh:includesRuleSet`, `sh:ruleProcessor` as a named problem) plus `sh:entailment
+sh:RulesEntailment`/rule-set IRIs are wired into `validateShapes`, which validates against the
+evaluation graph (base ∪ inferred). Prefixes declared on a `sh:ShapesGraph`/`sh:RulesGraph` node are
+visible to every rule. The conformance reader learned `sht:Infer`: list, empty-list, `sht:Failure`
+and result-file expectations, blank-node isomorphism with backtracking, recursive triple terms, and
+named blocked reasons for the four unimplemented families (`sh:SPARQLRuleTemplate`,
+`sh:expectedPredicate`, `sh:tempTriple`, `urn:graph:base`). The official inference-rules snapshot
+(59 files including the `rdfs/` subsuite, commit `1dcbcbdf7bb5`, digest `c8f79094352491dd`) reads
+cases 49, runnable 40, partial 40/40, full 40/40, blocked 9, failed 0. The playground `QueryPort`
+binding now loads quads with `store.add` so blank-node labels survive the round trip, which the
+`run-once-blank-node-feed` chain case requires. The core `./ontology` bundle moves 98,752 → 100,985
+B gzip (+2,233 B) and the guarded ontology closure reads 62 files / 1,096,610 B against the
+1,128 KiB budget; the export census moves to 3,770 exports / 2,240 with a caller / 1,530 orphans in
+34 groups, with the five new types (`RuleExecution`, `RuleExecutionOptions`, `RuleSet`, `InferCase`,
+`InferredTriple`) recorded in `ontology-public-surface` as published surface. New tests:
+`ontology-rules.test.ts` (23).
+
 ### 7.2 The portal's run surface, as wired in round 176
 
 `packages/cortex-playground/src/agui.ts` is the AG-UI 1.0 half of the earlier slice, still pure and

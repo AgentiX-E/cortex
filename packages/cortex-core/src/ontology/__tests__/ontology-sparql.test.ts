@@ -525,15 +525,15 @@ describe('sh:rule and the sh:Rules regime', () => {
       entailment(sh('Rules')),
       q(ex('A'), iri(`${RDF}type`), sh('NodeShape')),
       q(ex('A'), sh('targetNode'), ex('alice')),
-      q(ex('A'), sh('order'), literal('2', `${XSD}integer`)),
       q(ex('A'), sh('rule'), ex('rA')),
       q(ex('rA'), iri(`${RDF}type`), sh('SPARQLRule')),
+      q(ex('rA'), sh('order'), literal('2', `${XSD}integer`)),
       q(ex('rA'), sh('construct'), literal('CONSTRUCT { <x:second> <x:p> 1 } WHERE { }')),
       q(ex('B'), iri(`${RDF}type`), sh('NodeShape')),
       q(ex('B'), sh('targetNode'), ex('alice')),
-      q(ex('B'), sh('order'), literal('1', `${XSD}integer`)),
       q(ex('B'), sh('rule'), ex('rB')),
       q(ex('rB'), iri(`${RDF}type`), sh('SPARQLRule')),
+      q(ex('rB'), sh('order'), literal('1', `${XSD}integer`)),
       q(ex('rB'), sh('construct'), literal('CONSTRUCT { <x:first> <x:p> 1 } WHERE { }')),
     ]);
     const seen: QueryRequest[] = [];
@@ -590,7 +590,7 @@ describe('sh:rule and the sh:Rules regime', () => {
   it('reports rule problems: unknown type, missing construct, bad query, missing port', () => {
     const cases: readonly [readonly Quad[], string][] = [
       [
-        [q(ex('R'), sh('rule'), ex('r')), q(ex('r'), iri(`${RDF}type`), sh('TripleRule'))],
+        [q(ex('R'), sh('rule'), ex('r')), q(ex('r'), iri(`${RDF}type`), ex('UnknownRule'))],
         'the rule has no supported rule type',
       ],
       [[q(ex('R'), sh('rule'), ex('r'))], 'the rule has no supported rule type (no rdf:type)'],

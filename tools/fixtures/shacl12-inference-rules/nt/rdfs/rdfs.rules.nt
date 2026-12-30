@@ -1,0 +1,22 @@
+<http://example.com/ns#> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ShapesGraph> .
+<http://example.com/ns#> <http://www.w3.org/ns/shacl#declare> _:b0 .
+<http://example.com/ns#> <http://www.w3.org/ns/shacl#declare> _:b1 .
+<http://example.com/ns#> <http://www.w3.org/ns/shacl#declare> _:b2 .
+<http://example.com/ns#domain> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRule> .
+<http://example.com/ns#domain> <http://www.w3.org/ns/shacl#construct> "CONSTRUCT { ?a rdf:type ?y } WHERE { ?a ?p ?o . ?p rdfs:domain ?y }"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#range> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRule> .
+<http://example.com/ns#range> <http://www.w3.org/ns/shacl#construct> "CONSTRUCT { ?a rdf:type ?y } WHERE { ?s ?p ?a . ?p rdfs:range ?y }"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#subClassOf1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRule> .
+<http://example.com/ns#subClassOf1> <http://www.w3.org/ns/shacl#construct> "CONSTRUCT { ?a rdfs:subClassOf ?c } WHERE { ?a rdfs:subClassOf ?b . ?b rdfs:subClassOf ?c }"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#subClassOf2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRule> .
+<http://example.com/ns#subClassOf2> <http://www.w3.org/ns/shacl#construct> "CONSTRUCT { ?a rdf:type ?y } WHERE { ?a rdf:type ?x . ?x rdfs:subClassOf ?y }"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#subPropertyOf1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRule> .
+<http://example.com/ns#subPropertyOf1> <http://www.w3.org/ns/shacl#construct> "CONSTRUCT { ?a rdfs:subPropertyOf ?c } WHERE { ?a rdfs:subPropertyOf ?b . ?b rdfs:subPropertyOf ?c }"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#subPropertyOf2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRule> .
+<http://example.com/ns#subPropertyOf2> <http://www.w3.org/ns/shacl#construct> "CONSTRUCT { ?a ?prop ?o } WHERE { ?a ?subProp ?o . ?subProp rdfs:subPropertyOf ?prop }"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b0 <http://www.w3.org/ns/shacl#namespace> "http://www.w3.org/2000/01/rdf-schema#"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b0 <http://www.w3.org/ns/shacl#prefix> "rdfs"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b1 <http://www.w3.org/ns/shacl#namespace> "http://www.w3.org/ns/shacl#"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b1 <http://www.w3.org/ns/shacl#prefix> "sh"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b2 <http://www.w3.org/ns/shacl#namespace> "http://www.w3.org/1999/02/22-rdf-syntax-ns#"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b2 <http://www.w3.org/ns/shacl#prefix> "rdf"^^<http://www.w3.org/2001/XMLSchema#string> .

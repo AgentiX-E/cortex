@@ -37,6 +37,7 @@ import type { QueryPort } from './query-port.js';
 import {
   compareReports,
   evaluateStandaloneNodeExpression,
+  executeRules,
   readComponent,
   readSeverity,
   readShapesGraph,
@@ -75,6 +76,8 @@ export type ConformanceCase = {
   readonly expectsFailure: boolean;
   /** Present when the entry is `sht:EvalNodeExpr`: the expression and its expected outcome. */
   readonly nodeExpr?: NodeExprCase;
+  /** Present when the entry is `sht:Infer`: the expected inferred triples or failure. */
+  readonly infer?: InferCase;
 };
 
 /** One `sht:EvalNodeExpr` entry: what to evaluate and the node list the suite expects. */
@@ -87,6 +90,19 @@ export type NodeExprCase = {
   readonly expectsFailure: boolean;
   /** The expected output nodes, or `null` when the list could not be read. */
   readonly expected: readonly Term[] | null;
+};
+
+/** One inferred triple an `sht:Infer` case expects: subject, predicate and object in list order. */
+export type InferredTriple = readonly [Term, Term, Term];
+
+/**
+ * One `sht:Infer` entry: execute the shapes graph's inference rules against the data graph and
+ * compare the inferred triples. `expected` is `null` when the expectation could not be read (the
+ * runner reports the case blocked rather than failing it).
+ */
+export type InferCase = {
+  readonly expectsFailure: boolean;
+  readonly expected: readonly InferredTriple[] | null;
 };
 
 export type ConformanceOutcome =
@@ -253,6 +269,258 @@ function readNodeExprCase(
 }
 
 /**
+ * Reads one `sht:Infer` entry (SHACL 1.2 inference rules test suite).
+ *
+ * `mf:result` is either `sht:Failure`, an RDF list of three-element lists (each an inferred
+ * `( s p o )` triple) or an IRI naming another fixture file whose quads are the expected triples.
+ * The last form is how a case points at a result graph supplied in a file of its own.
+ */
+function readInferCase(
+  index: QuadIndex,
+  entry: Term,
+  name: string,
+  base: string,
+  graphs: ReadonlyMap<string, readonly Quad[]>,
+): ConformanceCase | null {
+  const action = single(index, entry, `${MF}action`);
+  const result = single(index, entry, `${MF}result`);
+  if (action === undefined || result === undefined) return null;
+  const dataTerm = single(index, action, `${SHT}dataGraph`);
+  const shapesTerm = single(index, action, `${SHT}shapesGraph`);
+  const data =
+    dataTerm !== undefined && dataTerm.kind === 'iri'
+      ? (relativeOf(base, dataTerm.value) ?? '')
+      : name;
+  const shapes =
+    shapesTerm !== undefined && shapesTerm.kind === 'iri'
+      ? (relativeOf(base, shapesTerm.value) ?? '')
+      : data;
+  const label = single(index, entry, `${RDFS}label`);
+  const expectsFailure = result.kind === 'iri' && result.value === `${SHT}Failure`;
+  let expected: InferredTriple[] | null = null;
+  if (!expectsFailure) {
+    if (result.kind === 'iri' && result.value === `${RDF}nil`) {
+      // An empty expected-triple list is written as the empty RDF list.
+      expected = [];
+    } else if (result.kind === 'iri') {
+      const file = relativeOf(base, result.value);
+      const graph = file === null ? undefined : graphs.get(file);
+      expected =
+        graph === undefined ? null : graph.map((quad) => [quad.s, quad.p, quad.o] as const);
+    } else if (result.kind !== 'literal') {
+      const outer = readList(index, result);
+      if (outer !== null) {
+        const triples: InferredTriple[] = [];
+        let readable = true;
+        for (const member of outer) {
+          const inner = readList(index, member);
+          if (inner === null || inner.length !== 3) {
+            readable = false;
+            break;
+          }
+          triples.push([inner[0] as Term, inner[1] as Term, inner[2] as Term]);
+        }
+        expected = readable ? triples : null;
+      }
+    }
+  }
+  return {
+    id: name,
+    label: label !== undefined && label.kind === 'literal' ? label.value : name,
+    data,
+    shapes,
+    expected: null,
+    expectsFailure: false,
+    infer: { expectsFailure, expected },
+  };
+}
+
+/** A triple with one blank-node mapping applied to its three positions. */
+function tripleText(triple: InferredTriple, map: ReadonlyMap<string, string>): string {
+  const term = (value: Term): string => {
+    if (value.kind === 'blank') return `_:${map.get(value.label) ?? value.label}`;
+    if (value.kind === 'triple') {
+      return `<<( ${term(value.subject)} ${term(value.predicate)} ${term(value.object)} )>>`;
+    }
+    return termKey(value);
+  };
+  return `${term(triple[0])} ${term(triple[1])} ${term(triple[2])}`;
+}
+
+function blankLabelsOf(triple: InferredTriple, into: Set<string>): void {
+  const term = (value: Term): void => {
+    if (value.kind === 'blank') into.add(value.label);
+    else if (value.kind === 'triple') {
+      term(value.subject);
+      term(value.object);
+    }
+  };
+  term(triple[0]);
+  term(triple[1]);
+  term(triple[2]);
+}
+
+/**
+ * Whether two triple sets are equal up to a renaming of blank nodes.
+ *
+ * The inference-rules suite compares inferred graphs, and a rule that mints a fresh blank node (a
+ * `runOnce` chain head, a chain link) produces a label no expected graph can name. Comparing term
+ * keys directly would fail every such case; comparing term counts would pass wrong graphs. So a
+ * bijection between the two blank-node sets is searched for by backtracking with the pruning that a
+ * triple whose blanks are all mapped must exist in the expected set — exact, and fast on the small
+ * graphs a rule test produces.
+ */
+function inferredMatches(actual: readonly Quad[], expected: readonly InferredTriple[]): boolean {
+  const left: InferredTriple[] = actual.map((quad) => [quad.s, quad.p, quad.o] as const);
+  const leftKeys = new Set(left.map((triple) => tripleText(triple, new Map())));
+  const rightSet = new Set(expected.map((triple) => tripleText(triple, new Map())));
+  if (leftKeys.size !== rightSet.size) return false;
+  const leftBlanks = new Set<string>();
+  const rightBlanks = new Set<string>();
+  for (const triple of left) blankLabelsOf(triple, leftBlanks);
+  for (const triple of expected) blankLabelsOf(triple, rightBlanks);
+  if (leftBlanks.size === 0 && rightBlanks.size === 0) {
+    return [...leftKeys].every((key) => rightSet.has(key));
+  }
+  if (leftBlanks.size !== rightBlanks.size) return false;
+  const order = [...leftBlanks].sort();
+  const candidates = [...rightBlanks].sort();
+  const map = new Map<string, string>();
+  const used = new Set<string>();
+  const consistent = (): boolean => {
+    // A triple is checkable as soon as every blank node it names is mapped.
+    for (const triple of left) {
+      const labels = new Set<string>();
+      blankLabelsOf(triple, labels);
+      let assigned = true;
+      for (const label of labels) if (!map.has(label)) assigned = false;
+      if (!assigned) continue;
+      if (!rightSet.has(tripleText(triple, map))) return false;
+    }
+    return true;
+  };
+  const assign = (position: number): boolean => {
+    if (position === order.length) {
+      return [...left].every((triple) => rightSet.has(tripleText(triple, map)));
+    }
+    const label = order[position] as string;
+    for (const candidate of candidates) {
+      if (used.has(candidate)) continue;
+      used.add(candidate);
+      map.set(label, candidate);
+      if (consistent() && assign(position + 1)) return true;
+      map.delete(label);
+      used.delete(candidate);
+    }
+    return false;
+  };
+  return assign(0);
+}
+
+/**
+ * The unsupported inference-rules features a suite case uses, named for the blocked reason.
+ *
+ * Each entry is a construct of the SHACL 1.2 inference-rules specification this build does not
+ * implement. Reporting the case blocked is honest: counting it passed would claim a check that did
+ * not happen, and counting it failed would blame the engine for a feature gap rather than a defect.
+ */
+function inferenceBlockedReason(shapesQuads: readonly Quad[]): string | undefined {
+  for (const quad of shapesQuads) {
+    if (quad.p.kind !== 'iri') continue;
+    if (quad.p.value === `${SH}expectedPredicate`) {
+      return 'sh:expectedPredicate derived triples are not implemented';
+    }
+    if (quad.p.value === `${SH}tempTriple`) {
+      return 'sh:tempTriple temporary triples are not implemented';
+    }
+    if (quad.o.kind === 'iri' && quad.o.value === `${SH}SPARQLRuleTemplate`) {
+      return 'sh:SPARQLRuleTemplate rule templates are not implemented';
+    }
+    if (
+      quad.p.value === `${RDFS}subClassOf` &&
+      quad.o.kind === 'iri' &&
+      quad.o.value === `${SH}Rule`
+    ) {
+      return 'sh:SPARQLRuleTemplate rule templates are not implemented';
+    }
+  }
+  for (const quad of shapesQuads) {
+    if (quad.o.kind !== 'literal') continue;
+    if (quad.o.value.includes('tempTriple')) {
+      return 'sh:tempTriple temporary triples are not implemented';
+    }
+    if (quad.o.value.includes('urn:graph:base')) {
+      return 'the urn:graph:base named graph is not implemented';
+    }
+  }
+  return undefined;
+}
+
+function runInferCase(
+  testCase: ConformanceCase,
+  infer: InferCase,
+  dataQuads: readonly Quad[],
+  shapesQuads: readonly Quad[],
+  options: ConformanceOptions,
+): ConformanceOutcome {
+  const blocked = inferenceBlockedReason(shapesQuads);
+  if (blocked !== undefined) return { id: testCase.id, kind: 'blocked', reason: blocked };
+  const shapesGraph = readShapesGraph(shapesQuads);
+  if (shapesGraph.ignored.length > 0) {
+    return { id: testCase.id, kind: 'blocked', reason: shapesGraph.ignored.join('; ') };
+  }
+  if (infer.expected === null && !infer.expectsFailure) {
+    return {
+      id: testCase.id,
+      kind: 'blocked',
+      reason: 'the expected inference result could not be read',
+    };
+  }
+  const execution = executeRules(dataQuads, shapesGraph, {
+    ...(options.queryPort === undefined ? {} : { queryPort: options.queryPort }),
+  });
+  if (infer.expectsFailure) {
+    const failed = execution.failures.length > 0;
+    return {
+      id: testCase.id,
+      kind: 'ran',
+      verdict: {
+        partial: failed,
+        full: failed,
+        missing: failed ? [] : ['the rules engine did not signal a failure'],
+        unexpected: [],
+      },
+    };
+  }
+  if (execution.failures.length > 0) {
+    return {
+      id: testCase.id,
+      kind: 'ran',
+      verdict: {
+        partial: false,
+        full: false,
+        missing: execution.failures.map((failure) => `failure: ${failure}`),
+        unexpected: [],
+      },
+    };
+  }
+  const expected = infer.expected as readonly InferredTriple[];
+  const same = inferredMatches(execution.inferred, expected);
+  return {
+    id: testCase.id,
+    kind: 'ran',
+    verdict: {
+      partial: same,
+      full: same,
+      missing: same ? [] : ['the inferred triples differ from the expected set'],
+      unexpected: same
+        ? []
+        : [`inferred ${execution.inferred.length}, expected ${expected.length}`],
+    },
+  };
+}
+
+/**
  * Parses the files and collects every `sht:Validate` entry, in fixture-name order.
  *
  * The order is the sorted file name, not the order the caller passed the files: a suite whose
@@ -277,6 +545,11 @@ export function readConformanceSuite(
       if (quadruple.o.kind !== 'iri') continue;
       if (quadruple.o.value === `${SHT}EvalNodeExpr`) {
         const read = readNodeExprCase(index, quadruple.s, name, options.base);
+        if (read !== null) cases.push(read);
+        continue;
+      }
+      if (quadruple.o.value === `${SHT}Infer`) {
+        const read = readInferCase(index, quadruple.s, name, options.base, graphs);
         if (read !== null) cases.push(read);
         continue;
       }
@@ -440,6 +713,10 @@ export function runConformanceSuite(
     }
     if (testCase.nodeExpr !== undefined) {
       outcomes.push(runNodeExprCase(testCase, testCase.nodeExpr, dataQuads, shapesQuads, options));
+      continue;
+    }
+    if (testCase.infer !== undefined) {
+      outcomes.push(runInferCase(testCase, testCase.infer, dataQuads, shapesQuads, options));
       continue;
     }
     const shapesGraph: ShapesGraph = readShapesGraph(shapesQuads);

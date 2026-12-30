@@ -1,0 +1,2 @@
+<http://example/p> <http://www.w3.org/2000/01/rdf-schema#range> <http://example/T> .
+<http://example/s> <http://example/p> <http://example/o> .

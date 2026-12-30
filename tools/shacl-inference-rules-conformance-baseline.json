@@ -1,0 +1,12 @@
+{
+ "suite": "rules",
+ "snapshot": "1dcbcbdf7bb5",
+ "digest": "c8f79094352491dd",
+ "files": 59,
+ "cases": 49,
+ "runnable": 40,
+ "partial": 40,
+ "full": 40,
+ "blocked": 9,
+ "failed": 0
+}

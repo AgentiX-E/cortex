@@ -309,14 +309,39 @@ export type SparqlConstraint = {
 };
 
 /**
- * One SHACL rule (`sh:rule`). Only the SPARQL rule type (`sh:SPARQLRule`) is executable here;
- * `problem` carries the named reason any other rule cannot be executed, which is a validation
- * failure rather than a silent pass.
+ * One SHACL rule (`sh:rule`), either a SPARQL rule (`sh:SPARQLRule`) or a triple rule
+ * (`sh:TripleRule`) carrying the node expressions of `sh:subject`/`sh:predicate`/`sh:object`.
+ * `problem` carries the named reason a rule cannot be executed, which is a rules-execution failure
+ * rather than a silent pass.
+ *
+ * `id` is the canonical term key of the rule node: `sh:hasRule` and `sh:rule` name the same node,
+ * and two shapes can link the same rule, which is why identity is a field rather than the owner.
+ * `order` and `layer` are the rule's own `sh:order` / `sh:layer` (SHACL 1.2 inference rules §3):
+ * a shape's `sh:order` does not order its rules.
  */
 export type ShaclRule = {
+  readonly id: string;
+  readonly kind: 'sparql' | 'triple';
   readonly construct: string;
+  readonly subject?: NodeExpr;
+  readonly predicate?: NodeExpr;
+  readonly object?: NodeExpr;
   readonly conditions?: readonly string[];
   readonly order: number;
+  readonly layer: number;
+  readonly runOnce?: boolean;
+  readonly problem?: string;
+};
+
+/**
+ * One `sh:RuleSet`: an IRI naming a subset of the shapes graph's rules through `sh:hasRule` and
+ * transitively through `sh:includesRuleSet`. `problem` records a `sh:ruleProcessor` this engine
+ * cannot honour, which the specification requires to be reported as a failure.
+ */
+export type RuleSet = {
+  readonly id: string;
+  readonly rules: readonly string[];
+  readonly includes: readonly string[];
   readonly problem?: string;
 };
 
@@ -383,6 +408,14 @@ export type ShapesGraph = {
    * declares at least one regime.
    */
   readonly entailments?: readonly string[];
+  /**
+   * Global rules: `sh:SPARQLRule` / `sh:TripleRule` nodes of the shapes graph that no `sh:rule`
+   * triple links to a shape. A global rule executes once with no focus nodes (SHACL 1.2 inference
+   * rules §2.2); absent when the shapes graph declares none.
+   */
+  readonly rules?: readonly ShaclRule[];
+  /** `sh:RuleSet` definitions of the shapes graph, in term-key order. */
+  readonly ruleSets?: readonly RuleSet[];
 };
 
 export type ValidationResult = {
@@ -820,6 +853,17 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     }
   }
   for (const key of parameterNodes) roots.delete(key);
+  // A rule node that carries `sh:condition` is not a shape: `sh:condition` is a shape predicate for
+  // shapes and a rule predicate for rules, and parsing a rule as a shape would report its
+  // `sh:predicate`/`sh:object` as unread SHACL predicates.
+  for (const quadruple of index.match({ p: iri(`${SHACL}rule`) }))
+    roots.delete(termKey(quadruple.o));
+  for (const quadruple of index.match({ p: RDF_TYPE })) {
+    if (quadruple.o.kind !== 'iri') continue;
+    if (quadruple.o.value === `${SHACL}SPARQLRule` || quadruple.o.value === `${SHACL}TripleRule`) {
+      roots.delete(termKey(quadruple.s));
+    }
+  }
   // A shape referenced only from a node expression (filterShape, findFirst, matchAll,
   // nodesMatching) is not the subject of any SHACL predicate, so the shape census above never
   // reaches it. Without this the shape is absent from the graph, and every such expression would
@@ -838,6 +882,48 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     // No `undefined` arm: every root is a key of `termOf` by construction, since both are built from
     // the subjects of the same quads. A branch no graph can reach is a branch no test can cover.
     parse(termOf.get(key) as Term);
+  }
+
+  // Global rules (SHACL 1.2 inference rules §2.2): rule nodes of the shapes graph that no `sh:rule`
+  // triple links to a shape. They execute with no focus nodes, so they are not shapes and the root
+  // scan above never reaches them. Read before the shape list is built, because a global rule's
+  // `sh:condition` pulls that condition shape into the graph.
+  const linkedRules = new Set<string>();
+  for (const quadruple of index.match({ p: iri(`${SHACL}rule`) })) {
+    linkedRules.add(termKey(quadruple.o));
+  }
+  const globalRules: ShaclRule[] = [];
+  const seenGlobal = new Set<string>();
+  for (const quadruple of index.match({ p: RDF_TYPE })) {
+    if (quadruple.o.kind !== 'iri') continue;
+    if (quadruple.o.value !== `${SHACL}SPARQLRule` && quadruple.o.value !== `${SHACL}TripleRule`) {
+      continue;
+    }
+    const key = termKey(quadruple.s);
+    if (linkedRules.has(key) || seenGlobal.has(key)) continue;
+    seenGlobal.add(key);
+    const rule = readRule(index, quadruple.s, parse, functions);
+    if (rule !== null) globalRules.push(rule);
+  }
+  const ruleSets: RuleSet[] = [];
+  for (const quadruple of index.match({ p: RDF_TYPE })) {
+    if (quadruple.o.kind !== 'iri' || quadruple.o.value !== `${SHACL}RuleSet`) continue;
+    const id = termKey(quadruple.s);
+    const processors = index.objectsOf(quadruple.s, iri(`${SHACL}ruleProcessor`));
+    ruleSets.push({
+      id,
+      rules: index.objectsOf(quadruple.s, iri(`${SHACL}hasRule`)).map((rule) => termKey(rule)),
+      includes: index
+        .objectsOf(quadruple.s, iri(`${SHACL}includesRuleSet`))
+        .map((set) => termKey(set)),
+      ...(processors.length === 0
+        ? {}
+        : {
+            problem: `the rule set ${id} asks for a sh:ruleProcessor this engine does not support (${processors
+              .map((processor) => termKey(processor))
+              .join(', ')})`,
+          }),
+    });
   }
 
   const shapes = [...drafts.values()]
@@ -873,6 +959,12 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     ignored: [...ignored].sort(codePointCompare),
     ...(usesByTypes ? { closedTypes: closedTypesIndex(index) } : {}),
     ...(entailments.length === 0 ? {} : { entailments: entailments.sort(codePointCompare) }),
+    ...(globalRules.length === 0
+      ? {}
+      : { rules: globalRules.sort((a, b) => codePointCompare(a.id, b.id)) }),
+    ...(ruleSets.length === 0
+      ? {}
+      : { ruleSets: ruleSets.sort((a, b) => codePointCompare(a.id, b.id)) }),
   };
 }
 
@@ -999,6 +1091,8 @@ function reifierNotes(index: QuadIndex): ReifierNotes {
 
 const ENT_SIMPLE = 'http://www.w3.org/ns/entailment/Simple';
 const ENT_RULES = `${SHACL}Rules`;
+/** SHACL 1.2's rules entailment regime: execute every rule of the shapes graph before validating. */
+const ENT_RULES_ENTAILMENT = `${SHACL}RulesEntailment`;
 const OWL_IMPORTS = `${OWL}imports`;
 const SHACL_SPARQL_MAX_ROWS = 50_000;
 
@@ -1023,6 +1117,24 @@ type PrefixRead =
  */
 function prefixDeclarations(index: QuadIndex, node: Term): PrefixRead {
   const queue = [...index.objectsOf(node, iri(`${SHACL}prefixes`))];
+  // SHACL 1.2 SPARQL: the prefixes a shapes graph declares on itself (`sh:declare` on a
+  // `sh:ShapesGraph` or `sh:RulesGraph`) are visible to every query and rule of that graph, so a
+  // rule written without `sh:prefixes` still resolves `ex:`.
+  const queued = new Set(queue.map(termKey));
+  for (const quadruple of index.match({ p: iri(`${SHACL}declare`) })) {
+    const key = termKey(quadruple.s);
+    if (queued.has(key)) continue;
+    const typed = index
+      .objectsOf(quadruple.s, RDF_TYPE)
+      .some(
+        (type) =>
+          type.kind === 'iri' &&
+          (type.value === `${SHACL}ShapesGraph` || type.value === `${SHACL}RulesGraph`),
+      );
+    if (!typed) continue;
+    queued.add(key);
+    queue.push(quadruple.s);
+  }
   const visited = new Set<string>();
   const declarations = new Map<string, string>();
   while (queue.length > 0) {
@@ -1225,56 +1337,171 @@ function readSparqlConstraint(index: QuadIndex, node: Term): SparqlConstraint | 
 }
 
 /** Read one `sh:rule` value. `parse` pulls referenced condition shapes into the graph. */
-function readRule(index: QuadIndex, node: Term, parse: (target: Term) => Draft): ShaclRule | null {
-  if (isTrue(index.objectsOf(node, iri(`${SHACL}deactivated`))[0])) return null;
-  const orderTerm = index.objectsOf(node, iri(`${SHACL}order`))[0];
-  const order =
-    orderTerm !== undefined &&
-    orderTerm.kind === 'literal' &&
-    Number.isFinite(Number(orderTerm.value))
-      ? Number(orderTerm.value)
-      : 0;
-  const conditions: string[] = [];
-  for (const condition of index.objectsOf(node, iri(`${SHACL}condition`))) {
+/** Whether a node is typed as a shape: `sh:NodeShape`, `sh:PropertyShape` or `sh:ShapeClass`. */
+function isShapeTyped(index: QuadIndex, candidate: Term): boolean {
+  return index.objectsOf(candidate, RDF_TYPE).some((type) => {
+    const local = localName(type, SHACL);
+    return local === 'NodeShape' || local === 'PropertyShape' || local === 'ShapeClass';
+  });
+}
+
+/** Whether a node is a class: `rdfs:Class`, `owl:Class` or the SHACL 1.2 `sh:ShapeClass`. */
+function isClassTyped(index: QuadIndex, candidate: Term): boolean {
+  return index
+    .objectsOf(candidate, RDF_TYPE)
+    .some(
+      (type) =>
+        type.kind === 'iri' &&
+        (type.value === `${RDFS}Class` ||
+          type.value === `${OWL}Class` ||
+          type.value === `${SHACL}ShapeClass`),
+    );
+}
+
+/**
+ * The `sh:condition` shape ids of one shape or rule: each condition itself plus — when the
+ * condition is also a class — the node shapes of its `rdfs:subClassOf` ancestors (SHACL 1.2), so a
+ * subclass shape cannot weaken a superclass constraint. `parse` registers each condition as a shape
+ * so both validation and rule execution can evaluate it by id.
+ */
+function conditionIdsOf(
+  index: QuadIndex,
+  conditions: readonly Term[],
+  parse: (target: Term) => Draft,
+): string[] {
+  const ids: string[] = [];
+  const add = (condition: Term): void => {
+    const key = termKey(condition);
+    if (ids.includes(key)) return;
     parse(condition);
-    conditions.push(termKey(condition));
+    ids.push(key);
+  };
+  for (const condition of conditions) {
+    add(condition);
+    if (condition.kind !== 'iri' || !isClassTyped(index, condition)) continue;
+    const seen = new Set<string>([condition.value]);
+    const queue: string[] = [condition.value];
+    while (queue.length > 0) {
+      const current = queue.shift() as string;
+      for (const quadruple of index.match({
+        s: iri(current),
+        p: iri(`${RDFS}subClassOf`),
+      })) {
+        if (quadruple.o.kind !== 'iri' || seen.has(quadruple.o.value)) continue;
+        seen.add(quadruple.o.value);
+        queue.push(quadruple.o.value);
+        if (!isShapeTyped(index, quadruple.o)) continue;
+        const superKey = termKey(quadruple.o);
+        if (ids.includes(superKey)) continue;
+        parse(quadruple.o);
+        ids.push(superKey);
+      }
+    }
   }
-  const withConditions = conditions.length === 0 ? {} : { conditions };
+  return ids;
+}
+
+/** The numeric value of a rule's `sh:order` or `sh:layer`, or `undefined` when absent or not numeric. */
+function ruleNumber(index: QuadIndex, node: Term, property: string): number | undefined {
+  const term = index.objectsOf(node, iri(`${SHACL}${property}`))[0];
+  if (term === undefined || term.kind !== 'literal') return undefined;
+  const parsed = Number(term.value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+/**
+ * Read one `sh:rule` value. `parse` pulls referenced condition shapes into the graph.
+ *
+ * The rule's identity is its term key; `sh:order` and `sh:layer` are the rule's own (SHACL 1.2
+ * inference rules §3), defaulting to 0. A `sh:ruleProcessor` is named rather than ignored: the
+ * specification requires an engine that cannot honour a processor to fail, not to execute the rule
+ * with default scheduling. A `sh:TripleRule` carries up to one node expression per triple position;
+ * an absent position defaults to the focus node list, which the executor applies.
+ */
+function readRule(
+  index: QuadIndex,
+  node: Term,
+  parse: (target: Term) => Draft,
+  functions: NodeExprFunctions,
+): ShaclRule | null {
+  if (isTrue(index.objectsOf(node, iri(`${SHACL}deactivated`))[0])) return null;
+  const id = termKey(node);
+  const order = ruleNumber(index, node, 'order') ?? 0;
+  const layer = ruleNumber(index, node, 'layer') ?? 0;
+  const runOnce = isTrue(index.objectsOf(node, iri(`${SHACL}runOnce`))[0]);
+  const conditions = conditionIdsOf(index, index.objectsOf(node, iri(`${SHACL}condition`)), parse);
+  const base = {
+    id,
+    order,
+    layer,
+    ...(runOnce ? { runOnce: true } : {}),
+    ...(conditions.length === 0 ? {} : { conditions }),
+  };
   const types = index
     .objectsOf(node, RDF_TYPE)
     .filter((type): type is Extract<Term, { kind: 'iri' }> => type.kind === 'iri')
     .map((type) => type.value);
-  if (!types.includes(`${SHACL}SPARQLRule`)) {
-    const named = types.length === 0 ? 'no rdf:type' : types.join(', ');
+  const processors = index.objectsOf(node, iri(`${SHACL}ruleProcessor`));
+  if (processors.length > 0) {
     return {
+      ...base,
+      kind: types.includes(`${SHACL}SPARQLRule`) ? 'sparql' : 'triple',
       construct: '',
-      order,
-      ...withConditions,
-      problem: `the rule has no supported rule type (${named})`,
+      problem: `the rule asks for a sh:ruleProcessor this engine does not support (${processors
+        .map((processor) => termKey(processor))
+        .join(', ')})`,
     };
   }
-  const constructs = index.objectsOf(node, iri(`${SHACL}construct`));
-  if (constructs.length !== 1 || constructs[0]?.kind !== 'literal') {
-    return {
-      construct: '',
-      order,
-      ...withConditions,
-      problem: 'a SPARQL rule needs exactly one literal sh:construct',
-    };
+  if (types.includes(`${SHACL}SPARQLRule`)) {
+    const constructs = index.objectsOf(node, iri(`${SHACL}construct`));
+    if (constructs.length !== 1 || constructs[0]?.kind !== 'literal') {
+      return {
+        ...base,
+        kind: 'sparql',
+        construct: '',
+        problem: 'a SPARQL rule needs exactly one literal sh:construct',
+      };
+    }
+    const prefixes = prefixDeclarations(index, node);
+    if (!prefixes.ok) {
+      return { ...base, kind: 'sparql', construct: '', problem: prefixes.problem };
+    }
+    const query =
+      prefixes.lines.length === 0
+        ? constructs[0].value
+        : `${prefixes.lines.join('\n')}\n${constructs[0].value}`;
+    const violation = sparqlProblem(query);
+    if (violation !== undefined) {
+      return { ...base, kind: 'sparql', construct: query, problem: violation };
+    }
+    return { ...base, kind: 'sparql', construct: query };
   }
-  const prefixes = prefixDeclarations(index, node);
-  if (!prefixes.ok) {
-    return { construct: '', order, ...withConditions, problem: prefixes.problem };
+  if (types.includes(`${SHACL}TripleRule`)) {
+    const parts: { subject?: NodeExpr; predicate?: NodeExpr; object?: NodeExpr } = {};
+    for (const property of ['subject', 'predicate', 'object'] as const) {
+      const terms = index.objectsOf(node, iri(`${SHACL}${property}`));
+      if (terms.length > 1) {
+        return {
+          ...base,
+          ...parts,
+          kind: 'triple',
+          construct: '',
+          problem: `the triple rule states more than one sh:${property}`,
+        };
+      }
+      const term = terms[0];
+      if (term === undefined) continue;
+      parts[property] = readNodeExpression(index, term, functions);
+    }
+    return { ...base, ...parts, kind: 'triple', construct: '' };
   }
-  const query =
-    prefixes.lines.length === 0
-      ? constructs[0].value
-      : `${prefixes.lines.join('\n')}\n${constructs[0].value}`;
-  const violation = sparqlProblem(query);
-  if (violation !== undefined) {
-    return { construct: query, order, ...withConditions, problem: violation };
-  }
-  return { construct: query, order, ...withConditions };
+  const named = types.length === 0 ? 'no rdf:type' : types.join(', ');
+  return {
+    ...base,
+    kind: 'triple',
+    construct: '',
+    problem: `the rule has no supported rule type (${named})`,
+  };
 }
 
 function fill(
@@ -1384,7 +1611,7 @@ function fill(
       ignored.add('sh:rule (value is not a node)');
       continue;
     }
-    const rule = readRule(index, ruleNode, parse);
+    const rule = readRule(index, ruleNode, parse, functions);
     if (rule !== null) rules.push(rule);
   }
   if (rules.length > 0) draft.rules = rules;
@@ -1713,49 +1940,10 @@ function fill(
     }
   }
 
-  const isShapeNode = (candidate: Term): boolean =>
-    index.objectsOf(candidate, RDF_TYPE).some((type) => {
-      const local = localName(type, SHACL);
-      return local === 'NodeShape' || local === 'PropertyShape';
-    });
-  const isClassNode = (candidate: Term): boolean =>
-    index.objectsOf(candidate, RDF_TYPE).some((type) => {
-      if (type.kind !== 'iri') return false;
-      return (
-        type.value === `${RDFS}Class` ||
-        type.value === `${OWL}Class` ||
-        type.value === `${SHACL}ShapeClass`
-      );
-    });
-  const addCondition = (condition: Term): void => {
-    const key = termKey(condition);
-    if (!draft.conditions.includes(key)) {
-      parse(condition);
-      draft.conditions.push(key);
-    }
-    if (condition.kind !== 'iri' || !isClassNode(condition)) return;
-    // A condition that is also a class requires conformance to the node shapes of its superclasses
-    // as well (SHACL 1.2), so a subclass shape cannot weaken a superclass constraint.
-    const seen = new Set<string>([condition.value]);
-    const queue: string[] = [condition.value];
-    while (queue.length > 0) {
-      const current = queue.shift() as string;
-      for (const quadruple of index.match({
-        s: iri(current),
-        p: iri(`${RDFS}subClassOf`),
-      })) {
-        if (quadruple.o.kind !== 'iri' || seen.has(quadruple.o.value)) continue;
-        seen.add(quadruple.o.value);
-        queue.push(quadruple.o.value);
-        if (!isShapeNode(quadruple.o)) continue;
-        const superKey = termKey(quadruple.o);
-        if (draft.conditions.includes(superKey)) continue;
-        parse(quadruple.o);
-        draft.conditions.push(superKey);
-      }
-    }
-  };
-  for (const condition of read('condition')) addCondition(condition);
+  const conditionIds = conditionIdsOf(index, read('condition'), parse);
+  for (const key of conditionIds) {
+    if (!draft.conditions.includes(key)) draft.conditions.push(key);
+  }
 
   const logic = [
     ['and', 'sh:AndConstraintComponent'],
@@ -3213,99 +3401,272 @@ function buildContext(
 
 const MAX_RULE_PASSES = 32;
 
+/** One rule selected for execution, with the shapes that link to it (`owners` empty: global rule). */
+type RuleApplication = {
+  readonly rule: ShaclRule;
+  readonly owners: readonly string[];
+};
+
+export type RuleExecutionOptions = {
+  /** The query engine SPARQL rules execute through. */
+  readonly queryPort?: QueryPort;
+  /** The non-deterministic inputs of the SPARQL node-expression functions. */
+  readonly source?: SparqlSource;
+  /** Rule set ids to execute; omitted executes the default rule set (every rule of the graph). */
+  readonly ruleSet?: readonly string[];
+};
+
+export type RuleExecution = {
+  /** Triples the rules derived that the base graph did not already state, in derivation order. */
+  readonly inferred: readonly Quad[];
+  /** Rule failures: an unknown rule type, a refused query, a failed node expression, a fixpoint overrun. */
+  readonly failures: readonly string[];
+};
+
 /**
- * Execute the SHACL rules of a shapes graph under the `sh:Rules` entailment regime and return the
- * data graph with the inferred triples added.
+ * Execute the SHACL 1.2 inference rules of a shapes graph against a data graph.
  *
- * Shapes and rules are ordered by `sh:order`; inferences of one order become visible to the next
- * order but not to siblings of the same order, matching the specification's visibility rules. The
- * whole schedule repeats until no new triple appears, bounded by {@link MAX_RULE_PASSES}; a graph
- * whose rules keep producing fresh triples up to the bound (for example a rule that mints a new
- * blank node on every pass) is reported as a failure rather than looping.
+ * The schedule is the specification's (§3, §5):
+ *
+ * 1. Rules are grouped by `sh:layer` and layers run in ascending numeric order.
+ * 2. Inside a layer the run-once rules (`sh:runOnce true`) execute once, before the first iteration
+ *    of the iterating rules -- that is what keeps a rule that mints blank nodes from never reaching
+ *    a fixpoint.
+ * 3. One iteration walks the layer's `sh:order` groups in ascending order. All rules of one order
+ *    read the same evaluation graph, and the triples they infer are merged only after the whole
+ *    group ran, so siblings of one order do not see each other's inferences while a higher order
+ *    in the same iteration does. Iterations repeat until one produces no new triple, bounded by
+ *    {@link MAX_RULE_PASSES}; a rule set still growing at the bound is reported as a failure.
+ *
+ * A shape rule's focus nodes are the target nodes of the non-deactivated shapes that link it,
+ * filtered by its `sh:condition` shapes; a rule linked by several shapes processes each focus node
+ * once. A global rule has no focus nodes and executes once with `$this` unbound. A `sh:TripleRule`
+ * evaluates its `sh:subject`/`sh:predicate`/`sh:object` node expressions for each focus node and
+ * infers every well-formed cross-product combination; an evaluation failure fails the rule set.
+ *
+ * A rule's inferred triples are those the base graph did not state; the base graph is never
+ * modified. A failure in any rule is a failure of the execution as a whole (the specification's
+ * `sht:Failure`), and is returned rather than thrown so a validation report can carry it.
  */
-function applyRules(
+export function executeRules(
   data: readonly Quad[],
-  byId: ReadonlyMap<string, Shape>,
-  closedTypes: Readonly<Record<string, readonly string[]>> | undefined,
-  queryPort: QueryPort | undefined,
-  failures: readonly string[],
-  source: SparqlSource,
-): readonly Quad[] {
-  const list = [...byId.values()]
-    .filter((shape) => (shape.rules?.length ?? 0) > 0)
-    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || codePointCompare(a.id, b.id));
-  if (list.length === 0) return data;
-  const report = (message: string): void => {
-    const bucket = failures as string[];
-    if (!bucket.includes(message)) bucket.push(message);
+  shapes: ShapesGraph,
+  options: RuleExecutionOptions = {},
+): RuleExecution {
+  const byId = new Map<string, Shape>();
+  const register = (shape: Shape): void => {
+    if (byId.has(shape.id)) return;
+    byId.set(shape.id, shape);
+    for (const property of shape.properties) register(property);
   };
-  for (const shape of list) {
-    for (const rule of shape.rules ?? []) {
-      if (rule.problem !== undefined) report(`sh:rule on ${shape.id}: ${rule.problem}`);
-    }
+  for (const shape of shapes.shapes) register(shape);
+
+  const failures: string[] = [];
+  const report = (message: string): void => {
+    if (!failures.includes(message)) failures.push(message);
+  };
+  const source = options.source ?? deterministicSparqlSource();
+
+  // A sh:ruleProcessor this engine cannot honour fails the execution -- including one declared on a
+  // rule set, whether or not the set is the one being executed, and one inherited from an included
+  // set (the processors of included rule sets apply to their includer).
+  for (const set of shapes.ruleSets ?? []) {
+    if (set.problem !== undefined) report(set.problem);
   }
+
+  // Selection: the default rule set is every rule of the graph; rule set ids select their rules plus
+  // the rules of every rule set they transitively include.
+  let selected: ReadonlySet<string> | null = null;
+  if (options.ruleSet !== undefined && options.ruleSet.length > 0) {
+    const chosen = new Set<string>();
+    const sets = new Map((shapes.ruleSets ?? []).map((set) => [set.id, set]));
+    const visit = (id: string): void => {
+      const set = sets.get(id);
+      if (set === undefined) return;
+      for (const rule of set.rules) chosen.add(rule);
+      for (const included of set.includes) visit(included);
+    };
+    for (const id of options.ruleSet) visit(id);
+    selected = chosen;
+  }
+
+  const applications = new Map<string, { rule: ShaclRule; owners: string[] }>();
+  const consider = (rule: ShaclRule, owner: string | undefined): void => {
+    if (selected !== null && !selected.has(rule.id)) return;
+    const existing = applications.get(rule.id);
+    if (existing === undefined) {
+      applications.set(rule.id, { rule, owners: owner === undefined ? [] : [owner] });
+    } else if (owner !== undefined && !existing.owners.includes(owner)) {
+      existing.owners.push(owner);
+    }
+  };
+  for (const shape of shapes.shapes) {
+    for (const rule of shape.rules ?? []) consider(rule, shape.id);
+  }
+  for (const rule of shapes.rules ?? []) consider(rule, undefined);
+
+  const runnable: RuleApplication[] = [];
+  for (const application of applications.values()) {
+    const label = application.owners[0] ?? application.rule.id;
+    if (application.rule.problem !== undefined) {
+      report(`sh:rule on ${label}: ${application.rule.problem}`);
+      continue;
+    }
+    runnable.push(application);
+  }
+  if (runnable.length === 0) {
+    return { inferred: [], failures: [...failures].sort(codePointCompare) };
+  }
+
   let current = dedupeQuads(data);
-  const orders = [...new Set(list.map((shape) => shape.order ?? 0))].sort((a, b) => a - b);
-  for (let pass = 0; pass < MAX_RULE_PASSES; pass += 1) {
+  const present = new Set(current.map((quad) => tripleKey(quad.s, quad.p, quad.o)));
+  const inferred: Quad[] = [];
+  const addQuads = (quads: readonly Quad[]): boolean => {
+    const fresh: Quad[] = [];
+    for (const quad of quads) {
+      const key = tripleKey(quad.s, quad.p, quad.o);
+      if (present.has(key)) continue;
+      present.add(key);
+      fresh.push(quad);
+    }
+    if (fresh.length === 0) return false;
+    inferred.push(...fresh);
+    current = [...current, ...fresh];
+    return true;
+  };
+
+  const executeRule = (
+    application: RuleApplication,
+    context: Context,
+    snapshot: readonly Quad[],
+    focus: Term | undefined,
+  ): readonly Quad[] => {
+    const { rule } = application;
+    const label = application.owners[0] ?? rule.id;
+    if (rule.kind === 'triple') {
+      const host = nodeExprHost(context, 0);
+      const lists: Term[][] = [];
+      for (const expression of [rule.subject, rule.predicate, rule.object]) {
+        if (expression === undefined) {
+          lists.push(focus === undefined ? [] : [focus]);
+          continue;
+        }
+        const outcome = evaluateNodeExpression(expression, focus, {}, host);
+        if (!outcome.ok) {
+          const reason =
+            'failure' in outcome ? `failed: ${outcome.failure}` : `is blocked: ${outcome.blocked}`;
+          report(`sh:rule on ${label}: a triple rule expression ${reason}`);
+          return [];
+        }
+        lists.push([...outcome.nodes]);
+      }
+      const subjects = lists[0] as Term[];
+      const predicates = lists[1] as Term[];
+      const objects = lists[2] as Term[];
+      const quads: Quad[] = [];
+      for (const subject of subjects) {
+        if (subject.kind !== 'iri' && subject.kind !== 'blank') continue;
+        for (const predicate of predicates) {
+          if (predicate.kind !== 'iri') continue;
+          for (const object of objects) quads.push({ s: subject, p: predicate, o: object });
+        }
+      }
+      return quads;
+    }
+    if (options.queryPort === undefined) {
+      report(`sh:rule on ${label} was not executed: no query port is bound`);
+      return [];
+    }
+    const outcome = options.queryPort({
+      query: rule.construct,
+      data: snapshot,
+      maxRows: SHACL_SPARQL_MAX_ROWS,
+      bindings: focus === undefined ? {} : { this: focus },
+    });
+    if (!outcome.ok) {
+      report(`sh:rule on ${label} was refused (${outcome.code}): ${outcome.detail}`);
+      return [];
+    }
+    if (outcome.kind !== 'construct') {
+      report(`sh:rule on ${label} returned ${outcome.kind} rather than CONSTRUCT`);
+      return [];
+    }
+    return outcome.quads;
+  };
+
+  const runIteration = (rules: readonly RuleApplication[], once: Set<string>): boolean => {
+    const orders = [...new Set(rules.map((application) => application.rule.order))].sort(
+      (a, b) => a - b,
+    );
     let grew = false;
     for (const order of orders) {
       const snapshot = current;
       const context = buildContext(
         indexQuads(snapshot),
         byId,
-        closedTypes,
-        queryPort,
+        shapes.closedTypes,
+        options.queryPort,
         failures,
         source,
       );
-      const inferred: Quad[] = [];
-      for (const shape of list) {
-        if ((shape.order ?? 0) !== order) continue;
-        const focus = targetNodes(context, shape);
-        for (const rule of shape.rules ?? []) {
-          if (rule.problem !== undefined) continue;
-          const conditions = rule.conditions ?? [];
-          for (const node of focus) {
-            if (
-              conditions.length > 0 &&
-              !conditions.every((id) => conformsTo(context, id, node, 0))
-            ) {
-              continue;
-            }
-            if (queryPort === undefined) {
-              report(`sh:rule on ${shape.id} was not executed: no query port is bound`);
-              continue;
-            }
-            const outcome = queryPort({
-              query: rule.construct,
-              data: snapshot,
-              maxRows: SHACL_SPARQL_MAX_ROWS,
-              bindings: { this: node },
-            });
-            if (!outcome.ok) {
-              report(`sh:rule on ${shape.id} was refused (${outcome.code}): ${outcome.detail}`);
-              continue;
-            }
-            if (outcome.kind !== 'construct') {
-              report(`sh:rule on ${shape.id} returned ${outcome.kind} rather than CONSTRUCT`);
-              continue;
-            }
-            inferred.push(...outcome.quads);
+      const produced: Quad[] = [];
+      for (const application of rules) {
+        const { rule } = application;
+        if (rule.order !== order) continue;
+        if (application.owners.length === 0) {
+          produced.push(...executeRule(application, context, snapshot, undefined));
+          continue;
+        }
+        const focusNodes = new Map<string, Term>();
+        for (const owner of application.owners) {
+          const shape = byId.get(owner);
+          if (shape === undefined || shape.deactivated === true) continue;
+          for (const node of targetNodes(context, shape)) focusNodes.set(termKey(node), node);
+        }
+        const conditions = rule.conditions ?? [];
+        for (const node of focusNodes.values()) {
+          if (
+            conditions.length > 0 &&
+            !conditions.every((id) => conformsTo(context, id, node, 0))
+          ) {
+            continue;
           }
+          if (rule.runOnce === true) {
+            const key = `${rule.id}\u0000${termKey(node)}`;
+            if (once.has(key)) continue;
+            once.add(key);
+          }
+          produced.push(...executeRule(application, context, snapshot, node));
         }
       }
-      if (inferred.length > 0) {
-        const merged = dedupeQuads([...snapshot, ...inferred]);
-        if (merged.length > snapshot.length) {
-          current = merged;
-          grew = true;
-        }
+      if (addQuads(produced)) grew = true;
+    }
+    return grew;
+  };
+
+  const layers = [...new Set(runnable.map((application) => application.rule.layer))].sort(
+    (a, b) => a - b,
+  );
+  const ranOnce = new Set<string>();
+  for (const layer of layers) {
+    const inLayer = runnable.filter((application) => application.rule.layer === layer);
+    const onceRules = inLayer.filter((application) => application.rule.runOnce === true);
+    const iterating = inLayer.filter((application) => application.rule.runOnce !== true);
+    if (onceRules.length > 0) runIteration(onceRules, ranOnce);
+    if (iterating.length === 0) continue;
+    let converged = false;
+    for (let pass = 0; pass < MAX_RULE_PASSES; pass += 1) {
+      if (!runIteration(iterating, ranOnce)) {
+        converged = true;
+        break;
       }
     }
-    if (!grew) return current;
+    if (!converged) {
+      report(`SHACL rules did not reach a fixpoint within ${String(MAX_RULE_PASSES)} passes`);
+    }
   }
-  report(`SHACL rules did not reach a fixpoint within ${String(MAX_RULE_PASSES)} passes`);
-  return current;
+
+  return { inferred, failures: [...failures].sort(codePointCompare) };
 }
 
 /**
@@ -3345,9 +3706,11 @@ export function validateShapes(
     if (!failures.includes(message)) failures.push(message);
   };
   const entailments = shapes.entailments ?? [];
-  const supportedRegimes = new Set([ENT_SIMPLE, RDFS_ENTAILMENT, ENT_RULES]);
+  const ruleSetKeys = new Set((shapes.ruleSets ?? []).map((set) => set.id));
+  const supportedRegimes = new Set([ENT_SIMPLE, RDFS_ENTAILMENT, ENT_RULES, ENT_RULES_ENTAILMENT]);
   for (const regime of entailments) {
-    if (!supportedRegimes.has(regime)) fail(`sh:entailment regime ${regime} is not supported`);
+    if (supportedRegimes.has(regime) || ruleSetKeys.has(termKey(iri(regime)))) continue;
+    fail(`sh:entailment regime ${regime} is not supported`);
   }
   const source = options.source ?? deterministicSparqlSource();
   let working: readonly Quad[] = data;
@@ -3356,8 +3719,21 @@ export function validateShapes(
     if (!closure.reachedFixpoint) fail('the RDFS closure did not reach a fixpoint');
     working = closure.quads;
   }
-  if (entailments.includes(ENT_RULES)) {
-    working = applyRules(working, byId, shapes.closedTypes, options.queryPort, failures, source);
+  // SHACL 1.2 inference rules under sh:entailment: `sh:Rules` (SHACL 1.0) and `sh:RulesEntailment`
+  // execute every rule; a `sh:RuleSet` IRI executes that set's rules (and the sets it includes).
+  // Naming both kinds at once means all rules, per §7.
+  const everyRule = entailments.includes(ENT_RULES) || entailments.includes(ENT_RULES_ENTAILMENT);
+  const namedSets = everyRule
+    ? []
+    : entailments.map((regime) => termKey(iri(regime))).filter((key) => ruleSetKeys.has(key));
+  if (everyRule || namedSets.length > 0) {
+    const execution = executeRules(working, shapes, {
+      ...(options.queryPort === undefined ? {} : { queryPort: options.queryPort }),
+      source,
+      ...(namedSets.length === 0 ? {} : { ruleSet: namedSets }),
+    });
+    for (const message of execution.failures) fail(message);
+    working = dedupeQuads([...working, ...execution.inferred]);
   }
 
   const index = indexQuads(working);

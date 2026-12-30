@@ -75,6 +75,10 @@ const SUITES = {
     fixture: join(HERE, 'fixtures', 'shacl12-node-expr'),
     baseline: join(HERE, 'shacl-node-expr-conformance-baseline.json'),
   },
+  rules: {
+    fixture: join(HERE, 'fixtures', 'shacl12-inference-rules'),
+    baseline: join(HERE, 'shacl-inference-rules-conformance-baseline.json'),
+  },
 };
 
 function suiteName() {
@@ -146,7 +150,7 @@ async function main() {
   });
 
   const options = { base: manifest.source.base };
-  if (suite === 'sparql') {
+  if (suite === 'sparql' || suite === 'rules') {
     // The SPARQL suite needs a query port. The core package stays engine-free by contract, so the
     // binding comes from the playground's built Oxigraph adapter -- the same one the portal
     // validates with, which is what makes this a reading of the product rather than of a test stub.

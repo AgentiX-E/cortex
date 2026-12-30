@@ -1,0 +1,313 @@
+{
+ "converted": {
+  "pyoxigraph": "0.5.14",
+  "rdflib": "7.6.0",
+  "tool": "tools/shacl-core-snapshot.py"
+ },
+ "digest": "c8f79094352491ddaedf9f63f032c9ab5418202e759cc24b684e39bce6d60b32",
+ "files": {
+  "SPARQLRule-focus-nodes-isolated.ttl": {
+   "blob": "fe7d5c00121cda1a2ab7171faec48c3424e2f0c6",
+   "nt": "48a06b15beef7d45db716a0bc9c7cf10ccda559a947272d1f230290a54e69571",
+   "statements": 50
+  },
+  "SPARQLRule-syntax-error.ttl": {
+   "blob": "6a315d02e6ca1e5849ce5a76af4d8dd660dba30f",
+   "nt": "d60305ee3cf55cbfb47b8eef38dd3f43682a7698710cae7fd1c1d7fe468f0d58",
+   "statements": 25
+  },
+  "SPARQLRuleTemplate-example-Multiply.ttl": {
+   "blob": "07e1a504efc2fef9d7e8425a0695e9befa2038d4",
+   "nt": "f6b35f25d872dd557deaf5f6c33b3c23598132b7480f10bc788eb55762aaf0b5",
+   "statements": 69
+  },
+  "SPARQLRuleTemplate-example-SymmetricProperty.ttl": {
+   "blob": "4510295d10c6263f28103a18efad0c1a829d50f5",
+   "nt": "93de08099216cfd821ae8ae6df8426341827a98c25a2f4645e029ec405f787ca",
+   "statements": 39
+  },
+  "SPARQLRuleTemplate-missing-param.ttl": {
+   "blob": "1654a78e3e25a30085c4e3afb58012044d427f77",
+   "nt": "5fb3d84f3ac534e5ca42aacee8552c21bc20103b05bce9609746d37f231884eb",
+   "statements": 31
+  },
+  "SPARQLRuleTemplate-optional-param.ttl": {
+   "blob": "82b628b54511a8ad40c90533df3f4c83e62e405b",
+   "nt": "46635db6faea43450043669cc221fd2f1e979b3e946c04123f9de325c0a1e629",
+   "statements": 53
+  },
+  "TripleRule-cross-product.ttl": {
+   "blob": "f9e8239e76ae8fa0d826657981a74a10d9a040ef",
+   "nt": "a93322d65d205d20cb573b3451bf711f83d149f3946e35fc9021e5dcbe3c8741",
+   "statements": 63
+  },
+  "TripleRule-example-childCount.ttl": {
+   "blob": "d48545184f3cf8067253841e226ac9d78280e075",
+   "nt": "a461c4255f4efdbfa191b8fcd3139c6301edc7f0959e9862f8a8d4d9bbbf5383",
+   "statements": 32
+  },
+  "TripleRule-example-squares.ttl": {
+   "blob": "a3b34522ae179a4676d25adbe3994a35c1fb4849",
+   "nt": "8276c57fcf624956e728dea26f4aff9f499c5f1139730ddde0f8bb919a50c200",
+   "statements": 50
+  },
+  "TripleRule-failure.ttl": {
+   "blob": "bf90ee5c834bec61e8f49aad08aa72a0da2a51f0",
+   "nt": "b2db453b19695454a8c6fb3130f9d5674d98f788e8a93919fc07d83349999991",
+   "statements": 31
+  },
+  "TripleRule-global.ttl": {
+   "blob": "1125bdb9a4a71df8a98720656da81fd428f40690",
+   "nt": "cedba424a3a2d86438b864832da72d98a5fd18bd147f463e096906faaeec372d",
+   "statements": 41
+  },
+  "TripleRule-skips-ill-formed.ttl": {
+   "blob": "a3eb5368da512c3218d4ad3fc3ac51e9db7158e8",
+   "nt": "881ed109bff92ccb98e441a57fb4b8994f53382b6b9bcc5ae3bb221aa4001f15",
+   "statements": 41
+  },
+  "base-graph.ttl": {
+   "blob": "2c552878e2be6801d00c1109d90748c4ed7801be",
+   "nt": "5d208aae33cf2b4f635861555599d2d90483365592d2b0db4414cfe5dc99b0ca",
+   "statements": 40
+  },
+  "condition-shape-class-superclass.ttl": {
+   "blob": "a8762f85ef2b6340c88fd99f2537e822607de8d5",
+   "nt": "acf648639f3ba2917df11028bbb8be44c8eedcadc37b0abf13bc6cbd5603be6b",
+   "statements": 46
+  },
+  "deactivated-shape.ttl": {
+   "blob": "c6108b5b20da3f53e9cf772339fab5fc3afd924b",
+   "nt": "2c15d74b2cbd1327da390cc64d18afbfc7064e5322c5d82f1a673ecc7221ddac",
+   "statements": 27
+  },
+  "expectedPredicate-also-inferred.ttl": {
+   "blob": "57ac567e5a07d8d8ccc231bc70023e7e992b7ebe",
+   "nt": "e9c8a2da9f0a7fd66cecc35ab1ee5bc6f315499e695d859d754f5a37f4efde32",
+   "statements": 48
+  },
+  "expectedPredicate-example.ttl": {
+   "blob": "73d6952c28eb64466ea30507b0c75fe78fc020fa",
+   "nt": "bca96031dae85d3666de65707b7bd802da1678f11334021235b3549aba7c7aaf",
+   "statements": 60
+  },
+  "expectedPredicate-layers.ttl": {
+   "blob": "c18394a0bd14126e15bf9a8241bd6a3e65e269c3",
+   "nt": "362da01f9e7c0ca3783616d406d22e5eb8f672497ea1f8a55d4f979928c599ab",
+   "statements": 62
+  },
+  "global-symmetric.ttl": {
+   "blob": "18aa6a16c3ad24fa63fd471ec1ed1b67e60140c9",
+   "nt": "f3b6a602149a01283ae5225b6ee2a820acae057030f31e5b7bcfd675be409339",
+   "statements": 37
+  },
+  "layers-decimal.ttl": {
+   "blob": "833bd7a232d41a13cbf2e7db173682f463c5b9d5",
+   "nt": "b15d8ac07eb840d463d533d92b3c0e3ab811515a4d1733b35a0ea342c9ba036a",
+   "statements": 45
+  },
+  "layers-example-results.ttl": {
+   "blob": "8c2fd73613d37671f2fc4802a39abdcbb7cb9a6a",
+   "nt": "4fa9856cd659abdff74d9aa3005811acbc9eaa789e073ba4c83bd55cf5d0496c",
+   "statements": 16
+  },
+  "layers-example.ttl": {
+   "blob": "7db371444d308af4aace1ce8d29a5feb9a5d8911",
+   "nt": "5a658e79cc450c1b07a6f8d006166ea0439ea88c222c66021323e3f59ab43091",
+   "statements": 43
+  },
+  "manifest.ttl": {
+   "blob": "773e64173f351ac7352d12f5c89e951a53291300",
+   "nt": "f987d9021db40f71dc70d75567fc4551578beca44b4927de25bc3ed6fd99e60c",
+   "statements": 44
+  },
+  "multiple-rule-types.ttl": {
+   "blob": "f2d556874193d8871e98af871130f8bc308a8d2f",
+   "nt": "dc1790db4fe937536e3389b01d22861948a96fa4badc56d997a95d5f8c9a45f1",
+   "statements": 36
+  },
+  "rdfs/data-rdfs-domain-1.ttl": {
+   "blob": "3f82fc4806bb33b92a43be796327c5e8016b5f7f",
+   "nt": "0fe1e6f701bf65a5f88795b66671f4202db5b4a8891b05987cd208e2d6ba3462",
+   "statements": 2
+  },
+  "rdfs/data-rdfs-domain-2.ttl": {
+   "blob": "d26fa5c06fee89638bb7fa83c4720273bd56462c",
+   "nt": "f00c9d354f67b665122b2240bebcfc1acaf5ee3cc226c3ad6997b55cc6dde362",
+   "statements": 3
+  },
+  "rdfs/data-rdfs-range-1.ttl": {
+   "blob": "bd4e9e375527835bcd9a61336ab8b6f044fcdab6",
+   "nt": "c5565c87aa9006482e0e446786c4b1d9a7a8e80140124f76e678cc8ec1820739",
+   "statements": 2
+  },
+  "rdfs/data-rdfs-range-2.ttl": {
+   "blob": "0e7e3ba9926db32d01efaf7a220efe834750640a",
+   "nt": "1c538a7d4c743efbddf7dbc86e393612180b49f7b77205336e2cf4e3ce4b6284",
+   "statements": 3
+  },
+  "rdfs/data-rdfs-subclass-1.ttl": {
+   "blob": "cf4b20c557370c1bff04298680eaca361fecb3f8",
+   "nt": "2520d1c5d6fb71cb6d487945477a43f4103021f5803fab5c59efe13d49c28cfb",
+   "statements": 3
+  },
+  "rdfs/data-rdfs-subproperty-1.ttl": {
+   "blob": "cbb493de921bb2673850d518ee55154df09e9594",
+   "nt": "fab5d5a16425342b8778fe77fd3b400564e5d1ff8a79b269accf514b4400dbdd",
+   "statements": 3
+  },
+  "rdfs/manifest.ttl": {
+   "blob": "23368f0c2a4e4d60ca84a581f2754bdcaafc45ce",
+   "nt": "237a6cf689e85c46d0fab63d4d35be2b10a57a80efc1033699e8f14e01abc83f",
+   "statements": 7
+  },
+  "rdfs/rdfs-domain-1.ttl": {
+   "blob": "7e1909b550ea7b06c519f0e561dc487286e3b131",
+   "nt": "834050974aae10519d3139860df0a3d202d3347838032faef32cd6c2e5d4ee8f",
+   "statements": 20
+  },
+  "rdfs/rdfs-domain-2.ttl": {
+   "blob": "84b3227db62b5b1c6538d4d44a5b32b00f9dc416",
+   "nt": "35b2552b43a93a4de5371c2fa6a1a01fa1c032b0b8e5675effc4b88a6eb2b2d7",
+   "statements": 28
+  },
+  "rdfs/rdfs-range-1.ttl": {
+   "blob": "f278eb7d703fa1163d1b8d50b0adf9a7f6edb8b1",
+   "nt": "174ae2b2468e335e41a0eaf1cc230d73ca59328d843c4184c1c43df5dbf8981b",
+   "statements": 20
+  },
+  "rdfs/rdfs-range-2.ttl": {
+   "blob": "a2fef222cb348f300ac774b6059f237467a11677",
+   "nt": "43634121b111f91ce30977f32b61d55947c089fa3f0ac4c5d1f4ca42911153b7",
+   "statements": 28
+  },
+  "rdfs/rdfs-subclass-1.ttl": {
+   "blob": "62cd5e3a653df2eb46a92358a5467b62cdb2d360",
+   "nt": "153c369a06b338320c6dd6f3ddd9a8adbd579d925be5fa31b3b56967584d5002",
+   "statements": 36
+  },
+  "rdfs/rdfs-subproperty-1.ttl": {
+   "blob": "61f263efe29d48eb8903390aede963dd9080cabd",
+   "nt": "8b07406002d12e113400bcf4bd1769c2a9705a2af49f740e720465dd4b3e0317",
+   "statements": 36
+  },
+  "rdfs/rdfs.rules.ttl": {
+   "blob": "aa7f4a0ad872d9552c93184acbb1b53927aa844a",
+   "nt": "f03aa506c6c66767a17e60bae958bfc2cd6d2447997de2a64ff17ebb9d647616",
+   "statements": 22
+  },
+  "rdfs/rdfs1.ttl": {
+   "blob": "23bfa4118056ac4a64c0b081dcdab10d9acceef7",
+   "nt": "2d8cdd13a2ea3473070a96ea46c2b42ae882c55165bd24999f81d665250b4902",
+   "statements": 53
+  },
+  "rectangle-condition.ttl": {
+   "blob": "23bfa4118056ac4a64c0b081dcdab10d9acceef7",
+   "nt": "0bd73822ee9b4a89377203eac7cd79312b8b061f79ad0c812320915b6e8ebcbf",
+   "statements": 53
+  },
+  "rectangle-deactivated.ttl": {
+   "blob": "58a8a0912b6885442ea6100710aba852b3610a2b",
+   "nt": "76823d11280c3e112642e965c6816862e1cdba278166a9f41b97393acc792ff8",
+   "statements": 25
+  },
+  "rectangle-order.ttl": {
+   "blob": "1c40eb1661a543f6e1f0e0a087671afc5543b1c8",
+   "nt": "84342a619bd23bf7fad15e95b79a67c8ca2d976f76a90e45891a5a77b52ad170",
+   "statements": 46
+  },
+  "rectangle-prefixes.ttl": {
+   "blob": "044cfb1b19626597db3f1bb073321665fa09c04e",
+   "nt": "bb2d0ddd7d8cce0ca27ba0cddae85d20ff63e69f5657aa656709e5485b33527d",
+   "statements": 32
+  },
+  "rectangle-simple.ttl": {
+   "blob": "48a7b8f912e63eff1afacf90fa21e4ce54f4f1ec",
+   "nt": "ccfaf1cf552894a7cdb227568120f044fae80e76abab27f600ec4fcadfadbc48",
+   "statements": 32
+  },
+  "rule-order-visibility.ttl": {
+   "blob": "780db455eed2f29b42239ce601637995ba2daebd",
+   "nt": "ebed2b378602250a8cce9284dda10fde273c4c4137bb71004d104d20495f4c17",
+   "statements": 38
+  },
+  "ruleProcessor-unknown-at-rule.ttl": {
+   "blob": "ed69e805f00777fb9653b9f4dd0df72d5d68e3dc",
+   "nt": "3fdc6e153771efad01c100a2d86e7985533afc562f9945db44115bcc1c67c14e",
+   "statements": 26
+  },
+  "ruleProcessor-unknown-at-ruleset.ttl": {
+   "blob": "5f34b04e46e31528c4daaf51543470df9e77439c",
+   "nt": "9f208bb7d3a06271383616c3dde2fb65b2ea7420554f2f84e048ef502265eae4",
+   "statements": 28
+  },
+  "ruleProcessor-unknown-included.ttl": {
+   "blob": "d69c2e351e552b425f2a2aa0525ecd0c39f57f89",
+   "nt": "6f4f7cff970270c7e8ca20379bfb3382447fd1f1f80fb6e5b8c8ead9da1c955e",
+   "statements": 30
+  },
+  "rules-entailment-ruleset-and-all.ttl": {
+   "blob": "61bc0921a585199918cb414cd6734a8a0ae7c11d",
+   "nt": "622b9e1b111cfa4c14d7b2c43674311ba85e85fd75f66ba357f836aa08659c3f",
+   "statements": 39
+  },
+  "rules-entailment-ruleset-includes.ttl": {
+   "blob": "4f6fe41efb49cd106a786e4f1d72dc3a57325628",
+   "nt": "31602b59ee52ed6d99e2796f277a66ffd48b5c9fd0fc41032dce13d454a31cd2",
+   "statements": 40
+  },
+  "rules-entailment-ruleset-multiple.ttl": {
+   "blob": "61eb867bd5f8f63c1e5eff58b6b06d5be64e9246",
+   "nt": "6d7b3591d2ff715a44a667be78763a9e86ad07511ae7e71c2780f86676bbeb62",
+   "statements": 47
+  },
+  "rules-entailment-ruleset-validation.ttl": {
+   "blob": "7fbb3bca696c22eb7107715c1f063b6cce078684",
+   "nt": "7cdbb4395c0879b96a06cd13d2ea30e4b302a943600b1257059d985d82e23d4d",
+   "statements": 38
+  },
+  "rules-entailment-validation.ttl": {
+   "blob": "7f988bf78691af296ff45ffefea254365dbc8d6a",
+   "nt": "917ae61addda0653ac8109d44da82fe4e3985c5c08bee8361f1e03b7d6041123",
+   "statements": 30
+  },
+  "run-once-blank-node-feed.ttl": {
+   "blob": "63f2d69466096fe41f9bede40e0301b56b239f8f",
+   "nt": "70ac91e4bf5108855bad4e6f494a266d54d4af5a3449f61e424b40331a0373c7",
+   "statements": 92
+  },
+  "run-once-example.ttl": {
+   "blob": "2a8807205c1a73b1dbbd1b52b4f70348d381938f",
+   "nt": "064a4d2f5e504b4501e36dcb53077d1179e6fe3a16c41d78256f03e297951acd",
+   "statements": 211
+  },
+  "run-once-shared-shapes.ttl": {
+   "blob": "11f1b574fec596a46d897b6bfbfd6b77c6609631",
+   "nt": "4fb4b9012a0a6f7512752c6f14a666dff10532413b017b5312e6b1758d4028ed",
+   "statements": 36
+  },
+  "same-order.ttl": {
+   "blob": "eb5cc1c67bdb4c38023a73118fd3614abf78aaa9",
+   "nt": "f223ed02f740a3bb9166e83f3a6fd67e592a5a0871330d0fb225aebf6aabd60e",
+   "statements": 38
+  },
+  "temp-triples-example.ttl": {
+   "blob": "d36246827023b6a522c90e593aea2b06a1524c54",
+   "nt": "bccc680809cd228b85b0d4e2f360974444342c6e4b391a3053cecbac53356c0f",
+   "statements": 59
+  },
+  "unknown-rule-type.ttl": {
+   "blob": "2b57fcbd829f8573c5fd457ff6d7813d3a34311f",
+   "nt": "bd42e54508bc92e49bd9826da6e6f15b6e941cbb54ff08ee716681e5385e12ac",
+   "statements": 21
+  }
+ },
+ "source": {
+  "base": "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/",
+  "commit": "1dcbcbdf7bb5c8c887cca63bded4ef6666f8e439",
+  "directory": "shacl12-test-suite/tests/inference-rules",
+  "ref": "gh-pages",
+  "repository": "w3c/data-shapes",
+  "suite": "rules"
+ }
+}

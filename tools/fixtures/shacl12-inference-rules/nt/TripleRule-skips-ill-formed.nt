@@ -1,0 +1,41 @@
+<http://example.com/ns#> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ShapesGraph> .
+<http://example.com/ns#> <http://www.w3.org/ns/shacl#declare> _:b4 .
+<http://example.com/ns#A> <http://example.com/ns#predicates> "another literal"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#A> <http://example.com/ns#predicates> <http://example.com/ns#p> .
+<http://example.com/ns#A> <http://example.com/ns#predicates> _:b3 .
+<http://example.com/ns#A> <http://example.com/ns#subjects> "a literal"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#A> <http://example.com/ns#subjects> <http://example.com/ns#S> .
+<http://example.com/ns#A> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/ns#Thing> .
+<http://example.com/ns#ThingShape> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#NodeShape> .
+<http://example.com/ns#ThingShape> <http://www.w3.org/ns/shacl#rule> _:b2 .
+<http://example.com/ns#ThingShape> <http://www.w3.org/ns/shacl#targetClass> <http://example.com/ns#Thing> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/TripleRule-skips-ill-formed> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/TripleRule-skips-ill-formed> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Infer> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/TripleRule-skips-ill-formed> <http://www.w3.org/2000/01/rdf-schema#label> "Test that a triple rule skips combinations that would form ill-formed triples"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/TripleRule-skips-ill-formed> <http://www.w3.org/2000/01/rdf-schema#seeAlso> <https://www.w3.org/TR/shacl12-inference-rules/#TripleRule> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/TripleRule-skips-ill-formed> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b5 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/TripleRule-skips-ill-formed> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b1 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/TripleRule-skips-ill-formed> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#requires> <http://www.w3.org/ns/shacl-test#InferenceRules> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/TripleRule-skips-ill-formed> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> _:b6 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/TripleRule-skips-ill-formed> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://example.com/ns#S> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:b8 .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/TripleRule-skips-ill-formed> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b10 <http://www.w3.org/ns/shacl-node-expr#pathValues> <http://example.com/ns#subjects> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#TripleRule> .
+_:b2 <http://www.w3.org/ns/shacl#object> <http://example.com/ns#o> .
+_:b2 <http://www.w3.org/ns/shacl#predicate> _:b9 .
+_:b2 <http://www.w3.org/ns/shacl#subject> _:b10 .
+_:b3 <http://www.w3.org/2000/01/rdf-schema#comment> "a blank node"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b4 <http://www.w3.org/ns/shacl#namespace> "http://example.com/ns#"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b4 <http://www.w3.org/ns/shacl#prefix> "ex"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b5 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/TripleRule-skips-ill-formed> .
+_:b5 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/TripleRule-skips-ill-formed> .
+_:b6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:b0 .
+_:b6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b7 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://example.com/ns#o> .
+_:b7 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b8 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://example.com/ns#p> .
+_:b8 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:b7 .
+_:b9 <http://www.w3.org/ns/shacl-node-expr#pathValues> <http://example.com/ns#predicates> .

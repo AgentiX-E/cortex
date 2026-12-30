@@ -132,6 +132,14 @@ SUITES: dict[str, dict[str, str]] = {
         "base": "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/node-expr/",
         "fixture": "shacl12-node-expr",
     },
+    # The SHACL 1.2 inference-rules suite: `sht:Infer` entries that execute a shapes graph's rules
+    # (`sh:SPARQLRule`, `sh:TripleRule`, rule sets, layers) and compare the inferred triples, plus
+    # `sht:Validate` entries that check `sh:entailment` with `sh:RulesEntailment` or a rule set.
+    "rules": {
+        "prefix": "shacl12-test-suite/tests/inference-rules/",
+        "base": "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/",
+        "fixture": "shacl12-inference-rules",
+    },
 }
 DEFAULT_SUITE = "core"
 

@@ -41,7 +41,6 @@ import {
   RDF,
   iri,
   literal,
-  serializeNTriples,
   tripleTerm,
   type Iri,
   type Quad,
@@ -372,6 +371,50 @@ export function injectBindings(
   return { ok: true, query: rewritten, quads: [...data, ...extra] };
 }
 
+/** A core term as the RDF/JS-shaped value Oxigraph's `Store#add` accepts. */
+function oxValueOf(term: Term): Record<string, unknown> {
+  if (term.kind === 'iri') return { termType: 'NamedNode', value: term.value };
+  if (term.kind === 'blank') return { termType: 'BlankNode', value: term.label };
+  if (term.kind === 'triple') {
+    return {
+      termType: 'Quad',
+      value: '',
+      subject: oxValueOf(term.subject),
+      predicate: { termType: 'NamedNode', value: term.predicate.value },
+      object: oxValueOf(term.object),
+      graph: { termType: 'DefaultGraph', value: '' },
+    };
+  }
+  return {
+    termType: 'Literal',
+    value: term.value,
+    language: term.language ?? '',
+    direction: term.direction ?? '',
+    datatype: { termType: 'NamedNode', value: term.datatype },
+  };
+}
+
+const DEFAULT_GRAPH = { termType: 'DefaultGraph', value: '' } as const;
+
+/**
+ * Load quads into a store without a text round trip.
+ *
+ * `Store#load` parses N-Triples and scopes blank nodes to the load, minting fresh labels, so a
+ * blank node written out and read back would lose its identity. Adding quads directly keeps every
+ * blank node label exactly as the caller wrote it, which a rule engine that feeds derived triples
+ * back into the next query depends on.
+ */
+function addQuads(store: Store, quads: readonly Quad[]): void {
+  for (const quad of quads) {
+    store.add({
+      subject: oxValueOf(quad.s),
+      predicate: oxValueOf(quad.p),
+      object: oxValueOf(quad.o),
+      graph: DEFAULT_GRAPH,
+    } as never);
+  }
+}
+
 /** The `QueryPort` binding: quads in, core terms out, no hidden state. */
 export const sparqlQueryPort: QueryPort = (request: QueryRequest): QueryOutcome => {
   const maxRows = request.maxRows ?? DEFAULT_MAX_ROWS;
@@ -389,7 +432,7 @@ export const sparqlQueryPort: QueryPort = (request: QueryRequest): QueryOutcome 
       : injectBindings(request.query, request.bindings, request.data);
   if (!prepared.ok) return prepared;
   const store = new Store();
-  store.load(serializeNTriples(prepared.quads), { format: 'application/n-triples' });
+  addQuads(store, prepared.quads);
   let result: boolean | Map<string, OxTerm>[] | OxQuad[];
   try {
     result = store.query(prepared.query) as boolean | Map<string, OxTerm>[] | OxQuad[];

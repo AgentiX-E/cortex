@@ -1,0 +1,43 @@
+<http://example.com/ns#> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ShapesGraph> .
+<http://example.com/ns#> <http://www.w3.org/ns/shacl#declare> _:b0 .
+<http://example.com/ns#> <http://www.w3.org/ns/shacl#declare> _:b1 .
+<http://example.com/ns#> <http://www.w3.org/ns/shacl#declare> _:b4 .
+<http://example.com/ns#InitRule> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRule> .
+<http://example.com/ns#InitRule> <http://www.w3.org/ns/shacl#construct> "\n        CONSTRUCT {\n            :x1 :link :x2 .\n            :x2 :link :x3 .\n            :x3 :link :x4 .\n            :x4 :link :x5 .\n        }\n        WHERE {\n\n        }\n    "^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#InitRule> <http://www.w3.org/ns/shacl#runOnce> "true"^^<http://www.w3.org/2001/XMLSchema#boolean> .
+<http://example.com/ns#Rule1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRule> .
+<http://example.com/ns#Rule1> <http://www.w3.org/ns/shacl#construct> "\n        CONSTRUCT { ?a :connected ?b } WHERE { ?a :link ?b }\n    "^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#Rule1> <http://www.w3.org/ns/shacl#layer> "0"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.com/ns#Rule2> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRule> .
+<http://example.com/ns#Rule2> <http://www.w3.org/ns/shacl#construct> "\n        CONSTRUCT { ?a :connected ?b .} WHERE { ?a :connected/:connected ?b }\n    "^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#Rule2> <http://www.w3.org/ns/shacl#layer> "0"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.com/ns#RuleQ3> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRule> .
+<http://example.com/ns#RuleQ3> <http://www.w3.org/ns/shacl#construct> "\n        CONSTRUCT { :x1 :status \":x1 not connected to :x4\" } WHERE { FILTER NOT EXISTS { :x1 :connected :x4 } }\n    "^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#RuleQ3> <http://www.w3.org/ns/shacl#layer> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.com/ns#RuleQ4> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRule> .
+<http://example.com/ns#RuleQ4> <http://www.w3.org/ns/shacl#construct> "\n        CONSTRUCT { :x1 :status \":x1 is connected to :x4\" } WHERE { :x1 :connected :x4 }\n    "^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#RuleQ4> <http://www.w3.org/ns/shacl#layer> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.com/ns#RuleQ5> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRule> .
+<http://example.com/ns#RuleQ5> <http://www.w3.org/ns/shacl#construct> "\n        CONSTRUCT { :x1 :status \":x1 is not connected to :x5\" } WHERE { FILTER NOT EXISTS { :x1 :connected :x5 } }\n    "^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#RuleQ5> <http://www.w3.org/ns/shacl#layer> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<http://example.com/ns#RuleQ6> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRule> .
+<http://example.com/ns#RuleQ6> <http://www.w3.org/ns/shacl#construct> "\n        CONSTRUCT { :x1 :status \":x1 is connected to :x5\" } WHERE { :x1 :connected :x5 }\n    "^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#RuleQ6> <http://www.w3.org/ns/shacl#layer> "1"^^<http://www.w3.org/2001/XMLSchema#integer> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/layers-example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/layers-example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Infer> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/layers-example> <http://www.w3.org/2000/01/rdf-schema#label> "Test of sh:layer"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/layers-example> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b3 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/layers-example> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b2 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/layers-example> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#requires> <http://www.w3.org/ns/shacl-test#InferenceRules> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/layers-example> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/layers-example-results.ttl> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/layers-example> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/ns/shacl#namespace> "http://example.com/"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b0 <http://www.w3.org/ns/shacl#prefix> ""^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b1 <http://www.w3.org/ns/shacl#namespace> "http://www.w3.org/ns/shacl#"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b1 <http://www.w3.org/ns/shacl#prefix> "sh"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/layers-example> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b3 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/layers-example> .
+_:b3 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/layers-example> .
+_:b4 <http://www.w3.org/ns/shacl#namespace> "http://www.w3.org/1999/02/22-rdf-syntax-ns#"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b4 <http://www.w3.org/ns/shacl#prefix> "rdf"^^<http://www.w3.org/2001/XMLSchema#string> .

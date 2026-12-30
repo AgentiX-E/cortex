@@ -1,0 +1,39 @@
+<http://example.com/ns#> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ShapesGraph> .
+<http://example.com/ns#> <http://www.w3.org/ns/shacl#declare> _:b3 .
+<http://example.com/ns#John> <http://example.com/ns#marriedTo> <http://example.com/ns#Mary> .
+<http://example.com/ns#MarriedToRule> <http://example.com/ns#property> <http://example.com/ns#marriedTo> .
+<http://example.com/ns#MarriedToRule> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/ns#SymmetricPropertyRule> .
+<http://example.com/ns#OverlapsRule> <http://example.com/ns#property> <http://example.com/ns#overlaps> .
+<http://example.com/ns#OverlapsRule> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/ns#SymmetricPropertyRule> .
+<http://example.com/ns#SymmetricPropertyRule> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRuleTemplate> .
+<http://example.com/ns#SymmetricPropertyRule> <http://www.w3.org/2000/01/rdf-schema#label> "Symmetric property rule template"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#SymmetricPropertyRule> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://www.w3.org/ns/shacl#Rule> .
+<http://example.com/ns#SymmetricPropertyRule> <http://www.w3.org/ns/shacl#construct> "\n\t\tCONSTRUCT {\n\t\t\t?o $property ?s .\n\t\t}\n\t\tWHERE {\n\t\t\t?s $property ?o .\n\t\t}\n\t"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#SymmetricPropertyRule> <http://www.w3.org/ns/shacl#parameter> _:b0 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-SymmetricProperty> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-SymmetricProperty> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Infer> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-SymmetricProperty> <http://www.w3.org/2000/01/rdf-schema#label> "Test of a sh:SPARQLRuleTemplate as used in the spec"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-SymmetricProperty> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b6 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-SymmetricProperty> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b1 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-SymmetricProperty> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#requires> <http://www.w3.org/ns/shacl-test#InferenceRules> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-SymmetricProperty> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> _:b5 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-SymmetricProperty> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#Parameter> .
+_:b0 <http://www.w3.org/ns/shacl#description> "The property that shall be treated as symmetric."^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b0 <http://www.w3.org/ns/shacl#name> "property"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b0 <http://www.w3.org/ns/shacl#nodeKind> <http://www.w3.org/ns/shacl#IRI> .
+_:b0 <http://www.w3.org/ns/shacl#path> <http://example.com/ns#property> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-SymmetricProperty> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://example.com/ns#Mary> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:b4 .
+_:b3 <http://www.w3.org/ns/shacl#namespace> "http://example.com/ns#"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b3 <http://www.w3.org/ns/shacl#prefix> "ex"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://example.com/ns#marriedTo> .
+_:b4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:b7 .
+_:b5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:b2 .
+_:b5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b6 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-SymmetricProperty> .
+_:b6 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-SymmetricProperty> .
+_:b7 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://example.com/ns#John> .
+_:b7 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .

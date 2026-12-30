@@ -1,0 +1,69 @@
+<http://example.com/ns#> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ShapesGraph> .
+<http://example.com/ns#> <http://www.w3.org/ns/shacl#declare> _:b4 .
+<http://example.com/ns#InferValueViaMultiply> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#SPARQLRuleTemplate> .
+<http://example.com/ns#InferValueViaMultiply> <http://www.w3.org/2000/01/rdf-schema#comment> "\n\t\tA reusable rule type that computes the value of a target property from the value\n\t\tof a source property (at the same subject $this), using a multiplier.\n\t"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#InferValueViaMultiply> <http://www.w3.org/2000/01/rdf-schema#label> "Infer value via multiply"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#InferValueViaMultiply> <http://www.w3.org/2000/01/rdf-schema#subClassOf> <http://www.w3.org/ns/shacl#Rule> .
+<http://example.com/ns#InferValueViaMultiply> <http://www.w3.org/ns/shacl#construct> "\n\t\tCONSTRUCT {\n\t\t\t$this $targetProperty ?result .\n\t\t}\n\t\tWHERE {\n\t\t\t$this $sourceProperty ?baseValue .\n\t\t\tBIND (?baseValue * $multiplier AS ?result) .\n\t\t}\n\t"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#InferValueViaMultiply> <http://www.w3.org/ns/shacl#parameter> _:b5 .
+<http://example.com/ns#InferValueViaMultiply> <http://www.w3.org/ns/shacl#parameter> _:b8 .
+<http://example.com/ns#InferValueViaMultiply> <http://www.w3.org/ns/shacl#parameter> _:b9 .
+<http://example.com/ns#M1> <http://example.com/ns#meters> "2.0"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+<http://example.com/ns#M1> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/ns#Measurement> .
+<http://example.com/ns#Measurement-feet-rule> <http://example.com/ns#multiplier> "3.28084"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+<http://example.com/ns#Measurement-feet-rule> <http://example.com/ns#sourceProperty> <http://example.com/ns#meters> .
+<http://example.com/ns#Measurement-feet-rule> <http://example.com/ns#targetProperty> <http://example.com/ns#feet> .
+<http://example.com/ns#Measurement-feet-rule> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.com/ns#InferValueViaMultiply> .
+<http://example.com/ns#Measurement-feet> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#PropertyShape> .
+<http://example.com/ns#Measurement-feet> <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#decimal> .
+<http://example.com/ns#Measurement-feet> <http://www.w3.org/ns/shacl#path> <http://example.com/ns#feet> .
+<http://example.com/ns#Measurement-feet> <http://www.w3.org/ns/shacl#unit> "ft"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#Measurement-meters> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#PropertyShape> .
+<http://example.com/ns#Measurement-meters> <http://www.w3.org/ns/shacl#datatype> <http://www.w3.org/2001/XMLSchema#decimal> .
+<http://example.com/ns#Measurement-meters> <http://www.w3.org/ns/shacl#path> <http://example.com/ns#meters> .
+<http://example.com/ns#Measurement-meters> <http://www.w3.org/ns/shacl#unit> "m"^^<http://www.w3.org/2001/XMLSchema#string> .
+<http://example.com/ns#Measurement> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#ShapeClass> .
+<http://example.com/ns#Measurement> <http://www.w3.org/ns/shacl#property> <http://example.com/ns#Measurement-feet> .
+<http://example.com/ns#Measurement> <http://www.w3.org/ns/shacl#property> <http://example.com/ns#Measurement-meters> .
+<http://example.com/ns#Measurement> <http://www.w3.org/ns/shacl#rule> <http://example.com/ns#Measurement-feet-rule> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-Multiply> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#Manifest> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-Multiply> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl-test#Infer> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-Multiply> <http://www.w3.org/2000/01/rdf-schema#label> "Test of a sh:SPARQLRuleTemplate as used in the spec"^^<http://www.w3.org/2001/XMLSchema#string> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-Multiply> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#action> _:b3 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-Multiply> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#entries> _:b0 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-Multiply> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#requires> <http://www.w3.org/ns/shacl-test#InferenceRules> .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-Multiply> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#result> _:b10 .
+<https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-Multiply> <http://www.w3.org/2001/sw/DataAccess/tests/test-manifest#status> <http://www.w3.org/ns/shacl-test#approved> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-Multiply> .
+_:b0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://www.w3.org/2001/XMLSchema#decimal> .
+_:b1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:b6 .
+_:b10 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> _:b2 .
+_:b10 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b11 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://example.com/ns#feet> .
+_:b11 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:b7 .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://example.com/ns#M1> .
+_:b2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:b11 .
+_:b3 <http://www.w3.org/ns/shacl-test#dataGraph> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-Multiply> .
+_:b3 <http://www.w3.org/ns/shacl-test#shapesGraph> <https://w3c.github.io/data-shapes/shacl12-test-suite/tests/inference-rules/SPARQLRuleTemplate-example-Multiply> .
+_:b4 <http://www.w3.org/ns/shacl#namespace> "http://example.com/ns#"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b4 <http://www.w3.org/ns/shacl#prefix> "ex"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#Parameter> .
+_:b5 <http://www.w3.org/ns/shacl#description> "The property that shall be inferred from the base value."^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b5 <http://www.w3.org/ns/shacl#name> "target property"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b5 <http://www.w3.org/ns/shacl#nodeKind> <http://www.w3.org/ns/shacl#IRI> .
+_:b5 <http://www.w3.org/ns/shacl#path> <http://example.com/ns#targetProperty> .
+_:b6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> <http://www.w3.org/2001/XMLSchema#integer> .
+_:b6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b7 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> "6.56168"^^<http://www.w3.org/2001/XMLSchema#decimal> .
+_:b7 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .
+_:b8 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#Parameter> .
+_:b8 <http://www.w3.org/ns/shacl#description> "The property containing the base value."^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b8 <http://www.w3.org/ns/shacl#name> "source property"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b8 <http://www.w3.org/ns/shacl#nodeKind> <http://www.w3.org/ns/shacl#IRI> .
+_:b8 <http://www.w3.org/ns/shacl#path> <http://example.com/ns#sourceProperty> .
+_:b9 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://www.w3.org/ns/shacl#Parameter> .
+_:b9 <http://www.w3.org/ns/shacl#datatype> _:b1 .
+_:b9 <http://www.w3.org/ns/shacl#description> "The multiplier that is applied to the base value."^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b9 <http://www.w3.org/ns/shacl#name> "multiplier"^^<http://www.w3.org/2001/XMLSchema#string> .
+_:b9 <http://www.w3.org/ns/shacl#path> <http://example.com/ns#multiplier> .

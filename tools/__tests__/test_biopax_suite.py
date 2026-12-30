@@ -233,6 +233,7 @@ def test_non_biopax_samples_are_spread_over_fixture_families() -> None:
         'shacl-core',
         'shacl-sparql',
         'shacl12-core',
+        'shacl12-inference-rules',
         'shacl12-node-expr',
         'skos',
         'swrl',

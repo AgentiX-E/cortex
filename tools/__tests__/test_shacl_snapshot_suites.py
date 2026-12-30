@@ -31,21 +31,24 @@ def _load():
 
 def test_suites_have_distinct_fixtures_and_publication_bases() -> None:
     module = _load()
-    assert set(module.SUITES) == {'core', 'core12', 'sparql', 'nodeexpr'}
-    core, core12, sparql, nodeexpr = (
+    assert set(module.SUITES) == {'core', 'core12', 'sparql', 'nodeexpr', 'rules'}
+    core, core12, sparql, nodeexpr, rules = (
         module.SUITES['core'],
         module.SUITES['core12'],
         module.SUITES['sparql'],
         module.SUITES['nodeexpr'],
+        module.SUITES['rules'],
     )
     assert core['fixture'] == 'shacl-core'
     assert core12['fixture'] == 'shacl12-core'
     assert sparql['fixture'] == 'shacl-sparql'
     assert nodeexpr['fixture'] == 'shacl12-node-expr'
-    assert len({core['base'], core12['base'], sparql['base'], nodeexpr['base']}) == 4
+    assert rules['fixture'] == 'shacl12-inference-rules'
+    assert len({core['base'], core12['base'], sparql['base'], nodeexpr['base'], rules['base']}) == 5
     assert core12['prefix'] == 'shacl12-test-suite/tests/core/'
     assert sparql['prefix'] == 'data-shapes-test-suite/tests/sparql/'
     assert nodeexpr['prefix'] == 'shacl12-test-suite/tests/node-expr/'
+    assert rules['prefix'] == 'shacl12-test-suite/tests/inference-rules/'
     assert module.DEFAULT_SUITE == 'core'
 
 
@@ -55,6 +58,7 @@ def test_committed_fixtures_match_their_manifests() -> None:
     assert module.main(['--suite', 'core12']) == 0
     assert module.main(['--suite', 'sparql']) == 0
     assert module.main(['--suite', 'nodeexpr']) == 0
+    assert module.main(['--suite', 'rules']) == 0
 
 
 def test_sparql_fixture_carries_the_pre_binding_and_failure_cases() -> None:
@@ -125,3 +129,19 @@ def test_build_records_an_unparseable_source_file(tmp_path: Path, monkeypatch) -
     assert manifest['files'] == {}
     assert 'broken/broken.ttl' in manifest['unconvertible']
     assert 'unparseable broken/broken.ttl' in manifest['unconvertible']['broken/broken.ttl']['error']
+
+
+def test_rules_fixture_covers_the_inference_rules_suite_and_its_rdfs_subsuite() -> None:
+    module = _load()
+    fixture = module.ROOT / 'tools' / 'fixtures' / 'shacl12-inference-rules'
+    manifest = json.loads((fixture / 'manifest.json').read_text())
+    assert len(manifest['files']) == 59
+    assert 'unconvertible' not in manifest
+    assert manifest['source']['suite'] == 'rules'
+    assert manifest['source']['directory'] == 'shacl12-test-suite/tests/inference-rules'
+    # The fixture keeps the nested rdfs/ subsuite and both expectations an `sht:Infer` entry can
+    # carry: a list of triples and a `sht:Failure` marker.
+    assert (fixture / 'source' / 'rdfs' / 'rdfs.rules.ttl').exists()
+    assert (fixture / 'nt' / 'rdfs' / 'rdfs.rules.nt').exists()
+    failure = (fixture / 'nt' / 'rectangle-deactivated.nt').read_text()
+    assert 'shacl-test#Infer' in failure

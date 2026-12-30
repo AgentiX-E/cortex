@@ -531,3 +531,58 @@ function over evaluated argument values, and section 6 lets a shapes graph decla
   `sh:values` validation integration; `ontology-hashes.test.ts` (3 tests) checks the four added
   digests against RFC/NIST vectors and `node:crypto`. `tools/shacl-node-expr-conformance-baseline.json`
   pins the full 284/284 reading under `guard:shacl`.
+
+## 14. SHACL 1.2 inference rules (round 221)
+
+The inference-rules draft defines how a shapes graph derives triples from a data graph before or
+during evaluation: `sh:SPARQLRule` and `sh:TripleRule` nodes linked from shapes by `sh:rule` or
+standing alone as global rules, scheduled by `sh:layer`, `sh:order` and `sh:runOnce`, grouped into
+`sh:RuleSet`s and run under `sh:entailment`. The official
+`shacl12-test-suite/tests/inference-rules/` snapshot (59 files including the nested `rdfs/`
+subsuite, commit `1dcbcbdf7bb5`, digest `c8f79094352491dd`) now reads cases 49, runnable 40,
+partial 40/40, full 40/40, blocked 9, failed 0.
+
+- **Rules graph.** `readShapesGraph` publishes global rules as `ShapesGraph.rules` and `sh:RuleSet`
+  declarations as `ShapesGraph.ruleSets` (`hasRule`, transitive `includesRuleSet`, a
+  `sh:ruleProcessor` recorded as a set problem). A rule node is read from `sh:rule` objects and from
+  `rdf:type sh:SPARQLRule|sh:TripleRule` subjects no shape links; those nodes are removed from the
+  shape-root walk so their `sh:construct`/`sh:prefixes`/`sh:predicate` triples are interpreted
+  instead of being reported unread. `sh:condition` shares one closure helper with shapes: a condition
+  that is a shape and a class expands to its `rdfs:subClassOf` superclass shapes as well. Prefixes
+  declared by a `sh:ShapesGraph` or `sh:RulesGraph` node (`sh:declare`) are visible to every rule.
+- **Triple rules.** Each of `sh:subject`/`sh:predicate`/`sh:object` is at most one node expression;
+  a missing position defaults to the current focus node's singleton list (empty for a global rule),
+  and the rule infers every well-formed cross-product combination (IRI/blank subject, IRI
+  predicate). An expression evaluation failure or block is a rule failure; more than one value for a
+  position is a rule problem.
+- **Schedule.** Rules are grouped by `sh:layer` (ascending numeric, decimals included) and within a
+  layer by `sh:order` (ascending). All rules of one order read one snapshot, and their inferred
+  triples merge only after the group ran; later orders in the same iteration see them. `sh:runOnce`
+  rules execute once per focus node before the iterating loop, so a rule that mints a blank node
+  cannot grow forever; iterating rules repeat until no new triple appears, bounded at 32 passes with
+  a named failure. Focus nodes of a shape rule are the target nodes of every non-deactivated shape
+  linking it, deduplicated, filtered by every `sh:condition`; a deactivated shape or rule is skipped.
+  The base graph is never modified: `executeRules(data, shapes, options)` returns `{ inferred,
+  failures }`, and `validateShapes` appends the inferred triples before validation under
+  `sh:entailment sh:RulesEntailment` or a named `sh:RuleSet` (naming both runs every rule).
+- **Conformance reading.** `sht:Infer` entries are read with three `mf:result` forms: an RDF list of
+  triple lists (empty list included), `sht:Failure` (any rule failure satisfies it) and an IRI naming
+  another fixture file whose quads are the expected triples. Inferred graphs are compared as sets up
+  to a bijection of blank-node labels, so a rule that mints a chain head or link is judged by graph
+  shape rather than by label; triple terms are compared recursively. A case that uses a construct
+  this build does not implement is blocked with the construct named, not counted passed or failed:
+  4 `sh:SPARQLRuleTemplate` cases, 3 `sh:expectedPredicate` cases, 1 `urn:graph:base` named-graph
+  case and 1 `sh:tempTriple` case.
+- **Engine identity.** The playground's `sparqlQueryPort` now adds quads to Oxigraph through
+  `store.add` rather than an N-Triples text round trip, because `store.load` scopes blank nodes to
+  the parse and mints fresh labels: a blank node handed back into the next rule iteration would
+  lose its identity and a fixpoint-seeking rule would never converge. The `run-once-blank-node-feed`
+  case is the regression that pins this.
+- **Tests and gates.** `ontology-rules.test.ts` (23 tests) covers triple-rule cross-products and
+  ill-formed combinations, defaults, expression failures, layers/orders/same-order snapshots,
+  `runOnce`, focus dedupe and condition superclasses, global rules, implicit prefixes, rule-set
+  selection and transitive includes, rule processors, refused/non-CONSTRUCT queries, the fixpoint
+  bound, `validateShapes` entailment regimes, and the `sht:Infer` reader including blank-node
+  isomorphism, triple terms, result files and every blocked family. `tools/shacl-inference-rules-
+  conformance-baseline.json` pins the 40/40 reading under `guard:shacl`; the core `./ontology`
+  bundle moves 98,752 → 100,985 B gzip (+2,233 B).
