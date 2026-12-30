@@ -973,6 +973,46 @@ field renders the page, and any other value is 400 `format must be "json", "turt
 "jsonld"`. A refused shapes graph or a batch with nothing validated answers 422 `batch validation
 report refused: …`. The form carries a `format` select with those four choices.
 
+### Per-file progress streams
+
+A batch of twelve files is not one step, and `readBatch`, `batchConvert` and `readValidationBatch`
+take an optional `onProgress` callback that fires two events per file in batch order:
+`{ index, total, fileName, phase: 'start' }` before the file is read, converted or validated and
+`{ index, total, fileName, phase: 'done', ok }` after, with `ok` the file's own verdict (`true`
+when the file was accepted, converted or validated; `false` when it was refused, converted to the
+wrong kind or failed to decode). A shapes upload that fails to decode ends a validation batch
+before any data file starts, so no progress event is emitted for that batch. The callbacks never
+change a reading: the return values of all three readers are the same with or without one.
+
+The six batch routes (`POST /batch`, `/batch-convert`, `/batch-validate` and their `/api/`
+counterparts) answer the same request as a Server-Sent Events stream when the client sends
+`Accept: text/event-stream` (the type may be one of several accepted media types, with optional
+parameters):
+
+```
+data: {"index":1,"total":2,"fileName":"good.ttl","phase":"start"}
+
+data: {"index":1,"total":2,"fileName":"good.ttl","phase":"done","ok":true}
+
+data: {"phase":"complete","reading":{…}}
+
+```
+
+The response is `text/event-stream; charset=utf-8`, `Cache-Control: no-cache` and
+`X-Accel-Buffering: no`; frames are written as each file starts and finishes, so a client sees the
+batch progress before the last file is done, and the response closes after the single `complete`
+frame carrying the whole reading (the same object the JSON route returns under its key). A
+validation batch whose shapes upload fails answers with a single `complete` frame whose reading has
+`ok: false` and the shapes refusals.
+
+Two combinations are refused with a 400 before anything streams: a progress stream and an archive
+download together (`a progress stream cannot be combined with an archive`) on the convert routes,
+and a progress stream and a `format` export together (`a progress stream cannot be combined with a
+"format" export`) on `POST /batch-validate`. A request without `Accept: text/event-stream` gets
+exactly the HTML, JSON or attachment answer it always got. The browser pages stay script-free
+(`default-src 'none'`, `script-src 'none'`), so the stream is the API surface for a CLI or a script
+client rather than a page script.
+
 ## Scoped credentials, tenant marking and rate limits
 
 `PortalCredential` carries two optional fields. `scopes` (`'read'` / `'write'` / `'decide'`,

@@ -127,7 +127,7 @@ export const IMPLEMENTED_COMPONENTS = [
   'sh:SPARQLConstraintComponent',
 ] as const;
 
-export type ConstraintComponent = (typeof IMPLEMENTED_COMPONENTS)[number];
+export type ConstraintComponent = (typeof IMPLEMENTED_COMPONENTS)[number] | string;
 
 /**
  * A severity: one of the three the specification names, or a custom IRI.
@@ -247,7 +247,37 @@ type ConstraintCore =
   | {
       readonly component: 'sh:SPARQLConstraintComponent';
       readonly sparql: SparqlConstraint;
+    }
+  | {
+      readonly component: 'sh:CustomConstraintComponent';
+      readonly componentIri: string;
+      readonly customBindings: readonly CustomBinding[];
+      readonly customValidator: CustomValidator;
     };
+
+type CustomBinding = { readonly name: string; readonly value: Term };
+
+type CustomValidator = {
+  readonly form: 'ask' | 'select';
+  readonly query: string;
+  readonly message?: string;
+  readonly problem?: string;
+};
+
+type CustomParameterDecl = {
+  readonly name: string;
+  readonly path: string;
+  readonly optional: boolean;
+};
+
+type CustomComponent = {
+  readonly iri: string;
+  readonly parameters: readonly CustomParameterDecl[];
+  readonly validator?: CustomValidator;
+  readonly nodeValidator?: CustomValidator;
+  readonly propertyValidator?: CustomValidator;
+  readonly problem?: string;
+};
 
 /**
  * One SPARQL-based constraint (`sh:sparql`), with prefix declarations already folded into
@@ -424,7 +454,7 @@ const severityOf = readSeverity;
 export function readComponent(term: Term | undefined): ConstraintComponent | undefined {
   if (term === undefined || term.kind !== 'iri') return undefined;
   const local = localName(term, SHACL);
-  if (local === undefined) return undefined;
+  if (local === undefined) return term.value;
   const prefixed = `sh:${local}`;
   return (IMPLEMENTED_COMPONENTS as readonly string[]).includes(prefixed)
     ? (prefixed as ConstraintComponent)
@@ -472,32 +502,13 @@ export const UNREAD_FAMILIES: ReadonlyMap<string, string> = new Map([
 ]);
 
 /**
- * The predicates a graph states to declare or use a custom constraint component (SHACL-SPARQL
- * section 6: `sh:parameter`, `sh:validator`, `sh:nodeValidator`, `sh:propertyValidator`, and the
- * `sh:ask` validator bodies they point at, plus the `sh:optional` flag on a parameter).
- *
- * They are checked over the whole shapes graph rather than per shape because a component is not a
- * shape: its declaration node carries `rdf:type sh:ConstraintComponent` and is reached by no shape
- * walk. Reported graph-wide, once per stating node.
- */
-const CUSTOM_COMPONENT_PREDICATES: ReadonlyMap<string, string> = new Map([
-  ['parameter', 'custom constraint components are not implemented'],
-  ['validator', 'custom constraint components are not implemented'],
-  ['nodeValidator', 'custom constraint components are not implemented'],
-  ['propertyValidator', 'custom constraint components are not implemented'],
-  ['ask', 'SPARQL-based constraint components with ASK validators are not implemented'],
-  ['optional', 'custom constraint components are not implemented'],
-  ['labelTemplate', 'custom constraint components are not implemented'],
-]);
-
-/**
  * One unread predicate, named with what reading it would have required.
  *
  * Naming the family is the difference between a caller who knows their file was read partially and
  * one who reads "not interpreted" and goes looking for a typo.
  */
 function unreadPredicate(property: string): string {
-  const requirement = UNREAD_FAMILIES.get(property) ?? CUSTOM_COMPONENT_PREDICATES.get(property);
+  const requirement = UNREAD_FAMILIES.get(property);
   return requirement === undefined
     ? `sh:${property} (not interpreted)`
     : `sh:${property} (${requirement})`;
@@ -577,6 +588,161 @@ type Draft = {
   readonly properties: Shape[];
 };
 
+const RESERVED_PARAMETER_NAMES: ReadonlySet<string> = new Set([
+  'this',
+  'shapesGraph',
+  'currentShape',
+  'path',
+  'PATH',
+  'value',
+]);
+
+/** The parameter name of a parameter path IRI: the local name after the last `#`, `/` or `:`. */
+function parameterName(path: string): string | undefined {
+  const cut = Math.max(path.lastIndexOf('#'), path.lastIndexOf('/'), path.lastIndexOf(':'));
+  const name = path.slice(cut + 1);
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) return undefined;
+  if (RESERVED_PARAMETER_NAMES.has(name)) return undefined;
+  return name;
+}
+
+function firstSortedTerm(terms: readonly Term[]): Term | undefined {
+  return [...terms].sort((left, right) => codePointCompare(termKey(left), termKey(right)))[0];
+}
+
+/**
+ * Read one SHACL-SPARQL validator node (`sh:SPARQLAskValidator` or `sh:SPARQLSelectValidator`).
+ *
+ * A validator is a node with a `sh:ask` (ASK) or `sh:select` (SELECT) query, its `sh:prefixes`
+ * resolved the same way as a `sh:sparql` constraint's. Every malformed form keeps the node as a
+ * validator with a named `problem`, so a shape using it reports a failure rather than silently
+ * losing the check.
+ */
+function readCustomValidator(
+  index: QuadIndex,
+  term: Term,
+  form: 'ask' | 'select',
+): CustomValidator {
+  const blank: CustomValidator = { form, query: '' };
+  if (term.kind === 'literal' || term.kind === 'triple') {
+    return { ...blank, problem: 'the validator is not a node' };
+  }
+  const expectedClass =
+    form === 'ask' ? `${SHACL}SPARQLAskValidator` : `${SHACL}SPARQLSelectValidator`;
+  if (!isInstance(index, term, expectedClass)) {
+    return {
+      ...blank,
+      problem: `the validator is not a SPARQL ${form === 'ask' ? 'ASK' : 'SELECT'} validator`,
+    };
+  }
+  const property = form === 'ask' ? 'ask' : 'select';
+  const queries = index.objectsOf(term, iri(`${SHACL}${property}`));
+  if (queries.length !== 1) {
+    return { ...blank, problem: `the validator needs exactly one sh:${property}` };
+  }
+  const queryTerm = queries[0] as Term;
+  if (queryTerm.kind !== 'literal') {
+    return { ...blank, problem: `sh:${property} is not a literal` };
+  }
+  const prefixes = prefixDeclarations(index, term);
+  if (!prefixes.ok) return { ...blank, query: queryTerm.value, problem: prefixes.problem };
+  const query =
+    prefixes.lines.length === 0
+      ? queryTerm.value
+      : `${prefixes.lines.join('\n')}\n${queryTerm.value}`;
+  const violation = sparqlProblem(query);
+  const messageTerm = index.objectsOf(term, iri(`${SHACL}message`))[0];
+  const message =
+    messageTerm !== undefined && messageTerm.kind === 'literal' ? messageTerm.value : undefined;
+  return {
+    form,
+    query,
+    ...(message === undefined ? {} : { message }),
+    ...(violation === undefined ? {} : { problem: violation }),
+  };
+}
+
+/**
+ * Discover the SPARQL-based custom constraint components declared in a shapes graph
+ * (SHACL-SPARQL section 6).
+ *
+ * A component is a SHACL instance of `sh:ConstraintComponent`; its parameters are `sh:parameter`
+ * nodes with an IRI `sh:path` (optional when `sh:optional true`), and its validators are `sh:validator`
+ * (ASK for both shape kinds), `sh:nodeValidator` (SELECT, node shapes) and `sh:propertyValidator`
+ * (SELECT, property shapes). Parameter declaration nodes are returned so the shape walk does not
+ * mistake them for property shapes just because they carry `sh:path`.
+ */
+function discoverCustomComponents(index: QuadIndex): {
+  readonly components: readonly CustomComponent[];
+  readonly parameterNodes: ReadonlySet<string>;
+} {
+  const componentNodes = new Map<string, Term>();
+  for (const quadruple of index.match({ p: RDF_TYPE })) {
+    const term = quadruple.o;
+    if (term.kind !== 'iri') continue;
+    if (isInstance(index, quadruple.s, `${SHACL}ConstraintComponent`))
+      componentNodes.set(termKey(quadruple.s), quadruple.s);
+  }
+  const parameterNodes = new Set<string>();
+  const components: CustomComponent[] = [];
+  for (const [key, node] of [...componentNodes.entries()].sort((left, right) =>
+    codePointCompare(left[0], right[0]),
+  )) {
+    const parameters: CustomParameterDecl[] = [];
+    const names = new Set<string>();
+    let problem: string | undefined;
+    for (const parameter of index.objectsOf(node, iri(`${SHACL}parameter`))) {
+      parameterNodes.add(termKey(parameter));
+      const pathTerm = index.objectsOf(parameter, iri(`${SHACL}path`))[0];
+      if (pathTerm === undefined || pathTerm.kind !== 'iri') {
+        problem ??= 'a parameter declaration has no IRI sh:path';
+        continue;
+      }
+      const name = parameterName(pathTerm.value);
+      if (name === undefined) {
+        problem ??= `parameter ${pathTerm.value} is not a valid variable name`;
+        continue;
+      }
+      if (names.has(name)) {
+        problem ??= `two parameters of ${node.kind === 'iri' ? node.value : key} use the name ${name}`;
+        continue;
+      }
+      names.add(name);
+      const optional = isTrue(index.objectsOf(parameter, iri(`${SHACL}optional`))[0]);
+      parameters.push({ name, path: pathTerm.value, optional });
+    }
+    if (parameters.length === 0) problem ??= 'a constraint component needs at least one parameter';
+    else if (parameters.every((parameter) => parameter.optional)) {
+      problem ??= 'a constraint component needs at least one non-optional parameter';
+    }
+    const validatorTerm = firstSortedTerm(index.objectsOf(node, iri(`${SHACL}validator`)));
+    const nodeValidatorTerm = firstSortedTerm(index.objectsOf(node, iri(`${SHACL}nodeValidator`)));
+    const propertyValidatorTerm = firstSortedTerm(
+      index.objectsOf(node, iri(`${SHACL}propertyValidator`)),
+    );
+    const validator =
+      validatorTerm === undefined ? undefined : readCustomValidator(index, validatorTerm, 'ask');
+    const nodeValidator =
+      nodeValidatorTerm === undefined
+        ? undefined
+        : readCustomValidator(index, nodeValidatorTerm, 'select');
+    const propertyValidator =
+      propertyValidatorTerm === undefined
+        ? undefined
+        : readCustomValidator(index, propertyValidatorTerm, 'select');
+    const iriValue = node.kind === 'iri' ? node.value : key;
+    components.push({
+      iri: iriValue,
+      parameters,
+      ...(validator === undefined ? {} : { validator }),
+      ...(nodeValidator === undefined ? {} : { nodeValidator }),
+      ...(propertyValidator === undefined ? {} : { propertyValidator }),
+      ...(problem === undefined ? {} : { problem }),
+    });
+  }
+  return { components, parameterNodes };
+}
+
 /**
  * Reads a shapes graph out of RDF.
  *
@@ -590,6 +756,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   const ignored = new Set<string>();
   const drafts = new Map<string, Draft>();
   const notes = reifierNotes(index);
+  const { components, parameterNodes } = discoverCustomComponents(index);
 
   const parse = (node: Term): Draft => {
     const key = termKey(node);
@@ -600,7 +767,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     // ordinary recursive shape and must terminate.
     const draft: Draft = { id: key, targets: [], constraints: [], conditions: [], properties: [] };
     drafts.set(key, draft);
-    fill(index, node, draft, ignored, parse, notes);
+    fill(index, node, draft, ignored, parse, notes, components);
     return draft;
   };
 
@@ -624,26 +791,21 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     if (local === 'NodeShape' || local === 'PropertyShape' || local === 'ShapeClass')
       roots.add(termKey(quadruple.s));
   }
+  // A subject of a custom component parameter is a shape by the specification's syntax rule, even
+  // when it declares no target; it may be referenced by `sh:node` or another constraint.
+  for (const component of components) {
+    for (const parameter of component.parameters) {
+      for (const quadruple of index.match({ p: iri(parameter.path) }))
+        roots.add(termKey(quadruple.s));
+    }
+  }
+  for (const key of parameterNodes) roots.delete(key);
   const termOf = new Map<string, Term>();
   for (const quadruple of index.quads) termOf.set(termKey(quadruple.s), quadruple.s);
   for (const key of [...roots].sort(codePointCompare)) {
     // No `undefined` arm: every root is a key of `termOf` by construction, since both are built from
     // the subjects of the same quads. A branch no graph can reach is a branch no test can cover.
     parse(termOf.get(key) as Term);
-  }
-
-  // Custom constraint components (SHACL-SPARQL section 6) live on nodes that are not shapes, so
-  // the per-shape census never visits them. A graph that declares a validator or a parameter is
-  // asking for a reading this layer does not have; reporting it graph-wide is the difference
-  // between a blocked case and a case that runs with the component silently ignored.
-  for (const [name, requirement] of CUSTOM_COMPONENT_PREDICATES) {
-    for (const quadruple of index.match({ p: iri(`${SHACL}${name}`) })) {
-      const key = termKey(quadruple.s);
-      const already = [...ignored].some(
-        (entry) => entry.startsWith(`sh:${name} (`) && entry.endsWith(` on ${key}`),
-      );
-      if (!already) ignored.add(`sh:${name} (${requirement}) on ${key}`);
-    }
   }
 
   const shapes = [...drafts.values()]
@@ -1090,6 +1252,7 @@ function fill(
   ignored: Set<string>,
   parse: (node: Term) => Draft,
   notes: ReifierNotes,
+  components: readonly CustomComponent[],
 ): void {
   const consumed = new Set<string>();
   const read: Reader = (property) => {
@@ -1623,6 +1786,37 @@ function fill(
     });
   }
 
+  // A shape uses a custom constraint component when it supplies every mandatory parameter. The
+  // selected validator follows section 6.2.3: node shapes prefer `sh:nodeValidator`, property
+  // shapes prefer `sh:propertyValidator`, and both fall back to `sh:validator`. A component with no
+  // suitable validator is ignored, as the specification requires.
+  for (const component of components) {
+    const bindings: CustomBinding[] = [];
+    let applicable = component.parameters.length > 0;
+    for (const parameter of component.parameters) {
+      const values = index.objectsOf(node, iri(parameter.path));
+      if (values.length === 0) {
+        if (parameter.optional) continue;
+        applicable = false;
+        break;
+      }
+      bindings.push({ name: parameter.name, value: values[0] as Term });
+    }
+    if (!applicable) continue;
+    const chosen =
+      draft.path === undefined
+        ? (component.nodeValidator ?? component.validator)
+        : (component.propertyValidator ?? component.validator);
+    if (chosen === undefined) continue;
+    const problem = component.problem ?? chosen.problem;
+    draft.constraints.push({
+      component: 'sh:CustomConstraintComponent',
+      componentIri: component.iri,
+      customBindings: bindings.sort((left, right) => codePointCompare(left.name, right.name)),
+      customValidator: problem === undefined ? chosen : { ...chosen, problem },
+    });
+  }
+
   for (const child of read('property')) {
     const propertyKey = tripleKey(node, iri(`${SHACL}property`), child);
     if (notes.get(propertyKey)?.some((note) => note.deactivated === true) === true) continue;
@@ -1648,7 +1842,11 @@ function fill(
   // deactivate that constraint or override its message and severity while the shape stays active.
   const annotated: Constraint[] = [];
   for (const constraint of draft.constraints) {
-    const parameter = COMPONENT_PARAMETER[constraint.component];
+    const parameter: string | undefined = COMPONENT_PARAMETER[constraint.component];
+    if (parameter === undefined) {
+      annotated.push(constraint);
+      continue;
+    }
     const value = index.objectsOf(node, iri(`${SHACL}${parameter}`))[0];
     const note =
       value === undefined
@@ -1703,7 +1901,7 @@ const NODE_KINDS: ReadonlyMap<string, readonly NodeKind[]> = new Map<string, rea
  * The primary SHACL parameter each constraint is read from, so a reifier on that parameter triple
  * can carry `sh:message` / `sh:severity` / `sh:deactivated` for that constraint alone.
  */
-const COMPONENT_PARAMETER: Readonly<Record<ConstraintComponent, string>> = {
+const COMPONENT_PARAMETER: Readonly<Record<string, string>> = {
   'sh:MinCountConstraintComponent': 'minCount',
   'sh:MaxCountConstraintComponent': 'maxCount',
   'sh:DatatypeConstraintComponent': 'datatype',
@@ -2194,6 +2392,146 @@ function evaluateSparql(
   return results;
 }
 
+/**
+ * Evaluate one custom constraint component (SHACL-SPARQL section 6).
+ *
+ * ASK validators pre-bind `?value` for each value node and fail when the query returns false;
+ * SELECT validators pre-bind `?this` (and every parameter) once and fail for each returned row.
+ * Both share the `sh:sparql` result mapping: `?value` falls back to the focus node for node shapes
+ * and stays absent for property shapes, `?path` overrides the shape's path, and every refused or
+ * mistyped query enters `failures` rather than disappearing.
+ */
+function evaluateCustom(
+  context: Context,
+  shape: Shape,
+  focus: Term,
+  values: readonly Term[],
+  constraint: Extract<Constraint, { readonly component: 'sh:CustomConstraintComponent' }>,
+  severity: ShapeSeverity,
+  shapeMessage: string | undefined,
+  resultPath: string | undefined,
+): ValidationResult[] {
+  const validator = constraint.customValidator;
+  if (validator.problem !== undefined) {
+    addFailure(
+      context,
+      `sh:custom constraint ${constraint.componentIri} on ${shape.id}: ${validator.problem}`,
+    );
+    return [];
+  }
+  const port = context.queryPort;
+  if (port === undefined) {
+    addFailure(
+      context,
+      `sh:custom constraint ${constraint.componentIri} on ${shape.id} was not evaluated: no query port is bound`,
+    );
+    return [];
+  }
+  const shared: Record<string, Term> = { this: focus };
+  for (const binding of constraint.customBindings) shared[binding.name] = binding.value;
+  const results: ValidationResult[] = [];
+  const rowMessage = (
+    template: string | undefined,
+    row: Record<string, Term>,
+  ): string | undefined => {
+    if (template !== undefined) return formatMessage(template, row);
+    return shapeMessage;
+  };
+  if (validator.form === 'ask') {
+    for (const value of values) {
+      const outcome = port({
+        query: validator.query,
+        data: context.index.quads,
+        maxRows: SHACL_SPARQL_MAX_ROWS,
+        bindings: { ...shared, value },
+      });
+      if (!outcome.ok) {
+        addFailure(
+          context,
+          `sh:custom constraint ${constraint.componentIri} on ${shape.id} was refused (${outcome.code}): ${outcome.detail}`,
+        );
+        continue;
+      }
+      if (outcome.kind !== 'ask') {
+        addFailure(
+          context,
+          `sh:custom constraint ${constraint.componentIri} on ${shape.id} returned ${outcome.kind} rather than ASK`,
+        );
+        continue;
+      }
+      if (outcome.boolean) continue;
+      const row: Record<string, Term> = { ...shared, value };
+      const message = rowMessage(validator.message, row);
+      results.push({
+        focusNode: focus,
+        ...(resultPath === undefined ? {} : { resultPath }),
+        sourceConstraintComponent: constraint.componentIri,
+        sourceShape: shape.id,
+        severity,
+        value,
+        ...(message === undefined ? {} : { message }),
+      });
+    }
+    return results;
+  }
+  let query = validator.query;
+  if (shape.path !== undefined) {
+    const pathText = renderSparqlPath(shape.path);
+    query = query.replace(
+      /(^|[^A-Za-z0-9_$?])[$?]PATH\b/g,
+      (_whole, lead: string) => `${lead}${pathText}`,
+    );
+  } else if (/[$?]PATH\b/.test(query)) {
+    addFailure(
+      context,
+      `sh:custom constraint ${constraint.componentIri} on ${shape.id}: the query uses $PATH but the shape has no path`,
+    );
+    return [];
+  }
+  const outcome = port({
+    query,
+    data: context.index.quads,
+    maxRows: SHACL_SPARQL_MAX_ROWS,
+    bindings: shared,
+  });
+  if (!outcome.ok) {
+    addFailure(
+      context,
+      `sh:custom constraint ${constraint.componentIri} on ${shape.id} was refused (${outcome.code}): ${outcome.detail}`,
+    );
+    return [];
+  }
+  if (outcome.kind !== 'select') {
+    addFailure(
+      context,
+      `sh:custom constraint ${constraint.componentIri} on ${shape.id} returned ${outcome.kind} rather than SELECT`,
+    );
+    return [];
+  }
+  for (const row of outcome.rows) {
+    const focusNode = row['this'] ?? focus;
+    const pathTerm = row['path'];
+    const rowPath = pathTerm !== undefined && pathTerm.kind === 'iri' ? pathTerm.value : resultPath;
+    const value = row['value'] ?? (shape.path === undefined ? focus : undefined);
+    const messageTerm = row['message'];
+    const combined: Record<string, Term> = { ...shared, ...row };
+    const message =
+      messageTerm !== undefined && messageTerm.kind === 'literal'
+        ? messageTerm.value
+        : rowMessage(validator.message, combined);
+    results.push({
+      focusNode,
+      ...(rowPath === undefined ? {} : { resultPath: rowPath }),
+      sourceConstraintComponent: constraint.componentIri,
+      sourceShape: shape.id,
+      severity,
+      ...(value === undefined ? {} : { value }),
+      ...(message === undefined ? {} : { message }),
+    });
+  }
+  return results;
+}
+
 function evaluateShape(
   context: Context,
   shape: Shape,
@@ -2610,6 +2948,20 @@ function evaluateShape(
             context,
             shape,
             focus,
+            constraint,
+            active?.severity ?? severity,
+            message,
+            resultPath,
+          ),
+        );
+        break;
+      case 'sh:CustomConstraintComponent':
+        out.push(
+          ...evaluateCustom(
+            context,
+            shape,
+            focus,
+            values,
             constraint,
             active?.severity ?? severity,
             message,

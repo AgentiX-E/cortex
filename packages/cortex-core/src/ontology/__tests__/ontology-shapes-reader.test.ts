@@ -908,13 +908,16 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
 });
 
 describe('two readings a hand-built graph can reach and a file cannot', () => {
-  it('reads no component from a value that is not a SHACL IRI', () => {
+  it('reads a custom component IRI as itself and no component from anything else', () => {
     // `readComponent` is the inverse of the rendering the validator performs on
-    // `sh:sourceConstraintComponent`. A literal, a blank node, or an IRI from another vocabulary is
-    // not a component: returning the IRI would make the comparison fail for a reason that is about
-    // the expected report rather than about the data.
+    // `sh:sourceConstraintComponent`. A custom constraint component is named by an IRI outside the
+    // SHACL namespace (section 6), so such an IRI is its own component; a literal is nothing, and a
+    // `sh:` name the reader does not implement is not a component either.
     expect(readComponent(literal('sh:MinCountConstraintComponent'))).toBeUndefined();
-    expect(readComponent(iri(`${EX}MinCountConstraintComponent`))).toBeUndefined();
+    expect(readComponent(iri(`${EX}MinCountConstraintComponent`))).toBe(
+      `${EX}MinCountConstraintComponent`,
+    );
+    expect(readComponent(iri(`${SH}NotAnImplementedComponent`))).toBeUndefined();
     expect(readComponent(undefined)).toBeUndefined();
   });
 

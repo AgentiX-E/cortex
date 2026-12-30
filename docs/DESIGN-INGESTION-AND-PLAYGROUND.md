@@ -807,6 +807,26 @@ own refusals (`unknown-kind`, `missing-prop`, `unexpected-prop`, `bad-prop-type`
 renders no HTML. `GET /openui` is the form (pre-filled with `OPENUI_EXAMPLE`), `POST /openui` the
 result page, and the studio navigation links it.
 
+**Round 218: custom constraint components and per-file progress streams.** Two slices land together.
+`shapes.ts` implements SHACL-SPARQL §6: `sh:ConstraintComponent` declarations are discovered before
+the shape walk (`discoverCustomComponents`), each `sh:parameter` contributes a named variable from
+its IRI `sh:path` (local name checked against the reserved words, optional when `sh:optional`), and
+each shape that supplies every mandatory parameter gets a `sh:CustomConstraintComponent` constraint
+whose validator is chosen by §6.2.3 — `sh:nodeValidator` for node shapes, `sh:propertyValidator` for
+property shapes, `sh:validator` as fallback. An ASK validator runs once per value node with
+`?value`, `?this` and every parameter pre-bound; a SELECT validator runs once per focus with
+`?this` and the parameters pre-bound and `$PATH` substituted on property shapes. Every malformed
+declaration (bad or duplicate parameter name, missing path, all-optional or absent parameters,
+validator that is not a node or not of the expected class, no single literal query, bad prefix) is a
+component `problem` that becomes a failure rather than a silent pass; a component whose parameter
+the shape does not bind does not apply. The official SPARQL extension suite reading moves to
+runnable 23 of 23 (partial 23/23, full 22/23, only `pre-binding/shapesGraph-001` fails for the
+declined optional `$shapesGraph` pre-binding). On the portal side the three batch readers take an
+`onProgress` callback (one `start` and one `done` event per file), and the six batch routes answer
+`Accept: text/event-stream` requests as a per-file SSE stream ending in one `complete` frame that
+carries the reading; archive and format exports are refused beside a stream, and plain requests are
+unchanged.
+
 ### 7.2 The portal's run surface, as wired in round 176
 
 `packages/cortex-playground/src/agui.ts` is the AG-UI 1.0 half of the earlier slice, still pure and

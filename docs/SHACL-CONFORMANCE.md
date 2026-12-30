@@ -305,9 +305,10 @@ engine and every check that cannot run is a named failure rather than a silent p
   Three readings are recorded here because the specification leaves them open: a node shape without
   `?value` reports the focus node as its value and a property shape reports no value (the pySHACL
   reading of W3C issue #1529); `?severity` is not a bound variable, because §5.3.2 does not list
-  one and severity comes from the constraint or the shape; `sh:ask` is not implemented, because
-  SHACL 1.0 defines only `sh:select` and an `sh:ask` is reported as unread. `$PATH` is replaced with
-  the SPARQL surface syntax of the shape's path (`renderSparqlPath` in `paths.ts`).
+  one and severity comes from the constraint or the shape; `sh:ask` is not a constraint form of its
+  own, because SHACL 1.0 defines `sh:SPARQLConstraint` with `sh:select` only — since round 218 it
+  is read on custom `sh:SPARQLAskValidator` nodes (§11). `$PATH` is replaced with the SPARQL
+  surface syntax of the shape's path (`renderSparqlPath` in `paths.ts`).
 - **Rules** (`sh:rule` → `sh:SPARQLRule` with `sh:construct`, `sh:condition`, `sh:order`,
   `sh:deactivated`) run only under `sh:entailment sh:Rules`. Each pass groups the rules by order,
   runs a group against one snapshot so rules of the same order cannot see each other's output, and
@@ -336,22 +337,19 @@ engine and every check that cannot run is a named failure rather than a silent p
 conformance reader's `queryPort`, so the reading is of the product's own binding rather than of a
 test stub.
 
-- **Reading**: cases 23, runnable 18, partial **18/18**, full **17/18**, blocked 5, failed 1. The
-  one failing case is `pre-binding/shapesGraph-001`, which asks for the optional
+- **Reading**: cases 23, runnable **23**, partial **23/23**, full **22/23**, blocked 0, failed 1.
+  The one failing case is `pre-binding/shapesGraph-001`, which asks for the optional
   `$shapesGraph`/`$currentShape` pre-bindings; the processor declines them by reporting a failure,
-  which is what §5.3.1 requires of a processor that does not support them. The five blocked cases
-  are the four `component/` cases and `unsupported-sparql-006`, all of which declare or use a
-  custom constraint component (`sh:parameter`, `sh:validator`, `sh:nodeValidator`,
-  `sh:propertyValidator`, `sh:ask`, `sh:optional`, `sh:labelTemplate`) — reported graph-wide, once
-  per stating node, because a component declaration is not a shape and the per-shape census would
-  never reach it.
+  which is what §5.3.1 requires of a processor that does not support them. The five cases that were
+  blocked in round 217 — the four `component/` cases and `unsupported-sparql-006` — run since round
+  218, when SHACL-SPARQL §6 custom constraint components were implemented (§11).
 - **Expectations of failure.** The suite states seven cases with `mf:result sht:Failure`
-  (`pre-binding-006` and `unsupported-sparql-001` to `-006`); six of them run and pass, and the
-  seventh (`unsupported-sparql-006`) is blocked because it needs a custom constraint component. The
-  conformance reader
-  reads that as `expectsFailure` and counts the case runnable with the verdict "a failure was
-  signalled", where a failure is a non-empty `ValidationReport.failures`. A processor that returned
-  a report for those cases would fail them rather than pass them by accident.
+  (`pre-binding-006` and `unsupported-sparql-001` to `-006`); all seven run and pass, including
+  `unsupported-sparql-006`, which declares a custom component whose constraint form the processor
+  refuses. The conformance reader
+  reads `mf:result sht:Failure` as `expectsFailure` and counts the case runnable with the verdict "a
+  failure was signalled", where a failure is a non-empty `ValidationReport.failures`. A processor
+  that returned a report for those cases would fail them rather than pass them by accident.
 - **Subquery pre-binding.** Appendix A requires every subquery to return the pre-bound variable
   `this`; `SELECT *` states no projection to check. `sparqlProblem` now refuses a subquery that
   does not name `this` (on the scrubbed query, so a `SELECT` inside a url or a comment is not a
@@ -370,3 +368,50 @@ test stub.
 - The baseline `tools/shacl-sparql-conformance-baseline.json` records the split and `guard:shacl`
   runs the suite with `--drift`: a moved reading fails, and the one recorded unsupported case stays
   printed on every run.
+
+## 11. SHACL-SPARQL custom constraint components (round 218)
+
+Section 6 of SHACL-SPARQL lets a shapes graph declare its own constraint components:
+`sh:ConstraintComponent` nodes with `sh:parameter` declarations and SPARQL validators. The reader
+and validator in `shapes.ts` now implement that section, which is what moved the SPARQL extension
+suite reading above to runnable 23 of 23.
+
+- **Declaration.** `discoverCustomComponents` walks every node that is a SHACL instance of
+  `sh:ConstraintComponent` (`rdfs:subClassOf*`, which the suite's `ex:SPARQLAskValidator
+  rdfs:subClassOf sh:SPARQLAskValidator` case needs). Each `sh:parameter` is a node with an IRI
+  `sh:path`; the parameter name is the local name after the last `#`, `/` or `:`, must match
+  `[A-Za-z_][A-Za-z0-9_]*` and must not be one of `this`, `shapesGraph`, `currentShape`, `path`,
+  `PATH` or `value`. `sh:optional` marks a parameter that may be absent, and a component needs at
+  least one parameter, at least one of them non-optional. A parameter node is registered so the
+  shape walk does not read its `sh:path` as a property shape; the parameter paths are added to the
+  walk instead: every subject of a triple whose predicate is a parameter path (such as a shape
+  supplying the parameter value) becomes a walk root, minus the parameter declaration nodes
+  themselves, so a shape that only carries a component's parameter and declares no target is still
+  read.
+- **Validator selection.** A node shape uses `sh:nodeValidator` when present and falls back to
+  `sh:validator`; a property shape uses `sh:propertyValidator` when present and falls back to
+  `sh:validator`. `sh:validator` is read as a `sh:SPARQLAskValidator` (`sh:ask`), the two
+  specialised validators as `sh:SPARQLSelectValidator` (`sh:select`). A component with no
+  applicable validator is ignored, as §6.2.3 requires. Where a declaration repeats a validator
+  predicate, the first in code point order is used, so the choice does not depend on graph order.
+- **Evaluation.** An ASK validator runs once per value node with `?value`, `?this` and every
+  parameter pre-bound; a false answer is one result, with `sh:value` set to that value node. A
+  SELECT validator runs once with `?this` and every parameter pre-bound (`$PATH` replaced by the
+  property shape's path, refused with a failure on a node shape as for `sh:sparql`), and each row
+  maps through the same §5.3.2 rules as `sh:sparql`: `?this`, an IRI `?path`, `?value` (falling
+  back to the focus node on a node shape), `?message`, or the validator's `sh:message` template.
+  `sh:labelTemplate` is informative and not read.
+- **Failures are never silent.** A malformed declaration (missing or literal `sh:path`, invalid or
+  duplicate parameter name, all-optional or absent parameters), a validator that is not a node, is
+  not of the expected validator class, has no single literal `sh:ask`/`sh:select`, or declares a
+  bad prefix is carried as a component `problem`; a shape that binds the component reports a failure
+  naming the component and the problem instead of passing. A component whose required parameter the
+  shape does not supply does not apply to that shape. At validation time a missing query port, a
+  refused query or an answer of the wrong form is a failure, exactly as for `sh:sparql`.
+- **Read census.** `sh:parameter`, `sh:validator`, `sh:nodeValidator`, `sh:propertyValidator`,
+  `sh:ask` and `sh:optional` are read on the component node, not on a shape; component nodes are
+  not shape roots, so the shape census never reports them. `sh:ConstraintComponent` instances that
+  appear only as `rdf:type` objects are skipped when the object is not an IRI.
+- **Baseline.** `tools/shacl-sparql-conformance-baseline.json` now records `runnable 23, partial 23,
+  full 22, blocked 0, failed 1`; `--drift` confirms the reading holds, with only
+  `pre-binding/shapesGraph-001` failing for the documented reason.

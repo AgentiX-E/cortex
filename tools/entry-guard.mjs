@@ -213,10 +213,14 @@ const PLAN = {
     // 211 added the batch convert and batch validation slices (two pure readers and their summary
     // components, the batch validation view component, two page renderers, two studio forms and
     // the route wiring): 53 files, 562,384 B (549 KiB); 549 x 1.08 = 592.9 KiB, recorded as 592.
+    // Round 218 added the per-file progress callbacks to the batch readers (`onProgress` on
+    // `readBatch`, `batchConvert` and `readValidationBatch`, with the per-file index, total, name
+    // and outcome carried on each event): 55 files, 608,014 B (594 KiB); 594 x 1.08 = 641.5 KiB,
+    // recorded as 641.
     {
       entry: 'src/index.ts',
       portable: true,
-      budget: 592 * 1024,
+      budget: 641 * 1024,
     },
     { entry: 'src/node/index.ts', portable: false, expect: 'node:http' },
   ],

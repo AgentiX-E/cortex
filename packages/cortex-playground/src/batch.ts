@@ -44,6 +44,15 @@ export type BatchUpload = {
   readonly bytes: Uint8Array;
 };
 
+/** One per-file progress event emitted while a batch is read, converted or validated. */
+type BatchProgressEvent = {
+  readonly index: number;
+  readonly total: number;
+  readonly fileName: string;
+  readonly phase: 'start' | 'done';
+  readonly ok?: boolean;
+};
+
 /** One batch reading: every file's own reading plus the collection's counts. */
 export type BatchReading = {
   readonly tenant: string;
@@ -62,6 +71,7 @@ export type BatchReading = {
 export async function readBatch(
   uploads: readonly BatchUpload[],
   tenant?: string,
+  onProgress?: (event: BatchProgressEvent) => void,
 ): Promise<BatchReading> {
   if (uploads.length === 0) {
     throw new Error('readBatch needs at least one file');
@@ -71,8 +81,13 @@ export async function readBatch(
   }
   const resolvedTenant = portalTenant(tenant);
   const files: UploadReading[] = [];
-  for (const upload of uploads) {
-    files.push(await readUpload(upload.fileName, upload.bytes, resolvedTenant));
+  for (let index = 0; index < uploads.length; index += 1) {
+    const upload = uploads[index] as BatchUpload;
+    const progress = { index: index + 1, total: uploads.length, fileName: upload.fileName };
+    onProgress?.({ ...progress, phase: 'start' });
+    const reading = await readUpload(upload.fileName, upload.bytes, resolvedTenant);
+    files.push(reading);
+    onProgress?.({ ...progress, phase: 'done', ok: reading.ok });
   }
   const frozen = Object.freeze(files);
   let accepted = 0;
@@ -163,7 +178,11 @@ export type BatchConvertReading = {
 export async function batchConvert(
   files: readonly BatchUpload[],
   format: string,
-  options: { readonly variant?: string; readonly tenant?: string } = {},
+  options: {
+    readonly variant?: string;
+    readonly tenant?: string;
+    readonly onProgress?: (event: BatchProgressEvent) => void;
+  } = {},
 ): Promise<BatchConvertReading> {
   if (files.length === 0) {
     throw new Error('batchConvert needs at least one file');
@@ -186,7 +205,10 @@ export async function batchConvert(
   const resolvedTenant = portalTenant(options.tenant);
   const outcomes: BatchConvertFile[] = [];
   let bytes = 0;
-  for (const file of files) {
+  for (let index = 0; index < files.length; index += 1) {
+    const file = files[index] as BatchUpload;
+    const progress = { index: index + 1, total: files.length, fileName: file.fileName };
+    options.onProgress?.({ ...progress, phase: 'start' });
     const converted = await convertUpload(file.fileName, file.bytes, resolvedTenant);
     if (!converted.ok) {
       outcomes.push(
@@ -196,6 +218,7 @@ export async function batchConvert(
           refusals: converted.refusals,
         }),
       );
+      options.onProgress?.({ ...progress, phase: 'done', ok: false });
       continue;
     }
     if (!row.inputKinds.includes(converted.kind)) {
@@ -211,6 +234,7 @@ export async function batchConvert(
           ]),
         }),
       );
+      options.onProgress?.({ ...progress, phase: 'done', ok: false });
       continue;
     }
     const artifact = exportKnowledge(converted.input, row.format, { variant });
@@ -230,6 +254,7 @@ export async function batchConvert(
         bytes: size,
       }),
     );
+    options.onProgress?.({ ...progress, phase: 'done', ok: true });
   }
   const frozen = Object.freeze(outcomes);
   let convertedCount = 0;

@@ -507,6 +507,15 @@ export type BatchValidationReading =
       readonly results: number;
     };
 
+/** One per-file progress event emitted while a batch is validated. */
+type ValidationProgressEvent = {
+  readonly index: number;
+  readonly total: number;
+  readonly fileName: string;
+  readonly phase: 'start' | 'done';
+  readonly ok?: boolean;
+};
+
 /** One data side of a batch: a decoded input, or the refusals that stopped decoding it. */
 type BatchDataEntry =
   | { readonly kind: 'input'; readonly input: ValidationInput }
@@ -526,6 +535,7 @@ function runBatchValidation(
   entries: readonly BatchDataEntry[],
   tenant?: string,
   queryPort?: QueryPort,
+  onProgress?: (event: ValidationProgressEvent) => void,
 ): BatchValidationReading {
   const shapesFolded = foldGraph(shapes, 'shapes');
   if (!shapesFolded.ok) {
@@ -536,7 +546,11 @@ function runBatchValidation(
   let conformed = 0;
   let refused = 0;
   let results = 0;
-  for (const entry of entries) {
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index] as BatchDataEntry;
+    const fileName = entry.kind === 'refused' ? entry.dataFileName : entry.input.fileName;
+    const progress = { index: index + 1, total: entries.length, fileName };
+    onProgress?.({ ...progress, phase: 'start' });
     if (entry.kind === 'refused') {
       refused += 1;
       files.push(
@@ -546,6 +560,7 @@ function runBatchValidation(
           refusals: entry.refusals,
         }),
       );
+      onProgress?.({ ...progress, phase: 'done', ok: false });
       continue;
     }
     const folded = foldGraph(entry.input, 'data');
@@ -558,6 +573,7 @@ function runBatchValidation(
           refusals: folded.refusals,
         }),
       );
+      onProgress?.({ ...progress, phase: 'done', ok: false });
       continue;
     }
     const report = validateShapes(
@@ -582,6 +598,7 @@ function runBatchValidation(
         report,
       }),
     );
+    onProgress?.({ ...progress, phase: 'done', ok: true });
   }
   return Object.freeze({
     ok: true,
@@ -608,12 +625,14 @@ export function validationBatchOf(
   data: readonly ValidationInput[],
   tenant?: string,
   queryPort?: QueryPort,
+  onProgress?: (event: ValidationProgressEvent) => void,
 ): BatchValidationReading {
   return runBatchValidation(
     shapes,
     data.map((input) => ({ kind: 'input' as const, input })),
     tenant,
     queryPort,
+    onProgress,
   );
 }
 
@@ -632,6 +651,7 @@ export async function readValidationBatch(
   data: readonly ValidationUpload[],
   tenant?: string,
   queryPort?: QueryPort,
+  onProgress?: (event: ValidationProgressEvent) => void,
 ): Promise<BatchValidationReading> {
   checkUpload(shapes);
   if (data.length === 0) {
@@ -662,7 +682,7 @@ export async function readValidationBatch(
     }
     entries.push({ kind: 'input', input: decoded.input });
   }
-  return runBatchValidation(shapesDecoded.input, entries, resolvedTenant, queryPort);
+  return runBatchValidation(shapesDecoded.input, entries, resolvedTenant, queryPort, onProgress);
 }
 
 /** The namespace the merged report's own predicate is minted in; not a SHACL term. */

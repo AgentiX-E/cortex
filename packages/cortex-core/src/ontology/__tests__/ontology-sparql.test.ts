@@ -721,37 +721,110 @@ describe('sh:rule and the sh:Rules regime', () => {
 });
 
 describe('custom constraint components and self-referencing constraints', () => {
-  it('reports a component declaration graph-wide, once per stating node', () => {
+  it('evaluates a custom ASK component with its parameter pre-bound', () => {
     const graph = shape([
       q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
       q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('S'), ex('tag'), literal('ok')),
       q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
       q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('tag')),
       q(ex('Comp'), sh('validator'), ex('v1')),
-      q(ex('v1'), sh('ask'), literal('ASK { FILTER ($value = $p) }')),
-      q(ex('v1'), sh('optional'), literal('true', `${XSD}boolean`)),
+      q(ex('v1'), iri(`${RDF}type`), sh('SPARQLAskValidator')),
+      q(ex('v1'), sh('ask'), literal('ASK { FILTER ($value = $tag) }')),
+      q(ex('v1'), sh('message'), literal('value {?value} is not {?tag}')),
     ]);
-    expect(graph.ignored).toEqual([
-      'sh:ask (SPARQL-based constraint components with ASK validators are not implemented) on I<https://example.test/v1>',
-      'sh:optional (custom constraint components are not implemented) on I<https://example.test/v1>',
-      'sh:parameter (custom constraint components are not implemented) on I<https://example.test/Comp>',
-      'sh:validator (custom constraint components are not implemented) on I<https://example.test/Comp>',
-    ]);
+    expect(graph.ignored).toEqual([]);
+    const { port, seen } = recording(() => ({ ok: true, kind: 'ask', boolean: false }));
+    const report = validateShapes([], graph, { queryPort: port });
+    expect(report.conforms).toBe(false);
+    expect(report.results.map((result) => result.sourceConstraintComponent)).toEqual([`${EX}Comp`]);
+    expect(report.results[0]?.value).toEqual(ex('alice'));
+    expect(report.results[0]?.message).toBe('value https://example.test/alice is not ok');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.bindings).toMatchObject({
+      this: ex('alice'),
+      value: ex('alice'),
+      tag: literal('ok'),
+    });
   });
 
-  it('does not repeat a note when the stating node is also a shape the per-shape census reads', () => {
+  it('prefers a nodeValidator over the generic validator for node shapes', () => {
     const graph = shape([
       q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
       q(ex('S'), sh('targetNode'), ex('alice')),
-      q(ex('S'), sh('validator'), ex('v1')),
-      q(ex('S'), sh('optional'), literal('true', `${XSD}boolean`)),
+      q(ex('S'), ex('tag'), literal('x')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('tag')),
+      q(ex('Comp'), sh('validator'), ex('vAsk')),
+      q(ex('vAsk'), iri(`${RDF}type`), sh('SPARQLAskValidator')),
+      q(ex('vAsk'), sh('ask'), literal('ASK { FILTER (false) }')),
+      q(ex('Comp'), sh('nodeValidator'), ex('vSel')),
+      q(ex('vSel'), iri(`${RDF}type`), sh('SPARQLSelectValidator')),
+      q(ex('vSel'), sh('select'), literal('SELECT $this WHERE { $this ?p ?o }')),
     ]);
-    // One note per predicate: the per-shape census reads `sh:validator` and `sh:optional` on S, and
-    // the graph-wide scan sees the same node and adds nothing further.
-    expect(graph.ignored).toEqual([
-      'sh:optional (custom constraint components are not implemented) on I<https://example.test/S>',
-      'sh:validator (custom constraint components are not implemented) on I<https://example.test/S>',
+    const { port, seen } = recording(() => selectOf([{ this: ex('alice') }]));
+    const report = validateShapes([], graph, { queryPort: port });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.query).toContain('SELECT');
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]?.value).toEqual(ex('alice'));
+  });
+
+  it('selects a propertyValidator, omits absent optional parameters and substitutes $PATH', () => {
+    const graph = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('S'), sh('property'), ex('ps')),
+      q(ex('ps'), sh('path'), ex('label')),
+      q(ex('ps'), ex('tag'), literal('en')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('tag')),
+      q(ex('Comp'), sh('parameter'), ex('p2')),
+      q(ex('p2'), sh('path'), ex('extra')),
+      q(ex('p2'), sh('optional'), literal('true', `${XSD}boolean`)),
+      q(ex('Comp'), sh('propertyValidator'), ex('vSel')),
+      q(ex('vSel'), iri(`${RDF}type`), sh('SPARQLSelectValidator')),
+      q(ex('vSel'), sh('select'), literal('SELECT $this ?value WHERE { $this $PATH ?value }')),
     ]);
+    expect(graph.ignored).toEqual([]);
+    const { port, seen } = recording(() =>
+      selectOf([{ this: ex('alice'), value: literal('boom') }]),
+    );
+    const report = validateShapes([], graph, { queryPort: port });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.query).toContain(EX);
+    expect(seen[0]?.bindings).toEqual({ this: ex('alice'), tag: literal('en') });
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]?.resultPath).toBe(`${EX}label`);
+    expect(report.results[0]?.value).toEqual(literal('boom'));
+  });
+
+  it('reports a component problem as a failure and ignores components without a validator', () => {
+    const graph = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('S'), ex('tag'), literal('x')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('tag')),
+      q(ex('Comp'), sh('validator'), ex('vBad')),
+      q(ex('vBad'), iri(`${RDF}type`), sh('SPARQLAskValidator')),
+      q(ex('vBad'), sh('ask'), literal('ASK { BIND (true AS ?value) }')),
+      q(ex('NoValidator'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('NoValidator'), sh('parameter'), ex('p2')),
+      q(ex('p2'), sh('path'), ex('tag')),
+    ]);
+    const report = validateShapes([], graph, {
+      queryPort: () => ({ ok: true, kind: 'ask', boolean: true }),
+    });
+    expect(report.conforms).toBe(false);
+    expect(report.results).toEqual([]);
+    expect(report.failures?.some((failure) => failure.includes('binds a pre-bound variable'))).toBe(
+      true,
+    );
   });
 
   it('reads a constraint node that is the shape itself without calling its own predicates unread', () => {
@@ -792,5 +865,349 @@ describe('compareReports with failures', () => {
     expect(verdict.unexpected).toEqual(['!failure|boom']);
     const same = compareReports(failing, { ...failing });
     expect(same.full).toBe(true);
+  });
+});
+
+describe('custom component declarations and validator failures', () => {
+  const askTrue: QueryPort = () => ({ ok: true, kind: 'ask', boolean: true });
+
+  /** A shape and a component whose one parameter is the shape's ex:tag literal. */
+  function componentQuads(extra: readonly Quad[]): Quad[] {
+    return [
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('S'), ex('tag'), literal('x')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('tag')),
+      q(ex('Comp'), sh('validator'), ex('v')),
+      q(ex('v'), iri(`${RDF}type`), sh('SPARQLAskValidator')),
+      q(ex('v'), sh('ask'), literal('ASK { FILTER (false) }')),
+      ...extra,
+    ];
+  }
+
+  /** The first failure of a node shape with a component described by the validator quads. */
+  function validatorFailures(
+    validatorQuads: readonly Quad[],
+    port: QueryPort = askTrue,
+  ): readonly string[] {
+    const graph = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('S'), ex('tag'), literal('x')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('tag')),
+      ...validatorQuads,
+    ]);
+    return validateShapes([], graph, { queryPort: port }).failures ?? [];
+  }
+
+  it('reports a malformed parameter declaration and ignores odd rdf:type objects', () => {
+    const cases: {
+      readonly name: string;
+      readonly extra: readonly Quad[];
+      readonly fragment: string;
+    }[] = [
+      {
+        name: 'a parameter without sh:path',
+        extra: [q(ex('Comp'), sh('parameter'), ex('p2'))],
+        fragment: 'has no IRI sh:path',
+      },
+      {
+        name: 'a literal sh:path',
+        extra: [q(ex('Comp'), sh('parameter'), ex('p2')), q(ex('p2'), sh('path'), literal('tag'))],
+        fragment: 'has no IRI sh:path',
+      },
+      {
+        name: 'a reserved parameter name',
+        extra: [q(ex('Comp'), sh('parameter'), ex('p2')), q(ex('p2'), sh('path'), ex('value'))],
+        fragment: 'is not a valid variable name',
+      },
+      {
+        name: 'a parameter name that is not a variable',
+        extra: [
+          q(ex('Comp'), sh('parameter'), ex('p2')),
+          q(ex('p2'), sh('path'), iri(`${EX}1bad`)),
+        ],
+        fragment: 'is not a valid variable name',
+      },
+      {
+        name: 'two parameters with the same local name',
+        extra: [
+          q(ex('Comp'), sh('parameter'), ex('p2')),
+          q(ex('p2'), sh('path'), iri(`${EX}other/tag`)),
+        ],
+        fragment: 'use the name tag',
+      },
+    ];
+    for (const one of cases) {
+      const graph = shape(
+        componentQuads([...one.extra, q(ex('odd'), iri(`${RDF}type`), literal('t'))]),
+      );
+      const report = validateShapes([], graph, { queryPort: askTrue });
+      expect(report.failures?.join('\n'), one.name).toContain(`sh:custom constraint ${EX}Comp`);
+      expect(report.failures?.join('\n'), one.name).toContain(one.fragment);
+    }
+  });
+
+  it('reports an all-optional component and ignores one with no parameters or a missing one', () => {
+    const optional = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('tag')),
+      q(ex('p1'), sh('optional'), literal('true', `${XSD}boolean`)),
+      q(ex('Comp'), sh('validator'), ex('v')),
+      q(ex('v'), iri(`${RDF}type`), sh('SPARQLAskValidator')),
+      q(ex('v'), sh('ask'), literal('ASK { FILTER (false) }')),
+    ]);
+    const allOptional = validateShapes([], optional, { queryPort: askTrue });
+    expect(allOptional.failures?.join('\n')).toContain('needs at least one non-optional parameter');
+
+    const noParameters = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('validator'), ex('v')),
+      q(ex('v'), iri(`${RDF}type`), sh('SPARQLAskValidator')),
+      q(ex('v'), sh('ask'), literal('ASK { FILTER (false) }')),
+    ]);
+    const { port, seen } = recording(askTrue);
+    const empty = validateShapes([], noParameters, { queryPort: port });
+    expect(empty.conforms).toBe(true);
+    expect(empty.failures).toBeUndefined();
+    expect(seen).toHaveLength(0);
+  });
+
+  it('ignores a component whose required parameter is absent from the shape', () => {
+    const graph = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('absent')),
+      q(ex('Comp'), sh('validator'), ex('v')),
+      q(ex('v'), iri(`${RDF}type`), sh('SPARQLAskValidator')),
+      q(ex('v'), sh('ask'), literal('ASK { FILTER (false) }')),
+    ]);
+    const { port, seen } = recording(askTrue);
+    const report = validateShapes([], graph, { queryPort: port });
+    expect(report.conforms).toBe(true);
+    expect(report.results).toEqual([]);
+    expect(report.failures).toBeUndefined();
+    expect(seen).toHaveLength(0);
+  });
+
+  it('reports every malformed validator form by name', () => {
+    const typedAsk = (askQuad: readonly Quad[] = []): Quad[] => [
+      q(ex('Comp'), sh('validator'), ex('v')),
+      q(ex('v'), iri(`${RDF}type`), sh('SPARQLAskValidator')),
+      ...askQuad,
+    ];
+    expect(
+      validatorFailures([q(ex('Comp'), sh('validator'), literal('nope'))]).join('\n'),
+    ).toContain('the validator is not a node');
+    expect(
+      validatorFailures([
+        q(ex('Comp'), sh('validator'), ex('v')),
+        q(ex('v'), sh('ask'), literal('ASK {}')),
+      ]).join('\n'),
+    ).toContain('the validator is not a SPARQL ASK validator');
+    expect(
+      validatorFailures([
+        q(ex('Comp'), sh('nodeValidator'), ex('n')),
+        q(ex('n'), iri(`${RDF}type`), sh('SPARQLAskValidator')),
+        q(ex('n'), sh('ask'), literal('ASK {}')),
+      ]).join('\n'),
+    ).toContain('the validator is not a SPARQL SELECT validator');
+    expect(validatorFailures(typedAsk()).join('\n')).toContain(
+      'the validator needs exactly one sh:ask',
+    );
+    expect(
+      validatorFailures(
+        typedAsk([
+          q(ex('v'), sh('ask'), literal('ASK {}')),
+          q(ex('v'), sh('ask'), literal('ASK { FILTER (true) }')),
+        ]),
+      ).join('\n'),
+    ).toContain('the validator needs exactly one sh:ask');
+    expect(validatorFailures(typedAsk([q(ex('v'), sh('ask'), ex('query'))])).join('\n')).toContain(
+      'sh:ask is not a literal',
+    );
+    expect(
+      validatorFailures(
+        typedAsk([
+          q(ex('v'), sh('ask'), literal('ASK {}')),
+          q(ex('v'), sh('prefixes'), ex('ont')),
+          q(ex('ont'), sh('declare'), ex('d')),
+          q(ex('d'), sh('prefix'), literal('ex')),
+          q(ex('d'), sh('namespace'), literal('bad space')),
+        ]),
+      ).join('\n'),
+    ).toContain('is not an IRI');
+  });
+
+  it('picks the first validator in code point order when a component repeats sh:validator', () => {
+    const graph = shape(
+      componentQuads([
+        q(ex('Comp'), sh('validator'), ex('z')),
+        q(ex('z'), iri(`${RDF}type`), sh('SPARQLAskValidator')),
+        q(ex('z'), sh('ask'), literal('ASK { FILTER (true) }')),
+      ]),
+    );
+    const { port, seen } = recording(askTrue);
+    validateShapes([], graph, { queryPort: port });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.query).toContain('FILTER (false)');
+  });
+
+  it('uses the shape message when the validator carries no message or a non-literal one', () => {
+    const graph = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('S'), sh('message'), literal('shape says {?value}')),
+      q(ex('S'), ex('tag'), literal('x')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('tag')),
+      q(ex('Comp'), sh('validator'), ex('v')),
+      q(ex('v'), iri(`${RDF}type`), sh('SPARQLAskValidator')),
+      q(ex('v'), sh('ask'), literal('ASK { FILTER (false) }')),
+      q(ex('v'), sh('message'), ex('not-a-literal')),
+    ]);
+    const report = validateShapes([], graph, {
+      queryPort: () => ({ ok: true, kind: 'ask', boolean: false }),
+    });
+    expect(report.results).toHaveLength(1);
+    expect(report.results[0]?.message).toBe('shape says {?value}');
+  });
+
+  it('reports a custom constraint without a query port and every ASK failure form', () => {
+    const graph = shape(componentQuads([]));
+    const noPort = validateShapes([], graph);
+    expect(noPort.failures?.join('\n')).toContain('was not evaluated: no query port is bound');
+
+    const refused = validateShapes([], shape(componentQuads([])), {
+      queryPort: () => ({ ok: false, code: 'syntax', detail: 'bad query' }),
+    });
+    expect(refused.failures?.join('\n')).toContain('was refused (syntax): bad query');
+
+    const wrongKind = validateShapes([], shape(componentQuads([])), {
+      queryPort: () => selectOf([]),
+    });
+    expect(wrongKind.failures?.join('\n')).toContain('returned select rather than ASK');
+
+    const passing = validateShapes([], shape(componentQuads([])), { queryPort: askTrue });
+    expect(passing.conforms).toBe(true);
+    expect(passing.results).toEqual([]);
+  });
+
+  it('evaluates an ASK validator over every value node of a property shape', () => {
+    const graph = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('S'), sh('property'), ex('ps')),
+      q(ex('ps'), sh('path'), ex('tag')),
+      q(ex('ps'), ex('tag'), literal('filter')),
+      q(ex('ps'), sh('message'), literal('shape message')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('tag')),
+      q(ex('Comp'), sh('validator'), ex('v')),
+      q(ex('v'), iri(`${RDF}type`), sh('SPARQLAskValidator')),
+      q(ex('v'), sh('ask'), literal('ASK { FILTER (false) }')),
+    ]);
+    const data = [q(ex('alice'), ex('tag'), literal('a')), q(ex('alice'), ex('tag'), literal('b'))];
+    const { port, seen } = recording(() => ({ ok: true, kind: 'ask', boolean: false }));
+    const report = validateShapes(data, graph, { queryPort: port });
+    expect(seen).toHaveLength(2);
+    expect(seen.map((request) => request.bindings?.['value'])).toEqual([
+      literal('a'),
+      literal('b'),
+    ]);
+    expect(report.results.map((result) => result.value)).toEqual([literal('a'), literal('b')]);
+    expect(report.results.map((result) => result.message)).toEqual([
+      'shape message',
+      'shape message',
+    ]);
+  });
+
+  it('reports the SELECT failure forms of a custom validator', () => {
+    const selectQuads = (query: string): Quad[] => [
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('S'), ex('tag'), literal('x')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('tag')),
+      q(ex('Comp'), sh('nodeValidator'), ex('v')),
+      q(ex('v'), iri(`${RDF}type`), sh('SPARQLSelectValidator')),
+      q(ex('v'), sh('select'), literal(query)),
+    ];
+    const pathOnNode = validateShapes(
+      [],
+      shape(selectQuads('SELECT $this WHERE { $this $PATH ?o }')),
+      {
+        queryPort: () => selectOf([]),
+      },
+    );
+    expect(pathOnNode.failures?.join('\n')).toContain(
+      'the query uses $PATH but the shape has no path',
+    );
+
+    const graph = shape(selectQuads('SELECT $this WHERE { $this ?p ?o }'));
+    const refused = validateShapes([], graph, {
+      queryPort: () => ({ ok: false, code: 'bindings', detail: 'no binding' }),
+    });
+    expect(refused.failures?.join('\n')).toContain('was refused (bindings): no binding');
+
+    const wrongKind = validateShapes([], graph, {
+      queryPort: () => ({ ok: true, kind: 'ask', boolean: true }),
+    });
+    expect(wrongKind.failures?.join('\n')).toContain('returned ask rather than SELECT');
+  });
+
+  it('maps SELECT rows with path, value and message fallbacks', () => {
+    const graph = shape([
+      q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
+      q(ex('S'), sh('targetNode'), ex('alice')),
+      q(ex('S'), ex('tag'), literal('x')),
+      q(ex('Comp'), iri(`${RDF}type`), sh('ConstraintComponent')),
+      q(ex('Comp'), sh('parameter'), ex('p1')),
+      q(ex('p1'), sh('path'), ex('tag')),
+      q(ex('Comp'), sh('nodeValidator'), ex('v')),
+      q(ex('v'), iri(`${RDF}type`), sh('SPARQLSelectValidator')),
+      q(ex('v'), sh('select'), literal('SELECT $this ?path ?value ?message WHERE { }')),
+      q(ex('v'), sh('message'), literal('bad {?this}')),
+    ]);
+    const { port } = recording(() =>
+      selectOf([
+        { path: literal('not-iri') },
+        { this: ex('bob'), value: literal('v'), message: ex('not-literal') },
+        { this: ex('carol'), path: ex('p'), value: literal('x'), message: literal('row message') },
+      ]),
+    );
+    const report = validateShapes([], graph, { queryPort: port });
+    expect(report.results).toHaveLength(3);
+    expect(report.results[0]).toMatchObject({
+      focusNode: ex('alice'),
+      value: ex('alice'),
+      message: 'bad https://example.test/alice',
+    });
+    expect(report.results[0]?.resultPath).toBeUndefined();
+    expect(report.results[1]).toMatchObject({
+      focusNode: ex('bob'),
+      value: literal('v'),
+      message: 'bad https://example.test/bob',
+    });
+    expect(report.results[2]).toMatchObject({
+      focusNode: ex('carol'),
+      resultPath: `${EX}p`,
+      value: literal('x'),
+      message: 'row message',
+    });
   });
 });

@@ -285,6 +285,45 @@ function sendEvents(res: ServerResponse, events: readonly AguiEvent[]): void {
   res.end(body);
 }
 
+/** True when the client accepts a per-file progress stream (`Accept: text/event-stream`). */
+function wantsProgressStream(req: IncomingMessage): boolean {
+  const accept = req.headers.accept ?? '';
+  return accept
+    .split(',')
+    .some((part) => part.split(';')[0]?.trim().toLowerCase() === 'text/event-stream');
+}
+
+/**
+ * Open a progress stream: `text/event-stream`, no cache, one `data:` frame per event. Each frame
+ * is written as it happens so a client sees a batch's files start and finish one by one.
+ */
+function openProgressStream(res: ServerResponse): (event: unknown) => void {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-cache',
+    'x-accel-buffering': 'no',
+  });
+  res.flushHeaders();
+  return (event) => {
+    res.write(`data: ${JSON.stringify(event)}\n\n`);
+  };
+}
+
+/**
+ * Answer one batch call as a per-file progress stream: forward every per-file event, then write
+ * one terminal frame carrying the whole reading and close. The caller has already decided the
+ * request asked for a stream and validated its inputs, so an error here is a caller bug.
+ */
+async function streamBatchProgress<T>(
+  res: ServerResponse,
+  run: (onProgress: (event: unknown) => void) => Promise<T>,
+): Promise<void> {
+  const send = openProgressStream(res);
+  const reading = await run(send);
+  send({ phase: 'complete', reading });
+  res.end();
+}
+
 async function readBody(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -476,13 +515,13 @@ async function readBatchConvertForm(req: IncomingMessage): Promise<BatchConvertF
 }
 
 /**
- * Resolve the requested export row and variant against the export catalog and convert the batch.
- * An unknown format or an undeclared variant is a named 400 before any file is read.
+ * Resolve the requested export row and variant against the export catalog before any file is
+ * read. An unknown format or an undeclared variant is a named 400.
  */
-async function convertBatchRequest(
-  form: BatchConvertForm,
-  tenant: string,
-): Promise<BatchConvertReading> {
+function resolveBatchConvert(form: BatchConvertForm): {
+  readonly format: ExportFormatInfo['format'];
+  readonly variant: string;
+} {
   const row = EXPORT_ROWS.get(form.format);
   if (row === undefined) {
     throw new HttpProblem(400, `format "${form.format}" is not exported by cortex-io`);
@@ -494,7 +533,19 @@ async function convertBatchRequest(
       `format "${row.format}" has no variant "${variant}" (known: ${row.variants.join(', ')})`,
     );
   }
-  return batchConvert(form.files, row.format, { variant, tenant });
+  return { format: row.format, variant };
+}
+
+/**
+ * Resolve the requested export row and variant against the export catalog and convert the batch.
+ * An unknown format or an undeclared variant is a named 400 before any file is read.
+ */
+async function convertBatchRequest(
+  form: BatchConvertForm,
+  tenant: string,
+): Promise<BatchConvertReading> {
+  const target = resolveBatchConvert(form);
+  return batchConvert(form.files, target.format, { variant: target.variant, tenant });
 }
 
 /**
@@ -1210,6 +1261,10 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/batch') {
       const files = await readBatchUploads(req);
+      if (wantsProgressStream(req)) {
+        await streamBatchProgress(res, (onProgress) => readBatch(files, tenant, onProgress));
+        return;
+      }
       sendHtml(res, renderBatchPage(await readBatch(files, tenant)));
       return;
     }
@@ -1219,8 +1274,23 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/batch-convert') {
       const form = await readBatchConvertForm(req);
+      const archive = wantsArchive(url, form);
+      if (wantsProgressStream(req)) {
+        if (archive) {
+          throw new HttpProblem(400, 'a progress stream cannot be combined with an archive');
+        }
+        const target = resolveBatchConvert(form);
+        await streamBatchProgress(res, (onProgress) =>
+          batchConvert(form.files, target.format, {
+            variant: target.variant,
+            tenant,
+            onProgress,
+          }),
+        );
+        return;
+      }
       const reading = await convertBatchRequest(form, tenant);
-      if (wantsArchive(url, form)) {
+      if (archive) {
         sendBatchArchive(res, reading);
         return;
       }
@@ -1233,6 +1303,15 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/batch-validate') {
       const form = await readBatchValidationForm(req);
+      if (wantsProgressStream(req)) {
+        if (form.format !== '') {
+          throw new HttpProblem(400, 'a progress stream cannot be combined with a "format" export');
+        }
+        await streamBatchProgress(res, (onProgress) =>
+          readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort, onProgress),
+        );
+        return;
+      }
       if (form.format === 'json') {
         const reading = await readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort);
         res.writeHead(200, {
@@ -1597,13 +1676,32 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/api/batch') {
       const files = await readBatchUploads(req);
+      if (wantsProgressStream(req)) {
+        await streamBatchProgress(res, (onProgress) => readBatch(files, tenant, onProgress));
+        return;
+      }
       sendJson(res, 200, { batch: await readBatch(files, tenant) });
       return;
     }
     if (method === 'POST' && path === '/api/batch-convert') {
       const form = await readBatchConvertForm(req);
+      const archive = wantsArchive(url, form);
+      if (wantsProgressStream(req)) {
+        if (archive) {
+          throw new HttpProblem(400, 'a progress stream cannot be combined with an archive');
+        }
+        const target = resolveBatchConvert(form);
+        await streamBatchProgress(res, (onProgress) =>
+          batchConvert(form.files, target.format, {
+            variant: target.variant,
+            tenant,
+            onProgress,
+          }),
+        );
+        return;
+      }
       const reading = await convertBatchRequest(form, tenant);
-      if (wantsArchive(url, form)) {
+      if (archive) {
         sendBatchArchive(res, reading);
         return;
       }
@@ -1612,6 +1710,12 @@ export function createPlaygroundHandler(
     }
     if (method === 'POST' && path === '/api/batch-validate') {
       const form = await readBatchValidationForm(req);
+      if (wantsProgressStream(req)) {
+        await streamBatchProgress(res, (onProgress) =>
+          readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort, onProgress),
+        );
+        return;
+      }
       sendJson(res, 200, {
         batchValidation: await readValidationBatch(form.shapes, form.data, tenant, sparqlQueryPort),
       });
