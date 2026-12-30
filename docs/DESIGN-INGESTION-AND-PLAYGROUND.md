@@ -907,6 +907,24 @@ B gzip (+2,233 B) and the guarded ontology closure reads 62 files / 1,096,610 B 
 `InferredTriple`) recorded in `ontology-public-surface` as published surface. New tests:
 `ontology-rules.test.ts` (23).
 
+**Round 222: SHACL 1.2 inference rules complete.** The four remaining families of the draft are
+implemented so the official inference-rules snapshot reads 49 runnable, 49/49 partial and full,
+0 blocked, 0 failed. `executeRules` computes `sh:expectedPredicate` derived triples once per layer
+from `sh:values` / `sh:defaultValue` of property shapes with that predicate path, deletes them at
+the end of the layer unless a rule also inferred them, and removes `sh:tempTriple` reified triples
+and their annotations at the end of the inference process. `readShapesGraph` discovers
+`sh:SPARQLRuleTemplate` declarations (parameters, optionality, prefixes, construct), pre-binds
+parameter values into template-instance rules and fails a missing required parameter or a malformed
+template by name. `QueryRequest` gained an optional `base` graph: `executeRules` passes the base
+graph next to the evaluation snapshot and the playground binding loads it as the named graph
+`urn:graph:base`, so the default graph is base ∪ inferences and `GRAPH <urn:graph:base>` sees
+assertions only. `sh:unit` is treated as the SHACL 1.2 Core §8.5 annotation it is. The rules
+baseline moves to 49/49/0 blocked; `ontology-rules.test.ts` grows 23 → 40 tests and
+`shacl-sparql.test.ts` covers the named graph. The core `./ontology` bundle moves 100,985 →
+101,976 B gzip and the guarded ontology closure reads 62 files / 1,108,760 B against the 1,128 KiB
+budget; the export census is unchanged (3,770 exports / 2,240 with a caller / 1,530 orphans in 34
+groups).
+
 ### 7.2 The portal's run surface, as wired in round 176
 
 `packages/cortex-playground/src/agui.ts` is the AG-UI 1.0 half of the earlier slice, still pure and

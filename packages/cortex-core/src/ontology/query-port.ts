@@ -42,6 +42,16 @@ export type QueryRequest = {
    * carry these values; an engine that cannot inject them refuses with `bindings`.
    */
   readonly bindings?: Readonly<Record<string, Term>>;
+  /**
+   * The base graph, when it differs from the query graph.
+   *
+   * SHACL 1.2 SPARQL rules evaluate against a dataset whose default graph is the evaluation graph
+   * (base plus inferences) and whose named graph `urn:graph:base` holds the base graph alone. A
+   * binding that supports this field loads `base` into that named graph; absent, the dataset has
+   * only the default graph. A binding that cannot honour it answers `unsupported` when the query
+   * names `urn:graph:base`, rather than letting the pattern match nothing.
+   */
+  readonly base?: readonly Quad[];
 };
 
 /** One SELECT row: variable name to term, absent keys for variables unbound in that row. */

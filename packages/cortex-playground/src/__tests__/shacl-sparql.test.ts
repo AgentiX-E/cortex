@@ -203,6 +203,44 @@ describe('sparqlQueryPort bindings', () => {
   });
 });
 
+describe('sparqlQueryPort base graph', () => {
+  const subject = iri('http://example.org/a');
+  const predicate = iri('http://example.org/p');
+  const base: Quad[] = [{ s: subject, p: predicate, o: literal('asserted') }];
+  const evaluation: Quad[] = [...base, { s: subject, p: predicate, o: literal('inferred') }];
+
+  it('answers GRAPH <urn:graph:base> from the base graph and the default graph from the evaluation graph', () => {
+    const fromBase = sparqlQueryPort({
+      query: 'SELECT ?o WHERE { GRAPH <urn:graph:base> { ?s <http://example.org/p> ?o } }',
+      data: evaluation,
+      base,
+    });
+    expect(fromBase.ok).toBe(true);
+    if (!fromBase.ok || fromBase.kind !== 'select') throw new Error('expected a select answer');
+    expect(fromBase.rows.map((row) => row['o'])).toEqual([literal('asserted')]);
+
+    const fromDefault = sparqlQueryPort({
+      query: 'SELECT ?o WHERE { ?s <http://example.org/p> ?o }',
+      data: evaluation,
+      base,
+    });
+    expect(fromDefault.ok).toBe(true);
+    if (!fromDefault.ok || fromDefault.kind !== 'select')
+      throw new Error('expected a select answer');
+    expect(fromDefault.rows).toHaveLength(2);
+  });
+
+  it('leaves urn:graph:base empty when no base graph is supplied', () => {
+    const answer = sparqlQueryPort({
+      query: 'SELECT ?o WHERE { GRAPH <urn:graph:base> { ?s <http://example.org/p> ?o } }',
+      data: evaluation,
+    });
+    expect(answer.ok).toBe(true);
+    if (!answer.ok || answer.kind !== 'select') throw new Error('expected a select answer');
+    expect(answer.rows).toEqual([]);
+  });
+});
+
 describe('SHACL-SPARQL over the playground query port', () => {
   it('maps a SPARQL constraint result onto focus, path, value, message and edge', async () => {
     const shapes = [

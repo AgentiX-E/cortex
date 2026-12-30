@@ -417,45 +417,6 @@ function inferredMatches(actual: readonly Quad[], expected: readonly InferredTri
   return assign(0);
 }
 
-/**
- * The unsupported inference-rules features a suite case uses, named for the blocked reason.
- *
- * Each entry is a construct of the SHACL 1.2 inference-rules specification this build does not
- * implement. Reporting the case blocked is honest: counting it passed would claim a check that did
- * not happen, and counting it failed would blame the engine for a feature gap rather than a defect.
- */
-function inferenceBlockedReason(shapesQuads: readonly Quad[]): string | undefined {
-  for (const quad of shapesQuads) {
-    if (quad.p.kind !== 'iri') continue;
-    if (quad.p.value === `${SH}expectedPredicate`) {
-      return 'sh:expectedPredicate derived triples are not implemented';
-    }
-    if (quad.p.value === `${SH}tempTriple`) {
-      return 'sh:tempTriple temporary triples are not implemented';
-    }
-    if (quad.o.kind === 'iri' && quad.o.value === `${SH}SPARQLRuleTemplate`) {
-      return 'sh:SPARQLRuleTemplate rule templates are not implemented';
-    }
-    if (
-      quad.p.value === `${RDFS}subClassOf` &&
-      quad.o.kind === 'iri' &&
-      quad.o.value === `${SH}Rule`
-    ) {
-      return 'sh:SPARQLRuleTemplate rule templates are not implemented';
-    }
-  }
-  for (const quad of shapesQuads) {
-    if (quad.o.kind !== 'literal') continue;
-    if (quad.o.value.includes('tempTriple')) {
-      return 'sh:tempTriple temporary triples are not implemented';
-    }
-    if (quad.o.value.includes('urn:graph:base')) {
-      return 'the urn:graph:base named graph is not implemented';
-    }
-  }
-  return undefined;
-}
-
 function runInferCase(
   testCase: ConformanceCase,
   infer: InferCase,
@@ -463,8 +424,6 @@ function runInferCase(
   shapesQuads: readonly Quad[],
   options: ConformanceOptions,
 ): ConformanceOutcome {
-  const blocked = inferenceBlockedReason(shapesQuads);
-  if (blocked !== undefined) return { id: testCase.id, kind: 'blocked', reason: blocked };
   const shapesGraph = readShapesGraph(shapesQuads);
   if (shapesGraph.ignored.length > 0) {
     return { id: testCase.id, kind: 'blocked', reason: shapesGraph.ignored.join('; ') };

@@ -4,9 +4,9 @@
  "digest": "c8f79094352491dd",
  "files": 59,
  "cases": 49,
- "runnable": 40,
- "partial": 40,
- "full": 40,
- "blocked": 9,
+ "runnable": 49,
+ "partial": 49,
+ "full": 49,
+ "blocked": 0,
  "failed": 0
 }

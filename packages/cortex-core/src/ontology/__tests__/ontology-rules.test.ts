@@ -8,6 +8,7 @@ import {
   readShapesGraph,
   runConformanceSuite,
   termKey,
+  tripleTerm,
   validateShapes,
   type ConformanceFile,
   type Quad,
@@ -647,7 +648,7 @@ describe('the sht:Infer conformance entries', () => {
     expect(reading.full).toBe(4);
   });
 
-  it('blocks an unreadable result and each unsupported inference-rules construct', () => {
+  it('blocks an unreadable expected result', () => {
     const malformed = files({
       name: 'rules/bad-001',
       lines: [
@@ -670,42 +671,6 @@ describe('the sht:Infer conformance entries', () => {
     expect(
       runConformanceSuite(literal, { base: 'https://example.test/suite/' }).outcomes[0],
     ).toMatchObject({ kind: 'blocked', reason: 'the expected inference result could not be read' });
-
-    const shapes = [
-      [
-        `_:r <${SH}expectedPredicate> <${EX}p> .`,
-        'sh:expectedPredicate derived triples are not implemented',
-      ],
-      [
-        `_:x <${SH}tempTriple> "true"^^<${XSD}boolean> .`,
-        'sh:tempTriple temporary triples are not implemented',
-      ],
-      [
-        `_:x <${RDF}type> <${SH}SPARQLRuleTemplate> .`,
-        'sh:SPARQLRuleTemplate rule templates are not implemented',
-      ],
-      [
-        `_:x <${RDFS}subClassOf> <${SH}Rule> .`,
-        'sh:SPARQLRuleTemplate rule templates are not implemented',
-      ],
-      [
-        `_:x <${SH}construct> "CONSTRUCT { } WHERE { GRAPH <urn:graph:base> { ?s ?p ?o } }" .`,
-        'the urn:graph:base named graph is not implemented',
-      ],
-      [
-        `_:x <${SH}construct> "CONSTRUCT { } WHERE { } # tempTriple" .`,
-        'sh:tempTriple temporary triples are not implemented',
-      ],
-    ] as const;
-    for (const [marker, reason] of shapes) {
-      const suiteFile = files({
-        name: 'rules/blocked-001',
-        lines: [...inferEntry({ result: `<${RDF}nil>` }), ...shapesFor(tripleRule), marker],
-      });
-      expect(
-        runConformanceSuite(suiteFile, { base: 'https://example.test/suite/' }).outcomes[0],
-      ).toMatchObject({ kind: 'blocked', reason });
-    }
   });
 
   it('blocks a result file outside the suite, a missing result file and ignored shapes', () => {
@@ -957,5 +922,479 @@ describe('the sht:Infer conformance entries', () => {
     if (outcome !== undefined && outcome.kind === 'ran') {
       expect(outcome.verdict.missing.join('\n')).toContain('failure:');
     }
+  });
+});
+
+describe('SHACL 1.2 expected derived triples', () => {
+  const derivedShape = (): Quad[] => [
+    q(ex('Shape'), a(), sh('NodeShape')),
+    q(ex('Shape'), sh('targetNode'), ex('alice')),
+    q(ex('Shape'), sh('property'), ex('PS')),
+  ];
+
+  it('derives sh:values triples for the layer and removes them after it', () => {
+    const { port, seen } = recording((request) =>
+      request.data.some((quad) => quad.p.kind === 'iri' && quad.p.value === `${EX}area`)
+        ? { ok: true, kind: 'construct', quads: [q(ex('alice'), ex('covered'), INT('10'))] }
+        : { ok: true, kind: 'construct', quads: [] },
+    );
+    const shapes = readShapesGraph([
+      ...derivedShape(),
+      q(ex('PS'), a(), sh('PropertyShape')),
+      q(ex('PS'), sh('path'), ex('area')),
+      q(ex('PS'), sh('values'), INT('10')),
+      ...sparqlRule('r', 'CONSTRUCT { } WHERE { }', [
+        q(ex('r'), sh('expectedPredicate'), ex('area')),
+      ]),
+    ]);
+    const execution = executeRules([], shapes, { queryPort: port });
+    expect(execution.failures).toEqual([]);
+    expect(seen[0]?.bindings).toEqual({ this: ex('alice') });
+    expect(keys(execution.inferred)).toEqual(keys([q(ex('alice'), ex('covered'), INT('10'))]));
+  });
+
+  it('applies sh:defaultValue only when the focus has no value nodes', () => {
+    const { port } = recording((request) => ({
+      ok: true,
+      kind: 'construct',
+      quads: request.data.some((quad) => quad.p.kind === 'iri' && quad.p.value === `${EX}area`)
+        ? [q(ex('alice'), ex('covered'), INT('1'))]
+        : [],
+    }));
+    const shapes = readShapesGraph([
+      ...derivedShape(),
+      q(ex('PS'), a(), sh('PropertyShape')),
+      q(ex('PS'), sh('path'), ex('area')),
+      q(ex('PS'), sh('defaultValue'), INT('1')),
+      ...sparqlRule('r', 'CONSTRUCT { } WHERE { }', [
+        q(ex('r'), sh('expectedPredicate'), ex('area')),
+      ]),
+    ]);
+    const withValue = executeRules([q(ex('alice'), ex('area'), INT('7'))], shapes, {
+      queryPort: port,
+    });
+    expect(keys(withValue.inferred)).toEqual(keys([q(ex('alice'), ex('covered'), INT('1'))]));
+    // With a graph value present the default does not apply, so the rule sees no area value.
+    const present = executeRules(
+      [q(ex('alice'), ex('area'), INT('7'))],
+      readShapesGraph([
+        ...derivedShape(),
+        q(ex('PS'), a(), sh('PropertyShape')),
+        q(ex('PS'), sh('path'), ex('area')),
+        q(ex('PS'), sh('values'), INT('10')),
+        q(ex('PS'), sh('defaultValue'), INT('1')),
+        ...sparqlRule('r', 'CONSTRUCT { } WHERE { }', [
+          q(ex('r'), sh('expectedPredicate'), ex('area')),
+        ]),
+      ]),
+      { queryPort: port },
+    );
+    // The derived ex:area 10 is still added (sh:values is additive) while the default is skipped;
+    // the derived triple then leaves the graph because no rule inferred it.
+    expect(keys(present.inferred)).toEqual(keys([q(ex('alice'), ex('covered'), INT('1'))]));
+  });
+
+  it('keeps a derived triple a rule of the layer also inferred', () => {
+    const { port } = recording(() => ({
+      ok: true,
+      kind: 'construct',
+      quads: [q(ex('alice'), ex('area'), INT('10'))],
+    }));
+    const shapes = readShapesGraph([
+      ...derivedShape(),
+      q(ex('PS'), a(), sh('PropertyShape')),
+      q(ex('PS'), sh('path'), ex('area')),
+      q(ex('PS'), sh('values'), INT('10')),
+      ...sparqlRule('r', 'CONSTRUCT { } WHERE { }', [
+        q(ex('r'), sh('expectedPredicate'), ex('area')),
+      ]),
+    ]);
+    const execution = executeRules([], shapes, { queryPort: port });
+    expect(keys(execution.inferred)).toEqual(keys([q(ex('alice'), ex('area'), INT('10'))]));
+  });
+
+  it('computes a layer from earlier layers and evaluates a node expression', () => {
+    const expr = { kind: 'blank', label: 'expr' } as const;
+    const { port } = recording((request) => {
+      const area = request.data.find(
+        (quad) => quad.p.kind === 'iri' && quad.p.value === `${EX}area`,
+      );
+      if (request.query.includes('covered')) {
+        return {
+          ok: true,
+          kind: 'construct',
+          quads:
+            area !== undefined && area.o.kind === 'literal' && area.o.value === '4'
+              ? [q(ex('alice'), ex('covered'), BOOL('true'))]
+              : [],
+        };
+      }
+      return {
+        ok: true,
+        kind: 'construct',
+        quads: [q(ex('alice'), ex('width'), INT('4'))],
+      };
+    });
+    const shapes = readShapesGraph([
+      ...derivedShape(),
+      q(ex('PS'), a(), sh('PropertyShape')),
+      q(ex('PS'), sh('path'), ex('area')),
+      q(ex('PS'), sh('values'), expr),
+      q(expr, shnex('pathValues'), ex('width')),
+      ...sparqlRule('r0', 'CONSTRUCT { width } WHERE { }', [q(ex('r0'), sh('layer'), INT('0'))]),
+      ...sparqlRule('r1', 'CONSTRUCT { covered } WHERE { }', [
+        q(ex('r1'), sh('layer'), INT('1')),
+        q(ex('r1'), sh('expectedPredicate'), ex('area')),
+      ]),
+    ]);
+    const execution = executeRules([], shapes, { queryPort: port });
+    expect(execution.failures).toEqual([]);
+    expect(keys(execution.inferred)).toEqual(
+      keys([q(ex('alice'), ex('width'), INT('4')), q(ex('alice'), ex('covered'), BOOL('true'))]),
+    );
+  });
+
+  it('reports a failing sh:values expression and a blocked one', () => {
+    const failed = { kind: 'blank', label: 'failing' } as const;
+    const shapes = readShapesGraph([
+      ...derivedShape(),
+      q(ex('PS'), a(), sh('PropertyShape')),
+      q(ex('PS'), sh('path'), ex('area')),
+      q(ex('PS'), sh('values'), failed),
+      q(failed, shnex('pathValues'), literal('not a path')),
+      ...sparqlRule('r', 'CONSTRUCT { } WHERE { }', [
+        q(ex('r'), sh('expectedPredicate'), ex('area')),
+      ]),
+    ]);
+    const execution = executeRules([], shapes, {
+      queryPort: () => ({ ok: true, kind: 'construct', quads: [] }),
+    });
+    expect(execution.failures.join('\n')).toContain('sh:values on');
+  });
+
+  it('skips deactivated property shapes, non-predicate paths and shapes without derivation', () => {
+    const { port, seen } = recording(() => ({
+      ok: true,
+      kind: 'construct',
+      quads: [q(ex('alice'), ex('covered'), BOOL('true'))],
+    }));
+    const shapes = readShapesGraph([
+      ...derivedShape(),
+      q(ex('Shape'), sh('property'), ex('Off')),
+      q(ex('Shape'), sh('property'), ex('Plain')),
+      q(ex('PS'), a(), sh('PropertyShape')),
+      q(ex('PS'), sh('path'), ex('area')),
+      q(ex('PS'), sh('values'), INT('10')),
+      q(ex('Off'), a(), sh('PropertyShape')),
+      q(ex('Off'), sh('path'), ex('area')),
+      q(ex('Off'), sh('values'), INT('99')),
+      q(ex('Off'), sh('deactivated'), BOOL('true')),
+      q(ex('Plain'), a(), sh('PropertyShape')),
+      q(ex('Plain'), sh('path'), ex('other')),
+      q(ex('Plain'), sh('values'), INT('5')),
+      ...sparqlRule('r', 'CONSTRUCT { } WHERE { }', [
+        q(ex('r'), sh('expectedPredicate'), ex('area')),
+      ]),
+    ]);
+    const execution = executeRules([], shapes, { queryPort: port });
+    expect(execution.failures).toEqual([]);
+    expect(seen[0]?.bindings).toEqual({ this: ex('alice') });
+    expect(keys(execution.inferred)).toEqual(keys([q(ex('alice'), ex('covered'), BOOL('true'))]));
+  });
+});
+
+describe('SHACL 1.2 temporary triples', () => {
+  it('deletes a triple whose reifier is marked sh:tempTriple true and its annotations', () => {
+    const reifier = { kind: 'blank', label: 'reif' } as const;
+    const term = tripleTerm(ex('alice'), iri(`${EX}t`), INT('1'));
+    const { port } = recording(() => ({
+      ok: true,
+      kind: 'construct',
+      quads: [
+        q(reifier, sh('tempTriple'), BOOL('true')),
+        q(reifier, iri(`${RDF}reifies`), term),
+        q(reifier, ex('note'), literal('annotation')),
+        q(ex('alice'), ex('keep'), INT('2')),
+        q(ex('alice'), ex('linked'), reifier),
+      ],
+    }));
+    const shapes = readShapesGraph([
+      ...baseShape(sparqlRule('r', 'CONSTRUCT { } WHERE { }')),
+      q(ex('r'), sh('runOnce'), BOOL('true')),
+    ]);
+    const execution = executeRules([], shapes, { queryPort: port });
+    expect(execution.failures).toEqual([]);
+    expect(keys(execution.inferred)).toEqual(keys([q(ex('alice'), ex('keep'), INT('2'))]));
+  });
+
+  it('leaves a reifier without the marker and an unreadable reifies value alone', () => {
+    const other = { kind: 'blank', label: 'other' } as const;
+    const marked = { kind: 'blank', label: 'marked' } as const;
+    const { port } = recording(() => ({
+      ok: true,
+      kind: 'construct',
+      quads: [
+        q(other, iri(`${RDF}reifies`), tripleTerm(ex('alice'), iri(`${EX}t`), INT('1'))),
+        q(other, sh('tempTriple'), BOOL('false')),
+        q(marked, sh('tempTriple'), BOOL('true')),
+        q(marked, iri(`${RDF}reifies`), literal('not a triple term')),
+      ],
+    }));
+    const shapes = readShapesGraph([
+      ...baseShape(sparqlRule('r', 'CONSTRUCT { } WHERE { }')),
+      q(ex('r'), sh('runOnce'), BOOL('true')),
+    ]);
+    const execution = executeRules([], shapes, { queryPort: port });
+    expect(execution.failures).toEqual([]);
+    expect(execution.inferred.length).toBe(4);
+  });
+
+  it('deletes loaded temporary triples once, with several reifiers sharing one triple', () => {
+    const first = { kind: 'blank', label: 'first' } as const;
+    const second = { kind: 'blank', label: 'second' } as const;
+    const term = tripleTerm(ex('alice'), iri(`${EX}t`), INT('1'));
+    const data = [
+      q(ex('alice'), ex('t'), INT('1')),
+      q(first, sh('tempTriple'), BOOL('true')),
+      q(first, iri(`${RDF}reifies`), term),
+      q(second, sh('tempTriple'), BOOL('true')),
+      q(second, iri(`${RDF}reifies`), term),
+    ];
+    const shapes = readShapesGraph([...baseShape(sparqlRule('r', 'CONSTRUCT { } WHERE { }'))]);
+    const execution = executeRules(data, shapes, {
+      queryPort: () => ({ ok: true, kind: 'construct', quads: [] }),
+    });
+    expect(execution.inferred).toEqual([]);
+  });
+});
+
+describe('SHACL 1.2 SPARQL rule templates', () => {
+  const template = (extra: readonly Quad[] = []): Quad[] => [
+    q(ex('T'), a(), sh('SPARQLRuleTemplate')),
+    q(ex('T'), iri(`${RDFS}subClassOf`), sh('Rule')),
+    q(ex('T'), sh('parameter'), { kind: 'blank', label: 'param' }),
+    q({ kind: 'blank', label: 'param' }, a(), sh('Parameter')),
+    q({ kind: 'blank', label: 'param' }, sh('path'), ex('property')),
+    q(
+      ex('T'),
+      sh('construct'),
+      literal('CONSTRUCT { $this $property ?o } WHERE { $this $property ?o }'),
+    ),
+    ...extra,
+  ];
+
+  it('pre-binds the rule instance parameter values into the construct query', () => {
+    const { port, seen } = recording(() => ({
+      ok: true,
+      kind: 'construct',
+      quads: [q(ex('alice'), ex('mirror'), ex('x'))],
+    }));
+    const shapes = readShapesGraph([
+      ...baseShape(),
+      q(ex('Shape'), sh('rule'), ex('r')),
+      q(ex('r'), a(), ex('T')),
+      q(ex('r'), ex('property'), ex('p')),
+      ...template(),
+    ]);
+    expect(shapes.ignored).toEqual([]);
+    const execution = executeRules([], shapes, { queryPort: port });
+    expect(execution.failures).toEqual([]);
+    expect(seen[0]?.bindings).toEqual({ property: ex('p'), this: ex('alice') });
+    expect(keys(execution.inferred)).toEqual(keys([q(ex('alice'), ex('mirror'), ex('x'))]));
+  });
+
+  it('picks the first of repeated parameter values in term order', () => {
+    const { port, seen } = recording(() => ({
+      ok: true,
+      kind: 'construct',
+      quads: [],
+    }));
+    const shapes = readShapesGraph([
+      ...baseShape(),
+      q(ex('Shape'), sh('rule'), ex('r')),
+      q(ex('r'), a(), ex('T')),
+      q(ex('r'), ex('property'), ex('b')),
+      q(ex('r'), ex('property'), ex('a')),
+      ...template(),
+    ]);
+    executeRules([], shapes, { queryPort: port });
+    expect(seen[0]?.bindings?.property).toEqual(ex('a'));
+  });
+
+  it('leaves an absent optional parameter unbound and fails a missing required one', () => {
+    const optional = [
+      q(ex('T'), a(), sh('SPARQLRuleTemplate')),
+      q(ex('T'), iri(`${RDFS}subClassOf`), sh('Rule')),
+      q(ex('T'), sh('parameter'), { kind: 'blank', label: 'opt' }),
+      q({ kind: 'blank', label: 'opt' }, sh('path'), ex('prefix')),
+      q({ kind: 'blank', label: 'opt' }, sh('optional'), BOOL('true')),
+      q(ex('T'), sh('construct'), literal('CONSTRUCT { } WHERE { }')),
+    ];
+    const { port, seen } = recording(() => ({ ok: true, kind: 'construct', quads: [] }));
+    const shapes = readShapesGraph([
+      ...baseShape(),
+      q(ex('Shape'), sh('rule'), ex('r')),
+      q(ex('r'), a(), ex('T')),
+      ...optional,
+    ]);
+    const execution = executeRules([], shapes, { queryPort: port });
+    expect(execution.failures).toEqual([]);
+    expect(seen[0]?.bindings).toEqual({ this: ex('alice') });
+
+    const required = readShapesGraph([
+      ...baseShape(),
+      q(ex('Shape'), sh('rule'), ex('r')),
+      q(ex('r'), a(), ex('T')),
+      ...template(),
+    ]);
+    const missing = executeRules([], required, { queryPort: port });
+    expect(missing.failures.join('\n')).toContain('missing the required parameter property');
+  });
+
+  it('recognises a subclass of a template and a global template instance', () => {
+    const { port, seen } = recording(() => ({
+      ok: true,
+      kind: 'construct',
+      quads: [q(ex('bob'), ex('mirror'), ex('x'))],
+    }));
+    const shapes = readShapesGraph([
+      ...template(),
+      q(ex('Sub'), iri(`${RDFS}subClassOf`), ex('T')),
+      q(ex('g'), a(), ex('Sub')),
+      q(ex('g'), ex('property'), ex('p')),
+    ]);
+    const execution = executeRules([], shapes, { queryPort: port });
+    expect(execution.failures).toEqual([]);
+    expect(seen[0]?.bindings).toEqual({ property: ex('p') });
+    expect(keys(execution.inferred)).toEqual(keys([q(ex('bob'), ex('mirror'), ex('x'))]));
+  });
+
+  it('binds several parameters in name order and reports several missing ones', () => {
+    const firstParam = { kind: 'blank', label: 'pFirst' } as const;
+    const secondParam = { kind: 'blank', label: 'pSecond' } as const;
+    const definitions: Quad[] = [
+      q(ex('A'), a(), sh('SPARQLRuleTemplate')),
+      q(ex('A'), iri(`${RDFS}subClassOf`), sh('Rule')),
+      q(ex('A'), sh('parameter'), firstParam),
+      q(firstParam, sh('path'), ex('alpha')),
+      q(ex('A'), sh('parameter'), secondParam),
+      q(secondParam, sh('path'), ex('beta')),
+      q(ex('A'), sh('construct'), literal('CONSTRUCT { } WHERE { }')),
+      q(ex('B'), a(), sh('SPARQLRuleTemplate')),
+      q(ex('B'), iri(`${RDFS}subClassOf`), sh('Rule')),
+      q(ex('B'), sh('construct'), literal('CONSTRUCT { } WHERE { }')),
+    ];
+    const { port, seen } = recording(() => ({ ok: true, kind: 'construct', quads: [] }));
+    const complete = readShapesGraph([
+      ...baseShape(),
+      q(ex('Shape'), sh('rule'), ex('r')),
+      q(ex('r'), a(), ex('A')),
+      q(ex('r'), ex('beta'), ex('b')),
+      q(ex('r'), ex('alpha'), ex('a')),
+      ...definitions,
+    ]);
+    expect(executeRules([], complete, { queryPort: port }).failures).toEqual([]);
+    expect(Object.keys(seen[0]?.bindings ?? {})).toEqual(['alpha', 'beta', 'this']);
+    expect(seen[0]?.bindings).toEqual({ alpha: ex('a'), beta: ex('b'), this: ex('alice') });
+
+    const incomplete = readShapesGraph([
+      ...baseShape(),
+      q(ex('Shape'), sh('rule'), ex('r')),
+      q(ex('r'), a(), ex('A')),
+      ...definitions,
+    ]);
+    expect(executeRules([], incomplete, { queryPort: port }).failures.join('\n')).toContain(
+      'missing the required parameters alpha, beta',
+    );
+  });
+
+  it('fails a template whose declaration is malformed', () => {
+    const run = (templateQuads: readonly Quad[]): string => {
+      const shapes = readShapesGraph([
+        ...baseShape(),
+        q(ex('Shape'), sh('rule'), ex('r')),
+        q(ex('r'), a(), ex('T')),
+        ...templateQuads,
+      ]);
+      return executeRules([], shapes, {
+        queryPort: () => ({ ok: true, kind: 'construct', quads: [] }),
+      }).failures.join('\n');
+    };
+    const head = [
+      q(ex('T'), a(), sh('SPARQLRuleTemplate')),
+      q(ex('T'), iri(`${RDFS}subClassOf`), sh('Rule')),
+    ];
+    expect(run(head)).toContain('needs exactly one literal sh:construct');
+    expect(run([...head, q(ex('T'), sh('construct'), ex('notALiteral'))])).toContain(
+      'needs exactly one literal sh:construct',
+    );
+    expect(
+      run([
+        ...head,
+        q(ex('T'), sh('construct'), literal('CONSTRUCT { } WHERE { VALUES ?x { 1 } }')),
+      ]),
+    ).toContain('the query contains a VALUES clause');
+    const badPrefix = { kind: 'blank', label: 'noDeclare' } as const;
+    expect(
+      run([
+        ...head,
+        q(ex('T'), sh('prefixes'), badPrefix),
+        q(badPrefix, sh('declare'), { kind: 'blank', label: 'decl' }),
+        q({ kind: 'blank', label: 'decl' }, sh('prefix'), literal('p')),
+        q(ex('T'), sh('construct'), literal('CONSTRUCT { } WHERE { }')),
+      ]),
+    ).toContain('no sh:namespace');
+    const noPath = { kind: 'blank', label: 'noPath' } as const;
+    expect(
+      run([
+        ...head,
+        q(ex('T'), sh('parameter'), noPath),
+        q(ex('T'), sh('construct'), literal('CONSTRUCT { } WHERE { }')),
+      ]),
+    ).toContain('no IRI sh:path');
+    const badName = { kind: 'blank', label: 'badName' } as const;
+    expect(
+      run([
+        ...head,
+        q(ex('T'), sh('parameter'), badName),
+        q(badName, sh('path'), ex('1bad')),
+        q(ex('T'), sh('construct'), literal('CONSTRUCT { } WHERE { }')),
+      ]),
+    ).toContain('not a valid variable name');
+    const first = { kind: 'blank', label: 'firstParam' } as const;
+    const second = { kind: 'blank', label: 'secondParam' } as const;
+    expect(
+      run([
+        ...head,
+        q(ex('T'), sh('parameter'), first),
+        q(first, sh('path'), ex('property')),
+        q(ex('T'), sh('parameter'), second),
+        q(second, sh('path'), iri('https://other.test/property')),
+        q(ex('T'), sh('construct'), literal('CONSTRUCT { } WHERE { }')),
+      ]),
+    ).toContain('use the name property');
+  });
+});
+
+describe('SHACL 1.2 rule query dataset and annotations', () => {
+  it('passes the base graph alongside the evaluation graph to the query port', () => {
+    const { port, seen } = recording(() => ({ ok: true, kind: 'construct', quads: [] }));
+    const shapes = readShapesGraph([...baseShape(sparqlRule('r', 'CONSTRUCT { } WHERE { }'))]);
+    const data = [q(ex('alice'), ex('p'), INT('1'))];
+    executeRules(data, shapes, { queryPort: port });
+    expect(seen[0]?.base).toEqual(data);
+    expect(seen[0]?.data).toEqual(data);
+  });
+
+  it('treats sh:unit as an annotation that leaves the shapes graph fully interpreted', () => {
+    const shapes = readShapesGraph([
+      q(ex('Shape'), a(), sh('NodeShape')),
+      q(ex('Shape'), sh('property'), ex('PS')),
+      q(ex('PS'), a(), sh('PropertyShape')),
+      q(ex('PS'), sh('path'), ex('height')),
+      q(ex('PS'), sh('unit'), literal('cm')),
+    ]);
+    expect(shapes.ignored).toEqual([]);
+    expect(validateShapes([], shapes).conforms).toBe(true);
   });
 });

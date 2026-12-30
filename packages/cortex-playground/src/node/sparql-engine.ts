@@ -395,6 +395,8 @@ function oxValueOf(term: Term): Record<string, unknown> {
 }
 
 const DEFAULT_GRAPH = { termType: 'DefaultGraph', value: '' } as const;
+/** The named graph holding the base graph of a SHACL 1.2 SPARQL rule query. */
+const BASE_GRAPH = { termType: 'NamedNode', value: 'urn:graph:base' } as const;
 
 /**
  * Load quads into a store without a text round trip.
@@ -404,13 +406,17 @@ const DEFAULT_GRAPH = { termType: 'DefaultGraph', value: '' } as const;
  * blank node label exactly as the caller wrote it, which a rule engine that feeds derived triples
  * back into the next query depends on.
  */
-function addQuads(store: Store, quads: readonly Quad[]): void {
+function addQuads(
+  store: Store,
+  quads: readonly Quad[],
+  graph: { readonly termType: string; readonly value: string } = DEFAULT_GRAPH,
+): void {
   for (const quad of quads) {
     store.add({
       subject: oxValueOf(quad.s),
       predicate: oxValueOf(quad.p),
       object: oxValueOf(quad.o),
-      graph: DEFAULT_GRAPH,
+      graph,
     } as never);
   }
 }
@@ -433,6 +439,10 @@ export const sparqlQueryPort: QueryPort = (request: QueryRequest): QueryOutcome 
   if (!prepared.ok) return prepared;
   const store = new Store();
   addQuads(store, prepared.quads);
+  // A SHACL 1.2 SPARQL rule query sees the evaluation graph as the default graph and the base
+  // graph as the named graph `urn:graph:base`; adding base quads to that graph is what makes
+  // `GRAPH <urn:graph:base> { ... }` answer over the assertions alone.
+  if (request.base !== undefined) addQuads(store, request.base, BASE_GRAPH);
   let result: boolean | Map<string, OxTerm>[] | OxQuad[];
   try {
     result = store.query(prepared.query) as boolean | Map<string, OxTerm>[] | OxQuad[];

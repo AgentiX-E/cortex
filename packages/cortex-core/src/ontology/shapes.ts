@@ -330,6 +330,16 @@ export type ShaclRule = {
   readonly order: number;
   readonly layer: number;
   readonly runOnce?: boolean;
+  /**
+   * `sh:expectedPredicate` IRIs: the predicates whose derived triples (`sh:values` / `sh:defaultValue`
+   * on a property shape with that path) a non-deactivated property shape computes for the layer.
+   */
+  readonly expectedPredicates?: readonly string[];
+  /**
+   * Pre-bound variables of a rule instantiated from a `sh:SPARQLRuleTemplate`: parameter name to its
+   * value in the rule instance. Merged into the query's pre-bindings (`this` stays the focus node).
+   */
+  readonly bindings?: Readonly<Record<string, Term>>;
   readonly problem?: string;
 };
 
@@ -538,6 +548,9 @@ const INFORMATIVE_PREDICATES: ReadonlySet<string> = new Set([
   'description',
   'order',
   'group',
+  // SHACL 1.2 Core §8.5: `sh:unit` describes how a user interface renders the value nodes; no
+  // validation result depends on it, so a shape carrying one is fully interpreted.
+  'unit',
 ]);
 
 /**
@@ -810,6 +823,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   const notes = reifierNotes(index);
   const { components, parameterNodes } = discoverCustomComponents(index);
   const functions = readNodeExprFunctions(index);
+  const { parameterNodes: templateParameters, ruleClasses } = discoverRuleTemplates(index);
 
   const parse = (node: Term): Draft => {
     const key = termKey(node);
@@ -820,7 +834,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     // ordinary recursive shape and must terminate.
     const draft: Draft = { id: key, targets: [], constraints: [], conditions: [], properties: [] };
     drafts.set(key, draft);
-    fill(index, node, draft, ignored, parse, notes, components, functions);
+    fill(index, node, draft, ignored, parse, notes, components, functions, ruleClasses);
     return draft;
   };
 
@@ -853,14 +867,19 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     }
   }
   for (const key of parameterNodes) roots.delete(key);
-  // A rule node that carries `sh:condition` is not a shape: `sh:condition` is a shape predicate for
-  // shapes and a rule predicate for rules, and parsing a rule as a shape would report its
-  // `sh:predicate`/`sh:object` as unread SHACL predicates.
+  // Parameter declarations of a rule template carry `sh:path` like a property shape but are not
+  // shapes; the template class and its rule instances are rules (or rule types), never shapes.
+  for (const key of templateParameters) roots.delete(key);
   for (const quadruple of index.match({ p: iri(`${SHACL}rule`) }))
     roots.delete(termKey(quadruple.o));
   for (const quadruple of index.match({ p: RDF_TYPE })) {
     if (quadruple.o.kind !== 'iri') continue;
-    if (quadruple.o.value === `${SHACL}SPARQLRule` || quadruple.o.value === `${SHACL}TripleRule`) {
+    if (
+      quadruple.o.value === `${SHACL}SPARQLRule` ||
+      quadruple.o.value === `${SHACL}TripleRule` ||
+      quadruple.o.value === `${SHACL}SPARQLRuleTemplate` ||
+      ruleClasses.has(quadruple.o.value)
+    ) {
       roots.delete(termKey(quadruple.s));
     }
   }
@@ -896,13 +915,17 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   const seenGlobal = new Set<string>();
   for (const quadruple of index.match({ p: RDF_TYPE })) {
     if (quadruple.o.kind !== 'iri') continue;
-    if (quadruple.o.value !== `${SHACL}SPARQLRule` && quadruple.o.value !== `${SHACL}TripleRule`) {
+    if (
+      quadruple.o.value !== `${SHACL}SPARQLRule` &&
+      quadruple.o.value !== `${SHACL}TripleRule` &&
+      !ruleClasses.has(quadruple.o.value)
+    ) {
       continue;
     }
     const key = termKey(quadruple.s);
     if (linkedRules.has(key) || seenGlobal.has(key)) continue;
     seenGlobal.add(key);
-    const rule = readRule(index, quadruple.s, parse, functions);
+    const rule = readRule(index, quadruple.s, parse, functions, ruleClasses);
     if (rule !== null) globalRules.push(rule);
   }
   const ruleSets: RuleSet[] = [];
@@ -1401,6 +1424,117 @@ function conditionIdsOf(
   return ids;
 }
 
+/** One `sh:parameter` of a `sh:SPARQLRuleTemplate`: variable name, property path and optionality. */
+type RuleParameter = {
+  readonly name: string;
+  readonly path: string;
+  readonly optional: boolean;
+};
+
+/**
+ * One `sh:SPARQLRuleTemplate` (SHACL 1.2 inference rules §12): a class whose instances are rules.
+ *
+ * `construct` is the template query with the template's own `sh:prefixes` declarations prepended;
+ * `parameters` are the declared parameters in declaration order. `problem` records a malformed
+ * declaration (no construct, a bad query, an illegal parameter name); every instance of the
+ * template then fails with that problem rather than running a partial rule.
+ */
+type RuleTemplate = {
+  readonly construct: string;
+  readonly parameters: readonly RuleParameter[];
+  readonly problem?: string;
+};
+
+/**
+ * Discover the `sh:SPARQLRuleTemplate` declarations of a shapes graph.
+ *
+ * Returns the templates by class IRI, the parameter declaration nodes (which must not be read as
+ * property shapes just because they carry `sh:path`), and every class that denotes a rule through
+ * the template hierarchy: a template and its `rdfs:subClassOf` descendants. A rule is a SHACL
+ * instance of one of these classes.
+ */
+function discoverRuleTemplates(index: QuadIndex): {
+  readonly templates: ReadonlyMap<string, RuleTemplate>;
+  readonly parameterNodes: ReadonlySet<string>;
+  readonly ruleClasses: ReadonlyMap<string, RuleTemplate>;
+} {
+  const declarations = new Map<string, Term>();
+  for (const quadruple of index.match({ p: RDF_TYPE })) {
+    if (quadruple.o.kind !== 'iri' || quadruple.o.value !== `${SHACL}SPARQLRuleTemplate`) continue;
+    if (quadruple.s.kind !== 'iri') continue;
+    declarations.set(quadruple.s.value, quadruple.s);
+  }
+  const parameterNodes = new Set<string>();
+  const templates = new Map<string, RuleTemplate>();
+  for (const [iriValue, node] of [...declarations.entries()].sort((left, right) =>
+    codePointCompare(left[0], right[0]),
+  )) {
+    const parameters: RuleParameter[] = [];
+    const names = new Set<string>();
+    let problem: string | undefined;
+    for (const parameter of index.objectsOf(node, iri(`${SHACL}parameter`))) {
+      parameterNodes.add(termKey(parameter));
+      const pathTerm = index.objectsOf(parameter, iri(`${SHACL}path`))[0];
+      if (pathTerm === undefined || pathTerm.kind !== 'iri') {
+        problem ??= `a parameter of ${iriValue} has no IRI sh:path`;
+        continue;
+      }
+      const name = parameterName(pathTerm.value);
+      if (name === undefined) {
+        problem ??= `the parameter ${pathTerm.value} of ${iriValue} is not a valid variable name`;
+        continue;
+      }
+      if (names.has(name)) {
+        problem ??= `two parameters of ${iriValue} use the name ${name}`;
+        continue;
+      }
+      names.add(name);
+      parameters.push({
+        name,
+        path: pathTerm.value,
+        optional: isTrue(index.objectsOf(parameter, iri(`${SHACL}optional`))[0]),
+      });
+    }
+    const constructs = index.objectsOf(node, iri(`${SHACL}construct`));
+    let construct = '';
+    if (constructs.length !== 1 || constructs[0]?.kind !== 'literal') {
+      problem ??= `the template ${iriValue} needs exactly one literal sh:construct`;
+    } else {
+      const prefixes = prefixDeclarations(index, node);
+      if (!prefixes.ok) {
+        construct = constructs[0].value;
+        problem ??= prefixes.problem;
+      } else {
+        construct =
+          prefixes.lines.length === 0
+            ? constructs[0].value
+            : `${prefixes.lines.join('\n')}\n${constructs[0].value}`;
+        const violation = sparqlProblem(construct);
+        if (violation !== undefined) problem ??= violation;
+      }
+    }
+    templates.set(iriValue, {
+      construct,
+      parameters,
+      ...(problem === undefined ? {} : { problem }),
+    });
+  }
+  // A class that is a subclass of a template is a template too (its instances are rules).
+  const ruleClasses = new Map<string, RuleTemplate>(templates);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const quadruple of index.match({ p: iri(`${RDFS}subClassOf`) })) {
+      if (quadruple.s.kind !== 'iri' || quadruple.o.kind !== 'iri') continue;
+      const inherited = ruleClasses.get(quadruple.o.value);
+      if (inherited === undefined || ruleClasses.has(quadruple.s.value)) continue;
+      ruleClasses.set(quadruple.s.value, inherited);
+      grew = true;
+    }
+  }
+  return { templates, parameterNodes, ruleClasses };
+}
+
 /** The numeric value of a rule's `sh:order` or `sh:layer`, or `undefined` when absent or not numeric. */
 function ruleNumber(index: QuadIndex, node: Term, property: string): number | undefined {
   const term = index.objectsOf(node, iri(`${SHACL}${property}`))[0];
@@ -1423,6 +1557,7 @@ function readRule(
   node: Term,
   parse: (target: Term) => Draft,
   functions: NodeExprFunctions,
+  ruleClasses: ReadonlyMap<string, RuleTemplate>,
 ): ShaclRule | null {
   if (isTrue(index.objectsOf(node, iri(`${SHACL}deactivated`))[0])) return null;
   const id = termKey(node);
@@ -1430,12 +1565,17 @@ function readRule(
   const layer = ruleNumber(index, node, 'layer') ?? 0;
   const runOnce = isTrue(index.objectsOf(node, iri(`${SHACL}runOnce`))[0]);
   const conditions = conditionIdsOf(index, index.objectsOf(node, iri(`${SHACL}condition`)), parse);
+  const expectedPredicates = index
+    .objectsOf(node, iri(`${SHACL}expectedPredicate`))
+    .filter((term): term is Extract<Term, { kind: 'iri' }> => term.kind === 'iri')
+    .map((term) => term.value);
   const base = {
     id,
     order,
     layer,
     ...(runOnce ? { runOnce: true } : {}),
     ...(conditions.length === 0 ? {} : { conditions }),
+    ...(expectedPredicates.length === 0 ? {} : { expectedPredicates }),
   };
   const types = index
     .objectsOf(node, RDF_TYPE)
@@ -1451,6 +1591,51 @@ function readRule(
         .map((processor) => termKey(processor))
         .join(', ')})`,
     };
+  }
+  // A rule instantiated from a `sh:SPARQLRuleTemplate`: the template's construct query with every
+  // declared parameter bound to the instance's value of the parameter path. A missing non-optional
+  // parameter fails the rule (specification §12); an absent optional one stays unbound.
+  const template = types
+    .map((type) => ruleClasses.get(type))
+    .find((found): found is RuleTemplate => found !== undefined);
+  if (template !== undefined) {
+    const bindings: Record<string, Term> = {};
+    const missing: string[] = [];
+    for (const parameter of template.parameters) {
+      const values = index.objectsOf(node, iri(parameter.path));
+      if (values.length === 0) {
+        if (!parameter.optional) missing.push(parameter.name);
+        continue;
+      }
+      bindings[parameter.name] = firstSortedTerm(values) as Term;
+    }
+    const withBindings =
+      Object.keys(bindings).length === 0
+        ? {}
+        : {
+            bindings: Object.fromEntries(
+              Object.entries(bindings).sort((a, b) => codePointCompare(a[0], b[0])),
+            ),
+          };
+    if (template.problem !== undefined) {
+      return {
+        ...base,
+        ...withBindings,
+        kind: 'sparql',
+        construct: template.construct,
+        problem: template.problem,
+      };
+    }
+    if (missing.length > 0) {
+      return {
+        ...base,
+        ...withBindings,
+        kind: 'sparql',
+        construct: template.construct,
+        problem: `the rule is missing the required parameter${missing.length === 1 ? '' : 's'} ${missing.sort(codePointCompare).join(', ')}`,
+      };
+    }
+    return { ...base, ...withBindings, kind: 'sparql', construct: template.construct };
   }
   if (types.includes(`${SHACL}SPARQLRule`)) {
     const constructs = index.objectsOf(node, iri(`${SHACL}construct`));
@@ -1513,6 +1698,7 @@ function fill(
   notes: ReifierNotes,
   components: readonly CustomComponent[],
   functions: NodeExprFunctions,
+  ruleClasses: ReadonlyMap<string, RuleTemplate>,
 ): void {
   const consumed = new Set<string>();
   const read: Reader = (property) => {
@@ -1611,7 +1797,7 @@ function fill(
       ignored.add('sh:rule (value is not a node)');
       continue;
     }
-    const rule = readRule(index, ruleNode, parse, functions);
+    const rule = readRule(index, ruleNode, parse, functions, ruleClasses);
     if (rule !== null) rules.push(rule);
   }
   if (rules.length > 0) draft.rules = rules;
@@ -3399,6 +3585,33 @@ function buildContext(
   };
 }
 
+/**
+ * The temporary triples of an inference graph (SHACL 1.2 inference rules §7).
+ *
+ * A triple is temporary when the graph has a reifier `r` carrying both `r rdf:reifies <<( s p o )>>`
+ * and `r sh:tempTriple true`. Returns the triple keys to delete and the reifier nodes whose
+ * annotations are deleted with them.
+ */
+function temporaryTriples(quads: readonly Quad[]): {
+  readonly triples: ReadonlySet<string>;
+  readonly reifiers: ReadonlySet<string>;
+} {
+  const marked = new Set<string>();
+  for (const quad of quads) {
+    if (quad.p.kind !== 'iri' || quad.p.value !== `${SHACL}tempTriple`) continue;
+    if (isTrue(quad.o)) marked.add(termKey(quad.s));
+  }
+  const triples = new Set<string>();
+  const reifiers = new Set<string>();
+  for (const quad of quads) {
+    if (quad.p.kind !== 'iri' || quad.p.value !== `${RDF}reifies`) continue;
+    if (!marked.has(termKey(quad.s)) || quad.o.kind !== 'triple') continue;
+    triples.add(tripleKey(quad.o.subject, quad.o.predicate, quad.o.object));
+    reifiers.add(termKey(quad.s));
+  }
+  return { triples, reifiers };
+}
+
 const MAX_RULE_PASSES = 32;
 
 /** One rule selected for execution, with the shapes that link to it (`owners` empty: global rule). */
@@ -3520,8 +3733,11 @@ export function executeRules(
 
   let current = dedupeQuads(data);
   const present = new Set(current.map((quad) => tripleKey(quad.s, quad.p, quad.o)));
-  const inferred: Quad[] = [];
-  const addQuads = (quads: readonly Quad[]): boolean => {
+  const inferredMap = new Map<string, Quad>();
+  // The triples the rules of the current layer produced; a derived triple they also inferred
+  // survives the end-of-layer deletion (SHACL 1.2 inference rules §3.8).
+  let layerRuleInferred = new Set<string>();
+  const addQuads = (quads: readonly Quad[]): readonly Quad[] => {
     const fresh: Quad[] = [];
     for (const quad of quads) {
       const key = tripleKey(quad.s, quad.p, quad.o);
@@ -3529,10 +3745,12 @@ export function executeRules(
       present.add(key);
       fresh.push(quad);
     }
-    if (fresh.length === 0) return false;
-    inferred.push(...fresh);
+    if (fresh.length === 0) return fresh;
+    for (const quad of fresh) {
+      inferredMap.set(tripleKey(quad.s, quad.p, quad.o), quad);
+    }
     current = [...current, ...fresh];
-    return true;
+    return fresh;
   };
 
   const executeRule = (
@@ -3580,8 +3798,12 @@ export function executeRules(
     const outcome = options.queryPort({
       query: rule.construct,
       data: snapshot,
+      base: data,
       maxRows: SHACL_SPARQL_MAX_ROWS,
-      bindings: focus === undefined ? {} : { this: focus },
+      bindings: {
+        ...rule.bindings,
+        ...(focus === undefined ? {} : { this: focus }),
+      },
     });
     if (!outcome.ok) {
       report(`sh:rule on ${label} was refused (${outcome.code}): ${outcome.detail}`);
@@ -3639,9 +3861,76 @@ export function executeRules(
           produced.push(...executeRule(application, context, snapshot, node));
         }
       }
-      if (addQuads(produced)) grew = true;
+      for (const quad of produced) layerRuleInferred.add(tripleKey(quad.s, quad.p, quad.o));
+      if (addQuads(produced).length > 0) grew = true;
     }
     return grew;
+  };
+
+  // Expected derived triples (SHACL 1.2 inference rules §3.8): for every non-deactivated property
+  // shape whose path is a simple predicate in the layer's `sh:expectedPredicate` values, the value
+  // nodes its `sh:values` expressions and `sh:defaultValue` add for each focus node become triples
+  // `(f, p, v)` in the inference graph. Computed once per layer from the evaluation graph; the
+  // caller deletes the ones no rule of the layer also inferred.
+  const deriveExpected = (predicates: ReadonlySet<string>): readonly string[] => {
+    if (predicates.size === 0) return [];
+    const snapshot = current;
+    const context = buildContext(
+      indexQuads(snapshot),
+      byId,
+      shapes.closedTypes,
+      options.queryPort,
+      failures,
+      source,
+    );
+    const host = nodeExprHost(context, 0);
+    const added: string[] = [];
+    const derive = (shape: Shape, focus: Term): void => {
+      const path = shape.path;
+      if (
+        shape.deactivated === true ||
+        path === undefined ||
+        path.kind !== 'predicate' ||
+        !predicates.has(path.iri) ||
+        (shape.values === undefined && shape.defaultValue === undefined)
+      ) {
+        return;
+      }
+      const selected = evaluatePath(context.index, focus, path);
+      const extra: Term[] = [];
+      for (const expression of shape.values ?? []) {
+        const outcome = evaluateNodeExpression(expression, focus, {}, host);
+        if (!outcome.ok) {
+          report(
+            `sh:values on ${shape.id} was not evaluated: ${'failure' in outcome ? outcome.failure : outcome.blocked}`,
+          );
+          return;
+        }
+        extra.push(...outcome.nodes);
+      }
+      const derived =
+        selected.length === 0 && extra.length === 0 && shape.defaultValue !== undefined
+          ? [shape.defaultValue]
+          : extra;
+      const quads: Quad[] = derived.map((value) => ({
+        s: focus,
+        p: iri(path.iri),
+        o: value,
+      }));
+      for (const fresh of addQuads(quads)) added.push(tripleKey(fresh.s, fresh.p, fresh.o));
+    };
+    const walk = (shape: Shape, focus: Term): void => {
+      if (shape.deactivated === true) return;
+      derive(shape, focus);
+      for (const property of shape.properties) walk(property, focus);
+    };
+    for (const shape of shapes.shapes) {
+      if (shape.deactivated === true) continue;
+      const focusNodes = new Map<string, Term>();
+      for (const node of targetNodes(context, shape)) focusNodes.set(termKey(node), node);
+      for (const node of focusNodes.values()) walk(shape, node);
+    }
+    return added;
   };
 
   const layers = [...new Set(runnable.map((application) => application.rule.layer))].sort(
@@ -3652,21 +3941,52 @@ export function executeRules(
     const inLayer = runnable.filter((application) => application.rule.layer === layer);
     const onceRules = inLayer.filter((application) => application.rule.runOnce === true);
     const iterating = inLayer.filter((application) => application.rule.runOnce !== true);
+    const expected = new Set<string>();
+    for (const application of inLayer) {
+      for (const predicate of application.rule.expectedPredicates ?? []) expected.add(predicate);
+    }
+    layerRuleInferred = new Set<string>();
+    const derived = deriveExpected(expected);
     if (onceRules.length > 0) runIteration(onceRules, ranOnce);
-    if (iterating.length === 0) continue;
-    let converged = false;
-    for (let pass = 0; pass < MAX_RULE_PASSES; pass += 1) {
-      if (!runIteration(iterating, ranOnce)) {
-        converged = true;
-        break;
+    if (iterating.length > 0) {
+      let converged = false;
+      for (let pass = 0; pass < MAX_RULE_PASSES; pass += 1) {
+        if (!runIteration(iterating, ranOnce)) {
+          converged = true;
+          break;
+        }
+      }
+      if (!converged) {
+        report(`SHACL rules did not reach a fixpoint within ${String(MAX_RULE_PASSES)} passes`);
       }
     }
-    if (!converged) {
-      report(`SHACL rules did not reach a fixpoint within ${String(MAX_RULE_PASSES)} passes`);
+    // Derived triples leave the inference graph at the end of their layer unless a rule of the
+    // layer also inferred them.
+    for (const key of derived) {
+      if (layerRuleInferred.has(key)) continue;
+      present.delete(key);
+      inferredMap.delete(key);
+      current = current.filter((quad) => tripleKey(quad.s, quad.p, quad.o) !== key);
+    }
+  }
+  // Temporary triples (SHACL 1.2 inference rules §7): a triple whose reifier carries
+  // `sh:tempTriple true` is deleted at the end of the inference process, together with the
+  // reifier's annotations, after every rule saw it. All temporary triples are identified before
+  // any is deleted, since several may share one reifier.
+  const temporary = temporaryTriples([...inferredMap.values()]);
+  for (const key of temporary.triples) {
+    present.delete(key);
+    inferredMap.delete(key);
+    current = current.filter((quad) => tripleKey(quad.s, quad.p, quad.o) !== key);
+  }
+  for (const [key, quad] of [...inferredMap.entries()]) {
+    if (temporary.reifiers.has(termKey(quad.s)) || temporary.reifiers.has(termKey(quad.o))) {
+      inferredMap.delete(key);
+      present.delete(key);
     }
   }
 
-  return { inferred, failures: [...failures].sort(codePointCompare) };
+  return { inferred: [...inferredMap.values()], failures: [...failures].sort(codePointCompare) };
 }
 
 /**

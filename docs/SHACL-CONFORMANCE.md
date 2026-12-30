@@ -586,3 +586,47 @@ partial 40/40, full 40/40, blocked 9, failed 0.
   isomorphism, triple terms, result files and every blocked family. `tools/shacl-inference-rules-
   conformance-baseline.json` pins the 40/40 reading under `guard:shacl`; the core `./ontology`
   bundle moves 98,752 → 100,985 B gzip (+2,233 B).
+
+## 15. SHACL 1.2 inference rules complete (round 222)
+
+The remaining four inference-rules families are implemented; the official `inference-rules` snapshot
+(59 files, `1dcbcbdf7bb5`, digest `c8f79094352491dd`) now reads **cases 49, runnable 49, partial
+49/49, full 49/49, blocked 0, failed 0** (was 40/40 with 9 blocked).
+
+- **`sh:expectedPredicate` (§3.8).** A layer's expected predicates are the union of every
+  non-deactivated rule's `sh:expectedPredicate` IRIs. Before the layer's first iteration, for every
+  non-deactivated property shape whose path is a simple predicate in that set, the value nodes its
+  `sh:values` expressions add — plus `sh:defaultValue` when the focus has no value nodes in the
+  evaluation graph and no `sh:values` output — become `(f, p, v)` triples in the inference graph.
+  They are computed once per layer from the evaluation graph and removed at the end of the layer
+  unless a rule of the layer also inferred the same triple. A failing or blocked `sh:values`
+  expression is reported by name.
+- **`sh:tempTriple` (§7).** After all layers, every triple whose reifier carries both
+  `rdf:reifies <<( s p o )>>` and `sh:tempTriple true` is removed from the inference graph together
+  with the reifier's annotations; all temporary triples are identified before any deletion, and a
+  reifier without the marker (or with a non-triple-term `rdf:reifies` value) is left alone.
+- **`sh:SPARQLRuleTemplate` (§12).** Templates are classes (`rdf:type sh:SPARQLRuleTemplate`,
+  `rdfs:subClassOf sh:Rule`) with exactly one `sh:construct`, optional `sh:prefixes` and
+  `sh:parameter` declarations (`sh:path`, `sh:optional`). A rule instance is a SHACL instance of a
+  template or of one of its `rdfs:subClassOf` subclasses; parameter values are pre-bound as
+  variables named after the parameter path's local name, an absent optional parameter stays unbound,
+  and a missing non-optional parameter fails the rule with its name. A malformed template
+  declaration (no literal construct, a forbidden query clause, an invalid prefix or parameter) fails
+  every instance with the template's problem. Parameter declaration nodes are excluded from the
+  shape roots so their `sh:path` is not read as a property shape.
+- **`urn:graph:base` (§11.1).** `QueryRequest` gained an optional `base` graph. `executeRules`
+  passes the untouched base graph alongside the evaluation snapshot; the playground binding loads it
+  into the named graph `urn:graph:base` of the Oxigraph dataset, so the default graph is the
+  evaluation graph and `GRAPH <urn:graph:base>` answers over assertions alone. A binding that omits
+  `base` leaves that named graph empty.
+- **Annotation.** `sh:unit` (SHACL 1.2 Core §8.5) is now an informative predicate: it describes
+  rendering, no validation result depends on it, and a shape carrying one is fully interpreted.
+- **Tests and gates.** `ontology-rules.test.ts` grows 23 → 40 tests (derived triples and their
+  cleanup, rule-inferred survival, layer scoping with an expression, `sh:values` failure, deactivated
+  and non-predicate skips, temporary triples with shared reifiers, template parameters / optional /
+  missing / subclass / global instance / malformed declarations, `base` pass-through, `sh:unit`);
+  `shacl-sparql.test.ts` adds the `urn:graph:base` binding cases. The rules baseline moves
+  40/40/9-blocked → 49/49/0. `shapes.ts` coverage 98.79 statements / 96.35 branches /
+  98.01 functions / 99.82 lines; `conformance.ts` 100 / 96.15 / 100 / 100 (the blocked-family
+  scanner is gone). Core `./ontology` bundle 100,985 → 101,976 B gzip; ontology closure 62 files /
+  1,108,760 B (budget 1,128 KiB).
