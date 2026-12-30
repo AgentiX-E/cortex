@@ -57,7 +57,7 @@ network. With no arguments the tool verifies the committed files against the man
 
 | feature | state |
 |---|---|
-| constraint components | 28 of 28 in SHACL 1.0 Core, 10 SHACL 1.2 components and `sh:SPARQLConstraintComponent` (39 total), listed in `IMPLEMENTED_COMPONENTS` |
+| constraint components | 28 of 28 in SHACL 1.0 Core, 12 SHACL 1.2 components and `sh:SPARQLConstraintComponent` (41 total), listed in `IMPLEMENTED_COMPONENTS` |
 | target selectors | `sh:targetNode`, `sh:targetClass`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`, implicit class targets, `sh:targetWhere` |
 | property paths | all six constructors, with cycle-safe closures and a depth budget |
 | `sh:severity` | any IRI, with the three well-known ones rendered by local name |
@@ -73,10 +73,10 @@ implemented) on <shape>`. Because the subtraction is computed from the reads the
 cannot be implemented without leaving the census, and the census cannot claim a capability the code
 does not have.
 
-- `sh:js`, `sh:expression`, `sh:target` — the three families a shape can state that change the
-  report and that this build does not implement. They need a JavaScript runtime or the SHACL-AF
-  node-expression and custom-target vocabularies, and the Core suite uses none of them, which is why
-  the reading below is `blocked 0` with the census on.
+- `sh:js`, `sh:target` — the two families a shape can state that change the report and that this
+  build does not implement. They need a JavaScript runtime and the custom-target vocabulary, and
+  the Core suite uses none of them, which is why the reading below is `blocked 0` with the census
+  on. `sh:expression` left this list in round 219 with the SHACL 1.2 node-expression library (§12).
 - `sh:sparql`, `sh:rule` and `sh:entailment` left the census in round 216: they are implemented over
   the `QueryPort` contract and the RDFS closure, described in §9.
 - Nested `sh:details` — a result that contains results. The normalisation removes them, so a
@@ -415,3 +415,47 @@ suite reading above to runnable 23 of 23.
 - **Baseline.** `tools/shacl-sparql-conformance-baseline.json` now records `runnable 23, partial 23,
   full 22, blocked 0, failed 1`; `--drift` confirms the reading holds, with only
   `pre-binding/shapesGraph-001` failing for the documented reason.
+
+## 12. SHACL 1.2 node expressions (round 219)
+
+The draft's node-expression library (`shnex:` in
+`http://www.w3.org/ns/shacl-node-expr#`) turns a shape's value nodes into an expression: constants,
+lists, `var`, `pathValues`, `exists`, `if`, `distinct`, `intersection`, `concat`, `remove`,
+`filterShape`, `limit`, `offset`, `orderBy`, `flatMap`, `findFirst`, `matchAll`, `count`, `min`,
+`max`, `sum`, `instancesOf`, `nodesMatching`, `conformsToShape` and `arg`, plus the two constraint
+components `sh:expression` and `sh:nodeByExpression` and `sh:values` on a property shape.
+
+- **Reading and evaluation.** `node-expr.ts` owns the reader (`readNodeExpression`) and evaluator
+  (`evaluateNodeExpression`), taking a `NodeExprHost` for the two validator callbacks
+  (`conforms(shapeId, node)` and `valuesForPath(pathIri, focus)`). `shapes.ts` supplies the host from
+  its validation context and exports `evaluateStandaloneNodeExpression` for a suite driver and a
+  product surface. A blank node is only a well-formed expression when it states the properties its
+  function defines and nothing else: an extra predicate, a repeated parameter or a non-constant list
+  member is a named `problem`, not an ignored triple. A function this build does not implement
+  (the `sparql:` list-parameter functions and custom `sh:bodyExpression` functions) returns a
+  *blocked* outcome naming the function, so the suite counts it as blocked rather than failed.
+- **Failure is a value.** Section 3.3's third outcome sits beside "zero nodes" and "one or more
+  nodes": `count [ instancesOf 42 ]` is a failure, never `0`. Nested failures propagate unchanged
+  through every combinator, and the missing-focus cases (`var "focusNode"`, untargeted `pathValues`,
+  advanced sequences without `shnex:nodes`) fail with a named reason.
+- **Constraint components.** `sh:ExpressionConstraintComponent` evaluates `sh:expression` once per
+  value node with `focusNode` in scope and `value` bound to that node; anything but the single
+  `true` literal is a result carrying the value. `sh:NodeByExpressionConstraintComponent` evaluates
+  per value node with that node as focus; every output node must name a well-formed shape in the
+  shapes graph, else a failure, and a non-conforming value is a result. `sh:values` accepts any
+  expression and its output joins the path-selected value nodes before constraints run; an
+  `sh:values` evaluation failure is recorded in `ValidationReport.failures`.
+- **Shape roots.** A shape referenced only from a node expression (`filterShape`, `findFirst`,
+  `matchAll`, `nodesMatching`) is added to the shapes-graph walk roots, so a shape with no target
+  and no `rdf:type` still exists for `conforms` to find.
+- **Reading**: the official `shacl12-test-suite/tests/node-expr/` snapshot (119 files, commit
+  `1dcbcbdf7bb5`, digest `8ed6817c6607a398`) reads cases 284, runnable **149**, partial **149/149**,
+  full **149/149**, blocked **135**, failed 0. The 135 blocked cases are the `sparql:` list-parameter
+  function suite (~80) and the custom `sh:bodyExpression` named/list-parameter functions, both
+  named function-by-function in the blocked census; every runnable case passes at both levels and
+  the baseline `tools/shacl-node-expr-conformance-baseline.json` pins the split under
+  `guard:shacl --suite nodeexpr --check`.
+- **Tests.** `ontology-node-expr.test.ts` (30 tests) covers the syntax table, the failure
+  propagation of every combinator, `compareNodeValues`' SPARQL total order, integer/decimal/double
+  sum arithmetic, the `valuesForPath` closure and the two constraint components through
+  `validateShapes`.

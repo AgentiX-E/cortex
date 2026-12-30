@@ -167,15 +167,17 @@ describe('ontologySupport', () => {
 
   it('lists every implemented component by its specification name', () => {
     const support = ontologySupport();
-    // Thirty-nine, and the number is asserted rather than described: a component list that shrank
+    // Forty-one, and the number is asserted rather than described: a component list that shrank
     // would make the validator smaller than its claim without failing anything else.
-    expect(support.components).toHaveLength(39);
+    expect(support.components).toHaveLength(41);
     expect(support.components).toContain('sh:ClassConstraintComponent');
     expect(support.components).toContain('sh:MinLengthConstraintComponent');
     expect(support.components).toContain('sh:UniqueValuesForConstraintComponent');
     expect(support.components).toContain('sh:SPARQLConstraintComponent');
+    expect(support.components).toContain('sh:ExpressionConstraintComponent');
+    expect(support.components).toContain('sh:NodeByExpressionConstraintComponent');
     // The three disjunctions count as one component each, not as three.
-    expect(new Set(support.components).size).toBe(39);
+    expect(new Set(support.components).size).toBe(41);
   });
 
   it('declares the datatypes it declines to check lexically', () => {
@@ -332,11 +334,8 @@ describe('the families this build does not read, published before the file arriv
     const families: readonly UnreadFamily[] = support.unreadFamilies;
     // The published list is what a caller deciding whether a shapes graph is in scope reads. It is
     // the same table `createShapesGate` formats its `ignored` lines from, so the two cannot drift.
-    expect(families.map((family) => family.predicate)).toEqual([
-      'sh:js',
-      'sh:expression',
-      'sh:target',
-    ]);
+    // `sh:expression` left this list in round 219 with the SHACL 1.2 node-expression library.
+    expect(families.map((family) => family.predicate)).toEqual(['sh:js', 'sh:target']);
     for (const family of families) {
       expect(family.requirement.length).toBeGreaterThan(10);
     }

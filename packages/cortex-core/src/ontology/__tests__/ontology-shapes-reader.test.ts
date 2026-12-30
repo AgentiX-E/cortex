@@ -668,7 +668,6 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
 
   const unimplemented: readonly (readonly [string, string])[] = [
     ['js', 'sh:js (JavaScript-based constraints are not implemented) on B_:shape'],
-    ['expression', 'sh:expression (SHACL node expressions are not implemented) on B_:shape'],
     ['target', 'sh:target (custom targets are not implemented) on B_:shape'],
   ];
 
@@ -754,22 +753,22 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
       parseNTriples(
         [
           ...BASE,
-          `_:shape <${SH}expression> _:expression .`,
+          `_:shape <${SH}target> _:selector .`,
           `_:other <${RDF}type> <${SH}NodeShape> .`,
           `_:other <${SH}targetNode> <${EX}alice> .`,
           `_:other <${SH}js> _:function .`,
           `_:third <${RDF}type> <${SH}NodeShape> .`,
           `_:third <${SH}targetNode> <${EX}alice> .`,
-          `_:third <${SH}expression> _:second .`,
+          `_:third <${SH}target> _:otherSelector .`,
         ].join('\n'),
       ),
     );
-    // Two shapes stating `sh:expression` give two entries, and the entries are sorted: a census
-    // that collapsed them would report one gap where there are two.
+    // Two shapes stating `sh:target` give two entries, and the entries are sorted: a census that
+    // collapsed them would report one gap where there are two.
     expect(graph.ignored).toEqual([
-      'sh:expression (SHACL node expressions are not implemented) on B_:shape',
-      'sh:expression (SHACL node expressions are not implemented) on B_:third',
       'sh:js (JavaScript-based constraints are not implemented) on B_:other',
+      'sh:target (custom targets are not implemented) on B_:shape',
+      'sh:target (custom targets are not implemented) on B_:third',
     ]);
   });
 
@@ -895,6 +894,8 @@ describe('a SHACL predicate the reader does not interpret is counted', () => {
       ],
     ],
     ['entailment', [`_:shape <${SH}entailment> <http://www.w3.org/ns/entailment/RDFS> .`]],
+    ['expression', [`_:shape <${SH}expression> <${EX}true> .`]],
+    ['nodeByExpression', [`_:shape <${SH}nodeByExpression> <${EX}shape> .`]],
   ];
 
   for (const [property, lines] of INTERPRETED) {

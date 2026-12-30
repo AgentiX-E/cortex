@@ -44,6 +44,9 @@
  *     kernel's 19-benchmark inventory or its 101-row capability ledger.
  * 19. `reportQuads` — a validation report written back as the SHACL report graph (the other
  *     direction of `validateShapes`), deterministic and readable by `readPath` again.
+ * 20. `readNodeExpression` / `evaluateNodeExpression` / `evaluateStandaloneNodeExpression` —
+ *     SHACL 1.2 node expressions (the `shnex:` library), the `sh:expression` and
+ *     `sh:nodeByExpression` components, and the failure that is a value beside an empty list.
  */
 
 export {
@@ -71,11 +74,22 @@ export {
 export { indexQuads, type QuadIndex } from './quad-index.js';
 
 export {
+  SHNEX,
+  compareNodeValues,
+  evaluateNodeExpression,
+  readNodeExpression,
+  type NodeExpr,
+  type NodeExprHost,
+  type NodeExprOutcome,
+} from './node-expr.js';
+
+export {
   IMPLEMENTED_COMPONENTS,
   UNREAD_FAMILIES,
   DATATYPE_LEXICAL_DECLINED,
   WELL_KNOWN_SEVERITIES,
   compareReports,
+  evaluateStandaloneNodeExpression,
   normalizeReportForFullCompliance,
   readComponent,
   readSeverity,
@@ -85,6 +99,7 @@ export {
   type ComplianceVerdict,
   type Constraint,
   type ConstraintComponent,
+  type NodeExpressionRequest,
   type NodeKind,
   type NormalizedReport,
   type Shape,
@@ -122,6 +137,7 @@ export {
   type ConformanceOutcome,
   type ConformanceReading,
   type ConformanceSuite,
+  type NodeExprCase,
 } from './conformance.js';
 
 export {

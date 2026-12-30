@@ -31,14 +31,21 @@ def _load():
 
 def test_suites_have_distinct_fixtures_and_publication_bases() -> None:
     module = _load()
-    assert set(module.SUITES) == {'core', 'core12', 'sparql'}
-    core, core12, sparql = module.SUITES['core'], module.SUITES['core12'], module.SUITES['sparql']
+    assert set(module.SUITES) == {'core', 'core12', 'sparql', 'nodeexpr'}
+    core, core12, sparql, nodeexpr = (
+        module.SUITES['core'],
+        module.SUITES['core12'],
+        module.SUITES['sparql'],
+        module.SUITES['nodeexpr'],
+    )
     assert core['fixture'] == 'shacl-core'
     assert core12['fixture'] == 'shacl12-core'
     assert sparql['fixture'] == 'shacl-sparql'
-    assert len({core['base'], core12['base'], sparql['base']}) == 3
+    assert nodeexpr['fixture'] == 'shacl12-node-expr'
+    assert len({core['base'], core12['base'], sparql['base'], nodeexpr['base']}) == 4
     assert core12['prefix'] == 'shacl12-test-suite/tests/core/'
     assert sparql['prefix'] == 'data-shapes-test-suite/tests/sparql/'
+    assert nodeexpr['prefix'] == 'shacl12-test-suite/tests/node-expr/'
     assert module.DEFAULT_SUITE == 'core'
 
 
@@ -47,6 +54,7 @@ def test_committed_fixtures_match_their_manifests() -> None:
     assert module.main(['--suite', 'core']) == 0
     assert module.main(['--suite', 'core12']) == 0
     assert module.main(['--suite', 'sparql']) == 0
+    assert module.main(['--suite', 'nodeexpr']) == 0
 
 
 def test_sparql_fixture_carries_the_pre_binding_and_failure_cases() -> None:

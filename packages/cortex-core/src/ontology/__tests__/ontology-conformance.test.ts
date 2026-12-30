@@ -251,7 +251,7 @@ describe('reading a suite, on the cases a suite can contain but this one does no
         ...entry({ conforms: 'false', extra: [`_:result <${SH}result> _:row .`] }),
         `_:row <${SH}focusNode> <${EX}alice> .`,
         `_:row <${SH}resultSeverity> <${SH}Violation> .`,
-        `_:row <${SH}sourceConstraintComponent> <${SH}ExpressionConstraintComponent> .`,
+        `_:row <${SH}sourceConstraintComponent> <${SH}JSConstraintComponent> .`,
         `_:row <${SH}sourceShape> <${EX}shape> .`,
       ],
     });
@@ -484,7 +484,7 @@ describe('failure expectations and suites that need a query port', () => {
         `_:shape <${RDF}type> <${SH}NodeShape> .`,
         `_:shape <${SH}targetNode> <${EX}alice> .`,
         `_:shape <${SH}js> _:x .`,
-        `_:shape <${SH}expression> _:y .`,
+        `_:shape <${SH}target> _:y .`,
       ],
     });
     const reading = runConformanceSuite(files, { base: SUITE_BASE });
@@ -494,6 +494,398 @@ describe('failure expectations and suites that need a query port', () => {
     expect(outcome?.kind).toBe('blocked');
     if (outcome?.kind !== 'blocked') return;
     expect(outcome.reason).toContain('sh:js (');
-    expect(outcome.reason).toContain('sh:expression (');
+    expect(outcome.reason).toContain('sh:target (');
+  });
+});
+
+describe('node expression cases in a suite', () => {
+  const SHNEX = 'http://www.w3.org/ns/shacl-node-expr#';
+  const SPARQL_FN = 'http://www.w3.org/ns/sparql#';
+
+  type ExprCaseOptions = {
+    readonly expression?: string;
+    readonly focusNode?: string;
+    readonly ignoreOrder?: string;
+    readonly scope?: Readonly<Record<string, string>>;
+    readonly dataGraph?: string;
+    readonly shapesGraph?: string;
+    readonly result?: string;
+    readonly label?: string;
+    readonly omit?: readonly ('action' | 'result' | 'expression')[];
+    readonly extra?: readonly string[];
+  };
+
+  function nodeExprLines(options: ExprCaseOptions = {}): string[] {
+    const omit = options.omit ?? [];
+    const lines: string[] = [`_:case <${RDF}type> <${SHT}EvalNodeExpr> .`];
+    if (!omit.includes('action')) lines.push(`_:case <${MF}action> _:action .`);
+    if (!omit.includes('result')) {
+      lines.push(`_:case <${MF}result> ${options.result ?? `<${SHT}Failure>`} .`);
+    }
+    if (!omit.includes('expression') && !omit.includes('action')) {
+      lines.push(`_:action <${SHT}nodeExpr> ${options.expression ?? `<${EX}one>`} .`);
+    }
+    if (options.focusNode !== undefined)
+      lines.push(`_:action <${SHT}focusNode> ${options.focusNode} .`);
+    if (options.ignoreOrder !== undefined) {
+      lines.push(`_:action <${SHT}ignoreOrder> ${options.ignoreOrder} .`);
+    }
+    for (const [name, value] of Object.entries(options.scope ?? {})) {
+      lines.push(`_:action <${SHT}scope-${name}> ${value} .`);
+    }
+    if (options.dataGraph !== undefined) {
+      lines.push(`_:action <${SHT}dataGraph> <${options.dataGraph}> .`);
+    }
+    if (options.shapesGraph !== undefined) {
+      lines.push(`_:action <${SHT}shapesGraph> <${options.shapesGraph}> .`);
+    }
+    if (options.label !== undefined) lines.push(`_:case <${RDFS}label> ${options.label} .`);
+    lines.push(...(options.extra ?? []));
+    return lines;
+  }
+
+  /** An RDF list in N-Triples lines under a distinct blank-node head. */
+  function listLines(head: string, prefix: string, items: readonly string[]): string[] {
+    const lines: string[] = [];
+    const nodeAt = (index: number): string => (index === 0 ? head : `_:${prefix}${String(index)}`);
+    items.forEach((item, index) => {
+      const node = nodeAt(index);
+      lines.push(`${node} <${RDF}first> ${item} .`);
+      const next = index === items.length - 1 ? `<${RDF}nil>` : nodeAt(index + 1);
+      lines.push(`${node} <${RDF}rest> ${next} .`);
+    });
+    if (items.length === 0) lines.push(`${head} <${RDF}rest> <${RDF}nil> .`);
+    return lines;
+  }
+
+  const cst = (value: string): string => `"${value}"^^<${XSD}integer>`;
+
+  it('reads scope bindings, a focus node, a label and an expected list', () => {
+    const lines = [
+      ...nodeExprLines({
+        expression: '_:expr',
+        focusNode: `<${EX}alice>`,
+        scope: { x: `<${EX}bound>` },
+        result: '_:expected',
+        label: '"scope case"',
+        extra: [`_:expr <${SHNEX}var> "x" .`],
+      }),
+      ...listLines('_:expected', 'res', [`<${EX}bound>`]),
+    ];
+    const files = suite({ name: 'node/scope-001', lines });
+    const { cases } = readConformanceSuite(files, { base: SUITE_BASE });
+    expect(cases).toHaveLength(1);
+    expect(cases[0]?.label).toBe('scope case');
+    expect(cases[0]?.data).toBe('node/scope-001');
+    expect(cases[0]?.shapes).toBe('node/scope-001');
+    expect(cases[0]?.nodeExpr?.scope).toEqual({ x: { kind: 'iri', value: `${EX}bound` } });
+    expect(cases[0]?.nodeExpr?.focusNode).toEqual({ kind: 'iri', value: `${EX}alice` });
+    const reading = runConformanceSuite(files, { base: SUITE_BASE });
+    expect(reading).toMatchObject({ cases: 1, runnable: 1, partial: 1, full: 1, blocked: 0 });
+
+    const focusLines = [
+      ...nodeExprLines({
+        expression: '_:expr',
+        focusNode: `<${EX}alice>`,
+        result: '_:expected',
+        label: `<${EX}labelNotLiteral>`,
+        extra: [`_:expr <${SHNEX}var> "focusNode" .`],
+      }),
+      ...listLines('_:expected', 'fres', [`<${EX}alice>`]),
+    ];
+    const focusFiles = suite({ name: 'node/focus-001', lines: focusLines });
+    const focusCases = readConformanceSuite(focusFiles, { base: SUITE_BASE }).cases;
+    expect(focusCases[0]?.label).toBe('node/focus-001');
+    expect(runConformanceSuite(focusFiles, { base: SUITE_BASE }).partial).toBe(1);
+  });
+
+  it('compares unordered only when sht:ignoreOrder is a boolean true', () => {
+    const lists = (orderFlag?: string): string[] => [
+      ...nodeExprLines({
+        expression: '_:actual',
+        result: '_:expected',
+        ...(orderFlag === undefined ? {} : { ignoreOrder: orderFlag }),
+        extra: [
+          ...listLines('_:actual', 'act', [cst('1'), cst('2')]),
+          ...listLines('_:expected', 'exp', [cst('2'), cst('1')]),
+        ],
+      }),
+    ];
+    const unordered = suite({
+      name: 'node/unordered-001',
+      lines: lists(`"true"^^<${XSD}boolean>`),
+    });
+    expect(runConformanceSuite(unordered, { base: SUITE_BASE })).toMatchObject({
+      runnable: 1,
+      partial: 1,
+      full: 1,
+    });
+
+    const ordered = suite({ name: 'node/ordered-001', lines: lists() });
+    const orderedReading = runConformanceSuite(ordered, { base: SUITE_BASE });
+    expect(orderedReading).toMatchObject({ runnable: 1, partial: 1, full: 0 });
+    expect(orderedReading.outcomes[0]).toMatchObject({
+      kind: 'ran',
+      verdict: { partial: true, full: false },
+    });
+
+    const stringFlag = suite({
+      name: 'node/string-flag-001',
+      lines: lists('"yes"'),
+    });
+    expect(runConformanceSuite(stringFlag, { base: SUITE_BASE })).toMatchObject({
+      partial: 1,
+      full: 0,
+    });
+    const iriFlag = suite({
+      name: 'node/iri-flag-001',
+      lines: lists(`<${EX}flag>`),
+    });
+    expect(runConformanceSuite(iriFlag, { base: SUITE_BASE })).toMatchObject({
+      partial: 1,
+      full: 0,
+    });
+    const falseFlag = suite({
+      name: 'node/false-flag-001',
+      lines: lists(`"false"^^<${XSD}boolean>`),
+    });
+    expect(runConformanceSuite(falseFlag, { base: SUITE_BASE })).toMatchObject({
+      partial: 1,
+      full: 0,
+    });
+  });
+
+  it('reports unordered mismatches, length mismatches and duplicate multisets', () => {
+    const mismatch = suite({
+      name: 'node/unordered-mismatch-001',
+      lines: [
+        ...nodeExprLines({
+          expression: `<${EX}value>`,
+          result: '_:expected',
+          ignoreOrder: `"true"^^<${XSD}boolean>`,
+          extra: listLines('_:expected', 'expm', [`<${EX}other>`]),
+        }),
+      ],
+    });
+    const mismatchOutcome = runConformanceSuite(mismatch, { base: SUITE_BASE }).outcomes[0];
+    expect(mismatchOutcome).toMatchObject({
+      kind: 'ran',
+      verdict: {
+        partial: false,
+        full: false,
+        missing: [expect.stringContaining('expected {')],
+        unexpected: [expect.stringContaining('actual {')],
+      },
+    });
+
+    const lengthMismatch = suite({
+      name: 'node/length-mismatch-001',
+      lines: [
+        ...nodeExprLines({
+          expression: '_:actual',
+          result: '_:expected',
+          extra: [
+            ...listLines('_:actual', 'actl', [cst('1')]),
+            ...listLines('_:expected', 'expl', [cst('1'), cst('2')]),
+          ],
+        }),
+      ],
+    });
+    expect(runConformanceSuite(lengthMismatch, { base: SUITE_BASE }).outcomes[0]).toMatchObject({
+      kind: 'ran',
+      verdict: { partial: false, full: false },
+    });
+
+    const duplicate = suite({
+      name: 'node/duplicate-001',
+      lines: [
+        ...nodeExprLines({
+          expression: '_:actual',
+          result: '_:expected',
+          ignoreOrder: `"true"^^<${XSD}boolean>`,
+          extra: [
+            ...listLines('_:actual', 'actd', [cst('1'), cst('1')]),
+            ...listLines('_:expected', 'expd', [cst('1'), cst('2')]),
+          ],
+        }),
+      ],
+    });
+    expect(runConformanceSuite(duplicate, { base: SUITE_BASE }).outcomes[0]).toMatchObject({
+      kind: 'ran',
+      verdict: { partial: false, full: false },
+    });
+  });
+
+  it('expects a failure, rejects unexpected nodes and reports a failed evaluation', () => {
+    const expectedFailure = suite({
+      name: 'node/failure-001',
+      lines: nodeExprLines({
+        expression: '_:expr',
+        extra: [`_:expr <${SHNEX}instancesOf> ${cst('42')} .`],
+      }),
+    });
+    expect(runConformanceSuite(expectedFailure, { base: SUITE_BASE })).toMatchObject({
+      runnable: 1,
+      partial: 1,
+      full: 1,
+    });
+
+    const unexpectedNodes = suite({
+      name: 'node/unexpected-nodes-001',
+      lines: nodeExprLines({ expression: `<${EX}a>` }),
+    });
+    const unexpectedOutcome = runConformanceSuite(unexpectedNodes, { base: SUITE_BASE })
+      .outcomes[0];
+    expect(unexpectedOutcome).toMatchObject({
+      kind: 'ran',
+      verdict: {
+        partial: false,
+        full: false,
+        missing: ['the expression produced nodes instead of failing'],
+      },
+    });
+
+    const failedEvaluation = suite({
+      name: 'node/failed-evaluation-001',
+      lines: [
+        ...nodeExprLines({ expression: '_:expr', result: '_:expected' }),
+        `_:expr <${SHNEX}instancesOf> ${cst('42')} .`,
+        ...listLines('_:expected', 'expfe', [`<${EX}a>`]),
+      ],
+    });
+    const failedOutcome = runConformanceSuite(failedEvaluation, { base: SUITE_BASE }).outcomes[0];
+    expect(failedOutcome).toMatchObject({
+      kind: 'ran',
+      verdict: {
+        partial: false,
+        full: false,
+        missing: [expect.stringContaining('the expression failed')],
+      },
+    });
+  });
+
+  it('blocks a blocked function and an unreadable expected list', () => {
+    const blocked = suite({
+      name: 'node/blocked-001',
+      lines: nodeExprLines({
+        expression: '_:expr',
+        extra: [`_:expr <${SPARQL_FN}abs> ${cst('1')} .`],
+      }),
+    });
+    const blockedOutcome = runConformanceSuite(blocked, { base: SUITE_BASE }).outcomes[0];
+    expect(blockedOutcome).toMatchObject({
+      kind: 'blocked',
+      reason: expect.stringContaining('not implemented'),
+    });
+
+    const literalResult = suite({
+      name: 'node/unreadable-001',
+      lines: nodeExprLines({ expression: `<${EX}a>`, result: '"not a list"' }),
+    });
+    expect(runConformanceSuite(literalResult, { base: SUITE_BASE }).outcomes[0]).toEqual({
+      id: 'node/unreadable-001',
+      kind: 'blocked',
+      reason: 'the expected node list could not be read',
+    });
+
+    const iriResult = suite({
+      name: 'node/unreadable-002',
+      lines: nodeExprLines({ expression: `<${EX}a>`, result: `<${EX}notFailure>` }),
+    });
+    expect(runConformanceSuite(iriResult, { base: SUITE_BASE }).outcomes[0]).toMatchObject({
+      kind: 'blocked',
+      reason: 'the expected node list could not be read',
+    });
+  });
+
+  it('skips an entry that lacks an action, a result or an expression', () => {
+    for (const [label, omit] of [
+      ['action', ['action']],
+      ['result', ['result']],
+      ['expression', ['expression']],
+    ] as const) {
+      const files = suite({
+        name: `node/missing-${label}-001`,
+        lines: nodeExprLines({ omit }),
+      });
+      expect(readConformanceSuite(files, { base: SUITE_BASE }).cases).toHaveLength(0);
+    }
+  });
+
+  it('resolves data and shapes graphs, including a non-IRI value falling back to the file', () => {
+    const cross = suite(
+      {
+        name: 'node/cross-001',
+        lines: [
+          ...nodeExprLines({
+            expression: `<${EX}a>`,
+            result: '_:expected',
+            dataGraph: `${SUITE_BASE}node/cross-data.ttl`,
+            shapesGraph: `${SUITE_BASE}node/cross-shapes.ttl`,
+          }),
+          ...listLines('_:expected', 'expc', [`<${EX}a>`]),
+        ],
+      },
+      { name: 'node/cross-data', lines: [`<${EX}x> <${EX}p> <${EX}o> .`] },
+      { name: 'node/cross-shapes', lines: [`<${EX}x> <${EX}p> <${EX}o> .`] },
+    );
+    const crossCases = readConformanceSuite(cross, { base: SUITE_BASE }).cases;
+    expect(crossCases[0]?.data).toBe('node/cross-data');
+    expect(crossCases[0]?.shapes).toBe('node/cross-shapes');
+    expect(runConformanceSuite(cross, { base: SUITE_BASE }).partial).toBe(1);
+
+    const fallback = suite({
+      name: 'node/fallback-001',
+      lines: [
+        ...nodeExprLines({
+          expression: `<${EX}a>`,
+          result: '_:expected',
+          extra: [
+            `_:action <${SHT}dataGraph> "not an IRI" .`,
+            `_:action <${SHT}shapesGraph> "not an IRI" .`,
+          ],
+        }),
+        ...listLines('_:expected', 'expf', [`<${EX}a>`]),
+      ],
+    });
+    const fallbackCases = readConformanceSuite(fallback, { base: SUITE_BASE }).cases;
+    expect(fallbackCases[0]?.data).toBe('node/fallback-001');
+    expect(fallbackCases[0]?.shapes).toBe('node/fallback-001');
+    expect(runConformanceSuite(fallback, { base: SUITE_BASE }).partial).toBe(1);
+
+    const outside = suite({
+      name: 'node/outside-001',
+      lines: [
+        ...nodeExprLines({
+          expression: `<${EX}a>`,
+          result: '_:expected',
+          dataGraph: 'https://elsewhere.test/x.ttl',
+        }),
+        ...listLines('_:expected', 'expo', [`<${EX}a>`]),
+      ],
+    });
+    expect(runConformanceSuite(outside, { base: SUITE_BASE }).outcomes[0]).toMatchObject({
+      kind: 'blocked',
+      reason: expect.stringContaining('is not in the suite'),
+    });
+
+    const shapesOnly = suite(
+      {
+        name: 'node/shapes-only-001',
+        lines: [
+          ...nodeExprLines({
+            expression: `<${EX}a>`,
+            result: '_:expected',
+            shapesGraph: `${SUITE_BASE}node/shapes-only-shapes.ttl`,
+          }),
+          ...listLines('_:expected', 'exps', [`<${EX}a>`]),
+        ],
+      },
+      { name: 'node/shapes-only-shapes', lines: [`<${EX}x> <${EX}p> <${EX}o> .`] },
+    );
+    const shapesOnlyCases = readConformanceSuite(shapesOnly, { base: SUITE_BASE }).cases;
+    expect(shapesOnlyCases[0]?.data).toBe('node/shapes-only-001');
+    expect(shapesOnlyCases[0]?.shapes).toBe('node/shapes-only-shapes');
+    expect(runConformanceSuite(shapesOnly, { base: SUITE_BASE }).partial).toBe(1);
   });
 });

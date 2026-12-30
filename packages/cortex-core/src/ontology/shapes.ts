@@ -80,6 +80,14 @@ import {
 } from './paths.js';
 import { materializeRdfs, RDFS_ENTAILMENT } from './rdfs.js';
 import type { QueryPort, QueryRow } from './query-port.js';
+import {
+  SHNEX,
+  evaluateNodeExpression,
+  readNodeExpression,
+  type NodeExpr,
+  type NodeExprHost,
+  type NodeExprOutcome,
+} from './node-expr.js';
 
 const SHACL = SH;
 const OWL = 'http://www.w3.org/2002/07/owl#';
@@ -125,6 +133,8 @@ export const IMPLEMENTED_COMPONENTS = [
   'sh:UniqueValuesForConstraintComponent',
   'sh:ReifierShapeConstraintComponent',
   'sh:SPARQLConstraintComponent',
+  'sh:ExpressionConstraintComponent',
+  'sh:NodeByExpressionConstraintComponent',
 ] as const;
 
 export type ConstraintComponent = (typeof IMPLEMENTED_COMPONENTS)[number] | string;
@@ -253,6 +263,11 @@ type ConstraintCore =
       readonly componentIri: string;
       readonly customBindings: readonly CustomBinding[];
       readonly customValidator: CustomValidator;
+    }
+  | { readonly component: 'sh:ExpressionConstraintComponent'; readonly expression: NodeExpr }
+  | {
+      readonly component: 'sh:NodeByExpressionConstraintComponent';
+      readonly expression: NodeExpr;
     };
 
 type CustomBinding = { readonly name: string; readonly value: Term };
@@ -327,10 +342,12 @@ export type Shape = {
   /** `sh:defaultValue` on a property shape: the value node used when the path selects none. */
   readonly defaultValue?: Term;
   /**
-   * `sh:values` on a property shape: constant node expressions whose output nodes join the value
-   * nodes selected by the path (SHACL 1.2 Core only defines constant IRI and literal expressions).
+   * `sh:values` on a property shape: node expressions whose output nodes join the value nodes
+   * selected by the path. SHACL 1.2 Core reads constants; the node-expression library of §4 of the
+   * node-expression specification extends this to every expression kind, evaluated with the focus
+   * node as the evaluation context.
    */
-  readonly values?: readonly Term[];
+  readonly values?: readonly NodeExpr[];
   /** `sh:message`, carried onto every result this shape produces. */
   readonly message?: string;
   /** `sh:order` on the shape: rule execution order; 0 when absent. */
@@ -497,7 +514,6 @@ const INFORMATIVE_PREDICATES: ReadonlySet<string> = new Set([
  */
 export const UNREAD_FAMILIES: ReadonlyMap<string, string> = new Map([
   ['js', 'JavaScript-based constraints are not implemented'],
-  ['expression', 'SHACL node expressions are not implemented'],
   ['target', 'custom targets are not implemented'],
 ]);
 
@@ -579,7 +595,7 @@ type Draft = {
   severity?: ShapeSeverity;
   deactivated?: boolean;
   defaultValue?: Term;
-  values?: readonly Term[];
+  values?: readonly NodeExpr[];
   message?: string;
   order?: number;
   rules?: readonly ShaclRule[];
@@ -800,8 +816,20 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     }
   }
   for (const key of parameterNodes) roots.delete(key);
+  // A shape referenced only from a node expression (filterShape, findFirst, matchAll,
+  // nodesMatching) is not the subject of any SHACL predicate, so the shape census above never
+  // reaches it. Without this the shape is absent from the graph, and every such expression would
+  // conform every node against a shape that silently permits everything.
+  for (const property of ['filterShape', 'findFirst', 'matchAll', 'nodesMatching']) {
+    for (const quadruple of index.match({ p: iri(`${SHNEX}${property}`) })) {
+      if (quadruple.o.kind !== 'literal') roots.add(termKey(quadruple.o));
+    }
+  }
   const termOf = new Map<string, Term>();
-  for (const quadruple of index.quads) termOf.set(termKey(quadruple.s), quadruple.s);
+  for (const quadruple of index.quads) {
+    termOf.set(termKey(quadruple.s), quadruple.s);
+    termOf.set(termKey(quadruple.o), quadruple.o);
+  }
   for (const key of [...roots].sort(codePointCompare)) {
     // No `undefined` arm: every root is a key of `termOf` by construction, since both are built from
     // the subjects of the same quads. A branch no graph can reach is a branch no test can cover.
@@ -1309,13 +1337,9 @@ function fill(
   if (message !== undefined) draft.message = message;
   const defaultValue = single(read, 'defaultValue');
   if (defaultValue !== undefined) draft.defaultValue = defaultValue;
-  const valuesTerm = single(read, 'values');
-  if (valuesTerm !== undefined) {
-    if (valuesTerm.kind === 'blank') {
-      ignored.add('sh:values (value is not a constant node expression)');
-    } else {
-      draft.values = [valuesTerm];
-    }
+  const valuesTerms = read('values');
+  if (valuesTerms.length > 0) {
+    draft.values = valuesTerms.map((term) => readNodeExpression(index, term));
   }
   if (isTrue(single(read, 'deactivated'))) draft.deactivated = true;
   const order = numberAt(read, 'order', ignored);
@@ -1336,6 +1360,18 @@ function fill(
       consumed.add('select');
       consumed.add('prefixes');
     }
+  }
+  for (const expression of read('expression')) {
+    draft.constraints.push({
+      component: 'sh:ExpressionConstraintComponent',
+      expression: readNodeExpression(index, expression),
+    });
+  }
+  for (const expression of read('nodeByExpression')) {
+    draft.constraints.push({
+      component: 'sh:NodeByExpressionConstraintComponent',
+      expression: readNodeExpression(index, expression),
+    });
   }
   const rules: ShaclRule[] = [];
   for (const ruleNode of read('rule')) {
@@ -2310,6 +2346,65 @@ function qualifiedDisjointShapes(shape: Shape): readonly string[] {
   return out;
 }
 
+/**
+ * The validator side of node-expression evaluation: conformance checks and the `sh:values` closure a
+ * path values expression reaches. `depth` keeps a shape that conforms nodes through an expression
+ * that conforms against the same shape from recursing forever.
+ */
+function nodeExprHost(context: Context, depth: number): NodeExprHost {
+  const host: NodeExprHost = {
+    index: context.index,
+    conforms(shapeId, node) {
+      const shape = context.shapes.get(shapeId);
+      if (shape === undefined) return { ok: true, value: true };
+      // The evaluation records its failures in a fresh list and merges them afterwards: the shared
+      // list deduplicates messages, so comparing its length before and after could not tell a
+      // repeated failure from no failure, and a node violating a shape that failed once already
+      // would read as conforming.
+      const local: string[] = [];
+      const results = evaluateShape({ ...context, failures: local }, shape, node, depth + 1);
+      if (local.length > 0) {
+        for (const message of local) addFailure(context, message);
+        return { ok: false, failure: local[local.length - 1] as string };
+      }
+      return { ok: true, value: results.length === 0 };
+    },
+    valuesForPath(pathIri, focus) {
+      const out: Term[] = [];
+      for (const shape of context.shapes.values()) {
+        const path = shape.path;
+        if (path === undefined || path.kind !== 'predicate' || path.iri !== pathIri) continue;
+        const expressions = shape.values ?? [];
+        if (expressions.length === 0) continue;
+        if (!isFocusOf(context, shape, focus)) continue;
+        for (const expression of expressions) {
+          const outcome = evaluateNodeExpression(expression, focus, {}, host);
+          if (!outcome.ok) {
+            return {
+              ok: false,
+              failure: 'failure' in outcome ? outcome.failure : outcome.blocked,
+            };
+          }
+          out.push(...outcome.nodes);
+        }
+      }
+      return { ok: true, nodes: out };
+    },
+  };
+  return host;
+}
+
+/** Whether `focus` is a focus node of `shape`: one of its targets, or of a shape that owns it. */
+function isFocusOf(context: Context, shape: Shape, focus: Term): boolean {
+  const key = termKey(focus);
+  if (targetNodes(context, shape).some((node) => termKey(node) === key)) return true;
+  for (const parent of context.shapes.values()) {
+    if (!parent.properties.some((property) => property.id === shape.id)) continue;
+    if (targetNodes(context, parent).some((node) => termKey(node) === key)) return true;
+  }
+  return false;
+}
+
 function evaluateSparql(
   context: Context,
   shape: Shape,
@@ -2554,9 +2649,22 @@ function evaluateShape(
   const severity = shape.severity ?? inherited;
   const path = shape.path;
   const selected = path === undefined ? [focus] : evaluatePath(context.index, focus, path);
-  // `sh:values` contributes constant node expressions to the value nodes, and `sh:defaultValue`
-  // applies only when the combined set is still empty — both SHACL 1.2 Core value-node rules.
-  const extra = shape.values ?? [];
+  // `sh:values` contributes the output nodes of its node expressions to the value nodes, and
+  // `sh:defaultValue` applies only when the combined set is still empty — both SHACL 1.2 Core
+  // value-node rules. A node expression that fails is a named failure, never a silently missing
+  // value: the shape's constraints would then judge a smaller value set than the graph declares.
+  const extra: Term[] = [];
+  for (const expression of shape.values ?? []) {
+    const outcome = evaluateNodeExpression(expression, focus, {}, nodeExprHost(context, depth));
+    if (!outcome.ok) {
+      addFailure(
+        context,
+        `sh:values on ${shape.id} was not evaluated: ${'failure' in outcome ? outcome.failure : outcome.blocked}`,
+      );
+      continue;
+    }
+    extra.push(...outcome.nodes);
+  }
   let values: readonly Term[] = selected;
   if (extra.length > 0) {
     const merged = new Map<string, Term>();
@@ -2969,6 +3077,59 @@ function evaluateShape(
           ),
         );
         break;
+      case 'sh:ExpressionConstraintComponent': {
+        const host = nodeExprHost(context, depth);
+        for (const value of values) {
+          const outcome = evaluateNodeExpression(constraint.expression, focus, { value }, host);
+          if (!outcome.ok) {
+            addFailure(
+              context,
+              `sh:expression on ${shape.id} was not evaluated: ${'failure' in outcome ? outcome.failure : outcome.blocked}`,
+            );
+            continue;
+          }
+          const passes =
+            outcome.nodes.length === 1 &&
+            outcome.nodes[0] !== undefined &&
+            outcome.nodes[0].kind === 'literal' &&
+            outcome.nodes[0].datatype === `${XSD}boolean` &&
+            outcome.nodes[0].value === 'true';
+          if (!passes) out.push(base(constraint.component, value));
+        }
+        break;
+      }
+      case 'sh:NodeByExpressionConstraintComponent': {
+        const host = nodeExprHost(context, depth);
+        for (const value of values) {
+          const outcome = evaluateNodeExpression(constraint.expression, value, {}, host);
+          if (!outcome.ok) {
+            addFailure(
+              context,
+              `sh:nodeByExpression on ${shape.id} was not evaluated: ${'failure' in outcome ? outcome.failure : outcome.blocked}`,
+            );
+            continue;
+          }
+          for (const node of outcome.nodes) {
+            if (node.kind !== 'iri' || !context.shapes.has(termKey(node))) {
+              addFailure(
+                context,
+                `sh:nodeByExpression on ${shape.id} produced ${termKey(node)}, which is not a well-formed shape`,
+              );
+              continue;
+            }
+            const conform = host.conforms(termKey(node), value);
+            if (!conform.ok) {
+              addFailure(
+                context,
+                `sh:nodeByExpression on ${shape.id} was not evaluated: ${conform.failure}`,
+              );
+              continue;
+            }
+            if (!conform.value) out.push(base(constraint.component, value));
+          }
+        }
+        break;
+      }
     }
   }
 
@@ -3217,6 +3378,50 @@ export function validateShapes(
     focusCensus,
     ...(failures.length === 0 ? {} : { failures: [...failures].sort(codePointCompare) }),
   };
+}
+
+/** One standalone node-expression evaluation: the expression and the two graphs it reads. */
+export type NodeExpressionRequest = {
+  readonly expression: Term;
+  readonly data: readonly Quad[];
+  readonly shapes: readonly Quad[];
+  readonly focusNode?: Term;
+  readonly scope?: Readonly<Record<string, Term>>;
+  readonly queryPort?: QueryPort;
+};
+
+/**
+ * Evaluates a node expression written in `shapes`, with `data` as the focus graph.
+ *
+ * This is the entry a suite driver and a product surface share: the expression is read from the
+ * shapes graph by `readNodeExpression`, the shapes graph is read by `readShapesGraph` so a
+ * `filterShape` can refer to a shape declared anywhere in the file, and the evaluation runs
+ * through the same `nodeExprHost` validation uses.
+ */
+export function evaluateStandaloneNodeExpression(request: NodeExpressionRequest): NodeExprOutcome {
+  const shapesGraph = readShapesGraph(request.shapes);
+  const byId = new Map<string, Shape>();
+  const register = (shape: Shape): void => {
+    if (byId.has(shape.id)) return;
+    byId.set(shape.id, shape);
+    for (const property of shape.properties) register(property);
+  };
+  for (const shape of shapesGraph.shapes) register(shape);
+  const failures: string[] = [];
+  const context = buildContext(
+    indexQuads(request.data),
+    byId,
+    shapesGraph.closedTypes,
+    request.queryPort,
+    failures,
+  );
+  const expression = readNodeExpression(indexQuads(request.shapes), request.expression);
+  return evaluateNodeExpression(
+    expression,
+    request.focusNode,
+    request.scope ?? {},
+    nodeExprHost(context, 0),
+  );
 }
 
 /**

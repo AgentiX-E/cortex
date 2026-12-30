@@ -123,6 +123,15 @@ SUITES: dict[str, dict[str, str]] = {
         "base": "https://w3c.github.io/data-shapes/data-shapes-test-suite/tests/sparql/",
         "fixture": "shacl-sparql",
     },
+    # The SHACL 1.2 node-expression suite: `sht:EvalNodeExpr` entries that evaluate a `shnex:` or
+    # `sparql:` expression and compare the output node list, plus the `sh:expression` and
+    # `sh:nodeByExpression` validation cases. It is a fourth fixture because its cases are read by
+    # a different runner branch, not because its files convert differently.
+    "nodeexpr": {
+        "prefix": "shacl12-test-suite/tests/node-expr/",
+        "base": "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/node-expr/",
+        "fixture": "shacl12-node-expr",
+    },
 }
 DEFAULT_SUITE = "core"
 

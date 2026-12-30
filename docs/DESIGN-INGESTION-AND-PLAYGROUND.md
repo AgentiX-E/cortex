@@ -603,15 +603,17 @@ names its reading, as it does for truncation in gate 3. The report is the kernel
 The conformance measure is the committed W3C SHACL snapshots, run by `node
 tools/shacl-conformance.mjs --check` (and `--suite core12 --check`):
 
-| Suite              | Fixture   | Cases | Runnable | Partial | Full    | Blocked |
-| ------------------ | --------- | ----- | -------- | ------- | ------- | ------- |
-| W3C SHACL 1.0 core | 121 files | 98    | 98       | 98/98   | 98/98   | 0       |
-| W3C SHACL 1.2 core | 197 files | 173   | 173      | 173/173 | 173/173 | 0       |
+| Suite                          | Fixture   | Cases | Runnable | Partial | Full    | Blocked |
+| ------------------------------ | --------- | ----- | -------- | ------- | ------- | ------- |
+| W3C SHACL 1.0 core             | 121 files | 98    | 98       | 98/98   | 98/98   | 0       |
+| W3C SHACL 1.2 core             | 197 files | 173   | 173      | 173/173 | 173/173 | 0       |
+| W3C SHACL 1.2 node expressions | 119 files | 284   | 149      | 149/149 | 149/149 | 135     |
 
 The official implementation report's 121 tests include SHACL-SPARQL cases. Gate 4 binds no query
 port, so a `sh:sparql` constraint is reported in `ValidationReport.failures` (and `conforms` is
-false) rather than in `unread`; the unread families are `sh:js`, `sh:expression` and `sh:target`,
-which are refused under `refuse` and listed as `unread` under `report`, never counted as a pass. The
+false) rather than in `unread`; the unread families are `sh:js` and `sh:target`,
+which are refused under `refuse` and listed as `unread` under `report`, never counted as a pass
+(`sh:expression` left that list in round 219 with the node-expression library). The
 playground validation page passes its Oxigraph `QueryPort`, so `sh:sparql`, `sh:rule` and
 `sh:entailment` run end to end there and the failures are printed as a `Failed checks` section. On the 98 core Validate cases the reading is full
 report equality, not only the `sh:conforms` boolean, which is the stricter column: the report's own
@@ -826,6 +828,29 @@ declined optional `$shapesGraph` pre-binding). On the portal side the three batc
 `Accept: text/event-stream` requests as a per-file SSE stream ending in one `complete` frame that
 carries the reading; archive and format exports are refused beside a stream, and plain requests are
 unchanged.
+
+**Round 219: SHACL 1.2 node expressions.** `packages/cortex-core/src/ontology/node-expr.ts` adds
+the `shnex:` library: a syntax reader (`readNodeExpression`) for the 23 built-in `shnex:` functions
+and both constraint components `sh:expression` / `sh:nodeByExpression`, an evaluator
+(`evaluateNodeExpression`) over a `NodeExprHost` that holds the data index and the two validator
+callbacks, and `compareNodeValues` (SPARQL's total order over unbound, blank, IRI and literal, with
+numeric/date/boolean/lexical comparison). Failures are values: every combinator propagates a nested
+`{ok:false,failure}` unchanged, and an unimplemented function (the `sparql:` list-parameter family
+and custom `sh:bodyExpression` functions) returns a named `blocked` outcome so the official suite
+counts it blocked rather than failed. `shapes.ts` wires `sh:expression` (per value node, with
+`focusNode` in scope and `value` bound) and `sh:nodeByExpression` (each output node must be a
+well-formed shape), lets `sh:values` accept any expression whose output joins the path-selected
+value nodes, collects shapes referenced only from `filterShape`/`findFirst`/`matchAll`/
+`nodesMatching` into the shapes-graph roots, and exports `evaluateStandaloneNodeExpression`.
+The official node-expression suite snapshot (`shacl12-test-suite/tests/node-expr/`, 119 files,
+commit `1dcbcbdf7bb5`, digest `8ed6817c6607a398`) reads cases 284, runnable 149, partial 149/149,
+full 149/149, blocked 135, failed 0; the blocked cases are the `sparql:` function expressions and
+the custom named/list-parameter functions, recorded function-by-function in the baseline. Reading a
+blank node with an extra or repeated property, a non-IRI predicate, a malformed list or a
+non-constant list member is a named `problem`, not an ignored triple. The core `./ontology` bundle
+moves 85,148 → 90,237 B gzip (+5,089 B) for the new module and its reader; the reader's unit suite
+is `ontology-node-expr.test.ts` (30 tests). Superseded `sh:expression` from the unread census, so
+`UNREAD_FAMILIES` now names only `sh:js` and `sh:target`.
 
 ### 7.2 The portal's run surface, as wired in round 176
 

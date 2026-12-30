@@ -71,6 +71,10 @@ const SUITES = {
     fixture: join(HERE, 'fixtures', 'shacl-sparql'),
     baseline: join(HERE, 'shacl-sparql-conformance-baseline.json'),
   },
+  nodeexpr: {
+    fixture: join(HERE, 'fixtures', 'shacl12-node-expr'),
+    baseline: join(HERE, 'shacl-node-expr-conformance-baseline.json'),
+  },
 };
 
 function suiteName() {
@@ -124,7 +128,7 @@ async function main() {
   const onto = await load();
   if (!existsSync(join(FIXTURE, 'manifest.json'))) {
     throw new Error(
-      `tools/fixtures/${suite === 'core' ? 'shacl-core' : 'shacl12-core'}/manifest.json is missing; run tools/shacl-core-snapshot.py --suite ${suite} --refresh`,
+      `${FIXTURE}/manifest.json is missing; run tools/shacl-core-snapshot.py --suite ${suite} --refresh`,
     );
   }
   const manifest = JSON.parse(readFileSync(join(FIXTURE, 'manifest.json'), 'utf8'));

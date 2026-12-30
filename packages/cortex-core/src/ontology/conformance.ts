@@ -32,10 +32,11 @@
 import { indexQuads, type QuadIndex } from './quad-index.js';
 import { iri, termKey, type Quad, type Term } from './terms.js';
 import { parseNTriples, type NTriplesOptions } from './ntriples.js';
-import { readPath, renderPath } from './paths.js';
+import { readList, readPath, renderPath } from './paths.js';
 import type { QueryPort } from './query-port.js';
 import {
   compareReports,
+  evaluateStandaloneNodeExpression,
   readComponent,
   readSeverity,
   readShapesGraph,
@@ -72,6 +73,20 @@ export type ConformanceCase = {
    * `ValidationReport.failures`), not a report that happens to disagree.
    */
   readonly expectsFailure: boolean;
+  /** Present when the entry is `sht:EvalNodeExpr`: the expression and its expected outcome. */
+  readonly nodeExpr?: NodeExprCase;
+};
+
+/** One `sht:EvalNodeExpr` entry: what to evaluate and the node list the suite expects. */
+export type NodeExprCase = {
+  readonly expression: Term;
+  readonly focusNode?: Term;
+  readonly scope: Readonly<Record<string, Term>>;
+  readonly ignoreOrder: boolean;
+  /** True when `mf:result` is `sht:Failure`: evaluation must fail instead of producing nodes. */
+  readonly expectsFailure: boolean;
+  /** The expected output nodes, or `null` when the list could not be read. */
+  readonly expected: readonly Term[] | null;
 };
 
 export type ConformanceOutcome =
@@ -172,6 +187,71 @@ function readExpected(index: QuadIndex, node: Term): ValidationReport | null {
   };
 }
 
+const SCOPE_PREFIX = `${SHT}scope-`;
+
+/**
+ * Reads one `sht:EvalNodeExpr` entry.
+ *
+ * The action holds the expression, an optional focus node, an optional `sht:ignoreOrder` flag and
+ * any number of `sht:scope-*` scope bindings (the variable name is the predicate's local name after
+ * `scope-`). The result is either `sht:Failure` or an RDF list of the expected output nodes.
+ */
+function readNodeExprCase(
+  index: QuadIndex,
+  entry: Term,
+  name: string,
+  base: string,
+): ConformanceCase | null {
+  const action = single(index, entry, `${MF}action`);
+  const result = single(index, entry, `${MF}result`);
+  if (action === undefined || result === undefined) return null;
+  const expression = single(index, action, `${SHT}nodeExpr`);
+  if (expression === undefined) return null;
+  const focusNode = single(index, action, `${SHT}focusNode`);
+  const ignoreOrderTerm = single(index, action, `${SHT}ignoreOrder`);
+  const ignoreOrder =
+    ignoreOrderTerm !== undefined &&
+    ignoreOrderTerm.kind === 'literal' &&
+    ignoreOrderTerm.datatype === 'http://www.w3.org/2001/XMLSchema#boolean' &&
+    ignoreOrderTerm.value === 'true';
+  const scope: Record<string, Term> = {};
+  for (const binding of index.match({ s: action })) {
+    // NTriples predicates are always IRIs, so the cast is literal rather than a claim about data.
+    const predicate = (binding.p as Extract<Term, { kind: 'iri' }>).value;
+    if (!predicate.startsWith(SCOPE_PREFIX)) continue;
+    scope[predicate.slice(SCOPE_PREFIX.length)] = binding.o;
+  }
+  const dataTerm = single(index, action, `${SHT}dataGraph`);
+  const shapesTerm = single(index, action, `${SHT}shapesGraph`);
+  const data =
+    dataTerm !== undefined && dataTerm.kind === 'iri'
+      ? (relativeOf(base, dataTerm.value) ?? '')
+      : name;
+  const shapes =
+    shapesTerm !== undefined && shapesTerm.kind === 'iri'
+      ? (relativeOf(base, shapesTerm.value) ?? '')
+      : data;
+  const label = single(index, entry, `${RDFS}label`);
+  const expectsFailure = result.kind === 'iri' && result.value === `${SHT}Failure`;
+  const expected = expectsFailure ? null : readList(index, result);
+  return {
+    id: name,
+    label: label !== undefined && label.kind === 'literal' ? label.value : name,
+    data,
+    shapes,
+    expected: null,
+    expectsFailure: false,
+    nodeExpr: {
+      expression,
+      ...(focusNode === undefined ? {} : { focusNode }),
+      scope,
+      ignoreOrder,
+      expectsFailure,
+      expected,
+    },
+  };
+}
+
 /**
  * Parses the files and collects every `sht:Validate` entry, in fixture-name order.
  *
@@ -194,7 +274,13 @@ export function readConformanceSuite(
     const quads = graphs.get(name) as readonly Quad[];
     const index = indexQuads(quads);
     for (const quadruple of index.match({ p: iri(`${RDF}type`) })) {
-      if (quadruple.o.kind !== 'iri' || quadruple.o.value !== `${SHT}Validate`) continue;
+      if (quadruple.o.kind !== 'iri') continue;
+      if (quadruple.o.value === `${SHT}EvalNodeExpr`) {
+        const read = readNodeExprCase(index, quadruple.s, name, options.base);
+        if (read !== null) cases.push(read);
+        continue;
+      }
+      if (quadruple.o.value !== `${SHT}Validate`) continue;
       const entry = quadruple.s;
       const action = single(index, entry, `${MF}action`);
       const result = single(index, entry, `${MF}result`);
@@ -225,6 +311,108 @@ export function readConformanceSuite(
   return { cases, graphs };
 }
 
+function nodeKeys(nodes: readonly Term[]): readonly string[] {
+  return nodes.map(termKey);
+}
+
+/** Multiset equality: every term key occurs the same number of times in both lists. */
+function sameMultiset(left: readonly string[], right: readonly string[]): boolean {
+  if (left.length !== right.length) return false;
+  const counts = new Map<string, number>();
+  for (const key of left) counts.set(key, (counts.get(key) ?? 0) + 1);
+  for (const key of right) {
+    const count = counts.get(key);
+    if (count === undefined || count === 0) return false;
+    counts.set(key, count - 1);
+  }
+  return true;
+}
+
+function runNodeExprCase(
+  testCase: ConformanceCase,
+  nodeExpr: NodeExprCase,
+  dataQuads: readonly Quad[],
+  shapesQuads: readonly Quad[],
+  options: ConformanceOptions,
+): ConformanceOutcome {
+  if (nodeExpr.expected === null && !nodeExpr.expectsFailure) {
+    return { id: testCase.id, kind: 'blocked', reason: 'the expected node list could not be read' };
+  }
+  const outcome = evaluateStandaloneNodeExpression({
+    expression: nodeExpr.expression,
+    data: dataQuads,
+    shapes: shapesQuads,
+    ...(nodeExpr.focusNode === undefined ? {} : { focusNode: nodeExpr.focusNode }),
+    scope: nodeExpr.scope,
+    ...(options.queryPort === undefined ? {} : { queryPort: options.queryPort }),
+  });
+  if (!outcome.ok) {
+    if ('blocked' in outcome) {
+      return { id: testCase.id, kind: 'blocked', reason: outcome.blocked };
+    }
+    if (nodeExpr.expectsFailure) {
+      return {
+        id: testCase.id,
+        kind: 'ran',
+        verdict: { partial: true, full: true, missing: [], unexpected: [] },
+      };
+    }
+    return {
+      id: testCase.id,
+      kind: 'ran',
+      verdict: {
+        partial: false,
+        full: false,
+        missing: [`the expression failed: ${outcome.failure}`],
+        unexpected: [],
+      },
+    };
+  }
+  if (nodeExpr.expectsFailure) {
+    return {
+      id: testCase.id,
+      kind: 'ran',
+      verdict: {
+        partial: false,
+        full: false,
+        missing: ['the expression produced nodes instead of failing'],
+        unexpected: [],
+      },
+    };
+  }
+  const expected = nodeExpr.expected as readonly Term[];
+  const actual = outcome.nodes;
+  if (nodeExpr.ignoreOrder) {
+    const same = sameMultiset(nodeKeys(expected), nodeKeys(actual));
+    return {
+      id: testCase.id,
+      kind: 'ran',
+      verdict: {
+        partial: same,
+        full: same,
+        missing: same ? [] : [`expected { ${nodeKeys(expected).join(', ')} }`],
+        unexpected: same ? [] : [`actual { ${nodeKeys(actual).join(', ')} }`],
+      },
+    };
+  }
+  const expectedKeys = nodeKeys(expected);
+  const actualKeys = nodeKeys(actual);
+  const inOrder =
+    expectedKeys.length === actualKeys.length &&
+    expectedKeys.every((key, index) => key === actualKeys[index]);
+  const sameBag = sameMultiset(expectedKeys, actualKeys);
+  return {
+    id: testCase.id,
+    kind: 'ran',
+    verdict: {
+      partial: sameBag,
+      full: inOrder,
+      missing: inOrder ? [] : [`expected order ${expectedKeys.join(', ')}`],
+      unexpected: inOrder ? [] : [`actual order ${actualKeys.join(', ')}`],
+    },
+  };
+}
+
 /**
  * Runs every case the suite declares and counts what happened.
  *
@@ -248,6 +436,10 @@ export function runConformanceSuite(
         kind: 'blocked',
         reason: `graph ${testCase.shapes} or ${testCase.data} is not in the suite`,
       });
+      continue;
+    }
+    if (testCase.nodeExpr !== undefined) {
+      outcomes.push(runNodeExprCase(testCase, testCase.nodeExpr, dataQuads, shapesQuads, options));
       continue;
     }
     const shapesGraph: ShapesGraph = readShapesGraph(shapesQuads);

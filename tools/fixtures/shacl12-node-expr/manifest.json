@@ -1,0 +1,613 @@
+{
+ "converted": {
+  "pyoxigraph": "0.5.14",
+  "rdflib": "7.6.0",
+  "tool": "tools/shacl-core-snapshot.py"
+ },
+ "digest": "8ed6817c6607a3983fefc40d2ea58293909bc681aa071172aba1a42186cd6211",
+ "files": {
+  "constraints/expression-001.ttl": {
+   "blob": "d314800bff973aa8f5aed72494df49ab05717e41",
+   "nt": "00377591de62c8e76b2d76fb7fb14bd98da496b4860e7c31218d5435410d996d",
+   "statements": 28
+  },
+  "constraints/expression-002.ttl": {
+   "blob": "9875474ba3c64b5a97ead68afc55d9835e2b9718",
+   "nt": "34941202184ab474fa4d95b060b4b568194af057f2d13207e8e56a918f6749df",
+   "statements": 55
+  },
+  "constraints/expression-003.ttl": {
+   "blob": "8ced97da38735fdfb3714340f94e02383e1d6808",
+   "nt": "c6cbddd708ebb89eac6306aeb807f65a46277d46df9a95438a31d2d98b6adf43",
+   "statements": 36
+  },
+  "constraints/manifest.ttl": {
+   "blob": "e976dadfa17d9935164364b87a059424e4f150a1",
+   "nt": "e9fa1649dbf0a1316605b60295ea4c49dcfaa2b97aa582120c61ec0174c63dc5",
+   "statements": 9
+  },
+  "constraints/nodeByExpression-001.ttl": {
+   "blob": "ae2053830215d69ead6f967c39031e143e8b54c7",
+   "nt": "b486b9081af76077f0a8d9763f71328301a9f393836c7b75167def3d4a2cf58d",
+   "statements": 77
+  },
+  "constraints/nodeByExpression-002.ttl": {
+   "blob": "27c0ab30744a03f42511fc02e89e3c1f642c5217",
+   "nt": "ff5c939b36a9898d01e6775afc9a90cbbfee49ced01bfc4d9fd767644f8f5843",
+   "statements": 34
+  },
+  "constraints/nodeByExpression-003.ttl": {
+   "blob": "0ad8d24a48c568b98e3871fba30126339f170515",
+   "nt": "754915a91ba56d7dfd6cc441e97e09c7f6bde79950a5ce7d182f7f03405b00a7",
+   "statements": 71
+  },
+  "constraints/nodeByExpression-004.ttl": {
+   "blob": "f5aed44860ff8592aa23a9a8c60d1305aa51c530",
+   "nt": "da363f4565171a3bcf0df536d4306725f17be7cf25346ddc1c88b366fd26caf1",
+   "statements": 60
+  },
+  "constraints/nodeByExpression-005.ttl": {
+   "blob": "0c2aa3847c929adf84d9ae0d5c9ba542faf117ca",
+   "nt": "09675b6c18f680a3a8e97baa3d07d66c1200813fbec488a48f9417b66a7d776d",
+   "statements": 20
+  },
+  "custom/listParameter.ttl": {
+   "blob": "d6dd092b9928feafbcec952d5ecaa3c651208aea",
+   "nt": "aea77072edba5c2a8e1572ed343304e43cd97494d279f1cceb74010ed211026b",
+   "statements": 286
+  },
+  "custom/manifest.ttl": {
+   "blob": "8354d5883089aa9dcb1287dd35b4758ee6d9932e",
+   "nt": "157165f79e938e133d13e36cbcc33cdf6f39f1a0bdb944f0afd488342b61aca8",
+   "statements": 3
+  },
+  "custom/namedParameter.ttl": {
+   "blob": "bbe03c585042d399d8acfbeeb5318ca3decc1f58",
+   "nt": "c224407f5b3e3acab5d165a9fcffa775c00054aecc583613a802151918747e4d",
+   "statements": 210
+  },
+  "manifest.ttl": {
+   "blob": "601e74a04a8b7db09eee0decca8731b86163e433",
+   "nt": "a89cb2f9ffbb6e17812b3daccba9784f2361733527cccdead365219d37d229c5",
+   "statements": 5
+  },
+  "shnex-sparql/abs.ttl": {
+   "blob": "0062747e7c0e71bf3a39fbc1a3e9f5a5856aa104",
+   "nt": "aa181acb8f93a5a9adf7e5f36a5f686e3b8b4a3a7c305336b76ed4da70faffe4",
+   "statements": 43
+  },
+  "shnex-sparql/bnode.ttl": {
+   "blob": "54ab1272e1eea987c6d254ac70040772b718820b",
+   "nt": "1c74f00e8e92a604331336c79252a5b993013b5b9847c6ee541f3196df2e0677",
+   "statements": 17
+  },
+  "shnex-sparql/bound.ttl": {
+   "blob": "44ae04fa699f7d8437d60804006aaead87c8c7a1",
+   "nt": "c07b45c46017bbe255143502822debca1f6e10fdf90fb3d1f9371cdb4f59365a",
+   "statements": 17
+  },
+  "shnex-sparql/ceil.ttl": {
+   "blob": "a2cc45ff9291eccaab8f408f2b1f47a2f83b21b7",
+   "nt": "a16fb000d9798de15c8ca3ef5aa0d06defbf0531c8b0aac044c4778e0f28fb40",
+   "statements": 16
+  },
+  "shnex-sparql/coalesce.ttl": {
+   "blob": "e830ebe812d3ca2f2e76c6ab3ada1ba60897d95e",
+   "nt": "f62376096021169fa3079901ab1f857f205685a959af917062a0a6bef6791726",
+   "statements": 19
+  },
+  "shnex-sparql/concat.ttl": {
+   "blob": "d4823f059ae5e5695a998df45b560959274b70dd",
+   "nt": "1a58cf2c75dc521712bfddcb412d743c226ce40807f7dd7e06e27deaa0cf9c0c",
+   "statements": 20
+  },
+  "shnex-sparql/contains.ttl": {
+   "blob": "028a19d55ea0ce35327be505a621fa999aff9105",
+   "nt": "e9052cc603f186ddadb3b4cf67a14f7fffb3192cc085b278404327da00db0faf",
+   "statements": 18
+  },
+  "shnex-sparql/datatype.ttl": {
+   "blob": "cd814ec727d4ead688e09efd218f0d39a862c210",
+   "nt": "f4dc88e008ff886424d7166596e008f8e598d6792ab4e946cc8e5d4efab45f83",
+   "statements": 16
+  },
+  "shnex-sparql/day.ttl": {
+   "blob": "910f09af149650d570916cfe28bfa29f125750ed",
+   "nt": "53fb5e77f74565ff6c4430166d2821e2a0df15ec9acf80b15b93d84f06bb27cc",
+   "statements": 16
+  },
+  "shnex-sparql/divide.ttl": {
+   "blob": "602ec91601c90f50a5272e5d7b389978158a5c79",
+   "nt": "d199795e5923d05c7291892243a156c79958d27ec4acf88789c75b4ee295d36d",
+   "statements": 18
+  },
+  "shnex-sparql/encode-for-uri.ttl": {
+   "blob": "85a325aaae706f296dce95b7692fdcb2a2801052",
+   "nt": "a73523fd926f3acf83c03655eccd56caf20650b234e6983dbd409d5c48dafd1b",
+   "statements": 16
+  },
+  "shnex-sparql/equals.ttl": {
+   "blob": "da52c400102a56875318ef0084286e7f2cc0b8d9",
+   "nt": "5459e910dd4172801a2760bae0d6dc4223e97ceb086b2eebcacf4fb3f4c0f7ab",
+   "statements": 18
+  },
+  "shnex-sparql/error-handling.ttl": {
+   "blob": "b24e2d09dcdb479df0c8a2c45325e7fedcc75986",
+   "nt": "205099ff1a7ce47a0242b63d2c4b9800446060ed86b4c37805d752a8455ec2dc",
+   "statements": 574
+  },
+  "shnex-sparql/floor.ttl": {
+   "blob": "62d9865d24c1acb0d5bc4f7ff7dc9cadeaabb36e",
+   "nt": "e86164eeb3a2e28a7e2207aac7202715ea121305e4aa6e0bc8a9b60207aa51b7",
+   "statements": 16
+  },
+  "shnex-sparql/greater-than-or-equal.ttl": {
+   "blob": "8cafe579fde6510bee6a77024dd15d260bc1ec2a",
+   "nt": "ea944cc4a719f5a1cafbb7a240102985c37934ae7973d8fb8d5465548f5cbe3f",
+   "statements": 18
+  },
+  "shnex-sparql/greater-than.ttl": {
+   "blob": "62d32e66f94ad7086491d421016a57e8bc6e0a6b",
+   "nt": "27a3e852b1ece8d555d47027bc38f4e47aa08c1559bc8e711274fa1acb16b1c9",
+   "statements": 18
+  },
+  "shnex-sparql/hasLang.ttl": {
+   "blob": "6aec1705c6529a0f7810081ca50fd2aae270e551",
+   "nt": "46f384d272a4954c9bee90a0c42d21af27758cb6b959e36081d4780741330bbf",
+   "statements": 16
+  },
+  "shnex-sparql/hasLangdir.ttl": {
+   "blob": "e5bd0b4691e6ad4cbaf6eaf22a474e21656f23e1",
+   "nt": "6cd1277940dc8bbbaa3936fa56f67554473ee860e4aa5053c080905d1176de01",
+   "statements": 16
+  },
+  "shnex-sparql/hours.ttl": {
+   "blob": "380484e871788bf9a293c9cc8f22662b7f105821",
+   "nt": "5c4ea5d9ee25e8b9f7ae09948d019c5dfceabaa79ab1d450d1704cf4565b2f0d",
+   "statements": 16
+  },
+  "shnex-sparql/if.ttl": {
+   "blob": "3f711ee46c6a3afeeecfe07aa682ad448e280e9b",
+   "nt": "dc76c62748f8a91abec30afdcc6a655b192a100bb9657a5bcfd744e0a9dbad35",
+   "statements": 25
+  },
+  "shnex-sparql/iri.ttl": {
+   "blob": "2fb04883400bf35c0a45149c627b9fa8c2ae512d",
+   "nt": "21c851fbc87db5bb0e2fdb9141692cdaba3344a489ebfbcbc1bc2c33011f2c93",
+   "statements": 16
+  },
+  "shnex-sparql/isBlank.ttl": {
+   "blob": "ba0990edc821b50c6b8b2ec13d20c230a742c61f",
+   "nt": "7d23ab56725e707b396d7e5221539e703a10b7fa13726ac96509ed162aa25200",
+   "statements": 31
+  },
+  "shnex-sparql/isIRI.ttl": {
+   "blob": "eca92e6b89bb68294b53feb72568f57f167642b1",
+   "nt": "5a48ae2bf1addbfb48961ac6e3ca4a7a2ac3e615077ec5de601f1330517372c8",
+   "statements": 16
+  },
+  "shnex-sparql/isLiteral.ttl": {
+   "blob": "6450729b3e7424fb76fd5c1f4d0ee87aaf1bf12c",
+   "nt": "c3ee4dc6fd9f6f0b0091defee15077e5aa8b210da7368d9757025667a6bf4bb7",
+   "statements": 16
+  },
+  "shnex-sparql/isNumeric.ttl": {
+   "blob": "38ffd0cb19bc608761c2cbab82e01f7bca6ce249",
+   "nt": "5cb9623c244ac689cce36e75cfc9d6cebd1f472f2196303a6b562bff80375ea4",
+   "statements": 16
+  },
+  "shnex-sparql/isTriple.ttl": {
+   "blob": "00bf483ac0a15135af857f23c7a31e209173e612",
+   "nt": "9cf669e4f0ad23737fc64a83aacc0e96e31e360ed815716a4b31681458fa00d7",
+   "statements": 16
+  },
+  "shnex-sparql/isURI.ttl": {
+   "blob": "05fe756f1f4ea9bb611d8bbaf6808b05402b1583",
+   "nt": "16536c29a2a7bb195e673cbc2a770b2752c1e536ad4d4b6e28fe250cf5cba668",
+   "statements": 16
+  },
+  "shnex-sparql/lang.ttl": {
+   "blob": "2f82714f93ae0c9983e682b8898c1cab05587caf",
+   "nt": "1278e6d2d219d293b2db1cfb4d17fbf720714c2d0e073d0507c4d5adb4904ade",
+   "statements": 16
+  },
+  "shnex-sparql/langMatches.ttl": {
+   "blob": "4e92e3043169031ca9a184c3b0da8002a7c2d59a",
+   "nt": "c23f0ef1699af0565679ff447a149c185b6b72dec2d1d0ffaadb6d433ca3bb10",
+   "statements": 18
+  },
+  "shnex-sparql/langdir.ttl": {
+   "blob": "d015d5ab146d774429677b8713b2dd96f0038df7",
+   "nt": "2c3141cd07da660b56b3e48873423345e4aee44e9aefa20e2a37d87e5f79a524",
+   "statements": 16
+  },
+  "shnex-sparql/lcase.ttl": {
+   "blob": "46f9d1e6a7aaa7c75390967ce4655375c43fd117",
+   "nt": "3326057b52440fd10c007db5da7021b413976247fbc874cb301afacb06fa6fad",
+   "statements": 16
+  },
+  "shnex-sparql/less-than-or-equal.ttl": {
+   "blob": "d82d48a45dd521c25f951f00065250b8a2af9a1c",
+   "nt": "8970f27c273cef8c6281d1d0cab22ba4db69e08a711b65a1e2fecbd2d563be93",
+   "statements": 18
+  },
+  "shnex-sparql/less-than.ttl": {
+   "blob": "3470620e377b426a304c9e0f5f47019f1357b7e0",
+   "nt": "8b392309547bd4d69376685f22601ffca40e6ea6337f978fbbb498c0402c5b41",
+   "statements": 18
+  },
+  "shnex-sparql/logical-and.ttl": {
+   "blob": "e8351c91e27deaed50d7f17210f86e62d6cb5ebc",
+   "nt": "563ea47c849c8c369f4ff9aaf6a809684b5fd44ab678dab8a672674d214515d6",
+   "statements": 18
+  },
+  "shnex-sparql/logical-not.ttl": {
+   "blob": "b627f0ec4f9b3cbef4e6695f4b4d4a70e12be016",
+   "nt": "481ad7e584b6ade741341721d431de89f3370bc69fdb38b6aedc451b8e786fb1",
+   "statements": 16
+  },
+  "shnex-sparql/logical-or.ttl": {
+   "blob": "8e3f9c1833d65706589a04d666112dd9567259df",
+   "nt": "6a37d18599a730a5b436ce76c53dc7bcc87518d10e3d1edc7c33f86eb59bccf6",
+   "statements": 18
+  },
+  "shnex-sparql/manifest.ttl": {
+   "blob": "81613b4bdcad26d3bc2e76dbf2f00486618953ae",
+   "nt": "22bc88cbf6c337d327b71c9613c954cd753a9d679d8c74dffec59d471a2943ef",
+   "statements": 79
+  },
+  "shnex-sparql/md5.ttl": {
+   "blob": "501bde95d38df1bf8c13332234721a442b36ffdb",
+   "nt": "1ebc40389e7547555890b46fff961496d341c7a3803debfa30beeb9a3a38a0e5",
+   "statements": 16
+  },
+  "shnex-sparql/minutes.ttl": {
+   "blob": "79b750f7afd13b69d61a8ea6b6c881e73d840ec2",
+   "nt": "d238bcec57d8f73cc2afad78fabd6c40dce672d526c6e30d43c0bc9a88f93efe",
+   "statements": 16
+  },
+  "shnex-sparql/month.ttl": {
+   "blob": "cb49d5fa477f082c369d11398772f0edefd364e9",
+   "nt": "f5ce3b8c69f65ee2fbaf05025d0271d29a03dffd3d8a99d529117845392638ee",
+   "statements": 16
+  },
+  "shnex-sparql/multiply.ttl": {
+   "blob": "6cd11e954188446cb60ec4d778fc0eae026e87a1",
+   "nt": "309221adb718205cd3310ea17a932cce03d35df679a03afe3ef1038919789622",
+   "statements": 18
+  },
+  "shnex-sparql/not-equals.ttl": {
+   "blob": "7daf4f4249f895254a020c19c9c5868d3f002b7b",
+   "nt": "b4f545d59ee58b448a5282e30ba5d1854e732fc39d04434a126381e77b9b3ffc",
+   "statements": 18
+  },
+  "shnex-sparql/now.ttl": {
+   "blob": "2f17ebc8c31ad10dfd4824ae2cc88c55284ea297",
+   "nt": "873478e65f6f5c71f19985370890bed4572339e06b5670ad9d2e5e05db579f49",
+   "statements": 17
+  },
+  "shnex-sparql/object.ttl": {
+   "blob": "b1713ac9db762578f8f212b2fbbdb512f0d6f179",
+   "nt": "922097458bf3fd06c40009f43d2af5c4c39b954f7d7fbf380dffb9a37f75afed",
+   "statements": 16
+  },
+  "shnex-sparql/plus.ttl": {
+   "blob": "67e6004a0c54aa05a05494dd7d40691732b88453",
+   "nt": "e7f14b725ff54ec4cba7e47cc286bc23e5a70212eb4116814bb6bd7fd642659f",
+   "statements": 18
+  },
+  "shnex-sparql/predicate.ttl": {
+   "blob": "3bcbf5784bea02348c66c90cef84d2e38c4dd499",
+   "nt": "a4944f919f5c9816e8c2df2c6150c77bfc65210395e3d4e598d0b229710326c9",
+   "statements": 16
+  },
+  "shnex-sparql/rand.ttl": {
+   "blob": "8e907a5459409b3d3f996eb635d1923a891f051e",
+   "nt": "2f34305350ceb84a7606a9bd3bd8254814b606648014e98784495dfe60caa17e",
+   "statements": 17
+  },
+  "shnex-sparql/regex.ttl": {
+   "blob": "fd99e5d6bf42498ccbd977789ddaa8bb353427e7",
+   "nt": "4528b4f60ec272310e99e82ad9081313230098c10f39e429c9a614639858ef71",
+   "statements": 18
+  },
+  "shnex-sparql/replace.ttl": {
+   "blob": "f3e75d3fd2036c8b9b4275e6a683d6835acd5f57",
+   "nt": "54079aaa2295f3daf30b145cc8944ef049e406347a58269d84ddd18bbd444c70",
+   "statements": 20
+  },
+  "shnex-sparql/round.ttl": {
+   "blob": "5af9e27a31df54da3fbab7bd67b9b5aff5b1aeeb",
+   "nt": "c41511fe25003b2afbb6d954f76c4fae501dd3ae6070f4a3abbc5459e1c777c7",
+   "statements": 16
+  },
+  "shnex-sparql/sameTerm.ttl": {
+   "blob": "87a751d1bc9014727de1593b501c39db33e7b029",
+   "nt": "a5b1673bd7b09aa94e722718e37178377dd0aeab2c9f68684ce67aabfa06fda3",
+   "statements": 18
+  },
+  "shnex-sparql/sameValue.ttl": {
+   "blob": "cce993ab6bdf09659efb2ec26b334e414e59ff6e",
+   "nt": "47a1cfead7c14cc485e1106aafb614f3977c8592a708497957962b9cd194553b",
+   "statements": 18
+  },
+  "shnex-sparql/seconds.ttl": {
+   "blob": "9cfb71ecea48544ea487709451b407c774925852",
+   "nt": "1c36af860ed9f4dc4a013a7dde2a88f8e7c79c20c7b5b90957f56109b0c4d93e",
+   "statements": 16
+  },
+  "shnex-sparql/sha1.ttl": {
+   "blob": "002b090681ca9d1b11a48e9793465269dbbe3e08",
+   "nt": "e3abe711827066d9155929b875ee08e692b899d37226716075771e302d32425a",
+   "statements": 16
+  },
+  "shnex-sparql/sha256.ttl": {
+   "blob": "25b247b3cbc58b4e0f107d01b705eed225d432ab",
+   "nt": "d212ac061be7cfa8782a4a2fff95ca6ac8856d6e2da9761ba9a46b37349fa1df",
+   "statements": 16
+  },
+  "shnex-sparql/sha384.ttl": {
+   "blob": "54b9fbd7028eee1fba14c5e33af4ddf84219cc2d",
+   "nt": "ba2f436db335559d44555a23a1f5005f660376821b3693faed9763660187df95",
+   "statements": 16
+  },
+  "shnex-sparql/sha512.ttl": {
+   "blob": "9ac977fc66c98ccd9c31510714476f34092df68a",
+   "nt": "079d5a7913bd9ae0946aac24a4c0d99707f3b237e95eb0c4e7301e966b77043b",
+   "statements": 16
+  },
+  "shnex-sparql/str.ttl": {
+   "blob": "c581f7bc51d5866fab6ae7ce5edbf149e5c764a1",
+   "nt": "affa4627fb3660be439ab5b65b5ad9041d326e1873c2ab8bfd12c72905793a57",
+   "statements": 16
+  },
+  "shnex-sparql/strafter.ttl": {
+   "blob": "2641e627e78e3bfbd75c736b372d505aea07588f",
+   "nt": "557b593e4a91fa809981d3ed036b913073464245fd28aa111c69a69a5dfb96d2",
+   "statements": 18
+  },
+  "shnex-sparql/strbefore.ttl": {
+   "blob": "931df300ce07b2bc1e601200a563655a3e9b8660",
+   "nt": "f0bb34e1081b9461a3ea48f008179bafe8d1e0bba0ed5a60f530e35e488f6e65",
+   "statements": 18
+  },
+  "shnex-sparql/strdt.ttl": {
+   "blob": "5462e75aec3d8550b4f66022add1c48b039570d8",
+   "nt": "35c1a7d1c8b2881ed665a5225feb8ad3e861e9a5fe8fae43df09b6d66475a8bf",
+   "statements": 18
+  },
+  "shnex-sparql/strends.ttl": {
+   "blob": "d671a4c949dc861256ef3beea4c2690e8d910d3a",
+   "nt": "cd665f1c270a30e6e502f457b610213183c52a496a8368db3983a2bb8d9d24ca",
+   "statements": 18
+  },
+  "shnex-sparql/strlang.ttl": {
+   "blob": "984cf2435e463b2416c83bec91a56e79c05eb3f5",
+   "nt": "891cf4819414d8aff3355aad59de51d671d697a03506c7877709fe6b78a1483e",
+   "statements": 18
+  },
+  "shnex-sparql/strlangdir.ttl": {
+   "blob": "daddc1a94e769649281dbf89e5c10aa8c39d74d3",
+   "nt": "4a3ac6f26d63a8a8e4bc0647133ad12b5a0e1b58adcabc9253c4e79180708f6b",
+   "statements": 20
+  },
+  "shnex-sparql/strlen.ttl": {
+   "blob": "dd43b10a470c243031eff83e709da031191c39fd",
+   "nt": "058237ee89bb5ea7a3b4a821001c6d195e34ca817c06e89a83510550bbfb7901",
+   "statements": 16
+  },
+  "shnex-sparql/strstarts.ttl": {
+   "blob": "581e70ba2919922da99b898f84e26e28190117bd",
+   "nt": "6d9447f4b9371c0402e3a8975fbe20d10dd0eb4123348ef300390110719f5f22",
+   "statements": 18
+  },
+  "shnex-sparql/struuid.ttl": {
+   "blob": "aca2c356bfda6c0881ebd06f9e8d9d01762d5a8a",
+   "nt": "31717942dc471d8e4cb1db6fa9d3779205cc5ae6172228045224136043f6e84d",
+   "statements": 17
+  },
+  "shnex-sparql/subject.ttl": {
+   "blob": "39be3f5b93c81de9ace556a66209c4eeb5a7424b",
+   "nt": "b0a2c4600706aff841f63046a268a6a4d42abf379099c48340c97191613cf02e",
+   "statements": 16
+  },
+  "shnex-sparql/substr.ttl": {
+   "blob": "1aca7d97be1b66d848a1720171f54a59ac5331f0",
+   "nt": "58357d6c2da0f6da90010a4e5ffc87c95c8b8050bc4fe9c6977da59c7eac33f5",
+   "statements": 20
+  },
+  "shnex-sparql/subtract.ttl": {
+   "blob": "16b4453b9e5251f56f297cdb8776ff69e61179be",
+   "nt": "bc8a923830fcd19f02060a239c99c5a425f7faabc0f522cb7aa828160cfadad7",
+   "statements": 18
+  },
+  "shnex-sparql/timezone.ttl": {
+   "blob": "ac533b8eb13e1ff0f8c4be79f7f7ead94418611e",
+   "nt": "f747a7d1c95df07e6b80bfd0c5f57343688fcbe2f02945f6b5e8911c4440742b",
+   "statements": 16
+  },
+  "shnex-sparql/triple.ttl": {
+   "blob": "43c2aa58fdb4c48f4905606c2a187f4f6faf202c",
+   "nt": "2d49effbc971009b8fdac012c084466ca8f385ebd149ced8d4f5efa0a0150cc5",
+   "statements": 20
+  },
+  "shnex-sparql/tz.ttl": {
+   "blob": "5c425d7d81f2e9846fd0ad7c121ec897120b1ad4",
+   "nt": "1fb8b7ee878b80fcda69187c4fd9fec1779763a2a4cd6638e78814a1b4328a3a",
+   "statements": 16
+  },
+  "shnex-sparql/ucase.ttl": {
+   "blob": "dec4d1c2542d720053f4cffb66a6805adf7d1e2c",
+   "nt": "8d52a7e84e1fd78fe088dac47b3c69f3bbff3a40ff23c2c6c514b5c657b10c68",
+   "statements": 16
+  },
+  "shnex-sparql/unary-minus.ttl": {
+   "blob": "420280ffb6b551d7d00ae751e4bb669efa3439a7",
+   "nt": "88af4f46f197e2b5c5b21b0742cb59ca6adb0517c396b7407a1da316a3d52d5e",
+   "statements": 16
+  },
+  "shnex-sparql/unary-plus.ttl": {
+   "blob": "74c3d4fda478feb9f339d0ea3e2dc0c199861ec6",
+   "nt": "5dd723cf9ffbba97893628aa065c537e888c9b6e658d7b245b66f3db20d3e380",
+   "statements": 16
+  },
+  "shnex-sparql/uri.ttl": {
+   "blob": "8d7e92c960cc34064305f286d26f3d8ea41c8eaa",
+   "nt": "35f6f884f21cb869771956642934c6caf4fbb5a5df05aaf69c65bfc84fcae062",
+   "statements": 16
+  },
+  "shnex-sparql/uuid.ttl": {
+   "blob": "994f8bf34bd010c525709d0748c8da1065b1c8ff",
+   "nt": "b2ee13a337b46cdcecefb02d36409d3d4f0ed04506d191a03b91ad595557eeca",
+   "statements": 17
+  },
+  "shnex-sparql/year.ttl": {
+   "blob": "2456e783adc95c4229328602d5b1c69417f500a8",
+   "nt": "cae5811ec756e0091dfb4c281cf4a7f28e9295da1f810a8906162796e640d9e1",
+   "statements": 16
+  },
+  "shnex/concat.ttl": {
+   "blob": "31e38021c99fb6354f9c7b73eabe194800d955ec",
+   "nt": "5988b909e913cdb2be9c7b31f996d6b042279953680d2cbb4c81f9baeb69412b",
+   "statements": 117
+  },
+  "shnex/conformsToShape.ttl": {
+   "blob": "5841a685c21af235ba4bb593f7212933aa4e5292",
+   "nt": "2f7b1b1da085a4d7f729b38909bd872e0e623cc87c8ea9c78a741d21b3c1380d",
+   "statements": 128
+  },
+  "shnex/constant.ttl": {
+   "blob": "990989b023fb05d1dde282bf71ce60695626ba63",
+   "nt": "a857d3406e0c65593cb54e979940c00077848c71df5d0e212bc08c4e40d8bee4",
+   "statements": 35
+  },
+  "shnex/count.ttl": {
+   "blob": "011df880c02ca7da0b5f6f30e0348ab6783d74b4",
+   "nt": "11c42b97a47147e7f80ebad34b00fd61d8babc570cd92cb64e8d6671ce1ec341",
+   "statements": 67
+  },
+  "shnex/distinct.ttl": {
+   "blob": "53c40792ae555deeccba3aa51c889a2e9dc1f413",
+   "nt": "42432a162fe5d321d335e32515cfa0d86020bafce6dfee7c632b58a69e0c6fb6",
+   "statements": 85
+  },
+  "shnex/empty.ttl": {
+   "blob": "fb7a93eba175ee1733ebec644dd6a8d81f08dbc1",
+   "nt": "19bedc744863a40a97b392b23f169d73d3afd1699b2eb8b30bfa96c56e409050",
+   "statements": 11
+  },
+  "shnex/exists.ttl": {
+   "blob": "9fc7ece986d002f4ccdf45a7dd65bb84904408c1",
+   "nt": "f9b7f590f18145fbb3c572d89e1974db4bb0178fe3fd21bfcb98c81470fdc681",
+   "statements": 71
+  },
+  "shnex/failures.ttl": {
+   "blob": "0359878e7465a97cc05593361d648e9f61da02be",
+   "nt": "49f89e37e31041e8f0ed4a1f2210de020716c6ea9a0f4708df5018d8a22f7450",
+   "statements": 82
+  },
+  "shnex/filterShape.ttl": {
+   "blob": "ff05b8b2ac8145e502cf32c2fe2500b2b0aa715a",
+   "nt": "8e78fc574212173c9d497f5831ce41d5405257b243fdf2b0e762027c5ed4c116",
+   "statements": 137
+  },
+  "shnex/findFirst.ttl": {
+   "blob": "22d1406c35b7cb21cb7843807c62c26aa90aca86",
+   "nt": "cda8441cc90c42e7f11da9eb277481a711eb53fcc8e1693651793bbb3139388c",
+   "statements": 81
+  },
+  "shnex/flatMap.ttl": {
+   "blob": "b0959447ec50bd373dfb493f56472a4e7b648670",
+   "nt": "57a3d397fd1d3ccaf071efcb4be4ead786847e548bc3c9efc43866173ae4a12a",
+   "statements": 129
+  },
+  "shnex/if.ttl": {
+   "blob": "e8982ef641bd2f7b18714c6dcc04136577dd5135",
+   "nt": "c3ecbd2223ff2bbcb7ed2bce9b8a9c74d6ab5de0fce54f2902e46a853a2da1b1",
+   "statements": 158
+  },
+  "shnex/instancesOf.ttl": {
+   "blob": "d0fdbabd46dfaaaa710cf66da6f6110eae09a08c",
+   "nt": "5c59d67756d9bef64e652db6388dce1c201178b0ac4dbad24c2862b81924a44f",
+   "statements": 102
+  },
+  "shnex/intersection.ttl": {
+   "blob": "4f8f3443776993389b7c3023194b94cb4dfba7c1",
+   "nt": "9024abd647e8f2ca7bea2383bd3e395410603dc79f3de90c0ed6d4eb7b4d14f4",
+   "statements": 160
+  },
+  "shnex/limit.ttl": {
+   "blob": "11873108a8550317e73e5347d329f7ee5b1fd6a0",
+   "nt": "d261fbd064684374a4102db42de06304932bd34e8eb924121b4c8a0e3780fa96",
+   "statements": 97
+  },
+  "shnex/list.ttl": {
+   "blob": "3a42b07c0823fc547715baf9ba71dd90e37959fb",
+   "nt": "d3c6bed765ca01ee81ed6fcdedf6a0656b3b06628e350c4848f99b1defe3baad",
+   "statements": 106
+  },
+  "shnex/manifest.ttl": {
+   "blob": "a29ce6e7326b42d64f10b4d438222b4825bb2913",
+   "nt": "302ec1aab93e0e5dbb1656b79fa346b7c4190c639d95407d94e310afb8248454",
+   "statements": 27
+  },
+  "shnex/matchAll.ttl": {
+   "blob": "62a535a8ef7d36c32e135a16352ffb53af7b7dfc",
+   "nt": "cd12b538c3122567cb2896caf799132fbff3f11b7b9b3678dc87d3bd1bed0860",
+   "statements": 85
+  },
+  "shnex/max.ttl": {
+   "blob": "38b86e4f45bcec05511535aa6f8b504c1d68c84a",
+   "nt": "866e3c22e7d97b3c91032deecc1ad5087509842a960258c496678def2e217e28",
+   "statements": 84
+  },
+  "shnex/min.ttl": {
+   "blob": "894502c20257d16a450aad3b6a2ab99227200cea",
+   "nt": "7ea785003d149954cbc70c694e53ec9241a799503f5e54cb9232f5e3b9668c63",
+   "statements": 84
+  },
+  "shnex/nodesMatching.ttl": {
+   "blob": "c3c7c683c6f4f3fc1544552877ff47827686847d",
+   "nt": "099acae946222445218910262001504fec9733cf67da65b40d3b192e1277e49b",
+   "statements": 79
+  },
+  "shnex/offset.ttl": {
+   "blob": "48f9426976c16a89ad3112efeaa3d76ed7f56da0",
+   "nt": "bc7fa3dce80c4c2dc5684883a40e0aa98d97c88e11f05249e751b3e0807ab7f8",
+   "statements": 99
+  },
+  "shnex/orderBy.ttl": {
+   "blob": "1faca21dda2620e80a54e5dd818bc19cb481d58a",
+   "nt": "733a239f37b31817c3417d9fd4b8dc6bf5faf183f5287d3780899d6ab1d92bc5",
+   "statements": 219
+  },
+  "shnex/pathValues.ttl": {
+   "blob": "d1861c72c7c5065fcbacc4907f7de9358839df73",
+   "nt": "dee18397152722abeebf3061b48b9797563228d0011dff9e1e87525f09cf5ccc",
+   "statements": 205
+  },
+  "shnex/remove.ttl": {
+   "blob": "114e64aa722dbeaaddfabe654756e6f718c1e1f7",
+   "nt": "8d7af64a04527af8072401d1c665d27cb0b3e4f49ee6f3b276be49da0973dc26",
+   "statements": 107
+  },
+  "shnex/sum.ttl": {
+   "blob": "e71fbf049fe6944a2087522856e4af8cb56a8a5c",
+   "nt": "558f05149c214e5121fa43ed2cacb8cc356a67c365122957749681a7bfcf74e4",
+   "statements": 103
+  },
+  "shnex/var.ttl": {
+   "blob": "bbeb00e29aa265b74a18c8c455a7e1ae385113f7",
+   "nt": "273dc10611e742f4cb03c0f589c5857b7ba4c204f3e6f669d48fafc75a094cbc",
+   "statements": 38
+  }
+ },
+ "source": {
+  "base": "https://w3c.github.io/data-shapes/shacl12-test-suite/tests/node-expr/",
+  "commit": "1dcbcbdf7bb5c8c887cca63bded4ef6666f8e439",
+  "directory": "shacl12-test-suite/tests/node-expr",
+  "ref": "gh-pages",
+  "repository": "w3c/data-shapes",
+  "suite": "nodeexpr"
+ }
+}
