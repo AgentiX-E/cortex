@@ -215,7 +215,7 @@ const PLAN = {
     // the route wiring): 53 files, 562,384 B (549 KiB); 549 x 1.08 = 592.9 KiB, recorded as 592.
     // Round 218 added the per-file progress callbacks to the batch readers (`onProgress` on
     // `readBatch`, `batchConvert` and `readValidationBatch`, with the per-file index, total, name
-    // and outcome carried on each event): 55 files, 608,014 B (594 KiB); 594 x 1.08 = 641.5 KiB,
+    // and outcome carried on each event): 55 files, 607,989 B (594 KiB); 594 x 1.08 = 641.5 KiB,
     // recorded as 641.
     {
       entry: 'src/index.ts',
