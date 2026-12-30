@@ -5,12 +5,15 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  MAX_GRAPH_HISTORY,
   MAX_GRAPH_ROWS,
   graphEditComponent,
+  graphEditHistoryOf,
   graphEditOf,
   graphEditTextOf,
   readGraphEdit,
 } from '../graph-edit.js';
+import type { GraphEditStep } from '../graph-edit.js';
 
 const encoder = new TextEncoder();
 
@@ -242,5 +245,143 @@ describe('graphEditComponent', () => {
 
   it('pins the row display cap', () => {
     expect(MAX_GRAPH_ROWS).toBe(200);
+  });
+});
+
+describe('graphEditHistoryOf', () => {
+  const step = {
+    before: 2,
+    after: 2,
+    removed: [{ subject: 's', predicate: 'p', object: 'o' }],
+    added: [{ subject: 's2', predicate: 'p2', object: 'o2' }],
+  };
+
+  it('treats blank text as an empty history and numbers decoded steps', () => {
+    expect(graphEditHistoryOf('')).toEqual([]);
+    expect(graphEditHistoryOf('  ')).toEqual([]);
+    const decoded = graphEditHistoryOf(JSON.stringify([step, { ...step, step: 9 }]));
+    expect(decoded).toEqual([
+      { step: 1, ...step },
+      { step: 2, ...step },
+    ]);
+  });
+
+  it('refuses malformed JSON, non-lists, oversized histories and bad step records', () => {
+    expect(() => graphEditHistoryOf('{')).toThrow('graph edit history is not valid JSON');
+    expect(() => graphEditHistoryOf('{}')).toThrow('graph edit history must be a JSON list');
+    const many = Array.from({ length: MAX_GRAPH_HISTORY + 1 }, () => step);
+    expect(() => graphEditHistoryOf(JSON.stringify(many))).toThrow(
+      `holds more than ${String(MAX_GRAPH_HISTORY)} step(s)`,
+    );
+    expect(() => graphEditHistoryOf('[null]')).toThrow('step 1 is not an object');
+    expect(() => graphEditHistoryOf('[[]]')).toThrow('step 1 is not an object');
+    expect(() => graphEditHistoryOf('[{}]')).toThrow('step 1 has invalid sizes');
+    expect(() => graphEditHistoryOf(JSON.stringify([{ ...step, before: -1 }]))).toThrow(
+      'step 1 has invalid sizes',
+    );
+    expect(() => graphEditHistoryOf(JSON.stringify([{ ...step, after: 1.5 }]))).toThrow(
+      'step 1 has invalid sizes',
+    );
+    expect(() => graphEditHistoryOf(JSON.stringify([{ ...step, removed: 'x' }]))).toThrow(
+      'step 1 removed must be a list of triples',
+    );
+    expect(() =>
+      graphEditHistoryOf(JSON.stringify([{ ...step, added: [{ subject: 1 }] }])),
+    ).toThrow('step 1 added must be a list of triples');
+    expect(() => graphEditHistoryOf(JSON.stringify([{ ...step, removed: [null] }]))).toThrow(
+      'step 1 removed must be a list of triples',
+    );
+  });
+});
+
+describe('graph edit history', () => {
+  const carrier = '<http://example.org/a> <http://example.org/p> "1" .\n';
+
+  it('appends a step only when the edit changed the graph and numbers steps in order', () => {
+    const first = graphEditTextOf(carrier, {
+      removeRows: [],
+      addTriples: ['<http://example.org/b> <http://example.org/p> "2" .'],
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(first.history).toEqual([
+      {
+        step: 1,
+        before: 1,
+        after: 2,
+        removed: [],
+        added: [
+          { subject: 'http://example.org/b', predicate: 'http://example.org/p', object: '"2"' },
+        ],
+      },
+    ]);
+    const unchanged = graphEditTextOf(
+      first.resultText,
+      { removeRows: [], addTriples: [] },
+      undefined,
+      first.history,
+    );
+    expect(unchanged.ok).toBe(true);
+    if (!unchanged.ok) return;
+    expect(unchanged.history).toEqual(first.history);
+    const second = graphEditTextOf(
+      first.resultText,
+      { removeRows: [1], addTriples: [] },
+      undefined,
+      first.history,
+    );
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.history.map((entry) => entry.step)).toEqual([1, 2]);
+    expect(second.history[1]?.before).toBe(2);
+    expect(second.history[1]?.after).toBe(1);
+    expect(second.history[1]?.removed.length).toBe(1);
+    expect(metricValue(graphEditComponent(second), 'history steps')).toBe('2');
+  });
+
+  it('refuses a changed edit once the history is full and still accepts a no-op edit', () => {
+    const prior: readonly GraphEditStep[] = Array.from(
+      { length: MAX_GRAPH_HISTORY },
+      (_, index) => ({
+        step: index + 1,
+        before: 1,
+        after: 1,
+        removed: [],
+        added: [{ subject: 's', predicate: 'p', object: 'o' }],
+      }),
+    );
+    const full = graphEditTextOf(
+      carrier,
+      { removeRows: [], addTriples: ['<http://example.org/b> <http://example.org/p> "2" .'] },
+      undefined,
+      prior,
+    );
+    expect(full.ok).toBe(false);
+    if (full.ok) return;
+    expect(full.refusals[0]?.reason).toBe('history-full');
+    const noop = graphEditTextOf(carrier, { removeRows: [], addTriples: [] }, undefined, prior);
+    expect(noop.ok).toBe(true);
+    if (!noop.ok) return;
+    expect(noop.history.length).toBe(MAX_GRAPH_HISTORY);
+  });
+
+  it('carries the history through readGraphEdit as well', async () => {
+    const first = await readGraphEdit(
+      { fileName: 'people.ttl', bytes: bytesOf(TURTLE) },
+      { removeRows: [1], addTriples: [] },
+    );
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    const second = await readGraphEdit(
+      { fileName: 'people.ttl', bytes: bytesOf(TURTLE) },
+      { removeRows: [], addTriples: ['<http://example.org/c> <http://example.org/name> "C" .'] },
+      undefined,
+      first.history,
+    );
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.history.length).toBe(2);
+    expect(second.history[0]?.removed.length).toBe(1);
+    expect(second.history[1]?.added.length).toBe(1);
   });
 });

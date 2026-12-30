@@ -801,9 +801,20 @@ drawn, the rest stated), an `add` textarea, a hidden `graph` field holding the r
 `renderGraphEditFormPage` is the upload form and the studio navigation links to `/graph-edit`. The
 routes are `GET`/`POST /graph-edit` and `POST /api/graph-edit` (`{ edit }`); `format=turtle` answers
 `graph-edit.ttl` (`text/turtle`, attachment headers, `x-cortex-export-format`) and a refused edit
-answers 422. A non-multipart body, a duplicate file part, a file part without a filename, neither a
-file nor a graph field, a row number that is not a positive integer and an unknown format are each
-a named 400.
+answers 422. A non-multipart body, a duplicate file part or history part, a file part without a
+filename, neither a file nor a graph field, a malformed history, a row number that is not a
+positive integer and an unknown format are each a named 400.
+
+The editor also keeps a session history without server state. The page writes the applied steps to
+a hidden `history` JSON field; `graphEditHistoryOf` decodes it (blank means no step, otherwise a
+list of at most `MAX_GRAPH_HISTORY` = 20 `{before, after, removed, added}` records; bad JSON, a
+non-list, an oversized list, invalid sizes and a non-triple change list throw named errors that the
+route turns into 400s). `readGraphEdit`, `graphEditOf` and `graphEditTextOf` accept an optional
+fourth `history` argument and return the carried list as `reading.history`: a changed edit appends
+one `GraphEditStep` numbered in order, a no-op edit appends nothing, and a changed edit once the cap
+is reached is refused as `history-full`. `renderGraphEditPage` prints the timeline (`Step N ·
+before X → after Y · removed R · added A` with the step's marked triples) above the current diff;
+`graphEditComponent` reports `history steps`.
 
 ## Proposals and the human decision
 
@@ -1120,3 +1131,28 @@ the refusal's own vocabulary, and a program with any problem renders no HTML at 
 serves the form pre-filled with `OPENUI_EXAMPLE`, `POST /openui` renders the page (`OpenUI: N
 component(s)` plus the catalogue HTML, or a `Refused` list of `line N: detail` rows); a blank
 `source` field answers 400; the studio navigation links `/openui`.
+
+## SHACL 1.2 inference rules and the derivation diagram
+
+`src/inference.ts` reads a shapes upload and a data upload through the validation page's RDF syntax
+table, folds both graphs with its mapping (a non-graph upload is refused as `shapes-not-a-graph` or
+`data-not-a-graph`), reads the shapes graph and runs its rules with `executeRules(..., { trace:
+true })`. `readInference(shapes, data, tenant?, queryPort?)` is the decode-and-run entry point and
+`inferenceOf(shapes, data, tenant?, queryPort?)` the pure half over decoded inputs; `keyText`
+unwraps the kernel's term keys for display (`I<…>`, `B_:…`). The accepted reading carries the
+declared rules (kind, layer, order, run-once, conditions, expected predicates, problem), the rule
+and rule-set counts, layers, applications (rule, layer, order, pass or run-once, focus or global,
+added triples), inferred, derived and temporary triples, failures and unread shape predicates.
+`inferenceComponent` is the closed summary tree (metrics and verdict badges); `renderInferencePage`
+prints the rules, failed checks, applications and triple lists with every term escaped;
+`renderInferenceFormPage` is the upload form. Routes: `GET`/`POST /infer` (HTML page, or an
+`inference.json` attachment with `format=json`), `POST /api/infer` (`{ inference }`), and a studio
+link.
+
+`src/inference-svg.ts` draws the derivation as a server-rendered SVG (`inferenceDiagramOf`): one
+row per application connecting the rule's local name, its `layer·order·pass` schedule (`once` for
+`sh:runOnce`), the focus node (or `global`) and the first triple that application added (`+N` when
+it added more, `none` for a no-op pass). At most `MAX_DERIVATION_ROWS` = 16 rows are drawn; the
+caption and the SVG description state the full counts (applications, layers, inferred, derived,
+temporary, failures, unread predicates) and the cap when rows are omitted. The diagram is framed as
+a `<figure>` above the lists on `/infer`; no script runs and source text is escaped.

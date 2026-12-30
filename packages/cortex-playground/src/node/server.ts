@@ -149,8 +149,8 @@ import {
   putProposal,
 } from '../proposal.js';
 import type { LlmProposer, Proposal, ProposalBook } from '../proposal.js';
-import { graphEditTextOf, readGraphEdit } from '../graph-edit.js';
-import type { GraphEdits } from '../graph-edit.js';
+import { graphEditHistoryOf, graphEditTextOf, readGraphEdit } from '../graph-edit.js';
+import type { GraphEditStep, GraphEdits } from '../graph-edit.js';
 import { convertUpload } from '../transfer.js';
 import {
   assertPortalBinding,
@@ -658,14 +658,16 @@ type GraphEditForm = {
   readonly graph: string;
   readonly edits: GraphEdits;
   readonly format: string;
+  readonly history: readonly GraphEditStep[];
 };
 
 /**
  * Read the graph editor form: either one `file` upload or a `graph` text field (the hidden carrier
- * of the result graph), plus repeated `remove` row numbers, an `add` textarea of N-Triples and an
- * optional `format` (`html` or `turtle`). A non-multipart body, a duplicate file part, a file part
- * without a filename, neither a file nor a graph field, a row number that is not a positive integer
- * and an unknown format are each refused by name.
+ * of the result graph), plus repeated `remove` row numbers, an `add` textarea of N-Triples, an
+ * optional `history` JSON carrier and an optional `format` (`html` or `turtle`). A non-multipart
+ * body, a duplicate file or history part, a file part without a filename, neither a file nor a
+ * graph field, a malformed history, a row number that is not a positive integer and an unknown
+ * format are each refused by name.
  */
 async function readGraphEditForm(req: IncomingMessage): Promise<GraphEditForm> {
   const parsed: MultipartReading = parseMultipart(
@@ -677,6 +679,7 @@ async function readGraphEditForm(req: IncomingMessage): Promise<GraphEditForm> {
   let graph: string | undefined;
   let add = '';
   let format = '';
+  let historyText: string | undefined;
   const removeRows: number[] = [];
   for (const part of parsed.parts) {
     if (part.name === 'file') {
@@ -693,6 +696,11 @@ async function readGraphEditForm(req: IncomingMessage): Promise<GraphEditForm> {
       add = new TextDecoder('utf-8').decode(part.bytes);
     } else if (part.name === 'format') {
       format = new TextDecoder('utf-8').decode(part.bytes).trim();
+    } else if (part.name === 'history') {
+      if (historyText !== undefined) {
+        throw new HttpProblem(400, 'the form carries more than one history field');
+      }
+      historyText = new TextDecoder('utf-8').decode(part.bytes);
     } else if (part.name === 'remove') {
       const text = new TextDecoder('utf-8').decode(part.bytes).trim();
       if (text === '') continue;
@@ -708,11 +716,18 @@ async function readGraphEditForm(req: IncomingMessage): Promise<GraphEditForm> {
   if (format !== '' && format !== 'html' && format !== 'turtle') {
     throw new HttpProblem(400, `graph edit format "${format}" is not html or turtle`);
   }
+  let history: readonly GraphEditStep[];
+  try {
+    history = graphEditHistoryOf(historyText ?? '');
+  } catch (error: unknown) {
+    throw new HttpProblem(400, `graph edit history refused: ${(error as Error).message}`);
+  }
   return {
     ...(file === undefined ? {} : { file }),
     graph: graph ?? '',
     edits: { removeRows, addTriples: add.trim() === '' ? [] : [add] },
     format,
+    history,
   };
 }
 
@@ -1599,8 +1614,8 @@ export function createPlaygroundHandler(
       const form = await readGraphEditForm(req);
       const reading =
         form.file !== undefined
-          ? await readGraphEdit(form.file, form.edits, tenant)
-          : graphEditTextOf(form.graph, form.edits, tenant);
+          ? await readGraphEdit(form.file, form.edits, tenant, form.history)
+          : graphEditTextOf(form.graph, form.edits, tenant, form.history);
       if (form.format === 'turtle') {
         if (!reading.ok) {
           const detail = reading.refusals
@@ -1787,8 +1802,8 @@ export function createPlaygroundHandler(
       const form = await readGraphEditForm(req);
       const reading =
         form.file !== undefined
-          ? await readGraphEdit(form.file, form.edits, tenant)
-          : graphEditTextOf(form.graph, form.edits, tenant);
+          ? await readGraphEdit(form.file, form.edits, tenant, form.history)
+          : graphEditTextOf(form.graph, form.edits, tenant, form.history);
       sendJson(res, 200, { edit: reading });
       return;
     }

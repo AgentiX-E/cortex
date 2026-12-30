@@ -944,6 +944,27 @@ guarded ontology closure reads 62 files / 1,112,967 B against the 1,128 KiB budg
 moves to 3,783 exports / 2,251 with a caller / 1,532 orphans in 34 groups (two trace types and two
 inference helpers recorded in their groups' rationales).
 
+**Round 224: derivation diagram and carried edit history.** The `/infer` page now draws the rule
+derivation as a server-rendered SVG (`src/inference-svg.ts`, `inferenceDiagramOf`): one connected
+row per rule application — rule local name, layer·order·pass (or `once`), focus node (or `global`)
+and the first triple the application added (with a `+N` suffix, or `none` for a no-op pass). At most
+16 rows are drawn and both the diagram and its caption state the cap; the caption also carries the
+inferred/derived/temporary counts, failed checks and unread shape predicates, and every source
+term is escaped before it enters the markup. The graph editor is no longer limited to a single
+diff: the page carries a hidden `history` JSON field, `graphEditHistoryOf` validates it
+(`MAX_GRAPH_HISTORY` = 20 steps; malformed JSON, wrong shape, invalid sizes and a non-triple change
+list are refused by name), each changed edit appends one `GraphEditStep` (before/after sizes plus
+removed and added triples), a no-op edit appends nothing, a changed edit at the cap is refused as
+`history-full`, and the page renders the session timeline above the current diff. `readGraphEdit`,
+`graphEditOf` and `graphEditTextOf` take an optional fourth argument for the carried history; the
+JSON API returns it unchanged. The playground reaches 837 tests in 76 files for 12,802 tests in 699
+files across the repository; `inference-svg.ts` and `graph-edit.ts` read 100/100/100/100 on all four
+coverage dimensions, `coverage:gate` gates 517 files (30 exempt, 0 ratcheted); the export census
+moves to 3,789 exports / 2,254 with a caller / 1,535 orphans in 34 groups (three new names recorded
+in `playground-surface`); the guarded playground entries read 58 files / 641,553 B for the root and
+68 files / 763,428 B for `./node`; the release candidate evidence is re-emitted (playground 213
+files / 2,383,176 B / `42443c867880…`, publishable).
+
 ### 7.2 The portal's run surface, as wired in round 176
 
 `packages/cortex-playground/src/agui.ts` is the AG-UI 1.0 half of the earlier slice, still pure and

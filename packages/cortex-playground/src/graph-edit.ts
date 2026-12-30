@@ -86,6 +86,18 @@ export type GraphEditRow = GraphEditTriple & {
   readonly row: number;
 };
 
+/** One applied edit step: the set difference it produced and the graph sizes around it. */
+export type GraphEditStep = {
+  readonly step: number;
+  readonly before: number;
+  readonly after: number;
+  readonly removed: readonly GraphEditTriple[];
+  readonly added: readonly GraphEditTriple[];
+};
+
+/** The most edit steps one stateless editing session carries forward. */
+export const MAX_GRAPH_HISTORY = 20;
+
 /** One graph edit reading: the canonical diff and the result, or the refusals that stopped it. */
 export type GraphEditReading =
   | {
@@ -100,6 +112,7 @@ export type GraphEditReading =
       readonly added: readonly GraphEditTriple[];
       readonly rows: readonly GraphEditRow[];
       readonly resultText: string;
+      readonly history: readonly GraphEditStep[];
     }
   | {
       readonly ok: false;
@@ -181,13 +194,105 @@ function applyEdits(quads: readonly Quad[], edits: GraphEdits): Applied {
   };
 }
 
+function isTriple(value: unknown): value is GraphEditTriple {
+  if (typeof value !== 'object' || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row['subject'] === 'string' &&
+    typeof row['predicate'] === 'string' &&
+    typeof row['object'] === 'string'
+  );
+}
+
+function triplesField(value: unknown, label: string): readonly GraphEditTriple[] {
+  if (!Array.isArray(value) || !value.every(isTriple)) {
+    throw new Error(`graph edit history ${label} must be a list of triples`);
+  }
+  return value.map((triple) => ({
+    subject: triple.subject,
+    predicate: triple.predicate,
+    object: triple.object,
+  }));
+}
+
+/**
+ * Decode the hidden history field of the editor form: blank means no step yet, otherwise a JSON
+ * list of `{before, after, removed, added}` step records. Malformed JSON, a non-list, more than
+ * {@link MAX_GRAPH_HISTORY} steps, a step without two non-negative integer sizes and a change list
+ * that is not triple records are each refused by name (as a thrown Error).
+ */
+export function graphEditHistoryOf(text: string): readonly GraphEditStep[] {
+  if (text.trim() === '') return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch {
+    throw new Error('graph edit history is not valid JSON');
+  }
+  if (!Array.isArray(parsed)) throw new Error('graph edit history must be a JSON list');
+  if (parsed.length > MAX_GRAPH_HISTORY) {
+    throw new Error(`graph edit history holds more than ${String(MAX_GRAPH_HISTORY)} step(s)`);
+  }
+  return parsed.map((entry, index) => {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      throw new Error(`graph edit history step ${String(index + 1)} is not an object`);
+    }
+    const row = entry as Record<string, unknown>;
+    const before = row['before'];
+    const after = row['after'];
+    if (
+      typeof before !== 'number' ||
+      !Number.isInteger(before) ||
+      before < 0 ||
+      typeof after !== 'number' ||
+      !Number.isInteger(after) ||
+      after < 0
+    ) {
+      throw new Error(`graph edit history step ${String(index + 1)} has invalid sizes`);
+    }
+    return {
+      step: index + 1,
+      before,
+      after,
+      removed: triplesField(row['removed'], `step ${String(index + 1)} removed`),
+      added: triplesField(row['added'], `step ${String(index + 1)} added`),
+    };
+  });
+}
+
 function readingOf(
   applied: Applied,
   fileName: string,
   formatId: string,
   tenant: string,
+  prior: readonly GraphEditStep[],
 ): GraphEditReading {
   if (!applied.ok) return { ok: false, fileName, refusals: applied.refusals };
+  const changed = applied.removed.length > 0 || applied.added.length > 0;
+  if (changed && prior.length >= MAX_GRAPH_HISTORY) {
+    return {
+      ok: false,
+      fileName,
+      refusals: [
+        {
+          reason: 'history-full',
+          detail: `history holds ${String(MAX_GRAPH_HISTORY)} step(s); reopen the graph to start a new session`,
+        },
+      ],
+    };
+  }
+  const history: readonly GraphEditStep[] = changed
+    ? [
+        ...prior,
+        {
+          step: prior.length + 1,
+          before: applied.before,
+          after: applied.after,
+          removed: applied.removed,
+          added: applied.added,
+        },
+      ]
+    : prior;
   return {
     ok: true,
     tenant,
@@ -200,6 +305,7 @@ function readingOf(
     added: applied.added,
     rows: applied.rows,
     resultText: applied.resultText,
+    history,
   };
 }
 
@@ -211,6 +317,7 @@ export function graphEditOf(
   input: GraphEditInput,
   edits: GraphEdits,
   tenant?: string,
+  history: readonly GraphEditStep[] = [],
 ): GraphEditReading {
   const resolvedTenant = portalTenant(tenant);
   const folded = toExportInput(input.chunks);
@@ -226,7 +333,13 @@ export function graphEditOf(
       ],
     };
   }
-  return readingOf(applyEdits(folded.quads, edits), input.fileName, input.formatId, resolvedTenant);
+  return readingOf(
+    applyEdits(folded.quads, edits),
+    input.fileName,
+    input.formatId,
+    resolvedTenant,
+    history,
+  );
 }
 
 /**
@@ -237,6 +350,7 @@ export function graphEditTextOf(
   text: string,
   edits: GraphEdits,
   tenant?: string,
+  history: readonly GraphEditStep[] = [],
 ): GraphEditReading {
   const resolvedTenant = portalTenant(tenant);
   let quads: readonly Quad[];
@@ -249,7 +363,7 @@ export function graphEditTextOf(
       refusals: [{ reason: 'graph-invalid', detail: (error as Error).message }],
     };
   }
-  return readingOf(applyEdits(quads, edits), 'graph', 'ntriples', resolvedTenant);
+  return readingOf(applyEdits(quads, edits), 'graph', 'ntriples', resolvedTenant, history);
 }
 
 function checkUpload(upload: GraphEditUpload): void {
@@ -270,6 +384,7 @@ export async function readGraphEdit(
   upload: GraphEditUpload,
   edits: GraphEdits,
   tenant?: string,
+  history: readonly GraphEditStep[] = [],
 ): Promise<GraphEditReading> {
   checkUpload(upload);
   const resolvedTenant = portalTenant(tenant);
@@ -292,6 +407,7 @@ export async function readGraphEdit(
     { fileName: upload.fileName, formatId: bundle.formatId, chunks: bundle.chunks },
     edits,
     resolvedTenant,
+    history,
   );
 }
 
@@ -316,6 +432,7 @@ export function graphEditComponent(reading: GraphEditReading): TreeNode {
     children.push(metric('removed', String(reading.removed.length)));
     children.push(metric('added', String(reading.added.length)));
     children.push(metric('unchanged', String(reading.unchanged)));
+    children.push(metric('history steps', String(reading.history.length)));
     children.push(
       reading.removed.length === 0 && reading.added.length === 0
         ? badge('no change', 'product')

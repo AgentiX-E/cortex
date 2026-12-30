@@ -186,6 +186,90 @@ describe('graph edit routes', () => {
     expect(problem.error).toContain('graph edit refused: add-triple-invalid:');
   });
 
+  it('draws the edit history and carries it forward in the hidden field', async () => {
+    const server = await serve();
+    const first = await postRaw(
+      `${server.url}/graph-edit`,
+      rawForm(
+        rawPart('graph', '<http://example.org/a> <http://example.org/name> "A" .\n'),
+        rawPart('add', '<http://example.org/b> <http://example.org/name> "B" .'),
+      ),
+    );
+    expect(first.status).toBe(200);
+    const html = await first.text();
+    expect(html).toContain('<h2>Edit history</h2><ol class="pg-graph-history">');
+    expect(html).toContain('Step 1 · before 1 → after 2 · removed 0 · added 1');
+    expect(html).toContain('<input type="hidden" name="history" value="[{&quot;step&quot;:1');
+    const history = [
+      {
+        step: 1,
+        before: 1,
+        after: 2,
+        removed: [],
+        added: [
+          { subject: 'http://example.org/b', predicate: 'http://example.org/name', object: '"B"' },
+        ],
+      },
+    ];
+    const second = await postRaw(
+      `${server.url}/graph-edit`,
+      rawForm(
+        rawPart(
+          'graph',
+          '<http://example.org/a> <http://example.org/name> "A" .\n<http://example.org/b> <http://example.org/name> "B" .\n',
+        ),
+        rawPart('history', JSON.stringify(history)),
+        rawPart('remove', '2'),
+      ),
+    );
+    expect(second.status).toBe(200);
+    const page = await second.text();
+    expect(page).toContain('Step 2 · before 2 → after 1 · removed 1 · added 0');
+  });
+
+  it('refuses malformed, duplicated or oversized history fields by name', async () => {
+    const server = await serve();
+    const bad = await postRaw(
+      `${server.url}/graph-edit`,
+      rawForm(
+        rawPart('graph', '<http://example.org/a> <http://example.org/p> "1" .\n'),
+        rawPart('history', '{'),
+      ),
+    );
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toContain(
+      'graph edit history refused: graph edit history is not valid JSON',
+    );
+    const duplicate = await postRaw(
+      `${server.url}/graph-edit`,
+      rawForm(
+        rawPart('graph', '<http://example.org/a> <http://example.org/p> "1" .\n'),
+        rawPart('history', '[]'),
+        rawPart('history', '[]'),
+      ),
+    );
+    expect(duplicate.status).toBe(400);
+    expect(((await duplicate.json()) as { error: string }).error).toContain(
+      'more than one history field',
+    );
+    const oversized = await postRaw(
+      `${server.url}/graph-edit`,
+      rawForm(
+        rawPart('graph', '<http://example.org/a> <http://example.org/p> "1" .\n'),
+        rawPart(
+          'history',
+          JSON.stringify(
+            Array.from({ length: 21 }, () => ({ before: 0, after: 0, removed: [], added: [] })),
+          ),
+        ),
+      ),
+    );
+    expect(oversized.status).toBe(400);
+    expect(((await oversized.json()) as { error: string }).error).toContain(
+      'holds more than 20 step(s)',
+    );
+  });
+
   it('answers the JSON API with the edit reading', async () => {
     const server = await serve();
     const response = await postRaw(

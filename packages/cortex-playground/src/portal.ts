@@ -99,7 +99,12 @@ import type { ChunkField, ChunkRow, ChunksReading } from './chunks.js';
 import { MAX_GRAPH_ROWS, graphEditComponent } from './graph-edit.js';
 import { effectiveAnswer, effectiveCitations, proposalComponent } from './proposal.js';
 import type { Proposal, ProposalBook } from './proposal.js';
-import type { GraphEditReading, GraphEditRow, GraphEditTriple } from './graph-edit.js';
+import type {
+  GraphEditReading,
+  GraphEditRow,
+  GraphEditStep,
+  GraphEditTriple,
+} from './graph-edit.js';
 import type { UploadReading, UploadRefusal } from './upload.js';
 import { vocabularyComponent } from './vocabulary-view.js';
 import type {
@@ -110,6 +115,7 @@ import type {
 } from './vocabulary.js';
 import { batchValidationComponent, validationComponent } from './validation-view.js';
 import { validationReportSvg } from './validation-svg.js';
+import { inferenceDiagramOf } from './inference-svg.js';
 import type {
   BatchValidationFile,
   BatchValidationReading,
@@ -1833,6 +1839,7 @@ export function renderInferencePage(reading: InferenceReading): string {
   const file =
     `<p class="pg-file">shapes: ${escapeHtml(reading.shapesFileName)} · ` +
     `data: ${escapeHtml(reading.dataFileName)}</p>`;
+  const diagram = reading.ok ? figureOf(inferenceDiagramOf(reading)) : '';
   let content: string;
   if (!reading.ok) {
     content = '<p class="pg-empty">The inference did not run.</p>' + refusalList(reading.refusals);
@@ -1876,7 +1883,7 @@ export function renderInferencePage(reading: InferenceReading): string {
   }
   const body =
     '<main class="pg-portal">' +
-    `<h1>SHACL 1.2 inference rules</h1>${file}${view.html}${content}` +
+    `<h1>SHACL 1.2 inference rules</h1>${file}${view.html}${diagram}${content}` +
     '</main>';
   return documentOf(
     `Cortex playground — SHACL 1.2 inference rules: ${reading.shapesFileName} against ${reading.dataFileName}`,
@@ -2106,6 +2113,20 @@ function graphTripleItem(triple: GraphEditTriple, marker: string): string {
   );
 }
 
+function graphHistoryItem(step: GraphEditStep): string {
+  const changes = [
+    ...step.removed.map((triple) => graphTripleItem(triple, '-')),
+    ...step.added.map((triple) => graphTripleItem(triple, '+')),
+  ].join('');
+  const head =
+    `Step ${String(step.step)} · before ${String(step.before)} → after ${String(step.after)} · ` +
+    `removed ${String(step.removed.length)} · added ${String(step.added.length)}`;
+  return (
+    `<li class="pg-graph-step"><span class="pg-graph-step-head">${escapeHtml(head)}</span>` +
+    `<ul class="pg-graph-step-changes">${changes}</ul></li>`
+  );
+}
+
 function graphRowItem(row: GraphEditRow): string {
   return (
     '<li class="pg-graph-row"><label>' +
@@ -2118,10 +2139,12 @@ function graphRowItem(row: GraphEditRow): string {
 }
 
 /**
- * Render one graph edit reading to HTML: the closed summary panel, the canonical diff of the last
- * edit (removed and added triples), and a no-script editor form over the result graph — one
- * checkbox per numbered row, a textarea for added N-Triples, the result graph carried in a hidden
- * `graph` field and an answer select (result page or Turtle download). At most
+ * Render one graph edit reading to HTML: the closed summary panel, the session's edit history
+ * (every applied step with its set difference), the canonical diff of the last edit (removed and
+ * added triples), and a no-script editor form over the result graph — one checkbox per numbered
+ * row, a textarea for added N-Triples, the result graph carried in a hidden `graph` field, the
+ * history carried in a hidden `history` field and an answer select (result page or Turtle
+ * download). At most
  * {@link MAX_GRAPH_ROWS} rows are drawn and the page states how many were left out; every triple
  * term is escaped.
  */
@@ -2158,11 +2181,18 @@ export function renderGraphEditPage(reading: GraphEditReading): string {
       reading.rows.length === 0
         ? '<p class="pg-empty">The graph has no triples yet; add N-Triples lines to start it.</p>'
         : `<ol class="pg-graph-rows">${drawn.map(graphRowItem).join('')}</ol>`;
+    const history =
+      reading.history.length === 0
+        ? ''
+        : `<h2>Edit history</h2><ol class="pg-graph-history">${reading.history
+            .map(graphHistoryItem)
+            .join('')}</ol>`;
     const editor =
       '<section class="pg-panel">' +
       '<h2>Edit the graph</h2>' +
       '<form method="post" action="/graph-edit" enctype="multipart/form-data">' +
       `<input type="hidden" name="graph" value="${escapeHtml(reading.resultText)}">` +
+      `<input type="hidden" name="history" value="${escapeHtml(JSON.stringify(reading.history))}">` +
       rows +
       truncated +
       '<p><label>Add triples (N-Triples, one per line) ' +
@@ -2173,7 +2203,7 @@ export function renderGraphEditPage(reading: GraphEditReading): string {
       '</select></label></p>' +
       '<p><button type="submit">Apply edits</button></p>' +
       '</form></section>';
-    content = removed + added + editor;
+    content = history + removed + added + editor;
   }
   const body =
     '<main class="pg-portal">' + `<h1>Graph editor</h1>${file}${view.html}${content}` + '</main>';

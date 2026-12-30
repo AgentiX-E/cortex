@@ -116,6 +116,10 @@ describe('inference routes', () => {
     expect(html).toContain('<p class="pg-file">shapes: shapes.ttl · data: data.ttl</p>');
     expect(html).toContain('<h2>Rules</h2><ol class="pg-rules">');
     expect(html).toContain('<code>http://example.org/r</code>');
+    expect(html).toContain('<figure class="pg-figure"><svg');
+    expect(html).toContain('SHACL 1.2 rule derivation');
+    expect(html).toContain('<figcaption>Rule derivation: ');
+    expect(html).toContain('application(s) across 1 layer(s)');
     expect(html).toContain('<h2>Rule applications</h2><ol class="pg-applications">');
     expect(html).toContain('<h2>Inferred triples</h2><ol class="pg-triples">');
     expect(html).toContain(

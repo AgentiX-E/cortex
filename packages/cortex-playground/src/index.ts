@@ -427,6 +427,8 @@ export { batchValidationComponent, validationComponent } from './validation-view
 export { inferenceOf, keyText, readInference } from './inference.js';
 export type { InferenceApplicationView, InferenceReading, InferenceRuleView } from './inference.js';
 export { inferenceComponent } from './inference-view.js';
+export { MAX_DERIVATION_ROWS, inferenceDiagramOf } from './inference-svg.js';
+export type { InferenceDiagramView } from './inference-svg.js';
 
 export { MAX_REPORT_RESULTS, validationReportSvg } from './validation-svg.js';
 export type { ValidationReportView } from './validation-svg.js';
@@ -463,11 +465,14 @@ export {
   graphEditOf,
   graphEditTextOf,
   readGraphEdit,
+  graphEditHistoryOf,
+  MAX_GRAPH_HISTORY,
 } from './graph-edit.js';
 export type {
   GraphEditInput,
   GraphEditReading,
   GraphEditRow,
+  GraphEditStep,
   GraphEdits,
   GraphEditTriple,
   GraphEditUpload,
