@@ -9,7 +9,7 @@
  * page prints the file name.
  */
 
-import type { CardReplica } from './cards.js';
+import type { CardReplica, SyncReport } from './cards.js';
 import type { TreeNode } from './components.js';
 
 /**
@@ -29,6 +29,31 @@ export function cardsComponent(replica: CardReplica): TreeNode {
       { kind: 'metric', props: { label: 'cards', value: String(total) } },
       { kind: 'metric', props: { label: 'active', value: String(active) } },
       { kind: 'metric', props: { label: 'forgotten', value: String(total - active) } },
+    ],
+  };
+}
+
+/**
+ * The merge report as a closed component tree: one panel with the four report counts.
+ *
+ * Card ids and conflict texts are user data and stay outside the tree, printed with `escapeHtml`
+ * by the merge page; only counts enter a component prop.
+ */
+export function cardMergeComponent(report: SyncReport): TreeNode {
+  return {
+    kind: 'panel',
+    props: { title: 'Merge report' },
+    children: [
+      {
+        kind: 'metric',
+        props: { label: 'applied to local', value: String(report.appliedToLocal.length) },
+      },
+      {
+        kind: 'metric',
+        props: { label: 'applied to remote', value: String(report.appliedToRemote.length) },
+      },
+      { kind: 'metric', props: { label: 'in sync', value: String(report.inSync.length) } },
+      { kind: 'metric', props: { label: 'conflicts', value: String(report.conflicts.length) } },
     ],
   };
 }

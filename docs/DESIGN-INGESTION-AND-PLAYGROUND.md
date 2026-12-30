@@ -965,6 +965,33 @@ in `playground-surface`); the guarded playground entries read 58 files / 641,553
 68 files / 763,428 B for `./node`; the release candidate evidence is re-emitted (playground 213
 files / 2,386,140 B / `ea0865c73682…`, publishable).
 
+**Round 225: memory-card workspace, merge preview and browser sync client.** The `/cards` page is
+no longer read-only: it is a script-free workspace with a write form (`action=write`, `id`, `text`,
+`tags` split on commas and whitespace), one forget form per live card (`action=forget` with a hidden
+id) and a merge-preview upload form, and it prints the outcome of the last action — a notice
+(`Saved card "…".`, `Forgot card "…".`, `Card "…" was already forgotten.`) or the named problems
+that refused it. `POST /cards` reads the multipart form (trimmed fields, unknown parts ignored),
+refuses a non-multipart body and an action other than `write`/`forget` as 400, and answers 422 with
+the re-rendered workspace page and the `putCard`/`forgetCard` problems by name. `POST /cards/merge`
+takes one uploaded replica JSON, parses it with `parseCardReplicaText`, refuses a malformed replica
+and a replica naming the server's own id (422 workspace page) and otherwise renders
+`renderCardMergePage(merge, fileName)`: the report panel (`cardMergeComponent`), the three id lists,
+every conflict with its resolution, winner stamp and both sides (`forgotten` for a tombstone) and
+the converged cards — nothing is written. `src/card-sync.ts` is the browser half of the exchange:
+`syncCardVault(vault, transport)` reads the vault replica, sends it out, validates the answer with
+`parseCardSyncAnswer` (an object with a `server` and a `client` card replica, the client naming this
+vault, the server a distinct replica; each violation is a named error) and merges the answered
+server replica back through the vault's queued `sync`, and `cardSyncTransport(fetcher,
+url = '/api/cards/sync')` builds a fetch-shaped transport that names a non-2xx answer by status and
+body message and refuses a non-JSON 2xx body. The studio navigation now links `/cards` and
+`/sparql`. The playground reaches 856 tests in 77 files for 12,821 tests in 700 files across the
+repository; `card-sync.ts` and `cards-view.ts` read 100/100/100/100 on all four coverage dimensions,
+`coverage:gate` gates 518 files (30 exempt, 0 ratcheted); the export census moves to 3,801 exports
+/ 2,260 with a caller / 1,541 orphans in 34 groups (nine new names recorded in `playground-surface`);
+the guarded playground entries read 59 files / 655,209 B for the root and 68 files / 774,967 B for
+`./node`; the release candidate evidence is re-emitted (playground 216 files / 2,438,462 B /
+`7d9295ac28f8…`, publishable).
+
 ### 7.2 The portal's run surface, as wired in round 176
 
 `packages/cortex-playground/src/agui.ts` is the AG-UI 1.0 half of the earlier slice, still pure and

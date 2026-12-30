@@ -5,11 +5,14 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+  cardSyncTransport,
   emptyCardReplica,
   foldRun,
   interruptsOf,
+  openCardVault,
   putCard,
   serialiseCardReplica,
+  syncCardVault,
   type AguiEvent,
   type CapabilityTile,
   type QaAnswer,
@@ -24,6 +27,7 @@ import {
   startPlaygroundServer,
 } from '../node/index.js';
 import type { CardStore, QueueStore, RunningPlayground } from '../node/index.js';
+import type { CardSyncResponse, CardVaultBackend } from '../index.js';
 
 const KEY = 'portal-test-key';
 const HASH = '0'.repeat(64);
@@ -659,6 +663,198 @@ describe('memory card routes', () => {
     expect(((await ownName.json()) as { error: string }).error).toBe(
       `sync refused: replica "portal" is this server's own replica id`,
     );
+  });
+
+  const BOUNDARY = 'cortex-card-boundary';
+
+  function cardPart(name: string, content: string, fileName?: string): string {
+    const disposition = `Content-Disposition: form-data; name="${name}"${
+      fileName === undefined ? '' : `; filename="${fileName}"`
+    }`;
+    return `--${BOUNDARY}\r\n${disposition}\r\n\r\n${content}\r\n`;
+  }
+
+  function postParts(url: string, ...parts: string[]): Promise<Response> {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': `multipart/form-data; boundary=${BOUNDARY}` },
+      body: `${parts.join('')}--${BOUNDARY}--\r\n`,
+    });
+  }
+
+  it('writes and forgets cards through the workspace forms without a script', async () => {
+    const cards = openCardFile(join(scratch(), 'cards.json'));
+    const { server } = await serve({ cards, now: () => '2026-12-27T01:00:00Z' });
+    baseUrl = server.url;
+
+    const written = await postParts(
+      `${baseUrl}/cards`,
+      cardPart('action', 'write'),
+      cardPart('id', 'note-1'),
+      cardPart('text', 'a < b & c'),
+      cardPart('tags', 'work, home  both'),
+    );
+    expect(written.status).toBe(200);
+    const page = await written.text();
+    expect(page).toContain('<p class="pg-notice">Saved card &quot;note-1&quot;.</p>');
+    expect(page).toContain('<span class="pg-card-text">a &lt; b &amp; c</span>');
+    expect(page).toContain('#work');
+    expect(page).toContain('#both');
+    expect(page).not.toContain('<script');
+    expect(cards.read().cards[0]).toMatchObject({
+      id: 'note-1',
+      text: 'a < b & c',
+      tags: ['work', 'home', 'both'],
+    });
+
+    const repeated = await postParts(
+      `${baseUrl}/cards`,
+      cardPart('action', 'write'),
+      cardPart('id', 'note-2'),
+      cardPart('text', 'fine'),
+      cardPart('tags', 'work work'),
+    );
+    expect(repeated.status).toBe(422);
+    expect(await repeated.text()).toContain('bad-field: tags must not repeat &quot;work&quot;');
+    expect(cards.read().cards.map((card) => card.id)).toEqual(['note-1']);
+
+    const blank = await postParts(
+      `${baseUrl}/cards`,
+      cardPart('action', 'write'),
+      cardPart('id', 'note-2'),
+      cardPart('text', '   '),
+    );
+    expect(blank.status).toBe(422);
+    expect(await blank.text()).toContain('bad-field: text must be a non-blank string');
+
+    const forgotten = await postParts(
+      `${baseUrl}/cards`,
+      cardPart('action', 'forget'),
+      cardPart('id', 'note-1'),
+    );
+    expect(forgotten.status).toBe(200);
+    expect(await forgotten.text()).toContain(
+      '<p class="pg-notice">Forgot card &quot;note-1&quot;.</p>',
+    );
+    expect(cards.read().cards[0]).toMatchObject({ deleted: true, text: '' });
+
+    const replayed = await postParts(
+      `${baseUrl}/cards`,
+      cardPart('action', 'forget'),
+      cardPart('id', 'note-1'),
+    );
+    expect(replayed.status).toBe(200);
+    expect(await replayed.text()).toContain(
+      '<p class="pg-notice">Card &quot;note-1&quot; was already forgotten.</p>',
+    );
+
+    const unknown = await postParts(
+      `${baseUrl}/cards`,
+      cardPart('action', 'forget'),
+      cardPart('id', 'missing'),
+    );
+    expect(unknown.status).toBe(422);
+    expect(await unknown.text()).toContain('unknown-card: no card has id &quot;missing&quot;');
+
+    const badAction = await postParts(`${baseUrl}/cards`, cardPart('action', 'erase'));
+    expect(badAction.status).toBe(400);
+    expect(((await badAction.json()) as { error: string }).error).toBe(
+      'a card form needs action "write" or "forget"',
+    );
+    const notMultipart = await postJson({ action: 'write' }, '/cards');
+    expect(notMultipart.status).toBe(400);
+    expect(((await notMultipart.json()) as { error: string }).error).toContain(
+      'multipart/form-data refused:',
+    );
+  });
+
+  it('previews an uploaded replica merge without writing the server replica', async () => {
+    const cards = openCardFile(join(scratch(), 'cards.json'));
+    const { server } = await serve({ cards, now: () => '2026-12-27T02:00:00Z' });
+    baseUrl = server.url;
+    await postJson({ id: 'server-note', text: 'from the server', tags: [] }, '/api/cards');
+    const before = serialiseCardReplica(cards.read());
+
+    const upload = await postParts(
+      `${baseUrl}/cards/merge`,
+      cardPart('file', serialiseCardReplica(clientReplica()), 'browser.json'),
+    );
+    expect(upload.status).toBe(200);
+    const page = await upload.text();
+    expect(page).toContain('<h1>Merge preview</h1>');
+    expect(page).toContain('<p class="pg-file">browser.json</p>');
+    expect(page).toContain(
+      '<h2>Applied to local</h2><ul class="pg-merge-ids"><li><code>browser-note</code></li>',
+    );
+    expect(page).toContain(
+      '<h2>Applied to remote</h2><ul class="pg-merge-ids"><li><code>server-note</code></li></ul>',
+    );
+    expect(page).toContain('<h2>Conflicts</h2><p class="pg-empty">No concurrent conflict.</p>');
+    expect(page).toContain('Nothing was written');
+    expect(page).not.toContain('<script');
+    expect(serialiseCardReplica(cards.read())).toBe(before);
+
+    const malformed = await postParts(
+      `${baseUrl}/cards/merge`,
+      cardPart('file', '{', 'broken.json'),
+    );
+    expect(malformed.status).toBe(422);
+    expect(await malformed.text()).toContain('bad-field: card replica is not valid JSON');
+
+    const ownName = await postParts(
+      `${baseUrl}/cards/merge`,
+      cardPart('file', serialiseCardReplica(emptyCardReplica('portal')), 'portal.json'),
+    );
+    expect(ownName.status).toBe(422);
+    expect(await ownName.text()).toContain(
+      'bad-field: replica &quot;portal&quot; is this server&#39;s own replica id',
+    );
+
+    const missing = await postParts(`${baseUrl}/cards/merge`, cardPart('note', 'x'));
+    expect(missing.status).toBe(400);
+    expect(((await missing.json()) as { error: string }).error).toBe(
+      'the form needs a "file" field',
+    );
+  });
+
+  it('syncs a browser vault against the portal through the HTTP sync transport', async () => {
+    const cards = openCardFile(join(scratch(), 'cards.json'));
+    const { server } = await serve({ cards, now: () => '2026-12-27T03:00:00Z' });
+    baseUrl = server.url;
+    await postJson({ id: 'server-note', text: 'from the server', tags: [] }, '/api/cards');
+
+    const rows = new Map<string, unknown>();
+    const backend: CardVaultBackend = {
+      get: <T>(table: string, key: string): Promise<T | undefined> =>
+        Promise.resolve(rows.get(`${table}/${key}`) as T | undefined),
+      put: (table: string, key: string, value: unknown): Promise<void> => {
+        rows.set(`${table}/${key}`, value);
+        return Promise.resolve();
+      },
+    };
+    const vault = openCardVault({
+      backend,
+      replica: 'browser',
+      now: () => '2026-12-27T03:05:00Z',
+    });
+    const written = await vault.put({ id: 'browser-note', text: 'from the browser', tags: [] });
+    expect(written.ok).toBe(true);
+
+    const result = await syncCardVault(
+      vault,
+      cardSyncTransport((url, init): Promise<CardSyncResponse> => fetch(`${baseUrl}${url}`, init)),
+    );
+    expect(result.replica.cards.map((card) => card.id)).toEqual(['browser-note', 'server-note']);
+    expect(result.server.cards).toEqual(result.replica.cards);
+    expect(result.report.appliedToLocal).toEqual(['server-note']);
+    expect((await vault.read()).cards.map((card) => card.id)).toEqual([
+      'browser-note',
+      'server-note',
+    ]);
+    const stored = (await (await fetch(`${baseUrl}/api/cards`)).json()) as {
+      replica: CardReplica;
+    };
+    expect(stored.replica.cards.map((card) => card.id)).toEqual(['browser-note', 'server-note']);
   });
 });
 

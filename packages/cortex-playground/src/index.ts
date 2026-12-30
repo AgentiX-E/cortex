@@ -70,6 +70,7 @@ export {
   renderWikitextPage,
   renderDsnPage,
   renderCardsPage,
+  renderCardMergePage,
   renderOkfPage,
   renderPortalPage,
   renderR2rmlPage,
@@ -89,7 +90,7 @@ export {
   renderClifPage,
   renderXtmPage,
 } from './portal.js';
-export type { PortalPage } from './portal.js';
+export type { CardWorkspaceOutcome, PortalPage } from './portal.js';
 export {
   STUDIO_CSP,
   renderBiopaxFormPage,
@@ -136,8 +137,17 @@ export type {
   MergeOutcome,
   SyncReport,
 } from './cards.js';
-export { cardsComponent } from './cards-view.js';
+export { cardMergeComponent, cardsComponent } from './cards-view.js';
 
+export { cardSyncTransport, parseCardSyncAnswer, syncCardVault } from './card-sync.js';
+export type {
+  CardSyncAnswer,
+  CardSyncFetch,
+  CardSyncResponse,
+  CardSyncResult,
+  CardSyncTransport,
+  CardVaultSync,
+} from './card-sync.js';
 export { CARD_VAULT_TABLE, openCardVault, webLockPort } from './card-vault.js';
 export type {
   CardVault,

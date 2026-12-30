@@ -12,8 +12,8 @@ import { exportMetadata } from '@agentix-e/cortex-io';
 import type { QueryOutcome, Term } from '@agentix-e/cortex-core/ontology';
 import { capabilityMapComponent } from './capability-map.js';
 import type { CapabilityTile } from './capability-map.js';
-import type { CardReplica } from './cards.js';
-import { cardsComponent } from './cards-view.js';
+import type { CardConflict, CardProblem, CardReplica, MergeOutcome, MemoryCard } from './cards.js';
+import { cardMergeComponent, cardsComponent } from './cards-view.js';
 import { escapeHtml, renderComponent } from './components.js';
 import { qaComponent } from './qa-view.js';
 import type { QaAnswer } from './qa.js';
@@ -153,6 +153,12 @@ export const PORTAL_STYLE =
   '.pg-card{border:1px solid #d0d7de;border-radius:8px;padding:.5rem .75rem;margin:.4rem 0}' +
   '.pg-card-forgotten{color:#57606a}' +
   '.pg-tag{color:#57606a;margin-left:.35rem}' +
+  '.pg-card-forget{display:inline;margin-left:.5rem}' +
+  '.pg-notice{color:#1a7f37;font-weight:600}' +
+  '.pg-merge-ids,.pg-conflicts{list-style:none;padding:0}' +
+  '.pg-conflict{margin:.35rem 0}' +
+  '.pg-conflict-resolution,.pg-conflict-winner,.pg-conflict-local,.pg-conflict-remote' +
+  '{color:#57606a;margin-left:.35rem}' +
   '.pg-answer{border-left:3px solid #1a7f37;padding-left:.75rem}' +
   '.pg-hits{color:#57606a}' +
   '.pg-hit{margin:.25rem 0}' +
@@ -303,15 +309,86 @@ export function renderUploadPage(reading: UploadReading): string {
  * The card text and tags are interpolated with `escapeHtml` outside the component tree, because a
  * memory note is plain prose that may legitimately contain `<` or `&`; a tombstone prints only its
  * id and the word "forgotten", which is all the card still holds.
+ *
+ * The page is the card workspace: the summary panel, the outcome of the last action (a notice or
+ * the named problems that refused it), the write form, the card list with one forget form per live
+ * card, and the merge-preview upload form. Every form posts multipart to the portal, so the page
+ * stays script-free.
  */
-export function renderCardsPage(replica: CardReplica): string {
+export function renderCardsPage(replica: CardReplica, outcome?: CardWorkspaceOutcome): string {
   const view = renderComponent(cardsComponent(replica));
   if (!view.ok) {
     throw new Error(
       `portal refused the card summary: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
     );
   }
-  const items = replica.cards
+  const status = cardOutcomeHtml(outcome);
+  const write =
+    '<section class="pg-panel"><h2>Write a memory card</h2>' +
+    '<form method="post" action="/cards" enctype="multipart/form-data">' +
+    '<input type="hidden" name="action" value="write">' +
+    '<p><label>Id <input type="text" name="id" required></label></p>' +
+    '<p><label>Text <textarea name="text" rows="3" cols="60" required></textarea></label></p>' +
+    '<p><label>Tags <input type="text" name="tags"></label></p>' +
+    '<p class="pg-notes">Id: letters, digits and . _ : - only. Tags are separated by commas or ' +
+    'spaces and must not repeat. Writing an existing id replaces that card; a forgotten id is ' +
+    'resurrected.</p>' +
+    '<p><button type="submit">Save card</button></p></form></section>';
+  const merge =
+    '<section class="pg-panel"><h2>Preview a merge</h2>' +
+    '<form method="post" action="/cards/merge" enctype="multipart/form-data">' +
+    '<p><label>Remote replica JSON <input type="file" name="file" required></label></p>' +
+    '<p class="pg-notes">Compares an uploaded replica with this server\'s replica and reports ' +
+    'what each side would take and how conflicts resolve; nothing is written.</p>' +
+    '<p><button type="submit">Preview merge</button></p></form></section>';
+  const body =
+    `<main class="pg-portal"><h1>Memory cards</h1>${view.html}${status}${write}` +
+    `${cardListHtml(replica.cards, true, 'No memory cards yet.')}${merge}` +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a> · ' +
+    '<a href="/proposals">Proposals</a></p></nav></main>';
+  return documentOf('Cortex playground — memory cards', body);
+}
+
+/** What the last workspace action did: a notice for the reader, or the problems that refused it. */
+export type CardWorkspaceOutcome =
+  | {
+      readonly kind: 'notice';
+      readonly action: 'write' | 'forget';
+      readonly id: string;
+      readonly replay: boolean;
+    }
+  | { readonly kind: 'problems'; readonly problems: readonly CardProblem[] };
+
+function cardProblemList(problems: readonly CardProblem[]): string {
+  return `<ul class="pg-refusals">${problems
+    .map(
+      (problem) =>
+        `<li class="pg-refusal">${escapeHtml(problem.kind)}: ${escapeHtml(problem.detail)}</li>`,
+    )
+    .join('')}</ul>`;
+}
+
+function cardOutcomeHtml(outcome: CardWorkspaceOutcome | undefined): string {
+  if (outcome === undefined) return '';
+  if (outcome.kind === 'problems') {
+    return `<section class="pg-panel pg-problems"><h2>Refused</h2>${cardProblemList(outcome.problems)}</section>`;
+  }
+  const sentence =
+    outcome.action === 'write'
+      ? `Saved card "${outcome.id}".`
+      : outcome.replay
+        ? `Card "${outcome.id}" was already forgotten.`
+        : `Forgot card "${outcome.id}".`;
+  return `<p class="pg-notice">${escapeHtml(sentence)}</p>`;
+}
+
+/**
+ * The card list: each tombstone prints its id and the word "forgotten"; each live card prints its
+ * id, escaped text and tags, and optionally a forget form of its own.
+ */
+function cardListHtml(cards: readonly MemoryCard[], forget: boolean, emptyText: string): string {
+  if (cards.length === 0) return `<p class="pg-empty">${escapeHtml(emptyText)}</p>`;
+  const items = cards
     .map((card) => {
       const id = `<code>${escapeHtml(card.id)}</code>`;
       if (card.deleted) {
@@ -321,15 +398,66 @@ export function renderCardsPage(replica: CardReplica): string {
         .map((tag) => `<span class="pg-tag">#${escapeHtml(tag)}</span>`)
         .join(' ');
       const suffix = tags === '' ? '' : ` <span class="pg-tags">${tags}</span>`;
-      return `<li class="pg-card">${id} <span class="pg-card-text">${escapeHtml(card.text)}</span>${suffix}</li>`;
+      const button = forget
+        ? ' <form class="pg-card-forget" method="post" action="/cards" ' +
+          'enctype="multipart/form-data">' +
+          '<input type="hidden" name="action" value="forget">' +
+          `<input type="hidden" name="id" value="${escapeHtml(card.id)}">` +
+          '<button type="submit">Forget</button></form>'
+        : '';
+      return `<li class="pg-card">${id} <span class="pg-card-text">${escapeHtml(card.text)}</span>${suffix}${button}</li>`;
     })
     .join('');
-  const list =
-    items === ''
-      ? '<p class="pg-empty">No memory cards yet.</p>'
-      : `<ul class="pg-cards">${items}</ul>`;
-  const body = `<main class="pg-portal"><h1>Memory cards</h1>${view.html}${list}</main>`;
-  return documentOf('Cortex playground — memory cards', body);
+  return `<ul class="pg-cards">${items}</ul>`;
+}
+
+function cardIdList(ids: readonly string[]): string {
+  if (ids.length === 0) return '<p class="pg-empty">None.</p>';
+  return `<ul class="pg-merge-ids">${ids
+    .map((id) => `<li><code>${escapeHtml(id)}</code></li>`)
+    .join('')}</ul>`;
+}
+
+function conflictHtml(conflict: CardConflict): string {
+  const side = (card: MemoryCard): string => (card.deleted ? 'forgotten' : escapeHtml(card.text));
+  return (
+    `<li class="pg-conflict"><code>${escapeHtml(conflict.id)}</code>` +
+    `<span class="pg-conflict-resolution">${escapeHtml(conflict.resolution)}</span>` +
+    `<span class="pg-conflict-winner">winner ${String(conflict.winner.counter)}@${escapeHtml(conflict.winner.replica)}</span>` +
+    `<span class="pg-conflict-local">local: ${side(conflict.local)}</span>` +
+    `<span class="pg-conflict-remote">remote: ${side(conflict.remote)}</span></li>`
+  );
+}
+
+/**
+ * Render one merge preview to HTML: the report panel, the three id lists, the conflicts with
+ * their resolution and both sides, then the converged cards. Nothing is written by this view; the
+ * page says so and links back to the workspace.
+ */
+export function renderCardMergePage(merge: MergeOutcome, fileName: string): string {
+  const view = renderComponent(cardMergeComponent(merge.report));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the merge report: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const conflicts =
+    merge.report.conflicts.length === 0
+      ? '<p class="pg-empty">No concurrent conflict.</p>'
+      : `<ul class="pg-conflicts">${merge.report.conflicts.map(conflictHtml).join('')}</ul>`;
+  const body =
+    '<main class="pg-portal">' +
+    `<h1>Merge preview</h1><p class="pg-file">${escapeHtml(fileName)}</p>${view.html}` +
+    `<h2>Applied to local</h2>${cardIdList(merge.report.appliedToLocal)}` +
+    `<h2>Applied to remote</h2>${cardIdList(merge.report.appliedToRemote)}` +
+    `<h2>In sync</h2>${cardIdList(merge.report.inSync)}` +
+    `<h2>Conflicts</h2>${conflicts}` +
+    `<h2>Merged cards</h2>${cardListHtml(merge.local.cards, false, 'The merged replica has no cards.')}` +
+    '<p class="pg-notes">Nothing was written: a browser vault applies the converged client ' +
+    'replica through POST /api/cards/sync.</p>' +
+    '<nav class="pg-export"><p><a href="/cards">Back to memory cards</a> · ' +
+    '<a href="/studio">Back to the studio</a></p></nav></main>';
+  return documentOf('Cortex playground — merge preview', body);
 }
 
 /**

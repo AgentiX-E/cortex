@@ -338,11 +338,35 @@ void renderCardsPage(server);
 void mergeCardReplicas(server, browser);
 ```
 
-Over HTTP the card routes are `GET /cards` (escaped page), `GET /api/cards`, `POST /api/cards`,
+Over HTTP the card routes are `GET /cards` (escaped workspace page), `POST /cards` (workspace
+forms), `POST /cards/merge` (merge preview), `GET /api/cards`, `POST /api/cards`,
 `POST /api/cards/forget` and `POST /api/cards/sync`; the sync route takes the browser's replica
 snapshot, merges it into the server's persisted replica (`openCardFile` in the `./node` subpath) and
 answers both converged snapshots with the report of applied ids and conflicts. Without a card store
 the routes do not exist and answer 404.
+
+### Card workspace page
+
+`GET /cards` is the script-free card workspace: the summary panel, the outcome of the last action,
+a write form (`action=write`, `id`, `text`, `tags`; tags split on commas and whitespace), the card
+list with one forget form per live card (`action=forget`, hidden `id`), and a merge-preview upload
+form. `POST /cards` reads the multipart form with trimmed UTF-8 fields and refuses by name: a
+non-multipart body, an `action` other than `write` or `forget` (400) and any card problem from
+`putCard`/`forgetCard` (422, page re-rendered with the named `problems` list). A successful write
+answers 200 with `Saved card "<id>".`; a successful forget answers `Forgot card "<id>".` or, for a
+replay, `Card "<id>" was already forgotten.`. `renderCardsPage(replica, outcome?)` is the page
+renderer (`CardWorkspaceOutcome` is the notice or problems union); ids, texts and tags are escaped
+outside the component tree, so a card whose note holds `<` still prints.
+
+### Merge preview
+
+`POST /cards/merge` takes a multipart `file` upload of one replica JSON, parses it through
+`parseCardReplicaText`, refuses a malformed replica and a replica naming this server's own replica id
+(422 workspace page with the named detail), and otherwise answers `renderCardMergePage(merge,
+fileName)` — the report panel (`cardMergeComponent`: applied to local, applied to remote, in sync,
+conflicts), the three id lists, every conflict with its resolution, winner stamp and both sides
+(escaped; a tombstone prints "forgotten"), and the converged cards. The preview writes nothing: the
+page says so and points a browser vault at `POST /api/cards/sync`.
 
 ### Browser card vault
 
@@ -393,6 +417,31 @@ const locked = openCardVault({
 });
 const storedLocked = await locked.read();
 void storedLocked;
+```
+
+### Browser sync client
+
+`syncCardVault(vault, transport)` is the browser half of the exchange: it reads the local replica
+from the vault, sends it through the transport, checks the answer with `parseCardSyncAnswer` (an
+object with a `server` and a `client` card replica, the client naming this vault, the server naming
+a distinct replica — each violation is a named error) and merges the answered **server** replica
+back through the vault's queued `sync`, so a local edit made while the request is in flight
+survives. `cardSyncTransport(fetcher, url = '/api/cards/sync')` builds a transport over anything
+`fetch`-shaped that POSTs the replica as JSON, names a non-2xx answer as
+`card sync answered HTTP <status>: <message>` (the body's `error` string when it has one) and
+refuses a 2xx body that is not JSON.
+
+```ts
+import { cardSyncTransport, openCardVault, syncCardVault } from '@agentix-e/cortex-playground';
+
+declare const backend: Parameters<typeof openCardVault>[0]['backend'];
+
+const vault = openCardVault({ backend, replica: 'browser' });
+const synced = await syncCardVault(vault, cardSyncTransport(fetch));
+const cards = synced.replica.cards.length;
+const conflicts = synced.report.conflicts.length;
+void cards;
+void conflicts;
 ```
 
 `pnpm --filter @agentix-e/cortex-playground test:browser` drives the built module in real Chromium

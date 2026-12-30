@@ -130,7 +130,8 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/validate">SHACL validation</a> · <a href="/infer">SHACL 1.2 inference rules</a> · ' +
     '<a href="/chunks">Chunks</a> · <a href="/batch">Batch</a> · ' +
     '<a href="/batch-convert">Batch convert</a> · <a href="/batch-validate">Batch validation</a> · ' +
-    '<a href="/graph-edit">Graph editor</a> · <a href="/openui">OpenUI view</a> · ' +
+    '<a href="/graph-edit">Graph editor</a> · <a href="/cards">Memory cards</a> · ' +
+    '<a href="/sparql">SPARQL workbench</a> · <a href="/openui">OpenUI view</a> · ' +
     '<a href="/proposals">Proposals</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — studio', body);

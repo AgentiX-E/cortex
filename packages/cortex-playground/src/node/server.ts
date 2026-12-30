@@ -46,7 +46,13 @@ import {
 import { approvalInterrupt, pauseForApproval, resumeAmendment, validateResume } from '../agui.js';
 import type { AguiEvent, JsonValue, ResolvedResume, ResumeInput } from '../agui.js';
 import type { ApprovalDecision } from '../approval.js';
-import { forgetCard, mergeCardReplicas, parseCardReplica, putCard } from '../cards.js';
+import {
+  forgetCard,
+  mergeCardReplicas,
+  parseCardReplica,
+  parseCardReplicaText,
+  putCard,
+} from '../cards.js';
 import type { CardReplica, MemoryCard } from '../cards.js';
 import type { CapabilityTile } from '../capability-map.js';
 import { MAX_BATCH_FILES, batchConvert, batchConvertArchive, readBatch } from '../batch.js';
@@ -65,6 +71,7 @@ import {
   renderWikitextPage,
   renderDsnPage,
   renderCardsPage,
+  renderCardMergePage,
   renderClifPage,
   renderOkfPage,
   renderRifPage,
@@ -88,6 +95,7 @@ import {
   renderSparqlFormPage,
   renderSparqlPage,
 } from '../portal.js';
+import type { CardWorkspaceOutcome } from '../portal.js';
 import { renderOpenUi } from '../openui.js';
 import {
   renderBiopaxFormPage,
@@ -854,6 +862,47 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   } catch {
     throw new HttpProblem(400, 'request body is not valid JSON');
   }
+}
+
+type CardForm = {
+  readonly action: 'write' | 'forget';
+  readonly id: string;
+  readonly text: string;
+  readonly tags: readonly string[];
+};
+
+/** Split a tags field on commas and whitespace; an empty field is no tag at all. */
+function tagsOf(text: string): readonly string[] {
+  return text.split(/[,\s]+/).filter((tag) => tag !== '');
+}
+
+/**
+ * Read one memory-card workspace form: the `action` field (`write` or `forget`), the card `id`,
+ * the card `text` and the comma-or-space separated `tags` of a write. Every field is trimmed UTF-8
+ * text; an unknown part is ignored. A non-multipart body and an action other than `write` or
+ * `forget` are each refused by name; a repeated tag reaches `putCard`, which names it.
+ */
+async function readCardForm(req: IncomingMessage): Promise<CardForm> {
+  const parsed: MultipartReading = parseMultipart(
+    req.headers['content-type'],
+    new Uint8Array(await readBody(req)),
+  );
+  if (!parsed.ok) throw new HttpProblem(400, `multipart/form-data refused: ${parsed.detail}`);
+  let action = '';
+  let id = '';
+  let text = '';
+  let tags = '';
+  for (const part of parsed.parts) {
+    const value = new TextDecoder('utf-8').decode(part.bytes).trim();
+    if (part.name === 'action') action = value;
+    else if (part.name === 'id') id = value;
+    else if (part.name === 'text') text = value;
+    else if (part.name === 'tags') tags = value;
+  }
+  if (action !== 'write' && action !== 'forget') {
+    throw new HttpProblem(400, 'a card form needs action "write" or "forget"');
+  }
+  return { action, id, text, tags: action === 'write' ? tagsOf(tags) : [] };
 }
 
 function problemText(
@@ -2127,6 +2176,66 @@ export function createPlaygroundHandler(
     if (cards !== undefined) {
       if (method === 'GET' && path === '/cards') {
         sendHtml(res, renderCardsPage(cards.read()));
+        return;
+      }
+      if (method === 'POST' && path === '/cards') {
+        const form = await readCardForm(req);
+        const answer = (status: number, outcome: CardWorkspaceOutcome): void => {
+          res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' });
+          res.end(renderCardsPage(cards.read(), outcome));
+        };
+        if (form.action === 'write') {
+          const written = putCard(
+            cards.read(),
+            { id: form.id, text: form.text, tags: form.tags },
+            now(),
+          );
+          if (!written.ok) {
+            answer(422, { kind: 'problems', problems: written.problems });
+            return;
+          }
+          cards.write(written.replica);
+          answer(200, { kind: 'notice', action: 'write', id: written.card.id, replay: false });
+          return;
+        }
+        const forgotten = forgetCard(cards.read(), form.id, now());
+        if (!forgotten.ok) {
+          answer(422, { kind: 'problems', problems: forgotten.problems });
+          return;
+        }
+        cards.write(forgotten.replica);
+        answer(200, {
+          kind: 'notice',
+          action: 'forget',
+          id: forgotten.card.id,
+          replay: forgotten.replay,
+        });
+        return;
+      }
+      if (method === 'POST' && path === '/cards/merge') {
+        const file = requireUploadFile(await readStudioForm(req));
+        const refused = (detail: string): void => {
+          res.writeHead(422, { 'content-type': 'text/html; charset=utf-8' });
+          res.end(
+            renderCardsPage(cards.read(), {
+              kind: 'problems',
+              problems: [{ kind: 'bad-field', detail }],
+            }),
+          );
+        };
+        let incoming: CardReplica;
+        try {
+          incoming = parseCardReplicaText(new TextDecoder('utf-8').decode(file.bytes));
+        } catch (error: unknown) {
+          refused((error as Error).message);
+          return;
+        }
+        const current = cards.read();
+        if (incoming.replica === current.replica) {
+          refused(`replica "${incoming.replica}" is this server's own replica id`);
+          return;
+        }
+        sendHtml(res, renderCardMergePage(mergeCardReplicas(current, incoming), file.fileName));
         return;
       }
       if (method === 'GET' && path === '/api/cards') {
