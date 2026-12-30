@@ -45,8 +45,9 @@
  * 19. `reportQuads` — a validation report written back as the SHACL report graph (the other
  *     direction of `validateShapes`), deterministic and readable by `readPath` again.
  * 20. `readNodeExpression` / `evaluateNodeExpression` / `evaluateStandaloneNodeExpression` —
- *     SHACL 1.2 node expressions (the `shnex:` library), the `sh:expression` and
- *     `sh:nodeByExpression` components, and the failure that is a value beside an empty list.
+ *     SHACL 1.2 node expressions (the `shnex:` library, the `sparql:` function library of §5 and
+ *     custom named/list parameter functions of §6), the `sh:expression` and `sh:nodeByExpression`
+ *     components, and the failure that is a value beside an empty list.
  */
 
 export {
@@ -77,8 +78,10 @@ export {
   SHNEX,
   compareNodeValues,
   evaluateNodeExpression,
+  readNodeExprFunctions,
   readNodeExpression,
   type NodeExpr,
+  type NodeExprFunctions,
   type NodeExprHost,
   type NodeExprOutcome,
 } from './node-expr.js';

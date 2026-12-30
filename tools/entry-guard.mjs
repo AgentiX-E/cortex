@@ -150,10 +150,14 @@ const PLAN = {
       // the new reading. Round 216 added SHACL-SPARQL and SHACL-AF (`shapes.ts` validation of
       // `sh:sparql`/`sh:rule`/`sh:entailment`, `renderSparqlPath` in `paths.ts` and the RDFS closure
       // in `rdfs.ts`): 55 files, 944,467 B (922 KiB); 922 x 1.08 = 995.8 KiB, recorded as 995 so
-      // the budget stays under its own arithmetic. What the budget catches is an accidental
-      // dependency (an ONNX runtime or a native driver is two orders of magnitude over it); a
-      // `node:` builtin reached from here fails the portable walk before size is consulted at all.
-      budget: 995 * 1024,
+      // the budget stays under its own arithmetic. Round 220 added the SHACL node-expression SPARQL
+      // function library and custom function evaluation (`sparql-functions.ts`, `hashes.ts` and the
+      // §5/§6 reader/evaluator in `node-expr.ts`): 62 files, 1,069,929 B (1045 KiB); 1045 x 1.08
+      // = 1128.6 KiB, recorded as 1128 so the budget stays under its own arithmetic. What the budget
+      // catches is an accidental dependency (an ONNX runtime or a native driver is two orders of
+      // magnitude over it); a `node:` builtin reached from here fails the portable walk before size
+      // is consulted at all.
+      budget: 1128 * 1024,
     },
   ],
   'packages/cortex-ai': [
@@ -315,8 +319,7 @@ const PLAN = {
 // pattern did not match -- so a bare builtin imported for its side effect was invisible to the
 // guard. The `packages/cortex-ai` closure fixture imports a builtin that way and fails the build
 // when the pattern stops matching it.
-const IMPORT_RE =
-  /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)['"]([^'"]+)['"]/g;
+const IMPORT_RE = /(?:from\s+|import\s*\(\s*|require\s*\(\s*|import\s+)['"]([^'"]+)['"]/g;
 
 /**
  * Comments are blanked before matching.

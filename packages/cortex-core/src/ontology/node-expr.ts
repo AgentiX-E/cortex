@@ -28,6 +28,7 @@
 import {
   RDF,
   RDFS,
+  SH,
   XSD,
   codePointCompare,
   iri,
@@ -38,9 +39,42 @@ import {
 } from './terms.js';
 import type { QuadIndex } from './quad-index.js';
 import { evaluatePath, readList, readPath, type PropertyPath } from './paths.js';
+import {
+  applySparqlFunction,
+  deterministicSparqlSource,
+  isSparqlFunction,
+  type SparqlSource,
+} from './sparql-functions.js';
 
 export const SHNEX = 'http://www.w3.org/ns/shacl-node-expr#';
 const SPARQL_FUNCTIONS = 'http://www.w3.org/ns/sparql#';
+
+/**
+ * One parameter declaration of a custom named parameter expression function, from `sh:parameter`
+ * / `sh:path` / `sh:keyParameter` / `sh:optional` on the function IRI.
+ */
+type NodeExprFunctionParameter = {
+  readonly path: string;
+  readonly key: boolean;
+  readonly optional: boolean;
+};
+
+/**
+ * A custom node expression function declared in a shapes graph: an IRI typed as
+ * `sh:NamedParameterExpressionFunction` or `sh:ListParameterExpressionFunction` with a single
+ * `sh:bodyExpression` (SHACL 1.2 node expressions §6).
+ */
+type NodeExprFunction =
+  | {
+      readonly iri: string;
+      readonly kind: 'named';
+      readonly body: Term;
+      readonly parameters: readonly NodeExprFunctionParameter[];
+    }
+  | { readonly iri: string; readonly kind: 'list'; readonly body: Term };
+
+/** The custom functions a shapes graph declares, keyed by function IRI. */
+export type NodeExprFunctions = ReadonlyMap<string, NodeExprFunction>;
 
 /** The SHACL 1.2 node-expression AST. */
 export type NodeExpr =
@@ -81,6 +115,19 @@ export type NodeExpr =
   | { readonly kind: 'instancesOf'; readonly expr: NodeExpr }
   | { readonly kind: 'nodesMatching'; readonly shape: string }
   | { readonly kind: 'arg'; readonly key: Term }
+  | { readonly kind: 'sparql'; readonly name: string; readonly args: readonly NodeExpr[] }
+  | {
+      readonly kind: 'namedCall';
+      readonly functionIri: string;
+      readonly body: NodeExpr;
+      readonly args: readonly { readonly path: string; readonly expr: NodeExpr }[];
+    }
+  | {
+      readonly kind: 'listCall';
+      readonly functionIri: string;
+      readonly body: NodeExpr;
+      readonly args: readonly NodeExpr[];
+    }
   | { readonly kind: 'conformsToShape'; readonly node: NodeExpr; readonly shape: NodeExpr }
   | { readonly kind: 'blocked'; readonly reason: string }
   | { readonly kind: 'problem'; readonly reason: string };
@@ -112,6 +159,12 @@ export type NodeExprHost = {
   ):
     | { readonly ok: true; readonly nodes: readonly Term[] }
     | { readonly ok: false; readonly failure: string };
+  /**
+   * The non-deterministic inputs of the SPARQL functions (`now`, `rand`, `uuid`, `bnode`).
+   * Omitted, one deterministic source is made for the evaluation, so the same graphs answer the
+   * same report on every run; a host that wants the wall clock or real entropy passes its own.
+   */
+  readonly source?: SparqlSource;
 };
 
 function ok(nodes: readonly Term[]): NodeExprOutcome {
@@ -314,13 +367,92 @@ function blockedNodeExpression(reason: string): NodeExpr {
 }
 
 /**
+ * Reads the custom node expression functions declared in a shapes graph (SHACL 1.2 node
+ * expressions §6): every IRI that is a `sh:NamedParameterExpressionFunction` or
+ * `sh:ListParameterExpressionFunction` and states a single `sh:bodyExpression`.
+ *
+ * The vocabulary declarations of the built-in functions carry the classes but no body, so they do
+ * not enter the table; a shapes graph that imports the vocabulary stays well-formed.
+ */
+export function readNodeExprFunctions(index: QuadIndex): NodeExprFunctions {
+  const functions = new Map<string, NodeExprFunction>();
+  const declarations = new Map<string, { readonly subject: Term; readonly bodies: Term[] }>();
+  for (const quadruple of index.match({ p: iri(`${SH}bodyExpression`) })) {
+    if (quadruple.s.kind !== 'iri') continue;
+    const existing = declarations.get(quadruple.s.value);
+    if (existing === undefined) {
+      declarations.set(quadruple.s.value, { subject: quadruple.s, bodies: [quadruple.o] });
+    } else {
+      existing.bodies.push(quadruple.o);
+    }
+  }
+  for (const [name, declaration] of declarations) {
+    if (declaration.bodies.length !== 1) continue;
+    const types = new Set<string>();
+    for (const type of index.objectsOf(declaration.subject, iri(`${RDF}type`))) {
+      if (type.kind === 'iri') types.add(type.value);
+    }
+    for (const type of index.objectsOf(declaration.subject, iri(`${RDFS}subClassOf`))) {
+      if (type.kind === 'iri') types.add(type.value);
+    }
+    const body = declaration.bodies[0] as Term;
+    if (
+      types.has(`${SH}NamedParameterExpressionFunction`) ||
+      types.has(`${SH}NamedParameterExpression`)
+    ) {
+      const parameters: NodeExprFunctionParameter[] = [];
+      for (const parameter of index.objectsOf(declaration.subject, iri(`${SH}parameter`))) {
+        if (parameter.kind === 'literal' || parameter.kind === 'triple') continue;
+        const paths = index.objectsOf(parameter, iri(`${SH}path`));
+        const path = paths[0];
+        if (paths.length !== 1 || path === undefined || path.kind !== 'iri') continue;
+        const flag = (property: string): boolean =>
+          index
+            .objectsOf(parameter, iri(`${SH}${property}`))
+            .some((value) => isBoolean(value, 'true'));
+        parameters.push({
+          path: path.value,
+          key: flag('keyParameter'),
+          optional: flag('optional'),
+        });
+      }
+      functions.set(name, { iri: name, kind: 'named', body, parameters });
+    } else if (
+      types.has(`${SH}ListParameterExpressionFunction`) ||
+      types.has(`${SH}ListParameterExpression`)
+    ) {
+      functions.set(name, { iri: name, kind: 'list', body });
+    }
+  }
+  return functions;
+}
+
+type ReadContext = {
+  readonly index: QuadIndex;
+  readonly functions: NodeExprFunctions;
+  readonly bodies: Map<string, NodeExpr>;
+  readonly reading: Set<string>;
+};
+
+/**
  * Reads a node expression from `index`.
  *
  * Per section 4, a blank node is only well-formed when it is the subject of the properties its
  * function defines and nothing else; an extra predicate is reported as a problem rather than
- * ignored, because the specification's syntax rules make it ill-formed.
+ * ignored, because the specification's syntax rules make it ill-formed. `functions` supplies the
+ * custom functions declared in the shapes graph (§6), without which a call to one is blocked by
+ * name rather than misread as a malformed expression.
  */
-export function readNodeExpression(index: QuadIndex, term: Term): NodeExpr {
+export function readNodeExpression(
+  index: QuadIndex,
+  term: Term,
+  functions: NodeExprFunctions = new Map(),
+): NodeExpr {
+  return readExpression({ index, functions, bodies: new Map(), reading: new Set() }, term);
+}
+
+function readExpression(context: ReadContext, term: Term): NodeExpr {
+  const { index } = context;
   if (term.kind === 'iri' || term.kind === 'literal' || term.kind === 'triple') {
     return { kind: 'constant', term };
   }
@@ -367,14 +499,14 @@ export function readNodeExpression(index: QuadIndex, term: Term): NodeExpr {
   const fail = (reason: string): NodeExpr => problem(reason);
   const child = (name: string): NodeExpr | undefined => {
     const value = one(name);
-    return value === undefined ? undefined : readNodeExpression(index, value);
+    return value === undefined ? undefined : readExpression(context, value);
   };
   const children = (name: string): NodeExpr[] | string => {
     // `allow` has already refused a repeated property, so the single value is present here.
     const value = (properties.get(name) as Term[])[0] as Term;
     const members = readList(index, value);
     if (members === null) return `${name} is not a well-formed SHACL list`;
-    return members.map((member) => readNodeExpression(index, member));
+    return members.map((member) => readExpression(context, member));
   };
 
   if (properties.has(`${SHNEX}var`)) {
@@ -391,7 +523,7 @@ export function readNodeExpression(index: QuadIndex, term: Term): NodeExpr {
     const read = readPath(index, pathTerm);
     if ('issue' in read) return fail('shnex:pathValues is not a well-formed SHACL property path');
     const focusTerm = one(`${SHNEX}focusNode`);
-    const focus = focusTerm === undefined ? undefined : readNodeExpression(index, focusTerm);
+    const focus = focusTerm === undefined ? undefined : readExpression(context, focusTerm);
     return {
       kind: 'pathValues',
       path: read.path,
@@ -490,7 +622,7 @@ export function readNodeExpression(index: QuadIndex, term: Term): NodeExpr {
     const nodes = child(`${SHNEX}nodes`);
     const argument = one(`${SHNEX}${local}`) as Term;
     if (local === 'flatMap') {
-      const expr = readNodeExpression(index, argument);
+      const expr = readExpression(context, argument);
       return { kind: 'flatMap', expr, ...(nodes === undefined ? {} : { nodes }) };
     }
     const shape = readShapeReference(index, argument, `shnex:${local}`);
@@ -535,32 +667,101 @@ export function readNodeExpression(index: QuadIndex, term: Term): NodeExpr {
     }
     return {
       kind: 'conformsToShape',
-      node: readNodeExpression(index, members[0] as Term),
-      shape: readNodeExpression(index, members[1] as Term),
+      node: readExpression(context, members[0] as Term),
+      shape: readExpression(context, members[1] as Term),
     };
   }
 
-  // No named parameter function matched: a list parameter function is one triple whose predicate
-  // names the function, and anything else is a function this build does not implement.
+  // No built-in function matched. The remaining forms are the SPARQL functions (§5), the custom
+  // list parameter functions and the custom named parameter functions (§6).
+  const argumentList = (value: Term): readonly NodeExpr[] | string => {
+    if (value.kind === 'iri' && value.value === `${RDF}nil`) return [];
+    const isList =
+      index.objectsOf(value, iri(`${RDF}first`)).length > 0 ||
+      index.objectsOf(value, iri(`${RDF}rest`)).length > 0;
+    if (!isList) return [readExpression(context, value)];
+    const members = readList(index, value);
+    if (members === null) return 'the argument list is not a well-formed SHACL list';
+    return members.map((member) => readExpression(context, member));
+  };
+  const bodyOf = (fn: NodeExprFunction): NodeExpr => {
+    const cached = context.bodies.get(fn.iri);
+    if (cached !== undefined) return cached;
+    if (context.reading.has(fn.iri)) {
+      return problem(`the node expression function ${fn.iri} is recursive`);
+    }
+    context.reading.add(fn.iri);
+    try {
+      const body = readExpression(context, fn.body);
+      context.bodies.set(fn.iri, body);
+      return body;
+    } finally {
+      context.reading.delete(fn.iri);
+    }
+  };
+
   if (properties.size === 1) {
     const [name, values] = [...properties.entries()][0] as [string, Term[]];
     if (values.length !== 1) return fail(`${name} is stated more than once`);
     if (name.startsWith(SPARQL_FUNCTIONS)) {
-      return blockedNodeExpression(`the SPARQL function expression ${name} is not implemented`);
+      const local = name.slice(SPARQL_FUNCTIONS.length);
+      if (!isSparqlFunction(local)) {
+        return blockedNodeExpression(`the SPARQL function expression ${name} is not implemented`);
+      }
+      const args = argumentList(values[0] as Term);
+      if (typeof args === 'string') return fail(args);
+      return { kind: 'sparql', name: local, args };
     }
     if (name.startsWith(SHNEX)) return fail(`unknown node expression function ${name}`);
+    const listFunction = context.functions.get(name);
+    if (listFunction !== undefined && listFunction.kind === 'list') {
+      const args = argumentList(values[0] as Term);
+      if (typeof args === 'string') return fail(args);
+      return { kind: 'listCall', functionIri: listFunction.iri, body: bodyOf(listFunction), args };
+    }
+  }
+
+  for (const fn of context.functions.values()) {
+    if (fn.kind !== 'named') continue;
+    const parameters = new Map(fn.parameters.map((parameter) => [parameter.path, parameter]));
+    let keyPresent = false;
+    let matches = true;
+    for (const name of properties.keys()) {
+      const parameter = parameters.get(name);
+      if (parameter === undefined) {
+        matches = false;
+        break;
+      }
+      if (parameter.key) keyPresent = true;
+    }
+    if (!matches || !keyPresent) continue;
+    for (const [name, values] of properties) {
+      if (values.length !== 1) return fail(`${name} is stated more than once`);
+    }
+    const args = [...properties.entries()].map(([path, values]) => ({
+      path,
+      expr: readExpression(context, values[0] as Term),
+    }));
+    return { kind: 'namedCall', functionIri: fn.iri, body: bodyOf(fn), args };
+  }
+
+  if (properties.size === 1) {
+    const [name] = [...properties.entries()][0] as [string, Term[]];
     return blockedNodeExpression(`the node expression function ${name} is not implemented`);
   }
-  // A blank node whose predicates are not a built-in function is a call of a custom named
-  // parameter function: its key parameter is an IRI outside the `shnex:` namespace. The function is
-  // declared in the shapes graph and evaluated by `sh:bodyExpression`, which this build does not
-  // implement yet, so the call is blocked by name rather than reported as a malformed expression.
   const outside = [...properties.keys()].find((name) => !name.startsWith(SHNEX));
   if (outside !== undefined) {
     return blockedNodeExpression(`the node expression function ${outside} is not implemented`);
   }
   return fail('the blank node is not a well-formed node expression');
 }
+
+type ArgScope =
+  | {
+      readonly kind: 'named';
+      readonly entries: readonly { readonly path: string; readonly expr: NodeExpr }[];
+    }
+  | { readonly kind: 'list'; readonly values: ReadonlyMap<number, Term> };
 
 /** Evaluate one parsed node expression. */
 export function evaluateNodeExpression(
@@ -569,11 +770,119 @@ export function evaluateNodeExpression(
   scope: Readonly<Record<string, Term>>,
   host: NodeExprHost,
 ): NodeExprOutcome {
+  const source = host.source ?? deterministicSparqlSource();
+  const parseArgument = (
+    outcome: NodeExprOutcome,
+  ):
+    | { readonly kind: 'value'; readonly term: Term }
+    | { readonly kind: 'unbound' }
+    | { readonly kind: 'error'; readonly reason: string }
+    | { readonly kind: 'blocked'; readonly reason: string } => {
+    if (!outcome.ok) {
+      return 'blocked' in outcome
+        ? { kind: 'blocked', reason: outcome.blocked }
+        : { kind: 'error', reason: outcome.failure };
+    }
+    if (outcome.nodes.length === 0) return { kind: 'unbound' };
+    if (outcome.nodes.length > 1) {
+      return { kind: 'error', reason: 'a SPARQL function argument produced more than one node' };
+    }
+    return { kind: 'value', term: outcome.nodes[0] as Term };
+  };
   const go = (
     expr: NodeExpr,
     at: Term | undefined,
     vars: Readonly<Record<string, Term>>,
+    args?: ArgScope,
   ): NodeExprOutcome => {
+    const evaluateSparql = (
+      call: { readonly name: string; readonly args: readonly NodeExpr[] },
+      evaluate: (index: number) => NodeExprOutcome,
+    ): NodeExprOutcome => {
+      const argument = (index: number) => parseArgument(evaluate(index));
+      if (call.name === 'coalesce') {
+        for (let index = 0; index < call.args.length; index += 1) {
+          const current = argument(index);
+          if (current.kind === 'blocked') return { ok: false, blocked: current.reason };
+          if (current.kind === 'value') return ok([current.term]);
+        }
+        return failed('sparql:coalesce has no bound argument');
+      }
+      if (call.name === 'if') {
+        if (call.args.length !== 3) return failed('sparql:if expects three arguments');
+        const condition = argument(0);
+        if (condition.kind === 'blocked') return { ok: false, blocked: condition.reason };
+        if (condition.kind === 'error') {
+          return failed(`the sparql:if condition failed: ${condition.reason}`);
+        }
+        if (condition.kind === 'unbound') return failed('the sparql:if condition is unbound');
+        const truth =
+          condition.term.kind === 'literal' &&
+          condition.term.datatype === `${XSD}boolean` &&
+          (condition.term.value === 'true' || condition.term.value === 'false')
+            ? condition.term.value
+            : undefined;
+        if (truth === undefined) return failed('the sparql:if condition is not a boolean');
+        const branch = argument(truth === 'true' ? 1 : 2);
+        if (branch.kind === 'blocked') return { ok: false, blocked: branch.reason };
+        if (branch.kind === 'error') {
+          return failed(`the selected sparql:if branch failed: ${branch.reason}`);
+        }
+        if (branch.kind === 'unbound') {
+          return failed('the selected sparql:if branch is unbound');
+        }
+        return ok([branch.term]);
+      }
+      if (call.name === 'bound') {
+        if (call.args.length !== 1) return failed('sparql:bound expects one argument');
+        const current = argument(0);
+        if (current.kind === 'blocked') return { ok: false, blocked: current.reason };
+        if (current.kind === 'error') return failed(current.reason);
+        return ok([current.kind === 'value' ? TRUE : FALSE]);
+      }
+      if (call.name === 'logical-and' || call.name === 'logical-or') {
+        if (call.args.length !== 2) return failed(`sparql:${call.name} expects two arguments`);
+        const left = argument(0);
+        const right = argument(1);
+        if (left.kind === 'blocked') return { ok: false, blocked: left.reason };
+        if (right.kind === 'blocked') return { ok: false, blocked: right.reason };
+        const truthOf = (current: typeof left): boolean | undefined => {
+          if (current.kind !== 'value' || current.term.kind !== 'literal') return undefined;
+          if (current.term.datatype !== `${XSD}boolean`) return undefined;
+          if (current.term.value === 'true') return true;
+          if (current.term.value === 'false') return false;
+          return undefined;
+        };
+        const leftTruth = truthOf(left);
+        const rightTruth = truthOf(right);
+        const decisive = call.name === 'logical-and' ? false : true;
+        if (leftTruth === decisive || rightTruth === decisive) return ok([decisive ? TRUE : FALSE]);
+        if (left.kind === 'error' || right.kind === 'error') {
+          return failed(`sparql:${call.name} has an erroring argument`);
+        }
+        if (leftTruth === undefined || rightTruth === undefined) {
+          return failed(`sparql:${call.name} has an unbound or non-boolean argument`);
+        }
+        return ok([leftTruth && rightTruth ? TRUE : FALSE]);
+      }
+      const values: Term[] = [];
+      let blockedReason: string | undefined;
+      let errorReason: string | undefined;
+      let unbound = false;
+      for (let index = 0; index < call.args.length; index += 1) {
+        const current = argument(index);
+        if (current.kind === 'blocked') blockedReason ??= current.reason;
+        else if (current.kind === 'error') errorReason ??= current.reason;
+        else if (current.kind === 'unbound') unbound = true;
+        else values.push(current.term);
+      }
+      if (errorReason !== undefined) return failed(errorReason);
+      if (blockedReason !== undefined) return { ok: false, blocked: blockedReason };
+      if (unbound) return ok([]);
+      const result = applySparqlFunction(call.name, values, source);
+      return result.ok ? ok([result.term]) : failed(result.reason);
+    };
+
     switch (expr.kind) {
       case 'constant':
         return ok([expr.term]);
@@ -595,12 +904,66 @@ export function evaluateNodeExpression(
           ? ok([vars[expr.name] as Term])
           : ok([]);
       }
-      case 'arg':
-        return failed('an arg expression has no custom function scope');
+      case 'arg': {
+        if (args === undefined) return failed('an arg expression has no custom function scope');
+        const key = expr.key;
+        if (
+          key.kind === 'literal' &&
+          key.datatype === `${XSD}integer` &&
+          /^-?[0-9]+$/.test(key.value)
+        ) {
+          if (args.kind !== 'list') return ok([]);
+          const position = Number(key.value);
+          const value = Number.isSafeInteger(position) ? args.values.get(position) : undefined;
+          return ok(value === undefined ? [] : [value]);
+        }
+        if (key.kind === 'iri' && args.kind === 'named') {
+          const entry = args.entries.find((candidate) => candidate.path === key.value);
+          if (entry === undefined) return ok([]);
+          return go(entry.expr, at, {}, undefined);
+        }
+        return ok([]);
+      }
+      case 'sparql':
+        return evaluateSparql(expr, (index) => go(expr.args[index] as NodeExpr, at, vars, args));
+      case 'namedCall':
+        return go(expr.body, at, {}, { kind: 'named', entries: expr.args });
+      case 'listCall': {
+        const values = new Map<number, Term>();
+        let empty = false;
+        let failure: NodeExprOutcome | undefined;
+        let blocked: NodeExprOutcome | undefined;
+        for (let index = 0; index < expr.args.length; index += 1) {
+          const argument = go(expr.args[index] as NodeExpr, at, vars, args);
+          if (!argument.ok) {
+            if ('blocked' in argument) blocked ??= argument;
+            else failure ??= argument;
+            continue;
+          }
+          if (argument.nodes.length > 1) {
+            failure ??= failed('a list parameter function argument produced more than one node');
+            continue;
+          }
+          if (argument.nodes.length === 0) {
+            empty = true;
+            continue;
+          }
+          values.set(index, argument.nodes[0] as Term);
+        }
+        if (failure !== undefined) return failure;
+        if (blocked !== undefined) return blocked;
+        if (empty) return ok([]);
+        const evaluated = go(expr.body, at, {}, { kind: 'list', values });
+        if (!evaluated.ok) return evaluated;
+        if (evaluated.nodes.length > 1) {
+          return failed('a list parameter function body produced more than one node');
+        }
+        return evaluated;
+      }
       case 'pathValues': {
         let node: Term;
         if (expr.focus !== undefined) {
-          const evaluated = go(expr.focus, at, vars);
+          const evaluated = go(expr.focus, at, vars, args);
           if (!evaluated.ok) return evaluated;
           if (evaluated.nodes.length === 0) return ok([]);
           if (evaluated.nodes.length > 1) {
@@ -623,20 +986,20 @@ export function evaluateNodeExpression(
         return ok([...found.values()]);
       }
       case 'exists': {
-        const evaluated = go(expr.expr, at, vars);
+        const evaluated = go(expr.expr, at, vars, args);
         if (!evaluated.ok) return evaluated;
         return ok([evaluated.nodes.length > 0 ? TRUE : FALSE]);
       }
       case 'if': {
-        const condition = go(expr.condition, at, vars);
+        const condition = go(expr.condition, at, vars, args);
         if (!condition.ok) return condition;
         const isTrue =
           condition.nodes.length === 1 && isBoolean(condition.nodes[0] as Term, 'true');
-        if (isTrue) return expr.thenExpr === undefined ? ok([]) : go(expr.thenExpr, at, vars);
-        return expr.elseExpr === undefined ? ok([]) : go(expr.elseExpr, at, vars);
+        if (isTrue) return expr.thenExpr === undefined ? ok([]) : go(expr.thenExpr, at, vars, args);
+        return expr.elseExpr === undefined ? ok([]) : go(expr.elseExpr, at, vars, args);
       }
       case 'distinct': {
-        const evaluated = go(expr.expr, at, vars);
+        const evaluated = go(expr.expr, at, vars, args);
         if (!evaluated.ok) return evaluated;
         const seen = new Set<string>();
         const out: Term[] = [];
@@ -652,7 +1015,7 @@ export function evaluateNodeExpression(
         if (expr.members.length === 0) return ok([]);
         const lists: Term[][] = [];
         for (const member of expr.members) {
-          const evaluated = go(member, at, vars);
+          const evaluated = go(member, at, vars, args);
           if (!evaluated.ok) return evaluated;
           lists.push([...evaluated.nodes]);
         }
@@ -676,22 +1039,22 @@ export function evaluateNodeExpression(
       case 'concat': {
         const out: Term[] = [];
         for (const member of expr.members) {
-          const evaluated = go(member, at, vars);
+          const evaluated = go(member, at, vars, args);
           if (!evaluated.ok) return evaluated;
           out.push(...evaluated.nodes);
         }
         return ok(out);
       }
       case 'remove': {
-        const removed = go(expr.remove, at, vars);
+        const removed = go(expr.remove, at, vars, args);
         if (!removed.ok) return removed;
-        const nodes = go(expr.nodes, at, vars);
+        const nodes = go(expr.nodes, at, vars, args);
         if (!nodes.ok) return nodes;
         const dropped = new Set(removed.nodes.map(termKey));
         return ok(nodes.nodes.filter((term) => !dropped.has(termKey(term))));
       }
       case 'filterShape': {
-        const nodes = go(expr.nodes, at, vars);
+        const nodes = go(expr.nodes, at, vars, args);
         if (!nodes.ok) return nodes;
         const out: Term[] = [];
         for (const node of nodes.nodes) {
@@ -702,17 +1065,17 @@ export function evaluateNodeExpression(
         return ok(out);
       }
       case 'limit': {
-        const nodes = go(expr.nodes, at, vars);
+        const nodes = go(expr.nodes, at, vars, args);
         if (!nodes.ok) return nodes;
         return ok(nodes.nodes.slice(0, expr.limit));
       }
       case 'offset': {
-        const nodes = go(expr.nodes, at, vars);
+        const nodes = go(expr.nodes, at, vars, args);
         if (!nodes.ok) return nodes;
         return ok(nodes.nodes.slice(expr.offset));
       }
       case 'orderBy': {
-        const nodes = go(expr.nodes, at, vars);
+        const nodes = go(expr.nodes, at, vars, args);
         if (!nodes.ok) return nodes;
         const keyed: {
           readonly node: Term;
@@ -721,7 +1084,7 @@ export function evaluateNodeExpression(
         }[] = [];
         for (let index = 0; index < nodes.nodes.length; index += 1) {
           const node = nodes.nodes[index] as Term;
-          const key = go(expr.orderBy, node, vars);
+          const key = go(expr.orderBy, node, vars, args);
           if (!key.ok) return key;
           keyed.push({ node, key: key.nodes[0], at: index });
         }
@@ -738,7 +1101,7 @@ export function evaluateNodeExpression(
       case 'matchAll': {
         let inputs: readonly Term[];
         if (expr.nodes !== undefined) {
-          const nodes = go(expr.nodes, at, vars);
+          const nodes = go(expr.nodes, at, vars, args);
           if (!nodes.ok) return nodes;
           inputs = nodes.nodes;
         } else if (at === undefined) {
@@ -749,7 +1112,7 @@ export function evaluateNodeExpression(
         if (expr.kind === 'flatMap') {
           const out: Term[] = [];
           for (const node of inputs) {
-            const mapped = go(expr.expr, node, vars);
+            const mapped = go(expr.expr, node, vars, args);
             if (!mapped.ok) return mapped;
             out.push(...mapped.nodes);
           }
@@ -771,18 +1134,18 @@ export function evaluateNodeExpression(
         return ok([TRUE]);
       }
       case 'count': {
-        const evaluated = go(expr.expr, at, vars);
+        const evaluated = go(expr.expr, at, vars, args);
         if (!evaluated.ok) return evaluated;
         return ok([literal(String(evaluated.nodes.length), `${XSD}integer`)]);
       }
       case 'sum': {
-        const evaluated = go(expr.expr, at, vars);
+        const evaluated = go(expr.expr, at, vars, args);
         if (!evaluated.ok) return evaluated;
         return sumNumbers(evaluated.nodes);
       }
       case 'min':
       case 'max': {
-        const evaluated = go(expr.expr, at, vars);
+        const evaluated = go(expr.expr, at, vars, args);
         if (!evaluated.ok) return evaluated;
         if (evaluated.nodes.length === 0) return ok([]);
         let best = evaluated.nodes[0] as Term;
@@ -793,7 +1156,7 @@ export function evaluateNodeExpression(
         return ok([best]);
       }
       case 'instancesOf': {
-        const evaluated = go(expr.expr, at, vars);
+        const evaluated = go(expr.expr, at, vars, args);
         if (!evaluated.ok) return evaluated;
         const classes = new Set<string>();
         for (const term of evaluated.nodes) {
@@ -828,9 +1191,9 @@ export function evaluateNodeExpression(
         return ok(out);
       }
       case 'conformsToShape': {
-        const node = go(expr.node, at, vars);
+        const node = go(expr.node, at, vars, args);
         if (!node.ok) return node;
-        const shape = go(expr.shape, at, vars);
+        const shape = go(expr.shape, at, vars, args);
         if (!shape.ok) return shape;
         if (node.nodes.length > 1 || shape.nodes.length > 1) {
           return failed('an argument of shnex:conformsToShape produced more than one node');

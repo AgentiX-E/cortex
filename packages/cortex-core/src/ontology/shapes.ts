@@ -80,11 +80,14 @@ import {
 } from './paths.js';
 import { materializeRdfs, RDFS_ENTAILMENT } from './rdfs.js';
 import type { QueryPort, QueryRow } from './query-port.js';
+import { deterministicSparqlSource, type SparqlSource } from './sparql-functions.js';
 import {
   SHNEX,
   evaluateNodeExpression,
+  readNodeExprFunctions,
   readNodeExpression,
   type NodeExpr,
+  type NodeExprFunctions,
   type NodeExprHost,
   type NodeExprOutcome,
 } from './node-expr.js';
@@ -773,6 +776,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
   const drafts = new Map<string, Draft>();
   const notes = reifierNotes(index);
   const { components, parameterNodes } = discoverCustomComponents(index);
+  const functions = readNodeExprFunctions(index);
 
   const parse = (node: Term): Draft => {
     const key = termKey(node);
@@ -783,7 +787,7 @@ export function readShapesGraph(quads: readonly Quad[]): ShapesGraph {
     // ordinary recursive shape and must terminate.
     const draft: Draft = { id: key, targets: [], constraints: [], conditions: [], properties: [] };
     drafts.set(key, draft);
-    fill(index, node, draft, ignored, parse, notes, components);
+    fill(index, node, draft, ignored, parse, notes, components, functions);
     return draft;
   };
 
@@ -1281,6 +1285,7 @@ function fill(
   parse: (node: Term) => Draft,
   notes: ReifierNotes,
   components: readonly CustomComponent[],
+  functions: NodeExprFunctions,
 ): void {
   const consumed = new Set<string>();
   const read: Reader = (property) => {
@@ -1339,7 +1344,7 @@ function fill(
   if (defaultValue !== undefined) draft.defaultValue = defaultValue;
   const valuesTerms = read('values');
   if (valuesTerms.length > 0) {
-    draft.values = valuesTerms.map((term) => readNodeExpression(index, term));
+    draft.values = valuesTerms.map((term) => readNodeExpression(index, term, functions));
   }
   if (isTrue(single(read, 'deactivated'))) draft.deactivated = true;
   const order = numberAt(read, 'order', ignored);
@@ -1364,13 +1369,13 @@ function fill(
   for (const expression of read('expression')) {
     draft.constraints.push({
       component: 'sh:ExpressionConstraintComponent',
-      expression: readNodeExpression(index, expression),
+      expression: readNodeExpression(index, expression, functions),
     });
   }
   for (const expression of read('nodeByExpression')) {
     draft.constraints.push({
       component: 'sh:NodeByExpressionConstraintComponent',
-      expression: readNodeExpression(index, expression),
+      expression: readNodeExpression(index, expression, functions),
     });
   }
   const rules: ShaclRule[] = [];
@@ -2198,6 +2203,8 @@ type Context = {
   readonly queryPort?: QueryPort;
   /** Failures collected while evaluating: unsupported entailment, refused queries, bad rules. */
   readonly failures: readonly string[];
+  /** The non-deterministic source one validation shares across its expressions and rules. */
+  readonly source: SparqlSource;
   uniqueValueIndex?: Map<string, ReadonlyMap<string, readonly Term[]>>;
 };
 
@@ -2354,6 +2361,7 @@ function qualifiedDisjointShapes(shape: Shape): readonly string[] {
 function nodeExprHost(context: Context, depth: number): NodeExprHost {
   const host: NodeExprHost = {
     index: context.index,
+    source: context.source,
     conforms(shapeId, node) {
       const shape = context.shapes.get(shapeId);
       if (shape === undefined) return { ok: true, value: true };
@@ -3190,6 +3198,7 @@ function buildContext(
   closedTypes: Readonly<Record<string, readonly string[]>> | undefined,
   queryPort: QueryPort | undefined,
   failures: readonly string[],
+  source: SparqlSource,
 ): Context {
   return {
     index,
@@ -3198,6 +3207,7 @@ function buildContext(
     ...(closedTypes === undefined ? {} : { closedTypes }),
     ...(queryPort === undefined ? {} : { queryPort }),
     failures,
+    source,
   };
 }
 
@@ -3219,6 +3229,7 @@ function applyRules(
   closedTypes: Readonly<Record<string, readonly string[]>> | undefined,
   queryPort: QueryPort | undefined,
   failures: readonly string[],
+  source: SparqlSource,
 ): readonly Quad[] {
   const list = [...byId.values()]
     .filter((shape) => (shape.rules?.length ?? 0) > 0)
@@ -3239,7 +3250,14 @@ function applyRules(
     let grew = false;
     for (const order of orders) {
       const snapshot = current;
-      const context = buildContext(indexQuads(snapshot), byId, closedTypes, queryPort, failures);
+      const context = buildContext(
+        indexQuads(snapshot),
+        byId,
+        closedTypes,
+        queryPort,
+        failures,
+        source,
+      );
       const inferred: Quad[] = [];
       for (const shape of list) {
         if ((shape.order ?? 0) !== order) continue;
@@ -3302,6 +3320,11 @@ type ValidationOptions = {
   readonly conformanceDisallows?: readonly ShapeSeverity[];
   /** The query engine that executes `sh:sparql` constraints and `sh:Rules` SPARQL rules. */
   readonly queryPort?: QueryPort;
+  /**
+   * The non-deterministic inputs of the SPARQL node-expression functions, shared by the run.
+   * Omitted, one deterministic source is used, so the report is reproducible.
+   */
+  readonly source?: SparqlSource;
 };
 
 export function validateShapes(
@@ -3326,6 +3349,7 @@ export function validateShapes(
   for (const regime of entailments) {
     if (!supportedRegimes.has(regime)) fail(`sh:entailment regime ${regime} is not supported`);
   }
+  const source = options.source ?? deterministicSparqlSource();
   let working: readonly Quad[] = data;
   if (entailments.includes(RDFS_ENTAILMENT)) {
     const closure = materializeRdfs(working);
@@ -3333,11 +3357,18 @@ export function validateShapes(
     working = closure.quads;
   }
   if (entailments.includes(ENT_RULES)) {
-    working = applyRules(working, byId, shapes.closedTypes, options.queryPort, failures);
+    working = applyRules(working, byId, shapes.closedTypes, options.queryPort, failures, source);
   }
 
   const index = indexQuads(working);
-  const context = buildContext(index, byId, shapes.closedTypes, options.queryPort, failures);
+  const context = buildContext(
+    index,
+    byId,
+    shapes.closedTypes,
+    options.queryPort,
+    failures,
+    source,
+  );
 
   // `sh:shape` in the data graph names the shape a node is validated against (SHACL 1.2).
   const shapeLinks = new Map<string, Term[]>();
@@ -3388,6 +3419,11 @@ export type NodeExpressionRequest = {
   readonly focusNode?: Term;
   readonly scope?: Readonly<Record<string, Term>>;
   readonly queryPort?: QueryPort;
+  /**
+   * The non-deterministic inputs of the SPARQL functions. Omitted, one deterministic source is
+   * used, so the same graphs answer the same result on every run.
+   */
+  readonly source?: SparqlSource;
 };
 
 /**
@@ -3414,8 +3450,14 @@ export function evaluateStandaloneNodeExpression(request: NodeExpressionRequest)
     shapesGraph.closedTypes,
     request.queryPort,
     failures,
+    request.source ?? deterministicSparqlSource(),
   );
-  const expression = readNodeExpression(indexQuads(request.shapes), request.expression);
+  const shapesIndex = indexQuads(request.shapes);
+  const expression = readNodeExpression(
+    shapesIndex,
+    request.expression,
+    readNodeExprFunctions(shapesIndex),
+  );
   return evaluateNodeExpression(
     expression,
     request.focusNode,

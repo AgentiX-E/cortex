@@ -852,6 +852,33 @@ moves 85,148 → 90,237 B gzip (+5,089 B) for the new module and its reader; the
 is `ontology-node-expr.test.ts` (30 tests). Superseded `sh:expression` from the unread census, so
 `UNREAD_FAMILIES` now names only `sh:js` and `sh:target`.
 
+**Round 220: SHACL 1.2 SPARQL function and custom node expression functions.**
+`packages/cortex-core/src/ontology/sparql-functions.ts` adds the §5 eager SPARQL function library
+(numeric, string, date, term/boolean/hash and nondeterministic functions) with exact scaled-BigInt
+decimal arithmetic, SPARQL promotion, one arity table and error handling by a value; `hashes.ts`
+adds MD5, SHA-1, SHA-384 and SHA-512 beside the existing in-package SHA-256 so the browser bundle
+keeps no platform dependency. The nondeterministic functions read a `SparqlSource` (`now`,
+`random`, `uuid`, `blank`) passed by the caller: the ontology layer reads no clock and no random
+source (`tools/ontology-independence.mjs` refuses both), one `deterministicSparqlSource()` per
+validation (frozen at the Unix epoch, fixed-seed sequence, counter for blank labels) keeps reports
+reproducible, and a host that wants the wall clock injects its own through `NodeExprHost.source`,
+`ValidationOptions.source` or `NodeExpressionRequest.source`. `node-expr.ts` implements the §5
+argument semantics (one node is a value, more than one or a failure is an error, zero is unbound and
+loses to an error; the five unbound-tolerant functions `bound`, `coalesce`, `if`, `logical-and`,
+`logical-or` run lazily), the §6 custom named-parameter and list-parameter functions
+(`readNodeExprFunctions` reads `sh:bodyExpression` declarations, including `rdfs:subClassOf`-only
+ones, with a recursion guard; `shnex:arg` resolves IRI keys as raw expressions with an empty scope
+and integer keys as evaluated nodes). `shapes.ts` threads the function table and the per-validation
+source through shape filling and standalone evaluation. The official node-expression suite snapshot
+now reads cases 284, runnable 284, partial 284/284, full 284/284, blocked 0, failed 0 (up from
+runnable 149/blocked 135). The core `./ontology` bundle moves 90,237 → 98,752 B gzip (+8,515 B) and
+the guarded ontology closure 60 files/1,013,743 B → 62 files/1,069,929 B (budget 995 → 1,128 KiB by
+the same 1.08 headroom rule). New tests: `ontology-sparql-functions.test.ts` (18),
+`ontology-node-expr-functions.test.ts` (19) and `ontology-hashes.test.ts` (3). The ten new exports
+are referenced by production callers, so the export census has no new orphans; the orphan
+baseline's total exports move 3,754 → 3,764 and withCaller 2,229 → 2,239, with line locations
+shifted by the added lines.
+
 ### 7.2 The portal's run surface, as wired in round 176
 
 `packages/cortex-playground/src/agui.ts` is the AG-UI 1.0 half of the earlier slice, still pure and

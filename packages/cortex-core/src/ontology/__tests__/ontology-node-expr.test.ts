@@ -127,10 +127,14 @@ describe('node expression syntax and basic expressions', () => {
     expect(evalOf(focusVar, focusQuads).ok).toBe(false);
   });
 
-  it('reports a SPARQL function and a custom function as blocked', () => {
+  it('evaluates a SPARQL function and blocks an undeclared custom function', () => {
     const abs = b('abs');
-    const blocked = evalOf(abs, [q(abs, sparql('abs'), int(-4))]);
-    expect(blocked).toMatchObject({ ok: false, blocked: expect.stringContaining('sparql#abs') });
+    expect(nodesOf(evalOf(abs, [q(abs, sparql('abs'), int(-4))]))).toEqual([int(4)]);
+    const unknown = b('unknownSparql');
+    expect(evalOf(unknown, [q(unknown, sparql('frobnicate'), int(-4))])).toMatchObject({
+      ok: false,
+      blocked: expect.stringContaining('sparql#frobnicate'),
+    });
     const custom = b('custom');
     const outcome = evalOf(custom, [
       q(custom, ex('double'), int(2)),
@@ -1350,7 +1354,7 @@ describe('node expression evaluation edge cases', () => {
       q(ex('TShape'), sh('property'), prop),
       q(prop, sh('path'), ex('item')),
       q(prop, sh('values'), blockedValues),
-      q(blockedValues, sparql('abs'), int(1)),
+      q(blockedValues, sparql('frobnicate'), int(1)),
     ];
     expect(
       failureText(
@@ -1536,7 +1540,7 @@ describe('validation integration for expression constraints and values', () => {
       q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
       q(ex('S'), sh('targetNode'), ex('v')),
       q(ex('S'), sh('expression'), blockedExpr),
-      q(blockedExpr, sparql('abs'), int(1)),
+      q(blockedExpr, sparql('frobnicate'), int(1)),
     ];
     const blockedReport = validateShapes([], readShapesGraph(blockedShapes));
     expect(blockedReport.failures?.join('\n')).toContain('sh:expression on');
@@ -1571,7 +1575,7 @@ describe('validation integration for expression constraints and values', () => {
       q(ex('S'), iri(`${RDF}type`), sh('NodeShape')),
       q(ex('S'), sh('targetNode'), ex('v')),
       q(ex('S'), sh('nodeByExpression'), blocked),
-      q(blocked, sparql('abs'), int(1)),
+      q(blocked, sparql('frobnicate'), int(1)),
     ];
     expect(validateShapes([], readShapesGraph(blockedShapes)).failures?.join('\n')).toContain(
       'not implemented',
@@ -1645,7 +1649,7 @@ describe('validation integration for expression constraints and values', () => {
       q(ex('T'), sh('property'), b('valuesProp2')),
       q(b('valuesProp2'), sh('path'), ex('item')),
       q(b('valuesProp2'), sh('values'), blockedValues),
-      q(blockedValues, sparql('abs'), int(1)),
+      q(blockedValues, sparql('frobnicate'), int(1)),
     ];
     expect(validateShapes([], readShapesGraph(blockedShapes)).failures?.join('\n')).toContain(
       'not implemented',

@@ -769,7 +769,7 @@ describe('node expression cases in a suite', () => {
       name: 'node/blocked-001',
       lines: nodeExprLines({
         expression: '_:expr',
-        extra: [`_:expr <${SPARQL_FN}abs> ${cst('1')} .`],
+        extra: [`_:expr <${SPARQL_FN}frobnicate> ${cst('1')} .`],
       }),
     });
     const blockedOutcome = runConformanceSuite(blocked, { base: SUITE_BASE }).outcomes[0];

@@ -448,14 +448,86 @@ components `sh:expression` and `sh:nodeByExpression` and `sh:values` on a proper
 - **Shape roots.** A shape referenced only from a node expression (`filterShape`, `findFirst`,
   `matchAll`, `nodesMatching`) is added to the shapes-graph walk roots, so a shape with no target
   and no `rdf:type` still exists for `conforms` to find.
-- **Reading**: the official `shacl12-test-suite/tests/node-expr/` snapshot (119 files, commit
-  `1dcbcbdf7bb5`, digest `8ed6817c6607a398`) reads cases 284, runnable **149**, partial **149/149**,
-  full **149/149**, blocked **135**, failed 0. The 135 blocked cases are the `sparql:` list-parameter
-  function suite (~80) and the custom `sh:bodyExpression` named/list-parameter functions, both
-  named function-by-function in the blocked census; every runnable case passes at both levels and
-  the baseline `tools/shacl-node-expr-conformance-baseline.json` pins the split under
-  `guard:shacl --suite nodeexpr --check`.
+- **Reading (round 219)**: the official `shacl12-test-suite/tests/node-expr/` snapshot (119 files,
+  commit `1dcbcbdf7bb5`, digest `8ed6817c6607a398`) then read cases 284, runnable 149, partial
+  149/149, full 149/149, blocked 135, failed 0; the 135 blocked cases were the `sparql:`
+  list-parameter function suite (~80) and the custom `sh:bodyExpression` named/list-parameter
+  functions. Round 220 implemented both families and the reading is now the full 284 (§13).
 - **Tests.** `ontology-node-expr.test.ts` (30 tests) covers the syntax table, the failure
   propagation of every combinator, `compareNodeValues`' SPARQL total order, integer/decimal/double
   sum arithmetic, the `valuesForPath` closure and the two constraint components through
   `validateShapes`.
+
+## 13. SPARQL functions and custom node expression functions (round 220)
+
+Section 5 of the node-expression draft maps a blank node `[ sparql:<name> ( ... ) ]` to a SPARQL
+function over evaluated argument values, and section 6 lets a shapes graph declare its own
+`sh:NamedParameterExpressionFunction` and `sh:ListParameterExpressionFunction` with a
+`sh:bodyExpression`. Both are now read and evaluated; the official node-expression snapshot reads
+`cases 284, runnable 284, partial 284/284, full 284/284, blocked 0, failed 0`.
+
+- **SPARQL function library (§5).** `packages/cortex-core/src/ontology/sparql-functions.ts` holds the
+  eager functions — numeric (`abs`, `ceil`, `floor`, `round`, `plus`, `subtract`, `multiply`,
+  `divide`, `unary-minus`, `unary-plus`), string (`concat`, `contains`, `encode-for-uri`, `lcase`,
+  `ucase`, `langMatches`, `regex`, `replace`, `str`, `strafter`, `strbefore`, `strdt`, `strends`,
+  `strlang`, `strlangdir`, `strlen`, `strstarts`, `substr`), date (`now`, `year`, `month`, `day`,
+  `hours`, `minutes`, `seconds`, `timezone`, `tz`), and term/boolean/hash/nondeterministic ones
+  (`bnode`, `datatype`, `equals`, `greater-than`, `greater-than-or-equal`, `hasLang`, `hasLangdir`,
+  `iri`, `isBlank`, `isIRI`, `isLiteral`, `isNumeric`, `isTriple`, `isURI`, `lang`, `langdir`,
+  `less-than`, `less-than-or-equal`, `logical-not`, `md5`, `sha1`, `sha256`, `sha384`, `sha512`,
+  `not-equals`, `object`, `predicate`, `rand`, `sameTerm`, `sameValue`, `struuid`, `subject`,
+  `triple`, `uri`, `uuid`). Numeric promotion keeps exact decimal arithmetic as a scaled BigInt so
+  `divide 84 2` is `"42.0"^^xsd:decimal` and `ceil 3.2` is `"4.0"^^xsd:decimal`; a float or double
+  operand switches to IEEE double. The digests are computed in-package (`hashes.ts` for MD5, SHA-1,
+  SHA-384 and SHA-512 beside the existing SHA-256) so the browser bundle gains no platform surface.
+  Argument counts are checked in one table; a name outside the table is not a SPARQL function.
+- **Error and unbound precedence (§5).** Each argument produces one value, an unbound value (zero
+  output nodes) or a SPARQL error (an evaluation failure or more than one output node). For an eager
+  function an error in any argument precedes an unbound argument regardless of order, and a function
+  with an unbound argument and no error produces no output nodes. The five functions that observe
+  unboundness are applied in `node-expr.ts`: `sparql:bound` answers false for unbound, true for bound
+  and fails on an error; `sparql:coalesce` walks arguments in order, skipping unbound and error
+  values, stops at the first bound value, and fails when nothing is bound; `sparql:if` evaluates the
+  condition and only the selected branch, failing when the condition is unbound or not boolean and
+  when the selected branch is unbound or fails; `sparql:logical-and` and `sparql:logical-or` follow
+  the SPARQL truth tables, so `false` decides AND and `true` decides OR even beside an error or
+  unbound argument. A `blocked` argument propagates as blocked (an honest implementation boundary, not
+  a SPARQL error).
+- **Custom functions (§6).** `readNodeExprFunctions(index)` reads every IRI typed as
+  `sh:NamedParameterExpressionFunction` or `sh:ListParameterExpressionFunction` (including a
+  `rdfs:subClassOf` to the base class only) with a single `sh:bodyExpression`; built-in vocabulary
+  declarations have no body and stay outside the table. A named-parameter call is a blank node whose
+  predicates are parameter paths with at least one key parameter, each value a node expression kept
+  raw in the argument scope; `shnex:arg <iri>` evaluates that expression with an empty scope and the
+  call's focus node, so nested expressions and multi-valued arguments work while caller variables do
+  not leak in. A list-parameter call is a single-predicate blank node whose object is an RDF list
+  (`()`, `( ... )` with a list expression member allowed) or the single-argument shorthand; arguments
+  are evaluated in the caller's scope and before the body, more than one output node per argument is
+  a failure, an empty argument with no failure returns the empty list without running the body, and
+  the body's output must be at most one node. `shnex:arg <integer>` returns the pre-evaluated node.
+  Globals use `sh:bodyExpression`; `node-expr.ts` calls the body parser once per function with a
+  recursion guard so a self-referential definition is a named failure rather than unbounded recursion.
+- **Non-deterministic functions and the source.** `sparql:now`, `sparql:rand`, `sparql:uuid`,
+  `sparql:struuid` and `sparql:bnode` are not functions of their arguments, and the ontology layer
+  reads no clock and no random source (`tools/ontology-independence.mjs` refuses both). They take
+  their answers from a `SparqlSource` (`now`, `random()`, `uuid()`, `blank()`).
+  `deterministicSparqlSource()` is the default: time frozen at the Unix epoch, a fixed-seed
+  sequence for values and UUID-shaped tokens, and a counter for blank labels, one source per
+  validation, so the same data and shapes answer the same report on every run. `now` is a single
+  value for the whole evaluation (SPARQL NOW is constant within a query execution).
+  `NodeExprHost.source`, `ValidationOptions.source` and `NodeExpressionRequest.source` let a host
+  inject a wall-clock or real-entropy source without the kernel reading one itself.
+- **Wiring and shape roots.** `shapes.ts` computes the function table once from the shapes index and
+  threads it through `fill` for `sh:values`, `sh:expression` and `sh:nodeByExpression`, and through
+  `evaluateStandaloneNodeExpression`; the shapes graph's `sh:bodyExpression` declarations are not
+  shapes. `sh:parameter` bindings on component shapes stay as before; custom function parameter nodes
+  are not shape roots.
+- **Tests and gates.** `ontology-sparql-functions.test.ts` (18 tests) covers every eager function,
+  its promotion/error branches, all comparison and date components, hashing, the injected source
+  and the reproducible deterministic sequence; `ontology-node-expr-functions.test.ts` (19 tests)
+  covers SPARQL parse forms, unbound/error precedence, every lazy branch, source injection at the
+  node-expression and validation entry points, custom named/list declarations, optional and
+  multi-valued arguments, empty-scope `shnex:arg`, malformed/repeated/recursive definitions, and
+  `sh:values` validation integration; `ontology-hashes.test.ts` (3 tests) checks the four added
+  digests against RFC/NIST vectors and `node:crypto`. `tools/shacl-node-expr-conformance-baseline.json`
+  pins the full 284/284 reading under `guard:shacl`.
