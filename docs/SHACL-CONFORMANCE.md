@@ -630,3 +630,30 @@ The remaining four inference-rules families are implemented; the official `infer
   98.01 functions / 99.82 lines; `conformance.ts` 100 / 96.15 / 100 / 100 (the blocked-family
   scanner is gone). Core `./ontology` bundle 100,985 → 101,976 B gzip; ontology closure 62 files /
   1,108,760 B (budget 1,128 KiB).
+
+## 16. Rule derivation tracing (round 223)
+
+`executeRules(data, shapes, { trace: true })` returns a `RuleTrace` on `RuleExecution.trace`. It is
+an observation of the same execution and changes no conforming outcome: the five suites still read
+core 98/98, core12 173/173, sparql 23/23 (full 22), nodeexpr 284/284 and rules 49/49 runnable with
+0 blocked and 0 failed.
+
+- **`applications`** — one `RuleTraceEntry` per rule and focus node per pass, in execution order:
+  the rule term key, kind, layer, order, `pass` (the 0-based fixpoint iteration index, or `null` for
+  a `sh:runOnce` rule), `once`, the focus node (`null` for a global rule) and `added`, the triples
+  that application was the first to contribute to the inference graph. A triple claimed by an
+  earlier application of the same order is never attributed twice, and an application that failed
+  or was refused is recorded with an empty `added`.
+- **`layers`** — the layers executed, in ascending order.
+- **`derived`** — the triples the `sh:expectedPredicate` shapes derived, in derivation order,
+  whether or not a rule of the layer inferred them too and they survived the end-of-layer deletion.
+- **`temporary`** — the triples the `sh:tempTriple` reifiers removed at the end, with the reifier's
+  annotations.
+- Without `trace: true` the field is absent and the execution records no entries, so a caller that
+  does not trace sees the same result object it did before the trace existed.
+
+`ontology-rules.test.ts` grows 40 → 45 tests (trace absent by default and empty with no runnable
+rule; layer/order/pass/focus attribution with once and iterating rules and a duplicated triple;
+derived triples recorded; temporary triples and reifier annotations recorded; a failed application
+and a global rule with no focus). `shapes.ts` coverage 98.91 statements / 96.39 branches /
+99 functions / 99.82 lines; core 2,921 tests in 122 files.

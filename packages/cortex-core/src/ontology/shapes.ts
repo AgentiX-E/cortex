@@ -3627,6 +3627,49 @@ export type RuleExecutionOptions = {
   readonly source?: SparqlSource;
   /** Rule set ids to execute; omitted executes the default rule set (every rule of the graph). */
   readonly ruleSet?: readonly string[];
+  /** Ask for the derivation trace on the result: every rule application and the derived triples. */
+  readonly trace?: boolean;
+};
+
+/**
+ * One rule application a traced execution recorded.
+ *
+ * The application is one rule run for one focus node (or once for a global rule) in one pass of one
+ * layer; `added` holds only the triples that application was the first to contribute to the
+ * inference graph, so it never repeats a triple the base graph stated or an earlier application
+ * inferred.
+ */
+export type RuleTraceEntry = {
+  /** The term key of the rule node. */
+  readonly rule: string;
+  readonly kind: 'sparql' | 'triple';
+  readonly layer: number;
+  readonly order: number;
+  /** The fixpoint iteration index (0-based), or `null` for a `sh:runOnce` rule. */
+  readonly pass: number | null;
+  readonly once: boolean;
+  /** The focus node the rule ran for, or `null` for a global rule. */
+  readonly focus: Term | null;
+  readonly added: readonly Quad[];
+};
+
+/**
+ * The derivation trace of an inference-rules execution, present only when `trace` is requested.
+ *
+ * `derived` lists the triples the `sh:expectedPredicate` shapes derived per layer (whether they
+ * survived the end-of-layer deletion or not) and `temporary` the triples the `sh:tempTriple`
+ * reifiers removed at the end, so a reader can tell a triple that was inferred and kept from one
+ * that a rule derived and the layer later dropped.
+ */
+export type RuleTrace = {
+  /** The layers executed, in ascending order. */
+  readonly layers: readonly number[];
+  /** Every rule application in execution order. */
+  readonly applications: readonly RuleTraceEntry[];
+  /** Triples derived for `sh:expectedPredicate` shapes, in derivation order. */
+  readonly derived: readonly Quad[];
+  /** Triples deleted at the end because a reifier marked them `sh:tempTriple true`. */
+  readonly temporary: readonly Quad[];
 };
 
 export type RuleExecution = {
@@ -3634,6 +3677,8 @@ export type RuleExecution = {
   readonly inferred: readonly Quad[];
   /** Rule failures: an unknown rule type, a refused query, a failed node expression, a fixpoint overrun. */
   readonly failures: readonly string[];
+  /** The derivation trace, present only when {@link RuleExecutionOptions.trace} is `true`. */
+  readonly trace?: RuleTrace;
 };
 
 /**
@@ -3679,6 +3724,10 @@ export function executeRules(
     if (!failures.includes(message)) failures.push(message);
   };
   const source = options.source ?? deterministicSparqlSource();
+  const trace = options.trace === true;
+  const traceApplications: RuleTraceEntry[] = [];
+  const traceDerived: Quad[] = [];
+  const traceTemporary: Quad[] = [];
 
   // A sh:ruleProcessor this engine cannot honour fails the execution -- including one declared on a
   // rule set, whether or not the set is the one being executed, and one inherited from an included
@@ -3728,7 +3777,11 @@ export function executeRules(
     runnable.push(application);
   }
   if (runnable.length === 0) {
-    return { inferred: [], failures: [...failures].sort(codePointCompare) };
+    return {
+      inferred: [],
+      failures: [...failures].sort(codePointCompare),
+      ...(trace ? { trace: { layers: [], applications: [], derived: [], temporary: [] } } : {}),
+    };
   }
 
   let current = dedupeQuads(data);
@@ -3816,7 +3869,12 @@ export function executeRules(
     return outcome.quads;
   };
 
-  const runIteration = (rules: readonly RuleApplication[], once: Set<string>): boolean => {
+  const runIteration = (
+    rules: readonly RuleApplication[],
+    once: Set<string>,
+    layer: number,
+    pass: number | null,
+  ): boolean => {
     const orders = [...new Set(rules.map((application) => application.rule.order))].sort(
       (a, b) => a - b,
     );
@@ -3832,11 +3890,18 @@ export function executeRules(
         source,
       );
       const produced: Quad[] = [];
+      const pending: {
+        rule: ShaclRule;
+        focus: Term | null;
+        quads: readonly Quad[];
+      }[] = [];
       for (const application of rules) {
         const { rule } = application;
         if (rule.order !== order) continue;
         if (application.owners.length === 0) {
-          produced.push(...executeRule(application, context, snapshot, undefined));
+          const quads = executeRule(application, context, snapshot, undefined);
+          produced.push(...quads);
+          pending.push({ rule, focus: null, quads });
           continue;
         }
         const focusNodes = new Map<string, Term>();
@@ -3858,11 +3923,39 @@ export function executeRules(
             if (once.has(key)) continue;
             once.add(key);
           }
-          produced.push(...executeRule(application, context, snapshot, node));
+          const quads = executeRule(application, context, snapshot, node);
+          produced.push(...quads);
+          pending.push({ rule, focus: node, quads });
         }
       }
       for (const quad of produced) layerRuleInferred.add(tripleKey(quad.s, quad.p, quad.o));
-      if (addQuads(produced).length > 0) grew = true;
+      const fresh = addQuads(produced);
+      if (fresh.length > 0) grew = true;
+      if (trace) {
+        // Only the triples that reached the inference graph first belong to an application: the
+        // other candidates of the order group were already stated or claimed by an earlier one.
+        const freshKeys = new Set(fresh.map((quad) => tripleKey(quad.s, quad.p, quad.o)));
+        const claimed = new Set<string>();
+        for (const record of pending) {
+          const added: Quad[] = [];
+          for (const quad of record.quads) {
+            const key = tripleKey(quad.s, quad.p, quad.o);
+            if (!freshKeys.has(key) || claimed.has(key)) continue;
+            claimed.add(key);
+            added.push(quad);
+          }
+          traceApplications.push({
+            rule: record.rule.id,
+            kind: record.rule.kind,
+            layer,
+            order,
+            pass,
+            once: record.rule.runOnce === true,
+            focus: record.focus,
+            added,
+          });
+        }
+      }
     }
     return grew;
   };
@@ -3872,7 +3965,7 @@ export function executeRules(
   // nodes its `sh:values` expressions and `sh:defaultValue` add for each focus node become triples
   // `(f, p, v)` in the inference graph. Computed once per layer from the evaluation graph; the
   // caller deletes the ones no rule of the layer also inferred.
-  const deriveExpected = (predicates: ReadonlySet<string>): readonly string[] => {
+  const deriveExpected = (predicates: ReadonlySet<string>): readonly Quad[] => {
     if (predicates.size === 0) return [];
     const snapshot = current;
     const context = buildContext(
@@ -3884,7 +3977,7 @@ export function executeRules(
       source,
     );
     const host = nodeExprHost(context, 0);
-    const added: string[] = [];
+    const added: Quad[] = [];
     const derive = (shape: Shape, focus: Term): void => {
       const path = shape.path;
       if (
@@ -3917,7 +4010,7 @@ export function executeRules(
         p: iri(path.iri),
         o: value,
       }));
-      for (const fresh of addQuads(quads)) added.push(tripleKey(fresh.s, fresh.p, fresh.o));
+      for (const fresh of addQuads(quads)) added.push(fresh);
     };
     const walk = (shape: Shape, focus: Term): void => {
       if (shape.deactivated === true) return;
@@ -3947,11 +4040,12 @@ export function executeRules(
     }
     layerRuleInferred = new Set<string>();
     const derived = deriveExpected(expected);
-    if (onceRules.length > 0) runIteration(onceRules, ranOnce);
+    if (trace) traceDerived.push(...derived);
+    if (onceRules.length > 0) runIteration(onceRules, ranOnce, layer, null);
     if (iterating.length > 0) {
       let converged = false;
       for (let pass = 0; pass < MAX_RULE_PASSES; pass += 1) {
-        if (!runIteration(iterating, ranOnce)) {
+        if (!runIteration(iterating, ranOnce, layer, pass)) {
           converged = true;
           break;
         }
@@ -3962,11 +4056,12 @@ export function executeRules(
     }
     // Derived triples leave the inference graph at the end of their layer unless a rule of the
     // layer also inferred them.
-    for (const key of derived) {
+    for (const quad of derived) {
+      const key = tripleKey(quad.s, quad.p, quad.o);
       if (layerRuleInferred.has(key)) continue;
       present.delete(key);
       inferredMap.delete(key);
-      current = current.filter((quad) => tripleKey(quad.s, quad.p, quad.o) !== key);
+      current = current.filter((existing) => tripleKey(existing.s, existing.p, existing.o) !== key);
     }
   }
   // Temporary triples (SHACL 1.2 inference rules §7): a triple whose reifier carries
@@ -3974,6 +4069,12 @@ export function executeRules(
   // reifier's annotations, after every rule saw it. All temporary triples are identified before
   // any is deleted, since several may share one reifier.
   const temporary = temporaryTriples([...inferredMap.values()]);
+  if (trace) {
+    for (const key of temporary.triples) {
+      const quad = inferredMap.get(key);
+      if (quad !== undefined) traceTemporary.push(quad);
+    }
+  }
   for (const key of temporary.triples) {
     present.delete(key);
     inferredMap.delete(key);
@@ -3981,12 +4082,26 @@ export function executeRules(
   }
   for (const [key, quad] of [...inferredMap.entries()]) {
     if (temporary.reifiers.has(termKey(quad.s)) || temporary.reifiers.has(termKey(quad.o))) {
+      if (trace) traceTemporary.push(quad);
       inferredMap.delete(key);
       present.delete(key);
     }
   }
 
-  return { inferred: [...inferredMap.values()], failures: [...failures].sort(codePointCompare) };
+  return {
+    inferred: [...inferredMap.values()],
+    failures: [...failures].sort(codePointCompare),
+    ...(trace
+      ? {
+          trace: {
+            layers,
+            applications: traceApplications,
+            derived: traceDerived,
+            temporary: traceTemporary,
+          },
+        }
+      : {}),
+  };
 }
 
 /**

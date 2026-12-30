@@ -118,6 +118,8 @@ import type {
   ValidationResultView,
 } from './validation.js';
 import { vocabularyTreeSvg } from './vocabulary-svg.js';
+import { inferenceComponent } from './inference-view.js';
+import type { InferenceApplicationView, InferenceReading, InferenceRuleView } from './inference.js';
 import { OPENUI_EXAMPLE, type OpenUiRender } from './openui.js';
 import { xtmMapSvg } from './xtm-svg.js';
 
@@ -208,6 +210,10 @@ export const PORTAL_STYLE =
   '.pg-svg-shape{fill:#dafbe1;stroke:#4ac26b}' +
   '.pg-results,.pg-census,.pg-ignored,.pg-failures{list-style:none;padding:0}' +
   '.pg-result,.pg-census-row,.pg-ignored-row,.pg-failure-row{margin:.35rem 0}' +
+  '.pg-rules,.pg-triples,.pg-applications{list-style:none;padding:0}' +
+  '.pg-rule,.pg-triple,.pg-application{margin:.35rem 0}' +
+  '.pg-rule-kind,.pg-rule-schedule,.pg-rule-conditions,.pg-rule-expected,' +
+  '.pg-application-position,.pg-application-focus,.pg-application-added{color:#57606a}' +
   '.pg-result-meta,.pg-result-path,.pg-result-value,.pg-result-message,.pg-result-shape,' +
   '.pg-census-count{color:#57606a}' +
   '.pg-result-severity{font-weight:600}';
@@ -1759,6 +1765,121 @@ export function renderValidationPage(reading: ValidationReading): string {
     '</main>';
   return documentOf(
     `Cortex playground — SHACL validation report: ${reading.shapesFileName} against ${reading.dataFileName}`,
+    body,
+  );
+}
+
+function inferenceRuleItem(rule: InferenceRuleView): string {
+  const schedule = `layer ${String(rule.layer)} · order ${String(rule.order)}${
+    rule.once ? ' · run once' : ''
+  }`;
+  const codes = (values: readonly string[]): string =>
+    values.map((value) => `<code>${escapeHtml(value)}</code>`).join(', ');
+  const conditions =
+    rule.conditions.length === 0
+      ? ''
+      : ` <span class="pg-rule-conditions">conditions: ${codes(rule.conditions)}</span>`;
+  const expected =
+    rule.expectedPredicates.length === 0
+      ? ''
+      : ` <span class="pg-rule-expected">expected: ${codes(rule.expectedPredicates)}</span>`;
+  const problem =
+    rule.problem === undefined
+      ? ''
+      : ` <span class="pg-warning">${escapeHtml(rule.problem)}</span>`;
+  return (
+    `<li class="pg-rule"><code>${escapeHtml(rule.id)}</code> ` +
+    `<span class="pg-rule-kind">${escapeHtml(rule.kind)}</span> ` +
+    `<span class="pg-rule-schedule">${escapeHtml(schedule)}</span>${conditions}${expected}${problem}</li>`
+  );
+}
+
+function inferenceApplicationItem(application: InferenceApplicationView): string {
+  const position = `layer ${String(application.layer)} · order ${String(application.order)} · ${
+    application.pass === null ? 'run once' : `pass ${String(application.pass)}`
+  }`;
+  const focus = application.focus === undefined ? 'global' : `focus ${application.focus}`;
+  const added =
+    application.added.length === 0
+      ? '<span class="pg-application-added">no new triple</span>'
+      : `<span class="pg-application-added">${application.added
+          .map((triple) => `<code>${escapeHtml(triple)}</code>`)
+          .join(', ')}</span>`;
+  return (
+    `<li class="pg-application"><code>${escapeHtml(application.rule)}</code> ` +
+    `<span class="pg-application-position">${escapeHtml(position)}</span> ` +
+    `<span class="pg-application-focus">${escapeHtml(focus)}</span> ${added}</li>`
+  );
+}
+
+function tripleItems(triples: readonly string[]): string {
+  return triples
+    .map((triple) => `<li class="pg-triple"><code>${escapeHtml(triple)}</code></li>`)
+    .join('');
+}
+
+/**
+ * Render one SHACL 1.2 inference reading to HTML: the summary panel, the declared rules, the
+ * failed checks, the rule applications of the derivation trace, the inferred triples, the derived
+ * and temporary triples the layers added and removed, and the unread shape predicates.
+ */
+export function renderInferencePage(reading: InferenceReading): string {
+  const view = renderComponent(inferenceComponent(reading));
+  if (!view.ok) {
+    throw new Error(
+      `portal refused the inference view: ${view.refusals.map((refusal) => refusal.path).join(', ')}`,
+    );
+  }
+  const file =
+    `<p class="pg-file">shapes: ${escapeHtml(reading.shapesFileName)} · ` +
+    `data: ${escapeHtml(reading.dataFileName)}</p>`;
+  let content: string;
+  if (!reading.ok) {
+    content = '<p class="pg-empty">The inference did not run.</p>' + refusalList(reading.refusals);
+  } else {
+    const rules =
+      reading.rules.length === 0
+        ? '<p class="pg-empty">The shapes graph declares no inference rule.</p>'
+        : `<h2>Rules</h2><ol class="pg-rules">${reading.rules.map(inferenceRuleItem).join('')}</ol>`;
+    const failures =
+      reading.failures.length === 0
+        ? ''
+        : '<h2>Failed checks</h2><ul class="pg-failures">' +
+          `${reading.failures
+            .map((failure) => `<li class="pg-failure-row"><code>${escapeHtml(failure)}</code></li>`)
+            .join('')}</ul>`;
+    const applications =
+      reading.applications.length === 0
+        ? '<h2>Rule applications</h2><p class="pg-empty">No rule application ran.</p>'
+        : '<h2>Rule applications</h2><ol class="pg-applications">' +
+          `${reading.applications.map(inferenceApplicationItem).join('')}</ol>`;
+    const inferred =
+      reading.inferred.length === 0
+        ? '<p class="pg-empty">The rules inferred no triple the data graph did not state.</p>'
+        : `<h2>Inferred triples</h2><ol class="pg-triples">${tripleItems(reading.inferred)}</ol>`;
+    const derived =
+      reading.derived.length === 0
+        ? ''
+        : '<h2>Derived triples</h2><ol class="pg-triples">' +
+          `${tripleItems(reading.derived)}</ol>`;
+    const temporary =
+      reading.temporary.length === 0
+        ? ''
+        : '<h2>Temporary triples</h2><ol class="pg-triples">' +
+          `${tripleItems(reading.temporary)}</ol>`;
+    const ignored =
+      reading.ignored.length === 0
+        ? ''
+        : '<h2>Unread shape predicates</h2><ul class="pg-ignored">' +
+          `${reading.ignored.map((predicate) => `<li class="pg-ignored-row"><code>${escapeHtml(predicate)}</code></li>`).join('')}</ul>`;
+    content = rules + failures + applications + inferred + derived + temporary + ignored;
+  }
+  const body =
+    '<main class="pg-portal">' +
+    `<h1>SHACL 1.2 inference rules</h1>${file}${view.html}${content}` +
+    '</main>';
+  return documentOf(
+    `Cortex playground — SHACL 1.2 inference rules: ${reading.shapesFileName} against ${reading.dataFileName}`,
     body,
   );
 }

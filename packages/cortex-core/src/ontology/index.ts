@@ -109,6 +109,8 @@ export {
   type RuleExecution,
   type RuleExecutionOptions,
   type RuleSet,
+  type RuleTrace,
+  type RuleTraceEntry,
   type Shape,
   type ShapeSeverity,
   type ShapeTarget,

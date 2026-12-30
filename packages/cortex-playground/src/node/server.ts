@@ -74,6 +74,7 @@ import {
   renderShapesPage,
   renderUploadPage,
   renderValidationPage,
+  renderInferencePage,
   renderChunksPage,
   renderProposalsPage,
   renderBatchPage,
@@ -103,6 +104,7 @@ import {
   renderStudioPage,
   renderVocabularyFormPage,
   renderValidationFormPage,
+  renderInferenceFormPage,
   renderChunksFormPage,
   renderBatchFormPage,
   renderBatchConvertFormPage,
@@ -125,6 +127,7 @@ import { readBiopax } from '../biopax.js';
 import { readRuleml } from '../ruleml.js';
 import { readWikitext } from '../wikitext.js';
 import { readDsn } from '../dsn.js';
+import { readInference } from '../inference.js';
 import { readShapes } from '../shapes.js';
 import { readVocabulary } from '../vocabulary.js';
 import { readUpload } from '../upload.js';
@@ -395,7 +398,10 @@ function requireUploadFile(form: StudioForm): { fileName: string; bytes: Uint8Ar
  * file. Parts under other names (a text field a browser adds) are ignored; a repeated file part,
  * a part without a filename and a missing file are each refused by name.
  */
-async function readValidationUploads(req: IncomingMessage): Promise<{
+async function readValidationUploads(
+  req: IncomingMessage,
+  noun = 'validation',
+): Promise<{
   shapes: { fileName: string; bytes: Uint8Array };
   data: { fileName: string; bytes: Uint8Array };
   format: string;
@@ -424,7 +430,7 @@ async function readValidationUploads(req: IncomingMessage): Promise<{
   const shapes = found.get('shapes');
   const data = found.get('data');
   if (shapes === undefined || data === undefined) {
-    throw new HttpProblem(400, 'validation needs both a "shapes" file and a "data" file');
+    throw new HttpProblem(400, `${noun} needs both a "shapes" file and a "data" file`);
   }
   return { shapes, data, format };
 }
@@ -1656,6 +1662,24 @@ export function createPlaygroundHandler(
       sendHtml(res, renderValidationPage(reading));
       return;
     }
+    if (method === 'GET' && path === '/infer') {
+      sendHtml(res, renderInferenceFormPage());
+      return;
+    }
+    if (method === 'POST' && path === '/infer') {
+      const files = await readValidationUploads(req, 'inference');
+      const reading = await readInference(files.shapes, files.data, tenant, sparqlQueryPort);
+      if (files.format === 'json') {
+        res.writeHead(200, {
+          'content-type': 'application/json; charset=utf-8',
+          'content-disposition': 'attachment; filename="inference.json"',
+        });
+        res.end(JSON.stringify({ inference: reading }));
+        return;
+      }
+      sendHtml(res, renderInferencePage(reading));
+      return;
+    }
     if (method === 'GET' && path === '/api/capabilities') {
       sendJson(res, 200, { tiles });
       return;
@@ -1986,6 +2010,12 @@ export function createPlaygroundHandler(
       const files = await readValidationUploads(req);
       const validation = await readValidation(files.shapes, files.data, tenant, sparqlQueryPort);
       sendJson(res, 200, { validation });
+      return;
+    }
+    if (method === 'POST' && path === '/api/infer') {
+      const files = await readValidationUploads(req, 'inference');
+      const inference = await readInference(files.shapes, files.data, tenant, sparqlQueryPort);
+      sendJson(res, 200, { inference });
       return;
     }
     if (method === 'POST' && path === '/api/r2rml') {

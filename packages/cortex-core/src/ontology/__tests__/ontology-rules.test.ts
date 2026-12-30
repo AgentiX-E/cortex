@@ -1398,3 +1398,172 @@ describe('SHACL 1.2 rule query dataset and annotations', () => {
     expect(validateShapes([], shapes).conforms).toBe(true);
   });
 });
+
+describe('SHACL 1.2 rule execution trace', () => {
+  it('records the trace only when asked and leaves it empty when no rule runs', () => {
+    const plain = executeRules([], readShapesGraph([...baseShape()]));
+    expect('trace' in plain).toBe(false);
+    const traced = executeRules([], readShapesGraph([...baseShape()]), { trace: true });
+    expect(traced.trace).toEqual({ layers: [], applications: [], derived: [], temporary: [] });
+  });
+
+  it('records layer, order, pass, focus and the triples each application added', () => {
+    const shapes = readShapesGraph([
+      ...baseShape(
+        sparqlRule('r', 'CONSTRUCT { iterate } WHERE { }', [q(ex('r'), sh('order'), INT('3'))]),
+      ),
+      q(ex('Shape'), sh('rule'), ex('rOnce')),
+      q(ex('rOnce'), a(), sh('SPARQLRule')),
+      q(ex('rOnce'), sh('construct'), literal('CONSTRUCT { once } WHERE { }')),
+      q(ex('rOnce'), sh('runOnce'), BOOL('true')),
+    ]);
+    const { port } = recording((request) => {
+      if (request.query.includes('once')) {
+        return { ok: true, kind: 'construct', quads: [q(ex('alice'), ex('seed'), INT('1'))] };
+      }
+      const has = (property: string): boolean =>
+        request.data.some((quad) => quad.p.kind === 'iri' && quad.p.value === `${EX}${property}`);
+      if (!has('step1')) {
+        // The same triple twice: only the first copy reaches the inference graph, so only it is
+        // attributed to the application.
+        return {
+          ok: true,
+          kind: 'construct',
+          quads: [q(ex('alice'), ex('step1'), INT('1')), q(ex('alice'), ex('step1'), INT('1'))],
+        };
+      }
+      if (!has('step2')) {
+        return { ok: true, kind: 'construct', quads: [q(ex('alice'), ex('step2'), INT('2'))] };
+      }
+      return { ok: true, kind: 'construct', quads: [q(ex('alice'), ex('step2'), INT('2'))] };
+    });
+    const execution = executeRules([], shapes, { queryPort: port, trace: true });
+    expect(execution.failures).toEqual([]);
+    expect(execution.trace?.layers).toEqual([0]);
+    const entries = execution.trace?.applications ?? [];
+    expect(entries.length).toBe(4);
+    expect(
+      entries.map((entry) => ({
+        rule: entry.rule === termKey(ex('rOnce')) ? 'once' : 'r',
+        kind: entry.kind,
+        layer: entry.layer,
+        order: entry.order,
+        pass: entry.pass,
+        once: entry.once,
+        focus: entry.focus?.kind === 'iri' ? entry.focus.value : null,
+        added: keys(entry.added),
+      })),
+    ).toEqual([
+      {
+        rule: 'once',
+        kind: 'sparql',
+        layer: 0,
+        order: 0,
+        pass: null,
+        once: true,
+        focus: `${EX}alice`,
+        added: keys([q(ex('alice'), ex('seed'), INT('1'))]),
+      },
+      {
+        rule: 'r',
+        kind: 'sparql',
+        layer: 0,
+        order: 3,
+        pass: 0,
+        once: false,
+        focus: `${EX}alice`,
+        added: keys([q(ex('alice'), ex('step1'), INT('1'))]),
+      },
+      {
+        rule: 'r',
+        kind: 'sparql',
+        layer: 0,
+        order: 3,
+        pass: 1,
+        once: false,
+        focus: `${EX}alice`,
+        added: keys([q(ex('alice'), ex('step2'), INT('2'))]),
+      },
+      {
+        rule: 'r',
+        kind: 'sparql',
+        layer: 0,
+        order: 3,
+        pass: 2,
+        once: false,
+        focus: `${EX}alice`,
+        added: [],
+      },
+    ]);
+  });
+
+  it('records derived triples whether or not they survive the layer', () => {
+    const { port } = recording(() => ({ ok: true, kind: 'construct', quads: [] }));
+    const shapes = readShapesGraph([
+      q(ex('Shape'), a(), sh('NodeShape')),
+      q(ex('Shape'), sh('targetNode'), ex('alice')),
+      q(ex('Shape'), sh('property'), ex('PS')),
+      q(ex('PS'), a(), sh('PropertyShape')),
+      q(ex('PS'), sh('path'), ex('area')),
+      q(ex('PS'), sh('values'), INT('10')),
+      ...sparqlRule('r', 'CONSTRUCT { } WHERE { }', [
+        q(ex('r'), sh('expectedPredicate'), ex('area')),
+        q(ex('r'), sh('runOnce'), BOOL('true')),
+      ]),
+    ]);
+    const execution = executeRules([], shapes, { queryPort: port, trace: true });
+    expect(execution.failures).toEqual([]);
+    expect(execution.inferred).toEqual([]);
+    expect(keys(execution.trace?.derived ?? [])).toEqual(
+      keys([q(ex('alice'), ex('area'), INT('10'))]),
+    );
+  });
+
+  it('records the temporary triples and the reifier annotations it removed', () => {
+    const reifier = { kind: 'blank', label: 'reif' } as const;
+    const { port } = recording(() => ({
+      ok: true,
+      kind: 'construct',
+      quads: [
+        q(ex('alice'), ex('t'), INT('1')),
+        q(reifier, iri(`${RDF}reifies`), tripleTerm(ex('alice'), iri(`${EX}t`), INT('1'))),
+        q(reifier, sh('tempTriple'), BOOL('true')),
+        q(reifier, ex('note'), literal('annotation')),
+        q(ex('alice'), ex('keep'), INT('2')),
+      ],
+    }));
+    const shapes = readShapesGraph([
+      ...baseShape(
+        sparqlRule('r', 'CONSTRUCT { } WHERE { }', [q(ex('r'), sh('runOnce'), BOOL('true'))]),
+      ),
+    ]);
+    const execution = executeRules([], shapes, { queryPort: port, trace: true });
+    expect(execution.failures).toEqual([]);
+    expect(keys(execution.inferred)).toEqual(keys([q(ex('alice'), ex('keep'), INT('2'))]));
+    expect(keys(execution.trace?.temporary ?? [])).toEqual(
+      keys([
+        q(ex('alice'), ex('t'), INT('1')),
+        q(reifier, iri(`${RDF}reifies`), tripleTerm(ex('alice'), iri(`${EX}t`), INT('1'))),
+        q(reifier, sh('tempTriple'), BOOL('true')),
+        q(reifier, ex('note'), literal('annotation')),
+      ]),
+    );
+  });
+
+  it('records a failed application with no added triples and a global rule with no focus', () => {
+    const shapes = readShapesGraph([
+      ...baseShape(sparqlRule('r', 'CONSTRUCT { } WHERE { }')),
+      q(ex('g'), a(), sh('SPARQLRule')),
+      q(ex('g'), sh('construct'), literal('CONSTRUCT { } WHERE { }')),
+    ]);
+    const execution = executeRules([], shapes, { trace: true });
+    expect(execution.failures.join('\n')).toContain('no query port is bound');
+    const entries = execution.trace?.applications ?? [];
+    expect(
+      entries.map((entry) => ({ rule: entry.rule, focus: entry.focus, added: entry.added })),
+    ).toEqual([
+      { rule: termKey(ex('r')), focus: ex('alice'), added: [] },
+      { rule: termKey(ex('g')), focus: null, added: [] },
+    ]);
+  });
+});

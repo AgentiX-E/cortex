@@ -925,6 +925,25 @@ baseline moves to 49/49/0 blocked; `ontology-rules.test.ts` grows 23 → 40 test
 budget; the export census is unchanged (3,770 exports / 2,240 with a caller / 1,530 orphans in 34
 groups).
 
+**Round 223: SHACL 1.2 inference debugging in the portal.** `executeRules` gained an opt-in
+`trace` (`RuleTrace`, `RuleTraceEntry`): `applications` (rule, kind, layer, order, `pass` or `null`
+for `sh:runOnce`, `once`, focus or `null` for a global rule, and the triples that application was the
+first to add), the `derived` and `temporary` triples and the executed `layers`. `cortex-playground`
+adds `src/inference.ts` (`readInference`, the pure `inferenceOf` half, `keyText` and the
+`InferenceReading` view), `src/inference-view.ts` (`inferenceComponent`), `renderInferencePage` and
+`renderInferenceFormPage`, the `GET`/`POST /infer` routes (HTML derivation page, `format=json`
+attachment, `POST /api/infer` for JSON) and a studio link. Both uploads are decoded through the
+validation page's RDF syntax table and folded with its graph mapping, so a shapes upload is read as a
+shapes graph and a non-graph upload is refused by name. The page lists the rules (layer, order,
+run-once, conditions, expected predicates, problem), the failed checks, the applications of the
+trace, the inferred triples, the derived and temporary triples and the unread shape predicates.
+`ontology-rules.test.ts` grows 40 → 45 tests, the playground adds `inference.test.ts` (10),
+`inference-view.test.ts` (7) and `inference-routes.test.ts` (6) for 824 tests in 75 files; the core
+`./ontology` bundle moves 101,976 → 102,375 B gzip (+1,390, 1.38% against the 2% tolerance) and the
+guarded ontology closure reads 62 files / 1,112,967 B against the 1,128 KiB budget; the export census
+moves to 3,783 exports / 2,251 with a caller / 1,532 orphans in 34 groups (two trace types and two
+inference helpers recorded in their groups' rationales).
+
 ### 7.2 The portal's run surface, as wired in round 176
 
 `packages/cortex-playground/src/agui.ts` is the AG-UI 1.0 half of the earlier slice, still pure and

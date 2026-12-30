@@ -127,7 +127,8 @@ export function renderStudioPage(options: StudioPageOptions = {}): string {
     '<a href="/xtm">XTM topic map</a> · <a href="/clif">Common Logic</a> · ' +
     '<a href="/biopax">BioPAX</a> · <a href="/ruleml">RuleML</a> · ' +
     '<a href="/wikitext">Wikitext</a> · <a href="/dsn">DSN</a> · ' +
-    '<a href="/validate">SHACL validation</a> · <a href="/chunks">Chunks</a> · <a href="/batch">Batch</a> · ' +
+    '<a href="/validate">SHACL validation</a> · <a href="/infer">SHACL 1.2 inference rules</a> · ' +
+    '<a href="/chunks">Chunks</a> · <a href="/batch">Batch</a> · ' +
     '<a href="/batch-convert">Batch convert</a> · <a href="/batch-validate">Batch validation</a> · ' +
     '<a href="/graph-edit">Graph editor</a> · <a href="/openui">OpenUI view</a> · ' +
     '<a href="/proposals">Proposals</a></p></nav>' +
@@ -429,6 +430,34 @@ export function renderValidationFormPage(): string {
     '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
     '</main>';
   return studioDocument('Cortex playground — SHACL validation', body);
+}
+
+/**
+ * Render the SHACL 1.2 inference-rules form page: one multipart upload that posts to `/infer` and
+ * lands on the derivation reading (rules, trace, inferred, derived and temporary triples).
+ */
+export function renderInferenceFormPage(): string {
+  const body =
+    '<main class="pg-portal">' +
+    '<h1>SHACL 1.2 inference rules</h1>' +
+    '<p class="pg-notes">Upload a SHACL shapes graph declaring inference rules and an RDF data ' +
+    'graph (Turtle, TriG, N-Triples, N-Quads, RDF/XML, JSON-LD or RDFa) to run the rules against ' +
+    'the data; the page shows the rules, every rule application of the derivation trace, the ' +
+    'inferred triples and any failed check; no script runs.</p>' +
+    '<section class="pg-panel">' +
+    '<form method="post" action="/infer" enctype="multipart/form-data">' +
+    '<p><label>Shapes graph <input type="file" name="shapes" required></label></p>' +
+    '<p><label>Data graph <input type="file" name="data" required></label></p>' +
+    '<p><label>Answer <select name="format">' +
+    '<option value="html">Derivation page</option>' +
+    '<option value="json">JSON reading download</option>' +
+    '</select></label></p>' +
+    '<p><button type="submit">Run rules</button></p>' +
+    '</form>' +
+    '</section>' +
+    '<nav class="pg-export"><p><a href="/studio">Back to the studio</a></p></nav>' +
+    '</main>';
+  return studioDocument('Cortex playground — SHACL 1.2 inference rules', body);
 }
 
 /**

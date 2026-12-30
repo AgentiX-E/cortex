@@ -210,7 +210,7 @@ type FoldedGraph =
  * maps to a table or to nothing is refused as `shapes-not-a-graph` or `data-not-a-graph` naming
  * the file and the format it decoded as, rather than validated as an empty graph.
  */
-function foldGraph(input: ValidationInput, role: 'shapes' | 'data'): FoldedGraph {
+export function foldValidationGraph(input: ValidationInput, role: 'shapes' | 'data'): FoldedGraph {
   const folded = toExportInput(input.chunks);
   if (folded === undefined || folded.kind !== 'graph') {
     return {
@@ -252,7 +252,7 @@ function validationRun(
   tenant?: string,
   queryPort?: QueryPort,
 ): ValidationRun {
-  const shapesFolded = foldGraph(shapes, 'shapes');
+  const shapesFolded = foldValidationGraph(shapes, 'shapes');
   if (!shapesFolded.ok) {
     return {
       ok: false,
@@ -260,7 +260,7 @@ function validationRun(
       refusals: shapesFolded.refusals,
     };
   }
-  const dataFolded = foldGraph(data, 'data');
+  const dataFolded = foldValidationGraph(data, 'data');
   if (!dataFolded.ok) {
     return {
       ok: false,
@@ -341,7 +341,7 @@ type DecodedPair =
   | { readonly ok: true; readonly shapes: ValidationInput; readonly data: ValidationInput }
   | { readonly ok: false; readonly refusals: readonly UploadRefusal[] };
 
-async function decodePair(
+export async function decodeValidationPair(
   shapes: ValidationUpload,
   data: ValidationUpload,
   tenant: string,
@@ -382,7 +382,7 @@ export async function readValidation(
   checkUpload(shapes);
   checkUpload(data);
   const resolvedTenant = portalTenant(tenant);
-  const pair = await decodePair(shapes, data, resolvedTenant);
+  const pair = await decodeValidationPair(shapes, data, resolvedTenant);
   if (!pair.ok) return refusedReading(shapes.fileName, data.fileName, pair.refusals);
   return validationRun(pair.shapes, pair.data, resolvedTenant, queryPort).reading;
 }
@@ -451,7 +451,7 @@ export async function readValidationReport(
   checkUpload(shapes);
   checkUpload(data);
   const resolvedTenant = portalTenant(tenant);
-  const pair = await decodePair(shapes, data, resolvedTenant);
+  const pair = await decodeValidationPair(shapes, data, resolvedTenant);
   if (!pair.ok) {
     return {
       ok: false,
@@ -537,7 +537,7 @@ function runBatchValidation(
   queryPort?: QueryPort,
   onProgress?: (event: ValidationProgressEvent) => void,
 ): BatchValidationReading {
-  const shapesFolded = foldGraph(shapes, 'shapes');
+  const shapesFolded = foldValidationGraph(shapes, 'shapes');
   if (!shapesFolded.ok) {
     return { ok: false, shapesFileName: shapes.fileName, refusals: shapesFolded.refusals };
   }
@@ -563,7 +563,7 @@ function runBatchValidation(
       onProgress?.({ ...progress, phase: 'done', ok: false });
       continue;
     }
-    const folded = foldGraph(entry.input, 'data');
+    const folded = foldValidationGraph(entry.input, 'data');
     if (!folded.ok) {
       refused += 1;
       files.push(

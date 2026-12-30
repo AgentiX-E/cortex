@@ -80,6 +80,7 @@ export {
   renderShapesPage,
   renderUploadPage,
   renderValidationPage,
+  renderInferencePage,
   renderBatchConvertPage,
   renderBatchValidationPage,
   renderGraphEditPage,
@@ -104,6 +105,7 @@ export {
   renderStudioErrorPage,
   renderStudioPage,
   renderValidationFormPage,
+  renderInferenceFormPage,
   renderGraphEditFormPage,
   renderVocabularyFormPage,
   renderXtmFormPage,
@@ -421,6 +423,10 @@ export type {
   ValidationUpload,
 } from './validation.js';
 export { batchValidationComponent, validationComponent } from './validation-view.js';
+
+export { inferenceOf, keyText, readInference } from './inference.js';
+export type { InferenceApplicationView, InferenceReading, InferenceRuleView } from './inference.js';
+export { inferenceComponent } from './inference-view.js';
 
 export { MAX_REPORT_RESULTS, validationReportSvg } from './validation-svg.js';
 export type { ValidationReportView } from './validation-svg.js';
