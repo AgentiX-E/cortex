@@ -963,7 +963,7 @@ coverage dimensions, `coverage:gate` gates 517 files (30 exempt, 0 ratcheted); t
 moves to 3,789 exports / 2,254 with a caller / 1,535 orphans in 34 groups (three new names recorded
 in `playground-surface`); the guarded playground entries read 58 files / 641,553 B for the root and
 68 files / 763,428 B for `./node`; the release candidate evidence is re-emitted (playground 213
-files / 2,383,176 B / `42443c867880…`, publishable).
+files / 2,386,140 B / `ea0865c73682…`, publishable).
 
 ### 7.2 The portal's run surface, as wired in round 176
 
